@@ -66,7 +66,10 @@ def verify(manifest: dict, *, corrupt: str | None = None) -> list[str]:
     used by --self-test to prove the gate detects tampering.
     """
     problems: list[str] = []
-    payloads = manifest.get("payload", [])
+    # Official recovery corpus + archived (unofficial) builds are both preserved
+    # and verified — every file in _originals must be accounted for (R2). Only
+    # `payload` are recovery targets; `archived` are kept for provenance.
+    payloads = manifest.get("payload", []) + manifest.get("archived", [])
     containers = manifest.get("container", [])
 
     # sha256 -> (expected_bytes, id) for everything we know about.
@@ -170,8 +173,12 @@ def main(argv: list[str]) -> int:
                       if p["id"] == baseline_id)
         clean = verify(manifest)
         # Corrupt a payload only reachable via extraction so digest() bites.
-        nested = next(p["sha256"] for p in manifest["payload"]
-                      if p.get("language") == "unknown")
+        all_entries = manifest.get("payload", []) + manifest.get("archived", [])
+        nested = next(
+            e["sha256"] for e in all_entries
+            if all(c.strip().startswith("inside ") for c in e.get("containers", []))
+            and e.get("containers")
+        )
         dirty = verify(manifest, corrupt=nested)
         if clean:
             print("SELF-TEST FAILED: clean corpus already reports problems:")
@@ -193,9 +200,10 @@ def main(argv: list[str]) -> int:
             print("  -", pr, file=sys.stderr)
         return 1
     n_payloads = len(manifest.get("payload", []))
+    n_archived = len(manifest.get("archived", []))
     n_containers = len(manifest.get("container", []))
-    print(f"originals-verify OK: {n_payloads} payloads + {n_containers} "
-          f"containers reconciled against builds.toml.")
+    print(f"originals-verify OK: {n_payloads} official payloads + {n_archived} "
+          f"archived + {n_containers} containers reconciled against builds.toml.")
     return 0
 
 
