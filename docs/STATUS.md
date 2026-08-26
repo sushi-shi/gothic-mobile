@@ -18,6 +18,25 @@ Living record of what is recovered and what is verified. Newest first.
   `fetch-resources` app). Workspace `Cargo.toml` + `crates/gothic-formats`
   bounded-reader skeleton (rejects truncation, tested).
 
+## 2026-08-27 — Phase 2/3 groundwork (master, while Phase 1 lanes run)
+
+- `tools/java/decompile.py` (`just decompile`): jadx (primary) + cfr
+  (cross-check) into git-ignored `_reference/`. Baseline `handygames_en_v10`
+  decompiles to **5 classes**: `c` (~19k lines, `extends FullCanvas`, 519 static
+  fields / ~306 methods — the game), `a` (~4k), `HG` (~3.7k, the MIDlet), tiny
+  `b`/`d`. No `RMSBackup` in the base build.
+- `transliteration/crates/gothic-jvm`: faithful JVM primitive semantics (R8) —
+  JavaError, `java_div`/`java_rem`, shift masking, `Clock`, `jget!`/`jset!`.
+  Tests pin the exact Java-vs-Rust divergence points.
+- `docs/DEVICE_RUNTIME.md`: the evidence-driven `gothic-me` spec — the exact
+  Java ME / Nokia UI surface the official game uses (Graphics, DirectGraphics,
+  Image, Font, MMAPI Player, RMS, FullCanvas, vibra). All 2D.
+
+## In flight (Phase 1, two lanes)
+
+- Lane A: corpus classification & Java fingerprinting (branch `lane-a`).
+- Lane B: format reverse-engineering & bounded parsers (branch `lane-b`).
+
 ## Open decisions (from the plan)
 
 1. Baseline vs naming-reference build (provisional: `handygames_en_v10`).
