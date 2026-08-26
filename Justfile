@@ -20,6 +20,13 @@ originals-verify:
 originals-verify-canfail:
     python3 tools/originals/verify.py --self-test
 
+# --- Java recovery -----------------------------------------------------------
+
+# Decompile a recovery-target build (default: builds.toml baseline) into the
+# git-ignored _reference/ tree, with jadx (primary) + cfr (cross-check).
+decompile build="":
+    python3 tools/java/decompile.py {{build}}
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.
