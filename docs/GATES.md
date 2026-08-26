@@ -1,0 +1,43 @@
+# Gates and the can-fail discipline (R3)
+
+A gate that never fails is indistinguishable from a gate that always passes.
+The single most recurring failure in the sibling `stalker-mobile` project was
+gates that were green for weeks while asserting nothing. This project adopts one
+house rule from commit 1:
+
+> **No gate is trusted until it has been shown to go red on an injected defect.**
+
+## Rules
+
+1. **Every gate ships with a can-fail proof.** Either a `--self-test` mode (see
+   `tools/originals/verify.py`) or an in-test negative control that perturbs the
+   input by one unit and confirms the assertion fails. Wire it into `just` as
+   `<gate>-canfail` where practical.
+2. **Ban the four vacuous shapes:**
+   - comparing against a quantity the tool never returns (e.g. `magick compare
+     -metric AE` prints a channel-error sum, not a pixel count; scientific
+     notation read by an int parser becomes `3`);
+   - an assertion whose subject can vanish while it still holds;
+   - a skip / self-skip that reads as a pass (no test may go green on a clean
+     checkout because a resource is absent);
+   - a ratio of a set against itself.
+3. **Build the quantity you assert on.** For image comparisons, threshold to a
+   0/1 mask and count differing pixels yourself; never parse an image tool's
+   stdout numerically.
+4. **Assert content, not proxies.** Distinct-color counts, differing-pixel
+   counts, byte equality, sample counts reaching the audio graph — never file
+   size, PNG length, or a "ready" label.
+5. **Tooling hygiene.** `--strict` + a row count on checksum verification;
+   `forbidOnly` in any browser runner; a numeric floor on any external-tool
+   parser; isolate test servers/ports per worktree.
+6. **Retired/ignored tests** carry an honest header (why + what covers it now),
+   are counted by any coverage ledger, and run by named target — never bare
+   `--ignored`.
+
+## Current gates
+
+| Gate | Command | Can-fail proof |
+| --- | --- | --- |
+| Originals provenance | `just originals-verify` | `just originals-verify-canfail` |
+
+New gates append a row here and a can-fail proof beside them.

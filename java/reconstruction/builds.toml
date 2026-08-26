@@ -1,0 +1,312 @@
+# Provenance authority for the Gothic 3: The Beginning (J2ME) corpus.
+#
+# This file is the ONE tracked owner of build provenance (rulebook R2). The
+# binary payloads themselves are never committed — they live in the private
+# `gothic-resources` sibling and are materialized into git-ignored `_originals/`
+# by `nix run .#fetch-resources`. `just originals-verify` reconciles every
+# materialized payload against the `sha256` + `bytes` table below.
+#
+# RULES
+# - Never modify the contents of a surviving archive (no repackaging,
+#   recompressing, editing). Filenames are curatorial; contents are immutable.
+# - Delete only a cryptographically proven accidental duplicate; keep meaningful
+#   aliases (same payload under two collected names) and document them.
+# - `id` is a human-readable, uniqueness-gated handle (<mod/device>_<lang>_<ver>);
+#   identity is the `sha256`, never the id or filename.
+# - `lineage`, `role`, and `language` for nested payloads are provisional and are
+#   refined in Phase 1 by the class/method fingerprint analysis.
+#
+# CORPUS SHAPE: 15 unique JAR payloads + 1 JAD + 3 ZIP wrappers, materialized as
+# 12 top-level jars (v10(4)==v10(5)), 3 top-level zips (which carry 4 further
+# unique jars + the only .jad), and one jar (284d5a5c) that appears both as a
+# top-level file and inside v10.zip.
+#
+# RENDERING/ENGINE: every build is 2D (Graphics2D; zero M3G/JSR-184 refs).
+# Resources: .mid music, numbered .png sprites, .mdl models, .lng glyph-index
+# localization tables, and extension-less packs (a c d f ldf mi Name).
+
+# ---------------------------------------------------------------------------
+# Provisional baseline: the authentic handy-games release. It carries the only
+# surviving .jad, the cleanest MIDlet name, vendor handy-games, and CLDC-1.0.
+# Confirm against the Phase-1 fingerprint analysis before locking (open dec. #1).
+baseline = "handygames_en_v10"
+naming_reference = "handygames_en_v10"   # English text justifies semantic names
+
+# ===========================================================================
+# Unique JAR payloads
+# ===========================================================================
+
+[[payload]]
+id = "handygames_en_v10"
+sha256 = "284d5a5c13f0707527b33a62f9cb9147c0ec7ab6df2c74431efd899a7b7d33ff"
+bytes = 326413
+kind = "jar"
+language = "en"
+midlet_name = "Gothic 3:TheBeginning"
+midlet_version = "1.0"
+cldc = "CLDC-1.0"
+vendor = "www.handy-games.com GmbH"
+lineage = "handygames-base"
+role = "baseline"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10.jar", "Gothic 3:TheBeginning (2008)(www.handy-games.com GmbH)(v1.0).jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10.jar", "inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10.zip"]
+companion_jad = "f1101840154ff5787640b9957b2e1d93210f502f1d4a66cf7b31ef3fed416021"
+notes = "Same payload appears top-level and inside v10.zip (meaningful alias, kept). Only build with a surviving .jad."
+
+[[payload]]
+id = "gothic3_ru_v10"
+sha256 = "d69f5a6dfb23bd1e81354f975a45e4cf16ca46b0262bb799c807920f60c30dae"
+bytes = 395053
+kind = "jar"
+language = "ru"
+midlet_name = "Gothic 3"
+midlet_version = "1.0"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "handygames-base"
+role = "variant"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(2).jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10(2).jar"]
+notes = "RU counterpart of the base; filename says EN but ships RU .lng."
+
+[[payload]]
+id = "kowal_en_v10"
+sha256 = "767a2185de985f0a065231612116cfa463eed82651e02093b6e0409fe7362d84"
+bytes = 326420
+kind = "jar"
+language = "en"
+midlet_name = "Gothic3 The Beginning by Kowal"
+midlet_version = "1.0"
+cldc = "CLDC-1.0"
+vendor = "www.handy-games.com GmbH"
+lineage = "port-kowal"
+role = "variant"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(1).jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10(1).jar"]
+
+[[payload]]
+id = "danilych_en_v10"
+sha256 = "65c9f7ff8bce84fb769745775736dadd44da3fdb286abdbffbc7b87dafac29d8"
+bytes = 340036
+kind = "jar"
+language = "en"
+midlet_name = "Gothic 3 by D@nilYcH"
+midlet_version = "1.0"
+cldc = "CLDC-1.0"
+vendor = "www.handy-games.com GmbH"
+lineage = "port-danilych-nokia"
+role = "variant"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(3).jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10(3).jar"]
+notes = "Device/vendor port: bundles Nokia DirectGraphics/FullCanvas + hellomoto fullscreen helper (13 classes). Key evidence for the engine-adapter axis."
+
+[[payload]]
+id = "danilych_ru_v10"
+sha256 = "5d30e801f765042afe9e1638103197baaa8ad9038c6813d95a60a63c31a5fc51"
+bytes = 396306
+kind = "jar"
+language = "ru"
+midlet_name = "Gothic 3 by D@nilYcH"
+midlet_version = "1.0"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "port-danilych"
+role = "variant"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(4).jar", "Gothic-3-The-Beginning_J2ME_EN_v10(5).jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10(4).jar", "_originals/Gothic-3-The-Beginning_J2ME_EN_v10(5).jar"]
+notes = "v10(4) and v10(5) are byte-identical (proven accidental duplicate); both kept as meaningful aliases."
+
+[[payload]]
+id = "tegos_ru_v10"
+sha256 = "a37900b9ae39b502d0650a538670325faf019c89d5cbf182c2f15855fcf9b4a2"
+bytes = 424675
+kind = "jar"
+language = "ru"
+midlet_name = "Gothic3 TEGOS"
+midlet_version = "1.0"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "port-tegos"
+role = "variant"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(6).jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10(6).jar"]
+
+[[payload]]
+id = "pl_en_v10"
+sha256 = "513bf05c9a7939eb1ee0e0990dcfaa9484c7a54e815497e253b6df8acdb5b78d"
+bytes = 328806
+kind = "jar"
+language = "en"
+midlet_name = "Gothic3TheBeginning"
+midlet_version = "1.0"
+cldc = "CLDC-1.0"
+vendor = "www.handy-games.com GmbH"
+lineage = "handygames-base"
+role = "variant"
+collected_as = ["Gothic3-TheBeginningPL.jar"]
+containers = ["_originals/Gothic3-TheBeginningPL.jar"]
+notes = "Collected as a Polish distribution but ships EN .lng; verify true text language in Phase 1 (open dec. #3)."
+
+[[payload]]
+id = "kron_ru_v102"
+sha256 = "f462ac635d273106a2fc05f8b0d3d4dd768b30ec10d32fa2cd0386751cf6517d"
+bytes = 546729
+kind = "jar"
+language = "ru"
+midlet_name = "Gothic 3 by Kron vol-2"
+midlet_version = "1.0.2"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "mod-kron"
+role = "expansion"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v102.jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v102.jar"]
+notes = "Fan expansion, not the authentic base — treat content differences as mod content, not recovery target."
+
+[[payload]]
+id = "kron_ru_v21"
+sha256 = "03ac9dec2a8079f8d6db36c92c66092424c280a9536a193c114a95ce7915ddb4"
+bytes = 654984
+kind = "jar"
+language = "ru"
+midlet_name = "Gothic 3 - The Beginning"
+midlet_version = "2.1"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "mod-kron"
+role = "expansion"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v21.jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v21.jar"]
+notes = "MIDlet-1 label 'Gothic 3 by Kron vol 2.1'; largest payload. Fan expansion."
+
+[[payload]]
+id = "otherworld_ru_v15"
+sha256 = "c6e1960d650024e774880b704545b040582de1a49c443c9075525ff321c29cbf"
+bytes = 439878
+kind = "jar"
+language = "ru"
+midlet_name = "nasha rasha"
+midlet_version = "1.5"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "mod-otherworld"
+role = "expansion"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v15.jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v15.jar"]
+notes = "MIDlet-1 label 'Gothic 3: Other World'. Fan expansion."
+
+[[payload]]
+id = "otherworld_ru_v19"
+sha256 = "750a54c89f67e4d08319a28893d15efdf9028227b7df26fc88201a189559b114"
+bytes = 437917
+kind = "jar"
+language = "ru"
+midlet_name = "Gothic 3: Other World"
+midlet_version = "1.9"
+cldc = "CLDC-1.1"
+vendor = "www.handy-games.com GmbH"
+lineage = "mod-otherworld"
+role = "expansion"
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v19.jar"]
+containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v19.jar"]
+
+# --- Unique jars carried only inside zip wrappers ---------------------------
+
+[[payload]]
+id = "danilych_zip_v10"
+sha256 = "f80ba311d01400c83b6730675bef2a0810e2ecb47f482476f084d18d79e13c47"
+bytes = 397189
+kind = "jar"
+language = "unknown"
+midlet_version = "1.0"
+lineage = "port-danilych"
+role = "variant"
+collected_as = ["Gothic 3 by D@nilYcH (2008)(www.handy-games.com GmbH _ supplied by Sket4er)(v1.0).jar"]
+containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10(1).zip"]
+supplier = "Sket4er"
+notes = "Distinct from danilych_en/ru_v10; classify language + lineage in Phase 1."
+
+[[payload]]
+id = "danilych_zip_v10a"
+sha256 = "5cfe204c3950b613e081bbc5f3be15560f67bdbb1bfc19b36d9f93b97a4a787e"
+bytes = 475122
+kind = "jar"
+language = "unknown"
+midlet_version = "1.0"
+lineage = "port-danilych"
+role = "variant"
+collected_as = ["Gothic 3 by D@nilYcH (2008)(www.handy-games.com GmbH _ supplied by Sket4er)(v1.0)(a).jar"]
+containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10(1).zip"]
+supplier = "Sket4er"
+notes = "The '(a)' paired variant; keep both members of the pair."
+
+[[payload]]
+id = "gothic3_zip_v10"
+sha256 = "3f92345a6357339fdb1f6e6438747ae190d82e6654ba3eca792b5015384853dc"
+bytes = 399057
+kind = "jar"
+language = "unknown"
+midlet_version = "1.0"
+lineage = "handygames-base"
+role = "variant"
+collected_as = ["Gothic3 (2008)(www.handy-games.com GmbH)(v1.0).jar"]
+containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10(2).zip"]
+
+[[payload]]
+id = "gothic3_zip_v10a"
+sha256 = "4d597c5340618a77bbb9602a3212637ef3a4917fcb044a3e75d2a483f4212673"
+bytes = 404219
+kind = "jar"
+language = "unknown"
+midlet_version = "1.0"
+lineage = "handygames-base"
+role = "variant"
+collected_as = ["Gothic3 (2008)(www.handy-games.com GmbH)(v1.0)(a).jar"]
+containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10(2).zip"]
+notes = "The '(a)' paired variant."
+
+# ===========================================================================
+# JAD companion (text metadata; carries no bytecode)
+# ===========================================================================
+
+[[payload]]
+id = "handygames_en_v10_jad"
+sha256 = "f1101840154ff5787640b9957b2e1d93210f502f1d4a66cf7b31ef3fed416021"
+bytes = 759
+kind = "jad"
+language = "en"
+lineage = "handygames-base"
+role = "companion"
+collected_as = ["Gothic 3:TheBeginning (2008)(www.handy-games.com GmbH)(v1.0).jad"]
+containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10.zip"]
+companion_of = "284d5a5c13f0707527b33a62f9cb9147c0ec7ab6df2c74431efd899a7b7d33ff"
+notes = "Only surviving JAD in the corpus."
+
+# ===========================================================================
+# ZIP wrappers (immutable distribution containers; preserved for provenance)
+# ===========================================================================
+
+[[container]]
+id = "zip_v10"
+sha256 = "c3169c18f0c43f811d34816f5c37597b9f59da3047a2589d24f65c6f5525f678"
+bytes = 325332
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10.zip"]
+holds = ["284d5a5c13f0707527b33a62f9cb9147c0ec7ab6df2c74431efd899a7b7d33ff", "f1101840154ff5787640b9957b2e1d93210f502f1d4a66cf7b31ef3fed416021"]
+notes = "Original jar+jad distribution wrapper."
+
+[[container]]
+id = "zip_v10_1"
+sha256 = "568c3dabf782bf257414fd620a73682324312ef22369146b6d495afef67aec1c"
+bytes = 865062
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(1).zip"]
+holds = ["f80ba311d01400c83b6730675bef2a0810e2ecb47f482476f084d18d79e13c47", "5cfe204c3950b613e081bbc5f3be15560f67bdbb1bfc19b36d9f93b97a4a787e"]
+supplier = "Sket4er"
+notes = "Carries the D@nilYcH v1.0 + v1.0(a) pair."
+
+[[container]]
+id = "zip_v10_2"
+sha256 = "f08312718b74a21351c071f42c42c863cd172460465e3757a0f438fa0c271659"
+bytes = 758152
+collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(2).zip"]
+holds = ["3f92345a6357339fdb1f6e6438747ae190d82e6654ba3eca792b5015384853dc", "4d597c5340618a77bbb9602a3212637ef3a4917fcb044a3e75d2a483f4212673"]
+notes = "Carries the Gothic3 v1.0 + v1.0(a) pair."

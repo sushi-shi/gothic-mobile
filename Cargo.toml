@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gothic-formats",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "CC0-1.0"
+repository = "https://github.com/OWNER/gothic-mobile"
+
+# Foundational dependencies are pinned here so one version is chosen across the
+# whole workspace (rulebook R14). Add crates with `dep = { workspace = true }`.
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "2"
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+
+# Debug assertions catch the wrapping/overflow divergences the transliteration
+# must reproduce faithfully (rulebook R8) — keep them on in dev.
+[profile.dev]
+overflow-checks = true

@@ -1,0 +1,15 @@
+[package]
+name = "gothic-formats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Bounded parsers for the original Gothic 3 J2ME binary resources (.mdl, .lng,
+# and the extension-less packs). Every parser MUST reject malformed/truncated
+# input without panicking (rulebook: parsers reject bad input) and be tested
+# against every applicable unique corpus blob.
+
+[dependencies]
+thiserror = { workspace = true }
+
+[dev-dependencies]

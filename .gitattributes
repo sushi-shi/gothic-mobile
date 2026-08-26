@@ -1,0 +1,6 @@
+# Normalize line endings for text; the corpus binaries are never committed.
+* text=auto
+*.rs   text diff=rust
+*.toml text
+*.py   text diff=python
+*.md   text
