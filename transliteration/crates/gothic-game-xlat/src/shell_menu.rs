@@ -300,21 +300,28 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
 
 /// `HG.g:(I)I` (jadx `g(int)`) — `measure_menu_height`. Sum the pixel heights of
 /// the menu's rows for the scroll extent. Simple label/decorative rows contribute
-/// 0; the font-MEASURED row types (`50/100..=105/108/109`) reach the text-metrics
-/// subsystem (a recorded boundary). Also refreshes `menu_row_count`. Shape
-/// `[ishl, iadd, iinc, iadd, iadd, iinc, ishl, iadd, iand, i2b, iadd, iadd, iadd,
-/// iadd, iadd, iinc]`.
+/// 0; a plain label row (100/101) measures to `paint_menu_item`'s height
+/// (`font_metrics[2]`-based, no pixels drawn with a null graphics). The remaining
+/// font-measured row types (`50/102/103/104/105/108/109`) reach the word-wrap /
+/// list text-metrics subsystem and stay recorded boundaries. Also refreshes
+/// `menu_row_count`. Shape `[ishl, iadd, iinc, iadd, iadd, iinc, ishl, iadd, iand,
+/// i2b, iadd, iadd, iadd, iadd, iadd, iinc]`.
 pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
-    let i_a = 0i32; // int iA = 0 — only the (boundary) measured rows add to it
+    let mut i_a = 0i32; // int iA = 0
     g.shell.menu_row_count = menu_row_count(g, i2); // f45p = j(i2)
     let f45p = g.shell.menu_row_count;
     let mut i4 = 0i32;
     while i4 < f45p {
         let row_type = g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(2)) as usize];
         match row_type {
-            50 | 100 | 101 | 102 | 103 | 104 | 105 | 108 | 109 => {
+            // 100/101: iA += a(null, null, 0, false) — the label row height.
+            100..=101 => {
+                i_a =
+                    i_a.wrapping_add(crate::shell_paint::paint_menu_item(g, None, None, 0, false));
+            }
+            50 | 102 | 103 | 104 | 105 | 108 | 109 => {
                 boundary!(
-                    "measure_menu_height: a font-measured row reaches the text-metrics subsystem"
+                    "measure_menu_height: a list/word-wrapped row reaches the text-metrics subsystem"
                 )
             }
             _ => {} // 106/107 items and 2..6 decorative rows: no measured height.

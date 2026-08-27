@@ -22,6 +22,8 @@
 
 use gothic_jvm::{ishr, java_div, JavaError};
 
+use gothic_me::graphics::{Graphics, TOP_LEFT};
+
 use crate::game::Game;
 use crate::jio::ByteSource;
 
@@ -555,4 +557,140 @@ fn read_off_resource(g: &mut Game, i2: i32, off_bytes: Vec<i8>) -> Result<(), Ja
 /// A recorded render/preload boundary this increment does not model.
 fn boundary_err(what: &'static str) -> JavaError {
     JavaError::IllegalArgument(what)
+}
+
+// ===========================================================================
+// Sprite frame drawing (`c.a` overload family)
+// ===========================================================================
+
+/// `c.a:(IIIILjavax/microedition/lcdui/Graphics;)V` — `draw_sprite_frame`. Blit
+/// frame `frame` of sprite `sprite` at `(x, y)` with no transform. The 5-arg
+/// entry the menu paint uses; forwards to the private 9-arg with
+/// `i5=0, i7=0, i8=0, i9=0` (the identity transform).
+pub fn draw_sprite_frame(g: &Game, gfx: &mut Graphics, x: i32, y: i32, sprite: i32, frame: i32) {
+    draw_sprite(g, gfx, x, y, sprite, 0, frame, 0, 0, 0);
+}
+
+/// `c.a:(IIIIIILjavax/microedition/lcdui/Graphics;)V` — the 7-arg entry: `x, y,
+/// sprite, i5, frame, transform`. Used by the menu background for a mirrored
+/// divider (`transform = 2`), which is reference-gated.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_sprite_frame_t(
+    g: &Game,
+    gfx: &mut Graphics,
+    x: i32,
+    y: i32,
+    sprite: i32,
+    i5: i32,
+    frame: i32,
+    transform: i32,
+) {
+    draw_sprite(g, gfx, x, y, sprite, i5, frame, transform, 0, 0);
+}
+
+/// `c.a:(IIIIIIIILjavax/microedition/lcdui/Graphics;)V` — the private draw. Only
+/// the identity transform (`transform == 0`, `i8 == i9 == 0`) is painted, via a
+/// plain `drawImage` of the atlas clipped to the frame's rectangle — which is
+/// exactly what `DirectGraphics.drawImage(img, x, y, TOP|LEFT, 0)` does (manip 0 =
+/// no flip/rotate). The scale block (`i8|i9 != 0`) and every non-zero transform
+/// (`FLIP_*`/`ROTATE_*`, which pass a non-zero Nokia manipulation) are
+/// **REFERENCE-GATED** (R10, D23): their exact row order / anchor handling must be
+/// pinned against the reference before implementation, never guessed, so they are
+/// omitted here rather than painted wrong. The identity path covers the main
+/// menu's item buttons, its non-mirrored frame corners, and the footer arrows.
+///
+/// Numeric shape (identity path): `[imul, iadd, ... iadd, ineg, iadd]` — the
+/// `i10 = frame*7` stride, the `x + off5` / `y + off6` placement, and the
+/// `- srcX` / `- srcY` atlas offsets, all short-widened.
+#[allow(clippy::too_many_arguments)]
+fn draw_sprite(
+    g: &Game,
+    gfx: &mut Graphics,
+    x: i32,
+    y: i32,
+    sprite: i32,
+    _i5: i32,
+    frame: i32,
+    transform: i32,
+    i8: i32,
+    i9: i32,
+) {
+    let i10 = frame.wrapping_mul(7); // i6 * 7
+    let regions = match g
+        .canvas
+        .sprite_regions
+        .get(sprite as usize)
+        .and_then(|r| r.as_ref())
+    {
+        Some(r) => r,
+        None => return, // f176c[i4] == null (or i4 out of range)
+    };
+    // Guard: valid page, in-range frame stride, and a decoded page image.
+    let page_id = g
+        .canvas
+        .sprite_meta
+        .get((sprite.wrapping_mul(11).wrapping_add(3)) as usize);
+    let has_image = g
+        .canvas
+        .sprite_frames
+        .get(sprite as usize)
+        .and_then(|row| row.as_ref())
+        .and_then(|row| row.first())
+        .map(|slot| slot.is_some())
+        .unwrap_or(false);
+    if page_id.copied() == Some(-1)
+        || sprite < 0
+        || i10 < 0
+        || i10 >= regions.len() as i32
+        || !has_image
+    {
+        return;
+    }
+
+    // The scale block and any non-identity transform are reference-gated (R10).
+    if i8 != 0 || i9 != 0 || transform != 0 {
+        // Omitted, not guessed: the Nokia manipulated blit's pixel semantics are
+        // pinned against the reference before implementation (D23). The identity
+        // draws below still paint.
+        return;
+    }
+
+    // Identity transform: clip to the frame's destination rectangle, then blit the
+    // whole atlas so only the frame's source sub-rectangle shows.
+    let src_x = regions[(i10 + 1) as usize] as i32;
+    let src_y = regions[(i10 + 2) as usize] as i32;
+    let frame_w = regions[(i10 + 3) as usize] as i32;
+    let frame_h = regions[(i10 + 4) as usize] as i32;
+    let off_x = regions[(i10 + 5) as usize] as i32;
+    let off_y = regions[(i10 + 6) as usize] as i32;
+    let dest_x = x.wrapping_add(off_x); // i27
+    let dest_y = y.wrapping_add(off_y); // i28
+
+    let img = match g
+        .canvas
+        .sprite_frames
+        .get(sprite as usize)
+        .and_then(|row| row.as_ref())
+        .and_then(|row| row.first())
+        .and_then(|slot| slot.as_ref())
+    {
+        Some(img) => img,
+        None => return,
+    };
+
+    // Save the clip, blit under a clip that exposes only the frame, restore it.
+    let (cx, cy, cw, ch) = (
+        gfx.clip_x(),
+        gfx.clip_y(),
+        gfx.clip_width(),
+        gfx.clip_height(),
+    );
+    gfx.clip_rect(dest_x, dest_y, frame_w, frame_h);
+    gfx.draw_image(
+        img,
+        dest_x.wrapping_sub(src_x),
+        dest_y.wrapping_sub(src_y),
+        TOP_LEFT,
+    );
+    gfx.set_clip(cx, cy, cw, ch);
 }

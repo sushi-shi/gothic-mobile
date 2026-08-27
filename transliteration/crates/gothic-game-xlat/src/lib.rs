@@ -47,6 +47,7 @@ pub mod level_load_task;
 pub mod rms;
 pub mod shell_localization;
 pub mod shell_menu;
+pub mod shell_paint;
 pub mod shell_random;
 pub mod shell_resource;
 pub mod shell_serialization;

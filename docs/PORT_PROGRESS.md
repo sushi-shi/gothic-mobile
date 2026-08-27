@@ -420,6 +420,86 @@ and allocates `scroll_region_table[165]` / `font_offset_table[45]`.
 - **`read_long`** (`jio.rs`): big-endian round-trip incl. `-1` / `i64::MIN`
   (sign-extended top byte); a short buffer raises EOF.
 
+## Increment 6 (Phase 3)
+
+The **RENDER** increment — the first runnable frame. `Image.createImage(byte[])`
+lands in `gothic-me`, the packed `/i` sprite atlas decodes into device images,
+and the main-menu `paint_menu` (`HG.m26a`) paints them into a framebuffer. Boot →
+build menu → paint now yields a non-blank frame (42 distinct colours, all 114
+flagged sprites decoded from `_originals`). Retires the D22 `load_sprite_frame`
+sprite-atlas boundary, the `measure_menu_height` label-row (100/101) boundary, and
+the `c.S` `init_sprite_atlas` half of the engine-build boundary.
+
+### gothic-me — `Image.createImage` PNG decode (`image.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `Image.createImage([B)` | `create_image` | implemented | PNG → ARGB via `EXPAND \| STRIP_16` exactly as `gothic-content::decode` (paletted/`tRNS` corpus shape); malformed → `IllegalArgument` (R10). |
+| `Image.createImage([BII)` | `create_image_region` | implemented | The offset/length overload the sprite loader calls; out-of-range bounds → `ArrayIndexOutOfBounds`. |
+| `Graphics.drawRect`/`getClip*` | — | implemented | `graphics.rs`: `draw_rect` (inclusive-edge 4-line outline) and `clip_x/y/width/height` (user-space), needed by the sprite blit's clip save/restore. |
+
+### c — GameCanvas sprite atlas (`sprite.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.S:()V` | `init_sprite_atlas` | ported | Opens `/i`, sizes `image_read_buffer`, flags present pages (`\|= 4`), schedules persistent preloads. Retires the `c.S` init boundary. |
+| `c.b:(II)Z` | `read_packed_sprite` | ported | The stateful forward-seek over the `/i` cursor (`ByteSource` on `Game`); copies a page's PNG into the buffer. Preload path (`dest == -1`) is a boundary. shape `[isub,imul,iadd,i2s,imul,imul,i2s,iinc,i2l,iadd,i2l]`. |
+| `c.c:(II)Z` | `load_sprite_frame` | ported | `createImage(buf,0,len)` decode + `.off`/synthesized-grid region table. Retires D22's sprite-atlas boundary. |
+| `c.l:(I)Z` | `load_sprite_frame_default` | ported | Thin `load_sprite_frame(i2,0)`. |
+| `c.g:(II)V` | `mark_sprite_request` | ported | Sets `sprite_load_flags` bits (preload bookkeeping). |
+| `c.a:(ZII)V` | `schedule_preloads` | ported | Compacts + insertion-sorts the requested sprites by page id. |
+| `c.a:(IIII…Graphics)V` | `draw_sprite_frame` (+ `_transformed`/`_impl`) | ported (identity) + boundary | Identity transform paints via clip + `drawImage`; flip/rotate/scale are reference-gated (D23). |
+
+### HG — GameShell menu paint (`shell_paint.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `HG.a:(Graphics)V` (m26a) | `paint_menu` | ported (main-menu arms) | Background + 100/101 label rows + footer; list/measured/submenu/icon arms (1/5/6/50/102/103/104/105/106/107/108/109) are recorded boundaries. |
+| `HG.b:(Graphics)V` | `paint_menu_background` | ported | Full fill (F[8]) + frame rects + corner/title/divider sprites; the titled-submenu header (id ≠ 0) is a boundary. |
+| `HG.a:(Graphics,String,I,Z)I` | `paint_menu_item` | ported | Highlight bar (selected) / scroll region + deferred label; the null-graphics measure path feeds `measure_menu_height`. Retires that 100/101 boundary. |
+| `HG.a:(Graphics)I` | `paint_menu_footer` | ported | Selection-indicator (135) + scroll arrows (149). |
+| `HG.a:(III)V` | `scroll_to_selected` | ported | Nudges `menu_scroll_baseline` to keep the selected row visible. |
+| `HG.a:()[I` (m1a) | `load_palette` | ported | Reads the `/c` palette pack into `color_palette`. |
+
+### c — recorded boundaries this increment
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.a:(…)V` transforms 1–7 / scale | sprite flip/rotate/scale | reference-gated (D23) | Nokia `DirectGraphics` manipulated blit — pixel order pinned against the reference before implementation, never guessed. Omitted (menu-frame mirrored dividers). |
+| `c.a:(String,…)` / `c.r` | atlas text | text-metrics (D22/D25) | The word-wrap/glyph-atlas renderer; label positions computed, glyphs deferred (same discipline as system-font `drawString`). |
+| `c.n:(I)Z` (`load_png_asset`) | standalone `.png` | render | Splash/loading-image loader; not on the menu path. |
+
+### New owner fields (R4)
+
+`GameCanvas` gained `image_read_len` (`c.E:I`) and `last_loaded_sprite`
+(`c.U:I`), both in `symbols.toml`; `sprite_frames` (`c.a:[[Image`),
+`sprite_regions` (`c.c:[[S`), and `sprite_index_stream` (`c.a:DataInputStream`)
+were retyped from `Unmodeled` placeholders to concrete `Image`/`ByteSource`;
+`fonts` (`c.a:[Font`) now holds a real device `Font`. `GameShell` gained the six
+`paint_menu` scroll-state fields `paint_can_scroll_down/up` (`HG.i/n:Z`),
+`paint_row_emitted` (`HG.g:Z`), `paint_first_hidden_row` (`HG.o:I`),
+`paint_last_drawn_row` (`HG.d:I`), and `paint_scroll_marker_row` (`HG.D:I`) —
+behavioral homes (D24, not yet `symbols.toml`: written by the paint, consumed only
+by the unported scroll nav).
+
+### Increment 6 verification
+
+- **`createImage`** (`gothic-me/image.rs`): RGBA + paletted/`tRNS` decode, an
+  embedded/offset region slice, and each rejection control (malformed →
+  `IllegalArgument`, bad bounds → `ArrayIndexOutOfBounds`), never a panic.
+- **Sprite-atlas oracle** (`tests/sprite_oracle.rs`, `_originals`): the stateful
+  `/i` seek extracts byte-identical PNGs to the independent
+  `gothic_formats::pack::ImagePack` for every flagged page (114 sprites), images
+  decode with their sizes written back, grid region tables are `count*7` shorts.
+  R3: extracted bytes are page-specific (a wrong page mismatches); a load without
+  `init_sprite_atlas` fails cleanly.
+- **First rendered frame** (`tests/first_frame.rs`, `_originals`): boot (real
+  `/a`+`/i`+`/c`) → `set_menu_state(0)` → preload → `paint_menu` into a `gothic-me`
+  framebuffer yields 42 distinct colours over a background fill (F[8]) with the
+  selected row's highlight bar (F[10]) as a foreground region inside the menu
+  content rectangle. R3 can-fail: the SAME assertions FAIL on an unpainted (blank
+  white) framebuffer — proving the gate rejects a blank frame.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -540,7 +620,38 @@ observable result is unchanged for valid inputs.
   106/107 rows) never hits one, so the model builds fully. `load_sprite_frame`
   (`c.l`) and `engine_build` (`c.S`) are the sprite-atlas / engine-build
   boundaries behind `enter_state(5)` and `boot_engine`. Deferred to the
-  render / engine increments.
+  render / engine increments. **Increment 6 update:** the `load_sprite_frame`
+  sprite-atlas boundary and the `measure_menu_height` label-row (100/101) boundary
+  are RETIRED (ported). The list word-wrap (`f44c`), the per-menu-id content
+  builders, and the remaining measured row types stay boundaries.
+- **D23 — reference-gated sprite transforms (increment 6).** The sprite blit
+  `c.a(…)` reaches the Nokia `DirectGraphics.drawImage(img, x, y, anchor,
+  manipulation)` for every draw. Manipulation 0 (identity, `i7 == 0` and `i8 ==
+  i9 == 0`) is a plain source-over blit clipped to the frame rectangle and is
+  ported faithfully. The non-identity transforms — the flip/rotate cases (`i7` 1–7,
+  which pass a non-zero Nokia manipulation) and the `i8`/`i9` scale block — decide
+  exact pixel row order / anchor handling that must be pinned against the reference
+  before implementation (R10, the `direct.rs` discipline). They are **omitted, not
+  guessed**: `draw_sprite_frame` returns without drawing for a gated transform, so
+  the paintable content still renders. The only main-menu casualty is the mirrored
+  divider decoration in `paint_menu_background` (two `transform = 2` draws); the
+  non-mirrored twin and all other frame sprites paint. Retire when the Nokia blit
+  semantics are pinned.
+- **D24 — paint scroll-state as behavioral homes (increment 6).** `paint_menu`
+  writes six `HG` statics (`f48i`/`f49n`/`f50g` bools, `f52o`/`f51d`/`D` ints)
+  tracking whether the content scrolls past the window and which rows drew. They
+  are written by the paint but consumed only by the not-yet-ported scroll nav, so
+  — following the D21 precedent — they get behavioral homes on `GameShell`
+  (`paint_can_scroll_down/up`, `paint_row_emitted`, `paint_first_hidden_row`,
+  `paint_last_drawn_row`, `paint_scroll_marker_row`) rather than `symbols.toml`
+  yet. Promote them when the scroll nav lands and their roles are confirmed.
+- **D25 — bitmap-atlas text deferred (increment 6).** The menu label text draw
+  (`c.a(String,…)` via the row label and `c.r`) is the word-wrap / glyph-atlas
+  renderer — a D22 text-metrics subsystem. The paint computes the label's box (the
+  highlight bar / scroll region are drawn) but the glyphs are NOT painted, the same
+  discipline `Graphics::draw_string` already applies to system-font glyphs (device
+  glyphs unrecovered). The first frame therefore carries the menu chrome and
+  selection but no label pixels; the text increment retires this.
 
 ## Verification (this increment)
 
@@ -604,18 +715,25 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 5 ported the **menu subsystem** (`shell_menu.rs`) and retired the
-`enter_state(5)` / `boot_engine` menu boundaries: `set_menu_state` builds a
-constructed main-menu STATE (labels, count, selection, layout). The two
-subsystems the surviving boundaries now name:
+Increment 6 ported the **render path** (`sprite.rs`, `shell_paint.rs`,
+`gothic-me/image.rs`): `createImage`, the `/i` sprite-atlas loader, and
+`paint_menu` paint the main menu into a framebuffer — the first runnable frame.
+The surviving fronts:
 
-- **Render (the recommended next step; unblocks the menu on screen + the two new
-  boundaries).** The menu MODEL exists but nothing paints it. Port the menu paint
-  (`HG.m26a`, `paint`) and the text-metrics leaves the menu-model boundaries
-  named — the word-wrap `HG.a:(String,Font,I[,I])` and the row-measure
-  `a(Graphics,…)` overloads — then `load_sprite_frame` (`c.l:(I)Z`, the sprite
-  atlas: `Image.createImage` + `.off`). This retires D22's word-wrap / measure /
-  sprite boundaries. Gate against browser pixels per docs/RENDERING_TESTS.md.
+- **Input + menu nav (the recommended next step; makes the painted menu
+  interactive).** `keyPressed`/`keyReleased`/`process_key_edges`/`is_action`
+  (NAMING order 4d) and the menu nav (`HG.e()`/`HG.o()`/`HG.i()` over the built
+  model, plus `n()` and `q(int)` action dispatch) — this consumes the D24 paint
+  scroll-state and drives `set_menu_state` between screens. Then a paint→input→
+  paint loop is demonstrable end-to-end.
+- **The bitmap-atlas TEXT (retires D25 + the remaining D22 text-metrics
+  boundaries).** The word-wrap `HG.a:(String,Font,I[,I])` and the atlas glyph
+  renderer `c.a(String,…)`/`c.r` — paint the menu LABELS (currently deferred),
+  unblocking the list/measured menu screens (save slots, settings, dialogue) and
+  the `f44c` word-wrap. Gate against browser pixels per docs/RENDERING_TESTS.md.
+- **The reference-gated sprite blits (retires D23).** Pin the Nokia
+  `DirectGraphics` flip/rotate/scale pixel semantics against the reference, then
+  paint the mirrored menu-frame dividers and any transformed sprites.
 - **The level build (unblocks `load_map` + `boot_engine`'s `engine_build`).**
   `c.S` (`engine_build`) + `c.s`, then `a.q()` (reset), `c.o()`, `build_level`
   (`a.c:(II)V`) and its ~20 `c.*` builders, `build_entity_table` (`a.o:()V`) with

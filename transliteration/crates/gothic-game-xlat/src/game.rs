@@ -256,6 +256,26 @@ pub struct GameShell {
     pub menu_row3_f0: i32,
     pub menu_row3_f1: i32,
     pub menu_row3_f3: i32,
+    /// `HG.i: Z` (jadx `f48i`) — the menu paint found a row below the selection
+    /// (a down-scroll is possible). Written by `paint_menu`; consumed by the
+    /// not-yet-ported scroll nav. Behavioral home (D24). Distinct from the
+    /// `HG.i: Z` in_game flag? No — `f48i` is the paint's own bool.
+    pub paint_can_scroll_down: bool,
+    /// `HG.n: Z` (jadx `f49n`) — a list row scrolled above the selection (an
+    /// up-scroll is possible). Paint-only; behavioral home (D24).
+    pub paint_can_scroll_up: bool,
+    /// `HG.g: Z` (jadx `f50g`) — a paint row was emitted this pass. Paint-only;
+    /// behavioral home (D24).
+    pub paint_row_emitted: bool,
+    /// `HG.o: I` (jadx `f52o`, init -1) — the first row index past the visible
+    /// window. Paint-only; behavioral home (D24).
+    pub paint_first_hidden_row: i32,
+    /// `HG.d: I` (jadx `f51d`, init -1) — the last row the paint drew. Paint-only;
+    /// behavioral home (D24).
+    pub paint_last_drawn_row: i32,
+    /// `HG.D: I` (init -1) — the list row that triggered an up-scroll marker.
+    /// Paint-only; behavioral home (D24).
+    pub paint_scroll_marker_row: i32,
 
     // --- platform + context register + singletons ---
     /// `HG.a: Ljava/util/Random;` — the single RNG behind `random_*`.
@@ -460,8 +480,11 @@ pub struct GameCanvas {
     // --- rendering ---
     /// `c.F: [I` — the color palette.
     pub color_palette: Vec<i32>,
-    /// `c.a: [Ljavax/microedition/lcdui/Font;` — the 3 fonts.
-    pub fonts: Vec<Option<Unmodeled>>,
+    /// `c.a: [Ljavax/microedition/lcdui/Font;` (jadx `f100a`) — the 3 device
+    /// fonts `load_fonts` (`HG.m2a`) builds; slot 2 is the menu-item font the paint
+    /// sets before drawing a row label. `None` = the pre-init `getDefaultFont`
+    /// placeholder each slot starts as.
+    pub fonts: Vec<Option<gothic_me::Font>>,
     /// `c.f: [I` — per-font packed metrics.
     pub font_metrics: Vec<i32>,
     /// `c.f: [S` (jadx `f107f`, `new short[165]`) — 15 scroll/layout regions of

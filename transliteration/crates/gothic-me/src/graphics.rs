@@ -153,6 +153,40 @@ impl<'a> Graphics<'a> {
         });
     }
 
+    /// `getClipX()` — the clip's left edge in the current (translated) coordinate
+    /// system (MIDP returns user-space; the stored clip is target-space).
+    pub fn clip_x(&self) -> i32 {
+        self.clip.x - self.tx
+    }
+
+    /// `getClipY()` — the clip's top edge in user space.
+    pub fn clip_y(&self) -> i32 {
+        self.clip.y - self.ty
+    }
+
+    /// `getClipWidth()`.
+    pub fn clip_width(&self) -> i32 {
+        self.clip.w
+    }
+
+    /// `getClipHeight()`.
+    pub fn clip_height(&self) -> i32 {
+        self.clip.h
+    }
+
+    /// `drawRect(x, y, w, h)` — the 1px outline of a `w+1 × h+1` rectangle (MIDP's
+    /// inclusive-edge convention: the far edges sit at `x+w` / `y+h`), current
+    /// opaque color, clipped. A negative width or height draws nothing.
+    pub fn draw_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        if w < 0 || h < 0 {
+            return;
+        }
+        self.draw_line(x, y, x + w, y); // top
+        self.draw_line(x, y + h, x + w, y + h); // bottom
+        self.draw_line(x, y, x, y + h); // left
+        self.draw_line(x + w, y, x + w, y + h); // right
+    }
+
     /// `fillRect(x, y, w, h)` with the current (opaque) color.
     pub fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
         let r = Rect {

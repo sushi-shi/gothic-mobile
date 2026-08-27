@@ -11,7 +11,14 @@ Usage counts (baseline) in parentheses.
 ## Graphics & rendering
 - `javax.microedition.lcdui.Graphics` (75) — the core 2D API: clip, translate,
   `drawImage`, `drawRegion`, `fillRect`, `drawLine`, `setColor`, `drawString`.
-  This is the hot path; model it over an ARGB framebuffer.
+  This is the hot path; model it over an ARGB framebuffer. **IMPLEMENTED**
+  (`graphics.rs`): color/translate/clip (`setClip`/`clipRect` + the `getClipX/Y/
+  Width/Height` accessors), `fillRect`, `drawLine`, `drawRect` (inclusive-edge
+  `w+1 × h+1` outline), `drawImage` (anchor-resolved source-over blit), `setFont`,
+  and `drawString` anchor positioning. The sprite blit clips to a frame rectangle
+  then `drawImage`s the atlas page — the identity (`manipulation 0`) form of the
+  Nokia `DirectGraphics.drawImage`. `drawRegion` and the DirectGraphics
+  flip/rotate/scale blits stay reference-gated (D23).
 - `com.nokia.mid.ui.DirectGraphics` (36) + `DirectUtils.getDirectGraphics` (12)
   — Nokia extended drawing: `drawPixels`/`getPixels` with explicit pixel formats,
   `drawTriangle`, `fillPolygon`, manipulated-image draw (flips/rotations). Model

@@ -133,6 +133,23 @@ Port bottom-up so a callee is always already ported; consult
   `aC:I`, `screen_height` `l:I`). `load_sprite_frame` (`c.l:(I)Z`) and
   `engine_build` (`c.S:()V`) / `c.s` stay boundaries (the render / engine-build
   increment). `validate_symbols --check` = **341** named members.
+- **`c`/`HG` RENDER path transliterated** (increment 6): the sprite atlas and menu
+  paint are now named and ported — `init_sprite_atlas` (`c.S:()V`),
+  `read_packed_sprite` (`c.b:(II)Z`), `load_sprite_frame` (`c.c:(II)Z`),
+  `load_sprite_frame_default` (`c.l:(I)Z`), `mark_sprite_request` (`c.g:(II)V`),
+  `schedule_preloads` (`c.a:(ZII)V`), and the sprite blit `draw_sprite_frame`
+  (`c.a:(IIIILGraphics;)V`) with its `_transformed` (`(IIIIIILGraphics;)V`) and
+  `_impl` (`(IIIIIIIILGraphics;)V`) overloads; on `HG`, `paint_menu`
+  (`a:(LGraphics;)V`, m26a), `paint_menu_background` (`b:(LGraphics;)V`),
+  `paint_menu_item` (`a:(LGraphics;LString;IZ)I`), `paint_menu_footer`
+  (`a:(LGraphics;)I`), `scroll_to_selected` (`a:(III)V`), and `load_palette`
+  (`a:()[I`, m1a). New field homes named: `image_read_len` (`c.E:I`) and
+  `last_loaded_sprite` (`c.U:I`); `sprite_frames`/`sprite_regions`/
+  `sprite_index_stream`/`fonts` retyped to concrete `Image`/`ByteSource`/`Font`.
+  The six `paint_menu` scroll-state statics (`HG.i/n/g:Z`, `HG.o/d/D:I`) are
+  behavioral homes (D24, not the ledger). Reference-gated: the flip/rotate/scale
+  sprite transforms (D23) and the bitmap-atlas text (D25) stay boundaries.
+  `validate_symbols --check` = **355** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator
