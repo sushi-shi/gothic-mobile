@@ -265,25 +265,185 @@ pub fn entity_predicates(g: &Game, i6: usize) -> EntityPredicates {
     }
 }
 
+/// `c.b:(IZ)V` — `acquire_target`, the aggro/target-**selection** the flag-gated tree
+/// runs as `b(i6, z10)` (jadx `b(int, boolean)`). A creature scans for a target within
+/// its aggro range (`def[11] * 4096`, squared, via [`crate::world::dist_sq`]) and, on a
+/// hit, stores the target's tile as its `col 22` waypoint ([`crate::world::entity_combat_tile`])
+/// and the target's id in `col 20`'s low half — the AI link the move arm then pursues.
+///
+/// Three mutually-sequenced scans, faithful to `c.b`:
+/// * **The player.** A non-hostile creature (`col13 & 128 == 0` and `!j(i6)`) targets the
+///   player (`c.w`) when the player is in range and alive. This is the D33 arm — it is
+///   how an idle creature acquires the protagonist and begins to pursue.
+/// * **Allied sweep** (`z10 && col13 & 128 == 0`): scan `npc_entities` for a def-flag-8 /
+///   hostile creature on a different faction (`def[1]`), gated by [`crate::world::can_target`].
+/// * **Hostile sweep** (`j(i6) || col13 & 128`): scan `npc_entities` for a non-hostile
+///   (`!j`) target, gated by [`crate::world::can_target`].
+///
+/// On a match `col13 & 512` is cleared and `col20`'s low half set to the id; on a miss
+/// `col20` low := `0xFFFF` (no link) and `col13 & 0x8000` cleared. When the acquired id
+/// differs from the previously-linked one, the per-target anim timer `col 26` resets to
+/// `0x0015_0000` and `col13 & 0x8000` clears — and, when the creature carries a weapon
+/// (`col14 >= 0`), its attack range `col 29` is refreshed from `k(i[col14])`, an
+/// unmodeled weapon-def read that is a recorded boundary (increment 16).
+///
+/// R8: `def[11] * 4096` is an `int` product (wrap) widened to `long` for the squared
+/// range compare; every id/flag operand is `int`, the ids narrowed through signed `short`.
+fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
+    let def_id = g.canvas.npc_entities[i2][11] as usize;
+    // long j2 = iArr[11] * 4096;  — the aggro range (int product, widened).
+    let range = g.canvas.npc_defs[def_id][11].wrapping_mul(4096) as i64;
+    let range_sq = range.wrapping_mul(range);
+    let self_v = [g.canvas.npc_entities[i2][4], g.canvas.npc_entities[i2][5]];
+    // (short) (f112a[q[i2][11]][1] & 0xFFFF) — this creature's faction key.
+    let self_faction = (g.canvas.npc_defs[def_id][1] & 0xFFFF) as i16 as i32;
+    // short s2 = -1;  — the acquired target id (a signed short), -1 == none.
+    let mut s2: i32 = -1;
+
+    // --- the player scan (the D33 arm) ---
+    if (g.canvas.npc_entities[i2][13] & 128) == 0 && !entity_def_type_is_hostile(g, i2) {
+        let py = [g.canvas.player_state[4], g.canvas.player_state[5]];
+        if crate::world::dist_sq(&self_v, &py) <= range_sq
+            && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0
+        {
+            let wp = crate::world::entity_combat_tile(g, &g.canvas.player_state.clone());
+            g.canvas.npc_entities[i2][22] = wp;
+            s2 = (g.canvas.player_state[2] & 0xFFFF) as i16 as i32;
+        }
+    }
+
+    // --- the allied / hostile creature sweeps ---
+    if z2 && (g.canvas.npc_entities[i2][13] & 128) == 0 {
+        for i3 in 0..g.canvas.npc_entities.len() {
+            if i3 == i2 {
+                continue;
+            }
+            let d3 = g.canvas.npc_entities[i3][11] as usize;
+            let hostile_or_flag8 =
+                (g.canvas.npc_defs[d3][13] & 8) != 0 || entity_def_type_is_hostile(g, i3);
+            let other_faction = (g.canvas.npc_defs[d3][1] & 0xFFFF) as i16 as i32 != self_faction;
+            let has_combat = (g.canvas.npc_entities[i2][13] & 128) != 0;
+            if hostile_or_flag8 && (other_faction || has_combat) {
+                let ty = [g.canvas.npc_entities[i3][4], g.canvas.npc_entities[i3][5]];
+                if crate::world::dist_sq(&self_v, &ty) <= range_sq
+                    && crate::world::can_target(g, i2, &g.canvas.npc_entities[i3].clone())
+                {
+                    let wp =
+                        crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i3].clone());
+                    g.canvas.npc_entities[i2][22] = wp;
+                    s2 = (g.canvas.npc_entities[i3][2] & 0xFFFF) as i16 as i32;
+                    break;
+                }
+            }
+        }
+    } else if entity_def_type_is_hostile(g, i2) || (g.canvas.npc_entities[i2][13] & 128) != 0 {
+        for i4 in 0..g.canvas.npc_entities.len() {
+            if i4 == i2 {
+                continue;
+            }
+            if !entity_def_type_is_hostile(g, i4) {
+                let ty = [g.canvas.npc_entities[i4][4], g.canvas.npc_entities[i4][5]];
+                if crate::world::dist_sq(&self_v, &ty) <= range_sq
+                    && crate::world::can_target(g, i2, &g.canvas.npc_entities[i4].clone())
+                {
+                    let wp =
+                        crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i4].clone());
+                    g.canvas.npc_entities[i2][22] = wp;
+                    s2 = (g.canvas.npc_entities[i4][2] & 0xFFFF) as i16 as i32;
+                    break;
+                }
+            }
+        }
+    }
+
+    // --- store / clear the AI link ---
+    if s2 >= 0 {
+        g.canvas.npc_entities[i2][13] &= -513; // clear 0x200
+        g.canvas.npc_entities[i2][20] &= 0xFFFF0000u32 as i32;
+        g.canvas.npc_entities[i2][20] |= s2 & 0xFFFF;
+    } else {
+        g.canvas.npc_entities[i2][20] &= 0xFFFF0000u32 as i32;
+        g.canvas.npc_entities[i2][20] |= 0xFFFF;
+        g.canvas.npc_entities[i2][13] &= -32769; // clear 0x8000
+    }
+
+    // if (s2 != (short)((q[i2][20] & 0xFFFF0000) >> 16)) — the link changed.
+    let prev_link = ((g.canvas.npc_entities[i2][20] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    if s2 != prev_link {
+        // if (i5 >= 0) q[i2][29] = k(i[i5]);  — the weapon attack-range read (boundary).
+        if g.canvas.npc_entities[i2][14] >= 0 {
+            boundary!(
+                "acquire_target weapon range: q[i2][29] = k(i[col14]) — the `c.i`/`f113e` \
+                 weapon-def tables are unmodeled (increment 16)"
+            )
+        }
+        g.canvas.npc_entities[i2][26] = 0x0015_0000;
+        g.canvas.npc_entities[i2][13] &= -32769; // clear 0x8000
+    }
+}
+
 /// `c.w`'s per-entity behavior tree — the ~6000-line flag-gated dispatch that runs
 /// after [`update_entity_timers`]. D31 restored: it first computes the per-iteration
-/// predicate block ([`entity_predicates`] — the eager def load + `zJ`/`z6..z14`).
-/// Increment 14 ports ONE arm: the straight-line move-toward-target
-/// ([`crate::world::move_toward_target`], `c.m77e`), routed under its fully-visible
-/// immediate guard `z9 && (col13 & 0x4000)` (the committed-move flag that skips the
-/// deferred target re-evaluation). Every OTHER arm — aggro / target-acquire (`a(i6,·)`,
-/// `b(.)`, `msqrt` range) / line-of-sight / flee / patrol / attack (`m(i6)`) / dialogue
-/// / despawn — is the deferred boundary (skip-with-count): its SELECTION reaches
-/// unported LOS/attack and a garbled decompiled `z5` loop (R10), so it stays deferred.
-/// The caller counts every alive entity that is not routed to the move arm
-/// ([`UpdateNpcsStats::deferred`]), so none is silently dropped.
+/// predicate block ([`entity_predicates`]). This increment ports the two arms that make
+/// a creature ACQUIRE the player and PURSUE it (D33 closed), faithful to the `c.w`
+/// control flow the CFR bytecode decompiler resolves (the jadx render of this tail is
+/// garbled — duplicated `iArr1111…` copies and an empty `z5` loop — so the shape is taken
+/// from `cfr/c.java` lines 4784–5044, R10):
+///
+/// ```text
+/// if (z7) return;                                  // (bl4) skip: an idle/scripted creature
+/// // if (z8) { … target/combat tree … }            BOUNDARY (skip-with-count): reaches
+/// //                                                combat m(i6)/a(IIZ), facing f(.), a.a(…)
+/// if (z9 && (col13 & 0x200) == 0) {                // (bl6) has a waypoint / patrol, not stunned
+///     // if ((col13 & 0x4000) == 0 && y % q.len == i6) { … re-eval … }  BOUNDARY (skip)
+///     move_toward_target(i6);                       // c.e / m77e — PORTED (inc-14)
+/// }
+/// if (!z8) {                                        // no AI link yet
+///     if ((def[13] & 8) == 0 && (col13 & 0x20000) == 0) acquire_target(i6, z10);  // c.b(IZ) — PORTED
+///     // … the idle-wander sub-block …              BOUNDARY (reaches a(I,I,I,I,Z,Z))
+/// }
+/// // c.a(q[i6], true) anim advance                  BOUNDARY (skip-with-count)
+/// ```
+///
+/// The move gate is the **real** `c.w` guard `z9 && (col13 & 0x200) == 0` — the
+/// committed-move flag `col13 & 0x4000` gates only the (deferred) inner target re-eval,
+/// not the move itself (superseding increment 14's narrowed `z9 && col13 & 0x4000`
+/// routing). Every arm not ported here is the deferred boundary (skip-with-count); the
+/// caller counts every alive entity that reaches the dispatch ([`UpdateNpcsStats::deferred`]),
+/// so none is silently dropped.
 fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
     let p = entity_predicates(g, i6);
-    // The visible move arm: a committed-move entity with a target steps toward it.
-    if p.z9 && (g.canvas.npc_entities[i6][13] & 0x4000) != 0 {
+
+    // if (bl4) continue; — z7 (col13 & 8): an idle/scripted creature skips the AI.
+    if p.z7 {
+        return;
+    }
+
+    // if (bl5) { … the z8 target/combat tree … } — reaches combat (m(i6), a(IIZ)),
+    // facing (f(.)), the reachability probe a.a(…), and sets col13 & 0x4000 + refines
+    // col22. Combat-saturated ⇒ a deferred boundary (skip-with-count), R10.
+
+    // if (bl6 && (col13 & 0x200) == 0) { if ((col13 & 0x4000)==0 && y%q.len==i6){re-eval} move }
+    if p.z9 && (g.canvas.npc_entities[i6][13] & 0x200) == 0 {
+        // The inner `(col13 & 0x4000)==0` waypoint re-evaluation (c.b(i)=m81b over the
+        // unmodeled f123b/occupancy `S`, and a.d target tracking) is a deferred boundary
+        // (skip-with-count): a committed pursuer steps toward its acquired col22 waypoint.
         crate::world::move_toward_target(g, i6);
     }
-    // Every other flag-gated arm is the deferred boundary, counted by the caller.
+
+    // if (!bl5) { acquire; idle-wander } — no AI link yet: scan for a target.
+    if !p.z8 {
+        let def_id = g.canvas.npc_entities[i6][11] as usize;
+        if (g.canvas.npc_defs[def_id][13] & 8) == 0
+            && (g.canvas.npc_entities[i6][13] & 0x20000) == 0
+        {
+            acquire_target(g, i6, p.z10);
+        }
+        // The idle-wander sub-block (`!bl6 && col20 low == -1`) picks a random nearby
+        // walkable tile via a(I,I,I,I,Z,Z) — a deferred boundary (skip-with-count).
+    }
+
+    // The trailing per-frame animation advance c.a(q[i6], true) is a deferred boundary.
 }
 
 #[cfg(test)]
@@ -293,9 +453,11 @@ mod tests {
 
     /// A minimal game with `n` freshly-spawned NPC rows (32 cols each), each alive
     /// with the given max HP packed into col 12 (lo|hi), col 21 = -1 (spent), col 20
-    /// = 0 (z8 true), col 26 = 0 (fresh timer), col 3 = 0 (active). A single all-zero
-    /// creature-def row (30 cols) backs col 11 = 0 so the D31 predicate block's eager
-    /// `npc_defs[col11]` load resolves.
+    /// = 0 (z8 true), col 22 = -1 (no waypoint ⇒ z9 false, the `c.e()` init value), col
+    /// 26 = 0 (fresh timer), col 3 = 0 (active). A single all-zero creature-def row (30
+    /// cols) backs col 11 = 0 so the D31 predicate block's eager `npc_defs[col11]` load
+    /// resolves. With z9 false and z8 true these rows reach the dispatch and take no arm
+    /// (no waypoint to pursue, an AI link already present) — the timer-slice focus.
     fn game_with_npcs(hps: &[i32]) -> Game {
         let mut g = Game::default();
         class_init_all(&mut g);
@@ -308,6 +470,7 @@ mod tests {
                 row[12] =
                     (hp & 0xFFFF) | ((hp as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
                 row[21] = -1;
+                row[22] = -1; // no waypoint: z9 false, so the move arm does not fire
                 row
             })
             .collect();
@@ -350,8 +513,11 @@ mod tests {
     fn z8_gate_suppresses_the_col26_timer() {
         // R3 control: col 20's low short < 0 makes z8 false, so col 26 does NOT
         // advance. (Neutering the z8 test — always advancing — makes this fail.)
+        // col13 & 0x20000 keeps the `!bl5` acquire scan off this pure timer probe (z8
+        // false would otherwise route to acquire_target, which needs the player record).
         let mut g = game_with_npcs(&[100]);
         g.canvas.npc_entities[0][20] = -1; // (short)(-1 & 0xFFFF) = -1 < 0 ⇒ z8 false
+        g.canvas.npc_entities[0][13] |= 0x20000; // suppress the acquire scan
         update_npcs(&mut g);
         assert_eq!(
             g.canvas.npc_entities[0][26], 0,
@@ -535,17 +701,36 @@ mod tests {
     }
 
     #[test]
-    fn move_arm_not_routed_without_the_committed_move_flag() {
-        // R3 control: clear col13 & 0x4000 — the entity is NOT routed to the move arm
-        // (it stays a counted no-op), so it does not move even with a target set.
+    fn move_arm_not_routed_without_a_waypoint() {
+        // R3 control on the REAL move gate `z9 && (col13 & 0x200) == 0`: clear the
+        // waypoint (col 22 = -1) and the patrol flag (col13 & 64) so z9 is false — the
+        // entity reaches the dispatch but takes no arm, so it does not move. (The
+        // committed-move flag col13 & 0x4000 does NOT gate the move — it gates only the
+        // deferred inner re-eval — so clearing it alone would NOT stop the move.)
         let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
-        g.canvas.npc_entities[0][13] = 0; // no committed-move flag
+        g.canvas.npc_entities[0][22] = -1; // no waypoint
+        g.canvas.npc_entities[0][13] = 0; // no patrol (64), no committed-move (0x4000)
         let x0 = g.canvas.npc_entities[0][4];
         let s = update_npcs(&mut g);
-        assert_eq!(s.deferred, 1, "still counted at the deferred boundary");
+        assert_eq!(s.deferred, 1, "still counted at the dispatch");
         assert_eq!(
             g.canvas.npc_entities[0][4], x0,
-            "no committed-move flag ⇒ the move arm is not routed"
+            "z9 false (no waypoint / patrol) ⇒ the move arm is not routed"
+        );
+    }
+
+    #[test]
+    fn stun_flag_suppresses_the_move_arm() {
+        // R3 control: the move gate also requires (col13 & 0x200) == 0. Setting the stun
+        // bit 0x200 alongside a valid waypoint suppresses the move (a caused-by control
+        // proving 0x200 is a real gate — the same setup without 0x200 moves).
+        let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
+        g.canvas.npc_entities[0][13] |= 0x200; // stunned/timed
+        let x0 = g.canvas.npc_entities[0][4];
+        update_npcs(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x0,
+            "the 0x200 stun bit suppresses the move arm"
         );
     }
 }
