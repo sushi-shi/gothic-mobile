@@ -2643,22 +2643,169 @@ fn can_occupy_tile(g: &mut Game, i2: usize, i3: i32, i4: i32, i5: i32, z2: bool,
     b2 == i2 as i32 || i10 < 0 || i10 < i3 || i10 > i3
 }
 
+/// The base index of the A* node cell `(col, row)` in the `c.S` grid: `row*dim0*2*3 +
+/// col*3`. The three ints at `+0`/`+1`/`+2` hold the node's cost/state/parent (see
+/// [`write_node`]).
+fn s_node_base(row: i32, col: i32, dim0: i32) -> usize {
+    row.wrapping_mul(dim0)
+        .wrapping_mul(2)
+        .wrapping_mul(3)
+        .wrapping_add(col.wrapping_mul(3)) as usize
+}
+
+/// A* node f-cost (`S[+0]` low short), g-cost (`S[+0]` high short), and open/closed state
+/// (`S[+1]` high short: 0 unseen, 1 open, 2 closed).
+fn s_node_f(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    (g.canvas.tile_render[s_node_base(row, col, dim0)] & 0xFFFF) as i16 as i32
+}
+fn s_node_g(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    ((g.canvas.tile_render[s_node_base(row, col, dim0)] & MASK_HI) >> 16) as i16 as i32
+}
+fn s_node_state(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    ((g.canvas.tile_render[s_node_base(row, col, dim0) + 1] & MASK_HI) >> 16) as i16 as i32
+}
+
+/// `c.a:(IIIIIIII)V` — `write_node`: write an A* node at `(col, row)` — `S[+0]` = `f |
+/// g<<16`, `S[+1]` = `h | state<<16` — and its parent `(px, py)` into `S[+2]` bits 0-13
+/// (`a.a:(IIII)`). Bounds-guarded exactly as Java.
+#[allow(clippy::too_many_arguments)]
+fn write_node(
+    g: &mut Game,
+    col: i32,
+    row: i32,
+    f: i32,
+    gc: i32,
+    h: i32,
+    state: i32,
+    px: i32,
+    py: i32,
+) {
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+    if col < 0 || row < 0 || row >= dim1.wrapping_mul(2) || col >= dim0.wrapping_mul(2) {
+        return;
+    }
+    let b0 = s_node_base(row, col, dim0);
+    g.canvas.tile_render[b0] = (g.canvas.tile_render[b0] & MASK_HI) | ((f as i16 as i32) & 0xFFFF);
+    g.canvas.tile_render[b0] =
+        (g.canvas.tile_render[b0] & 0xFFFF) | (((gc as i16 as i32) << 16) & MASK_HI);
+    g.canvas.tile_render[b0 + 1] =
+        (g.canvas.tile_render[b0 + 1] & MASK_HI) | ((h as i16 as i32) & 0xFFFF);
+    g.canvas.tile_render[b0 + 1] =
+        (g.canvas.tile_render[b0 + 1] & 0xFFFF) | (((state as i16 as i32) << 16) & MASK_HI);
+    // a.a(col, row, px, py): parent pointer into S[+2] bits 0-13.
+    let b2 = b0 + 2;
+    g.canvas.tile_render[b2] &= -16384;
+    g.canvas.tile_render[b2] |= ((px & 127) | ((py & 127) << 7)) & 16383;
+}
+
+/// `c.e:(III)V` — `mark_node`: set the A* node state (`S[+1]` high short) at `(col, row)`.
+/// Bounds-guarded.
+fn mark_node(g: &mut Game, col: i32, row: i32, state: i32) {
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+    if col < 0 || row < 0 || row >= dim1.wrapping_mul(2) || col >= dim0.wrapping_mul(2) {
+        return;
+    }
+    let b1 = s_node_base(row, col, dim0) + 1;
+    g.canvas.tile_render[b1] &= 0xFFFF;
+    g.canvas.tile_render[b1] |= ((state as i16 as i32) << 16) & MASK_HI;
+}
+
+/// `a.b:(II)I` — `node_parent`: decode the parent tile packed in `S[+2]` bits 0-13.
+fn node_parent(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    let v = g.canvas.tile_render[s_node_base(row, col, dim0) + 2];
+    (((v & 127) as i16 as i32) & 0xFFFF) | ((((v >> 7) & 127) as i16 as i32) << 16 & MASK_HI)
+}
+
+/// `c.m79f:(I)Z` — `flee_reposition`: when a linked creature's target tile is blocked,
+/// scan the tiles within its attack range (`col 29`) around the target's combat tile for
+/// the NEAREST reachable one ([`can_occupy_tile`]), and store it as the new `col 22`
+/// waypoint. Returns whether a reposition tile was found. Reads the linked target entity
+/// `a.d[link]` (the [`World::entities`] list). Faithful to `c.m79f` (jadx 11757); the
+/// scratch vectors are locals (D6). R8: the range compare widens to `i64` ([`dist_sq`]).
+fn m79f(g: &mut Game, i2: usize) -> bool {
+    let s2 = (g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32; // link id
+    let i5 = g.canvas.npc_entities[i2][29]; // attack range
+    let i6 = i5 >> 11;
+    let i7 = i5.wrapping_mul(i5);
+    let mut i8 = -1i32;
+    let mut j2 = -1i64;
+    if s2 >= 0 {
+        let target = entity_row(g, g.world.entities[s2 as usize]).clone(); // a.d[s2]
+        let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone());
+        let ib2 = entity_combat_tile(g, &target);
+        let f170v = [
+            ((ib & 0xFFFF) as i16 as i32) << 11,
+            (((ib & MASK_HI) >> 16) as i16 as i32) << 11,
+        ];
+        let (i3, i4) = if (target[3] & 16) != 0 {
+            (1, 1)
+        } else {
+            let desc = entity_descriptor(g, &target)
+                .expect("m79f: the linked target has a descriptor")
+                .clone();
+            (
+                ((desc[3] & 0xFFFF) as i16 as i32 - (desc[2] & 0xFFFF) as i16 as i32) >> 11,
+                (((desc[3] & MASK_HI) >> 16) as i16 as i32
+                    - ((desc[2] & MASK_HI) >> 16) as i16 as i32)
+                    >> 11,
+            )
+        };
+        let f172q = [
+            ((ib2 & 0xFFFF) as i16 as i32) << 11,
+            (((ib2 & MASK_HI) >> 16) as i16 as i32) << 11,
+        ];
+        let bx = (ib2 & 0xFFFF) as i16 as i32;
+        let by = ((ib2 & MASK_HI) >> 16) as i16 as i32;
+        let mut i9 = -i6;
+        while i9 <= i6 + i3 {
+            let mut i10 = -i6;
+            while i10 <= i6 + i4 {
+                if i10 != 0 || i9 != 0 {
+                    let i11 = bx + i9;
+                    let i12 = by + i10;
+                    let f171y = [i11 << 11, i12 << 11];
+                    let ja = dist_sq(&f171y, &f170v);
+                    if dist_sq(&f171y, &f172q) <= i7 as i64
+                        && can_occupy_tile(g, i2, 1, i11, i12, true, false)
+                        && (ja < j2 || j2 == -1)
+                    {
+                        i8 = ((i11 as i16 as i32) & 0xFFFF)
+                            | (((i12 as i16 as i32) << 16) & MASK_HI);
+                        j2 = ja;
+                    }
+                }
+                i10 += 1;
+            }
+            i9 += 1;
+        }
+    }
+    if i8 < 0 {
+        return false;
+    }
+    g.canvas.npc_entities[i2][22] = i8;
+    true
+}
+
 /// `c.m80g:(I)Z` — `pathfind_divert`, the A* detour `move_toward_target` falls back to
 /// when the straight line to the target is clipped (or a far step lands on a blocked
-/// tile). **Ported (the reachable prefix + the `col20 < 0` clean give-up):** the per-node
-/// A* working-state clear over the `c.S` grid (the `+1` slot), the occupancy re-stamp of
-/// the mover ([`register_in_occupancy_grid`]) and — for a player-linked creature — the
-/// player, the mover's combat tile, and the target-tile occupancy gate
-/// ([`can_occupy_tile`]). When the target tile is blocked and the creature has **no AI
-/// link** (`col20` low `< 0`), it gives up: clear the `col 22` waypoint and return `false`
-/// (the mover stays put). **Boundaries (increment 16):** the give-up trigger 14; the
-/// `c.m79f` flee/reposition search taken when a *linked* creature's target is blocked; and
-/// the A* search loop itself (`c.a(IIIIIIII)`/`c.e(III)` node writes, `a.b(II)` parent
-/// follow) plus its SUCCESS path-commit (`m81b` + the `f123b` patrol-path build). Reached
-/// from [`move_toward_target`]'s top `los_clear` divert and its far-step revert.
+/// tile). Clears the per-node A* state over `c.S`, re-stamps the mover (and, for a
+/// player-linked creature, the player), then runs a Manhattan-heuristic A* open/closed
+/// search from the mover's combat tile to the (col 22) target tile over the walkable
+/// occupancy grid ([`can_occupy_tile`]), expanding 8-neighbours ([`write_node`]) and
+/// closing the min-f open node ([`mark_node`]) each pass. **Clean exits (ported):** the
+/// target tile blocked with no link (`col20 < 0`) → clear `col 22`; blocked-but-linked →
+/// [`m79f`] reposition (its failure unstamps + clears `col 20`/`col 22`); already at the
+/// target; and A* exhaustion / the 250-pass cap → set the flee flags (`col13`: clear
+/// `0x100`, set `0x200`; `col30 = 20`), unstamp, and give up. All return `false`, leaving
+/// the mover put. **Boundaries (increment 17):** the give-up trigger 14 (`c.a(14,…)`) and
+/// the SUCCESS path-commit (`m81b` + the `f123b` patrol-path build, which turns the
+/// creature into a `col13 & 64` patrol follower).
 ///
-/// R8: the grid sweep and `occupancy_index` are the faithful `row*dim0*2*3 + col*3 + n`;
-/// every `(short)` narrow is `as i16 as i32`.
+/// R8: `Math.abs` is `wrapping_abs`; `i9 / 6` is a non-negative division (`java_div` not
+/// needed); the node cost/state/parent narrow through signed shorts; the grid indices are
+/// the faithful `row*dim0*2*3 + col*3 + n`.
 fn m80g(g: &mut Game, i2: usize) -> bool {
     let dim0 = g.world.dim0; // a.r
     let dim1 = g.world.dim1; // a.F
@@ -2667,12 +2814,7 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
     while i3 < dim1.wrapping_mul(2) {
         let mut i4 = 0i32;
         while i4 < dim0.wrapping_mul(2) {
-            let idx = (i3
-                .wrapping_mul(dim0)
-                .wrapping_mul(2)
-                .wrapping_mul(3)
-                .wrapping_add(i4.wrapping_mul(3))
-                .wrapping_add(1)) as usize;
+            let idx = s_node_base(i3, i4, dim0) + 1;
             g.canvas.tile_render[idx] &= 0xFFFF; // & 65535 (the `| 0` is a no-op)
             i4 += 1;
         }
@@ -2690,28 +2832,144 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         register_in_occupancy_grid(g, PLAYER, true); // b(w, true)
     }
     let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone()); // b(q[i2])
-    let s2 = (g.canvas.npc_entities[i2][22] & 0xFFFF) as i16 as i32;
-    let s3 = ((g.canvas.npc_entities[i2][22] & MASK_HI) >> 16) as i16 as i32;
+    let mut i7 = (ib & 0xFFFF) as i16 as i32;
+    let mut i8 = ((ib & MASK_HI) >> 16) as i16 as i32;
+    let mut s2 = (g.canvas.npc_entities[i2][22] & 0xFFFF) as i16 as i32;
+    let mut s3 = ((g.canvas.npc_entities[i2][22] & MASK_HI) >> 16) as i16 as i32;
     if !can_occupy_tile(g, i2, 1, s2, s3, true, false) {
         if ((g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32) < 0 {
             // No AI link — give up on the (unreachable) waypoint.
             if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
                 g.canvas.npc_entities[i2][13] &= !0x10000;
                 g.canvas.npc_entities[i2][13] &= !0x20000;
-                boundary!("c.m80g give-up trigger 14 (c.a(14,…)) (increment 16)")
+                boundary!("c.m80g give-up trigger 14 (c.a(14,…)) (increment 17)")
             }
             g.canvas.npc_entities[i2][22] = -1;
             return false;
         }
         // A *linked* creature whose target tile is blocked repositions via m79f.
-        boundary!("c.m80g m79f flee/reposition search on a blocked linked target (increment 16)")
+        if !m79f(g, i2) {
+            register_in_occupancy_grid(
+                g,
+                EntityRef {
+                    src: EntitySource::Npc,
+                    row: i2,
+                },
+                false,
+            ); // b(q[i2], false)
+            register_in_occupancy_grid(g, PLAYER, false); // b(w, false)
+            g.canvas.npc_entities[i2][22] = -1;
+            g.canvas.npc_entities[i2][20] = -1;
+            return false;
+        }
+        s2 = (g.canvas.npc_entities[i2][22] & 0xFFFF) as i16 as i32;
+        s3 = ((g.canvas.npc_entities[i2][22] & MASK_HI) >> 16) as i16 as i32;
     }
-    // The A* open/closed search over the S node grid — the c.a(IIIIIIII)/c.e(III) node
-    // writes, the a.b(II) parent-follow, and (on success) the m81b patrol-path commit.
-    let _ = ib;
+    let mut i9 = 0i32;
+    let i_abs =
+        (s2.wrapping_sub(i7).wrapping_abs() + s3.wrapping_sub(i8).wrapping_abs()).wrapping_mul(10);
+    let mut i10 = dim0;
+    let mut i11 = dim1;
+    let mut i12 = -1i32;
+    let mut i13 = -1i32;
+    let mut z2 = false;
+    write_node(g, i7, i8, i_abs, 0, i_abs, 2, -1, -1); // a(i7, i8, 0+iAbs, 0, iAbs, 2, -1, -1)
+    if i7 == s2 && i8 == s3 {
+        if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+            g.canvas.npc_entities[i2][13] &= !0x10000;
+            g.canvas.npc_entities[i2][13] &= !0x20000;
+            boundary!("c.m80g already-at-target trigger 14 (c.a(14,…)) (increment 17)")
+        }
+        g.canvas.npc_entities[i2][22] = -1;
+        return false;
+    }
+    let mut i14 = 0i32;
+    while !z2 {
+        let mut i15 = -1i32;
+        while i15 < 2 {
+            let mut i16 = -1i32;
+            while i16 < 2 {
+                let i17 = i7 + i15;
+                let i18 = i8 + i16;
+                if can_occupy_tile(g, i2, (i9 / 6) + 1, i17, i18, true, true)
+                    && s_node_state(g, i17, i18, dim0) != 2
+                {
+                    i9 = if i15 == 0 || i16 == 0 {
+                        s_node_g(g, i7, i8, dim0) + 5
+                    } else {
+                        s_node_g(g, i7, i8, dim0) + 7
+                    };
+                    if s_node_state(g, i17, i18, dim0) != 1 || i9 <= s_node_g(g, i17, i18, dim0) {
+                        let i_abs2 = (s2.wrapping_sub(i17).wrapping_abs()
+                            + s3.wrapping_sub(i18).wrapping_abs())
+                        .wrapping_mul(10);
+                        let i19 = i9 + i_abs2;
+                        if i17 < i10 {
+                            i10 = i17;
+                        } else if i17 > i12 {
+                            i12 = i17;
+                        }
+                        if i18 < i11 {
+                            i11 = i18;
+                        } else if i18 > i13 {
+                            i13 = i18;
+                        }
+                        write_node(g, i17, i18, i19, i9, i_abs2, 1, i7, i8);
+                    }
+                }
+                i16 += 1;
+            }
+            i15 += 1;
+        }
+        let mut s4 = -1i32;
+        let mut i20 = i10;
+        while i20 <= i12 {
+            let mut i21 = i11;
+            while i21 <= i13 {
+                if s_node_state(g, i20, i21, dim0) == 1
+                    && (s4 > s_node_f(g, i20, i21, dim0) || s4 < 0)
+                {
+                    s4 = s_node_f(g, i20, i21, dim0);
+                    i7 = i20;
+                    i8 = i21;
+                }
+                i21 += 1;
+            }
+            i20 += 1;
+        }
+        if s4 == -1 || i14 > 250 {
+            g.canvas.npc_entities[i2][13] &= -257; // clear 0x100
+            g.canvas.npc_entities[i2][13] |= 512; // set 0x200
+            g.canvas.npc_entities[i2][30] = 20;
+            register_in_occupancy_grid(
+                g,
+                EntityRef {
+                    src: EntitySource::Npc,
+                    row: i2,
+                },
+                false,
+            );
+            register_in_occupancy_grid(g, PLAYER, false);
+            if (g.canvas.npc_entities[i2][13] & 0x10000) == 0 {
+                return false;
+            }
+            g.canvas.npc_entities[i2][13] &= !0x10000;
+            g.canvas.npc_entities[i2][13] &= !0x20000;
+            boundary!("c.m80g exhausted-search trigger 14 (c.a(14,…)) (increment 17)")
+        }
+        mark_node(g, i7, i8, 2); // e(i7, i8, 2) — close the picked node
+        if i7 == s2 && i8 == s3 {
+            z2 = true;
+        }
+        i14 += 1;
+    }
+    // SUCCESS: a path was found. Counting its length + committing it via m81b (which
+    // makes the creature a `col13 & 64` patrol follower over `f123b`) reaches the unported
+    // waypoint re-eval; deferred whole (R10).
+    let _ = (node_parent(g, i7, i8, dim0), i9);
     boundary!(
-        "c.m80g A* search loop (c.a(IIIIIIII)/c.e(III)/a.b(II) node helpers + m81b commit) \
-         (increment 16)"
+        "c.m80g success path-commit: a.b(II) follow + m81b + f123b patrol-path build \
+         (increment 17)"
     )
 }
 

@@ -848,6 +848,7 @@ mod tests {
             src: EntitySource::Npc,
             row: 0,
         }];
+        g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S occupancy grid
         g
     }
 
@@ -1030,21 +1031,18 @@ mod tests {
     #[test]
     fn move_arm_is_blocked_by_a_wall_on_the_direct_line() {
         // Wall the target tile: the path-clearance raycast clips the line, so the arm
-        // diverts to the c.m80g pathfinding boundary (increment 15) rather than walking
-        // into the wall. Catch the boundary and assert the NPC did NOT move.
+        // diverts to the ported c.m80g pathfinding detour rather than walking into the
+        // wall. m80g either gives up cleanly or (S all-walkable here) finds a path and
+        // reaches the m81b success boundary — either way without moving the NPC this tick.
         let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
         g.world.tile_map[5][6] = 0; // clear 0x8000 ⇒ wall tile (6,5)
         let x0 = g.canvas.npc_entities[0][4];
 
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
         std::panic::set_hook(prev);
 
-        assert!(
-            res.is_err(),
-            "a walled direct line reaches the m80g pathfinding boundary"
-        );
         assert_eq!(
             g.canvas.npc_entities[0][4], x0,
             "the NPC did not move into the walled tile"
@@ -1141,6 +1139,7 @@ mod tests {
             src: EntitySource::Npc,
             row: 0,
         }];
+        g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S occupancy grid
         g
     }
 
@@ -1224,8 +1223,9 @@ mod tests {
     #[test]
     fn pursuit_is_blocked_by_a_wall() {
         // R3 control on the pursue step: wall the acquired tile so the path-clearance
-        // raycast clips the line on the pursue tick and diverts to the c.m80g pathfinding
-        // boundary — caught, and the creature does not move into the wall.
+        // raycast clips the line on the pursue tick and diverts to the ported c.m80g
+        // detour — which (clean give-up or the m81b success boundary) does not move the
+        // creature into the wall this tick.
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
         update_npcs(&mut g); // tick 1: acquire
         let x1 = g.canvas.npc_entities[0][4];
@@ -1233,13 +1233,9 @@ mod tests {
 
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
         std::panic::set_hook(prev);
 
-        assert!(
-            res.is_err(),
-            "a walled pursuit line reaches the m80g pathfinding boundary"
-        );
         assert_eq!(
             g.canvas.npc_entities[0][4], x1,
             "the creature did not move into the walled tile"

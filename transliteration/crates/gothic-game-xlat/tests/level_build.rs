@@ -1008,7 +1008,10 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
         "the reached waypoint (col 22) was cleared"
     );
 
-    // (2) With the east neighbour walled, the SAME setup leaves the NPC put.
+    // (2) With the east neighbour walled, the SAME setup leaves the NPC put: the clipped
+    // line diverts to the ported c.m80g pathfinding detour, which either gives up cleanly
+    // or reaches the (still-boundary) m81b path-commit — in BOTH cases without stepping the
+    // NPC into the wall this tick. Tolerate either outcome; assert only that it did not move.
     place_lone_npc(&mut g, tx, ty, tx + 1, ty, dim0, dim1);
     for row in g.world.tile_map.iter_mut() {
         row[(tx + 1) as usize] = 0; // clear 0x8000 -> wall the east column
@@ -1017,15 +1020,11 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
 
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
     std::panic::set_hook(prev);
-    assert!(
-        res.is_err(),
-        "a walled direct line reaches the m80g pathfinding boundary"
-    );
     assert_eq!(
         g.canvas.npc_entities[0][4], x1,
-        "a walled tile blocks the NPC on the real map"
+        "a walled tile blocks the NPC on the real map (m80g divert, no step into the wall)"
     );
 }
 
@@ -1172,8 +1171,10 @@ fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
         "the y coordinate is unchanged"
     );
 
-    // With the east neighbour walled, the pursue tick diverts to the pathfinding
-    // boundary rather than stepping into the wall.
+    // With the east neighbour walled, the pursue tick diverts to the ported c.m80g
+    // pathfinding detour rather than stepping into the wall. m80g either gives up cleanly
+    // or reaches the (still-boundary) m81b path-commit; either way the creature does not
+    // step into the wall this tick. Tolerate either outcome; assert only no movement.
     let mut g3 = build(&d_i8, &a_i8);
     place_idle_npc_and_player(&mut g3, tx, ty, tx + 1, ty, dim0, dim1);
     update_npcs(&mut g3); // tick 1: acquire
@@ -1183,14 +1184,10 @@ fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
     }
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g3)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g3)));
     std::panic::set_hook(prev);
-    assert!(
-        res.is_err(),
-        "a walled pursuit line reaches the m80g pathfinding boundary"
-    );
     assert_eq!(
         g3.canvas.npc_entities[0][4], x1,
-        "a walled tile blocks the pursuing creature on the real map"
+        "a walled tile blocks the pursuing creature on the real map (m80g divert, no wall step)"
     );
 }
