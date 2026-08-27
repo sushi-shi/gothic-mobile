@@ -1,0 +1,31 @@
+[package]
+name = "gothic-content"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Phase 4a — the content-import layer. Reads an OFFICIAL build's JAR and routes
+# every member through the Phase-1 `gothic-formats` parsers into typed,
+# id-stable, content-addressed asset arenas (sprites, strings, palette, models,
+# language descriptor). This is the faithful decode/preprocessing half of
+# Phase 4; the authored-definitions / game-balance half is deferred (it needs
+# game semantics from Phases 2-3) and no gameplay data is invented here.
+
+[dependencies]
+# The Phase-1 bounded parsers this layer is built on.
+gothic-formats = { path = "../gothic-formats" }
+# The shared ARGB `Image` type the decoded sprites live in. NOTE: this pulls the
+# import layer's decoded-image type from the transliteration tree; see the module
+# docs and docs/CONTENT.md for the boundary note.
+gothic-me = { path = "../../transliteration/crates/gothic-me" }
+thiserror = { workspace = true }
+zip = { workspace = true }
+png = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+# The corpus test reads `_originals/` at runtime (rulebook R1/R3): it opens the
+# in-process zip and re-encodes tiny synthetic PNGs, so `png`/`zip` are needed by
+# the tests as well as the library.
+zip = { workspace = true }
+png = { workspace = true }
