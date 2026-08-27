@@ -1720,8 +1720,8 @@ confidence = "low"
 obf = "n"
 descriptor = "Z"
 semantic = "world_flag_n"
-evidence = "boolean reset each frame by the c update and set by read_placement_exits when a b6==5 exit lands under level_bitmask_n; the sim reads it to force per-entity state decay. Distinct from level_bitmask_n (c.n:[I) and placement_category_1 (c.n:[[I). Full read semantics are a c-sim boundary."
-confidence = "low"
+evidence = "boolean reset to false at the END of the c.w NPC update (CFR 5046) and set true only by unported event handlers (CFR 8108/11838/11868). Read in c.w's pre-z8 timed-flee block (CFR 4800/4803) as `c.n || col30 > 0` / `c.n || col30 <= 0`: a force-clear-flee flag that, when set, expires every fleeing entity's timer immediately. Modeled as constant false in the transliteration (D36) since it is always false within the ported paths. Distinct from level_bitmask_n (c.n:[I) and placement_category_1 (c.n:[[I)."
+confidence = "medium"
 
 # --- fields: per-level progress bitmasks (all serialized) ------------------
 [[classes.c.field]]

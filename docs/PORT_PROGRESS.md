@@ -1394,6 +1394,63 @@ and the dead-path despawn, so **attack → HP → death → despawn** is one com
   `just numeric-shape`, `just symbols` (452 named), `python3 tools/originals/verify.py`,
   `cargo test --workspace`, clippy `-D warnings`, and `cargo fmt --check` all pass.
 
+## Increment 18 (Phase 3)
+
+**The rest of the `z8` combat arm — approach/reposition (closes D34) + the pre-z8 flee
+blocks.** Increment 17 ported the in-range melee slice and left the out-of-range approach,
+the reposition (the `col13 & 0x4000` set), and the pre-z8 flag blocks as boundaries. This
+increment ports the `!bl14` approach/reposition chain and the pre-z8 `bl3`/flee blocks, so a
+linked NPC now PURSUES a reachable target, LEASHES (committed-move) toward home when it
+cannot reach one, DISENGAGES when it gives up, and expires its flee timer — all through the
+faithful `c.w` control flow.
+
+### Ported this increment — `npc.rs`
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.w` `!bl14` chain (CFR 4906–4980) | `combat_target_arm` reposition tail | ported (closes D34) + boundary | The `a.a` reachability probe (`reachable_within`) then the four arms: **reachable** ⇒ `if (!bl6) col22 = c.b(a.d[n4]); bl6 = true` (pursue the target tile); **unreachable + mobile + col26 lo ≤ 3** ⇒ give up (unlink, `col22 = col23` home, `col26 = 0x150000`); **unreachable + col22 == -1** ⇒ head for the target tile (clear `0x40`/`0x200`); **unreachable + leashed** ⇒ **set `col13 & 0x4000`**, reposition to home if strayed past `def[11]*4096` (scaled by def mobility flags 2/4/8), and re-stamp `col20` (low `0xFFFF`, high `n4`). `bl` = `p.z14` (def[13] & 0x80); `bl2` = `p.z_j` (`c.j(i)`). |
+| `c.w` block 1 (CFR 4784–4799) | `dispatch_entity_behavior` bl3 block | ported | The combat-flag (`col25`) engagement countdown: on timeout, drop `col13 & 0x80` and unlink BOTH sides (self + `a.d[n4]`), else tick down. The signed-short link cast `(short)(col20 & 0xFFFF)` restored from jadx 5089 (CFR dropped it). |
+| `c.w` block 2 (CFR 4800–4811) | `dispatch_entity_behavior` flee-timer block | ported (D36) | The `col30` timed-flee (`col13 & 0x200`) countdown: tick down and, at zero, clear the flee flag, unlink, floor `col30`. `c.n` modeled as constant false (D36). |
+| `c.w` block 4 RNG gate (CFR 4813–4818) | `dispatch_entity_behavior` panic-roll | ported (gate) + boundary | The low-HP panic roll: `z12` (<20%) ⇒ 60%, `z11` (<50%) ⇒ 25% (`||` short-circuit matching the Java draw order). A hit reaches the item-drop loop (a boundary). |
+
+### Recorded boundaries this increment (increment 19)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.w` `!bl14` reachable arm | the anim-driven approach sub-branch | boundary | `c.a([IZ)` attack-frame gate + `c.f` facing over the unmodeled sprite-anim table; the Java sub-branch always `continue`s. Reached when NONE of def[13]&1/&2, `col13 & 0x80`, `bl2`, col20 lo==hi, or col26 lo ≥ 3 hold. |
+| `c.w` `!bl14` leash arm | the patrol re-eval `c.b(i)`=`m81b` | boundary | Reached only when a leashing creature still carries the patrol flag (`col13 & 0x40`) — the `f123b`/occupancy tables are unmodeled. |
+| `c.w` block 4 drop loop (CFR 4819–4838) | the def-flag-0x200 panic item-drop | boundary | The `c.l` item-def lookup (`c.a`) + the dropped-item entity spawn read the unmodeled item tables. |
+| `c.w` `if (nArray[14/15] >= 0)` armed range | ranged/projectile attack (inc-17) | boundary | Still deferred — the `c.i`/`c.k`/`c.l` weapon-def tables and the projectile-entity sim are unmodeled; no fully-visible slice exists to port. Proven reachable by `armed_npc_reaches_the_ranged_weapon_boundary`. |
+
+### Deviations this increment
+
+- **D34 — RESOLVED.** The reposition arm sets `col13 & 0x4000` (see the D-note). The ported
+  melee/approach paths are unchanged for the in-range case.
+- **D36 — NEW: `c.n` modeled as constant false** (see the D-note). The flee-timer block is the
+  pure expiry; the `c.n`-forced immediate flee-clear is deferred with its event handlers.
+- **Pursuit routing restored.** A linked out-of-range creature now pursues through the `z8`
+  approach arm (reachable ⇒ steps toward the target tile) rather than the inc-17 boundary — the
+  real-map and hermetic approach headlines exercise it. The `!bl5` (waypoint/patrol) route
+  through `move_toward_target` is unchanged.
+
+### Increment 18 verification
+
+- **Hermetic headlines** (`npc.rs`): `linked_out_of_range_npc_approaches_then_attacks` (branch
+  A — a 4-tile-away NPC sets its pursue waypoint, steps in, and lands a hit; R3 = an adjacent
+  NPC attacks in place with no pursue waypoint); `unreachable_leashed_npc_sets_the_committed_
+  move_flag` (branch D — sets `0x4000`; R3 = home at the current tile leaves it clear);
+  `unreachable_npc_disengages_and_flees_toward_home` (headline (c) — drops the link and flees
+  toward home, away from the westward player; R3 = a reachable target flips it to a westward
+  pursuit); `combat_flag_countdown_times_out_and_unlinks`; `timed_flee_expires_and_clears_the_
+  flee_state`; plus should-panic proofs `low_hp_panic_drop_reaches_the_item_boundary` and
+  `armed_npc_reaches_the_ranged_weapon_boundary`.
+- **Real-map headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_npc_sets_the_committed_move_flag_on_the_real_world` — a linked NPC on a map-71 walkable
+  tile with an unreachable target + strayed home sets `col13 & 0x4000` on the real constructed
+  world; R3 = home at the NPC's own tile leaves it clear.
+- `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`,
+  `just symbols`, and `python3 tools/originals/verify.py` all pass.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1642,17 +1699,27 @@ observable result is unchanged for valid inputs.
   trigger fires (`c.a(15,…)`/`c.a(4,n,…)`) are collapsed no-ops — the loot/sound/trigger
   subsystems are unmodeled and no ported observable consumes them; the skipped loot RNG draws
   are a recorded consequence (as in D29). See the Increment 17 ledger.
-- **D34 — OPEN (corrected reading, increment 17).** The committed-move flag `col13 & 0x4000`
-  is set in the `z8` **reposition** arm (`c.w` CFR 4964), reached when a target is present but
-  out of melee range and unreachable — NOT by the attack decision (`m78a`), correcting the
-  increment-16 note. That arm needs the unmodeled anim approach + `c.b(i)`=`m81b`, so it stays
-  a boundary; the ported melee attack path never sets `0x4000`. Closed when increment 18 ports
-  the `z8` approach/reposition chain.
+- **D34 — RESOLVED (increment 18).** The `z8` approach/reposition chain (`c.w`'s `!bl14`
+  block, CFR 4906–4980) is ported: the `a.a` reachability probe (`reachable_within`) then the
+  four arms — reachable ⇒ pursue the target's combat tile; unreachable + mobile + idle-anim ⇒
+  give up and return home; unreachable + no waypoint ⇒ head for the target tile; unreachable +
+  leashed ⇒ **SET `col13 & 0x4000`** (the committed-move flag) and reposition toward home
+  (`col23`). The ported reposition arm is what sets the flag — closing D34. Boundaries kept: the
+  reachable anim-driven approach sub-branch (`c.a([IZ)` frame gate + `c.f` facing, which always
+  `continue`s) and the patrol re-eval `c.b(i)`=`m81b` reached only when a leashing creature
+  still carries the patrol flag (`col13 & 0x40`).
 - **D35 — the sprite attack-anim step is collapsed (increment 17).** `c.a:([IZ)Z` (the
   attack-frame advance over the unmodeled sprite-animation table `c.b`) is collapsed to
   "connects immediately", so a melee hit lands the tick after it is armed rather than after the
   animation plays. The D25/D28/D29 anim-subsystem collapse pattern; only the inter-hit frame
   timing diverges (not the cooldown, damage, or death). Unobserved by any ported observable.
+- **D36 — the transient global `c.n` is modeled as its dormant false (increment 18).** The
+  `col30` timed-flee countdown (pre-z8 block 2) reads the boolean `c.n` (`c.w` CFR 4800/4803),
+  a "force-clear-flee" flag the update loop resets to false at its own end (CFR 5046) and that
+  is otherwise set only by unported event handlers (CFR 8108/11838/11868 — level/death
+  transitions). Within the ported paths it is always false, so it is modeled as the constant
+  `false` (the same treatment as the godmode `c.v`). Block 2 therefore reduces to the pure
+  flee-timer expiry; the `c.n`-forced immediate clear is deferred with those event handlers.
 
 ## Verification (this increment)
 
@@ -1716,25 +1783,28 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increments 13–17 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
+Increments 13–18 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
 skeleton, the AI-timer slice, the predicate block (D31 restored), move-toward-target
 (`c.m77e`, near + FAR), the target-acquisition arm (`acquire_target`, D33 closed), the
 `c.e` NPC spawn-init (`init_entities_after_load`, D29 resolved for the init columns), the
-full `c.m80g` A* pathfinding divert, and now the `z8` in-range MELEE attack + the despawn
-(D32 resolved). NPCs now INITIALIZE idle, ACQUIRE the player/creatures, PURSUE, and ATTACK —
-lowering the target's `col12` HP until it DIES and DESPAWNS. The surviving fronts,
+full `c.m80g` A* pathfinding divert, the `z8` in-range MELEE attack + the despawn (D32
+resolved), and now the `z8` approach/give-up/reposition chain (**D34 resolved**) + the pre-z8
+`bl3`/flee blocks. NPCs now INITIALIZE idle, ACQUIRE the player/creatures, PURSUE (through the
+z8 tree), LEASH/COMMIT (`0x4000`) toward home, DISENGAGE, ATTACK — lowering the target's
+`col12` HP until it DIES and DESPAWNS — and expire their flee timers. The surviving fronts,
 **recommended order**:
 
-- **The AI/NPC sim — the rest of `z8` (increment 18, recommended next).** The `z8`
-  approach/give-up/**reposition** arm (`c.w`'s `!bl14` chain, CFR 4906–4980) — which SETS
-  `col13 & 0x4000` (closes **D34**; the increment-17 melee path does not) over the anim-driven
-  approach (`c.a([IZ)`), `c.b(i)`=`m81b` waypoint re-eval, and the `c.m80g` SUCCESS
-  path-commit + `f123b` patrol build; and the **ranged/projectile** attack (armed `col14/col15
-  >= 0`: `c.k/c.l` weapon range/type, the projectile spawn `c.b(n, c.a(i[n5]))`, `col28`
-  ammo). Then the CFR-resolved def-flag-`0x200` **flee**/drop loop (jadx's garbled `z5`,
-  `c.w:5110`), the `c.m77e`/`c.m80g` trigger-14 give-ups, and the `c.e` model/equipment tail.
-  Watch: a linked pursuer's tile movement is currently the (boundary) `z8` approach arm —
-  porting it restores faithful pursuit-through-combat. Verify shapes against the bytecode
+- **The AI/NPC sim — the last `z8`/`c.w` remnants (increment 19).** The still-deferred
+  boundaries the ported flow now reaches: the anim-driven approach sub-branch (`c.a([IZ)`
+  frame gate + `c.f` facing) and the leash-arm patrol re-eval `c.b(i)`=`m81b`; the `c.m80g`
+  SUCCESS path-commit + `f123b` patrol build; the **ranged/projectile** attack (armed
+  `col14/col15 >= 0`: `c.k/c.l` weapon range/type, the projectile spawn `c.b(n, c.a(i[n5]))`,
+  `col28` ammo — needs the weapon-def + projectile-entity tables); the def-flag-`0x200`
+  panic item-drop loop (needs the `c.l` item tables + dropped-entity spawn); the
+  `c.m77e`/`c.m80g` trigger-14 give-ups; the idle-wander sub-block; the trailing per-frame
+  anim advance; and the `c.e` model/equipment tail. Many of these share the unmodeled
+  anim/item/projectile subsystems — sequence a subsystem (sprite-anim table, item tables, or
+  projectile-entity sim) rather than one call at a time. Verify shapes against the bytecode
   (R10/R8). Sequence with the `c.Z` player-sim tail (shared `c` setters).
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross

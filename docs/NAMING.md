@@ -222,6 +222,20 @@ Port bottom-up so a callee is always already ported; consult
   Boundaries: armed/ranged/projectile attacks (`col14/col15 >= 0`), the `z8`
   approach/give-up/`0x4000`-reposition arm (D34 still open — the committed-move flag is set
   there, NOT by the attack decision), player-attacker bonuses/crit/XP, and worn-equipment armour.
+- **`c` z8 approach/reposition + pre-z8 flee blocks transliterated** (increment 18): the rest
+  of the `z8` combat arm and the pre-z8 flag blocks of `c.w`. No new obfuscated members named
+  (the work extends `update_npcs`/`c.w`); `world_flag_n` (`c.n:Z`) refined to MEDIUM with its
+  concrete read site (the flee countdown, CFR 4800/4803). The `!bl14` chain (CFR 4906–4980) is
+  ported: the `a.a` reach probe then reachable-pursue / give-up-return-home / head-for-target /
+  **leash-and-commit** — the last SETS `col13 & 0x4000` (**D34 RESOLVED**). Pre-z8: block 1
+  (`bl3` = `col13 & 0x80`) the combat-flag `col25` countdown + two-sided unlink (the link cast
+  `(short)(col20 & 0xFFFF)` restored from jadx 5089; CFR dropped it); block 2 the `col30`
+  timed-flee (`col13 & 0x200`) expiry; block 4's low-HP panic-roll gate (`z12`⇒60% / `z11`⇒25%).
+  New deviation **D36**: `world_flag_n` (`c.n:Z`) modeled as constant false. Field roles: `col 25`
+  = the combat-engagement timer; `col 30` = the timed-flee countdown; `col 23` = the home/anchor
+  combat tile the leash and give-up arms return to. Boundaries: the anim-driven approach
+  sub-branch (`c.a([IZ)`/`c.f`), the leash-arm `m81b` patrol re-eval, the def-flag-0x200 item
+  drop, and the still-deferred ranged/projectile attack (proven reachable, no fully-visible slice).
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
