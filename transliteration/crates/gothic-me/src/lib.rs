@@ -5,7 +5,8 @@
 //!
 //! Implemented so far:
 //! - [`Image`] — the ARGB pixel buffer behind `lcdui.Image` (re-exported from the
-//!   neutral `gothic-canvas` crate);
+//!   neutral `gothic-canvas` crate), with the [`image`] module's
+//!   `createImage(byte[])` / `createImage(byte[], off, len)` PNG-decode factories;
 //! - [`graphics::Graphics`] — `lcdui.Graphics` color/clip/translate/fillRect/
 //!   drawLine/drawImage, plus `setFont` and `drawString` anchor positioning
 //!   (glyph rasterization deferred — the game draws text from the atlas);
@@ -34,6 +35,7 @@ pub mod device;
 pub mod direct;
 pub mod font;
 pub mod graphics;
+pub mod image;
 pub mod media;
 
 // The ARGB pixel buffer lives in the neutral `gothic-canvas` crate so the
@@ -44,3 +46,4 @@ pub use device::{DeviceControl, HostDeviceOp};
 pub use font::Font;
 pub use gothic_canvas::{source_over, Argb, Image};
 pub use graphics::Graphics;
+pub use image::{create_image, create_image_region};

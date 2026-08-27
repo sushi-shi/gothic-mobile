@@ -18,7 +18,15 @@ Usage counts (baseline) in parentheses.
   the exact TYPE_* pixel formats the game passes; reject unknown formats (R10).
 - `javax.microedition.lcdui.Image` (13) + `createImage` (7) — immutable and
   mutable images; `createImage(w,h)` (offscreen buffer), from bytes (PNG), and
-  the region/transform createImage overloads.
+  the region/transform createImage overloads. **IMPLEMENTED**: `createImage(w,h)`
+  (mutable, `gothic_canvas::Image::create_mutable`); `createImage(byte[])` and
+  `createImage(byte[], off, len)` (`image.rs`, `create_image` /
+  `create_image_region`) decode PNG to ARGB via `EXPAND | STRIP_16` exactly as the
+  production `gothic-content` importer — the paletted/`tRNS` corpus shape — and
+  reject malformed bytes / out-of-range regions as typed `IllegalArgument` /
+  `ArrayIndexOutOfBounds` (R10), never a panic. The `Image`-to-`Image` region/
+  transform overload (a sub-image with a Nokia flip/rotate) stays deferred with
+  the DirectGraphics blit semantics.
 - `javax.microedition.lcdui.Font` (10) + `getFont`/`getDefaultFont` — the system
   font. NOTE: most game text is drawn from the BITMAP glyph atlas via the `.lng`
   glyph-index tables (R11); `Font` is used for metrics/UI chrome. **IMPLEMENTED**
