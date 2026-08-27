@@ -46,10 +46,12 @@ midlet_version = "1.0"
 cldc = "CLDC-1.0"
 vendor = "www.handy-games.com GmbH"
 role = "baseline"
+lineage = "base"           # code family "base"; canonical member (Phase 1 classify.py)
+language_evidence = "ldf=EN + EN.*.lng"   # content-derived (R10), not the filename
 collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10.jar", "Gothic 3:TheBeginning (2008)(www.handy-games.com GmbH)(v1.0).jar"]
 containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10.jar", "inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10.zip"]
 companion_jad = "f1101840154ff5787640b9957b2e1d93210f502f1d4a66cf7b31ef3fed416021"
-notes = "Same payload appears top-level and inside v10.zip (meaningful alias, kept). Only build with a surviving .jad."
+notes = "Same payload appears top-level and inside v10.zip (meaningful alias, kept). Only build with a surviving .jad. Cleanest baseline: 5 game classes (a,b,c,d,HG), c extends Nokia FullCanvas, no bundled device adapters, .mdl model assets. 515 methods = the transliteration surface (Phase 1)."
 
 [[payload]]
 id = "gothic3_ru_v10"
@@ -63,9 +65,11 @@ midlet_version = "1.0"
 cldc = "CLDC-1.1"
 vendor = "www.handy-games.com GmbH"
 role = "variant"
+lineage = "ru"             # distinct code family (Phase 1 classify.py)
+language_evidence = "ldf=RU + RU.*.lng"   # content-derived (R10); filename says EN
 collected_as = ["Gothic-3-The-Beginning_J2ME_EN_v10(2).jar"]
 containers = ["_originals/Gothic-3-The-Beginning_J2ME_EN_v10(2).jar"]
-notes = "Official Russian counterpart of the base; filename says EN but ships RU .lng."
+notes = "Official Russian counterpart of the base; filename says EN but ships RU .lng (ldf=RU). Same program as the base (method-shape dice 0.77) but a genuine fork: c extends MIDP GameCanvas (base uses Nokia FullCanvas), CLDC-1.1, and nearly every method body is recompiled (only 35/515 byte-identical). Distributed via Playfon/Sket4er (manifest 'supplied by Sket4er'; `mi` data file is a wapg.playfon.ru tracking URL). 555 game methods."
 
 [[payload]]
 id = "gothic3_zip_v10"
@@ -73,13 +77,15 @@ sha256 = "3f92345a6357339fdb1f6e6438747ae190d82e6654ba3eca792b5015384853dc"
 bytes = 399057
 kind = "jar"
 official = true
-language = "unknown"
+language = "de"            # CONFIRMED Phase 1: ldf=DE + DE.*.lng (was "unknown")
 midlet_version = "1.0"
 vendor = "www.handy-games.com GmbH"
 role = "variant"
+lineage = "de"             # distinct code family (Phase 1 classify.py)
+language_evidence = "ldf=DE + DE.*.lng"   # content-derived (R10)
 collected_as = ["Gothic3 (2008)(www.handy-games.com GmbH)(v1.0).jar"]
 containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10(2).zip"]
-notes = "Official handy-games distribution carried inside v10(2).zip; classify language in Phase 1."
+notes = "Official handy-games distribution carried inside v10(2).zip; language CONFIRMED German (ldf=DE, DE.*.lng). Multi-device SKU: keeps the base's Nokia FullCanvas path (method-shape dice 0.84 vs base) but bundles 10 device-adapter classes (com/nokia/mid/ui/*, com/nokia/mid/sound/*, com/alcatelonetouchx/CanvasPlus, com/kimjunco/j2me/*) and a ~165-file raster PNG asset set alongside the shared .mdl models. 556 game methods + 10 adapter classes (adapters are out of the transliteration surface)."
 
 [[payload]]
 id = "gothic3_zip_v10a"
@@ -87,29 +93,33 @@ sha256 = "4d597c5340618a77bbb9602a3212637ef3a4917fcb044a3e75d2a483f4212673"
 bytes = 404219
 kind = "jar"
 official = true
-language = "unknown"
+language = "de"            # CONFIRMED Phase 1: ldf=DE + DE.*.lng (was "unknown")
 midlet_version = "1.0"
 vendor = "www.handy-games.com GmbH"
 role = "variant"
+lineage = "de"             # same code family as gothic3_zip_v10 (Phase 1 classify.py)
+language_evidence = "ldf=DE + DE.*.lng"   # content-derived (R10)
 collected_as = ["Gothic3 (2008)(www.handy-games.com GmbH)(v1.0)(a).jar"]
 containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10(2).zip"]
-notes = "The '(a)' paired variant of gothic3_zip_v10; keep both members of the pair."
+notes = "The '(a)' paired variant of gothic3_zip_v10; keep both members of the pair. CONFIRMED German. Byte-identical to gothic3_zip_v10 in EVERY member except the s00.png splash image (all 15 classes and all other resources match); the pair differs only by that one splash."
 
 [[payload]]
 id = "pl_en_v10"
 sha256 = "513bf05c9a7939eb1ee0e0990dcfaa9484c7a54e815497e253b6df8acdb5b78d"
 bytes = 328806
 kind = "jar"
-official = "uncertain"
+official = true           # RESOLVED Phase 1: official base code, text-only variant (was "uncertain")
 language = "en"
 midlet_name = "Gothic3TheBeginning"
 midlet_version = "1.0"
 cldc = "CLDC-1.0"
 vendor = "www.handy-games.com GmbH"
 role = "variant"
+lineage = "base"           # same code family as handygames_en_v10 (Phase 1 classify.py)
+language_evidence = "ldf=EN + EN.*.lng"   # content-derived (R10); 'PL' is a distribution label, NOT the text language
 collected_as = ["Gothic3-TheBeginningPL.jar"]
 containers = ["_originals/Gothic3-TheBeginningPL.jar"]
-notes = "Clean handy-games naming (no modder tag) but collected as a Polish distribution and ships EN .lng. Confirm official status + true text language in Phase 1 (open dec. #3); demote to [[archived]] if it proves a repack."
+notes = "RESOLVED Phase 1: NOT a fan repack. Its game bytecode is BYTE-IDENTICAL to handygames_en_v10 (all 5 classes a,b,c,d,HG share sha256; code-dice 1.000, all 515 methods identical) and its a/c/d/f/i/ldf data packs are identical to the base too. Clean handy-games manifest, no modder tag. Ships ENGLISH text (ldf=EN): the 'PL' in the filename is a Polish-portal distribution label, not the content language (R10). Differs from the base ONLY in the 5 EN.*.lng string tables (a revised English localization) and the manifest MIDlet-Name. Kept official as the base code family; residual open question is whether the EN text revision is an official later revision or a redistributor edit (no code/marker evidence of the latter)."
 
 # --- JAD companion (text metadata; carries no bytecode) ---------------------
 
@@ -121,6 +131,7 @@ kind = "jad"
 official = true
 language = "en"
 role = "companion"
+lineage = "base"           # JAD of the base code family (carries no bytecode)
 collected_as = ["Gothic 3:TheBeginning (2008)(www.handy-games.com GmbH)(v1.0).jad"]
 containers = ["inside _originals/Gothic-3-The-Beginning_J2ME_EN_v10.zip"]
 companion_of = "284d5a5c13f0707527b33a62f9cb9147c0ec7ab6df2c74431efd899a7b7d33ff"
