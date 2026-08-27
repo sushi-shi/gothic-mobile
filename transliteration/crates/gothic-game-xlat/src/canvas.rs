@@ -361,6 +361,88 @@ pub fn menu_header_height(g: &Game, z2: bool) -> i32 {
     i2.wrapping_add(6) // return i2 + 6
 }
 
+/// `c.run:()V` (one iteration) — the main-loop tick body. Each frame the `c` thread
+/// runs `process_input_actions` (`Y`, the input controller — which sets the
+/// movement-intent flags in its world case-6 arm), then, when not paused,
+/// `update_by_state` (`ag`, the state update — whose case 6 consumes those flags via
+/// the player-movement sim). The `c.run` loop's tail (`HG.f22b` deferred-sound flush,
+/// `repaint`/`serviceRepaints`, and the 110 ms frame pacing) is a host/render
+/// concern — a recorded boundary, exactly the `d.run` sleep-is-a-host-capability
+/// pattern. Split into a single tick (like `d.run` ⇒ `run_tick`) so the frame is
+/// testable; the infinite `while (k)` loop wrapper is a later increment.
+///
+/// This is the frame that connects the input producer (`process_input_actions`)
+/// to the movement consumer (`update_by_state` → `world_step` → `player_move_tick`).
+pub fn main_loop_tick(g: &mut Game) {
+    crate::input::process_input_actions(g); // Y()
+    if !g.canvas.paused {
+        update_by_state(g); // ag()
+    }
+    main_loop_tick_tail(g); // HG.f22b flush + repaint + timing — host/render boundary
+}
+
+/// The `c.run` tick tail: the deferred-sound flush + repaint + frame pacing. Host /
+/// render concerns (`repaint` is a host capability like `d.run`'s `sleep`).
+fn main_loop_tick_tail(_g: &mut Game) {
+    boundary!(
+        "c.run tick tail: HG.f22b deferred-sound flush + repaint/serviceRepaints + 110ms pacing (host)"
+    )
+}
+
+/// `c.ag:()V` — `update_by_state`. The run-loop state-update step. Dispatches on
+/// `game_state`: states 3/5 (and any other) are no-ops (Java `case 3: case 5:
+/// default: return`); the boot/intro slide-shows (1/2) and app-exit (4) reach deep
+/// host/boot sim and are recorded boundaries; **state 6 is the in-world step**
+/// ([`world_step`]).
+pub fn update_by_state(g: &mut Game) {
+    match g.canvas.game_state {
+        1 => boundary!("ag case 1: boot slide-show (createImage /s0N.png; spawn the b.run thread)"),
+        2 => boundary!("ag case 2: intro slide-show (createImage /sNN.png)"),
+        4 => boundary!("ag case 4: destroyApp (app exit)"),
+        6 => world_step(g),
+        _ => {} // cases 3/5/default: return (no-op)
+    }
+}
+
+/// `c.ag` case 6 — the in-world per-frame step, under the HUD/menu guard
+/// (`!hud_overlay_active || current_menu_id > 17`). Runs, in order: `L()` (a
+/// boundary), the AI sim `w()` (`update_npcs`, the ~6k-line switch — a boundary,
+/// gated by no active message box / conversation), **`Z()` =
+/// [`crate::world::player_move_tick`]** (ported), then `k()/x()/i()/p()` (render/hud
+/// builders — a boundary). The pre-`Z` `L`/`w` boundaries mean the full case-6 frame
+/// is wired but not yet runtime-live (the headline test drives `player_move_tick`
+/// directly, as inc-10/11 drove the world build); the call here is the movement
+/// consumer's production caller.
+fn world_step(g: &mut Game) {
+    if !g.shell.hud_overlay_active || g.shell.current_menu_id > 17 {
+        world_step_pre_update(g); // L()
+        if !g.canvas.in_message_box && !g.canvas.in_conversation {
+            world_step_update_npcs(g); // w()
+        }
+        crate::world::player_move_tick(g); // Z()
+        world_step_render_builders(g); // k(); x(); i(); p();
+    }
+}
+
+/// `c.L:()V` — the pre-step world update run before the movement sim in case 6.
+/// Deep `c` sim — a recorded boundary. (A `()` return, not `-> !`, so the following
+/// `player_move_tick` call stays statically reachable.)
+fn world_step_pre_update(_g: &mut Game) {
+    boundary!("ag case 6: L() pre-step world update (deep c sim)")
+}
+
+/// `c.w:()V` — `update_npcs`, the ~6000-line AI/behaviour switch over every entity.
+/// The single largest `c` method; a recorded boundary (its own increment 13).
+fn world_step_update_npcs(_g: &mut Game) {
+    boundary!("ag case 6: w() update_npcs (the ~6k-line AI switch — increment 13)")
+}
+
+/// `c.k()/x()/i()/p()` — the post-step render/hud builders. Deep `c` sim / render —
+/// a recorded boundary.
+fn world_step_render_builders(_g: &mut Game) {
+    boundary!("ag case 6 tail: k()/x()/i()/p() render+hud builders (deep c sim)")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

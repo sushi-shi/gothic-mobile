@@ -363,6 +363,35 @@ pub struct World {
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
 
+    // --- collision/movement scratch (class-`a` static int[] scratch, R4) ---
+    // The move/collision methods (`a.a([III)`, `a.a([IIII)`, `a.a([I I)`,
+    // `a.a([I ZZ)`, and the bbox helpers `d`/`b`/`c`) read and write a handful of
+    // class-`a` static `int[]` scratch buffers. They are write-before-read WITHIN a
+    // call, but at least one (`f62p`) is read STALE across calls (`axis_move`'s `h`
+    // reads the previous call's `f62p` centre), so under R4 they are persistent
+    // owners — modeled here as fixed-size arrays, never localized mirrors. The
+    // value-returning bbox helpers assign into these where the Java writes the
+    // global (e.g. `d(iArr, s)` ⇒ `scratch_s = entity_bbox(row)`), preserving the
+    // stale-read quirk.
+    /// `a.s: [I` (`new int[4]`) — the moving entity's swept bounding box.
+    pub scratch_s: [i32; 4],
+    /// `a.x: [I` (`new int[2]`) — the swept-box centre (`(s[0]+s[2])>>1`, …).
+    pub scratch_x: [i32; 2],
+    /// `a.o: [I` (`new int[4]`) — the pre-move bounding box in `axis_move`.
+    pub scratch_o: [i32; 4],
+    /// `a.h: [I` (`new int[2]`) — the pre-move box centre, from the STALE `f62p`.
+    pub scratch_h: [i32; 2],
+    /// `a.f60a: [I` (`new int[4]`) — a scanned entity's bounding box.
+    pub scratch_f60a: [i32; 4],
+    /// `a.f61b: [I` (`new int[2]`) — a scanned entity's box centre in `axis_move`.
+    pub scratch_f61b: [i32; 2],
+    /// `a.f62p: [I` (`new int[4]`) — the post-move bounding box; read stale by the
+    /// next call's `scratch_h`.
+    pub scratch_f62p: [i32; 4],
+    /// `a.f63d: [I` (`new int[2]`) — a blocking entity's box centre in the move
+    /// driver's slide resolution.
+    pub scratch_f63d: [i32; 2],
+
     // --- `"d"`-pack loader statics (the tile-table geometry) ---
     /// `a.r: I` (init -1) — tile grid width (`dim0`); (re)set by `read_int_table`.
     pub dim0: i32,
