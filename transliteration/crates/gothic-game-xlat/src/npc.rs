@@ -550,9 +550,12 @@ pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
 ///   [`apply_melee_attack`] (`c.m`, applies a pending hit to the target's `col12` HP) and
 ///   the attack decision [`attack_decision`] (`c.a:(IIZ)I` = `m78a`, which arms the attack
 ///   flag `col13 & 0x10`). Ranged/projectile weapon arms are boundaries.
-/// * **Not in range** (`!bl14`): the reachability probe (`a.a:([I[II)Z`), the anim-driven
-///   approach, the give-up/link-reset, and the `col13 & 0x4000` committed-move reposition
-///   — combat- and anim-saturated ⇒ a recorded boundary (D34 stays open; see the ledger).
+/// * **Not in range** (`!bl14`): the reachability probe (`a.a:([I[II)Z`) then one of four
+///   arms — **reachable** ⇒ pursue the target's tile (the anim-driven approach sub-branch is
+///   a boundary); **unreachable + mobile** ⇒ give up and return home; **unreachable + no
+///   waypoint** ⇒ head for the target tile; **unreachable + leashed** ⇒ SET the `col13 &
+///   0x4000` committed-move flag and reposition toward home (**closes D34**, increment 18).
+///   The patrol re-eval `c.b(i)`=`m81b` inside the leash arm stays a boundary.
 /// * **Not engageable / def-flag-8 / stale link**: re-acquire (`c.b(i, bl8)`) or clear the
 ///   AI link (`col20 low = 0xFFFF`).
 ///
@@ -646,13 +649,111 @@ fn combat_target_arm(g: &mut Game, i6: usize, p: &EntityPredicates) -> Option<bo
             }
         }
 
-        // if (!bl14) { a.a reachability → approach / give-up / 0x4000 reposition }  BOUNDARY.
+        // if (!bl14) { a.a reachability → approach / give-up / 0x4000 reposition }
+        // Ported increment 18 (closes D34). `bl` (the player-attacker flag def[13] & 0x80)
+        // = p.z14; `bl2` (the counted-creature test c.j(i)) = p.z_j.
         if !bl14 {
-            boundary!(
-                "z8 approach/give-up/reposition — a.a([I[II) reachability probe, the anim-driven \
-                 approach, c.b(i)=m81b, and the `col13 & 0x4000` committed-move set (D34, still \
-                 open) — combat/anim-saturated (increment 17)"
-            );
+            // n10 = def[11] * 4096 — the aggro/leash radius (int product, faithful wrap).
+            let n10 = g.canvas.npc_defs[def_id][11].wrapping_mul(4096);
+            let self_row = g.canvas.npc_entities[i6].clone();
+            // if (a.a(q[i], a.d[n4], n10)) { … reachable … }
+            if crate::world::reachable_within(g, &self_row, &target_row, n10) {
+                // The anim-driven approach (c.a([IZ) frame gate + c.f facing) runs only when
+                // NONE of these hold; otherwise fall through to the move-target set.
+                let col20 = g.canvas.npc_entities[i6][20];
+                let col20_lo = (col20 & 0xFFFF) as i16 as i32;
+                let col20_hi = ((col20 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                let col26_lo = (g.canvas.npc_entities[i6][26] & 0xFFFF) as i16 as i32;
+                let big_guard = (g.canvas.npc_defs[def_id][13] & 1) != 0
+                    || (g.canvas.npc_defs[def_id][13] & 2) != 0
+                    || (g.canvas.npc_entities[i6][13] & 0x80) != 0
+                    || p.z_j
+                    || (col20_lo == col20_hi && col20 != -1)
+                    || col26_lo >= 3;
+                if !big_guard {
+                    // if (bl) c.a(i,false); if (col26 hi==20){face + c.f 12+dir}
+                    // if (!c.a(q[i],true)) continue; c.f(q[i], col27 lo); continue;
+                    boundary!(
+                        "z8 approach anim — the c.a([IZ) attack-frame gate + c.f facing over the \
+                         unmodeled sprite-anim table; the Java sub-branch always `continue`s \
+                         (increment 18)"
+                    );
+                }
+                // if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
+                if !bl6 {
+                    g.canvas.npc_entities[i6][22] =
+                        crate::world::entity_combat_tile(g, &target_row);
+                    bl6 = true;
+                }
+            } else if (g.canvas.npc_defs[def_id][13] & 1) == 0
+                && (g.canvas.npc_defs[def_id][13] & 2) == 0
+                && (g.canvas.npc_entities[i6][26] & 0xFFFF) as i16 as i32 <= 3
+            {
+                // Unreachable, mobile creature, anim idle ⇒ give up: unlink + return home.
+                if (g.canvas.npc_entities[i6][13] & 0x8000) == 0 {
+                    g.canvas.npc_entities[i6][20] &= 0xFFFF0000u32 as i32;
+                    g.canvas.npc_entities[i6][20] |= 0xFFFF;
+                    g.canvas.npc_entities[i6][22] = g.canvas.npc_entities[i6][23]; // home tile
+                    g.canvas.npc_entities[i6][26] = 0x150000; // reset the anim timer
+                }
+            } else if g.canvas.npc_entities[i6][22] == -1 {
+                // Unreachable, no waypoint yet ⇒ head for the target's combat tile.
+                g.canvas.npc_entities[i6][22] = crate::world::entity_combat_tile(g, &target_row);
+                g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag (0xFFFFFFBF)
+                g.canvas.npc_entities[i6][13] &= !0x200; // clear the timed-flee flag (0xFFFFFDFF)
+            } else {
+                // Unreachable, has a waypoint ⇒ the leash/reposition — SETS col13 & 0x4000
+                // (the committed-move flag, D34) when it has strayed too far from home (col23).
+                let v2 = [g.canvas.npc_entities[i6][4], g.canvas.npc_entities[i6][5]];
+                let mut l2 = n10 as i64;
+                if (g.canvas.npc_defs[def_id][13] & 1) == 0
+                    && (g.canvas.npc_entities[i6][13] & 0x8000) == 0
+                {
+                    // The leash radius scales with the mobility def flags 2/4/8.
+                    if (g.canvas.npc_defs[def_id][13] & 2) != 0 {
+                        l2 = l2.wrapping_mul(4);
+                    } else if (g.canvas.npc_defs[def_id][13] & 4) != 0 {
+                        l2 = l2.wrapping_mul(3);
+                    } else if (g.canvas.npc_defs[def_id][13] & 8) != 0 {
+                        l2 = l2.wrapping_mul(2);
+                    }
+                    let col23 = g.canvas.npc_entities[i6][23];
+                    let y2 = [
+                        ((col23 & 0xFFFF) as i16 as i32)
+                            .wrapping_shl(11)
+                            .wrapping_add(2048),
+                        (((col23 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32)
+                            .wrapping_shl(11)
+                            .wrapping_add(2048),
+                    ];
+                    // if (c.a(v,y) > l2*l2 || (col13 & 0x4000) != 0) { … commit the move … }
+                    if crate::world::dist_sq(&v2, &y2) > l2.wrapping_mul(l2)
+                        || (g.canvas.npc_entities[i6][13] & 0x4000) != 0
+                    {
+                        if (g.canvas.npc_entities[i6][13] & 0x40) != 0 {
+                            g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag
+                            boundary!(
+                                "z8 reposition patrol re-eval — c.b(i)=m81b over the unmodeled \
+                                 f123b/occupancy tables (increment 18)"
+                            );
+                        }
+                        g.canvas.npc_entities[i6][13] |= 0x4000; // *** the committed-move flag (D34) ***
+                                                                 // if (c.b(q[i]) != col23) { col22 = col23; bl6 = true; } — move home.
+                        if crate::world::entity_combat_tile(g, &self_row)
+                            != g.canvas.npc_entities[i6][23]
+                        {
+                            g.canvas.npc_entities[i6][22] = g.canvas.npc_entities[i6][23];
+                            bl6 = true;
+                        }
+                        // Re-stamp col20: low = 0xFFFF (no live link), high = n4 (the move target).
+                        g.canvas.npc_entities[i6][20] &= 0xFFFF0000u32 as i32;
+                        g.canvas.npc_entities[i6][20] |= 0xFFFF;
+                        g.canvas.npc_entities[i6][20] &= 0xFFFF;
+                        g.canvas.npc_entities[i6][20] |=
+                            (n4 as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+                    }
+                }
+            }
         }
         Some(bl6)
     } else if (g.canvas.npc_defs[def_id][13] & 8) == 0 {
@@ -1683,6 +1784,10 @@ mod tests {
         use crate::game::{EntityRef, EntitySource};
         let mut g = Game::default();
         class_init_all(&mut g);
+        // The msqrt magnitude LUT (`c.B`) so a multi-tile approach step can normalize.
+        g.canvas.magnitude_lut = (0..256)
+            .map(|j| ((j as f64).sqrt() * 16.0).round() as i32)
+            .collect();
         let mut def = vec![0i32; 30];
         def[9] = 5000; // speed: a 1-tile (4096) target is within one step
         def[11] = 100; // aggro range in tiles ⇒ def[11] * 4096 easily reaches the player
@@ -1805,6 +1910,107 @@ mod tests {
         assert!(
             (8..=10).contains(&dealt),
             "one hit deals the unarmed melee curve [8,10]; dealt {dealt}"
+        );
+    }
+
+    #[test]
+    fn linked_out_of_range_npc_approaches_then_attacks() {
+        // HEADLINE (a) part 1 — a linked NPC four tiles from the player is OUT of melee
+        // range, so the z8 `!bl14` **reachable** arm sets its col22 pursue-waypoint to the
+        // player's combat tile and the move block closes the distance; once adjacent it
+        // attacks and the player's col12 HP falls. col20 = 0 links a.d[0] (the player) AND
+        // makes col20_lo == col20_hi so the big approach-anim guard is satisfied (the
+        // anim sub-branch stays a boundary — never reached here).
+        let mut g = game_with_hostile_near_player(24, 24, 5, 12, 9, 12);
+        g.canvas.npc_entities[0][20] = 0; // bl5 true (link a.d[0]); big_guard true
+        g.canvas.npc_defs[0][7] = 6; // damage curve t = 20 ⇒ [8,10]
+        g.canvas.npc_defs[0][8] = 200; // hit chance ≫ 100 ⇒ always hits
+        g.canvas.npc_defs[0][9] = 8192; // a full tile per step: closes fast
+        seed_shell_rng(&mut g);
+        let hp0 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+        let x0 = g.canvas.npc_entities[0][4];
+
+        // One tick: reachable + out of melee ⇒ branch A sets the pursue waypoint + steps east.
+        update_npcs(&mut g);
+        assert_ne!(
+            g.canvas.npc_entities[0][22], -1,
+            "the reachable approach arm set the col22 pursue-waypoint"
+        );
+        assert!(
+            g.canvas.npc_entities[0][4] > x0,
+            "the NPC stepped toward the player"
+        );
+
+        // Enough ticks to close the gap and land a hit: the player HP drops.
+        for _ in 0..40 {
+            update_npcs(&mut g);
+        }
+        let hp1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+        assert!(
+            hp1 < hp0,
+            "the NPC closed to melee and attacked: {hp0} -> {hp1}"
+        );
+
+        // R3 caused-by control: start ADJACENT (already in melee). The z8 attack arm arms
+        // the hit and DROPS the waypoint (col22 = -1) instead of setting a pursue one — so
+        // distance, not the tick alone, drives the branch.
+        let mut g2 = game_with_hostile_near_player(24, 24, 8, 12, 9, 12);
+        g2.canvas.npc_entities[0][20] = 0;
+        g2.canvas.npc_defs[0][8] = 200;
+        seed_shell_rng(&mut g2);
+        update_npcs(&mut g2);
+        assert_eq!(
+            g2.canvas.npc_entities[0][22], -1,
+            "the adjacent NPC attacks in place: no pursue waypoint"
+        );
+    }
+
+    #[test]
+    fn unreachable_leashed_npc_sets_the_committed_move_flag() {
+        // HEADLINE (a) part 2 — CLOSES D34. A linked NPC whose target is UNREACHABLE
+        // (the def[11]*4096 leash radius cannot reach the far player) and which has strayed
+        // from its home tile (col23) far past that radius takes the z8 **reposition** arm,
+        // which SETS the committed-move flag col13 & 0x4000 (the flag no ported path set
+        // before this increment). col13 & 0x200 keeps the trailing move block off so the
+        // assertion isolates the flag (col30 = 0 ⇒ the flee countdown never fires).
+        let mut g = game_with_hostile_near_player(40, 40, 30, 20, 5, 20);
+        g.canvas.npc_entities[0][20] = 0; // bl5 true, linked to a.d[0] (the player)
+        g.canvas.npc_defs[0][11] = 3; // leash radius 3 tiles ⇒ the 25-tile-away player is unreachable
+        g.canvas.npc_defs[0][29] = 512; // tiny melee range ⇒ out of range (bl13 false)
+        g.canvas.npc_entities[0][22] = 999; // a stale waypoint ⇒ the reposition arm (not col22 == -1)
+        g.canvas.npc_entities[0][23] = 10 | (40 << 16); // home = double-res tile (5,20): far west
+        g.canvas.npc_entities[0][26] = 5 | (20 << 16); // anim low = 5 (> 3) ⇒ skip the give-up branch B
+        g.canvas.npc_entities[0][13] = 0x200; // suppress the trailing move; no patrol (0x40) / commit yet
+        assert_eq!(
+            g.canvas.npc_entities[0][13] & 0x4000,
+            0,
+            "starts uncommitted"
+        );
+
+        update_npcs(&mut g);
+        assert_ne!(
+            g.canvas.npc_entities[0][13] & 0x4000,
+            0,
+            "the reposition arm set the committed-move flag col13 & 0x4000 (D34)"
+        );
+
+        // R3 caused-by control: put home AT the NPC's own combat tile so the leash distance
+        // is ~0 (well under the radius) and 0x4000 is left clear — straying, not the tick,
+        // sets the flag.
+        let mut g2 = game_with_hostile_near_player(40, 40, 30, 20, 5, 20);
+        g2.canvas.npc_entities[0][20] = 0;
+        g2.canvas.npc_defs[0][11] = 3;
+        g2.canvas.npc_defs[0][29] = 512;
+        g2.canvas.npc_entities[0][22] = 999;
+        g2.canvas.npc_entities[0][26] = 5 | (20 << 16); // same branch-D entry as the main case
+        g2.canvas.npc_entities[0][13] = 0x200;
+        g2.canvas.npc_entities[0][23] =
+            crate::world::entity_combat_tile(&g2, &g2.canvas.npc_entities[0].clone());
+        update_npcs(&mut g2);
+        assert_eq!(
+            g2.canvas.npc_entities[0][13] & 0x4000,
+            0,
+            "not strayed ⇒ the committed-move flag stays clear"
         );
     }
 
