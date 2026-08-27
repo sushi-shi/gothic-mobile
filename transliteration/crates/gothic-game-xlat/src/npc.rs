@@ -1,6 +1,8 @@
 //! `c.w:()V` — `update_npcs`, the per-frame AI/NPC simulation (Phase 3, increment
 //! 13: the DISPATCH SKELETON + timer slice; increment 14: the predicate block
-//! [D31 restored] + the straight-line move-toward-target arm).
+//! [D31 restored] + the straight-line move-toward-target arm; increment 15: the
+//! target-ACQUISITION arm + the corrected move gate — an NPC aggroes and pursues
+//! the player [D33 closed]).
 //!
 //! `update_npcs` (the single largest `c` method, ~6000 lines) runs every in-world
 //! frame — `update_by_state` case 6 (`world_step`) calls it *before*
@@ -52,14 +54,21 @@
 //!   the eager creature-def load (`npc_defs[col11]`) and the `zJ`/`z6..z14`
 //!   flag / HP-ratio predicates ([`entity_predicates`]) the flag-gated arms consume,
 //!   plus the straight-line move-toward-target arm (`move_toward_target`, `c.m77e`
-//!   in [`crate::world`]), routed under its fully-visible immediate guard
-//!   (`z9 && col13 & 0x4000`).
+//!   in [`crate::world`]).
+//! * **Ported (increment 15):** the target-ACQUISITION arm ([`acquire_target`],
+//!   `c.b(IZ)` — the player/creature scan that SELECTS a target and sets the `col 22`
+//!   waypoint + `col 20` AI link, with [`crate::world::can_target`] and
+//!   [`crate::world::entity_combat_tile`]) and the CFR-resolved `c.w` move gate — the
+//!   move fires under `z9 && (col13 & 0x200) == 0` (the `col13 & 0x4000` committed-move
+//!   flag gates only the deferred inner re-eval, superseding increment 14's narrowed
+//!   routing). So an idle NPC acquires the player and pursues it (D33 closed).
 //! * **Deferred boundary (skip-with-count):** [`dispatch_entity_behavior`]'s
-//!   remaining flag-gated arm tree — aggro / target-acquire / LOS / flee / patrol /
-//!   attack / dialogue / despawn. Every alive entity that is not routed to the move
-//!   arm is COUNTED (`UpdateNpcsStats::deferred`), never silently dropped; the
-//!   arm SELECTION reaches unported LOS/attack (`a(i6,·)`, `m78a`, `m(i6)`) and a
-//!   garbled decompiled `z5` loop, so it stays a boundary (R10).
+//!   remaining flag-gated arm tree — the `z8` target/combat tree (which sets the
+//!   `col13 & 0x4000` committed-move flag and reaches combat `m(i6)`/`m78a`, facing,
+//!   the reachability probe), the inner `(col13 & 0x4000)==0` re-eval, the idle-wander,
+//!   and the trailing anim advance. Every alive entity that is not routed to the move /
+//!   acquire arm is COUNTED (`UpdateNpcsStats::deferred`), never silently dropped; the
+//!   `z8` tree reaches combat + a CFR-resolved `z5` loop, so it stays a boundary (R10).
 //! * **Deferred boundary (should-panic):** [`handle_entity_death`]'s dead path — the
 //!   one-time despawn that drives `active_enemy_count` (`c.f129e`), spawns loot, and
 //!   fires triggers. Unreached on a fresh new-game (every spawn is alive), proven by

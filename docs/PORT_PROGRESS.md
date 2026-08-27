@@ -1178,6 +1178,79 @@ is the counted boundary.
   line reaches the `c.m80g` boundary (caught, no move); and — R3 control — clearing
   `col13 & 0x4000` routes the entity to the counted boundary instead of the move (no move).
 
+## Increment 15 (Phase 3)
+
+**The AI/NPC sim ACQUIRES + PURSUES — the target-acquisition arm (D33 CLOSED).** Increment
+14 wired `move_toward_target` under a narrowed guard (`z9 && col13 & 0x4000`) with nothing
+setting the committed-move state, so fresh NPCs never pursued (the old D33). This increment
+ports the aggro/target-**selection** arm and corrects the move gate, so an idle creature
+acquires the player and steps toward it on the real tile grid. The `c.w` control flow here
+is taken from the **CFR bytecode decompiler** (`cfr/c.java` 4784–5044): jadx renders this
+tail garbled — duplicated `iArr1111…` copies of the factored tail and the flagged empty
+`z5` loop (jadx `c.w:5110`) — so per R10/R8 the shape was read from the bytecode-based CFR
+output, not transliterated from the garbled jadx. (The `z5` loop CFR resolves cleanly as
+the def-flag-`0x200` flee/drop-item loop — a deferred boundary, not on the pursue path.)
+
+### Ported this increment — `npc.rs` + `world.rs`
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.b:(IZ)V` | `acquire_target` (`npc.rs`) | ported + boundary | The `b(i6, z10)` target scan the `!bl5` arm runs. Aggro range `def[11] * 4096` (int product, widened to `long` for the squared compare via `dist_sq`); the player scan (a non-hostile `!j` creature targets `c.w` when in range + alive) and the allied/hostile creature sweeps (gated by `can_target`); stores `entity_combat_tile` in `col 22` + the id in `col 20` low half. The weapon-range `k(i[col14])` read on a link change is a boundary (col14 ≥ 0). |
+| `c.a:(I[I)Z` | `can_target` (`world.rs`) | ported | `a(i6, a.d[link])`: player (`col3 & 16`) engageable when the aggressor lacks the combat flag and the player is alive; creature (`col3 & 32`, not passive/culled) when either side lacks the combat flag. Reads `npc_entities`/`player_state` only. |
+| `c.b:([I)I` | `entity_combat_tile` (`world.rs`) | ported | The double-resolution (`>> 11`) tile waypoint: player uses a fixed sprite anchor (`-1024,-2048`), others `entity_descriptor(row)[2]`. `row[4]+off` is an int add (wrap) before `>> 11`. Distinct from `combat_position` (`a.b`, `>> 12`). |
+| `c.w` move arm | `dispatch_entity_behavior` rewire (`npc.rs`) | ported | The real gate `z9 && (col13 & 0x200) == 0` fires `move_toward_target`; the `!bl5` arm calls `acquire_target` under `(def[13] & 8) == 0 && (col13 & 0x20000) == 0`; `z7` (`col13 & 8`) short-circuits the iteration. |
+
+### Recorded boundaries this increment (increment 16)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.w` `if (bl5)` tree | the `z8` target/combat arm | skip-with-count | Reaches combat (`c.m(i6)`, `c.a:(IIZ)I` = `m78a`), facing (`c.f`), the reachability probe `a.a([I[II)Z`, and `c.b(i6)` = `m81b`; it also SETS `col13 & 0x4000` + refines `col22`. Combat-saturated ⇒ deferred whole (R10). Skipped, so the committed-move flag is not set by ported code — the move fires on `z9` regardless (D34). |
+| `c.w` inner re-eval | `(col13 & 0x4000)==0 && y % q.len == i6` waypoint refresh | skip-with-count | `c.b(i6)` = `m81b` over the unmodeled `f123b`/occupancy `S`, and `a.d` distance tracking. A committed pursuer steps toward its acquired `col22` instead (D34). |
+| `c.w` idle-wander | `!bl6 && col20 low == -1` random walk | skip-with-count | `a(I,I,I,I,Z,Z)` picks a nearby walkable tile. |
+| `c.w` trailing anim | `c.a(q[i6], true)` = `a([IZ)Z` | skip-with-count | The per-frame animation advance every alive entity ends on. |
+| `c.b:(IZ)` weapon range | `q[29] = k(i[col14])` | boundary | The `c.i`/`f113e` weapon-def tables are unmodeled; reached only for an armed creature on a link change (col14 ≥ 0). |
+| `c.m77e` far/patrol/`m80g` | (inc-14 boundaries, now live-reachable) | boundary | With the move gate corrected, a waypointed/patrol NPC reaches these on the real map — the next increment must port them for the whole-map loop. |
+
+### Deviations this increment
+
+- **D33 — RESOLVED (increment 15).** `acquire_target` (`c.b(IZ)`) sets the `col22`
+  waypoint + `col20` AI link, and the corrected move gate `z9 && (col13 & 0x200) == 0`
+  fires `move_toward_target` — so an idle creature acquires the player and pursues it. The
+  headline tests (hermetic `aggro_acquires_then_pursues_the_player`; live
+  `live_npc_aggroes_and_pursues_the_player_on_the_real_world`) drive acquire-then-step on
+  synthetic and real map-71 grids, blocked where walled. Supersedes increment 14's narrowed
+  `z9 && col13 & 0x4000` routing (the old D33), which never fired on a fresh map.
+- **D34 — the committed-move flag `col13 & 0x4000` is set only in the deferred `bl5` tree.**
+  The move gate is `z9`, not `0x4000`; the `0x4000` set (and the `col22` refinement) live in
+  the combat-saturated `z8` target tree, a skip-with-count boundary (R10 — it reaches
+  `c.m`/`c.a(IIZ)`/`c.f`). A pursuer therefore steps toward its `acquire_target` waypoint
+  without the (deferred) per-frame refinement; on the tested paths (out of attack range) the
+  observable result is pursuit. Closed when the `z8` tree is ported (with combat).
+- **D29 dependency (whole-map loop).** The corrected move gate exposes that the un-ported
+  `c.e:()V` spawn-init (D29, a collapsed-build boundary) leaves `col22 = 0` /`col20 = 0`
+  (should be `-1`) on real NPCs, spuriously satisfying `z9` and routing them into the
+  still-boundary `c.m77e` far/patrol/`m80g` cases. The live aggro headline and the hermetic
+  tests set the proper init state explicitly; the inc-13 whole-map timer headline now idles
+  each NPC (`col22 = -1`, clear patrol, suppress acquire) to stay a focused timer-slice
+  probe. Porting `c.e` + the `c.m77e` movement cases is the next increment's whole-map
+  prerequisite.
+
+### Increment 15 verification
+
+- **Live aggro headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_npc_aggroes_and_pursues_the_player_on_the_real_world` builds real map 71, stands an
+  idle unlinked creature one tile west of the player, and runs `update_npcs`: tick 1
+  ACQUIRES (`col20` low = the player id, `col22` set; no move — `z9` false at entry), tick 2
+  PURSUES one tile east onto the real walkable neighbour through the collision chain; with
+  that neighbour walled the pursue tick diverts to the `c.m80g` boundary (caught, no move).
+  **R3 proven red** by neutering the acquire player-scan; caused-by the identical no-tick build.
+- **Hermetic unit tests** (`npc.rs`, +4): `acquire_target_selects_the_player` (+ a range-0
+  no-acquire control); the D33 headline `aggro_acquires_then_pursues_the_player`;
+  `pursuit_is_blocked_by_a_wall`. The move-gate correction retired the `0x4000` not-routed
+  test in favour of `move_arm_not_routed_without_a_waypoint` (z9-false) and
+  `stun_flag_suppresses_the_move_arm` (`0x200`). **R3 proven red** by neutering the acquire
+  player-scan (both aggro tests fail).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1409,12 +1482,13 @@ observable result is unchanged for valid inputs.
   `z6..z14`/`zJ` predicate block are restored in the live loop (`entity_predicates`,
   called by `dispatch_entity_behavior`), faithful to `c.w` — a corrupt col-11 def id
   AIOOBEs the tick exactly as Java does. Superseded by D33 (the move arm's routing).
-- **D33 — the move arm is wired under its immediate guard, ahead of the aggro arm that
-  arms it (increment 14).** `dispatch_entity_behavior` routes `z9 && (col13 & 0x4000) ⇒
-  move_toward_target` — the exact visible guard on `c.m77e`'s call sites — while the
-  garbled/unported aggro-selection prefix that would SET `col13 & 0x4000` stays deferred.
-  On a fresh real map nothing sets that flag, so no entity routes to the move (identical
-  observable result); the move path is proven by seeding the committed-move state.
+- **D33 — RESOLVED (increment 15).** `acquire_target` (`c.b(IZ)`) sets the `col22`
+  waypoint + `col20` AI link and the move gate is corrected to the real `z9 && (col13 &
+  0x200) == 0` (the `0x4000` flag gates only the deferred inner re-eval, not the move) —
+  so an idle creature acquires the player and pursues it (live + hermetic aggro
+  headlines). Supersedes increment 14's narrowed `z9 && col13 & 0x4000` routing. New
+  follow-on D34: the `0x4000` set lives in the deferred combat-saturated `z8` tree, so a
+  pursuer steps toward its acquired waypoint without the (deferred) per-frame refinement.
 - **D32 — `handle_entity_death`' despawn as a should-panic boundary (increment 13).**
   `c.c:(I)Z`'s alive fast-path (`(short)(col12&0xFFFF) > 0 ⇒ false`) is faithful; the
   dead path (mutates `npc_entities`/`a.d`/`f125s`, drives `active_enemy_count`, spawns
@@ -1483,24 +1557,26 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increments 13–14 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
-skeleton, the AI-timer slice, the predicate block (D31 restored), and the first behavior
-arm — the straight-line move-toward-target (`c.m77e`, routed under `z9 && col13 & 0x4000`)
-— are ported. NPCs now MOVE on the real tile grid through the collision chain. The
-remaining arm selection, the despawn, and the NPC init are boundaries. The surviving
-fronts, **recommended order**:
+Increments 13–15 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
+skeleton, the AI-timer slice, the predicate block (D31 restored), the straight-line
+move-toward-target (`c.m77e`), and — increment 15 — the target-**acquisition** arm
+(`acquire_target` `c.b(IZ)`, `can_target` `c.a(I[I)`, `entity_combat_tile` `c.b([I)`) under
+the corrected move gate `z9 && (col13 & 0x200) == 0`. NPCs now ACQUIRE the player and
+PURSUE it on the real tile grid (D33 closed). The `z8` combat/target tree, the despawn, and
+the NPC init remain boundaries. The surviving fronts, **recommended order**:
 
-- **The AI/NPC sim — CONTINUE it (increment 15, recommended next).** Slice the
-  **aggro / target-acquisition arm** — the `c.w` `if (z6) {…}` combat/target block and
-  the non-combat target re-eval (`col13 & 16384 == 0`) that SET the committed-move state
-  (`col22`, `col13 & 0x4000`) `move_toward_target` consumes. It needs the LOS test
-  `a(i6, a.d[link])`, the combat-position `b(.)`, and range via `msqrt`; watch the garbled
-  decompiled `z5` loop at `c.w:8271` (verify against the bytecode, don't guess — R10). That
-  closes D33 (the move fires from real aggro). Then the `c.m77e` far normalize-step and the
-  `c.m80g` pathfinding divert (so far/blocked movement lands), the `handle_entity_death`
-  despawn path (D32 — drives `active_enemy_count` `c.f129e`, `m82a` loot, triggers), and
-  `c.m75e` the NPC init (D29). Combat (`m(i6)`) and the flee arm after. Sequence with the
-  `c.Z` player-sim tail (they share the `c` setters).
+- **The AI/NPC sim — CONTINUE it (increment 16, recommended next).** Two prerequisites for
+  the whole-map live loop, then combat: **(a)** the `c.m77e` far normalize-step and the
+  `c.m80g` pathfinding divert (so far/blocked pursuit lands, not a boundary), plus `c.e:()V`
+  the NPC spawn-init (D29 — sets `col20/col22 = -1`, without which real NPCs spuriously
+  satisfy `z9`); **(b)** then the `z8` target/combat tree itself (`if (bl5)`, CFR
+  4840–4990) — the LOS-in-range branch that SETS `col13 & 0x4000` (D34) and reaches combat
+  `c.m(i6)` / `c.a(IIZ)` (`m78a`), facing `c.f`, the reachability probe `a.a([I[II)Z`, and
+  `c.b(i6)` (`m81b`, over `f123b`/occupancy `S`). Watch the CFR-resolved def-flag-`0x200`
+  flee/drop loop (jadx's garbled `z5`, `c.w:5110`) and verify shapes against the bytecode
+  (R10/R8). Then the `handle_entity_death` despawn path (D32 — drives `active_enemy_count`
+  `c.f129e`, `m82a` loot, triggers). Sequence with the `c.Z` player-sim tail (shared `c`
+  setters).
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
   trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and

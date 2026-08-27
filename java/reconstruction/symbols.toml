@@ -2688,6 +2688,27 @@ semantic = "dist_sq"
 evidence = "jadx c.a(int[],int[]): squared distance between two fixed-point points (cols 0/1). The int subtractions widen to long for the non-overflowing square-sum; move_toward_target's near/far split and the AI range checks use it."
 confidence = "high"
 
+[[classes.c.method]]
+obf = "a"
+descriptor = "(I[I)Z"
+semantic = "can_target"
+evidence = "jadx c.a(int i2, int[] iArr): the target-eligibility test update_npcs runs as a(i6, a.d[link]). A player target (col3 & 16) is engageable when the aggressor npc_entities[i2] has no combat-target flag (col13 & 128) and the player (c.w) is alive ((short) w[12] > 0); a creature target (col3 & 32, not passive col13 & 2, not culled col3 & 0x10000) when either side lacks the combat flag. acquire_target (c.b(IZ)) and the z8 target tree gate on it."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "b"
+descriptor = "([I)I"
+semantic = "entity_combat_tile"
+evidence = "jadx c.b(int[] iArr): an entity's combat/target tile position packed lo|hi in double-resolution tile units ((iArr[4]+off) >> 11). The player (col3 & 16) uses a fixed sprite anchor (-1024,-2048); every other entity reads the sprite offset from its descriptor (entity_descriptor(iArr)[2]). The col-22 waypoint acquire_target stores and move_toward_target steps toward. Distinct from the a.b:([I)I combat_position (>> 12, single-resolution)."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "b"
+descriptor = "(IZ)V"
+semantic = "acquire_target"
+evidence = "jadx c.b(int i2, boolean z2): the aggro/target-selection update_npcs runs as b(i6, z10) in the !bl5 (no AI link) arm. Scans within def[11]*4096 range (squared, via dist_sq): the player (c.w) for a non-hostile creature (!j and col13 & 128 == 0), then an allied/hostile creature sweep (gated by can_target). On a hit stores the target's entity_combat_tile in col22 and its id in col20's low half; on a miss col20 low := 0xFFFF. When the link changes it resets the col-26 timer to 0x150000 and, for an armed creature (col14 >= 0), refreshes the col-29 attack range from k(i[col14])."
+confidence = "high"
+
 [[classes.c.field]]
 obf = "d"
 descriptor = "Z"
