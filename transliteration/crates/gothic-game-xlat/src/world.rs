@@ -1827,6 +1827,21 @@ fn bbox_intersect(a: &[i32; 4], b: &[i32; 4]) -> bool {
     a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1]
 }
 
+/// `a.a:([I[II)Z` — the z8 combat tree's attack-reach / reachability probe: does the
+/// attacker's bounding box (`a.d(nArray)`), expanded by `n` on every side, overlap the
+/// target's (`a.d(nArray2)`)? Faithful `wrapping_*` (R8) over [`entity_bbox`] +
+/// [`bbox_intersect`]. Used by the melee damage method (`c.a:([I[I[I)`) as the hit-reach
+/// gate and (recorded boundary) by the z8 approach arm.
+pub(crate) fn reachable_within(g: &Game, attacker: &[i32], target: &[i32], n: i32) -> bool {
+    let mut r = entity_bbox(g, attacker);
+    let l = entity_bbox(g, target);
+    r[0] = r[0].wrapping_sub(n);
+    r[1] = r[1].wrapping_sub(n);
+    r[2] = r[2].wrapping_add(n);
+    r[3] = r[3].wrapping_add(n);
+    bbox_intersect(&r, &l)
+}
+
 /// `a.a:([I I)I` — scan the entity spatial grid `f59a` over the tiles the bounding
 /// box `bbox` (± a 6-tile margin) covers and thread every entity whose col-3 flags
 /// intersect `i2` AND whose own bbox overlaps `bbox` onto a temporary list (through
