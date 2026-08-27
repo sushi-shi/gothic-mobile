@@ -117,6 +117,59 @@ pub fn class_init_hg(g: &mut Game) {
 /// Java defaults (0 / null / false); the ones the recovered `<clinit>` gives a
 /// non-default value (an allocated array here) are set explicitly.
 pub fn class_init_c(g: &mut Game) {
+    // static final byte[][] d = {{15,15,0,7}, ...}  (jadx `d`) — action_key_map:
+    // per-action row `[actionId, repeatFlag, key0, key1, ...]`. `repeatFlag == 15`
+    // makes a held key (action_state 10) still fire in is_action; the trailing
+    // entries are logical BUTTON indices (0..18) that keyPressed maps device codes
+    // to. Verbatim from the recovered `c.<clinit>` literal.
+    g.canvas.action_key_map = vec![
+        vec![15, 15, 0, 7],
+        vec![20, 15, 3, 13],
+        vec![25, 15, 1, 9],
+        vec![30, 15, 2, 11],
+        vec![31, 15, 8],
+        vec![32, 15, 14],
+        vec![33, 15, 6],
+        vec![34, 15, 12],
+        vec![35, 15, 4, 10],
+        vec![50, 0, 17],
+        vec![45, 0, 18],
+        vec![40, 0, 5],
+        vec![55, 0, 0, 7],
+        vec![60, 0, 3, 13],
+        vec![61, 0, 1, 9],
+        vec![62, 0, 2, 11],
+        vec![65, 0, 4, 10],
+        vec![85, 0, 17],
+        vec![80, 0, 18],
+        vec![90, 0, 5],
+        vec![95, 0, 15],
+        vec![100, 0, 16],
+        vec![101, 0, 6],
+        vec![102, 0, 7],
+        vec![103, 0, 8],
+        vec![104, 0, 9],
+        vec![115, 0, 10],
+        vec![105, 0, 11],
+        vec![106, 0, 12],
+        vec![107, 0, 13],
+        vec![108, 0, 14],
+        vec![109, 0, 16],
+        vec![110, 0, 6],
+        vec![111, 0, 8],
+        vec![112, 0, 12],
+        vec![113, 0, 14],
+        vec![114, 0, 15],
+        vec![116, 15, 0],
+        vec![117, 15, 3],
+        vec![118, 0, 5],
+    ];
+    // static int al = d.length; — NOT stored (R4): `al` is derived from
+    // `action_key_map.len()` by `crate::input::action_row_count`, never mirrored.
+    // static byte[] e = new byte[al]  (jadx f104e) — action_state, one per action.
+    g.canvas.action_state = vec![0i8; g.canvas.action_key_map.len()];
+    // static byte[] d = new byte[20]  (jadx f105d) — key_down_state; elements 0.
+    g.canvas.key_down_state = vec![0i8; 20];
     // static byte[] c = new byte[20]  (jadx f106c) — key_up_state, reset to 10 by
     // reset_key_release_state (c.A). Allocated at <clinit>; the elements default 0.
     g.canvas.key_up_state = vec![0i8; 20];

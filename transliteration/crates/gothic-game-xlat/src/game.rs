@@ -565,6 +565,34 @@ pub struct GameCanvas {
     pub key_up_state: Vec<i8>,
     /// `c.e: [B` — per-action input state.
     pub action_state: Vec<i8>,
+    /// `c.f: J` (jadx `f101f`, init 0) — the splash/intro **attract timer** (ms of
+    /// the last slide advance). `update_by_state` cases 1/2 advance the boot slide
+    /// show against it, and `keyPressed` resets it to 0 in the boot/intro states so
+    /// a keypress restarts the dwell. Distinct field from `c.f: [I` (font_metrics)
+    /// and `c.f: [S` (scroll_region_table), same obfuscated letter. Behavioral name
+    /// (low; not in symbols.toml).
+    pub attract_timer_ms: i64,
+
+    // --- input dispatch guard flags (process_input_actions / Y) ---
+    // The `Y` controller nests these modal locks around the menu/world input arm.
+    // All are `false` at `<clinit>`, so the top-level menu (hud_overlay_active) arm
+    // runs by default. Their sub-handlers (the quick-menu / info / map overlays)
+    // are unported this increment, so these are behavioral homes (NOT symbols.toml)
+    // recorded in PORT_PROGRESS.md (D26) until those screens land. Low confidence.
+    /// `c.j: Z` (jadx `f242j`) — a quick-item modal is open; `Y` routes input to
+    /// its handler (`B`) instead of the menu/world arm.
+    pub quick_menu_open: bool,
+    /// `c.r: Z` (jadx `f137r`) — an info/stats overlay is open (`Y` handler `y()`).
+    pub info_overlay_open: bool,
+    /// `c.h: Z` (jadx `f136h`) — a map/quest overlay is open (`Y` handler `ae`).
+    pub map_overlay_open: bool,
+    /// `c.A: Z` (jadx `f207A`) — the pause-key arming guard read by `Y`'s
+    /// `is_action(90)` pause-toggle condition.
+    pub pause_key_armed: bool,
+    /// `c.p: Z` (jadx `p`) — a scripted-sequence input override; when set it
+    /// bypasses the modal locks (`!lock || scripted_input_lock`). Distinct field
+    /// from `c.p: [I`/`c.p: [[I`, same obfuscated letter.
+    pub scripted_input_lock: bool,
 
     // --- HUD / dialogue / target / audio ---
     /// `c.ai: I` — world-object id under the interaction probe.

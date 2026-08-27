@@ -18,7 +18,7 @@
 //!   the device `Font`);
 //! * the font-MEASURE rows in `measure_menu_height` (same `Font` metrics).
 
-use gothic_jvm::{ishl, java_div, JavaError};
+use gothic_jvm::{ishl, ishr, java_div, JavaError};
 
 use crate::game::Game;
 
@@ -524,6 +524,230 @@ pub fn load_promo_url(g: &mut Game) {
         // a(0, length + 1, 388, 5, 101, -1);
         insert_menu_row(g, 0, length.wrapping_add(1), 388, 5, 101, -1);
     }
+}
+
+// ===========================================================================
+// HG — menu navigation (driven by process_input_actions / c.Y)
+//
+// `navigate_down`/`navigate_up` move `menu_selected_index` over the current
+// menu's selectable rows (type 100..=199), skipping decorative rows, and CONSUME
+// the paint scroll-state cursors (D24, now promoted owners): `paint_can_scroll_*`
+// / `paint_first_hidden_row` / `paint_scroll_marker_row`. `select_menu_row`
+// activates the current row; `menu_back` pops the screen back-stack.
+// ===========================================================================
+
+/// The font-2 glyph height `(byte)((c.f[2] >> 16) & 255)` widened for arithmetic
+/// (R8) — the vertical step the nav scrolls the menu baseline by.
+fn glyph_height(g: &Game) -> i32 {
+    (ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32
+}
+
+/// `HG.i:(I)I` (jadx `m21i`) — `count_selectable_rows`. The number of selectable
+/// rows in menu `i2` (type field `menus[i2][row*4+2]` in `100..=199`). Shape
+/// `[idiv, iadd, iadd, i2s, iinc]`. Distinct from `HG.i:()V` (`select_menu_row`)
+/// and `HG.i:(I)V`.
+pub fn count_selectable_rows(g: &Game, i2: i32) -> i32 {
+    let mut s2: i16 = 0; // short s2 = 0
+    let s_arr = &g.shell.menus[i2 as usize]; // sArr = f38a[i2]
+    let length = java_div(s_arr.len() as i32, 4).unwrap(); // sArr.length / 4
+    let mut i3 = 0i32;
+    let mut i4 = 0i32;
+    while i4 < length {
+        let s3 = s_arr[(i3 + 2) as usize] as i32; // sArr[i3 + 2] (widened compare)
+        i3 = i3.wrapping_add(4); // i3 += 4
+        if s3 > 99 && s3 < 200 {
+            s2 = (s2 as i32).wrapping_add(1) as i16; // (short)(s2 + 1)
+        }
+        i4 = i4.wrapping_add(1);
+    }
+    s2 as i32
+}
+
+/// `HG.c:(I)I` (jadx `m23c`) — `last_selectable_row`. The index of the LAST
+/// selectable row in menu `i2` (type in `100..=199`), or -1. `navigate_up` wraps
+/// to it when stepping above the first selectable row. Shape `[idiv, isub, ishl,
+/// iadd, iinc]`. Distinct from the `HG.c:(II)V`/`HG.c:(I)Z` methods.
+pub fn last_selectable_row(g: &Game, i2: i32) -> i32 {
+    let mut i3 = -1; // int i3 = -1
+    let s_arr = &g.shell.menus[i2 as usize];
+    let mut length = java_div(s_arr.len() as i32, 4).unwrap().wrapping_sub(1); // (len/4) - 1
+    while length >= 0 {
+        let s2 = s_arr[(ishl(length, 2).wrapping_add(2)) as usize] as i32; // sArr[(length<<2)+2]
+        if s2 > 99 && s2 < 200 {
+            i3 = length;
+            break;
+        }
+        length = length.wrapping_sub(1);
+    }
+    i3
+}
+
+/// `HG.e:()V` — `navigate_down`. Advance `menu_selected_index` to the next
+/// selectable row, wrapping to 0 (and resetting the scroll baseline `l` to
+/// `menu_layout_y`), recursing past decorative rows. On a scroll row (103/104/108)
+/// it instead nudges the scroll baseline / jumps to `paint_first_hidden_row` when
+/// the paint reports more content below (`paint_can_scroll_down`), and returns
+/// WITHOUT resetting the font offsets. Ends by `reset_font_offsets` (`j()`) on the
+/// normal path. Shape `[imul, iadd, isub, isub, isub, ishr, iand, i2b, isub,
+/// iinc]`.
+pub fn navigate_down(g: &mut Game) {
+    let cur = g.shell.current_menu_id as i32; // (int) f40a
+    if count_selectable_rows(g, cur) > 0 {
+        // short s2 = sArr[(f41j * 4) + 2]; int length = sArr.length / 4;
+        let idx = (g.shell.menu_selected_index.wrapping_mul(4)).wrapping_add(2);
+        let s2 = g.shell.menus[cur as usize][idx as usize] as i32;
+        let length = java_div(g.shell.menus[cur as usize].len() as i32, 4).unwrap();
+        if s2 == 103 || s2 == 104 || s2 == 108 {
+            // if ((-l) < (q - A) - f34f) l -= glyphHeight;
+            let neg_l = g.shell.menu_scroll_baseline.wrapping_neg();
+            let limit = (g
+                .shell
+                .menu_total_height
+                .wrapping_sub(g.shell.menu_layout_y))
+            .wrapping_sub(g.shell.menu_layout_h);
+            if neg_l < limit {
+                g.shell.menu_scroll_baseline =
+                    g.shell.menu_scroll_baseline.wrapping_sub(glyph_height(g));
+            }
+            if g.shell.paint_can_scroll_down {
+                // f48i
+                if g.shell.paint_first_hidden_row >= 0 {
+                    g.shell.menu_selected_index = g.shell.paint_first_hidden_row; // f41j = f52o
+                    return;
+                } else {
+                    g.shell.menu_selected_index = g.shell.menu_selected_index.wrapping_add(1);
+                    return;
+                }
+            }
+            return;
+        }
+        g.shell.menu_selected_index = g.shell.menu_selected_index.wrapping_add(1); // f41j++
+        if g.shell.menu_selected_index >= length {
+            g.shell.menu_selected_index = 0; // f41j = 0
+            g.shell.menu_scroll_baseline = g.shell.menu_layout_y; // l = A
+        }
+        // short s3 = sArr[(f41j * 4) + 2]; if (s3 <= 99 || s3 >= 200) e();
+        let idx3 = (g.shell.menu_selected_index.wrapping_mul(4)).wrapping_add(2);
+        let s3 = g.shell.menus[cur as usize][idx3 as usize] as i32;
+        if s3 <= 99 || s3 >= 200 {
+            navigate_down(g);
+        }
+    }
+    reset_font_offsets(g); // j()
+}
+
+/// `HG.o:()V` — `navigate_up`. Step `menu_selected_index` to the previous
+/// selectable row, wrapping below the first selectable row to `last_selectable_row`
+/// and recursing past decorative rows. On a scroll row it nudges the scroll
+/// baseline (up to `menu_layout_y`) and, when the paint reported an up-scroll
+/// (`paint_can_scroll_up` / `paint_scroll_marker_row` = `D`), jumps to the marker.
+/// Does NOT reset the font offsets. Shape `[imul, iadd, ishr, iand, i2b, iadd,
+/// isub, isub]`.
+pub fn navigate_up(g: &mut Game) {
+    let cur = g.shell.current_menu_id as i32;
+    let z2 = count_selectable_rows(g, cur) > 0;
+    let i2 = g.shell.menu_selected_index; // int i2 = f41j (captured before mutation)
+    if z2 {
+        let idx = (g.shell.menu_selected_index.wrapping_mul(4)).wrapping_add(2);
+        let s2 = g.shell.menus[cur as usize][idx as usize] as i32;
+        if s2 == 103 || s2 == 104 || s2 == 108 {
+            if g.shell.menu_scroll_baseline < g.shell.menu_layout_y {
+                g.shell.menu_scroll_baseline =
+                    g.shell.menu_scroll_baseline.wrapping_add(glyph_height(g)); // l += glyphHeight
+            } else {
+                g.shell.menu_selected_index = g.shell.menu_selected_index.wrapping_sub(1);
+            }
+            // if (f49n && i2 == f41j) f41j--;
+            if g.shell.paint_can_scroll_up && i2 == g.shell.menu_selected_index {
+                g.shell.menu_selected_index = g.shell.menu_selected_index.wrapping_sub(1);
+            }
+        } else if g.shell.paint_scroll_marker_row < 0
+            || g.shell.paint_scroll_marker_row >= g.shell.menu_selected_index
+        {
+            // D < 0 || D >= f41j
+            g.shell.menu_selected_index = g.shell.menu_selected_index.wrapping_sub(1);
+        } else {
+            g.shell.menu_selected_index = g.shell.paint_scroll_marker_row; // f41j = D
+        }
+        let i_m22d = default_menu_index(g, cur); // m22d(f40a)
+        let i_m23c = last_selectable_row(g, cur); // m23c(f40a)
+        if g.shell.menu_selected_index < i_m22d {
+            g.shell.menu_selected_index = i_m23c; // wrap to the last selectable row
+        }
+        let idx3 = (g.shell.menu_selected_index.wrapping_mul(4)).wrapping_add(2);
+        let s3 = g.shell.menus[cur as usize][idx3 as usize] as i32;
+        if s3 <= 99 || s3 >= 200 {
+            navigate_up(g);
+        }
+    }
+}
+
+/// `HG.i:()V` — `select_menu_row`. Activate the current row. A submenu row
+/// (100/107) pushes the screen back-stack `(current_menu_id, menu_selected_index)`
+/// and enters the target submenu (`set_menu_state(field-1)`); an out-of-range
+/// selection is a no-op. Shape `[imul, iadd]`.
+///
+/// The action rows (101/105/106/109 → `menu_action`) and the settings-radio row
+/// (102) reach the unported menu-action dispatch (`HG.q:(I)V`) and the context
+/// register — recorded boundaries (D26/increment-8 menu-action path).
+pub fn select_menu_row(g: &mut Game) {
+    let cur = g.shell.current_menu_id as i32;
+    let length = java_div(g.shell.menus[cur as usize].len() as i32, 4).unwrap();
+    if g.shell.menu_selected_index < 0 || g.shell.menu_selected_index >= length {
+        return;
+    }
+    let i2 = g.shell.menu_selected_index.wrapping_mul(4); // int i2 = f41j * 4
+    let s2 = g.shell.menus[cur as usize][(i2 + 1) as usize] as i32; // sArr[i2 + 1]
+                                                                    // short s3 = sArr[i2 + 3]; (read but only used by the boundary arms)
+    let kind = g.shell.menus[cur as usize][(i2 + 2) as usize] as i32; // sArr[i2 + 2]
+    match kind {
+        100 | 107 => {
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32); // f42a.push(f40a)
+            g.shell.screen_stack.push(g.shell.menu_selected_index); // f42a.push(f41j)
+            set_menu_state(g, s2); // m27g((int) s2)
+        }
+        101 | 105 | 106 | 109 => {
+            menu_action(g, s2); // q(s2) — boundary
+        }
+        102 => {
+            boundary!("select_menu_row: settings-radio toggle (102) — context register + c(s2,1)")
+        }
+        _ => {} // no case
+    }
+}
+
+/// `HG.n:()V` — `menu_back`. Pop the screen back-stack: restore the saved
+/// selection and re-enter the saved menu (`set_menu_state`). Empty stack is a
+/// no-op. Shape `[imul, iadd]`.
+pub fn menu_back(g: &mut Game) {
+    if g.shell.screen_stack.is_empty() {
+        return; // f42a.empty()
+    }
+    let i_int_value = g.shell.screen_stack.pop().unwrap(); // saved selection
+    let i_int_value2 = g.shell.screen_stack.pop().unwrap(); // saved menu id
+    g.shell.menu_selected_index = i_int_value; // f41j = iIntValue
+    set_menu_state(g, i_int_value2); // m27g(iIntValue2)
+                                     // if (sArr[(iIntValue*4)+2] <= 99 || >= 200) return; else f41j = iIntValue;
+    let cur = g.shell.current_menu_id as i32;
+    let ty = g.shell.menus[cur as usize][((i_int_value.wrapping_mul(4)).wrapping_add(2)) as usize]
+        as i32;
+    if ty <= 99 || ty >= 200 {
+        return;
+    }
+    g.shell.menu_selected_index = i_int_value;
+}
+
+/// `HG.q:(I)V` (jadx `q(int)`) — `menu_action` (boundary). The menu-action
+/// dispatch behind row activation and the soft keys: New Game / Continue / Exit
+/// (`case 1/2/5` spawn the level-load thread and transition `game_state`), the
+/// music/settings/inventory actions, etc. Nearly every arm reaches the unported
+/// `c` world/inventory simulation or a `set_state` lifecycle transition, so the
+/// whole dispatch is deferred to the menu-action increment (increment 8). Reached
+/// only by an action row (101/105/106/109) or a soft-key override.
+pub fn menu_action(_g: &mut Game, _i2: i32) -> ! {
+    boundary!(
+        "menu_action (HG.q:(I)V): New Game / Continue / settings dispatch — reaches the c sim"
+    )
 }
 
 #[cfg(test)]
