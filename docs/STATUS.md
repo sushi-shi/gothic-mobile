@@ -45,10 +45,31 @@ Living record of what is recovered and what is verified. Newest first.
   over) + `Graphics` (color/clip/translate/fillRect/drawLine/drawImage anchors),
   pixel-tested; `DirectGraphics` typed formats/manipulations reject-unknown (R10).
 
-## In flight (two lanes)
+## 2026-08-27 — Phase 2 + formats + Phase 4a MERGED
 
-- Lane B: format reverse-engineering & bounded parsers (branch `lane-b`).
-- Phase 2: reviewed Java naming + numeric-shape authority (branch `phase2-naming`).
+- Phase 1 formats (lane-b): `.lng` (encoded-string table, not glyph indices),
+  `i` sprite atlas, `c` palette, `ldf`, `mi`, `.mdl` header → `gothic-formats`.
+  Language reconciled from decoded content (R10): `pl_en_v10`=Polish, the
+  `gothic3_zip` pair=Chinese (filenames AND ldf codes lie).
+- Phase 2 (naming): `symbols.toml` (274 members, roles HG=GameShell, c=GameCanvas,
+  a=World, b=LevelLoadTask, d=BackgroundTicker); `_reference/numeric-shapes.json`
+  R8 authority (515 methods, `--check` byte-identical, `--self-test` red).
+- Phase 4a (content): `gothic-content::ContentDatabase::import_jar` → typed
+  arenas (sprites 158/256/159, strings with slot-count invariant, palette 30,
+  models 8), newtyped ids, no panics, content-hash language reconciliation.
+- 11 gate families wired into `just check`, each with a proven can-fail control.
+
+### DEFERRED refactor (do after Phase 3 lands)
+`crates/gothic-content` currently depends on `gothic-me` (under `transliteration/`)
+for the `Image` type — crosses the "production ⊥ transliteration at runtime" rule.
+Fix: relocate `Image`/`source_over` to a neutral shared crate that both
+`gothic-me` and `gothic-content` depend on. Deferred so it's one coherent change
+after the in-flight Phase-3 lane (which builds on `gothic-me`) merges.
+
+## In flight
+
+- Phase 3 (transliteration, increment 1): `Game` ownership + leaf classes b/d +
+  HG primitives (branch `phase3-xlat`).
 
 ## Open decisions (from the plan)
 

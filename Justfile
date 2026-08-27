@@ -72,6 +72,11 @@ catalog-canfail:
 formats-corpus:
     cargo test -p gothic-formats --test corpus_acceptance
 
+# Import every official build's resources into typed arenas (fails if _originals
+# absent; never skips). Can-fail proven by perturbing a corpus count.
+content-test:
+    cargo test -p gothic-content
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.

@@ -44,6 +44,7 @@ house rule from commit 1:
 | Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 24 tests, each paired with a negative control |
 | Resource format parsers | `cargo test -p gothic-formats` | synthetic malformed-input tests, each perturbed to red |
 | Format corpus acceptance | `just formats-corpus` | fails if `_originals` absent; perturbed terminator went red at offset 122103 |
+| Content import | `just content-test` | synthetic malformed-input tests perturbed to red; corpus test red on baseline sprite count 158→159; fails if `_originals` absent |
 | Numeric-shape authority (R8) | `just numeric-shape` | `just numeric-shape-canfail` |
 | Symbols ledger integrity (R10/R14) | `just symbols` | `just symbols-canfail` |
 
