@@ -721,6 +721,69 @@ pub struct GameCanvas {
     /// from `c.p: [I`/`c.p: [[I`, same obfuscated letter.
     pub scripted_input_lock: bool,
 
+    // --- movement intent + player-sim state (process_input_actions case 6 / Z) ---
+    // `Y`'s world case-6 arm maps the per-tick action edges to these directional
+    // **movement-intent flags**; the player-movement sim `Z` consumes them (moving
+    // `player_state` on the tile grid, respecting the tile-map walkability), then
+    // clears them at the end of the tick. All `false` at `<clinit>`. The four
+    // directions are unambiguous from the consumer (each sets a `player_state[30]`
+    // facing and a fixed-point step); `move_intent_walk`/`_action` are the walk/step
+    // activation and the action-100 toggle.
+    /// `c.d: Z` (jadx `f154d`) — move UP this tick (`player_state[5] -= step`,
+    /// facing 0). Distinct field from `c.d` (font/map/save homes), same obf letter.
+    pub move_intent_up: bool,
+    /// `c.u: Z` (jadx `f155u`) — move DOWN (`player_state[5] += step`, facing 2).
+    /// Distinct from `c.u: [[I` (`def_u`).
+    pub move_intent_down: bool,
+    /// `c.l: Z` (jadx `f152l`) — move LEFT (`player_state[4] -= step`, facing 3).
+    /// Distinct from `c.l: I` (`screen_height`) and `c.l:(I)Z`.
+    pub move_intent_left: bool,
+    /// `c.b: Z` (jadx `f153b`) — move RIGHT (`player_state[4] += step`, facing 1).
+    /// Distinct from the other `c.b` homes, same obf letter.
+    pub move_intent_right: bool,
+    /// `c.f: Z` (jadx `f156f`) — the walk/step activation (action 35). Gates the
+    /// entity step commit and the walk animation in `Z`. Distinct from the other
+    /// `c.f` homes (font_metrics, scroll_region_table, attract_timer_ms).
+    pub move_intent_walk: bool,
+    /// `c.c: Z` (jadx `f157c`) — the action-100 toggle intent, consumed by `Z`'s
+    /// `Q()` target-cycle (a boundary). Distinct from the other `c.c` homes.
+    pub move_intent_action: bool,
+    /// `c.s: Z` (jadx `f246s`, init false) — a scripted/frozen-frame lock read by
+    /// `Z`: while set, the movement + animation blocks are skipped. Behavioral home
+    /// (low). Distinct from `c.s: [[I`/`c.s: [I` (persistent/killed-mask tables).
+    pub sim_frozen: bool,
+    /// `c.aA: I` (init -1) — the walk-animation frame cadence counter `Z` decrements
+    /// each moving tick (`aA--; if aA <= 0 { aA = 4 }`). Behavioral home (low).
+    pub walk_anim_counter: i32,
+    /// `c.f148b: I` (init -1) — the interaction sub-state selector read by `Y`'s
+    /// `a(65)` use/interact arm (a boundary this increment). Behavioral home (low).
+    pub interact_substate: i32,
+    /// `c.V: I` (init -1) — a world-sim scratch id reset in `Z`'s level-clear branch
+    /// (a boundary this increment). Behavioral home (low). Distinct from the method
+    /// `c.V:()V` (`build_vertical_runs`), same obf letter.
+    pub sim_scratch_v: i32,
+    /// `c.C: I` (init 0) — the combat-lock target `Z` records for the current melee
+    /// swing (`C = combat_target` on commit; read after the melee boundary).
+    /// Behavioral home (low). Distinct from the method `c.C:()V`
+    /// (`clear_action_state`).
+    pub melee_lock_target: i32,
+    /// `c.f158g: Z` (init false) — "has an acquired combat target" flag `Z`'s
+    /// targeting block (a boundary) maintains. Behavioral home (low).
+    pub has_combat_target: bool,
+    /// `c.f159i: Z` (init false) — a melee-swing-in-progress flag paired with
+    /// `melee_lock_target`. Behavioral home (low).
+    pub melee_in_progress: bool,
+    /// `c.f160m: Z` (init false) — an auto-target suppression flag read by `Z`'s
+    /// targeting block (a boundary). Behavioral home (low).
+    pub auto_target_suppressed: bool,
+    /// `c.f161d: I` (init -1) — the melee/attack cooldown counter `Z` decrements each
+    /// tick; `< 0` re-arms the step commit. Behavioral home (low).
+    pub attack_cooldown: i32,
+    /// `c.f253Q: I` (init -1) — the pending map-teleport target `Y`'s `a(45)`/`a(65)`
+    /// arms and `Z`'s post-move exit scan consult (all boundaries this increment).
+    /// Behavioral home (low). Distinct from `c.Q: I` (`hud_action_id`), obf `Q`.
+    pub pending_teleport: i32,
+
     // --- HUD / dialogue / target / audio ---
     /// `c.ai: I` — world-object id under the interaction probe.
     pub interaction_target_id: i32,
