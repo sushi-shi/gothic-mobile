@@ -209,6 +209,61 @@ pub fn boot_engine(g: &mut Game, i2: i32) {
     )
 }
 
+/// `HG.f1a/f2a/f3a/f4a = null` — drop the four serialization stream handles
+/// (`ByteArrayOutputStream`, `DataOutputStream`, `ByteArrayInputStream`,
+/// `DataInputStream`) shared by save/load. `load_save_times` nulls them on both
+/// the success tail and the catch of each slot read (R4: one owner per handle).
+fn clear_serialization_streams(g: &mut Game) {
+    g.shell.save_buffer = None; // f1a
+    g.shell.save_out = None; // f2a
+    g.shell.load_buffer = None; // f3a
+    g.shell.load_in = None; // f4a
+}
+
+/// `c.ac:()V` — `load_save_times`. Read the 8-byte save timestamp out of slots 3
+/// and 2 (the `c.d:J` / `c.a:J` longs) when the slot store opens. Each read is a
+/// faithful `try { begin_load_buffer(slot); slotTime = readLong(); } catch
+/// (Exception) {}` with the four stream handles nulled afterwards either way — a
+/// missing slot (`o(slot)` false) is skipped, a truncated record (readLong EOF)
+/// or a null load stream is swallowed and leaves the previous timestamp. Shape
+/// `[]` (no arithmetic). `c.o(int)` is `save_slot_openable` (`HG.c:(I)Z`).
+///
+/// Reached by `boot_engine`'s tail (the engine-build op), between `HG.g()` and
+/// the switch. Off the map-load path.
+pub fn load_save_times(g: &mut Game) {
+    // if (o(3)) { try { HG.h(3); f265d = HG.f4a.readLong(); ...=null } catch {...=null} }
+    if crate::shell_serialization::save_slot_openable(g, 3) {
+        let read: Result<i64, JavaError> = (|| {
+            crate::shell_serialization::begin_load_buffer(g, 3); // HG.h(3)
+                                                                 // f265d = HG.f4a.readLong(): a null f4a (no record) NPEs, as in Java.
+            g.shell
+                .load_buffer
+                .as_mut()
+                .ok_or(JavaError::NullPointer)?
+                .read_long()
+        })();
+        if let Ok(v) = read {
+            g.canvas.save_time_slot3 = v; // f265d
+        }
+        clear_serialization_streams(g);
+    }
+    // if (o(2)) { try { HG.h(2); f266a = HG.f4a.readLong(); ...=null } catch {...=null} }
+    if crate::shell_serialization::save_slot_openable(g, 2) {
+        let read: Result<i64, JavaError> = (|| {
+            crate::shell_serialization::begin_load_buffer(g, 2); // HG.h(2)
+            g.shell
+                .load_buffer
+                .as_mut()
+                .ok_or(JavaError::NullPointer)?
+                .read_long()
+        })();
+        if let Ok(v) = read {
+            g.canvas.save_time_slot2 = v; // f266a
+        }
+        clear_serialization_streams(g);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +396,56 @@ mod tests {
         assert!(load_master_data(&mut g));
         assert_eq!(g.canvas.sprite_meta.len(), 3); // allocated then partially filled
         assert_eq!(g.canvas.sprite_meta[0], 1);
+    }
+
+    #[test]
+    fn load_save_times_reads_slot_timestamps() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        // Seed a known 8-byte timestamp into slots 3 and 2 (the record layout
+        // begin_load_buffer reads back; readLong consumes the first 8 bytes).
+        let mut s3 = crate::jio::ByteSink::new();
+        s3.write_long(0x0011_2233_4455_6677);
+        let mut s2 = crate::jio::ByteSink::new();
+        s2.write_long(-9);
+        crate::shell_serialization::write_save_record(&mut g, 3, &s3.to_byte_array());
+        crate::shell_serialization::write_save_record(&mut g, 2, &s2.to_byte_array());
+        g.canvas.save_time_slot3 = -1; // c.d:J <clinit> sentinel
+        g.canvas.save_time_slot2 = -1; // c.a:J <clinit> sentinel
+
+        load_save_times(&mut g);
+
+        assert_eq!(g.canvas.save_time_slot3, 0x0011_2233_4455_6677);
+        assert_eq!(g.canvas.save_time_slot2, -9);
+        // The four stream handles are nulled afterwards (R4).
+        assert!(g.shell.load_buffer.is_none());
+        assert!(g.shell.save_buffer.is_none());
+    }
+
+    #[test]
+    fn load_save_times_skips_missing_slots_and_swallows_truncation() {
+        // R3 control: a missing slot (o(slot) false) is skipped and a truncated
+        // record (readLong hits EOF) is swallowed — both leave the -1 sentinel,
+        // proving the read populates the field rather than a blanket default.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.save_time_slot3 = -1;
+        g.canvas.save_time_slot2 = -1;
+        // Slot 3 absent -> o(3) false. Slot 2 has only 4 bytes -> readLong EOF.
+        let mut trunc = crate::jio::ByteSink::new();
+        trunc.write_int(5);
+        crate::shell_serialization::write_save_record(&mut g, 2, &trunc.to_byte_array());
+
+        load_save_times(&mut g);
+
+        assert_eq!(
+            g.canvas.save_time_slot3, -1,
+            "a missing slot must leave the sentinel"
+        );
+        assert_eq!(
+            g.canvas.save_time_slot2, -1,
+            "a truncated record must be swallowed, leaving the sentinel"
+        );
     }
 
     #[test]

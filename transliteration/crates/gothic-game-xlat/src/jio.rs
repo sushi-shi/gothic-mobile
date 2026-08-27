@@ -49,6 +49,13 @@ impl ByteSink {
         self.buf.push(v as i8);
     }
 
+    /// `DataOutputStream.writeLong(long)` — 64 bits, big-endian.
+    pub fn write_long(&mut self, v: i64) {
+        for shift in (0..8).rev() {
+            self.buf.push((v >> (shift * 8)) as i8);
+        }
+    }
+
     /// `ByteArrayOutputStream.toByteArray()`.
     pub fn to_byte_array(&self) -> Vec<i8> {
         self.buf.clone()
@@ -150,6 +157,26 @@ impl ByteSource {
         }
         Ok((a << 24) | (b << 16) | (c << 8) | d)
     }
+
+    /// `DataInputStream.readLong()` — big-endian signed 64-bit; a short buffer
+    /// throws `EOFException` (the `readFully` semantics `readLong` builds on).
+    /// Faithful to `java.io.DataInputStream`: the top byte is sign-extended
+    /// (`(long)b[0] << 56`) and the low seven are `& 255` before OR-assembly, so
+    /// every 64-bit pattern — including negative timestamps — round-trips.
+    pub fn read_long(&mut self) -> Result<i64, JavaError> {
+        let mut b = [0i8; 8];
+        for slot in b.iter_mut() {
+            *slot = self.read_i8()?; // EOF (readFully) -> EOFException
+        }
+        Ok(((b[0] as i64) << 56)
+            | (((b[1] as i64) & 0xFF) << 48)
+            | (((b[2] as i64) & 0xFF) << 40)
+            | (((b[3] as i64) & 0xFF) << 32)
+            | (((b[4] as i64) & 0xFF) << 24)
+            | (((b[5] as i64) & 0xFF) << 16)
+            | (((b[6] as i64) & 0xFF) << 8)
+            | ((b[7] as i64) & 0xFF))
+    }
 }
 
 /// `DataInputStream.readUTF()` — decode a length-prefixed **modified UTF-8**
@@ -232,6 +259,22 @@ mod tests {
         assert_eq!(r.read_int().unwrap(), -2);
         // Past the end raises EOF, never panics.
         assert!(r.read_short().is_err());
+    }
+
+    #[test]
+    fn long_roundtrip_big_endian_including_negative() {
+        let mut s = ByteSink::new();
+        s.write_long(0x0102030405060708);
+        s.write_long(-1); // 0xFFFFFFFFFFFFFFFF
+        s.write_long(i64::MIN); // top bit set: proves the sign-extended top byte
+        assert_eq!(s.buf[0..8], [1, 2, 3, 4, 5, 6, 7, 8]);
+        let mut r = ByteSource::new(s.to_byte_array());
+        assert_eq!(r.read_long().unwrap(), 0x0102030405060708);
+        assert_eq!(r.read_long().unwrap(), -1);
+        assert_eq!(r.read_long().unwrap(), i64::MIN);
+        // A short buffer (7 of the needed 8 bytes) raises EOF, never panics.
+        let mut short = ByteSource::new(vec![0, 0, 0, 0, 0, 0, 0]);
+        assert!(short.read_long().is_err());
     }
 
     #[test]
