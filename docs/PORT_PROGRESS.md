@@ -992,6 +992,120 @@ promoted to `symbols.toml`: `axis_move`, `scan_entities`, `edge_slide`,
   asserts progress 100 + the region-music zone from the level origin (was: the tail
   boundary).
 
+## Increment 13 (Phase 3)
+
+**The AI/NPC sim BEGINS — the `update_npcs` dispatch skeleton + one behavior slice.**
+`update_npcs` (`c.w:()V`, the single largest `c` method, ~6000 lines / bytecode lines
+5035–11312) runs every in-world frame — `update_by_state` case 6 (`world_step`) calls
+it *before* `player_move_tick`, which is why the in-world frame was wired-but-not-live.
+This increment ports its **iteration + guard skeleton** and ONE self-contained
+behavior slice (the per-entity AI timer advance), recording the deep behavior tree as
+a counted boundary and the dead-despawn path as a should-panic boundary. New module
+`npc.rs`; retires `world_step`'s `w()` (`update_npcs`) boundary in `canvas.rs`.
+
+### `c.w` top-level structure map (mapped from bytecode + jadx, NOT ported whole)
+
+`update_npcs` is **not a `switch`** (the AI dispatch is a nested flag-gated if/else
+tree, no `switch` opcode in 5035–11312). It is a per-entity loop over the runtime
+creature table `npc_entities` (`c.q`, the jagged `[[I` filled by
+`read_placement_creatures`) — NOT `a.d`/`f59a`, and NOT the player (`c.w:[I`
+`player_state`, moved by `player_move_tick`). Each iteration:
+
+```text
+for i6 in 0..q.length {
+    iArr  = q[i6];                             // the 32-col entity row
+    iArr2 = f112a[iArr[11]];                   // f112a = c.a = npc_defs; col 11 = def id
+    i7    = q[i6][13];                          // col 13 = per-entity flag bits
+    if (q[i6][3] & 0x10000) == 0 && !c(i6) {    // active (not hidden) AND not dead-despawning
+        zJ = j(i6);                             // pure def-type test (col27 in {6..9})
+        z6..z14 = <flag / HP-ratio predicates>  // col13, npc_defs[13], HP <50%/<20% → flee, …
+        // -- per-entity AI timer advance (THIS INCREMENT'S PORTED SLICE) --
+        if q[i6][21] >= 0 { q[i6][21]-- }                     // col 21: countdown to -1
+        s4 = hi16(q[26]); i8 = lo16(q[26]);                   // col 26: packed anim timer
+        if s4 >= 0 && z8 { i9=s4-1; if i9<0 {i9=20; i8++} q[26]=pack(lo=i8,hi=i9) }
+        // -- flag-gated per-entity behavior tree (BOUNDARY) --
+        if (z6) { combat / target-acquire (a(i6,a.d[link]) / range via msqrt) / attack (m(i6)) }
+        else    { patrol / move-toward-target (reuses move_entity/tile_walkable) / flee } // ~6k lines
+    }
+}
+```
+
+The entity-state field homes (R4): the per-entity **state lives in `npc_entities`
+columns**, not a separate state field — col 3 (bit `0x10000` = hidden/culled spawn,
+the skip flag), col 11 (def id → `npc_defs` row), col 12 (packed `cur|max` HP, the
+alive test), col 13 (per-entity behavior flags), col 20 (AI link, the `z8` gate), col
+21 (a cooldown countdown), col 26 (the packed animation timer). No new field homes
+were needed — the skeleton reads/writes existing `npc_entities` columns.
+
+### c — `update_npcs` skeleton + timer slice (`npc.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.w:()V` | `update_npcs` | ported (skeleton + one slice) + boundary | Per-entity loop over `npc_entities`; hidden-skip guard (`col3 & 0x10000`) + alive guard (`!handle_entity_death`); the ported timer slice; then the deferred behavior tree. Returns per-tick `UpdateNpcsStats {active, deferred}` — a faithful `void`→stats decomposition (the `d.run` split pattern) for the test. Slice shape `[isub, iand, ishr, i2s, iand, i2s, iinc, iinc, i2s, iand, i2s, ishl, iand, ior]` (a prefix of `c.w`'s full bytecode shape after the deferred z-predicate block). All `int`; no widening past `i32`. |
+| `c.c:(I)Z` | `handle_entity_death` | ported (alive fast-path) + boundary | The `!c(i6)` guard. **Alive fast-path ported:** `(short)(col12 & 0xFFFF) > 0 ⇒ return false` (no side effects). shape prefix `[iand, i2s]`. **Dead path a should-panic boundary** (below). NEW name (distinct from `creature_init` `c.c:(I)I`). |
+
+**The ported behavior arm — the per-entity AI timer advance.** Two independent timers
+on the entity's own row, run every frame for every alive entity before the behavior
+tree: **col 21** a plain countdown `if (col21 >= 0) col21--` (floors at -1 — a spent
+cooldown; a fresh spawn keeps col 21 = -1 from `read_placement_creatures`, so it does
+not advance until the behavior tree arms it); **col 26** a packed `(hi16 = countdown,
+lo16 = wrap counter)` animation timer gated by `z8 = (short)(col20 & 0xFFFF) >= 0` (a
+valid col-20 AI link — 0 by default ⇒ z8 true). Each tick the high half counts down;
+on underflow it wraps to 20 and bumps the low half. A fresh entity (col 20 = 0, col 26
+= 0) advances `0 → 0x0014_0001` (hi=20, lo=1) on frame 1, then `0x0013_0001`, … The
+repack reuses the recurring `pack_lo_hi` shape (`i2s, iand, i2s, ishl, iand, ior`).
+
+### c — `update_npcs` recorded boundaries this increment (increment 14)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.w` per-entity behavior tree | `dispatch_entity_behavior` (the `if(z6){…}else{…}` tail) | skip-with-count | The whole flag-gated aggro / target-acquisition (`a(i6, a.d[link])`, combat-position `b(.)`, range via `msqrt`) / line-of-sight / flee / patrol / **straight-line move-toward-target** (reuses the ported `move_entity`/`tile_walkable`) / melee attack (`m(i6)`) / dialogue+trigger / spawn dispatch. Every alive entity reaches it and is **counted** (`UpdateNpcsStats::deferred`), never silently dropped, so the loop completes over a real map. Increment 14 slices it — the move-toward-target arm first (fewest unported deps). |
+| `c.c:(I)Z` dead path | `handle_entity_death` despawn | should-panic | HP ≤ 0: the ONE-TIME despawn — death anim (`m95f`), sound stop, occupancy re-stamp (`b(.,true)`), `enemies_killed_mask` (`f125s`) bit, loot spawn (`m82a`), death sound (`HG.m`), **`active_enemy_count` (`c.f129e`) decrement** with its zero-count music/event, and trigger event 4. This is where `active_enemy_count` is driven — DEFERRED, so the skeleton does not drive it (the `b.run` music tail already reads it). Unreached on a fresh new-game (every spawn is alive); a hermetic dead-entity control proves it precise. |
+
+**Entity-state field resolutions (R4).** Confirmed against the descriptors + the parser
+(`read_placement_creatures`): the per-entity AI state is carried in `npc_entities`
+columns (no separate state field). `handle_entity_death`'s HP read pins col 12 = packed
+`cur|max` (low short = current HP). The timer slice pins col 21 = a cooldown countdown
+and col 26 = a packed `(countdown, wrap)` animation timer, and col 20's low short = the
+`z8` AI-link gate. `active_enemy_count` (`c.e:I`, jadx `f129e`) is driven ONLY by
+`handle_entity_death`'s (deferred) despawn — the skeleton itself does not touch it.
+
+### Deviations this increment
+
+- **D31 — the eager def-row load + z-predicate block are deferred.** Java computes
+  `iArr2 = f112a[iArr[11]]` and the `z6..z14`/`zJ` predicate block at the top of every
+  iteration, but they are consumed ONLY by the deferred behavior tree (except `z8`,
+  which the ported timer slice needs and does compute). The skeleton therefore does
+  not index `npc_defs` at all — an R10-favorable change (a corrupt col-11 def id can no
+  longer AIOOBE the tick; on a valid map the observable result is identical). The full
+  predicate block moves into `dispatch_entity_behavior` when it is ported.
+- **D32 — `handle_entity_death`'s despawn is a should-panic boundary.** The alive
+  fast-path is faithful; the dead path (which mutates `npc_entities`/`a.d`/`f125s`,
+  drives `active_enemy_count`, and spawns loot/triggers) panics rather than half-run.
+  Unreached on the live fresh-spawn path (all HP > 0), so the loop over a real map
+  runs the alive path for every entity.
+
+### Increment 13 verification
+
+- **Live NPC-behavior headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_npc_timers_advance_on_the_real_world` scans the real `d` for the first
+  creature-bearing map, builds its world (`read_pack_header`→`read_map_section`→
+  `build_entity_table`, the inc-10 direct-build path), asserts every non-hidden spawn
+  is alive, then runs `update_npcs`: every alive NPC's col-26 animation timer advances
+  `0 → 0x0014_0001` (and `→ 0x0013_0001` on the second tick), `stats.deferred ==
+  stats.active` (every alive NPC reached the counted behavior boundary). **R3 proven
+  red** by neutering the col-26 arm (`if false && …`), which breaks both this and the
+  hermetic test; an identically-built world with NO tick leaves the timer at 0 (the
+  caused-by control). Fails loudly without `_originals`.
+- **Hermetic unit tests** (`npc.rs`, 6): one tick advances col-26 (and counts col-21
+  down), the second ticks it down; a spent col-21 (-1) does not advance; the **z8 gate**
+  (col-20 low short < 0) suppresses the col-26 timer (R3 control — an always-advance
+  perturbation fails it); a **hidden** entity (`col3 & 0x10000`) is skipped whole;
+  every alive entity reaches the deferred boundary (skip-with-count, none dropped); a
+  **dead** entity (HP 0) reaches the `handle_entity_death` despawn boundary
+  (`#[should_panic]` — proof the alive/dead split is real and the despawn is a precise,
+  reachable boundary).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1219,6 +1333,17 @@ observable result is unchanged for valid inputs.
   `axis_move` `a.a:([IIII)I` and the rest of the chain do resolve and are named).
   Recorded as a behavioral home pending the cross-build signature resolution, rather
   than a `symbols.toml` entry that would fail `validate_symbols --check`.
+- **D31 — `update_npcs`' eager def load + z-predicate block deferred (increment 13).**
+  `c.w`'s per-iteration `iArr2 = f112a[iArr[11]]` load and `z6..z14`/`zJ` predicate
+  block are consumed only by the deferred behavior tree (except `z8`, which the ported
+  timer slice computes), so the skeleton does not index `npc_defs`. An R10-favorable
+  change (a corrupt def id can no longer AIOOBE the tick); identical observable result
+  on a valid map. The block moves into `dispatch_entity_behavior` when it is ported.
+- **D32 — `handle_entity_death`' despawn as a should-panic boundary (increment 13).**
+  `c.c:(I)Z`'s alive fast-path (`(short)(col12&0xFFFF) > 0 ⇒ false`) is faithful; the
+  dead path (mutates `npc_entities`/`a.d`/`f125s`, drives `active_enemy_count`, spawns
+  loot/triggers) panics rather than half-run. Unreached on the live fresh-spawn path
+  (all HP > 0), so `update_npcs` runs the alive path for every entity on a real map.
 
 ## Verification (this increment)
 
@@ -1282,21 +1407,23 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 12 completed the load (`set_state(6)`) and made the player WALK: `c.Y`'s
-world case-6 movement mapping, the movement sim `c.Z` (`player_move_tick`) with the
-class-`a` collision move chain (`move_entity`/`axis_move`/`scan_entities`/`edge_slide`
-+ the bbox helpers + `tile_walkable`), and `finish_build_level` (the tail collapsed to
-no-ops, D29). A live `b.run` over a real map now constructs the world AND finishes the
-load; a RIGHT key fed through the input path walks the player on the real tile grid,
-respecting walkability. The surviving fronts, **recommended order**:
+Increment 13 began the AI/NPC sim: `update_npcs` (`c.w`)'s per-entity iteration +
+guard skeleton (over `npc_entities`, guarded by `handle_entity_death` `c.c:(I)Z`) and
+one behavior slice (the per-entity col-21/col-26 AI timer advance) are ported, with the
+deep behavior tree a counted boundary and the death despawn a should-panic boundary.
+The surviving fronts, **recommended order**:
 
-- **The AI/NPC sim — the recommended next step (increment 13).** `c.w:()V`
-  (`update_npcs`, the ~6000-line per-entity behaviour switch) is the largest single
-  method and the reason `c.ag` case 6 (`world_step`) is wired-but-not-runtime-live:
-  it runs before `player_move_tick` each frame. Porting it (plus `c.m75e` the NPC
-  init, D29) makes the whole in-world frame live — the NPCs move, `active_enemy_count`
-  drives the music branch, and combat becomes reachable. Its own large increment;
-  slice it (movement/pathfinding first, then state machine, then combat).
+- **The AI/NPC sim — CONTINUE it (increment 14, recommended next).** `dispatch_entity_behavior`
+  (`c.w`'s per-entity behavior tree, the `if(z6){combat}else{patrol/move}` after the
+  ported timer prologue) is the counted boundary to slice next. Port the **straight-line
+  move-toward-target arm first** — it has the fewest unported deps (it reuses the already-
+  ported `move_entity`/`tile_walkable`/`msqrt` collision chain), and it makes the NPCs
+  actually MOVE, so `world_step`'s wired frame steps closer to runtime-live. Then the
+  `handle_entity_death` despawn path (D32) — which drives `active_enemy_count` (`c.f129e`)
+  and reaches `m82a` loot / triggers — plus `c.m75e` the NPC init (D29). After movement,
+  slice the target-acquisition/aggro/flee arms, then combat (`m(i6)`). First restore the
+  eager def load + `z6..z14`/`zJ` predicate block (D31) into the dispatch, since those
+  arms consume it. Sequence with the `c.Z` player-sim tail (they share the `c` setters).
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
   trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and

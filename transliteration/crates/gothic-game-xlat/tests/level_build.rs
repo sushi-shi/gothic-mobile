@@ -39,6 +39,7 @@ use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::input::{key_pressed, process_input_actions, process_key_edges};
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::level_load_task::{configure_map_load, run};
+use gothic_game_xlat::npc::update_npcs;
 use gothic_game_xlat::shell_sound::init_audio;
 use gothic_game_xlat::world::{
     alloc_entity_spatial_grid, build_entity_table, player_move_tick, read_map_section,
@@ -760,5 +761,112 @@ fn level_build_constructs_the_world_negative_control() {
         pert_len != Some(clean_len),
         "map {k}: perturbing the creature count left the entity table length at \
          {clean_len} — the constructed world ignores the decoded placement data"
+    );
+}
+
+/// The first map (by directory position) whose placement body leads with a positive
+/// creature count — a real world for the AI sim to drive. `placement[0] as i8` is the
+/// creature count `read_placement_creatures` reads first.
+fn first_map_with_creatures(pack: &DPack) -> u16 {
+    for k in 0..pack.maps().len() as u16 {
+        if let Ok(p) = pack.map(MapId(k)).unwrap().placement_bytes() {
+            if !p.is_empty() && (p[0] as i8) > 0 {
+                return k;
+            }
+        }
+    }
+    panic!("no map in the real `d` carries creatures");
+}
+
+/// Build the real world for map `k` directly (`read_pack_header` → `read_map_section`
+/// → `build_entity_table`, the inc-10 headline path) so `npc_entities` is populated
+/// from the decoded placement, then return the game.
+fn build_real_world(d_i8: &[i8], a_i8: &[i8], k: u16) -> Game {
+    let mut g = fresh_game();
+    load_a_pack(&mut g, a_i8); // sprite_meta for the exit parser (real boot order)
+    build_world_for(&mut g, d_i8, k);
+    g
+}
+
+/// THE INCREMENT-13 HEADLINE — one NPC's AI timer advances on the real world.
+///
+/// Builds a real creature-bearing map, then runs the ported [`update_npcs`] skeleton
+/// over the real `npc_entities`. Asserts the ONE ported behavior slice ran: every
+/// alive NPC's per-entity animation timer (col 26) advanced one step (fresh `0` →
+/// `hi=20, lo=1` = `0x0014_0001`, then `0x0013_0001` on the next tick), and that
+/// every alive NPC reached the deferred behavior-tree boundary (`stats.deferred ==
+/// stats.active`, skip-with-count — none silently dropped). R3: an identical world
+/// with NO tick leaves the timers at 0, proving the advance is caused by
+/// `update_npcs`. Fails loudly without `_originals`.
+#[test]
+fn live_npc_timers_advance_on_the_real_world() {
+    require_unzip();
+    let d_bytes = d_pack_bytes();
+    let d_i8 = to_i8(&d_bytes);
+    let a_i8 = to_i8(&a_pack_bytes());
+    let pack = DPack::parse(&d_bytes).expect("dpack parse");
+    let k = first_map_with_creatures(&pack);
+
+    let mut g = build_real_world(&d_i8, &a_i8, k);
+
+    // The world carries live NPCs the AI sim iterates.
+    assert!(
+        !g.canvas.npc_entities.is_empty(),
+        "map {k} constructed no NPCs — nothing for update_npcs to drive"
+    );
+
+    // Every active (non-hidden) spawn is alive on a fresh build (col 12 low short
+    // > 0), so the tick runs the alive path for all — none reaches the death
+    // boundary. This documents the fresh-spawn property the skeleton relies on.
+    for (i, row) in g.canvas.npc_entities.iter().enumerate() {
+        if row[3] & 0x1_0000 == 0 {
+            assert!(
+                (row[12] & 0xFFFF) as i16 as i32 > 0,
+                "npc {i} on map {k} spawned already dead (HP {})",
+                (row[12] & 0xFFFF) as i16 as i32
+            );
+        }
+    }
+
+    // Pick the first alive, non-hidden NPC and snapshot its untouched timer.
+    let idx = g
+        .canvas
+        .npc_entities
+        .iter()
+        .position(|row| row[3] & 0x1_0000 == 0 && (row[12] & 0xFFFF) as i16 as i32 > 0)
+        .expect("an alive, non-hidden NPC on the real map");
+    assert_eq!(
+        g.canvas.npc_entities[idx][26], 0,
+        "a fresh NPC's col-26 timer starts at 0"
+    );
+
+    // R3 caused-by control: an identically-built world with NO tick leaves col 26 = 0.
+    {
+        let g_notick = build_real_world(&d_i8, &a_i8, k);
+        assert_eq!(
+            g_notick.canvas.npc_entities[idx][26], 0,
+            "without update_npcs the col-26 timer must not advance"
+        );
+    }
+
+    // Run the AI tick — the ported skeleton + timer slice execute over the real NPCs.
+    let s = update_npcs(&mut g);
+    assert!(s.active > 0, "update_npcs advanced no NPCs");
+    assert_eq!(
+        s.deferred, s.active,
+        "every alive NPC must reach the deferred behavior-tree boundary (counted)"
+    );
+
+    // The ported arm's effect: the chosen NPC's animation timer advanced one step.
+    assert_eq!(
+        g.canvas.npc_entities[idx][26], 0x0014_0001,
+        "the ported col-26 timer slice did not advance the NPC (hi=20, lo=1 expected)"
+    );
+
+    // A second tick counts the high half down 20 → 19 (lo stays 1).
+    update_npcs(&mut g);
+    assert_eq!(
+        g.canvas.npc_entities[idx][26], 0x0013_0001,
+        "the second tick did not count the col-26 timer down"
     );
 }

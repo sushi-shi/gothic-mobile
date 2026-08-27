@@ -140,6 +140,13 @@ Port bottom-up so a callee is always already ported; consult
   class-`a` collision move chain (`move_entity`/`axis_move`/`scan_entities`/
   `edge_slide` + `entity_bbox`/`bbox_center`/`bbox_intersect`, `tile_walkable`), with
   `update_npcs` (`c.w`), the script/dialogue interpreter, and combat as boundaries.
+  **Increment 13** began `update_npcs` (`c.w`, order 4f): the per-entity iteration +
+  guard skeleton (over `npc_entities`, guarded by `handle_entity_death` `c.c:(I)Z` —
+  a NEW name, the alive/death check, distinct from `creature_init` `c.c:(I)I`) and one
+  behavior slice — the per-entity AI timer advance (col-21 countdown + col-26 packed
+  animation timer). The deep flag-gated behavior tree is a counted boundary; the
+  `handle_entity_death` dead-despawn path (which drives `active_enemy_count`) is a
+  should-panic boundary — both increment 14.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
