@@ -1190,6 +1190,94 @@ fn live_npc_aggroes_and_attacks_the_player_on_the_real_world() {
     );
 }
 
+/// THE INCREMENT-18 REAL-MAP HEADLINE — CLOSES D34 on the REAL constructed world. A linked
+/// NPC standing on a real walkable tile, whose target is UNREACHABLE (a tiny leash radius
+/// vs a far player) and which has strayed from its home tile (col23), takes the z8
+/// reposition arm and SETS the committed-move flag `col13 & 0x4000` — the flag no ported
+/// path set before this increment. `col13 & 0x200` keeps the trailing move off so the
+/// assertion isolates the flag; `col26` low > 3 skips the give-up branch. R3: home at the
+/// NPC's own tile leaves the flag clear. Fails loudly without `_originals`.
+#[test]
+fn live_npc_sets_the_committed_move_flag_on_the_real_world() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let k: u16 = 71;
+
+    let build = |d_i8: &[i8], a_i8: &[i8]| -> Game {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, a_i8);
+        init_audio(&mut g);
+        g.shell.resources.insert("d".to_string(), d_i8.to_vec());
+        g.canvas.player_state[12] = 1;
+        g.canvas.player_state[11] = k as i32;
+        configure_map_load(&mut g, k as i32, 10, 20, false);
+        run(&mut g, &VirtualClock::new(0));
+        assert_eq!(g.canvas.game_state, 6, "the world must build");
+        g
+    };
+
+    let mut g = build(&d_i8, &a_i8);
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+
+    // Any walkable off-border tile for the NPC (the walkable region sits near the top-left,
+    // as in the move headline). The player + strayed-home go far to the east.
+    let mut spot = None;
+    'scan: for ty in 2..(dim1 - 2) {
+        for tx in 2..(dim0 - 2) {
+            if tile_ok(&g.world.tile_map, tx, ty) {
+                spot = Some((tx, ty));
+                break 'scan;
+            }
+        }
+    }
+    let (tx, ty) = spot.expect("map 71 has a walkable off-border tile");
+    let far = dim0 - 2; // a tile far east of the NPC's small tx
+
+    // A linked NPC at (tx,ty); the player placed far east (well past the 1-tile leash).
+    let setup = |g: &mut Game, home_at_self: bool| {
+        place_idle_npc_and_player(g, tx, ty, far, ty, dim0, dim1);
+        g.canvas.npc_entities[0][20] = 0; // bl5 true, linked to a.d[0] (the far player)
+        g.canvas.npc_defs[0][11] = 1; // leash radius 1 tile ⇒ the far player is unreachable
+        g.canvas.npc_defs[0][29] = 512; // tiny melee ⇒ out of range (bl13 false)
+        g.canvas.npc_entities[0][22] = 999; // a stale waypoint ⇒ the reposition arm (not col22 == -1)
+        g.canvas.npc_entities[0][26] = 5 | (20 << 16); // anim low 5 (> 3) ⇒ skip the give-up branch
+        g.canvas.npc_entities[0][13] = 0x200; // suppress the trailing move; no patrol / commit yet
+        g.canvas.npc_entities[0][23] = if home_at_self {
+            // Home = the NPC's OWN tile in double-res; its tile centre equals col4/col5 so
+            // the leash distance is ~0 (< the radius) and the flag stays clear.
+            (2 * tx) | ((2 * ty) << 16)
+        } else {
+            // Home = double-res tile (far, ty): far east of tile `tx` ⇒ strayed past the leash.
+            (2 * far) | ((2 * ty) << 16)
+        };
+    };
+
+    setup(&mut g, false);
+    assert_eq!(
+        g.canvas.npc_entities[0][13] & 0x4000,
+        0,
+        "starts uncommitted"
+    );
+
+    update_npcs(&mut g);
+    assert_ne!(
+        g.canvas.npc_entities[0][13] & 0x4000,
+        0,
+        "the z8 reposition arm set the committed-move flag on the real map (D34)"
+    );
+
+    // R3 caused-by control: home at the NPC's own tile ⇒ not strayed ⇒ flag stays clear.
+    let mut g2 = build(&d_i8, &a_i8);
+    setup(&mut g2, true);
+    update_npcs(&mut g2);
+    assert_eq!(
+        g2.canvas.npc_entities[0][13] & 0x4000,
+        0,
+        "not strayed ⇒ the committed-move flag stays clear"
+    );
+}
+
 /// Like [`place_idle_npc_and_player`] but with a chosen `speed` (def col 9) and the player
 /// placed `dist` tiles east — small speed + a distant player makes the pursuit engage the
 /// `c.m77e` FAR normalize-step (one tile per tick). def col 29 (attack range) is 0.
