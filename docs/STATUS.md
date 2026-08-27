@@ -71,13 +71,27 @@ Living record of what is recovered and what is verified. Newest first.
   `crates/gothic-canvas`; `gothic-me` and `gothic-content` both depend on it, so
   production no longer depends on `transliteration/` (boundary restored).
 
+## 2026-08-27 — Phase 3 inc 2 (sound) + all formats decoded, MERGED
+
+- Formats (formats-dpack): the `d` world pack (`dpack.rs`), `.mdl` body, and `a`
+  master-data pack decoded from their consumers in the decompile, EOF-exact on
+  all 5 builds; only `f` remains (no consumer). `gothic-formats` = 46 unit tests.
+- Phase 3 inc 2 (phase3-sound): `gothic-me` MMAPI `Player` state model emitting a
+  host-op sink (R9); all 8 HG sound stubs retired; single-channel = priority
+  arbitration (loser ignored, never mixed). `d.run` runs end-to-end. 111 tests.
+  Deviations D12–D15; D14 flags 5 sound statics for a `symbols.toml` naming pass.
+
 ## Next
 
-- Phase 3 increment 2: the HG sound engine (needs `gothic-me` to grow MMAPI
-  `Player`, R9) to retire the b/d stubs, then class `a`'s `d`-pack loader
-  (`read_packed_int_table`, the R8 per-operand-widening site), then `c` in chunks.
-- Eventually: the behavioral frame oracle (`docs/ORACLE.md`), the modern engine
-  + game, packaging.
+- Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,
+  `read_map_section`, `read_packed_int_table` — the R8 per-operand-widening site,
+  `build_level`, `load_map`/`try_load_map`), reusing `gothic-formats::dpack` as
+  the format reference — retiring the loader stubs so a full `b.run` executes.
+- In parallel: complete `gothic-me` device runtime (`Font`, `FullCanvas`/`Display`
+  + the MIDP serialized paint/input queue R9, `DeviceControl` vibra) for the `c`
+  rendering/input transliteration.
+- Then `c` in chunks (state → input → render → sim → `update_npcs` last); the
+  behavioral frame oracle (`docs/ORACLE.md`); the modern engine + game; packaging.
 
 ## Open decisions (from the plan)
 

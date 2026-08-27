@@ -4,7 +4,8 @@
 //! the full API surface the official game uses and the ownership model.
 //!
 //! Implemented so far (the certain, unambiguous render core):
-//! - [`image::Image`] — the ARGB pixel buffer behind `lcdui.Image`;
+//! - [`Image`] — the ARGB pixel buffer behind `lcdui.Image` (re-exported from the
+//!   neutral `gothic-canvas` crate);
 //! - [`graphics::Graphics`] — `lcdui.Graphics` color/clip/translate/fillRect/
 //!   drawLine/drawImage;
 //! - [`direct`] — the Nokia `DirectGraphics` typed vocabulary (formats and
