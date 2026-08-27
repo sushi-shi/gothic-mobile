@@ -74,7 +74,7 @@
 //!   fires triggers. Unreached on a fresh new-game (every spawn is alive), proven by
 //!   a hermetic dead-entity control.
 
-use crate::game::Game;
+use crate::game::{EntityRef, EntitySource, Game};
 
 /// A recorded boundary: a translated path whose deep callees pull in the `c`
 /// simulation (increment 14+). Panics if executed, exactly like [`crate::stubs`].
@@ -135,6 +135,115 @@ pub fn update_npcs(g: &mut Game) -> UpdateNpcsStats {
         i6 += 1;
     }
     stats
+}
+
+/// `c.e:()V` (jadx `m75e`) — `init_entities_after_load`, the per-creature spawn-init
+/// [`crate::world::build_level`]'s `finish_build_level` tail runs after the entity table
+/// is built (D29 resolved for the init columns). For every runtime creature row it resets
+/// the AI/waypoint columns to their idle values and counts the live combatants:
+///
+/// * `col21 = col20 = col16 = col22 = -1`, `col26 = 0x0015_0000` (the per-target anim
+///   timer seed), `col31 = HG.b(20, 50)` (a per-entity jitter, one shell-RNG draw),
+///   `col29 = def[29]` (the base attack range), `col23 = entity_combat_tile(row)`.
+/// * The killed-spawn quest logic: for a creature carrying a quest item (`col17/col18`
+///   low short `== 5`), consult the persistent per-level collected bitmask
+///   [`crate::game::Canvas::level_bitmask_k`] (`c.K`, at bit offset `placement_item_count
+///   + running`) and, when every item is collected and the creature is dead
+///   (`s2 < 0`), hide it (`col3 |= 0x10000`), unlink it, and set its
+///   [`enemies_killed_mask`](crate::game::Canvas::enemies_killed_mask) (`c.f125s`) bit.
+/// * `active_enemy_count` (`c.f129e`): reset to 0, then `++` for every active
+///   (`col3 & 0x10000 == 0`), live (`s2 > 0`), non-`j` creature — the count the `b.run`
+///   music tail reads to pick combat-vs-region music.
+///
+/// Setting `col20/col22 = -1` is what makes a fresh NPC start IDLE: `z8` (col20 low short
+/// `>= 0`) is false so it runs the acquire arm, and `z9` (col22 `>= 0`) is false so it
+/// does not spuriously pursue. Before this port `read_placement_creatures` left col 20/22
+/// = 0, spuriously satisfying `z9`.
+///
+/// **Collapsed (extends D29):** the per-creature MODEL / EQUIPMENT / ANIMATION init that
+/// closes each iteration (`c.d/e/i/h/b/a` model setters, the equipment roll `a.b(i)`, the
+/// weapon-range `k(c.i[col14])`/`m76b`, and the walk anim `c.f` = `m95f`) reads the
+/// unmodeled creature-model metadata tables (`f187a`/`f188b`/`f189a`/…, eagerly via
+/// `c.e(q[i], (int) f187a[0][0])`) and the weapon/item def tables (`f113e`, the `c.i`
+/// item instances, `c.n`/`c.h`/`c.r`). It is collapsed to a no-op — exactly the D28/D29
+/// subsystem-collapse pattern: nothing between here and the AI observable (or the `b.run`
+/// music tail that reads `active_enemy_count`) consumes the model/equipment columns it
+/// would set. Its skipped RNG draws (the equipment roll) leave the post-init RNG sequence
+/// divergent from the real game — a recorded consequence of the collapse, unobserved by
+/// any test. `col29` therefore keeps its `def[29]` base range for an armed creature
+/// (the weapon-derived override is in the collapsed block).
+///
+/// R8: `1 << (placement_item_count + i2)` / `1 << i3` are `int` shifts (`ishl`); the HP
+/// value is the low signed short of col 12; `active_enemy_count`/`i2`/`i4` are plain
+/// `int` counters. Faithful to `c.e` (jadx 11313, CFR 5049); the killed-spawn `continue`
+/// mirrors the CFR `if (w[11] != -1 && (c.s[w[11]] & 1 << i) != 0) continue;`.
+pub fn init_entities_after_load(g: &mut Game) {
+    g.canvas.active_enemy_count = 0; // f129e = 0
+    let mut i2 = 0i32; // the running quest-item bit offset (Java `n`)
+    let map = g.canvas.player_state[11]; // w[11]
+    let mut i3 = 0usize;
+    while i3 < g.canvas.npc_entities.len() {
+        // ---- the idle init columns ----
+        g.canvas.npc_entities[i3][21] = -1;
+        g.canvas.npc_entities[i3][20] = -1;
+        g.canvas.npc_entities[i3][16] = -1;
+        g.canvas.npc_entities[i3][22] = -1;
+        g.canvas.npc_entities[i3][26] = 0x0015_0000; // 1376256
+        let jitter = crate::shell_random::random_in_range(g, 20, 50); // HG.b(20, 50)
+        g.canvas.npc_entities[i3][31] = jitter;
+        let def_id = g.canvas.npc_entities[i3][11] as usize;
+        g.canvas.npc_entities[i3][29] = g.canvas.npc_defs[def_id][29];
+        let combat_tile = crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i3].clone());
+        g.canvas.npc_entities[i3][23] = combat_tile; // c.b(q[i])
+        let s2 = (g.canvas.npc_entities[i3][12] & 0xFFFF) as i16 as i32; // current HP low short
+
+        // ---- the killed-spawn / hidden quest logic (w[11] >= 0) ----
+        if map >= 0 {
+            let mut i4 = 0i32;
+            for i5 in 0..2usize {
+                if ((g.canvas.npc_entities[i3][17 + i5] & 0xFFFF) as i16 as i32) == 5 {
+                    let bit = 1i32.wrapping_shl((g.world.placement_item_count + i2) as u32);
+                    if (g.canvas.level_bitmask_k[map as usize] & bit) == 0 {
+                        i4 = i4.wrapping_add(1);
+                    }
+                    i2 = i2.wrapping_add(1);
+                }
+            }
+            if i4 == 0 && s2 < 0 {
+                g.canvas.npc_entities[i3][3] |= 0x10000;
+                if (g.canvas.npc_entities[i3][3] & 2) != 0 {
+                    crate::world::unlink_entity(
+                        g,
+                        EntityRef {
+                            src: EntitySource::Npc,
+                            row: i3,
+                        },
+                    ); // a.b([I) = m34b
+                }
+                g.canvas.npc_entities[i3][0] = -1;
+                g.canvas.enemies_killed_mask[map as usize] |= 1i32.wrapping_shl(i3 as u32);
+            }
+        }
+
+        // if (w[11] != -1 && (f125s[w[11]] & (1 << i)) != 0) continue;  — a killed spawn.
+        if map != -1
+            && (g.canvas.enemies_killed_mask[map as usize] & 1i32.wrapping_shl(i3 as u32)) != 0
+        {
+            i3 += 1;
+            continue;
+        }
+
+        // active_enemy_count++ for an active, live, non-`j` combatant.
+        if (g.canvas.npc_entities[i3][3] & 0x10000) == 0
+            && !entity_def_type_is_hostile(g, i3)
+            && s2 > 0
+        {
+            g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_add(1);
+        }
+
+        // ---- the per-creature MODEL / EQUIPMENT / ANIMATION init — COLLAPSED (D29). ----
+        i3 += 1;
+    }
 }
 
 /// The ported behavior arm — `c.w`'s per-entity AI timer advance, run once per frame
@@ -298,7 +407,7 @@ pub fn entity_predicates(g: &Game, i6: usize) -> EntityPredicates {
 ///
 /// R8: `def[11] * 4096` is an `int` product (wrap) widened to `long` for the squared
 /// range compare; every id/flag operand is `int`, the ids narrowed through signed `short`.
-fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
+pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
     let def_id = g.canvas.npc_entities[i2][11] as usize;
     // long j2 = iArr[11] * 4096;  — the aggro range (int product, widened).
     let range = g.canvas.npc_defs[def_id][11].wrapping_mul(4096) as i64;
@@ -610,6 +719,95 @@ mod tests {
         );
     }
 
+    // ---- the c.e spawn-init (init_entities_after_load, D29) ----
+
+    #[test]
+    fn init_entities_resets_the_idle_columns() {
+        // A def-linked creature whose AI columns are dirtied; c.e must reset them to the
+        // idle state (col20/col22 = -1) so z8/z9 are false — the point of D29.
+        let mut g = game_with_npcs(&[100]);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[11] = -1; // map -1 ⇒ the quest/killed block is skipped
+        g.canvas.npc_defs[0][29] = 42; // base attack range
+        let row = &mut g.canvas.npc_entities[0];
+        row[3] = 32; // npc-def-linked ⇒ entity_combat_tile resolves the descriptor
+        row[20] = 7; // dirty AI link
+        row[22] = 9; // dirty waypoint (would spuriously satisfy z9)
+        row[16] = 5;
+        row[26] = 0x1234;
+
+        // Caused-by control: z9 is TRUE before c.e (col22 = 9 >= 0).
+        assert!(
+            entity_predicates(&g, 0).z9,
+            "z9 true with the dirty waypoint"
+        );
+
+        init_entities_after_load(&mut g);
+
+        assert_eq!(g.canvas.npc_entities[0][20], -1, "col20 reset (z8 false)");
+        assert_eq!(g.canvas.npc_entities[0][22], -1, "col22 reset (z9 false)");
+        assert_eq!(g.canvas.npc_entities[0][16], -1);
+        assert_eq!(g.canvas.npc_entities[0][21], -1);
+        assert_eq!(g.canvas.npc_entities[0][26], 0x0015_0000);
+        assert_eq!(
+            g.canvas.npc_entities[0][29], 42,
+            "col29 = def[29] base attack range"
+        );
+        let jitter = g.canvas.npc_entities[0][31];
+        assert!(
+            (20..=50).contains(&jitter),
+            "col31 jitter in [20,50], got {jitter}"
+        );
+        // The reset makes both AI predicates idle.
+        let p = entity_predicates(&g, 0);
+        assert!(!p.z8 && !p.z9, "a c.e-initialized creature starts idle");
+    }
+
+    #[test]
+    fn init_entities_counts_only_live_non_j_combatants() {
+        // Three def-linked creatures: (0) !j + alive counts; (1) a j-type (def27 = 7)
+        // does not; (2) dead (HP 0) does not. active_enemy_count = 1.
+        let mut g = game_with_npcs(&[100, 100, 100]);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[11] = -1;
+        // Two defs: def0 (!j, col27 = 0), def1 (j, col27 = 7).
+        g.canvas.npc_defs = vec![vec![0i32; 30], vec![0i32; 30]];
+        g.canvas.npc_defs[1][27] = 7;
+        g.canvas.npc_entities[0][3] = 32;
+        g.canvas.npc_entities[1][3] = 32;
+        g.canvas.npc_entities[1][11] = 1; // the j-type def
+        g.canvas.npc_entities[2][3] = 32;
+        g.canvas.npc_entities[2][12] &= 0xFFFF0000u32 as i32; // current HP low half = 0 (dead)
+
+        init_entities_after_load(&mut g);
+
+        assert_eq!(
+            g.canvas.active_enemy_count, 1,
+            "only the live non-j creature counts"
+        );
+        // Every processed row still got the idle reset.
+        for row in &g.canvas.npc_entities {
+            assert_eq!(row[22], -1);
+            assert_eq!(row[20], -1);
+        }
+    }
+
+    #[test]
+    fn init_entities_via_the_load_wires_build_npc_states() {
+        // The reachable caller: build_npc_states (finish_build_level's c.m75e step) now
+        // runs c.e. A minimal def-linked creature reaches the idle reset through it.
+        let mut g = game_with_npcs(&[100]);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[11] = -1;
+        g.canvas.npc_entities[0][3] = 32;
+        g.canvas.npc_entities[0][22] = 9; // dirty
+        crate::world::build_npc_states_for_test(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][22], -1,
+            "the load's NPC-init step reset the waypoint"
+        );
+    }
+
     // ---- the move-toward-target arm (hermetic, synthetic tile grid) ----
 
     /// A movable, def-linked NPC at tile `(tx,ty)` with a committed move target
@@ -650,7 +848,152 @@ mod tests {
             src: EntitySource::Npc,
             row: 0,
         }];
+        g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S occupancy grid
         g
+    }
+
+    /// A movable, def-linked NPC at `(tx, ty)` with a **distant** waypoint (`col 22`)
+    /// toward `(target_tx, target_ty)` and a chosen `speed` (def col 9), on a walkable
+    /// `w×h` grid. Seeds a valid `magnitude_lut` (`c.B`, `B[j] = round(sqrt(j)·16)`, 256
+    /// entries) so the far-step's [`crate::world::move_toward_target`] `msqrt` resolves,
+    /// and a cleared `c.S` occupancy grid so `can_occupy_tile` passes on the stepped tile.
+    /// The NPC is idle-linked (`col20 = 0` ⇒ z8 true so the acquire arm is skipped;
+    /// `col22 >= 0` ⇒ z9 true so the move arm fires).
+    #[allow(clippy::too_many_arguments)]
+    fn game_with_far_target_npc(
+        w: usize,
+        h: usize,
+        tx: i32,
+        ty: i32,
+        target_tx: i32,
+        target_ty: i32,
+        speed: i32,
+    ) -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.magnitude_lut = (0..256)
+            .map(|j| ((j as f64).sqrt() * 16.0).round() as i32)
+            .collect();
+        let mut def = vec![0i32; 30];
+        def[9] = speed;
+        // A small non-degenerate bbox so the entity strictly contains its own centre —
+        // los_clear then does not self-clip when the creature is registered in the grid.
+        def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16); // bbox x0/y0 = -512
+        def[3] = (512 & 0xFFFF) | (512 << 16); // bbox x1/y1 = +512
+        g.canvas.npc_defs = vec![def];
+        let mut row = vec![0i32; 32];
+        row[3] = 8 | 32; // movable | npc-def-linked
+        row[4] = tx * 4096 + 2048;
+        row[5] = ty * 4096 + 2048;
+        row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
+        row[1] = -1;
+        row[12] = (100 & 0xFFFF) | (100 << 16); // alive
+        row[13] = 0; // no patrol/stun/committed; z9 comes from col22
+        row[20] = 0; // z8 true ⇒ the acquire arm is skipped
+        row[21] = -1;
+        row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
+        g.canvas.npc_entities = vec![row];
+        g.world.dim0 = w as i32;
+        g.world.dim1 = h as i32;
+        g.world.tile_map = vec![vec![0x8000i32; w]; h];
+        g.world.entity_spatial_grid = vec![vec![-1i32; w]; h];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S, all cells clear
+        g
+    }
+
+    #[test]
+    fn move_arm_far_steps_toward_a_distant_target() {
+        // NPC at (5,5), target five tiles east (10,5); speed 4096 (one tile). The FAR
+        // branch normalizes the delta to a single speed-length step east and — unlike the
+        // near path — keeps the col-22 waypoint so it keeps pursuing next tick.
+        let mut g = game_with_far_target_npc(20, 20, 5, 5, 10, 5, 4096);
+        let x0 = g.canvas.npc_entities[0][4];
+        let y0 = g.canvas.npc_entities[0][5];
+        let wp0 = g.canvas.npc_entities[0][22];
+
+        // Caused-by control (R3): an identical world with NO tick does not move.
+        {
+            let g_notick = game_with_far_target_npc(20, 20, 5, 5, 10, 5, 4096);
+            assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
+        }
+
+        let s = update_npcs(&mut g);
+        assert_eq!(s.active, 1);
+        assert_eq!(
+            g.canvas.npc_entities[0][4],
+            x0 + 4096,
+            "the far step is clamped to one speed-length east"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][5], y0,
+            "no y drift (target is due east)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][22], -1,
+            "the far step keeps the waypoint (still pursuing)"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][22], wp0,
+            "the waypoint is unchanged"
+        );
+        // col 27 latched the east facing (hi16 = 1).
+        assert_eq!(
+            ((g.canvas.npc_entities[0][27] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+            1,
+            "col27 hi = east facing (m87b)"
+        );
+    }
+
+    #[test]
+    fn move_arm_far_steps_over_multiple_tiles() {
+        // Three ticks carry the NPC three tiles toward a distant target (a genuine
+        // multi-tile pursuit), the waypoint preserved throughout.
+        let mut g = game_with_far_target_npc(20, 20, 5, 5, 15, 5, 4096);
+        let x0 = g.canvas.npc_entities[0][4];
+        for step in 1..=3 {
+            update_npcs(&mut g);
+            assert_eq!(
+                g.canvas.npc_entities[0][4],
+                x0 + step * 4096,
+                "tick {step}: one more tile east"
+            );
+            assert_ne!(
+                g.canvas.npc_entities[0][22], -1,
+                "waypoint kept while pursuing"
+            );
+        }
+    }
+
+    #[test]
+    fn blocked_far_target_diverts_to_m80g_and_gives_up_when_unlinked() {
+        // A waypointed creature with NO acquired link (col20 = -1, acquire suppressed)
+        // toward a distant target whose direct line is walled and whose target tile is
+        // occupancy-blocked: move_toward_target's top los_clear divert enters m80g, which
+        // (col20 < 0) clears the waypoint and returns — the creature stays put, no panic.
+        let mut g = game_with_far_target_npc(20, 20, 5, 5, 7, 5, 4096);
+        g.canvas.npc_entities[0][20] = -1; // no AI link (z8 false)
+        g.canvas.npc_entities[0][13] = 0x20000; // suppress the acquire scan; z9 from col22
+        g.world.tile_map[5][6] = 0; // wall the direct line ⇒ los_clear clips ⇒ m80g
+                                    // Occupancy-block the double-resolution target tile (s2, s3) = (14, 10) in c.S.
+        let idx = (10 * 20 * 2 * 3 + 14 * 3 + 2) as usize; // occupancy_index(10, 14, 20)
+        g.canvas.tile_render[idx] = 0x8000; // bits 14-15 = wall
+
+        let x0 = g.canvas.npc_entities[0][4];
+
+        update_npcs(&mut g); // must not panic
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x0,
+            "the creature did not move into the blocked/walled target"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][22], -1,
+            "m80g gave up (col20 < 0) and cleared the waypoint"
+        );
     }
 
     #[test]
@@ -688,21 +1031,18 @@ mod tests {
     #[test]
     fn move_arm_is_blocked_by_a_wall_on_the_direct_line() {
         // Wall the target tile: the path-clearance raycast clips the line, so the arm
-        // diverts to the c.m80g pathfinding boundary (increment 15) rather than walking
-        // into the wall. Catch the boundary and assert the NPC did NOT move.
+        // diverts to the ported c.m80g pathfinding detour rather than walking into the
+        // wall. m80g either gives up cleanly or (S all-walkable here) finds a path and
+        // reaches the m81b success boundary — either way without moving the NPC this tick.
         let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
         g.world.tile_map[5][6] = 0; // clear 0x8000 ⇒ wall tile (6,5)
         let x0 = g.canvas.npc_entities[0][4];
 
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
         std::panic::set_hook(prev);
 
-        assert!(
-            res.is_err(),
-            "a walled direct line reaches the m80g pathfinding boundary"
-        );
         assert_eq!(
             g.canvas.npc_entities[0][4], x0,
             "the NPC did not move into the walled tile"
@@ -799,6 +1139,7 @@ mod tests {
             src: EntitySource::Npc,
             row: 0,
         }];
+        g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S occupancy grid
         g
     }
 
@@ -882,8 +1223,9 @@ mod tests {
     #[test]
     fn pursuit_is_blocked_by_a_wall() {
         // R3 control on the pursue step: wall the acquired tile so the path-clearance
-        // raycast clips the line on the pursue tick and diverts to the c.m80g pathfinding
-        // boundary — caught, and the creature does not move into the wall.
+        // raycast clips the line on the pursue tick and diverts to the ported c.m80g
+        // detour — which (clean give-up or the m81b success boundary) does not move the
+        // creature into the wall this tick.
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
         update_npcs(&mut g); // tick 1: acquire
         let x1 = g.canvas.npc_entities[0][4];
@@ -891,13 +1233,9 @@ mod tests {
 
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
         std::panic::set_hook(prev);
 
-        assert!(
-            res.is_err(),
-            "a walled pursuit line reaches the m80g pathfinding boundary"
-        );
         assert_eq!(
             g.canvas.npc_entities[0][4], x1,
             "the creature did not move into the walled tile"

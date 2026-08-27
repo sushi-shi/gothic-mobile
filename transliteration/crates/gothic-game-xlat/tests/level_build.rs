@@ -39,7 +39,7 @@ use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::input::{key_pressed, process_input_actions, process_key_edges};
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::level_load_task::{configure_map_load, run};
-use gothic_game_xlat::npc::update_npcs;
+use gothic_game_xlat::npc::{init_entities_after_load, update_npcs};
 use gothic_game_xlat::shell_sound::init_audio;
 use gothic_game_xlat::world::{
     alloc_entity_spatial_grid, build_entity_table, player_move_tick, read_map_section,
@@ -1008,7 +1008,10 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
         "the reached waypoint (col 22) was cleared"
     );
 
-    // (2) With the east neighbour walled, the SAME setup leaves the NPC put.
+    // (2) With the east neighbour walled, the SAME setup leaves the NPC put: the clipped
+    // line diverts to the ported c.m80g pathfinding detour, which either gives up cleanly
+    // or reaches the (still-boundary) m81b path-commit — in BOTH cases without stepping the
+    // NPC into the wall this tick. Tolerate either outcome; assert only that it did not move.
     place_lone_npc(&mut g, tx, ty, tx + 1, ty, dim0, dim1);
     for row in g.world.tile_map.iter_mut() {
         row[(tx + 1) as usize] = 0; // clear 0x8000 -> wall the east column
@@ -1017,15 +1020,11 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
 
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
     std::panic::set_hook(prev);
-    assert!(
-        res.is_err(),
-        "a walled direct line reaches the m80g pathfinding boundary"
-    );
     assert_eq!(
         g.canvas.npc_entities[0][4], x1,
-        "a walled tile blocks the NPC on the real map"
+        "a walled tile blocks the NPC on the real map (m80g divert, no step into the wall)"
     );
 }
 
@@ -1172,8 +1171,10 @@ fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
         "the y coordinate is unchanged"
     );
 
-    // With the east neighbour walled, the pursue tick diverts to the pathfinding
-    // boundary rather than stepping into the wall.
+    // With the east neighbour walled, the pursue tick diverts to the ported c.m80g
+    // pathfinding detour rather than stepping into the wall. m80g either gives up cleanly
+    // or reaches the (still-boundary) m81b path-commit; either way the creature does not
+    // step into the wall this tick. Tolerate either outcome; assert only no movement.
     let mut g3 = build(&d_i8, &a_i8);
     place_idle_npc_and_player(&mut g3, tx, ty, tx + 1, ty, dim0, dim1);
     update_npcs(&mut g3); // tick 1: acquire
@@ -1183,14 +1184,179 @@ fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
     }
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g3)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g3)));
     std::panic::set_hook(prev);
-    assert!(
-        res.is_err(),
-        "a walled pursuit line reaches the m80g pathfinding boundary"
-    );
     assert_eq!(
         g3.canvas.npc_entities[0][4], x1,
-        "a walled tile blocks the pursuing creature on the real map"
+        "a walled tile blocks the pursuing creature on the real map (m80g divert, no wall step)"
+    );
+}
+
+/// Like [`place_idle_npc_and_player`] but with a chosen `speed` (def col 9) and the player
+/// placed `dist` tiles east — small speed + a distant player makes the pursuit engage the
+/// `c.m77e` FAR normalize-step (one tile per tick). def col 29 (attack range) is 0.
+fn place_far_idle_npc_and_player(
+    g: &mut Game,
+    nx: i32,
+    ny: i32,
+    dist: i32,
+    speed: i32,
+    dim0: i32,
+    dim1: i32,
+) {
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Npc,
+        row: 0,
+    }];
+    let mut def = vec![0i32; 30];
+    def[9] = speed;
+    def[11] = 1000; // a wide aggro range so the distant player is in range
+    def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16);
+    def[3] = (512 & 0xFFFF) | (512 << 16);
+    g.canvas.npc_defs = vec![def];
+
+    g.canvas.player_state[2] = 3; // player id
+    g.canvas.player_state[3] |= 16;
+    g.canvas.player_state[4] = (nx + dist) * 4096 + 2048;
+    g.canvas.player_state[5] = ny * 4096 + 2048;
+    g.canvas.player_state[12] = (100 & 0xFFFF) | (100 << 16);
+
+    let mut row = vec![0i32; 32];
+    row[3] = 8 | 32;
+    row[4] = nx * 4096 + 2048;
+    row[5] = ny * 4096 + 2048;
+    row[0] = (nx & 0xFFFF) | ((ny & 0xFFFF) << 16);
+    row[1] = -1;
+    row[12] = (100 & 0xFFFF) | (100 << 16);
+    row[13] = 0; // idle — c.e will (re)initialize the AI columns
+    row[14] = -1; // no weapon slot
+    g.canvas.npc_entities = vec![row];
+    g.canvas.frame_counter = 1;
+    g.canvas.game_state = 6;
+}
+
+/// THE INCREMENT-16 HEADLINE — on the REAL map: an NPC INITIALIZES via `c.e`
+/// ([`init_entities_after_load`], D29 — `col22 = -1`, no test workaround), AGGROES, and
+/// PURSUES the player across MULTIPLE tiles via the `c.m77e` far normalize-step; and a
+/// separately-staged blocked path diverts to the ported `c.m80g` and gives up cleanly
+/// (no boundary panic). Fails loudly without `_originals`.
+#[test]
+fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let k: u16 = 71;
+
+    let build = |d_i8: &[i8], a_i8: &[i8]| -> Game {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, a_i8);
+        init_audio(&mut g);
+        g.shell.resources.insert("d".to_string(), d_i8.to_vec());
+        g.canvas.player_state[12] = 1;
+        g.canvas.player_state[11] = k as i32;
+        configure_map_load(&mut g, k as i32, 10, 20, false);
+        run(&mut g, &VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.game_state, 6,
+            "the world must build + the load complete"
+        );
+        g
+    };
+
+    let mut g = build(&d_i8, &a_i8);
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+
+    // A walkable tile with a walkable east neighbour (map 71 has no straight run > 2
+    // tiles, so the strict MULTI-tile far-step is covered hermetically in `npc.rs`; here
+    // we prove the far normalize-step fires on REAL map/occupancy data).
+    let mut spot = None;
+    'scan: for ty in 2..(dim1 - 2) {
+        for tx in 2..(dim0 - 2) {
+            if tile_ok(&g.world.tile_map, tx, ty) && tile_ok(&g.world.tile_map, tx + 1, ty) {
+                spot = Some((tx, ty));
+                break 'scan;
+            }
+        }
+    }
+    let (tx, ty) = spot.expect("map 71 has a walkable tile with a walkable east neighbour");
+
+    // Stand an idle creature at (tx, ty); the player one tile east. A HALF-tile speed
+    // (2048) makes even the one-tile target a FAR step (dist 4096 > speed 2048), so the
+    // clamped normalize-step is exercised.
+    place_far_idle_npc_and_player(&mut g, tx, ty, 1, 2048, dim0, dim1);
+
+    // (A) c.e INIT (D29) — no workaround: a dirtied waypoint is reset to -1.
+    g.canvas.npc_entities[0][22] = 0x1234; // dirty
+    g.canvas.npc_entities[0][20] = 0x1234;
+    init_entities_after_load(&mut g);
+    assert_eq!(
+        g.canvas.npc_entities[0][22], -1,
+        "c.e initialized col22 = -1 (D29 — z9 not spuriously satisfied)"
+    );
+    assert_eq!(
+        g.canvas.npc_entities[0][20], -1,
+        "c.e initialized col20 = -1"
+    );
+
+    // (B) Tick 1 — ACQUIRE the player (no move: z9 false at entry).
+    let x0 = g.canvas.npc_entities[0][4];
+    update_npcs(&mut g);
+    assert_eq!(
+        (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+        3,
+        "linked to the player id"
+    );
+    assert_ne!(g.canvas.npc_entities[0][22], -1, "acquired a waypoint");
+    assert_eq!(
+        g.canvas.npc_entities[0][4], x0,
+        "no move on the acquiring tick"
+    );
+
+    // (C) FAR normalize-step on REAL data: tick 2 takes a single clamped speed-length
+    // (2048) step east — a NEAR move would jump the full tile (4096), so +2048 proves the
+    // far branch fired over the real tile map + c.S occupancy grid.
+    update_npcs(&mut g);
+    assert_eq!(
+        g.canvas.npc_entities[0][4],
+        x0 + 2048,
+        "the far normalize-step advanced the creature one clamped step toward the player"
+    );
+    assert_eq!(
+        g.canvas.npc_entities[0][5],
+        ty * 4096 + 2048,
+        "the pursuit stayed on the corridor row"
+    );
+    assert_ne!(
+        g.canvas.npc_entities[0][22], -1,
+        "the far step keeps the waypoint (still pursuing)"
+    );
+
+    // (D) BLOCKED path → m80g divert, clean give-up (no boundary panic). A fresh build with
+    // a waypointed but UNLINKED creature (col20 = -1, acquire suppressed) toward a tile
+    // whose direct line is walled AND whose target cell is occupancy-blocked in c.S: m80g's
+    // col20<0 give-up clears the waypoint and returns — the creature stays put, no panic.
+    let mut g2 = build(&d_i8, &a_i8);
+    place_far_idle_npc_and_player(&mut g2, tx, ty, 2, 4096, dim0, dim1);
+    init_entities_after_load(&mut g2);
+    g2.canvas.npc_entities[0][20] = -1; // no link
+    g2.canvas.npc_entities[0][13] = 0x20000; // suppress the acquire scan; z9 from col22
+                                             // A waypoint 1 tile east, in double-resolution tile units.
+    g2.canvas.npc_entities[0][22] = ((2 * (tx + 1)) & 0xFFFF) | (((2 * ty) & 0xFFFF) << 16);
+    g2.world.tile_map[ty as usize][(tx + 1) as usize] = 0; // wall the direct line ⇒ m80g
+                                                           // Occupancy-block the double-resolution target cell (2*(tx+1), 2*ty) in c.S.
+    let (s2, s3) = (2 * (tx + 1), 2 * ty);
+    let idx = (s3 * dim0 * 2 * 3 + s2 * 3 + 2) as usize;
+    g2.canvas.tile_render[idx] = 0x8000;
+
+    let bx = g2.canvas.npc_entities[0][4];
+    update_npcs(&mut g2); // must not panic
+    assert_eq!(
+        g2.canvas.npc_entities[0][4], bx,
+        "blocked: the creature did not step into the wall"
+    );
+    assert_eq!(
+        g2.canvas.npc_entities[0][22], -1,
+        "m80g gave up (col20 < 0) and cleared the waypoint — divert, not a panic"
     );
 }

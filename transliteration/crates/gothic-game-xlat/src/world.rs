@@ -1722,8 +1722,9 @@ const PLAYER: EntityRef = EntityRef {
 /// link bit `0x2`, set its own next-link low half to `0xFFFF`, then re-stamp the
 /// occupancy grid (`register_in_occupancy_grid`, `z2 = true`). Identity in the walk
 /// (`d[i4] != iArr`) is [`EntityRef`] equality — each `a.d` slot is a distinct
-/// owner+row, so the aliasing test is faithful. Reached now by the movement tick.
-fn unlink_entity(g: &mut Game, er: EntityRef) {
+/// owner+row, so the aliasing test is faithful. Reached now by the movement tick and
+/// by [`crate::npc::init_entities_after_load`]'s dead-quest-creature hide path.
+pub(crate) fn unlink_entity(g: &mut Game, er: EntityRef) {
     let pos = entity_row(g, er)[0];
     let s2 = (pos & 0xFFFF) as i16 as i32; // tile x
     let s3 = ((pos & MASK_HI) >> 16) as i16 as i32; // tile y
@@ -2488,23 +2489,515 @@ fn los_clear(
     i7
 }
 
-/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
-/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported (the
-/// no-patrol, near-target direct move):** the col-22 target centre (double-resolution
-/// tile → fixed point, `<<11`), the [`los_clear`] path-clearance gate, the speed
-/// `entity_descriptor(row)[9]`, the [`dist_sq`] near/far split, and — when the target
-/// is within one step's reach — the direct [`move_entity`] to it (which resolves the
-/// tile/occupancy collision), then the `col 22` clear. **Boundaries (increment 15):**
-/// the `col13 & 64` patrol-path branch (`f123b` waypoint arrays, unmodeled); the
-/// `los_clear != -2` pathfinding divert (`c.m80g`); the far normalize-step (the
-/// `a(f171y,i12,f172q)` clamp, the tile-cross trigger scan `c.a(IIIIZZ)`, the facing
-/// `m87b`, the walk anim `m95f`); and the reached-target trigger 14 (`c.a(14,…)`).
-/// R8: `i12*i12` is an `int` product (wrap) widened for the `long` compare.
+/// `c.m57a:(I)I` — `iabs`, the AI's integer absolute value (`i2 > 0 ? i2 : -i2`).
+/// `wrapping_neg` for the `i32::MIN` edge (Java `-i2` wraps); the movement deltas that
+/// reach it are bounded.
+fn iabs(i2: i32) -> i32 {
+    if i2 > 0 {
+        i2
+    } else {
+        i2.wrapping_neg()
+    }
+}
+
+/// `c.m87b:(II)I` — `facing`, the four-way facing index for a move delta `(i2, i3)`:
+/// the dominant axis picks east/west (`1`/`3`) or north/south (`2`/`0`).
+fn facing(i2: i32, i3: i32) -> i32 {
+    if iabs(i2) >= iabs(i3) {
+        if i2 < 0 {
+            3
+        } else {
+            1
+        }
+    } else if i3 < 0 {
+        0
+    } else {
+        2
+    }
+}
+
+/// `c.r:([I)I` — `vec_magnitude`, the length of a 2-D fixed-point vector via
+/// [`msqrt`] (`c.m58g`). The squared sum is a `long`; when it overflows `int` the
+/// value is pre-scaled `>> 8` and the root re-scaled `<< 4` (`z2`), exactly as Java.
+/// R8: the `i32` narrowings and `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
+/// Only the 2-D case is reached from the NPC move (`f171y` is length 2); the 3-D `c.t`
+/// overload is a separate, unreached caller.
+fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
+    let j2 = v[0] as i64;
+    let j3 = v[1] as i64;
+    let j4 = j2 * j2 + j3 * j3;
+    let mut i2 = j4 as i32;
+    let mut z2 = false;
+    if j4 != i2 as i64 {
+        i2 = ((j4 + 128) >> 8) as i32;
+        z2 = true;
+    }
+    let mut m = msqrt(g, i2);
+    if z2 {
+        m = m.wrapping_shl(4);
+    }
+    m
+}
+
+/// `c.m56a:([I[I)V` — `normalize_vec`: the unit vector of `v` scaled by 256
+/// (`(component << 8) / magnitude`), or the zero vector when the magnitude is 0.
+/// R8: `java_div` by the non-negative magnitude (guarded `!= 0`, so never traps).
+fn normalize_vec(g: &Game, v: [i32; 2]) -> [i32; 2] {
+    let r = vec_magnitude(g, v);
+    if r != 0 {
+        [
+            gothic_jvm::java_div(v[0].wrapping_shl(8), r).unwrap(),
+            gothic_jvm::java_div(v[1].wrapping_shl(8), r).unwrap(),
+        ]
+    } else {
+        [0, 0]
+    }
+}
+
+/// `c.a:([II[I)V` — `normalize_step`: the delta `v` clamped to a step of length `mag`
+/// (`normalize_vec(v) * mag >> 8`). R8: `wrapping_mul` then arithmetic `>> 8`.
+fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
+    let n = normalize_vec(g, v);
+    [n[0].wrapping_mul(mag) >> 8, n[1].wrapping_mul(mag) >> 8]
+}
+
+/// `c.p:([I)I` — the entity's current animation frame index (`col 6` low short) when it
+/// carries a model (`col3 & 4`) and the frame is in `[0, 17]`; else -1.
+fn anim_frame(row: &[i32]) -> i32 {
+    if (row[3] & 4) != 0 {
+        let s2 = (row[6] & 0xFFFF) as i16 as i32;
+        if (0..=17).contains(&s2) {
+            return s2;
+        }
+    }
+    -1
+}
+
+/// `c.m95f:([II)V` — `set_anim`: set the entity's animation direction to `i2`. A no-op
+/// for a model-less row (`col3 & 4 == 0`) or one already in that direction — so a
+/// synthetic NPC (no model) is inert here, while a real modeled creature only writes its
+/// own `col 6`/`col 7` frame counters (no unmodeled model-page table is touched: those
+/// live in the DRAW path, not here). Faithful to `c.m95f` = `p`-guard + `a`/`c`/`b`
+/// column setters (jadx 13286).
+fn set_anim(row: &mut [i32], i2: i32) {
+    if (row[3] & 4) == 0 || anim_frame(row) == i2 {
+        return;
+    }
+    row[6] &= 0xFFFF; // a(iArr, 0): col 6 high = 0
+    row[7] &= MASK_HI; // c(iArr, 0): col 7 low = 0
+                       // b(iArr, i2): col 6 low = i2
+    row[6] = (row[6] & MASK_HI) | ((i2 as i16 as i32) & 0xFFFF);
+}
+
+/// `c.a:(IIIIZZ)Z` — `can_occupy_tile`: may creature `i2` occupy the double-resolution
+/// occupancy tile `(i4, i5)`? A tile is free unless out of the `dim*2` grid or carrying a
+/// wall/blocker occupancy value (`0x8000`/`0x4000` in bits 14-15 of the `c.S` render/
+/// collision grid). With `z2` it also sweeps the creature's def bbox footprint (each cell
+/// via a `z2 = false` recursion). The `z3` blocker-priority tail (comparing the resident
+/// entity's `col 24` order) is faithful but only reached with `z3 = true`; the NPC move
+/// calls it `z3 = false`, so a walkable tile with a clear footprint returns `true`.
 ///
-/// Reached from [`crate::npc::dispatch_entity_behavior`] under the visible immediate
-/// guard `z9 && (col13 & 0x4000)` — the committed-move flag that skips the deferred
-/// target re-evaluation. The aggro/target-acquire arm that SETS that state is a
-/// boundary, so on a fresh real map nothing routes here until it lands.
+/// The Java `a.c(q[i2], a.q)` scratch write (an [`entity_point`] into the shared `a.q`) is
+/// omitted: it is a pure computation whose result is not read on this path (an inert
+/// scratch, D6). R8: `occupancy_index` is the faithful `i5*dim0*2*3 + i4*3 + 2`; the
+/// bbox spans use `>> 11`; the resident-entity byte reads sign-extend (`as i8`).
+fn can_occupy_tile(g: &mut Game, i2: usize, i3: i32, i4: i32, i5: i32, z2: bool, z3: bool) -> bool {
+    let dim0 = g.world.dim0; // a.r
+    let dim1 = g.world.dim1; // a.F
+    if i4 < 0 || i5 < 0 || i5 >= dim1.wrapping_mul(2) || i4 >= dim0.wrapping_mul(2) {
+        return false;
+    }
+    let occ = g.canvas.tile_render[occupancy_index(i5, i4, dim0)] & 49152;
+    if occ == 32768 || occ == 16384 {
+        return false;
+    }
+    if z2 {
+        // a.c(q[i2], a.q): entity_point into the shared scratch — inert here (omitted).
+        let desc = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+            .expect("can_occupy_tile: a def-linked NPC has a descriptor")
+            .clone();
+        let bx = (desc[3] & 0xFFFF) as i16 as i32 - (desc[2] & 0xFFFF) as i16 as i32;
+        let by =
+            ((desc[3] & MASK_HI) >> 16) as i16 as i32 - ((desc[2] & MASK_HI) >> 16) as i16 as i32;
+        let i6 = i4 + (bx >> 11);
+        let i7 = i5 + (by >> 11);
+        let mut i8 = i4;
+        while i8 <= i6 {
+            let mut i9 = i5;
+            while i9 <= i7 {
+                if !can_occupy_tile(g, i2, i3, i8, i9, false, z3) {
+                    return false;
+                }
+                i9 += 1;
+            }
+            i8 += 1;
+        }
+    }
+    let cell = g.canvas.tile_render[occupancy_index(i5, i4, dim0)];
+    if !z3 || (((cell & MASK_HI) >> 16) as i16 as i32) < 0 {
+        return true;
+    }
+    let b2 = ((cell >> 16) & 255) as i8 as i32; // (byte)
+    let i10 =
+        (((cell >> 24) & 255) as i8 as i32).wrapping_sub(g.canvas.npc_entities[b2 as usize][24]);
+    b2 == i2 as i32 || i10 < 0 || i10 < i3 || i10 > i3
+}
+
+/// The base index of the A* node cell `(col, row)` in the `c.S` grid: `row*dim0*2*3 +
+/// col*3`. The three ints at `+0`/`+1`/`+2` hold the node's cost/state/parent (see
+/// [`write_node`]).
+fn s_node_base(row: i32, col: i32, dim0: i32) -> usize {
+    row.wrapping_mul(dim0)
+        .wrapping_mul(2)
+        .wrapping_mul(3)
+        .wrapping_add(col.wrapping_mul(3)) as usize
+}
+
+/// A* node f-cost (`S[+0]` low short), g-cost (`S[+0]` high short), and open/closed state
+/// (`S[+1]` high short: 0 unseen, 1 open, 2 closed).
+fn s_node_f(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    (g.canvas.tile_render[s_node_base(row, col, dim0)] & 0xFFFF) as i16 as i32
+}
+fn s_node_g(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    ((g.canvas.tile_render[s_node_base(row, col, dim0)] & MASK_HI) >> 16) as i16 as i32
+}
+fn s_node_state(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    ((g.canvas.tile_render[s_node_base(row, col, dim0) + 1] & MASK_HI) >> 16) as i16 as i32
+}
+
+/// `c.a:(IIIIIIII)V` — `write_node`: write an A* node at `(col, row)` — `S[+0]` = `f |
+/// g<<16`, `S[+1]` = `h | state<<16` — and its parent `(px, py)` into `S[+2]` bits 0-13
+/// (`a.a:(IIII)`). Bounds-guarded exactly as Java.
+#[allow(clippy::too_many_arguments)]
+fn write_node(
+    g: &mut Game,
+    col: i32,
+    row: i32,
+    f: i32,
+    gc: i32,
+    h: i32,
+    state: i32,
+    px: i32,
+    py: i32,
+) {
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+    if col < 0 || row < 0 || row >= dim1.wrapping_mul(2) || col >= dim0.wrapping_mul(2) {
+        return;
+    }
+    let b0 = s_node_base(row, col, dim0);
+    g.canvas.tile_render[b0] = (g.canvas.tile_render[b0] & MASK_HI) | ((f as i16 as i32) & 0xFFFF);
+    g.canvas.tile_render[b0] =
+        (g.canvas.tile_render[b0] & 0xFFFF) | (((gc as i16 as i32) << 16) & MASK_HI);
+    g.canvas.tile_render[b0 + 1] =
+        (g.canvas.tile_render[b0 + 1] & MASK_HI) | ((h as i16 as i32) & 0xFFFF);
+    g.canvas.tile_render[b0 + 1] =
+        (g.canvas.tile_render[b0 + 1] & 0xFFFF) | (((state as i16 as i32) << 16) & MASK_HI);
+    // a.a(col, row, px, py): parent pointer into S[+2] bits 0-13.
+    let b2 = b0 + 2;
+    g.canvas.tile_render[b2] &= -16384;
+    g.canvas.tile_render[b2] |= ((px & 127) | ((py & 127) << 7)) & 16383;
+}
+
+/// `c.e:(III)V` — `mark_node`: set the A* node state (`S[+1]` high short) at `(col, row)`.
+/// Bounds-guarded.
+fn mark_node(g: &mut Game, col: i32, row: i32, state: i32) {
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+    if col < 0 || row < 0 || row >= dim1.wrapping_mul(2) || col >= dim0.wrapping_mul(2) {
+        return;
+    }
+    let b1 = s_node_base(row, col, dim0) + 1;
+    g.canvas.tile_render[b1] &= 0xFFFF;
+    g.canvas.tile_render[b1] |= ((state as i16 as i32) << 16) & MASK_HI;
+}
+
+/// `a.b:(II)I` — `node_parent`: decode the parent tile packed in `S[+2]` bits 0-13.
+fn node_parent(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
+    let v = g.canvas.tile_render[s_node_base(row, col, dim0) + 2];
+    (((v & 127) as i16 as i32) & 0xFFFF) | ((((v >> 7) & 127) as i16 as i32) << 16 & MASK_HI)
+}
+
+/// `c.m79f:(I)Z` — `flee_reposition`: when a linked creature's target tile is blocked,
+/// scan the tiles within its attack range (`col 29`) around the target's combat tile for
+/// the NEAREST reachable one ([`can_occupy_tile`]), and store it as the new `col 22`
+/// waypoint. Returns whether a reposition tile was found. Reads the linked target entity
+/// `a.d[link]` (the [`World::entities`] list). Faithful to `c.m79f` (jadx 11757); the
+/// scratch vectors are locals (D6). R8: the range compare widens to `i64` ([`dist_sq`]).
+fn m79f(g: &mut Game, i2: usize) -> bool {
+    let s2 = (g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32; // link id
+    let i5 = g.canvas.npc_entities[i2][29]; // attack range
+    let i6 = i5 >> 11;
+    let i7 = i5.wrapping_mul(i5);
+    let mut i8 = -1i32;
+    let mut j2 = -1i64;
+    if s2 >= 0 {
+        let target = entity_row(g, g.world.entities[s2 as usize]).clone(); // a.d[s2]
+        let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone());
+        let ib2 = entity_combat_tile(g, &target);
+        let f170v = [
+            ((ib & 0xFFFF) as i16 as i32) << 11,
+            (((ib & MASK_HI) >> 16) as i16 as i32) << 11,
+        ];
+        let (i3, i4) = if (target[3] & 16) != 0 {
+            (1, 1)
+        } else {
+            let desc = entity_descriptor(g, &target)
+                .expect("m79f: the linked target has a descriptor")
+                .clone();
+            (
+                ((desc[3] & 0xFFFF) as i16 as i32 - (desc[2] & 0xFFFF) as i16 as i32) >> 11,
+                (((desc[3] & MASK_HI) >> 16) as i16 as i32
+                    - ((desc[2] & MASK_HI) >> 16) as i16 as i32)
+                    >> 11,
+            )
+        };
+        let f172q = [
+            ((ib2 & 0xFFFF) as i16 as i32) << 11,
+            (((ib2 & MASK_HI) >> 16) as i16 as i32) << 11,
+        ];
+        let bx = (ib2 & 0xFFFF) as i16 as i32;
+        let by = ((ib2 & MASK_HI) >> 16) as i16 as i32;
+        let mut i9 = -i6;
+        while i9 <= i6 + i3 {
+            let mut i10 = -i6;
+            while i10 <= i6 + i4 {
+                if i10 != 0 || i9 != 0 {
+                    let i11 = bx + i9;
+                    let i12 = by + i10;
+                    let f171y = [i11 << 11, i12 << 11];
+                    let ja = dist_sq(&f171y, &f170v);
+                    if dist_sq(&f171y, &f172q) <= i7 as i64
+                        && can_occupy_tile(g, i2, 1, i11, i12, true, false)
+                        && (ja < j2 || j2 == -1)
+                    {
+                        i8 = ((i11 as i16 as i32) & 0xFFFF)
+                            | (((i12 as i16 as i32) << 16) & MASK_HI);
+                        j2 = ja;
+                    }
+                }
+                i10 += 1;
+            }
+            i9 += 1;
+        }
+    }
+    if i8 < 0 {
+        return false;
+    }
+    g.canvas.npc_entities[i2][22] = i8;
+    true
+}
+
+/// `c.m80g:(I)Z` — `pathfind_divert`, the A* detour `move_toward_target` falls back to
+/// when the straight line to the target is clipped (or a far step lands on a blocked
+/// tile). Clears the per-node A* state over `c.S`, re-stamps the mover (and, for a
+/// player-linked creature, the player), then runs a Manhattan-heuristic A* open/closed
+/// search from the mover's combat tile to the (col 22) target tile over the walkable
+/// occupancy grid ([`can_occupy_tile`]), expanding 8-neighbours ([`write_node`]) and
+/// closing the min-f open node ([`mark_node`]) each pass. **Clean exits (ported):** the
+/// target tile blocked with no link (`col20 < 0`) → clear `col 22`; blocked-but-linked →
+/// [`m79f`] reposition (its failure unstamps + clears `col 20`/`col 22`); already at the
+/// target; and A* exhaustion / the 250-pass cap → set the flee flags (`col13`: clear
+/// `0x100`, set `0x200`; `col30 = 20`), unstamp, and give up. All return `false`, leaving
+/// the mover put. **Boundaries (increment 17):** the give-up trigger 14 (`c.a(14,…)`) and
+/// the SUCCESS path-commit (`m81b` + the `f123b` patrol-path build, which turns the
+/// creature into a `col13 & 64` patrol follower).
+///
+/// R8: `Math.abs` is `wrapping_abs`; `i9 / 6` is a non-negative division (`java_div` not
+/// needed); the node cost/state/parent narrow through signed shorts; the grid indices are
+/// the faithful `row*dim0*2*3 + col*3 + n`.
+fn m80g(g: &mut Game, i2: usize) -> bool {
+    let dim0 = g.world.dim0; // a.r
+    let dim1 = g.world.dim1; // a.F
+                             // Clear the per-node A* working state (S[+1] high half) across the double-res grid.
+    let mut i3 = 0i32;
+    while i3 < dim1.wrapping_mul(2) {
+        let mut i4 = 0i32;
+        while i4 < dim0.wrapping_mul(2) {
+            let idx = s_node_base(i3, i4, dim0) + 1;
+            g.canvas.tile_render[idx] &= 0xFFFF; // & 65535 (the `| 0` is a no-op)
+            i4 += 1;
+        }
+        i3 += 1;
+    }
+    register_in_occupancy_grid(
+        g,
+        EntityRef {
+            src: EntitySource::Npc,
+            row: i2,
+        },
+        true,
+    ); // b(q[i2], true)
+    if ((g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32) == 0 {
+        register_in_occupancy_grid(g, PLAYER, true); // b(w, true)
+    }
+    let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone()); // b(q[i2])
+    let mut i7 = (ib & 0xFFFF) as i16 as i32;
+    let mut i8 = ((ib & MASK_HI) >> 16) as i16 as i32;
+    let mut s2 = (g.canvas.npc_entities[i2][22] & 0xFFFF) as i16 as i32;
+    let mut s3 = ((g.canvas.npc_entities[i2][22] & MASK_HI) >> 16) as i16 as i32;
+    if !can_occupy_tile(g, i2, 1, s2, s3, true, false) {
+        if ((g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32) < 0 {
+            // No AI link — give up on the (unreachable) waypoint.
+            if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+                g.canvas.npc_entities[i2][13] &= !0x10000;
+                g.canvas.npc_entities[i2][13] &= !0x20000;
+                boundary!("c.m80g give-up trigger 14 (c.a(14,…)) (increment 17)")
+            }
+            g.canvas.npc_entities[i2][22] = -1;
+            return false;
+        }
+        // A *linked* creature whose target tile is blocked repositions via m79f.
+        if !m79f(g, i2) {
+            register_in_occupancy_grid(
+                g,
+                EntityRef {
+                    src: EntitySource::Npc,
+                    row: i2,
+                },
+                false,
+            ); // b(q[i2], false)
+            register_in_occupancy_grid(g, PLAYER, false); // b(w, false)
+            g.canvas.npc_entities[i2][22] = -1;
+            g.canvas.npc_entities[i2][20] = -1;
+            return false;
+        }
+        s2 = (g.canvas.npc_entities[i2][22] & 0xFFFF) as i16 as i32;
+        s3 = ((g.canvas.npc_entities[i2][22] & MASK_HI) >> 16) as i16 as i32;
+    }
+    let mut i9 = 0i32;
+    let i_abs =
+        (s2.wrapping_sub(i7).wrapping_abs() + s3.wrapping_sub(i8).wrapping_abs()).wrapping_mul(10);
+    let mut i10 = dim0;
+    let mut i11 = dim1;
+    let mut i12 = -1i32;
+    let mut i13 = -1i32;
+    let mut z2 = false;
+    write_node(g, i7, i8, i_abs, 0, i_abs, 2, -1, -1); // a(i7, i8, 0+iAbs, 0, iAbs, 2, -1, -1)
+    if i7 == s2 && i8 == s3 {
+        if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+            g.canvas.npc_entities[i2][13] &= !0x10000;
+            g.canvas.npc_entities[i2][13] &= !0x20000;
+            boundary!("c.m80g already-at-target trigger 14 (c.a(14,…)) (increment 17)")
+        }
+        g.canvas.npc_entities[i2][22] = -1;
+        return false;
+    }
+    let mut i14 = 0i32;
+    while !z2 {
+        let mut i15 = -1i32;
+        while i15 < 2 {
+            let mut i16 = -1i32;
+            while i16 < 2 {
+                let i17 = i7 + i15;
+                let i18 = i8 + i16;
+                if can_occupy_tile(g, i2, (i9 / 6) + 1, i17, i18, true, true)
+                    && s_node_state(g, i17, i18, dim0) != 2
+                {
+                    i9 = if i15 == 0 || i16 == 0 {
+                        s_node_g(g, i7, i8, dim0) + 5
+                    } else {
+                        s_node_g(g, i7, i8, dim0) + 7
+                    };
+                    if s_node_state(g, i17, i18, dim0) != 1 || i9 <= s_node_g(g, i17, i18, dim0) {
+                        let i_abs2 = (s2.wrapping_sub(i17).wrapping_abs()
+                            + s3.wrapping_sub(i18).wrapping_abs())
+                        .wrapping_mul(10);
+                        let i19 = i9 + i_abs2;
+                        if i17 < i10 {
+                            i10 = i17;
+                        } else if i17 > i12 {
+                            i12 = i17;
+                        }
+                        if i18 < i11 {
+                            i11 = i18;
+                        } else if i18 > i13 {
+                            i13 = i18;
+                        }
+                        write_node(g, i17, i18, i19, i9, i_abs2, 1, i7, i8);
+                    }
+                }
+                i16 += 1;
+            }
+            i15 += 1;
+        }
+        let mut s4 = -1i32;
+        let mut i20 = i10;
+        while i20 <= i12 {
+            let mut i21 = i11;
+            while i21 <= i13 {
+                if s_node_state(g, i20, i21, dim0) == 1
+                    && (s4 > s_node_f(g, i20, i21, dim0) || s4 < 0)
+                {
+                    s4 = s_node_f(g, i20, i21, dim0);
+                    i7 = i20;
+                    i8 = i21;
+                }
+                i21 += 1;
+            }
+            i20 += 1;
+        }
+        if s4 == -1 || i14 > 250 {
+            g.canvas.npc_entities[i2][13] &= -257; // clear 0x100
+            g.canvas.npc_entities[i2][13] |= 512; // set 0x200
+            g.canvas.npc_entities[i2][30] = 20;
+            register_in_occupancy_grid(
+                g,
+                EntityRef {
+                    src: EntitySource::Npc,
+                    row: i2,
+                },
+                false,
+            );
+            register_in_occupancy_grid(g, PLAYER, false);
+            if (g.canvas.npc_entities[i2][13] & 0x10000) == 0 {
+                return false;
+            }
+            g.canvas.npc_entities[i2][13] &= !0x10000;
+            g.canvas.npc_entities[i2][13] &= !0x20000;
+            boundary!("c.m80g exhausted-search trigger 14 (c.a(14,…)) (increment 17)")
+        }
+        mark_node(g, i7, i8, 2); // e(i7, i8, 2) — close the picked node
+        if i7 == s2 && i8 == s3 {
+            z2 = true;
+        }
+        i14 += 1;
+    }
+    // SUCCESS: a path was found. Counting its length + committing it via m81b (which
+    // makes the creature a `col13 & 64` patrol follower over `f123b`) reaches the unported
+    // waypoint re-eval; deferred whole (R10).
+    let _ = (node_parent(g, i7, i8, dim0), i9);
+    boundary!(
+        "c.m80g success path-commit: a.b(II) follow + m81b + f123b patrol-path build \
+         (increment 17)"
+    )
+}
+
+/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
+/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported:** the
+/// col-22 target centre (double-resolution tile → fixed point, `<<11`), the [`los_clear`]
+/// path-clearance gate, the speed `entity_descriptor(row)[9]`, and the [`dist_sq`]
+/// near/far split:
+///
+/// * **NEAR** (target within one step): the direct [`move_entity`] to it (which resolves
+///   the tile/occupancy collision) then the `col 22` clear.
+/// * **FAR** (increment 16): a single speed-length step along the [`normalize_step`]
+///   delta — unlink, advance `col4`/`col5`, update `col0`, gate the new tile on
+///   [`can_occupy_tile`] (`c.a(IIIIZZ)`), then, on success, re-[`link_entity`], latch the
+///   [`facing`] (`m87b`) into `col 27`, and [`set_anim`] (`m95f`) the walk frame. The
+///   `col 22` waypoint is kept, so a distant target is pursued over multiple tiles. On a
+///   blocked step it REVERTS, re-[`acquire_target`]s, and diverts to the `c.m80g`
+///   pathfinding boundary (increment 16 batch 3).
+///
+/// **Boundaries:** the `col13 & 64` patrol-path branch (`f123b` waypoint arrays,
+/// unmodeled); the `los_clear != -2` pathfinding divert (`c.m80g`, still a boundary); the
+/// reached-target trigger 14 (`c.a(14,…)`). For a real modeled creature `m95f` writes its
+/// own frame counters (no unmodeled model-page table is touched here). R8: `i12*i12` is an
+/// `int` product (wrap) widened for the `long` compare; the far step is `wrapping_add`/
+/// `wrapping_sub` of the clamped `normalize_step`.
+///
+/// Reached from [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
+/// (col13 & 0x200) == 0`.
 pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     let er = EntityRef {
         src: EntitySource::Npc,
@@ -2526,19 +3019,64 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     // The pathfinding gate: a clipped line to the target diverts to `c.m80g`.
     let mut f173e = [0i32; 2];
     if los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2 {
-        boundary!("c.m80g pathfinding divert on a clipped line to target (increment 15)")
+        m80g(g, i2);
+        return;
     }
     // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
     let i12 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
         .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")[9];
-    let cur = [i8, i9];
-    let tgt = [i10, i11];
-    if dist_sq(&cur, &tgt) > i12.wrapping_mul(i12) as i64 {
-        // FAR: the clamped normalize-step, the tile-cross trigger scan, facing, and
-        // walk animation — all reach unported `c` sim; deferred whole.
-        boundary!(
-            "c.m77e far normalize-step (normalize / trigger scan / m87b / m95f) (increment 15)"
-        )
+    // f170v = current pos; f171y = delta to target; f172q = target pos.
+    let f170v = [i8, i9];
+    let f171y = [i10.wrapping_sub(i8), i11.wrapping_sub(i9)];
+    let f172q = [i10, i11];
+    if dist_sq(&f170v, &f172q) > i12.wrapping_mul(i12) as i64 {
+        // FAR: the target is more than one step away — take a single speed-length step
+        // along the (normalized) delta, then face + animate. (Non-patrol path; the
+        // `col13 & 64` patrol branch already diverted to a boundary above.)
+        if (g.canvas.npc_entities[i2][3] & 2) != 0 {
+            unlink_entity(g, er); // a.m34b — unlink before the position moves
+        }
+        let step = normalize_step(g, f171y, i12); // a(f171y, i12, f172q)
+        g.canvas.npc_entities[i2][4] = g.canvas.npc_entities[i2][4].wrapping_add(step[0]);
+        g.canvas.npc_entities[i2][5] = g.canvas.npc_entities[i2][5].wrapping_add(step[1]);
+        let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone()); // b(q[i2])
+        let s2 = (ib & 0xFFFF) as i16 as i32;
+        let s3 = ((ib & MASK_HI) >> 16) as i16 as i32;
+        g.canvas.npc_entities[i2][0] = pack_lo_hi(
+            g.canvas.npc_entities[i2][4] >> 12,
+            g.canvas.npc_entities[i2][5] >> 12,
+        );
+        if (g.canvas.npc_entities[i2][13] & 64) == 0
+            && !can_occupy_tile(g, i2, 0, s2, s3, true, false)
+        {
+            // The stepped-onto tile is blocked — REVERT the position, re-acquire, re-link,
+            // idle-animate, then divert to the m80g pathfinding detour.
+            g.canvas.npc_entities[i2][4] = g.canvas.npc_entities[i2][4].wrapping_sub(step[0]);
+            g.canvas.npc_entities[i2][5] = g.canvas.npc_entities[i2][5].wrapping_sub(step[1]);
+            g.canvas.npc_entities[i2][0] = pack_lo_hi(
+                g.canvas.npc_entities[i2][4] >> 12,
+                g.canvas.npc_entities[i2][5] >> 12,
+            );
+            crate::npc::acquire_target(g, i2, false); // b(q[i2], false)
+            link_entity(g, er); // a.a(q[i2])
+            let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
+            set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
+            m80g(g, i2);
+            return;
+        }
+        link_entity(g, er); // a.a(q[i2])
+        let iface = facing(f171y[0], f171y[1]); // m87b(f171y[0], f171y[1])
+                                                // The col-27 facing latch: hi := facing always; lo := facing iff the old hi matched.
+        let col27 = g.canvas.npc_entities[i2][27];
+        if ((col27 & MASK_HI) >> 16) as i16 as i32 == iface {
+            g.canvas.npc_entities[i2][27] = (col27 & MASK_HI) | ((iface as i16 as i32) & 0xFFFF);
+        }
+        let col27 = g.canvas.npc_entities[i2][27];
+        g.canvas.npc_entities[i2][27] =
+            (col27 & 0xFFFF) | (((iface as i16 as i32) << 16) & MASK_HI);
+        let dir = 4 + (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
+        set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 4 + lo16(col27))
+        return;
     }
     // NEAR (target within one step): move directly through the collision chain.
     move_entity(g, er, i10, i11, 0);
@@ -2888,11 +3426,20 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
 /// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
 /// the movement path positions the player explicitly; the setter block is unmodeled.
 fn build_player_spawn(_g: &mut Game, _n2: i32, _n3: i32) {}
-/// `c.m75e:()V` — **NPC/AI init**: initialize every `q` (npc) row's combat/anim
-/// state, apply the killed-spawn mask, and count the live hostiles into
-/// `active_enemy_count`. Collapsed (increment 13, the AI sim); its `active_enemy_count`
-/// consequence steers the b.run music branch (documented D29).
-fn build_npc_states(_g: &mut Game) {}
+/// `c.m75e:()V` — **NPC/AI init** ([`crate::npc::init_entities_after_load`]). The init
+/// columns (`col20/col22 = -1`, timers, base attack range, combat tile), the killed-spawn
+/// mask, and the `active_enemy_count` count are now ported (increment 16, D29 resolved for
+/// the init columns); the per-creature model/equipment/animation tail stays collapsed
+/// (extends D29). Its `active_enemy_count` now correctly steers the b.run music branch.
+fn build_npc_states(g: &mut Game) {
+    crate::npc::init_entities_after_load(g);
+}
+/// Test-only accessor: prove `finish_build_level`'s NPC-init step (`c.m75e`) is wired to
+/// the ported `init_entities_after_load`.
+#[cfg(test)]
+pub(crate) fn build_npc_states_for_test(g: &mut Game) {
+    build_npc_states(g);
+}
 /// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
 fn build_region_track(_g: &mut Game) {}
 /// `c.a:(ZII)V` — a progress-driven sprite/render staging pass. Collapsed (render).
@@ -3243,6 +3790,15 @@ mod tests {
         npc[4] = 1 << 12; // fixed-point x -> tile 1
         npc[5] = 2 << 12; // fixed-point y -> tile 2
         g.canvas.npc_entities = vec![npc];
+        // A backing 30-col creature-def row (col 11 = 0) so the finish_build_level NPC
+        // init (`c.e`) resolves `npc_defs[col11][29]` and the descriptor, as a real build
+        // (which decodes the def table) always has.
+        g.canvas.npc_defs = vec![vec![0i32; 30]];
+        // The persistent per-map masks `c.e` reads (map 0): `c.f125s`
+        // (enemies_killed_mask, the killed-spawn continue) and `c.K` (level_bitmask_k, the
+        // quest-collected bitmask). A real build allocates these before `read_map_section`.
+        g.canvas.enemies_killed_mask = vec![0i32; 1];
+        g.canvas.level_bitmask_k = vec![0i32; 1];
         // One exit at tile (3, 0): static, position via col 0 (no bit 8).
         let mut exit = vec![0i32; 11];
         exit[0] = pack_lo_hi(3, 0);

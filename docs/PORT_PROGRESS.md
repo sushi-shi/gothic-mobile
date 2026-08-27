@@ -1251,6 +1251,79 @@ the def-flag-`0x200` flee/drop-item loop — a deferred boundary, not on the pur
   `stun_flag_suppresses_the_move_arm` (`0x200`). **R3 proven red** by neutering the acquire
   player-scan (both aggro tests fail).
 
+## Increment 16 (Phase 3)
+
+**NPC pursuit COMPLETED over real maps (before combat) — `c.e` spawn-init (D29 resolved),
+the `c.m77e` far normalize-step, and the full `c.m80g` A\* divert.** Increment 15 closed D33
+(aggro + pursue) but left the pursuit incomplete: the far normalize-step and the pathfinding
+divert were boundaries, and the un-ported spawn-init left real NPCs `col22 = 0` instead of
+`-1`. This increment ports all three, so a spawned NPC initializes idle, aggroes, pursues
+over multiple tiles, and diverts around a blocked path — all on the real tile/occupancy grid.
+
+### `c.e` NPC spawn-init — `npc.rs` (D29 resolved for the init columns)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.e:()V` (jadx `m75e`) | `init_entities_after_load` | ported (init) + collapsed tail | The per-creature spawn-init `finish_build_level` runs (wired into `build_npc_states`, replacing the D29 no-op). The idle columns (`col20/22/16/21 = -1`, `col26 = 0x150000`, `col31 = HG.b(20,50)`, `col29 = def[29]`, `col23 = entity_combat_tile`), the killed-spawn quest logic (`c.K` = `level_bitmask_k`, `a.j` = `placement_item_count`, `c.f125s` = `enemies_killed_mask`, `unlink_entity`), and the `active_enemy_count` (`c.f129e`) tally. The per-creature MODEL/EQUIPMENT/ANIM tail (`c.d/e/i/h/b/a` model setters over the unmodeled `f187a/f188b/…` metadata, the equipment roll `a.b(i)` over `f113e`/`c.i`, the weapon range `k`, and `m95f`) is collapsed to a no-op, extending D29. All ops `int` (`ishl` shifts, `i2s` HP short). |
+
+### The far normalize-step + the A\* divert — `world.rs`
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.m77e` FAR branch | `move_toward_target` (rewrite) | ported | The `dist_sq > speed²` branch: `normalize_step` the delta to one speed-length step, advance `col4/5`, update `col0`, gate the tile on `can_occupy_tile`; on success re-`link_entity`, latch `facing` (`m87b`) into `col27`, `set_anim` (`m95f`) the walk frame; keeps `col22` (pursues on). On a blocked step: revert, re-`acquire_target`, `m80g`. |
+| `c.r:([I)I` / `c.m56a` / `c.a:([II[I)V` | `vec_magnitude`/`normalize_vec`/`normalize_step` | ported | The step-clamp chain via `msqrt` (`c.m58g`); `java_div` by the non-negative magnitude; `wrapping_mul`/`>>8` scale. |
+| `c.a:(IIIIZZ)Z` | `can_occupy_tile` | ported | The occupancy move-check over `c.S`: bounds + wall/blocker bits, the def-bbox footprint recursion, the `z3` blocker-priority tail. The `a.c(q[i2], a.q)` scratch write is inert (omitted, D6). |
+| `c.m87b`/`c.m57a` | `facing`/`iabs` | ported | Four-way facing from the move delta. |
+| `c.m95f`/`c.p` | `set_anim`/`anim_frame` | ported | `col6/col7` frame counters only (no model-page table); a no-op for a model-less row. |
+| `c.g:(I)Z` (jadx `m80g`) | `pathfind_divert` | ported (A\* + clean give-ups) + boundary | Manhattan-heuristic A\* over `c.S` from the mover's combat tile to the `col22` target: `write_node`/`mark_node`/`node_parent` (`c.a(IIIIIIII)`/`c.e(III)`/`a.b(II)`), the `m79f` flee/reposition, and every clean give-up (unlinked `col20<0`, m79f-fail, already-at-target, exhaustion/250-cap → flee flags `col13` `0x100`→`0x200`, `col30=20`). Wired into both `move_toward_target` divert sites. |
+
+### Recorded boundaries this increment (increment 17)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.w` `if (bl5)` tree | the `z8` target/combat arm | skip-with-count | Sets `col13 & 0x4000`, reaches combat (`c.m`, `c.a:(IIZ)` = `m78a`), facing `c.f`, reachability probe `a.a([I[II)Z`, and `c.b(i6)` = `m81b`. Combat-saturated ⇒ deferred whole (R10). |
+| `c.w` inner re-eval | `(col13 & 0x4000)==0` waypoint refresh | skip-with-count | `c.b(i6)` = `m81b` over `f123b`/occupancy `S`. |
+| `c.w` idle-wander / trailing anim | `a(I,I,I,I,Z,Z)` / `c.a([IZ)Z` | skip-with-count | Random walk + the per-frame animation advance. |
+| `c.m80g` SUCCESS path-commit | `a.b(II)` follow + `m81b` + `f123b` build | boundary | A found A\* path turns the creature into a `col13 & 64` patrol follower — reaches the unported waypoint re-eval `m81b`. |
+| `c.m80g`/`c.m77e` give-up | trigger 14 (`c.a(14,…)`) | boundary | The reached-target/give-up trigger scan. |
+| `c.m77e` patrol branch | `col13 & 64` path | boundary | Reads `f123b[i2][col24]` patrol-waypoint arrays. |
+| `c.c` dead-despawn (D32) | `handle_entity_death` | should-panic | Drives `active_enemy_count`, `m82a` loot, triggers. Unreached on a fresh new-game. |
+| `c.e` model/equipment tail | `init_entities_after_load` | collapsed no-op (D29) | The `c.d/e/i/h/a.b(i)/k/m95f` over `f187a`/`f113e` unmodeled tables. |
+
+### Deviations this increment
+
+- **D29 — RESOLVED for the init columns (increment 16).** `init_entities_after_load` (`c.e`)
+  is wired into `build_npc_states`, so every `b.run` load runs it: real NPCs now start idle
+  (`col20/col22 = -1`) with a correct `active_enemy_count` — the whole-map tests no longer need
+  the `col22 = -1` init workaround. The per-creature model/equipment/anim tail stays collapsed
+  (a refinement of D29, not a new deviation): it reaches the unmodeled creature-model metadata
+  (`f187a`/`f188b`/…) and weapon/item tables (`f113e`, `c.i` instances), and nothing between it
+  and the AI observable or the `b.run` music tail reads the columns it would set. **One new
+  observable consequence:** the ported `c.f129e` tally now correctly steers the `b.run` music
+  branch (a hostile-bearing map takes the combat-music branch instead of always region-music).
+  The skipped equipment-roll RNG draws leave the post-init RNG sequence divergent — unobserved.
+- **D34 — still open.** The committed-move flag `col13 & 0x4000` is set only in the deferred
+  `z8` combat tree; a pursuer steps toward its `acquire_target`/`m79f` waypoint without the
+  deferred per-frame refinement. Closed when the `z8` tree lands (increment 17, with combat).
+
+### Increment 16 verification
+
+- **Whole-map headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world` builds real map 71, then
+  (A) runs `init_entities_after_load` — a dirtied `col22` resets to `-1` (D29, no workaround);
+  (B) ACQUIRES the player; (C) takes the `c.m77e` FAR normalize-step over the real tile/`c.S`
+  data (a clamped half-step, distinct from a near full-step); (D) a blocked, unlinked creature
+  diverts to the ported `c.m80g` and gives up cleanly (`col20<0`, no boundary panic). Map 71 has
+  no straight run > 2 tiles, so the strict MULTI-tile far-step is covered hermetically. **R3
+  proven red** by perturbing the `c.e` `col22` reset.
+- **Hermetic unit tests** (`npc.rs`, +6): `init_entities_resets_the_idle_columns` (+ the
+  `active_enemy_count` count and the `build_npc_states` wiring); `move_arm_far_steps_toward_a_
+  distant_target` and `move_arm_far_steps_over_multiple_tiles` (the multi-tile far-step, on a
+  synthetic sqrt table + `c.S`); `blocked_far_target_diverts_to_m80g_and_gives_up_when_unlinked`
+  (the `col20<0` clean give-up). The two existing wall tests + the two live blocked tests now
+  assert no-step-into-wall (tolerating the clean give-up or the `m81b` success boundary). **R3
+  proven red** by neutering `normalize_step` and the `c.m80g` waypoint clear.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1467,10 +1540,13 @@ observable result is unchanged for valid inputs.
   `load_map`'s swallow-try). Same D6/D28 subsystem-collapse pattern: each targets
   unmodeled state or reaches the `c` sim not yet ported; nothing between the tail and
   `set_state(6)` reads their output, so collapsing them (rather than guessing, R10)
-  lets the load finish. **One observable consequence:** collapsing `c.m75e` leaves
-  `active_enemy_count` at 0, so the `b.run` music tail takes the region-music branch
-  (it would take the combat-music branch if the map has live hostiles). Each collapse
-  is restored when its subsystem lands (the spawn / AI / render increments).
+  lets the load finish. **PARTIALLY RESOLVED (increment 16):** the NPC/AI init
+  `c.m75e` (`init_entities_after_load`) is now ported for its init columns + killed-spawn
+  logic + `active_enemy_count`, wired into `build_npc_states`; its per-creature model/
+  equipment/anim tail stays collapsed. So `active_enemy_count` is now driven correctly
+  (a hostile-bearing map now takes the combat-music branch). The remaining ~12 builders
+  (player spawn, render/HUD, camera, world nav, trigger scans) stay collapsed until their
+  subsystem lands (the spawn / render increments).
 - **D30 — `move_entity` pending `symbols.toml` (increment 12).** The move driver
   `a.a:([III)I` is fully ported and has the reachable caller `player_move_tick`, but
   its `([III)I` descriptor does not resolve in the N70 baseline bytecode (the
@@ -1557,26 +1633,25 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increments 13–15 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
-skeleton, the AI-timer slice, the predicate block (D31 restored), the straight-line
-move-toward-target (`c.m77e`), and — increment 15 — the target-**acquisition** arm
-(`acquire_target` `c.b(IZ)`, `can_target` `c.a(I[I)`, `entity_combat_tile` `c.b([I)`) under
-the corrected move gate `z9 && (col13 & 0x200) == 0`. NPCs now ACQUIRE the player and
-PURSUE it on the real tile grid (D33 closed). The `z8` combat/target tree, the despawn, and
-the NPC init remain boundaries. The surviving fronts, **recommended order**:
+Increments 13–16 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
+skeleton, the AI-timer slice, the predicate block (D31 restored), move-toward-target
+(`c.m77e`, near + FAR), the target-acquisition arm (`acquire_target`, D33 closed), the
+`c.e` NPC spawn-init (`init_entities_after_load`, D29 resolved for the init columns), and
+the full `c.m80g` A* pathfinding divert. NPCs now INITIALIZE idle, ACQUIRE the player, and
+PURSUE it over multiple tiles with a blocked-path detour — all on the real tile/occupancy
+grid. What remains before/around combat is the `z8` combat/target tree and the despawn.
+The surviving fronts, **recommended order**:
 
-- **The AI/NPC sim — CONTINUE it (increment 16, recommended next).** Two prerequisites for
-  the whole-map live loop, then combat: **(a)** the `c.m77e` far normalize-step and the
-  `c.m80g` pathfinding divert (so far/blocked pursuit lands, not a boundary), plus `c.e:()V`
-  the NPC spawn-init (D29 — sets `col20/col22 = -1`, without which real NPCs spuriously
-  satisfy `z9`); **(b)** then the `z8` target/combat tree itself (`if (bl5)`, CFR
-  4840–4990) — the LOS-in-range branch that SETS `col13 & 0x4000` (D34) and reaches combat
-  `c.m(i6)` / `c.a(IIZ)` (`m78a`), facing `c.f`, the reachability probe `a.a([I[II)Z`, and
-  `c.b(i6)` (`m81b`, over `f123b`/occupancy `S`). Watch the CFR-resolved def-flag-`0x200`
-  flee/drop loop (jadx's garbled `z5`, `c.w:5110`) and verify shapes against the bytecode
-  (R10/R8). Then the `handle_entity_death` despawn path (D32 — drives `active_enemy_count`
-  `c.f129e`, `m82a` loot, triggers). Sequence with the `c.Z` player-sim tail (shared `c`
-  setters).
+- **The AI/NPC sim — COMBAT (increment 17, recommended next).** The `z8` target/combat tree
+  itself (`c.w`'s `if (bl5)`, CFR 4840–4990) — the LOS-in-range branch that SETS `col13 &
+  0x4000` (closes D34) and reaches combat `c.m(i6)` / `c.a(IIZ)` (`m78a`), facing `c.f`, the
+  reachability probe `a.a([I[II)Z`, and the waypoint re-eval `c.b(i6)` (`m81b`, over
+  `f123b`/occupancy `S`) — which is also the `c.m80g` SUCCESS path-commit + `f123b` patrol
+  build this increment left as a boundary. Watch the CFR-resolved def-flag-`0x200` flee/drop
+  loop (jadx's garbled `z5`, `c.w:5110`) and verify shapes against the bytecode (R10/R8).
+  Then the `handle_entity_death` despawn path (D32 — drives `active_enemy_count` `c.f129e`,
+  `m82a` loot, triggers), the `c.m77e`/`c.m80g` trigger-14 give-ups, and the `c.e` model/
+  equipment tail. Sequence with the `c.Z` player-sim tail (shared `c` setters).
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
   trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and

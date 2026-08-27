@@ -1286,6 +1286,12 @@ semantic = "combat_position"
 evidence = "the packed tile position (lo|hi<<16) of an entity row; non-movable rows use col 0, movable rows (flag 8) resolve entity_point then floor/shift >>12. Called by build_entity_table's registration loop."
 confidence = "medium"
 [[classes.a.method]]
+obf = "b"
+descriptor = "(II)I"
+semantic = "node_parent"
+evidence = "decodes the A* parent tile packed in c.S[+2] bits 0-13 ((v&127) | ((v>>7)&127)<<16); pathfind_divert (c.m80g) follows it to walk a found path back to the start. The sibling a.a:(IIII)V writes it."
+confidence = "high"
+[[classes.a.method]]
 obf = "c"
 descriptor = "([I[I)V"
 semantic = "entity_point"
@@ -2678,7 +2684,7 @@ confidence = "high"
 obf = "e"
 descriptor = "(I)V"
 semantic = "move_toward_target"
-evidence = "jadx m77e(int): the straight-line move-toward-target AI arm. Reads the col-22 waypoint, gates on the los_clear path-clearance raycast, and on a near target moves the entity directly through the collision chain a.a([III)I (move_entity); the far normalize-step, patrol path, and pathfinding divert are increment-15 boundaries. Called from ~24 sites inside update_npcs' behavior tree."
+evidence = "jadx m77e(int): the move-toward-target AI arm. Reads the col-22 waypoint, gates on the los_clear path-clearance raycast (clip => pathfind_divert), then splits on dist_sq: NEAR moves directly through the collision chain a.a([III)I (move_entity); FAR takes a single normalize_step, gates the tile on can_occupy_tile, then faces (facing/m87b) + animates (set_anim/m95f) — ported increment 16. The patrol (col13&64) branch and the reached-target trigger 14 stay boundaries. Called from ~24 sites inside update_npcs' behavior tree."
 confidence = "high"
 
 [[classes.c.method]]
@@ -2707,6 +2713,90 @@ obf = "b"
 descriptor = "(IZ)V"
 semantic = "acquire_target"
 evidence = "jadx c.b(int i2, boolean z2): the aggro/target-selection update_npcs runs as b(i6, z10) in the !bl5 (no AI link) arm. Scans within def[11]*4096 range (squared, via dist_sq): the player (c.w) for a non-hostile creature (!j and col13 & 128 == 0), then an allied/hostile creature sweep (gated by can_target). On a hit stores the target's entity_combat_tile in col22 and its id in col20's low half; on a miss col20 low := 0xFFFF. When the link changes it resets the col-26 timer to 0x150000 and, for an armed creature (col14 >= 0), refreshes the col-29 attack range from k(i[col14])."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "g"
+descriptor = "(I)Z"
+semantic = "pathfind_divert"
+evidence = "jadx m80g(int): the A* pathfinding detour move_toward_target falls back to when the straight line to the col-22 target is clipped. Clears the per-node A* state over c.S, re-stamps occupancy, then a Manhattan-heuristic open/closed search (write_node/mark_node/node_parent) from the mover's entity_combat_tile to the target over can_occupy_tile-walkable cells. Clean give-ups ported (unlinked, m79f-fail, already-there, exhaustion => flee flags); the SUCCESS path-commit (m81b + f123b patrol build) and the trigger-14 give-ups are increment-17 boundaries. Distinct descriptor from msqrt (c.g:(I)I)."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "f"
+descriptor = "(I)Z"
+semantic = "flee_reposition"
+evidence = "jadx m79f(int): when a linked creature's target tile is blocked, scans the tiles within its attack range (col 29) around the linked target's (a.d[link]) combat tile for the nearest can_occupy_tile-reachable one and stores it as the new col-22 waypoint. Returns whether one was found. Reached from pathfind_divert."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "b"
+descriptor = "(II)I"
+semantic = "facing"
+evidence = "jadx m87b(int i2, int i3): the four-way facing index for a move delta — the dominant axis (via iabs) picks east/west (1/3) or north/south (2/0). move_toward_target latches it into col 27."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "(I)I"
+semantic = "iabs"
+evidence = "jadx m57a(int i2): the AI's integer absolute value (i2 > 0 ? i2 : -i2). Used by facing and the pathfind_divert Manhattan heuristic."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "r"
+descriptor = "([I)I"
+semantic = "vec_magnitude"
+evidence = "jadx c.r(int[]): the length of a 2-D fixed-point vector via msqrt (with an overflow >>8 / <<4 re-scale); the 3-D case delegates to c.t. move_toward_target's normalize_vec calls it."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "([I[I)V"
+semantic = "normalize_vec"
+evidence = "jadx m56a(int[], int[]): the unit vector of the source scaled by 256 ((component<<8)/vec_magnitude), or the zero vector when the magnitude is 0."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "([II[I)V"
+semantic = "normalize_step"
+evidence = "jadx c.a(int[], int, int[]): the delta clamped to a step of the given length (normalize_vec * len >> 8). move_toward_target's FAR branch steps the entity by it."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIIIZZ)Z"
+semantic = "can_occupy_tile"
+evidence = "jadx c.a(int i2, int i3, int i4, int i5, boolean z2, boolean z3): may creature i2 occupy the double-resolution occupancy tile (i4,i5)? Free unless out of the dim*2 grid or carrying a 0x8000/0x4000 occupancy value in c.S; with z2 also sweeps the def bbox footprint (recursively). The z3 blocker-priority tail compares the resident entity's col-24 order. move_toward_target's FAR step and pathfind_divert gate on it."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "f"
+descriptor = "([II)V"
+semantic = "set_anim"
+evidence = "jadx m95f(int[], int): set the entity's animation direction (its col-6/col-7 frame counters) — a no-op for a model-less row (col3 & 4 == 0) or one already in that direction. Reached from move_toward_target's FAR branch and init_entities_after_load."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "p"
+descriptor = "([I)I"
+semantic = "anim_frame"
+evidence = "jadx c.p(int[]): the entity's current animation frame index (col 6 low short) when it has a model (col3 & 4) and the frame is in [0,17], else -1. Read by set_anim."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIIIIIII)V"
+semantic = "write_node"
+evidence = "jadx c.a(int,int,int,int,int,int,int,int): write an A* node in c.S at (col,row) — S[+0]=f|g<<16, S[+1]=h|state<<16 — and its parent (a.a(IIII) into S[+2] bits 0-13). Bounds-guarded. Used by pathfind_divert."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "e"
+descriptor = "(III)V"
+semantic = "mark_node"
+evidence = "jadx c.e(int,int,int): set the A* node state (S[+1] high short) at (col,row) in c.S. Bounds-guarded. pathfind_divert closes the min-f open node with it."
 confidence = "high"
 
 [[classes.c.field]]

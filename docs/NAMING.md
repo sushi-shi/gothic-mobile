@@ -179,6 +179,26 @@ Port bottom-up so a callee is always already ported; consult
   (`c.a([IZ)Z`), and the weapon-range `k(i[col14])` are increment-16 boundaries; combat
   is not ported (R10). The `c.e:()V` spawn-init (D29) that sets `col20/col22 = -1`
   remains a collapsed-build boundary — the live loop over a whole real map depends on it.
+  **Increment 16** completed the NPC pursuit over real maps (before combat). New names in
+  `symbols.toml`: `init_entities_after_load` (`c.e:()V`, jadx `m75e`, the D29 spawn-init —
+  now RESOLVED for the init columns: `col20/col22/col16/col21 = -1`, `col26 = 0x150000`,
+  `col31 = HG.b(20,50)`, `col29 = def[29]`, `col23 = entity_combat_tile`, the killed-spawn
+  quest logic, and the `active_enemy_count`/`c.f129e` tally; the per-creature model/
+  equipment/anim tail is collapsed extending D29); `pathfind_divert` (`c.g:(I)Z`, jadx
+  `m80g`, the A* detour), `flee_reposition` (`c.f:(I)Z`, jadx `m79f`), `facing`
+  (`c.b:(II)I`, jadx `m87b`), `iabs` (`c.a:(I)I`, jadx `m57a`), `vec_magnitude`
+  (`c.r:([I)I`), `normalize_vec` (`c.a:([I[I)V`, jadx `m56a`), `normalize_step`
+  (`c.a:([II[I)V`), `can_occupy_tile` (`c.a:(IIIIZZ)Z`), `set_anim` (`c.f:([II)V`, jadx
+  `m95f`), `anim_frame` (`c.p:([I)I`), `write_node` (`c.a:(IIIIIIII)V`), `mark_node`
+  (`c.e:(III)V`), and `node_parent` (`a.b:(II)I`). `move_toward_target`'s FAR normalize-step
+  and the `c.m80g` A* are now ported: a distant target is pursued over multiple tiles, and a
+  blocked path diverts to the A* (clean give-ups ported; the `m81b` SUCCESS path-commit +
+  the `f123b` patrol build and the trigger-14 give-ups are increment-17 boundaries). Field
+  resolutions: `col 27` holds the packed facing (hi = `facing`, low latched); `col 29` = the
+  base attack range (`def[29]`) until an armed creature's weapon overrides it (collapsed);
+  `col 31` = a per-entity jitter; `c.S[+0/+1/+2]` per node hold the A* f|g / h|state /
+  parent. The `z8` combat/target tree, the despawn (D32), and the model/equipment tail stay
+  boundaries — combat is increment 17.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
