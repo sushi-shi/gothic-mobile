@@ -431,10 +431,14 @@ fn world_step_pre_update(_g: &mut Game) {
     boundary!("ag case 6: L() pre-step world update (deep c sim)")
 }
 
-/// `c.w:()V` — `update_npcs`, the ~6000-line AI/behaviour switch over every entity.
-/// The single largest `c` method; a recorded boundary (its own increment 13).
-fn world_step_update_npcs(_g: &mut Game) {
-    boundary!("ag case 6: w() update_npcs (the ~6k-line AI switch — increment 13)")
+/// `c.w:()V` — `update_npcs`, the per-frame AI/NPC simulation. Increment 13 ported
+/// its iteration + guard skeleton and one behavior slice (the per-entity AI timer
+/// advance); the deep flag-gated behavior tree is a counted boundary. See
+/// [`crate::npc::update_npcs`]. This is the AI sim's production caller (the run-loop
+/// frame), so the ported slice is statically reachable from `world_step`.
+fn world_step_update_npcs(g: &mut Game) {
+    // Java `void`; the returned per-tick stats are a test-only decomposition.
+    let _ = crate::npc::update_npcs(g);
 }
 
 /// `c.k()/x()/i()/p()` — the post-step render/hud builders. Deep `c` sim / render —

@@ -2351,6 +2351,12 @@ semantic = "update_npcs"
 evidence = "the large per-tick NPC/creature AI: aggro/flee/patrol/attack per creature, driven by npc_defs and per-entity timers."
 confidence = "high"
 [[classes.c.method]]
+obf = "c"
+descriptor = "(I)Z"
+semantic = "handle_entity_death"
+evidence = "update_npcs's per-entity guard (!c(i6)): returns false while current HP (low short of npc_entities col 12) > 0; on death (HP <= 0) runs the one-time despawn (m95f death anim, occupancy re-stamp, enemies_killed_mask bit, m82a loot, HG.m death sound, active_enemy_count (f129e)-- with its zero-count music/event, trigger event 4) then returns true so the AI is skipped. Distinct from creature_init (c.c:(I)I)."
+confidence = "high"
+[[classes.c.method]]
 obf = "k"
 descriptor = "()V"
 semantic = "update_camera"
