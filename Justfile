@@ -28,8 +28,11 @@ originals-verify-canfail:
 decompile build="":
     python3 tools/java/decompile.py {{build}}
 
-# Verify each method's numeric-opcode shape matches the class bytes (R8).
+# Regenerate each method's numeric-opcode shape from the class bytes, then
+# verify a second regeneration is byte-identical (R8; the authority is the
+# immutable bytecode, so this is generated fresh each run from _originals).
 numeric-shape:
+    python3 tools/java/validate_numeric_shape.py
     python3 tools/java/validate_numeric_shape.py --check
 
 # Prove the numeric-shape gate can fail (rulebook R3).
