@@ -1167,15 +1167,71 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
     // threaded through the z8 arm, which may flip it (Java `boolean bl6` local, 4764).
     let mut bl6 = p.z9;
 
-    // if (bl4) continue; — z7 (col13 & 8): an idle/scripted creature skips the AI.
+    let def_id = g.canvas.npc_entities[i6][11] as usize;
+
+    // ---- the pre-z8 flag blocks (CFR 4784–4839), ported increment 18 ----
+
+    // Block 1 (`bl3` = col13 & 0x80): the combat-flag `col25` engagement countdown. When
+    // the timer runs out, drop the combat flag, unlink BOTH sides of the AI link, and end
+    // the tick; otherwise tick the timer down.
+    if (g.canvas.npc_entities[i6][13] & 0x80) != 0 {
+        if g.canvas.npc_entities[i6][25] <= 0 {
+            g.canvas.npc_entities[i6][13] &= !0x80; // & 0xFFFFFF7F
+                                                    // n4 = (short)(col20 & 0xFFFF): the signed AI link (jadx 5089; CFR dropped the cast).
+            let n4 = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32;
+            if n4 >= 0 {
+                let tref = g.world.entities[n4 as usize];
+                {
+                    let trow = crate::world::entity_row_mut(g, tref);
+                    trow[20] = -1; // a.d[n4][20] = -1
+                    trow[22] = -1; // a.d[n4][22] = -1
+                }
+                g.canvas.npc_entities[i6][20] = -1;
+                g.canvas.npc_entities[i6][22] = -1;
+                return; // Java `continue`
+            }
+        }
+        g.canvas.npc_entities[i6][25] -= 1;
+    }
+
+    // Block 2: the `col30` timed-flee (col13 & 0x200) countdown. The global `c.n` (a
+    // transient "force-clear-flee" flag the c.w tick resets to false at its end — set only
+    // by unported event handlers) is modeled as its dormant `false` (D36), so this reduces
+    // to the flee-timer expiry: tick `col30` down and, when it hits zero, clear the flee
+    // flag, unlink, and end the tick.
+    if (g.canvas.npc_entities[i6][13] & 0x200) != 0 && g.canvas.npc_entities[i6][30] > 0 {
+        g.canvas.npc_entities[i6][30] -= 1;
+        if g.canvas.npc_entities[i6][30] <= 0 {
+            g.canvas.npc_entities[i6][13] &= !0x200; // & 0xFFFFFDFF
+            g.canvas.npc_entities[i6][20] = -1;
+            g.canvas.npc_entities[i6][22] = -1;
+            g.canvas.npc_entities[i6][30] = 0;
+            return; // Java `continue`
+        }
+    }
+
+    // Block 3: if (bl4) continue; — z7 (col13 & 8): an idle/scripted creature skips the AI.
     if p.z7 {
         return;
     }
 
-    // The pre-z8 flag blocks (CFR 4784–4839: the `bl3` combat-flag `col25` countdown, the
-    // `col30` flee countdown, and the def-flag-`0x200` flee/drop-item loop) are gated off
-    // for the acquire/pursue/melee paths (`col13 & 0x80`/`0x200` clear, `def[13] & 0x200`
-    // clear) and remain the ledger's deferred flee/dialogue boundaries — not executed here.
+    // Block 4: the def-flag-0x200 low-HP panic response. The RNG gate is ported — a very
+    // low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one (z11, <50%)
+    // a 25% chance; a hit reaches the item-drop loop, a boundary (the c.l item-def lookup
+    // and the dropped-item entity spawn read the unmodeled item tables).
+    if (g.canvas.npc_defs[def_id][13] & 0x200) != 0 {
+        // `bl11 = (bl10 && HG.e(100) < 60) || (bl9 && HG.e(100) < 25)` — the `||`
+        // short-circuit matches Java's if/else-if draw order exactly (the second roll is
+        // drawn only when the first arm's condition or roll fails).
+        let bl11 = (p.z12 && crate::shell_random::random_below(g, 100) < 60)
+            || (p.z11 && crate::shell_random::random_below(g, 100) < 25);
+        if bl11 {
+            boundary!(
+                "z8 def-flag-0x200 panic drop — the c.l item-def lookup (c.a) + the \
+                 dropped-item entity spawn over the unmodeled item tables (increment 18)"
+            );
+        }
+    }
 
     // if (bl5) { … the z8 target/combat tree … } — PORTED (increment 17): the melee attack
     // in-range slice; approach/give-up/reposition (D34) remain a boundary. A Java `continue`
@@ -1195,16 +1251,14 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
         crate::world::move_toward_target(g, i6);
     }
 
-    // if (!bl5) { acquire; idle-wander } — no AI link yet: scan for a target.
-    if !p.z8 {
-        let def_id = g.canvas.npc_entities[i6][11] as usize;
-        if (g.canvas.npc_defs[def_id][13] & 8) == 0
-            && (g.canvas.npc_entities[i6][13] & 0x20000) == 0
-        {
-            acquire_target(g, i6, p.z10);
-        }
-        // The idle-wander sub-block (`!bl6 && col20 low == -1`) picks a random nearby
-        // walkable tile via a(I,I,I,I,Z,Z) — a deferred boundary (skip-with-count).
+    // if (!bl5) { acquire; idle-wander } — no AI link yet: scan for a target. The
+    // idle-wander sub-block (`!bl6 && col20 low == -1`) picks a random nearby walkable tile
+    // via a(I,I,I,I,Z,Z) — a deferred boundary (skip-with-count).
+    if !p.z8
+        && (g.canvas.npc_defs[def_id][13] & 8) == 0
+        && (g.canvas.npc_entities[i6][13] & 0x20000) == 0
+    {
+        acquire_target(g, i6, p.z10);
     }
 
     // The trailing per-frame animation advance c.a(q[i6], true) is a deferred boundary.
@@ -2011,6 +2065,149 @@ mod tests {
             g2.canvas.npc_entities[0][13] & 0x4000,
             0,
             "not strayed ⇒ the committed-move flag stays clear"
+        );
+    }
+
+    #[test]
+    fn combat_flag_countdown_times_out_and_unlinks() {
+        // Block 1 (`bl3` = col13 & 0x80): a linked engaged NPC whose combat-flag timer
+        // (col25) has run out drops the flag, unlinks BOTH sides of the AI link (its own
+        // col20/22 and the linked target a.d[n4]), and ends the tick. col13 & 8 (z7) is the
+        // backstop that keeps the z8 tree out of this focused probe.
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g.canvas.npc_entities[0][13] = 0x80 | 8; // bl3 + z7 backstop
+        g.canvas.npc_entities[0][20] = 0; // linked to a.d[0] = the player
+        g.canvas.npc_entities[0][22] = 42; // a stale waypoint to prove it is cleared
+        g.canvas.npc_entities[0][25] = 0; // the timer has expired
+        g.canvas.player_state[20] = 5; // the linked target carries its own link/waypoint
+        g.canvas.player_state[22] = 7;
+
+        update_npcs(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][13] & 0x80,
+            0,
+            "the combat flag was dropped"
+        );
+        assert_eq!(g.canvas.npc_entities[0][20], -1, "self link cleared");
+        assert_eq!(g.canvas.npc_entities[0][22], -1, "self waypoint cleared");
+        assert_eq!(g.canvas.player_state[20], -1, "the target's link cleared");
+        assert_eq!(
+            g.canvas.player_state[22], -1,
+            "the target's waypoint cleared"
+        );
+
+        // R3 caused-by control: an un-expired timer (col25 = 5) counts down but does NOT
+        // unlink — the timeout, not the tick, drives the disengage.
+        let mut g2 = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g2.canvas.npc_entities[0][13] = 0x80 | 8;
+        g2.canvas.npc_entities[0][20] = 0;
+        g2.canvas.npc_entities[0][25] = 5;
+        update_npcs(&mut g2);
+        assert_eq!(
+            (g2.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            0,
+            "still linked"
+        );
+        assert_eq!(
+            g2.canvas.npc_entities[0][25], 4,
+            "the combat timer ticked down"
+        );
+    }
+
+    #[test]
+    fn timed_flee_expires_and_clears_the_flee_state() {
+        // Block 2: a fleeing NPC (col13 & 0x200) whose flee timer (col30) reaches zero
+        // clears the flee flag, unlinks, and ends the tick. (`c.n` is the dormant-false
+        // D36 flag, so this is the pure flee-timer expiry.)
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g.canvas.npc_entities[0][13] = 0x200 | 8; // fleeing + z7 backstop
+        g.canvas.npc_entities[0][20] = 3;
+        g.canvas.npc_entities[0][30] = 1; // one tick of flee left
+
+        update_npcs(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][13] & 0x200,
+            0,
+            "the flee flag was cleared at expiry"
+        );
+        assert_eq!(g.canvas.npc_entities[0][20], -1, "unlinked on flee expiry");
+        assert_eq!(
+            g.canvas.npc_entities[0][30], 0,
+            "the flee timer floored at 0"
+        );
+
+        // R3 caused-by control: a flee timer with room left ticks down but keeps the state.
+        let mut g2 = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g2.canvas.npc_entities[0][13] = 0x200 | 8;
+        g2.canvas.npc_entities[0][20] = 3;
+        g2.canvas.npc_entities[0][30] = 5;
+        update_npcs(&mut g2);
+        assert_ne!(
+            g2.canvas.npc_entities[0][13] & 0x200,
+            0,
+            "still fleeing (timer not expired)"
+        );
+        assert_eq!(
+            g2.canvas.npc_entities[0][30], 4,
+            "the flee timer ticked down"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "def-flag-0x200 panic drop")]
+    fn low_hp_panic_drop_reaches_the_item_boundary() {
+        // Block 4: a def-flag-0x200 creature at critical HP (z12, <20%) rolls the panic
+        // response; a successful roll reaches the item-drop loop, a recorded boundary (the
+        // unmodeled item-def tables + dropped-entity spawn).
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g.canvas.npc_defs[0][13] = 0x200; // the def carries the panic-drop flag
+        g.canvas.npc_entities[0][12] = (5 & 0xFFFF) | (100 << 16); // 5/100 HP ⇒ z12 (<20%)
+        g.canvas.npc_entities[0][13] = 0; // no 0x80/0x200/8 ⇒ blocks 1/2/3 fall through
+        g.canvas.npc_entities[0][20] = -1; // bl5 false so the z8 tree is not the panicker
+        g.canvas.npc_entities[0][13] |= 0x20000; // suppress the !bl5 acquire scan
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(1); // first HG.e(100) = 23 (< 60) ⇒ the roll hits
+        update_npcs(&mut g); // reaches the boundary!(...) on a successful drop roll
+    }
+
+    #[test]
+    fn unreachable_npc_disengages_and_flees_toward_home() {
+        // HEADLINE (c) — a linked NPC whose target is UNREACHABLE and whose anim is idle
+        // takes the z8 give-up arm: it drops the target link (col20 low = 0xFFFF) and points
+        // col22 back at its home tile (col23), then the move block steps it toward home —
+        // AWAY from the far westward player.
+        let mut g = game_with_hostile_near_player(40, 40, 30, 20, 5, 20);
+        g.canvas.npc_entities[0][20] = 0; // bl5 true, linked to a.d[0] (the player)
+        g.canvas.npc_defs[0][11] = 1; // leash radius 1 tile ⇒ the 25-tile-away player is unreachable
+        g.canvas.npc_defs[0][29] = 512; // tiny melee range ⇒ out of range (bl13 false)
+        g.canvas.npc_entities[0][22] = 10 | (40 << 16); // z9 ⇒ bl6 true (a valid tile: the player's, west)
+        g.canvas.npc_entities[0][23] = 68 | (40 << 16); // home = double-res tile (34,20): east
+        g.canvas.npc_entities[0][26] = 0; // anim low → 1 after the timer (<= 3 ⇒ the give-up branch)
+        let x0 = g.canvas.npc_entities[0][4];
+
+        update_npcs(&mut g);
+        assert_eq!(
+            (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            -1,
+            "the NPC gave up the unreachable target (link dropped)"
+        );
+        assert!(
+            g.canvas.npc_entities[0][4] > x0,
+            "the NPC fled EAST toward home, away from the westward player"
+        );
+
+        // R3 caused-by control: make the target REACHABLE (a wide leash). The NPC pursues
+        // instead — it heads WEST toward the player's tile, the opposite direction.
+        let mut g2 = game_with_hostile_near_player(40, 40, 30, 20, 5, 20);
+        g2.canvas.npc_entities[0][20] = 0;
+        g2.canvas.npc_defs[0][29] = 512;
+        g2.canvas.npc_entities[0][22] = 10 | (40 << 16); // the player's tile (west)
+        g2.canvas.npc_entities[0][23] = 68 | (40 << 16);
+        g2.canvas.npc_entities[0][26] = 0;
+        let x0b = g2.canvas.npc_entities[0][4];
+        update_npcs(&mut g2);
+        assert!(
+            g2.canvas.npc_entities[0][4] < x0b,
+            "the reachable NPC pursues WEST toward the player"
         );
     }
 
