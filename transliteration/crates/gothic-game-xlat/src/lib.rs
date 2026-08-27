@@ -16,17 +16,20 @@
 //! - **Preserved defects / exceptions:** faithful `try/catch` → `Result`;
 //!   unguarded throws → panic.
 //!
-//! Ported through Phase 3 increment 3: the `Game` ownership backbone +
+//! Ported through Phase 3 increment 4: the `Game` ownership backbone +
 //! `<clinit>`s; classes `b`/`d` in full; the `HG` leaf primitives (random,
 //! resource access, RMS/`ByteArray`-stream save serialization, `.lng`
 //! localization); the whole `HG` **MMAPI sound engine** ([`shell_sound`], on the
 //! `gothic-me` `Player` state model, R9); the `a` **`"d"`-pack loader**
 //! ([`world`]: `read_pack_header`, the nine section parsers, `read_map_section`,
 //! `read_int_table`/`read_packed_int_table`) verified against the independent
-//! `gothic_formats::dpack` parser; and `c`'s `set_state` ([`canvas`]) — so a full
-//! `b.run` executes the load path end-to-end. The remaining boundaries pull in
-//! the big `c` simulation and the procedural generator (see [`world`], [`stubs`],
-//! and docs/PORT_PROGRESS.md).
+//! `gothic_formats::dpack` parser; and `c`'s **state-machine skeleton**
+//! ([`canvas`]: `set_state`/`enter_state` with all three dispatch arms,
+//! `reset_key_release_state`, `load_master_data`, and `boot_engine`'s prefix) —
+//! so a full `b.run` executes the load path end-to-end. The remaining boundaries
+//! pull in the big `c` simulation (the level build + the menu subsystem) and the
+//! procedural generator (see [`world`], [`canvas`], and docs/PORT_PROGRESS.md).
+//! Only the host capability `host_sleep_ms` remains in [`stubs`].
 
 pub mod background_ticker;
 pub mod canvas;

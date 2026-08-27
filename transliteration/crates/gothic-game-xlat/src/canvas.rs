@@ -15,6 +15,10 @@
 //!   the sprite atlas), so it stays a recorded boundary (D17). The tested load
 //!   path (states 3/6) never dispatches, so a full `b.run` still runs end-to-end.
 //!
+//! It also retires the `boot_engine` stub (`c.i:(I)V`): its language/version-string
+//! prefix is transliterated here, with `HG.g()` onward (menu setup + engine build)
+//! a recorded boundary.
+//!
 //! `set_state`/`enter_state` take a `&dyn Clock`: state 2's `request_sound`
 //! reaches `System.currentTimeMillis()` (D9), the same host clock `b.run`/`d.run`
 //! already thread. Both have an EMPTY numeric shape (R8) — pure control flow and
