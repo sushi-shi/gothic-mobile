@@ -45,7 +45,7 @@
 //!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c` (the
 //!   spatial grid `c.b:([IZ)V`, ~20 `c.*` builders); recorded boundaries (D17).
 
-use crate::game::Game;
+use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 use crate::shell_random::{random_below, random_in_range};
 use gothic_jvm::{java_div, java_rem, JavaError};
@@ -1285,42 +1285,363 @@ pub fn read_placement_tables(g: &mut Game, dis: &mut ByteSource) -> Result<(), J
 // Recorded boundaries into the `c` simulation / procedural generator (D17).
 // ===========================================================================
 
-/// `a.o:()V` — `build_entity_table`. RECORDED BOUNDARY (increment 10). Now that
-/// the placement decode is complete, its structure is pinned: it allocates the
-/// master entity table `a.d` sized `1 + Σ table lengths`, puts `player_state`
-/// (`c.w`) at `a.d[0]`, then appends each placement table's rows BY REFERENCE in a
-/// fixed order — `npc_entities`(q), `placement_exits`(f118x), `placement_category_0`(i),
-/// `placement_category_1`(n), `placement_objects`(f115l), `placement_items`(f116d),
-/// `placement_category_2`(f121y), `placement_markers`(f122f), then three tables the
-/// placement decode does NOT fill (`c.j`, `c.o`, `c.f244v` — allocated by the level
-/// build / `a.q` reset, still to be mapped) — stamping each row's col 2 (running
-/// index | source index) and a per-source category flag bit into col 3. The copy
-/// loops are pure and portable; the FINAL loop (`for i14: if (d[i14][3] & 0x10000)
-/// == 0 { a.b(row); a.a(row, …) }`) registers each entity into the `c.b` SPATIAL
-/// GRID — the deep boundary. Reached only from `load_map`'s tail, so porting the
-/// copy prefix before the spatial grid + `c.j/c.o/c.f244v` land would orphan it.
-pub fn build_entity_table(_g: &mut Game) {
-    boundary!("a.build_entity_table")
+/// Resolve an [`EntityRef`] in the master table `a.d` to its owning row (R4 — the
+/// placement/level table is the one owner; `a.d` is the reference view).
+fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
+    match r.src {
+        EntitySource::Player => &g.canvas.player_state,
+        EntitySource::Npc => &g.canvas.npc_entities[r.row],
+        EntitySource::Exit => &g.canvas.placement_exits[r.row],
+        EntitySource::Cat0 => &g.canvas.placement_category_0[r.row],
+        EntitySource::Cat1 => &g.canvas.placement_category_1[r.row],
+        EntitySource::Object => &g.canvas.placement_objects[r.row],
+        EntitySource::Item => &g.canvas.placement_items[r.row],
+        EntitySource::Cat2 => &g.canvas.placement_category_2[r.row],
+        EntitySource::Marker => &g.canvas.placement_markers[r.row],
+        EntitySource::TableJ => &g.canvas.table_j[r.row],
+        EntitySource::TableO => &g.canvas.table_o[r.row],
+        EntitySource::TableV => &g.canvas.table_v[r.row],
+    }
 }
 
-/// `a.c:(II)V` — `build_level`. RECORDED BOUNDARY: allocates the tile render
-/// buffer `c.S` and runs the ~20 `c.*` level builders, stepping PROGRESS_PERCENT
-/// 25 -> 100 and selecting the region music track. Deferred to increment 4.
-pub fn build_level(_g: &mut Game, _n2: i32, _n3: i32) {
-    boundary!("a.build_level")
+/// Mutable [`entity_row`]. Stamps through `a.d` mutate the one owning table row.
+fn entity_row_mut(g: &mut Game, r: EntityRef) -> &mut Vec<i32> {
+    match r.src {
+        EntitySource::Player => &mut g.canvas.player_state,
+        EntitySource::Npc => &mut g.canvas.npc_entities[r.row],
+        EntitySource::Exit => &mut g.canvas.placement_exits[r.row],
+        EntitySource::Cat0 => &mut g.canvas.placement_category_0[r.row],
+        EntitySource::Cat1 => &mut g.canvas.placement_category_1[r.row],
+        EntitySource::Object => &mut g.canvas.placement_objects[r.row],
+        EntitySource::Item => &mut g.canvas.placement_items[r.row],
+        EntitySource::Cat2 => &mut g.canvas.placement_category_2[r.row],
+        EntitySource::Marker => &mut g.canvas.placement_markers[r.row],
+        EntitySource::TableJ => &mut g.canvas.table_j[r.row],
+        EntitySource::TableO => &mut g.canvas.table_o[r.row],
+        EntitySource::TableV => &mut g.canvas.table_v[r.row],
+    }
 }
 
-/// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The early guard is
-/// ported faithfully; the rest (`c.e(3)`, `a.q()` reset, then `read_pack_header` +
-/// `read_map_section`, then `c.o()` + `build_level` + `c.a(…)`) drives deep into
-/// the `c` simulation (D17). Retires the `stubs::load_map` panic-stub: the guard
-/// path now executes, which is the path a `b.run` load test takes.
-pub fn load_map(g: &mut Game, _n: i32, _n2: i32, _n3: i32) {
-    // if ((short)(c.w[12] & 0xFFFF) <= 0) return;
+/// One `build_entity_table` copy loop: append `len` rows of `src` to `d`, stamping
+/// each row's col 2 = `pack_lo_hi(running_index, source_row)`, col 1 = -1, and the
+/// per-source `flags` into col 3. The Java clear-low/set-low/clear-high/set-high
+/// col-2 sequence overwrites the field wholesale, so it nets to the `pack_lo_hi`.
+fn append_entity_rows(
+    g: &mut Game,
+    d: &mut Vec<EntityRef>,
+    run: &mut i32,
+    src: EntitySource,
+    len: usize,
+    flags: &[i32],
+) {
+    for row in 0..len {
+        let er = EntityRef { src, row };
+        d.push(er);
+        let i2 = *run;
+        let cell = entity_row_mut(g, er);
+        cell[2] = pack_lo_hi(i2, row as i32);
+        cell[1] = -1;
+        for &f in flags {
+            cell[3] |= f;
+        }
+        *run = run.wrapping_add(1);
+    }
+}
+
+/// `a.o:()V` — `build_entity_table`. Assembles the master entity table `a.d` from
+/// the player record (`c.w`) plus the eight decoded placement tables and the three
+/// level-build tables (`c.j`/`c.o`/`c.f244v`, empty on the New-Game path — their
+/// builders are boundaries), appending each row by reference (R4) and stamping the
+/// running/source index (col 2), the reset link (col 1 = -1) and the per-source
+/// category flag bits (col 3). Then registers every entity NOT flagged `0x10000`
+/// (i.e. everything except the `c.j`/`c.o` rows) into the spatial grids via the
+/// combat-position helper (`a.b`) and the placement helper (`a.a:([III)V`). The
+/// entity spatial grid `f59a` must be allocated first (`alloc_entity_spatial_grid`,
+/// the `a.f()` build_level calls before this); the `c.S` occupancy grid is
+/// optional (`register_in_occupancy_grid` early-returns while it is unallocated).
+pub fn build_entity_table(g: &mut Game) {
+    // a.d = new int[1 + Σ table lengths][]; modeled as the ordered reference list.
+    let mut d: Vec<EntityRef> = Vec::new();
+
+    // d[0] = c.w (the player). Stamp col 2 = 0 (pack_lo_hi(0,0)), col 1 = -1,
+    // col 3 = 16 | 4 | 8.
+    d.push(EntityRef {
+        src: EntitySource::Player,
+        row: 0,
+    });
+    {
+        let w = &mut g.canvas.player_state;
+        w[2] = pack_lo_hi(0, 0);
+        w[1] = -1;
+        w[3] = 0;
+        w[3] |= 16;
+        w[3] |= 4;
+        w[3] |= 8;
+    }
+
+    // The eleven copy loops, in the fixed a.o order. `run` is the running index
+    // (starts at 1, after the player); the per-source flag bits are literal.
+    let mut run = 1i32;
+    let n = g.canvas.npc_entities.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Npc, n, &[32, 8, 4]);
+    let n = g.canvas.placement_exits.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Exit, n, &[4096]);
+    let n = g.canvas.placement_category_0.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Cat0, n, &[64]);
+    let n = g.canvas.placement_category_1.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Cat1, n, &[128]);
+    let n = g.canvas.placement_objects.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Object, n, &[256]);
+    let n = g.canvas.placement_items.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Item, n, &[512]);
+    let n = g.canvas.placement_category_2.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Cat2, n, &[8192]);
+    let n = g.canvas.placement_markers.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::Marker, n, &[1024]);
+    let n = g.canvas.table_j.len();
+    append_entity_rows(
+        g,
+        &mut d,
+        &mut run,
+        EntitySource::TableJ,
+        n,
+        &[2048, 8, 65536],
+    );
+    let n = g.canvas.table_o.len();
+    append_entity_rows(
+        g,
+        &mut d,
+        &mut run,
+        EntitySource::TableO,
+        n,
+        &[262144, 8, 32768, 65536],
+    );
+    let n = g.canvas.table_v.len();
+    append_entity_rows(g, &mut d, &mut run, EntitySource::TableV, n, &[16384, 8]);
+
+    g.world.entities = d;
+
+    // for (i14 = 0; i14 < i2; i14++) if ((d[i14][3] & 0x10000) == 0) { … register }
+    for i14 in 0..g.world.entities.len() {
+        let er = g.world.entities[i14];
+        if entity_row(g, er)[3] & 65536 == 0 {
+            let ib = combat_position(g, er);
+            let i2 = (ib & 0xFFFF) as i16 as i32;
+            let i3 = ((ib & MASK_HI) >> 16) as i16 as i32;
+            place_entity(g, er, i2, i3);
+        }
+    }
+}
+
+/// `a.b:([I)I` — the tile-cell position of an entity, packed `lo|hi<<16`. Rows
+/// without the movable flag (`0x8`) use their stored packed position (col 0)
+/// directly; movable rows resolve a fixed-point centre via [`entity_point`], floor
+/// negatives to the next lower cell, then shift `>> 12` into tile units.
+fn combat_position(g: &Game, er: EntityRef) -> i32 {
+    let row = entity_row(g, er);
+    if row[3] & 8 == 0 {
+        return row[0];
+    }
+    let p = entity_point(row);
+    let mut u0 = p[0];
+    let mut u1 = p[1];
+    if u0 < 0 {
+        u0 = u0.wrapping_sub(4096);
+    }
+    if u1 < 0 {
+        u1 = u1.wrapping_sub(4096);
+    }
+    pack_lo_hi(u0 >> 12, u1 >> 12)
+}
+
+/// `a.c:([I[I)V` — an entity's fixed-point reference point `(x, y)`. Blob rows
+/// (`0x800`) use the bbox midpoint (cols 4/6, 5/7); movable rows (`0x8`) use their
+/// stored anchor (cols 4/5); the rest project the packed tile position (col 0)
+/// into fixed point, offset by the sprite anchor (cols 5, `0x1000` rows) or the
+/// half-cell centre (2048).
+fn entity_point(row: &[i32]) -> [i32; 2] {
+    if row[3] & 2048 != 0 {
+        return [
+            row[4].wrapping_add(row[6]) >> 1,
+            row[5].wrapping_add(row[7]) >> 1,
+        ];
+    }
+    if row[3] & 8 != 0 {
+        return [row[4], row[5]];
+    }
+    let mut x = ((row[0] & 0xFFFF) as i16 as i32).wrapping_shl(12);
+    let mut y = (((row[0] & MASK_HI) >> 16) as i16 as i32).wrapping_shl(12);
+    if row[3] & 4096 != 0 {
+        x = x.wrapping_add((row[5] & 0xFFFF) as i16 as i32);
+        y = y.wrapping_add(((row[5] & MASK_HI) >> 16) as i16 as i32);
+    } else {
+        x = x.wrapping_add(2048);
+        y = y.wrapping_add(2048);
+    }
+    [x, y]
+}
+
+/// `a.a:([III)V` — place an entity at tile `(i2, i3)`. Unlinks it first if already
+/// linked (`0x2`, only on re-placement — a boundary), writes the packed position
+/// to col 0, then links it into the spatial grids if the tile is in bounds.
+fn place_entity(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
+    if entity_row(g, er)[3] & 2 != 0 {
+        unlink_entity(g, er);
+    }
+    entity_row_mut(g, er)[0] = pack_lo_hi(i2, i3);
+    let r = g.world.dim0;
+    let f = g.world.dim1;
+    if i2 < 0 || i2 >= r || i3 < 0 || i3 >= f {
+        return;
+    }
+    link_entity(g, er);
+}
+
+/// `a.a:([I)V` — link an entity into the head of its tile's `f59a` list: mark it
+/// linked (`0x2`), splice the previous head into col 1's low half, set `f59a[y][x]`
+/// to this entity's running index (col 2 low half), then stamp the `c.S` occupancy
+/// grid ([`register_in_occupancy_grid`]).
+fn link_entity(g: &mut Game, er: EntityRef) {
+    let pos = entity_row(g, er)[0];
+    let lo = (pos & 0xFFFF) as i16 as i32; // s2 (tile x)
+    let hi = ((pos & MASK_HI) >> 16) as i16 as i32; // s3 (tile y)
+    let li = lo as usize;
+    let hj = hi as usize;
+    let old_head = g.world.entity_spatial_grid[hj][li];
+    {
+        let row = entity_row_mut(g, er);
+        row[3] |= 2;
+        row[1] = (row[1] & MASK_HI) | ((old_head as i16 as i32) & 0xFFFF);
+    }
+    let col2 = entity_row(g, er)[2];
+    g.world.entity_spatial_grid[hj][li] = ((col2 & 0xFFFF) as i16) as i32;
+    register_in_occupancy_grid(g, er, false);
+}
+
+/// `c.b:([IZ)V` — stamp an entity's tile occupancy/collision bits into the `c.S`
+/// render grid. Faithful early-return when `c.S` is unallocated (`S == null`):
+/// `build_level` allocates `c.S` only under `a.rebuild_tiles`, and the terrain
+/// builders that fill it are a boundary this increment, so on the tested New-Game
+/// path `c.S` is empty and the `f59a` registration completes without it. The deep
+/// stamping (which reaches `c.b:([I)I` and reads `a.b`/the def tables) is the
+/// recorded boundary — increment 11's collision/render-grid work.
+fn register_in_occupancy_grid(g: &mut Game, _er: EntityRef, _z2: bool) {
+    if g.canvas.tile_render.is_empty() {
+        return;
+    }
+    boundary!("c.b occupancy-grid stamping over c.S (needs c.b([I)I + terrain builders)")
+}
+
+/// `a.b:([I)V` (jadx `m34b`) — unlink a placed entity from `f59a` before it is
+/// re-placed. Reached only when an entity is registered a second time (movement /
+/// AI), never in the fresh build (each row is placed once; the `0x2` link bit is
+/// set only by [`link_entity`]). Recorded boundary — the AI/movement increment.
+fn unlink_entity(_g: &mut Game, _er: EntityRef) {
+    boundary!("a.m34b unlink-from-spatial-grid (entity re-registration; AI increment)")
+}
+
+/// `a.f:()V` — allocate the entity spatial grid `f59a = new int[dim1][dim0]`, every
+/// cell -1 (empty list head). Called by [`build_level`] before [`build_entity_table`].
+pub fn alloc_entity_spatial_grid(g: &mut Game) {
+    let rows = g.world.dim1.max(0) as usize;
+    let cols = g.world.dim0.max(0) as usize;
+    g.world.entity_spatial_grid = vec![vec![-1i32; cols]; rows];
+}
+
+/// `a.c:(II)V` — `build_level`. The level-build driver: steps the loading-bar
+/// percent and runs the ~20 `c.*` builders. PORTED PREFIX + boundary: the render
+/// grid `c.S` allocation, the entity-grid allocation ([`alloc_entity_spatial_grid`],
+/// `a.f`) and the master entity table ([`build_entity_table`], `a.o`) are ported;
+/// the terrain/collision builders that precede `a.o` (`c.V/K/n/T/j`) and the tail
+/// after it (`c.m71f`/`c.m75e`/`a.l`/… + region track) are recorded boundaries, so
+/// a live `build_level` reaches the terrain boundary before `a.o` — the entity
+/// table is exercised directly (its own headline test) until those builders land.
+pub fn build_level(g: &mut Game, n2: i32, n3: i32) {
+    g.level_load_task.progress_percent = 25; // b.f96a = 25
+                                             // if (a) { c.S = new int[F*2 * r*2 * 3]; each (i += 3): S[i] = (S[i] & -65536) | 65535 }
+    if g.world.rebuild_tiles {
+        let len = g
+            .world
+            .dim1
+            .wrapping_mul(2)
+            .wrapping_mul(g.world.dim0.wrapping_mul(2))
+            .wrapping_mul(3);
+        let len = len.max(0) as usize;
+        let mut s = vec![0i32; len];
+        let mut i4 = 0usize;
+        while i4 < len {
+            s[i4] = (s[i4] & MASK_HI) | 65535;
+            i4 += 3;
+        }
+        g.canvas.tile_render = s;
+    }
+    build_terrain_and_collision(g); // c.V(); c.K(); c.n(); c.T(); c.j();  — boundary
+    alloc_entity_spatial_grid(g); // f();  — a.f()
+    build_entity_table(g); // o();  — a.o()
+    finish_build_level(g, n2, n3); // b.f96a = 50 … region track — boundary
+}
+
+/// `build_level` prefix boundary: the terrain/collision builders `c.V/K/n/T/j` that
+/// run before `a.f()`/`a.o()`; they fill `c.S`, `c.j`/`c.o`/`c.f244v`, etc.
+fn build_terrain_and_collision(_g: &mut Game) {
+    boundary!("build_level terrain/collision builders c.V/K/n/T/j")
+}
+
+/// `build_level` tail boundary: everything after `a.o()` — `c.m71f`/`c.m75e`/`a.l`,
+/// the remaining ~12 `c.*` builders, the extra progress steps and the region track.
+fn finish_build_level(_g: &mut Game, _n2: i32, _n3: i32) {
+    boundary!("build_level tail after a.o: c.m71f/m75e/a.l + ~12 c.* builders + region track")
+}
+
+/// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. Guard + the
+/// `w[11] != map` transition + the progress/`w[11]` writes are ported; the deep
+/// resets and the pack read are boundaries. The driver call ([`build_level`]) is
+/// wired so it has a production caller, but the `a.a()`/`a.q()` resets before it
+/// are a boundary — a live `load_map` reaches that boundary first (the full
+/// New-Game → constructed-world path is not runtime-live until those resets land).
+pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32) {
+    // if ((short)(c.w[12] & 0xFFFF)) <= 0 return;
     if ((g.canvas.player_state[12] & 0xFFFF) as i16) <= 0 {
         return;
     }
-    boundary!("a.load_map (post-guard: c.e/a.q/build_level pull in the c sim)")
+    // if (c.w[11] != n) { if (n == 14) c.w[0] = 2031633; c.m133e(3); }
+    if g.canvas.player_state[11] != n {
+        if n == 14 {
+            g.canvas.player_state[0] = 2031633;
+        }
+        load_map_enter_loading_state(g);
+    }
+    load_map_reset(g); // a.a(); a.q();
+    g.level_load_task.progress_percent = 0; // b.f96a = 0
+    g.canvas.player_state[11] = n; // c.w[11] = n
+                                   // try { open "d"; read_pack_header; tile_map = read_map_section; c.o();
+                                   //       build_level; c.a(2,…); c.a(18,…) } catch (Exception) { close }
+    load_map_read_pack(g, n);
+    build_level(g, n2, n3);
+    load_map_enqueue(g, n2, n3);
+}
+
+/// `load_map` boundary: `c.m133e(3)` enters the loading state (the `c` state machine).
+fn load_map_enter_loading_state(_g: &mut Game) {
+    boundary!("load_map: c.m133e(3) enter-loading state (c state machine)")
+}
+
+/// `load_map` boundary: `a.a()` + `a.q()` reset the world and clear a dozen `c.*`
+/// tables (nine `c.*` clear builders). Runs before the pack read and `build_level`.
+fn load_map_reset(_g: &mut Game) {
+    boundary!("load_map: a.a() + a.q() world/table resets (9 c.* clear builders)")
+}
+
+/// `load_map` boundary: open `"d"`, `read_pack_header` + `read_map_section` (both
+/// ported and oracle-verified) into `tile_map`, then `c.o()`. Not runtime-live here
+/// because `load_map_reset` precedes it; wired for the faithful control flow.
+fn load_map_read_pack(_g: &mut Game, _n: i32) {
+    boundary!("load_map: open d + read_pack_header + read_map_section (ported) + c.o()")
+}
+
+/// `load_map` boundary: the two post-build canvas ops `c.a(2,…)` / `c.a(18,…)`.
+fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {
+    boundary!("load_map: c.a(2,…) + c.a(18,…) post-build canvas ops")
 }
 
 /// `a.a:(III)Z` — `try_load_map`. RECORDED BOUNDARY: this is the PROCEDURAL MAP
@@ -1466,6 +1787,122 @@ mod tests {
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
         load_map(&mut g, 3, 10, 20);
+    }
+
+    /// Build a small world (dim 4x4) from a synthetic player + one creature + one
+    /// exit + one object, then assert the master entity table `a.d` composition and
+    /// the `f59a` spatial-grid registration. Hermetic — no `_originals`.
+    fn setup_small_world() -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.world.dim0 = 4; // a.r
+        g.world.dim1 = 4; // a.F
+                          // One creature at tile (1, 2): bit-8 movable, position via cols 4/5.
+        let mut npc = vec![0i32; 32];
+        npc[4] = 1 << 12; // fixed-point x -> tile 1
+        npc[5] = 2 << 12; // fixed-point y -> tile 2
+        g.canvas.npc_entities = vec![npc];
+        // One exit at tile (3, 0): static, position via col 0 (no bit 8).
+        let mut exit = vec![0i32; 11];
+        exit[0] = pack_lo_hi(3, 0);
+        g.canvas.placement_exits = vec![exit];
+        // One object at tile (0, 1): static, position via col 0.
+        let mut obj = vec![0i32; 7];
+        obj[0] = pack_lo_hi(0, 1);
+        g.canvas.placement_objects = vec![obj];
+        g
+    }
+
+    #[test]
+    fn build_entity_table_composes_and_registers() {
+        let mut g = setup_small_world();
+        alloc_entity_spatial_grid(&mut g); // a.f()
+        build_entity_table(&mut g); // a.o()
+
+        // a.d = player + npc + exit + object, in build order.
+        assert_eq!(g.world.entities.len(), 4);
+        assert_eq!(g.world.entities[0].src, EntitySource::Player);
+        assert_eq!(g.world.entities[1].src, EntitySource::Npc);
+        assert_eq!(g.world.entities[2].src, EntitySource::Exit);
+        assert_eq!(g.world.entities[3].src, EntitySource::Object);
+
+        // Player (d[0]): col2 = 0, col3 base 16|4|8=28 plus the link bit 2 -> 30.
+        assert_eq!(g.canvas.player_state[2], 0);
+        assert_eq!(g.canvas.player_state[3], 28 | 2);
+
+        // Creature row (running index 1, source row 0): col2 = pack_lo_hi(1,0) = 1,
+        // col1 reset to -1 (old head was -1), col3 = 32|8|4 plus link 2 = 46, and
+        // its position col0 rewritten to the placed tile (1, 2).
+        let npc = &g.canvas.npc_entities[0];
+        assert_eq!(npc[2], 1);
+        assert_eq!(npc[1], -1);
+        assert_eq!(npc[3], 32 | 8 | 4 | 2);
+        assert_eq!(npc[0], pack_lo_hi(1, 2));
+
+        // Exit (running index 2): flag 4096 plus link 2; stays at tile (3, 0).
+        let exit = &g.canvas.placement_exits[0];
+        assert_eq!(exit[2], pack_lo_hi(2, 0));
+        assert_eq!(exit[3], 4096 | 2);
+        assert_eq!(exit[0], pack_lo_hi(3, 0));
+
+        // f59a spatial grid: each entity registered at its tile as the list head
+        // (the running index into a.d). Player at (0,0)=0, npc at (1,2)=1, exit at
+        // (3,0)=2, object at (0,1)=3.
+        assert_eq!(g.world.entity_spatial_grid[0][0], 0);
+        assert_eq!(g.world.entity_spatial_grid[2][1], 1);
+        assert_eq!(g.world.entity_spatial_grid[0][3], 2);
+        assert_eq!(g.world.entity_spatial_grid[1][0], 3);
+    }
+
+    #[test]
+    fn build_entity_table_links_two_entities_in_one_cell() {
+        // R3 control: two creatures on the SAME tile thread a linked list — the
+        // second becomes the head and its col-1 low half points at the first.
+        let mut g = setup_small_world();
+        let mut npc2 = vec![0i32; 32];
+        npc2[4] = 1 << 12; // same tile (1, 2) as the first creature
+        npc2[5] = 2 << 12;
+        g.canvas.npc_entities.push(npc2);
+        alloc_entity_spatial_grid(&mut g);
+        build_entity_table(&mut g);
+
+        // Two creatures now precede the exit/object; entities: player, npc0, npc1,
+        // exit, object. npc0 runs at index 1, npc1 at index 2.
+        assert_eq!(g.world.entities.len(), 5);
+        // The head of tile (1,2) is the LAST-registered creature (running index 2);
+        // its col-1 low half links back to the first (running index 1).
+        assert_eq!(g.world.entity_spatial_grid[2][1], 2);
+        assert_eq!(g.canvas.npc_entities[1][1] & 0xFFFF, 1);
+        // The first creature's col-1 low half is the prior head (-1 -> 0xFFFF).
+        assert_eq!(g.canvas.npc_entities[0][1] & 0xFFFF, 0xFFFF);
+    }
+
+    #[test]
+    fn build_entity_table_skips_out_of_bounds_and_level_tables() {
+        // Control: an entity whose tile is out of bounds is composed into a.d but
+        // NOT linked (no bit 2, f59a untouched); the c.j/c.o/c.f244v level tables
+        // (flag 0x10000) are skipped by the registration entirely.
+        let mut g = setup_small_world();
+        // Move the creature off the grid (tile (9, 9), dim 4x4).
+        g.canvas.npc_entities[0][4] = 9 << 12;
+        g.canvas.npc_entities[0][5] = 9 << 12;
+        // A c.o row (level-build table) carries the 0x10000 skip flag.
+        g.canvas.table_o = vec![vec![0i32; 8]];
+        alloc_entity_spatial_grid(&mut g);
+        build_entity_table(&mut g);
+
+        // Present in a.d (player, npc, exit, object, table_o row).
+        assert_eq!(g.world.entities.len(), 5);
+        assert_eq!(g.world.entities[4].src, EntitySource::TableO);
+        // The out-of-bounds creature is unlinked: no bit 2, col0 packed but no head.
+        assert_eq!(g.canvas.npc_entities[0][3] & 2, 0);
+        assert_eq!(g.canvas.npc_entities[0][0], pack_lo_hi(9, 9));
+        // The table_o row is skipped (0x10000 set, never registered -> no bit 2).
+        assert_eq!(g.canvas.table_o[0][3] & 2, 0);
+        assert_eq!(g.canvas.table_o[0][3] & 0x10000, 0x10000);
+        // f59a has ONLY player/exit/object heads; tile (1,2) stayed empty.
+        assert_eq!(g.world.entity_spatial_grid[2][1], -1);
     }
 
     #[test]
