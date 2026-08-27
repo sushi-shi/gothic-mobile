@@ -45,8 +45,8 @@
 //! ## What this increment ports vs. defers
 //!
 //! * **Ported (skeleton):** the per-entity loop, the `iArr[3] & 0x10000` hidden-skip
-//!   guard, and the `!c(i6)` alive guard ([`handle_entity_death`], whose alive
-//!   fast-path is ported and whose dead-despawn path is a boundary).
+//!   guard, and the `!c(i6)` death guard ([`handle_entity_death`] — the alive fast-path
+//!   and, since increment 17, the dead-path despawn (D32 resolved)).
 //! * **Ported (the one behavior arm):** [`update_entity_timers`] — the col-21
 //!   countdown and the col-26 packed animation timer. Self-contained: reads/writes
 //!   only the entity's own row (plus the `z8` gate off col 20). No unported callees.
@@ -69,10 +69,11 @@
 //!   and the trailing anim advance. Every alive entity that is not routed to the move /
 //!   acquire arm is COUNTED (`UpdateNpcsStats::deferred`), never silently dropped; the
 //!   `z8` tree reaches combat + a CFR-resolved `z5` loop, so it stays a boundary (R10).
-//! * **Deferred boundary (should-panic):** [`handle_entity_death`]'s dead path — the
-//!   one-time despawn that drives `active_enemy_count` (`c.f129e`), spawns loot, and
-//!   fires triggers. Unreached on a fresh new-game (every spawn is alive), proven by
-//!   a hermetic dead-entity control.
+//! * **Ported (increment 17):** the `z8` in-range melee ATTACK ([`combat_target_arm`] —
+//!   `c.m`/`m78a` and the unarmed damage chain that lowers the target's `col12` HP) and
+//!   the dead-path DESPAWN ([`handle_entity_death`], D32 — `active_enemy_count` decrement,
+//!   the persistent kill-bit, the occupancy re-stamp; loot/sound/triggers collapsed). The
+//!   `z8` approach/give-up/`0x4000`-reposition arm and the ranged/flee arms stay boundaries.
 
 use crate::game::{EntityRef, EntitySource, Game};
 
@@ -289,30 +290,65 @@ fn update_entity_timers(g: &mut Game, i6: usize) {
     }
 }
 
-/// `c.c:(I)Z` — the per-entity death/despawn check the loop guard runs as `!c(i6)`.
+/// `c.c:(I)Z` — the per-entity death/despawn check the loop guard runs as `!c(i6)`
+/// (D32 RESOLVED, increment 17).
 ///
 /// Alive fast-path (ported): current HP — the low signed short of col 12 — greater
-/// than 0 ⇒ the entity is alive, returns `false` (no side effects). Shape `[iand,
-/// i2s]`, the prefix of `c.c`'s bytecode shape.
+/// than 0 ⇒ the entity is alive, returns `false` (no side effects). Shape `[iand, i2s]`.
 ///
-/// Dead path (boundary, increment 14): when HP has reached 0 the method runs the
-/// entity's ONE-TIME despawn — the death animation (`m95f`), sound stop, occupancy
-/// re-stamp (`b(.,true)`), the persistent enemies-killed bit (`f125s`), loot spawn
-/// (`m82a`), a death sound (`HG.m`), the `active_enemy_count` (`c.f129e`) decrement
-/// with its zero-count music/event trigger, and the trigger-event fire — then
-/// returns `true` so the AI is skipped. On a fresh new-game every spawn is alive
-/// (`read_placement_creatures` sets col 12 = `pack(maxHP, maxHP)` with maxHP > 0),
-/// so this path is unreached on the live path; a hermetic dead-entity control proves
-/// it is precise.
+/// Dead path (ported): when HP has reached 0 the method runs the entity's ONE-TIME
+/// despawn — mark it dead/passive (`col13 |= 2`) and hidden-from-AI (`col3 |= 0x8000`);
+/// re-stamp its tile occupancy as passable ([`crate::world::register_in_occupancy_grid`],
+/// `c.b(.,true)`); set the persistent per-level enemies-killed bit
+/// ([`crate::game::Canvas::enemies_killed_mask`], `c.s`/`f125s`, at `1 << n` when
+/// `w[11] >= 0`); and, for a non-`j` counted creature, decrement
+/// [`active_enemy_count`](crate::game::Canvas::active_enemy_count) (`c.f129e`, `--e`) — the
+/// count `init_entities_after_load` tallies. Then returns `true` so the AI skips the entity.
+///
+/// **Collapsed (extends D29/D32):** the death animation (`c.f(.,16)`/`c.a(.,false)`), the
+/// loot spawn (`c.a(n)` = `m82a`, the deep loot/quest sim), the death sounds
+/// (`HG.m`/`HG.k`), and the trigger-event fires (the zero-count `c.a(15,…)` and the
+/// per-entity `c.a(4,n,…)`) read the unmodeled loot/sound/trigger subsystems and produce
+/// no state any ported observable consumes; they are no-ops here. The loot RNG draws are
+/// skipped — a recorded consequence of the collapse (as in D29), unobserved by any test.
+/// R8: `1 << n` (`ishl`), the HP is the low signed short of col 12, `active_enemy_count`
+/// is a plain `int` counter.
 fn handle_entity_death(g: &mut Game, i2: usize) -> bool {
     // if (((short) (q[i2][12] & 0xFFFF)) > 0) return false;   — alive. [iand, i2s]
     if ((g.canvas.npc_entities[i2][12] & 0xFFFF) as i16 as i32) > 0 {
         return false;
     }
-    boundary!(
-        "c.c dead-despawn: m95f death anim / m82a loot / f125s kill-bit / \
-         f129e-- (active_enemy_count) + zero-count music/event / trigger 4 — increment 14"
-    )
+
+    // c.f(q[n], 16) death anim / c.a(q[n], false) anim step — collapsed (D35/D29).
+    // if ((q[n][13] & 2) == 0) { … the one-time despawn … }
+    if (g.canvas.npc_entities[i2][13] & 2) == 0 {
+        g.canvas.npc_entities[i2][13] |= 2; // mark dead / passive
+        g.canvas.npc_entities[i2][3] |= 0x8000; // hide from the AI
+                                                // c.b(q[n], true) — re-stamp the tile occupancy as passable (the body no longer blocks).
+        crate::world::register_in_occupancy_grid(
+            g,
+            EntityRef {
+                src: EntitySource::Npc,
+                row: i2,
+            },
+            true,
+        );
+        // if (w[11] >= 0) s[w[11]] |= 1 << n;  — the persistent per-level kill bit.
+        let map = g.canvas.player_state[11];
+        if map >= 0 {
+            g.canvas.enemies_killed_mask[map as usize] |= 1i32.wrapping_shl(i2 as u32);
+        }
+        // c.a(n) loot spawn (m82a) + HG.m death sound — collapsed (deep loot/quest sim).
+        // if (!c.j(n) && --e <= 0) { … zero-count music + trigger 15 … }
+        if !entity_def_type_is_hostile(g, i2) {
+            g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_sub(1);
+            if g.canvas.active_enemy_count <= 0 {
+                // HG.k()/HG.m(ad) + c.a(15, …) all-enemies-dead trigger — collapsed.
+            }
+        }
+        // c.a(4, n, 0, 0, 0, false) — the per-entity death trigger scan — collapsed.
+    }
+    true
 }
 
 /// The per-iteration predicate block (`c.w`, D31 restored) — the eager creature-def
@@ -1188,14 +1224,43 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "dead-despawn")]
-    fn a_dead_entity_reaches_the_death_boundary() {
-        // R3 / boundary proof: current HP 0 ((short)0 <= 0) routes to the death
-        // handler's dead-despawn boundary (should-panic), proving the alive/dead
-        // split is real and the despawn path is a precise, reachable boundary.
+    fn a_dead_entity_despawns() {
+        // D32: current HP 0 ((short)0 <= 0) routes to the ported dead-path despawn — the
+        // entity is marked dead (col13 & 2) + hidden from the AI (col3 & 0x8000), and — a
+        // non-`j` counted creature — active_enemy_count is decremented. The AI loop then
+        // skips it (stats.active = 0).
         let mut g = game_with_npcs(&[100]);
-        g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // low half (current HP) = 0
-        update_npcs(&mut g);
+        g.canvas.player_state = vec![-1i32; 56]; // map w[11] = -1 ⇒ skip the persistent kill-bit
+        g.canvas.active_enemy_count = 1;
+        g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // current HP = 0 ⇒ dead
+        let s = update_npcs(&mut g);
+        assert_eq!(s.active, 0, "the dead entity is skipped by the AI loop");
+        assert_ne!(
+            g.canvas.npc_entities[0][13] & 2,
+            0,
+            "marked dead/passive (col13 & 2)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][3] & 0x8000,
+            0,
+            "hidden from the AI (col3 & 0x8000)"
+        );
+        assert_eq!(
+            g.canvas.active_enemy_count, 0,
+            "active_enemy_count decremented on death"
+        );
+
+        // R3 caused-by control: HP > 0 ⇒ the alive fast-path despawns nothing.
+        let mut g2 = game_with_npcs(&[100]);
+        g2.canvas.player_state = vec![-1i32; 56];
+        g2.canvas.active_enemy_count = 1;
+        let s2 = update_npcs(&mut g2);
+        assert_eq!(s2.active, 1, "an alive entity is processed");
+        assert_eq!(g2.canvas.npc_entities[0][13] & 2, 0, "not marked dead");
+        assert_eq!(
+            g2.canvas.active_enemy_count, 1,
+            "count unchanged while alive"
+        );
     }
 
     // ---- the predicate block (D31 restored) ----
@@ -1746,5 +1811,148 @@ mod tests {
     /// Seed the shell RNG so `HG.b`/`HG.e` draws (the hit roll + damage) are deterministic.
     fn seed_shell_rng(g: &mut Game) {
         g.shell.rng = crate::jrandom::JavaRandom::with_seed(0x1234_5678);
+    }
+
+    /// Two NPCs on a walkable grid: a healthy attacker (npc 0, `a.d[1]`) pre-linked
+    /// (`col20 low = 2`) to an adjacent low-HP target creature (npc 1, `a.d[2]`), plus a
+    /// far player (`a.d[0]`, out of the 1-tile aggro range). One shared unarmed creature-def
+    /// gives a fast cooldown (`def[8]` large ⇒ `5000/… = 1`) and a modest hit (`def[7] = 6`
+    /// ⇒ the [8,10] curve). The target counts toward `active_enemy_count` (`def[27] = 0`,
+    /// non-`j`).
+    fn game_attacker_and_target_npc() -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut def = vec![0i32; 30];
+        def[7] = 6; // c.f ⇒ damage curve t = 6 + 14 = 20 ⇒ [8, 10]
+        def[8] = 4701; // c.m ⇒ cooldown 5000/(299+4701) = 1; hit chance ≫ 100 ⇒ always hits
+        def[11] = 1; // aggro range 1 tile (the far player is not re-acquired)
+        def[29] = 8192; // base melee range: adjacent tiles are in range
+        g.canvas.npc_defs = vec![def];
+
+        // The player: a.d[0], far away (tile 18,18), alive.
+        let mut wrow = vec![0i32; 56];
+        wrow[2] = 0;
+        wrow[3] = 16 | 4 | 8;
+        wrow[4] = 18 * 4096 + 2048;
+        wrow[5] = 18 * 4096 + 2048;
+        wrow[12] = (100 & 0xFFFF) | (100 << 16);
+        g.canvas.player_state = wrow;
+        g.canvas.player_state[11] = 0; // map 0 ⇒ the death kill-bit lands in enemies_killed_mask[0]
+        g.canvas.enemies_killed_mask = vec![0i32; 1];
+
+        // The attacker: npc 0 = a.d[1], at (5,5), 500 HP, pre-linked to the target (a.d[2]).
+        let mut atk = vec![0i32; 32];
+        atk[2] = 1; // running index 1
+        atk[3] = 8 | 32;
+        atk[4] = 5 * 4096 + 2048;
+        atk[5] = 5 * 4096 + 2048;
+        atk[0] = (5 & 0xFFFF) | ((5 & 0xFFFF) << 16);
+        atk[12] = (500 & 0xFFFF) | (500 << 16);
+        atk[13] = 0;
+        atk[14] = -1;
+        atk[15] = -1;
+        atk[16] = -1;
+        atk[20] = 2; // bl5 true, linked to a.d[2] = the target
+        atk[21] = -1;
+        atk[22] = -1;
+
+        // The target: npc 1 = a.d[2], at (6,5), 20 HP (dies in ~3 hits), a counted creature.
+        let mut tgt = vec![0i32; 32];
+        tgt[2] = 2; // running index 2
+        tgt[3] = 8 | 32; // 0x20 creature ⇒ can_target + apply_hp_damage's creature branch
+        tgt[4] = 6 * 4096 + 2048;
+        tgt[5] = 5 * 4096 + 2048;
+        tgt[0] = (6 & 0xFFFF) | ((5 & 0xFFFF) << 16);
+        tgt[12] = (20 & 0xFFFF) | (20 << 16);
+        tgt[13] = 0;
+        tgt[14] = -1;
+        tgt[15] = -1;
+        tgt[16] = -1;
+        tgt[20] = -1;
+        tgt[21] = -1;
+        tgt[22] = -1;
+
+        g.canvas.npc_entities = vec![atk, tgt];
+        g.canvas.active_enemy_count = 1; // the one counted target
+
+        g.world.dim0 = 20;
+        g.world.dim1 = 20;
+        g.world.tile_map = vec![vec![0x8000i32; 20]; 20];
+        g.world.entity_spatial_grid = vec![vec![-1i32; 20]; 20];
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Player,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+        ];
+        g.canvas.tile_render = vec![0i32; (20 * 2) * (20 * 2) * 3];
+        g
+    }
+
+    #[test]
+    fn npc_attack_kills_and_despawns_a_target_npc() {
+        // THE INCREMENT-17 HEADLINE — a complete attack → HP → death → despawn loop inside
+        // update_npcs: a hostile NPC repeatedly melee-attacks an adjacent low-HP target
+        // creature; the target's col12 current HP falls, and once it is lethal the dead-path
+        // despawn (D32) marks it dead (col13 & 2) and decrements active_enemy_count.
+        let mut g = game_attacker_and_target_npc();
+        seed_shell_rng(&mut g);
+        let target_hp0 = (g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32;
+        assert_eq!(target_hp0, 20);
+
+        // Early ticks: the target takes damage but is not yet dead (HP strictly drops).
+        for _ in 0..3 {
+            update_npcs(&mut g);
+        }
+        let target_hp_mid = (g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32;
+        assert!(
+            target_hp_mid < target_hp0,
+            "the target took melee damage: {target_hp0} -> {target_hp_mid}"
+        );
+
+        // Drive it lethal: within a bounded number of ticks the target dies and DESPAWNS.
+        for _ in 0..60 {
+            update_npcs(&mut g);
+        }
+        assert!(
+            ((g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32) <= 0,
+            "the target's HP was driven lethal"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[1][13] & 2,
+            0,
+            "the dead target is marked passive (col13 & 2)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[1][3] & 0x8000,
+            0,
+            "the dead target is hidden from the AI (col3 & 0x8000)"
+        );
+        assert_eq!(
+            g.canvas.active_enemy_count, 0,
+            "active_enemy_count decremented on the target's despawn"
+        );
+        assert_ne!(
+            g.canvas.enemies_killed_mask[0] & (1 << 1),
+            0,
+            "the persistent kill-bit for npc 1 is set"
+        );
+
+        // R3 caused-by control: no ticks ⇒ the target keeps full HP and never despawns.
+        let g_notick = game_attacker_and_target_npc();
+        assert_eq!(
+            (g_notick.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32,
+            20
+        );
+        assert_eq!(g_notick.canvas.npc_entities[1][13] & 2, 0);
     }
 }

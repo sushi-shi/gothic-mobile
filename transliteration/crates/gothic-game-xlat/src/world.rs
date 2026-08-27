@@ -1621,7 +1621,7 @@ fn occupancy_index(row: i32, col: i32, dim0: i32) -> usize {
 /// does not. `z2`/the row's `0x8000` flag pick the passable-vs-blocking flag value.
 /// R8 shape (the big `imul/iadd/iand/ior/i2s/ishr` sequence) is reproduced with
 /// `wrapping_*` and `as i16 as i32` narrows.
-fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) {
+pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) {
     if g.canvas.tile_render.is_empty() {
         return; // S == null
     }
