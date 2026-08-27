@@ -18,7 +18,9 @@
 
 pub mod direct;
 pub mod graphics;
-pub mod image;
 
+// The ARGB pixel buffer lives in the neutral `gothic-canvas` crate so the
+// production content pipeline can share it without depending on this
+// transliteration crate. `gothic-me` surfaces it as `lcdui.Image`.
+pub use gothic_canvas::{source_over, Argb, Image};
 pub use graphics::Graphics;
-pub use image::{Argb, Image};

@@ -11,3 +11,4 @@ license.workspace = true
 
 [dependencies]
 gothic-jvm = { path = "../gothic-jvm" }
+gothic-canvas = { path = "../../../crates/gothic-canvas" }

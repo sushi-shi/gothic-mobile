@@ -146,11 +146,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gothic-canvas"
+version = "0.1.0"
+
+[[package]]
 name = "gothic-content"
 version = "0.1.0"
 dependencies = [
+ "gothic-canvas",
  "gothic-formats",
- "gothic-me",
  "png",
  "sha2",
  "thiserror",
@@ -181,6 +185,7 @@ version = "0.1.0"
 name = "gothic-me"
 version = "0.1.0"
 dependencies = [
+ "gothic-canvas",
  "gothic-jvm",
 ]
 

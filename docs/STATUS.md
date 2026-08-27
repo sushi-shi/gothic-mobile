@@ -59,17 +59,25 @@ Living record of what is recovered and what is verified. Newest first.
   models 8), newtyped ids, no panics, content-hash language reconciliation.
 - 11 gate families wired into `just check`, each with a proven can-fail control.
 
-### DEFERRED refactor (do after Phase 3 lands)
-`crates/gothic-content` currently depends on `gothic-me` (under `transliteration/`)
-for the `Image` type — crosses the "production ⊥ transliteration at runtime" rule.
-Fix: relocate `Image`/`source_over` to a neutral shared crate that both
-`gothic-me` and `gothic-content` depend on. Deferred so it's one coherent change
-after the in-flight Phase-3 lane (which builds on `gothic-me`) merges.
+## 2026-08-27 — Phase 3 increment 1 MERGED + boundary refactor
 
-## In flight
+- `gothic-game-xlat`: the `Game` ownership backbone (5 sub-structs, one owner per
+  static, R4); classes b/d fully ported; HG leaves (bit-exact `java.util.Random`
+  LCG, RMS save layer, the whole `.lng` system). Headline oracle: the
+  transliterated `.lng` decoder agrees with `gothic-formats`' independent parser
+  on every slot of every real `.lng` (EN+RU), proven red on perturbation.
+  Deviations D1–D11 in `docs/PORT_PROGRESS.md`.
+- Boundary refactor DONE: `Image`/`source_over` relocated to a neutral
+  `crates/gothic-canvas`; `gothic-me` and `gothic-content` both depend on it, so
+  production no longer depends on `transliteration/` (boundary restored).
 
-- Phase 3 (transliteration, increment 1): `Game` ownership + leaf classes b/d +
-  HG primitives (branch `phase3-xlat`).
+## Next
+
+- Phase 3 increment 2: the HG sound engine (needs `gothic-me` to grow MMAPI
+  `Player`, R9) to retire the b/d stubs, then class `a`'s `d`-pack loader
+  (`read_packed_int_table`, the R8 per-operand-widening site), then `c` in chunks.
+- Eventually: the behavioral frame oracle (`docs/ORACLE.md`), the modern engine
+  + game, packaging.
 
 ## Open decisions (from the plan)
 

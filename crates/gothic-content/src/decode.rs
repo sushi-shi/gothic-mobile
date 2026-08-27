@@ -4,11 +4,11 @@
 //! depth, some with a `tRNS` transparency chunk. `png`'s `EXPAND` transformation
 //! turns those into 8-bit RGB (or RGBA when transparency is present) and
 //! `STRIP_16` guards the odd 16-bit input; the result is packed into
-//! [`gothic_me::Image`]'s `0xAARRGGBB` buffer. A malformed or unsupported PNG
+//! [`gothic_canvas::Image`]'s `0xAARRGGBB` buffer. A malformed or unsupported PNG
 //! returns `Err` (a message the caller wraps into a typed import error) rather
 //! than panicking (rulebook: parsers reject bad input, never coerce).
 
-use gothic_me::Image;
+use gothic_canvas::Image;
 use png::{ColorType, Transformations};
 
 /// Decode PNG bytes into an ARGB [`Image`]. Returns a human-readable reason on

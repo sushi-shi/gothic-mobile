@@ -1,8 +1,13 @@
-//! `javax.microedition.lcdui.Image` — an ARGB pixel buffer.
+//! A neutral 2D ARGB pixel buffer shared across the workspace.
 //!
-//! MIDP images are either immutable (decoded from PNG bytes) or mutable
-//! (`createImage(w, h)`, drawable through a `Graphics`). We model both as an
-//! owned ARGB8888 buffer; mutability is a runtime flag the drawing API checks.
+//! This is the one owner of the `Image` type and `source_over` compositing.
+//! It has no game or device-runtime semantics, so both the production content
+//! pipeline (`gothic-content`) and the transliteration device runtime
+//! (`gothic-me`, which surfaces it as `javax.microedition.lcdui.Image`) depend
+//! on it without production depending on the `transliteration/` tree.
+//!
+//! Images are either immutable (decoded from PNG bytes) or mutable
+//! (`createImage(w, h)`); mutability is a flag the drawing API checks.
 
 /// A packed 0xAARRGGBB pixel. MIDP's fully-opaque default is `0xFF000000`.
 pub type Argb = u32;

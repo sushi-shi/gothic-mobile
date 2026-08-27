@@ -40,22 +40,19 @@
 //!
 //! ## Boundary note
 //!
-//! The decoded sprite type is [`gothic_me::Image`] (the shared ARGB buffer), so
-//! this shipped `crates/` library currently depends on the `gothic-me` crate,
-//! which lives in the `transliteration/` tree. That crosses the
-//! "production must not depend on transliteration at runtime" boundary in
-//! `docs/REPOSITORY_STRUCTURE.md`; it is deliberate for now (the `Image` type is
-//! shared infrastructure) and flagged in `docs/CONTENT.md` for review — the type
-//! may later move to a neutral shared crate.
+//! The decoded sprite type is [`gothic_canvas::Image`] (the shared ARGB buffer),
+//! which lives in the neutral `gothic-canvas` crate — so this production library
+//! depends only on neutral shared crates and never on the `transliteration/`
+//! tree, honoring the boundary in `docs/REPOSITORY_STRUCTURE.md`.
 
 use std::collections::BTreeMap;
 use std::io::Read;
 
+use gothic_canvas::Image;
 use gothic_formats::lng::LngTable;
 use gothic_formats::mdl::MdlHeader;
 use gothic_formats::pack::{EventUrl, ImagePack, LangDescriptor, Palette};
 use gothic_formats::FormatError;
-use gothic_me::Image;
 use thiserror::Error;
 
 pub mod decode;

@@ -14,10 +14,10 @@ license.workspace = true
 [dependencies]
 # The Phase-1 bounded parsers this layer is built on.
 gothic-formats = { path = "../gothic-formats" }
-# The shared ARGB `Image` type the decoded sprites live in. NOTE: this pulls the
-# import layer's decoded-image type from the transliteration tree; see the module
-# docs and docs/CONTENT.md for the boundary note.
-gothic-me = { path = "../../transliteration/crates/gothic-me" }
+# The shared ARGB `Image` type the decoded sprites live in — the neutral
+# gothic-canvas crate, so this production layer does NOT depend on the
+# transliteration tree (REPOSITORY_STRUCTURE.md).
+gothic-canvas = { path = "../gothic-canvas" }
 thiserror = { workspace = true }
 zip = { workspace = true }
 png = { workspace = true }

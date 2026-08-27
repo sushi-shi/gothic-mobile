@@ -8,7 +8,7 @@
 //! implementation (they decide sprite flips/rotations and must match the
 //! original exactly, not a guess) — see `direct.rs`.
 
-use crate::image::{source_over, Image};
+use gothic_canvas::{source_over, Image};
 
 // MIDP anchor constants (javax.microedition.lcdui.Graphics).
 pub const HCENTER: i32 = 1;

@@ -71,14 +71,15 @@ Every language ships the same slot count per file — `MAIN`=499, `QUESTS`=72,
 `i` is the same concept across builds. Import asserts these counts; a table whose
 count disagrees is a decode error, not data.
 
-## Boundary note (for review)
+## Boundary note (resolved)
 
-Decoded sprites are `gothic_me::Image` (the shared ARGB buffer), so this shipped
-`crates/` library currently depends on `gothic-me`, which lives under
-`transliteration/`. That crosses the "production must not depend on
-transliteration at runtime" rule in `REPOSITORY_STRUCTURE.md`. It is deliberate
-for Phase 4a (the `Image` type is shared infrastructure and the task specifies
-it); the type may later move to a neutral shared crate to restore the boundary.
+Decoded sprites are `gothic_canvas::Image` (the shared ARGB buffer), which lives
+in the neutral `crates/gothic-canvas` crate. Both this production layer and the
+transliteration device runtime (`gothic-me`) depend on `gothic-canvas`, so
+production never depends on the `transliteration/` tree — the
+`REPOSITORY_STRUCTURE.md` boundary holds. (Phase 4a shipped depending on
+`gothic-me`; the `Image` type was relocated to `gothic-canvas` right after the
+Phase-3 lane landed.)
 
 ## Gates
 
