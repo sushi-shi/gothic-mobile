@@ -387,6 +387,80 @@ semantic = "menu_selected_index"
 evidence = "-1-sentinel highlighted menu-entry index tracked during menu layout (set to entry+1, cleared to -1); reset to -1 by c.enter_state(2). Distinct from the gameplay-active bool in_game (HG.j:Z)."
 confidence = "medium"
 
+# menu construction model, built by set_menu_state -> build_menu_strings (Phase-3 inc 5).
+[[classes.HG.field]]
+obf = "a"
+descriptor = "S"
+semantic = "current_menu_id"
+evidence = "short f40a, init -1; the current menu screen id, index into menus. Set by set_menu_state (m27g); cleared/read across build_menu_strings and the paint layer."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "[Ljava/lang/String;"
+semantic = "menu_item_strings"
+evidence = "String[] f43b sized to the menu row count; per-row rendered item label (null for a decorative row), built by build_menu_strings via localized_text_by_parts, cleared by clear_menu."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "c"
+descriptor = "[[Ljava/lang/String;"
+semantic = "menu_list_content"
+evidence = "String[][] f44c; per-list-row word-wrapped content lines, allocated only when a menu has list rows (50/103/104); cleared by clear_menu."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "p"
+descriptor = "I"
+semantic = "menu_row_count"
+evidence = "int f45p = menus[current_menu_id].length/4; the current menu's row count, set by build_menu_strings and measure_menu_height, zeroed by clear_menu."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "e"
+descriptor = "I"
+semantic = "menu_option_count"
+evidence = "int f46e; count of option (106/107) rows tallied by build_menu_strings. Distinct from the HG.e:[B context_register and HG.e:Z."
+confidence = "low"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[B"
+semantic = "menu_context_flags"
+evidence = "byte[] f47a; per-102-row on/off byte filled from context_byte_for_row (m20a) in build_menu_strings."
+confidence = "low"
+[[classes.HG.field]]
+obf = "l"
+descriptor = "I"
+semantic = "menu_scroll_baseline"
+evidence = "int l; the vertical scroll baseline set to menu_layout_y when a menu is built (l = A in m24a) and shifted by the menu scroll nav. Distinct from the HG.l:Z overlay flag hud_overlay_active."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "q"
+descriptor = "I"
+semantic = "menu_total_height"
+evidence = "int q = measure_menu_height(id); the menu's total content height for the scroll extent (q = g(s2) in m24a)."
+confidence = "low"
+[[classes.HG.field]]
+obf = "F"
+descriptor = "I"
+semantic = "menu_layout_x"
+evidence = "int F; the menu content rectangle x, computed by menu_layout and written into the canvas scroll regions."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "A"
+descriptor = "I"
+semantic = "menu_layout_y"
+evidence = "int A; the menu content rectangle y (top); copied to menu_scroll_baseline at build time."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "n"
+descriptor = "I"
+semantic = "menu_layout_w"
+evidence = "int n; the menu content rectangle width (canvas width minus margins)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "f"
+descriptor = "I"
+semantic = "menu_layout_h"
+evidence = "int f34f; the menu content rectangle height. Distinct from the HG.f:Z audio_ready flag."
+confidence = "medium"
+
 # --- methods: MIDlet lifecycle ---------------------------------------------
 [[classes.HG.method]]
 obf = "<init>"
@@ -461,6 +535,74 @@ obf = "a"
 descriptor = "()Z"
 semantic = "request_promo_url"
 evidence = "MIDlet.platformRequest(promo_url) when set."
+confidence = "high"
+
+# menu subsystem: construction + layout (Phase-3 inc 5).
+[[classes.HG.method]]
+obf = "g"
+descriptor = "(I)V"
+semantic = "set_menu_state"
+evidence = "jadx m27g: clear_menu(current_menu_id); current_menu_id = (short)i2; build_menu_strings((short)i2). Enters a menu screen and rebuilds its row model."
+confidence = "high"
+[[classes.HG.method]]
+obf = "j"
+descriptor = "(I)V"
+semantic = "clear_menu"
+evidence = "jadx m25j: f43b=null; f44c=null; f45p=0. Drops the previous menu's item/list arrays and count; the int arg (the current menu id) is unused."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(S)V"
+semantic = "build_menu_strings"
+evidence = "jadx m24a: runs menu_layout, then walks menus[id] building each selectable row's label via localized_text_by_parts, tallies list/102 rows, fills the 102 context flags, and computes the total height + default selection."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(S)Z"
+semantic = "menu_layout"
+evidence = "jadx a(short): computes the menu content rectangle (menu_layout_x/y/w/h) into the canvas scroll regions across three branches (type-6 framed / main menu id 0 / titled), then dispatches the per-menu-id content builder; returns keep-selection."
+confidence = "high"
+[[classes.HG.method]]
+obf = "g"
+descriptor = "(I)I"
+semantic = "measure_menu_height"
+evidence = "jadx g(int): sums the pixel heights of the menu rows (font-measured list/label rows) for the scroll extent; also refreshes menu_row_count."
+confidence = "high"
+[[classes.HG.method]]
+obf = "j"
+descriptor = "(I)I"
+semantic = "count_menu_rows"
+evidence = "jadx j(int): returns menus[i2].length/4, the number of 4-short rows in a menu. (Fills menu_row_count.)"
+confidence = "high"
+[[classes.HG.method]]
+obf = "d"
+descriptor = "(I)I"
+semantic = "default_menu_index"
+evidence = "jadx m22d: the row index of the first selectable entry (row type field in 100..=199), else -1."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I)B"
+semantic = "context_byte_for_row"
+evidence = "jadx m20a: maps a toggle-row argument to its on/off byte via test_context (radio slots 0/1/2/5/6)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(II)I"
+semantic = "find_menu_row_by_arg0"
+evidence = "the row index in menu i2 whose field-0 short equals i3, else -1; called a(0,383) by load_promo_url to place the promo row."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(IIIIII)V"
+semantic = "insert_menu_row"
+evidence = "splices a new 4-short row [i4,i5,i6,i7] into menu i2 at row i3 (grows the short[] by 4 via three arraycopy cases); called a(0,len+1,388,5,101,-1) by load_promo_url."
+confidence = "high"
+[[classes.HG.method]]
+obf = "j"
+descriptor = "()V"
+semantic = "reset_font_offsets"
+evidence = "jadx j(): c.f(0,0,0); c.f(1,-2,0); c.f(2,-2,0) — reset the three menu font-slot offsets."
 confidence = "high"
 
 # --- methods: random --------------------------------------------------------
@@ -2002,3 +2144,73 @@ descriptor = "([I[I)J"
 semantic = "squared_distance"
 evidence = "squared distance between two entities (long to avoid overflow)."
 confidence = "medium"
+
+# menu layout writers + boot save-times / engine build (Phase-3 inc 5).
+[[classes.c.method]]
+obf = "ac"
+descriptor = "()V"
+semantic = "load_save_times"
+evidence = "reads the 8-byte save timestamp (readLong) out of RMS slots 3 and 2 into save_time_slot3/2 when the slot store opens (o = save_slot_openable); faithful per-slot try/catch. Reached by boot_engine's tail."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIIII)V"
+semantic = "set_scroll_region"
+evidence = "stores a scroll region's content rectangle (x,y,w,h) into scroll_region_table[i2*11 + 6..9]. Driven by menu_layout."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(IIIIII)V"
+semantic = "set_scroll_region_bounds"
+evidence = "stores a scroll region's outer rectangle + style into scroll_region_table[i2*11 + 0..4] then marks it active (c(i2,true))."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(IZ)V"
+semantic = "set_scroll_active"
+evidence = "sets scroll_region_table[i2*11 + 5] to 1/0 (the region's active flag)."
+confidence = "high"
+[[classes.c.method]]
+obf = "f"
+descriptor = "(III)V"
+semantic = "set_font_slot"
+evidence = "stores font slot i2's (dx,dy) offset (and a constant 0) into font_offset_table[i2*3 + 0..2]."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(Z)I"
+semantic = "menu_header_height"
+evidence = "jadx m70a: derives the menu title-bar/content-top height from sprite_meta[1629] and the font-2 glyph height ((byte)((font_metrics[2]>>16)&255)), optionally adding a header band."
+confidence = "low"
+[[classes.c.method]]
+obf = "S"
+descriptor = "()V"
+semantic = "engine_build"
+evidence = "the boot engine-build op (boot_engine case 1): initialises the renderer/world/camera state, reaching the c simulation. A recorded boundary (a later engine/render increment)."
+confidence = "low"
+
+# menu layout tables + canvas dimensions (Phase-3 inc 5).
+[[classes.c.field]]
+obf = "f"
+descriptor = "[S"
+semantic = "scroll_region_table"
+evidence = "short[165] f107f — 15 scroll/layout regions of 11 shorts each; menu_layout writes a region's bounds. Distinct from c.f:[I (font_metrics)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "g"
+descriptor = "[S"
+semantic = "font_offset_table"
+evidence = "short[45] f108g — 15 font slots of 3 shorts [dx,dy,0]; written by set_font_slot. Distinct from c.g:[[I (def_g) and c.g:Ljava/lang/String; (boot_about_text)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "aC"
+descriptor = "I"
+semantic = "screen_width"
+evidence = "int aC = getWidth() (set in the c constructor); the canvas width read by the menu layout."
+confidence = "high"
+[[classes.c.field]]
+obf = "l"
+descriptor = "I"
+semantic = "screen_height"
+evidence = "int l = getHeight() (set in the c constructor); the canvas height read by the menu layout."
+confidence = "high"

@@ -1,0 +1,669 @@
+//! `HG` (GameShell) — the MENU subsystem: constructing a menu screen's model
+//! (`set_menu_state` -> `build_menu_strings`), the promo-URL load that also
+//! patches the main menu, and the layout/geometry helpers they drive.
+//!
+//! Implementation #1: strict transliteration. Provably the same program as the
+//! recovered Java, NOT idiomatic Rust — do not refactor (docs/TRANSLITERATION.md).
+//! Source: class `HG` (jadx/cfr `HG.java`).
+//!
+//! Increment 5 builds the menu MODEL/STATE — the per-row item labels
+//! (`menu_item_strings`, via the already-ported `localized_text_by_parts`), the
+//! row count (`menu_row_count`), the default selection (`menu_selected_index`),
+//! and the layout rectangle — and DEFERS pixel rendering. Three deep callees stay
+//! recorded boundaries (they reach the text-metrics / per-screen-content / sprite
+//! subsystems), never hit on the simple label-menu path this increment tests:
+//! * the per-menu-id CONTENT builders in `menu_layout`'s switch (save slots,
+//!   settings, dialogue — `m19b`/`m18a`/`m17b`/`p`/`m16f`/`n`/`i`/`f`/`k`/`o`);
+//! * the list-content WORD-WRAP in `build_menu_strings` (`f44c`, measured against
+//!   the device `Font`);
+//! * the font-MEASURE rows in `measure_menu_height` (same `Font` metrics).
+
+use gothic_jvm::{ishl, java_div, JavaError};
+
+use crate::game::Game;
+
+/// A deep menu callee this increment does not model (text metrics / per-screen
+/// content / sprite atlas). Panics only if a menu that needs it is built; the
+/// simple label-menu path never reaches one.
+macro_rules! boundary {
+    ($name:literal) => {
+        unimplemented!(concat!(
+            "boundary: ",
+            $name,
+            " — reaches the text-metrics / menu-content / sprite subsystem (a later increment)"
+        ))
+    };
+}
+
+/// `HG.j:(I)I` (jadx `j(int)`) — `count_menu_rows` (symbols name; this Rust fn is
+/// `menu_row_count` to read naturally — the semantic is distinct from the
+/// `menu_row_count` FIELD it fills). The number of 4-short rows in menu `i2`
+/// (`menus[i2].len() / 4`). Shape `[idiv, iadd, i2s, iinc]` (the body's `s2++`
+/// widen/narrow and the loop counter; the count itself is the array length / 4).
+pub fn menu_row_count(g: &Game, i2: i32) -> i32 {
+    let mut s2: i16 = 0; // short s2 = 0
+    let len = g.shell.menus[i2 as usize].len() as i32; // f38a[i2].length
+    let mut i3 = 0i32;
+    // for (i3 = 0; i3 < f38a[i2].length / 4; i3++) s2 = (short)(s2 + 1);
+    while i3 < java_div(len, 4).unwrap() {
+        s2 = (s2 as i32).wrapping_add(1) as i16; // (short)(s2 + 1)
+        i3 = i3.wrapping_add(1);
+    }
+    s2 as i32 // returned int (stored into f45p:I)
+}
+
+/// `HG.d:(I)I` (jadx `m22d`) — `default_menu_index`. The row index of the FIRST
+/// selectable entry (a row whose type field `menus[i2][(row<<2)+2]` is in
+/// `100..=199`), or -1 if none. Shape `[ishl, iadd, iinc]`.
+pub fn default_menu_index(g: &Game, i2: i32) -> i32 {
+    let mut i3 = -1; // int i3 = -1
+    let s_arr = &g.shell.menus[i2 as usize]; // sArr = f38a[i2]
+    let mut z2 = false;
+    let mut i4 = 0i32;
+    while !z2 {
+        let i5 = ishl(i4, 2).wrapping_add(2); // (i4 << 2) + 2
+        if i5 <= s_arr.len() as i32 {
+            let s2 = s_arr[i5 as usize] as i32; // sArr[i5] (widened)
+            if s2 > 99 && s2 < 200 {
+                i3 = i4;
+                z2 = true;
+            }
+        } else {
+            z2 = true;
+        }
+        i4 = i4.wrapping_add(1); // i4++
+    }
+    i3
+}
+
+/// `HG.a:(I)B` (jadx `m20a`) — `context_byte_for_row`. Map a toggle-row argument
+/// to its current on/off byte by querying `test_context` (the radio slots).
+/// Shape `[]`. A row argument outside the switch is off (0).
+pub fn context_byte_for_row(g: &Game, i2: i32) -> i8 {
+    // byte b2 = 0; switch (i2) { case k: if (m30b(slot)) b2 = 1; break; ... }
+    let on = match i2 {
+        0 => crate::shell_sound::test_context(g, 0),
+        1 => crate::shell_sound::test_context(g, 1),
+        2 => crate::shell_sound::test_context(g, 2),
+        7 => crate::shell_sound::test_context(g, 5),
+        8 => crate::shell_sound::test_context(g, 6),
+        9 => !crate::shell_sound::test_context(g, 6),
+        _ => false,
+    };
+    i8::from(on) // b2 (0, or 1 when the context test matched)
+}
+
+/// `HG.a:(II)I` — `find_menu_row_by_arg0`. The row index in menu `i2` whose
+/// field-0 short equals `i3`, or -1 (menu index out of range also -1). Shape
+/// `[iadd, idiv, iinc]`.
+pub fn find_menu_row_by_arg0(g: &Game, i2: i32, i3: i32) -> i32 {
+    if i2 < 0 || i2 >= g.shell.menus.len() as i32 {
+        return -1;
+    }
+    let s_arr = &g.shell.menus[i2 as usize];
+    let mut i4 = 0i32;
+    while i4 < s_arr.len() as i32 {
+        if s_arr[i4.wrapping_add(0) as usize] as i32 == i3 {
+            // sArr[i4 + 0] == i3
+            return java_div(i4, 4).unwrap(); // i4 / 4
+        }
+        i4 = i4.wrapping_add(4); // i4 += 4
+    }
+    -1
+}
+
+/// `HG.a:(IIIIII)V` — `insert_menu_row`. Splice a new 4-short row
+/// `[i4,i5,i6,i7]` into menu `i2` at row position `i3` (growing the `short[]` by
+/// 4 via three `arraycopy` cases). No-op if the menu index or byte offset is out
+/// of range. Shape `[imul, iadd, iadd, isub, iadd, i2s, iadd, i2s, iadd, i2s,
+/// iadd, i2s]`.
+pub fn insert_menu_row(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32, i6: i32, i7: i32) {
+    if i2 < 0 || i2 >= g.shell.menus.len() as i32 {
+        return;
+    }
+    let s_arr = g.shell.menus[i2 as usize].clone(); // short[] sArr = f38a[i2]
+    let i8 = i3.wrapping_mul(4); // int i8 = i3 * 4
+    if i8 < 0 || i8 > s_arr.len() as i32 {
+        return;
+    }
+    // short[] sArr2 = new short[sArr.length + 4];
+    let mut s_arr2 = vec![0i16; (s_arr.len() as i32).wrapping_add(4) as usize];
+    if i8 == 0 {
+        // arraycopy(sArr, 0, sArr2, 4, sArr.length)
+        s_arr2[4..4 + s_arr.len()].copy_from_slice(&s_arr);
+    } else if i8 == s_arr.len() as i32 {
+        // arraycopy(sArr, 0, sArr2, 0, sArr.length)
+        s_arr2[0..s_arr.len()].copy_from_slice(&s_arr);
+    } else {
+        let i8u = i8 as usize;
+        s_arr2[0..i8u].copy_from_slice(&s_arr[0..i8u]); // arraycopy(sArr,0,sArr2,0,i8)
+        let n = (s_arr.len() as i32).wrapping_sub(i8) as usize; // sArr.length - i8
+        let dst = i8.wrapping_add(4) as usize; // i8 + 4
+        s_arr2[dst..dst + n].copy_from_slice(&s_arr[i8u..i8u + n]);
+    }
+    s_arr2[i8.wrapping_add(0) as usize] = i4 as i16; // (short) i4
+    s_arr2[i8.wrapping_add(1) as usize] = i5 as i16;
+    s_arr2[i8.wrapping_add(2) as usize] = i6 as i16;
+    s_arr2[i8.wrapping_add(3) as usize] = i7 as i16;
+    g.shell.menus[i2 as usize] = s_arr2; // f38a[i2] = sArr2
+}
+
+/// `HG.j:()V` — `reset_font_offsets`. Reset the three menu font slots to their
+/// default `(dx, dy)` offsets. Shape `[]` (constants passed to `set_font_slot`).
+pub fn reset_font_offsets(g: &mut Game) {
+    crate::canvas::set_font_slot(g, 0, 0, 0); // c.f(0, 0, 0)
+    crate::canvas::set_font_slot(g, 1, -2, 0); // c.f(1, -2, 0)
+    crate::canvas::set_font_slot(g, 2, -2, 0); // c.f(2, -2, 0)
+}
+
+/// `HG.a:(S)Z` (jadx `a(short)`) — `menu_layout`. Compute the menu's content
+/// rectangle (`menu_layout_x/y/w/h`) into the canvas scroll regions, then run the
+/// per-menu-id content builder (a recorded boundary for the screens that reach
+/// deeper subsystems). Returns whether the caller should keep the current
+/// selection (true) rather than reset it to the default. Shape (all branches)
+/// `[idiv,iadd,idiv,idiv,iadd,isub,iadd,iadd,idiv,iadd,iadd,iadd,iadd,isub,idiv,
+/// iadd,iadd,iadd,iadd,iadd,imul,isub,isub,isub,isub,isub,iadd,isub,ishr,iand,
+/// i2b,iadd,iadd,iadd,iadd,imul,isub,isub,iadd,iadd,isub,iadd,isub,iadd,iadd,
+/// isub,ior,ior]`.
+///
+/// The three layout branches (a type-6 framed menu, the main menu id 0, and the
+/// default titled menu) and the `c.a`/`c.c`/`c.f` scroll writes are geometry
+/// (portable ints, no pixels). The per-id switch reaches the content builders.
+pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
+    // short[] sArr = f38a[s2]; short s3 = sArr[3];
+    let row0_type = g.shell.menus[s2 as usize][2]; // sArr[2]
+    let s3 = g.shell.menus[s2 as usize][3]; // sArr[3]
+                                            // boolean z2 = false — set true only by the (boundary) menu-19/21 arms, so on
+                                            // every reachable path here it stays false (keep-selection = no).
+    let z2 = false;
+    if row0_type == 6 && s3 == 1 {
+        // --- branch A: a full-screen framed menu ---
+        let sm = |k: usize, g: &Game| g.canvas.sprite_meta[k] as i32;
+        // F = f175b[1617] / f175b[1622];
+        let f = java_div(sm(1617, g), sm(1622, g)).unwrap();
+        g.shell.menu_layout_x = f;
+        // A = m70a(true) + 3;
+        let a_ = crate::canvas::menu_header_height(g, true).wrapping_add(3);
+        g.shell.menu_layout_y = a_;
+        // n = c.aC - ((f175b[1617]/f175b[1622]) + (f175b[1617]/f175b[1622]));
+        let d = java_div(sm(1617, g), sm(1622, g)).unwrap();
+        let n = g
+            .canvas
+            .screen_width
+            .wrapping_sub(d.wrapping_add(java_div(sm(1617, g), sm(1622, g)).unwrap()));
+        g.shell.menu_layout_w = n;
+        // f34f = c.l - ((m70a(true)+3) + ((((f175b[1607]+f175b[1387]) +
+        //         (f175b[1617]/f175b[1622])) + f175b[1640]) + 5));
+        let inner = crate::canvas::menu_header_height(g, true)
+            .wrapping_add(3)
+            .wrapping_add(
+                sm(1607, g)
+                    .wrapping_add(sm(1387, g))
+                    .wrapping_add(java_div(sm(1617, g), sm(1622, g)).unwrap())
+                    .wrapping_add(sm(1640, g))
+                    .wrapping_add(5),
+            );
+        let h = g.canvas.screen_height.wrapping_sub(inner);
+        g.shell.menu_layout_h = h;
+        // int i2 = (f175b[1650]/f175b[1655]) + 5;
+        let i2 = java_div(sm(1650, g), sm(1655, g)).unwrap().wrapping_add(5);
+        crate::canvas::set_scroll_region(g, 0, f.wrapping_add(i2), a_, n, h);
+        crate::canvas::set_scroll_region(g, 1, f.wrapping_add(i2), a_, n, h);
+    } else if g.shell.current_menu_id == 0 {
+        // --- branch B: the main menu (id 0) ---
+        let sm1750 = g.canvas.sprite_meta[1750] as i32;
+        let sm1486 = g.canvas.sprite_meta[1486] as i32;
+        let sm1640 = g.canvas.sprite_meta[1640] as i32;
+        g.shell.menu_layout_x = 17; // F = 17
+                                    // A = 20 + f175b[1750] + f175b[1486];
+        let a_ = 20i32.wrapping_add(sm1750).wrapping_add(sm1486);
+        g.shell.menu_layout_y = a_;
+        let f = g.shell.menu_layout_x;
+        // n = c.aC - (2 * F);
+        let n = g.canvas.screen_width.wrapping_sub(2i32.wrapping_mul(f));
+        g.shell.menu_layout_w = n;
+        // f34f = ((((c.l - 10) - 5) - f175b[1486]) - A) - (f175b[1640] + 5);
+        let h = g
+            .canvas
+            .screen_height
+            .wrapping_sub(10)
+            .wrapping_sub(5)
+            .wrapping_sub(sm1486)
+            .wrapping_sub(a_)
+            .wrapping_sub(sm1640.wrapping_add(5));
+        g.shell.menu_layout_h = h;
+        crate::canvas::set_scroll_region(g, 0, f, a_, n, h);
+        crate::canvas::set_scroll_region(g, 1, f, a_, n, h);
+    } else {
+        // --- branch C: a titled sub-menu ---
+        // int i3 = ((byte)((c.f[2] >> 16) & 255)) + 5;
+        let i3 =
+            ((gothic_jvm::ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32).wrapping_add(5);
+        let sm1728 = g.canvas.sprite_meta[1728] as i32;
+        let sm1486 = g.canvas.sprite_meta[1486] as i32;
+        let sm1640 = g.canvas.sprite_meta[1640] as i32;
+        g.shell.menu_layout_x = 17; // F = 17
+                                    // A = f175b[1728] + 8 + i3 + f175b[1486];
+        let a_ = sm1728.wrapping_add(8).wrapping_add(i3).wrapping_add(sm1486);
+        g.shell.menu_layout_y = a_;
+        let f = g.shell.menu_layout_x;
+        // n = c.aC - (2 * F);
+        let n = g.canvas.screen_width.wrapping_sub(2i32.wrapping_mul(f));
+        g.shell.menu_layout_w = n;
+        // f34f = ((c.l - 10) - ((A + f175b[1486]) + 4)) - (f175b[1640] + 5);
+        let h = g
+            .canvas
+            .screen_height
+            .wrapping_sub(10)
+            .wrapping_sub(a_.wrapping_add(sm1486).wrapping_add(4))
+            .wrapping_sub(sm1640.wrapping_add(5));
+        g.shell.menu_layout_h = h;
+        // c.c(2, F+2, f175b[1728]+6, n-4, i3, 28);
+        crate::canvas::set_scroll_region_bounds(
+            g,
+            2,
+            f.wrapping_add(2),
+            sm1728.wrapping_add(6),
+            n.wrapping_sub(4),
+            i3,
+            28,
+        );
+        crate::canvas::set_scroll_region(g, 0, f, a_, n, h);
+        crate::canvas::set_scroll_region(g, 1, f, a_, n, h);
+    }
+    // switch (s2) — the per-menu-id content builder.
+    match s2 {
+        1 => boundary!("menu_layout case 1: m19b menu-1 content builder"),
+        14 => boundary!("menu_layout case 14: m18a content builder"),
+        18 => {
+            g.shell.menu_flags = 0; // v = 0
+        }
+        19 => boundary!("menu_layout case 19: m17b content builder"),
+        20 => boundary!("menu_layout case 20: p content builder"),
+        21 => boundary!("menu_layout case 21: m16f content builder"),
+        22 => boundary!("menu_layout case 22: n content builder"),
+        23 => {
+            g.shell.menu_flags |= 8; // v |= 8
+            boundary!("menu_layout case 23: i content builder")
+        }
+        24 => boundary!("menu_layout case 24: f content builder"),
+        25 => {
+            g.shell.menu_flags |= 4; // v |= 4
+            boundary!("menu_layout case 25: k content builder")
+        }
+        26 => boundary!("menu_layout case 26: o content builder"),
+        _ => {} // 0 (main menu) and the rest: no per-id content builder.
+    }
+    reset_font_offsets(g); // j()
+    z2
+}
+
+/// `HG.g:(I)I` (jadx `g(int)`) — `measure_menu_height`. Sum the pixel heights of
+/// the menu's rows for the scroll extent. Simple label/decorative rows contribute
+/// 0; the font-MEASURED row types (`50/100..=105/108/109`) reach the text-metrics
+/// subsystem (a recorded boundary). Also refreshes `menu_row_count`. Shape
+/// `[ishl, iadd, iinc, iadd, iadd, iinc, ishl, iadd, iand, i2b, iadd, iadd, iadd,
+/// iadd, iadd, iinc]`.
+pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
+    let i_a = 0i32; // int iA = 0 — only the (boundary) measured rows add to it
+    g.shell.menu_row_count = menu_row_count(g, i2); // f45p = j(i2)
+    let f45p = g.shell.menu_row_count;
+    let mut i4 = 0i32;
+    while i4 < f45p {
+        let row_type = g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(2)) as usize];
+        match row_type {
+            50 | 100 | 101 | 102 | 103 | 104 | 105 | 108 | 109 => {
+                boundary!(
+                    "measure_menu_height: a font-measured row reaches the text-metrics subsystem"
+                )
+            }
+            _ => {} // 106/107 items and 2..6 decorative rows: no measured height.
+        }
+        i4 = i4.wrapping_add(1);
+    }
+    i_a
+}
+
+/// `HG.a:(S)V` (jadx `m24a`) — `build_menu_strings`. Construct the current menu's
+/// row model: run `menu_layout`, then walk `menus[current_menu_id]` building each
+/// selectable row's localized label (`localized_text_by_parts`), tallying the
+/// list rows and 102 rows, capturing the decorative-row cursors, filling the
+/// 102-row context flags, and finally the total height + default selection.
+/// Shape (see the ledger) — pure index/counter arithmetic. The list-row
+/// word-wrap (`f44c`) is a text-metrics boundary, hit only for a menu with
+/// list rows.
+pub fn build_menu_strings(g: &mut Game, s2: i16) {
+    let z_a = menu_layout(g, s2); // boolean zA = a(s2)
+    g.shell.menu_scroll_baseline = g.shell.menu_layout_y; // l = A
+    let f45p = menu_row_count(g, s2 as i32); // f45p = j(s2)
+    g.shell.menu_row_count = f45p;
+    // if (f43b == null || f43b.length != f45p) f43b = new String[f45p];
+    let realloc = match &g.shell.menu_item_strings {
+        None => true,
+        Some(v) => v.len() as i32 != f45p,
+    };
+    if realloc {
+        g.shell.menu_item_strings = Some(vec![None; f45p.max(0) as usize]);
+    }
+    let mut i2 = 0i32; // list-row (50/103/104) count
+    let mut i3 = 0i32; // 102-row count
+    g.shell.menu_option_count = 0; // f46e = 0
+    g.shell.menu_row3_f1 = -1; // E = -1
+    g.shell.menu_row2_f1 = -1; // s = -1
+    g.shell.menu_row3_f3 = -1; // z = -1
+    g.shell.menu_row2_f3 = -1; // r = -1
+    g.shell.menu_row3_f0 = -1; // y = -1
+    g.shell.menu_row2_f0 = -1; // t = -1
+
+    // for (short s3 = 0; s3 < f45p; s3++) — the row loop building f43b.
+    let mut s3: i16 = 0;
+    while (s3 as i32) < f45p {
+        let s4 = s3; // short s4 = s3
+        let base = ishl(s4 as i32, 2); // s4 << 2
+        let row_type = g.shell.menus[s2 as usize][(base.wrapping_add(2)) as usize];
+        let mut set_label = false; // default / case-102 fall-through
+        match row_type {
+            2 => {
+                // s = sArr[+1]; r = sArr[+3]; t = sArr[+0];
+                let row = &g.shell.menus[s2 as usize];
+                let f1 = row[(base.wrapping_add(1)) as usize] as i32;
+                let f3 = row[(base.wrapping_add(3)) as usize] as i32;
+                let f0 = row[base as usize] as i32;
+                g.shell.menu_row2_f1 = f1; // s
+                g.shell.menu_row2_f3 = f3; // r
+                g.shell.menu_row2_f0 = f0; // t
+            }
+            3 => {
+                // E = sArr[+1]; z = sArr[+3]; y = sArr[+0];
+                let row = &g.shell.menus[s2 as usize];
+                let f1 = row[(base.wrapping_add(1)) as usize] as i32;
+                let f3 = row[(base.wrapping_add(3)) as usize] as i32;
+                let f0 = row[base as usize] as i32;
+                g.shell.menu_row3_f1 = f1; // E
+                g.shell.menu_row3_f3 = f3; // z
+                g.shell.menu_row3_f0 = f0; // y
+            }
+            4..=6 => {} // cases 4, 5, 6: decorative, no label
+            50 | 103 | 104 => {
+                i2 = i2.wrapping_add(1);
+            }
+            102 => {
+                i3 = i3.wrapping_add(1);
+                set_label = true; // break -> falls through to f43b[s4] = a(s2, s4)
+            }
+            106 | 107 => {
+                g.shell.menu_option_count = g.shell.menu_option_count.wrapping_add(1); // f46e++
+                let label = crate::shell_localization::localized_text_by_parts(g, s2, s4);
+                g.shell.menu_item_strings.as_mut().unwrap()[s4 as usize] = Some(label);
+            }
+            _ => {
+                set_label = true;
+            }
+        }
+        if set_label {
+            let label = crate::shell_localization::localized_text_by_parts(g, s2, s4);
+            g.shell.menu_item_strings.as_mut().unwrap()[s4 as usize] = Some(label);
+        }
+        s3 = (s4 as i32).wrapping_add(1) as i16; // s3 = (short)(s4 + 1)
+    }
+
+    // if (i3 > 0) { fill f47a from the 102 rows via m20a }
+    if i3 > 0 {
+        let realloc_ctx = match &g.shell.menu_context_flags {
+            None => true,
+            Some(v) => v.len() as i32 != i3,
+        };
+        if realloc_ctx {
+            g.shell.menu_context_flags = Some(vec![0i8; i3.max(0) as usize]);
+        }
+        let mut i4 = 0i32;
+        let mut i5 = 0i32;
+        while i5 < f45p {
+            let b = ishl(i5, 2);
+            let rt = g.shell.menus[s2 as usize][(b.wrapping_add(2)) as usize];
+            if rt == 102 {
+                let arg1 = g.shell.menus[s2 as usize][(b.wrapping_add(1)) as usize] as i32;
+                let flag = context_byte_for_row(g, arg1); // m20a(sArr[(i5<<2)+1])
+                g.shell.menu_context_flags.as_mut().unwrap()[i4 as usize] = flag;
+                i4 = i4.wrapping_add(1);
+            }
+            i5 = i5.wrapping_add(1);
+        }
+    }
+
+    // if (i2 > 0) { build f44c list content by word-wrapping to the font } — a
+    // text-metrics boundary, reached only for a menu with list rows.
+    if i2 > 0 {
+        boundary!("build_menu_strings: list-content word-wrap (f44c via a(...,Font,...))")
+    }
+
+    // q = g((int) s2);
+    g.shell.menu_total_height = measure_menu_height(g, s2 as i32);
+    // if (!zA) f41j = m22d((int) s2);
+    if !z_a {
+        g.shell.menu_selected_index = default_menu_index(g, s2 as i32);
+    }
+    // Validate the selection; snap back to the default if it is out of range or
+    // not a selectable (100..=199) row. (`||` short-circuits before the array
+    // read exactly as Java does.)
+    let f41j = g.shell.menu_selected_index;
+    let menu_len = g.shell.menus[s2 as usize].len() as i32; // f38a[s2].length
+    let idx2 = f41j.wrapping_mul(4).wrapping_add(2); // (f41j * 4) + 2
+    let out_of_range = f41j < 0 || idx2 >= menu_len || {
+        let t = g.shell.menus[s2 as usize][idx2 as usize] as i32;
+        t <= 99 || t >= 200
+    };
+    if out_of_range {
+        g.shell.menu_selected_index = default_menu_index(g, s2 as i32);
+    }
+}
+
+/// `HG.j:(I)V` (jadx `m25j`) — `clear_menu`. Drop the previous menu's row model
+/// (its item/list arrays and count). The int arg (the caller passes the current
+/// menu id, a side-effect-free field read) is unused. Shape `[]`.
+pub fn clear_menu(g: &mut Game) {
+    g.shell.menu_item_strings = None; // f43b = null
+    g.shell.menu_list_content = None; // f44c = null
+    g.shell.menu_row_count = 0; // f45p = 0
+}
+
+/// `HG.g:(I)V` (jadx `m27g`) — `set_menu_state`. Enter menu screen `i2`: clear
+/// the previous menu, set the current id, and (re)build its row model. Shape
+/// `[i2s]` (the `(short) i2` narrow).
+pub fn set_menu_state(g: &mut Game, i2: i32) {
+    let s2 = i2 as i16; // short s2 = (short) i2
+    clear_menu(g); // m25j((int) f40a)
+    g.shell.current_menu_id = s2; // f40a = s2
+    build_menu_strings(g, s2); // m24a(s2)
+}
+
+/// `HG.g:()V` — `load_promo_url`. Read the `/mi` promo string (u16 length +
+/// Latin-1 bytes) into `promo_url`; a missing/short/failed read leaves it null.
+/// If a URL was found, patch the main menu (id 0): insert a promo row at the end
+/// (or after the row tagged 383). Shape `[iand, ishl, iand, ior, idiv, isub,
+/// iadd]`. The `getResourceAsStream`/`read`/`close` are wrapped in a swallowing
+/// `try/catch` exactly as the original.
+pub fn load_promo_url(g: &mut Game) {
+    g.shell.promo_url = None; // b = null
+    let _swallow: Result<(), JavaError> = (|| {
+        // getResourceAsStream("/mi"): a missing resource makes the stream null,
+        // so the first read NPEs (caught).
+        let bytes = match g.shell.resources.get("/mi") {
+            Some(b) => b.clone(),
+            None => return Err(JavaError::NullPointer),
+        };
+        let mut src = crate::jio::ByteSource::new(bytes);
+        let mut b_arr = [0i8; 2];
+        src.read(&mut b_arr, 0, 2); // in.read(bArr, 0, 2)
+                                    // int i2 = ((bArr[0] & 255) << 8) | (bArr[1] & 255);
+        let i2 = ishl(b_arr[0] as i32 & 255, 8) | (b_arr[1] as i32 & 255);
+        if i2 > 0 {
+            let mut b_arr2 = vec![0i8; i2 as usize]; // new byte[i2]
+            if src.read(&mut b_arr2, 0, i2 as usize) == i2 {
+                g.shell.promo_url = Some(crate::jio::string_latin1(&b_arr2)); // new String(bArr2)
+            }
+        }
+        Ok(())
+    })();
+    // if (b != null) { patch the main menu }
+    if g.shell.promo_url.is_some() {
+        let i_a = find_menu_row_by_arg0(g, 0, 383); // a(0, 383)
+        let mut length = i_a;
+        if i_a == -1 {
+            // length = (f38a[0].length / 4) - 1;
+            let len = g.shell.menus[0].len() as i32;
+            length = java_div(len, 4).unwrap().wrapping_sub(1);
+        }
+        // a(0, length + 1, 388, 5, 101, -1);
+        insert_menu_row(g, 0, length.wrapping_add(1), 388, 5, 101, -1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::class_init::class_init_all;
+    use crate::shell_localization::localized_text;
+
+    /// Seed the layout inputs the menu build reads (sprite metrics up to index
+    /// 1750, and the canvas dimensions).
+    fn seed_layout_inputs(g: &mut Game) {
+        g.canvas.sprite_meta = vec![0i16; 2000];
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+    }
+
+    /// Install the localized MAIN table (id 0), with the given `(index, text)`
+    /// entries — the labels the menu rows resolve to.
+    fn seed_main_table(g: &mut Game, entries: &[(usize, &str)]) {
+        let max = entries.iter().map(|(i, _)| *i).max().unwrap_or(0);
+        let mut table = vec![None; max + 1];
+        for (i, t) in entries {
+            table[*i] = Some((*t).to_string());
+        }
+        g.shell.language_strings[0] = Some(table);
+    }
+
+    #[test]
+    fn set_menu_state_builds_the_main_menu_model() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        seed_layout_inputs(&mut g);
+        seed_main_table(
+            &mut g,
+            &[(10, "New Game"), (11, "Continue"), (12, "Options")],
+        );
+        // The main menu (id 0): three selectable type-107 rows, each field-0 the
+        // label id (rows of 4 shorts: [labelId, arg1, type, arg3]).
+        g.shell.menus = vec![vec![10, 0, 107, 0, 11, 0, 107, 0, 12, 0, 107, 0]];
+        // Perturb the selection so the build's default-index computation is visible.
+        g.shell.menu_selected_index = 99;
+        g.shell.current_menu_id = -1;
+
+        set_menu_state(&mut g, 0);
+
+        // The current menu id is now 0.
+        assert_eq!(g.shell.current_menu_id, 0);
+        // Item count == the three rows.
+        assert_eq!(g.shell.menu_row_count, 3);
+        // The three item labels, taken from the localized MAIN table.
+        let items = g
+            .shell
+            .menu_item_strings
+            .clone()
+            .expect("menu item strings built");
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].as_deref(), Some("New Game"));
+        assert_eq!(items[1].as_deref(), Some("Continue"));
+        assert_eq!(items[2].as_deref(), Some("Options"));
+        // Cross-check each label against localized_text directly (the labels are
+        // resolved through the shared table, not hard-coded).
+        assert_eq!(items[0], Some(localized_text(&mut g, 10)));
+        assert_eq!(items[2], Some(localized_text(&mut g, 12)));
+        // Default selection = the first selectable row (0).
+        assert_eq!(g.shell.menu_selected_index, 0);
+        // The layout ran (main-menu branch: x = 17) and the scroll baseline == top.
+        assert_eq!(g.shell.menu_layout_x, 17);
+        assert_eq!(g.shell.menu_scroll_baseline, g.shell.menu_layout_y);
+    }
+
+    #[test]
+    fn build_skips_decorative_rows_and_selects_the_first_item() {
+        // R3 control: a leading decorative (type-4) row is NOT an item — its label
+        // slot stays null — and the default selection is the FIRST selectable row
+        // (index 1), proving default_menu_index scans rather than returning 0 and
+        // that the label loop skips decorative rows. Perturbing either would flip
+        // this assertion.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        seed_layout_inputs(&mut g);
+        seed_main_table(&mut g, &[(11, "Continue")]);
+        // Row 0: type 4 (decorative). Row 1: type 107 (item, label id 11).
+        g.shell.menus = vec![vec![0, 0, 4, 0, 11, 0, 107, 0]];
+        g.shell.menu_selected_index = 99;
+
+        set_menu_state(&mut g, 0);
+
+        assert_eq!(g.shell.menu_row_count, 2);
+        let items = g.shell.menu_item_strings.clone().unwrap();
+        assert!(items[0].is_none(), "the decorative row 0 has no label");
+        assert_eq!(items[1].as_deref(), Some("Continue"));
+        assert_eq!(
+            g.shell.menu_selected_index, 1,
+            "the first selectable row is index 1, not 0"
+        );
+    }
+
+    #[test]
+    fn load_promo_url_reads_mi_and_appends_the_promo_row() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        // Main menu with two rows, none tagged 383, so the promo row appends.
+        g.shell.menus = vec![vec![1, 0, 100, 0, 2, 0, 100, 0]];
+        // /mi = u16 length + Latin-1 URL bytes.
+        let url = b"http://x";
+        let mut mi: Vec<i8> = vec![((url.len() >> 8) & 0xFF) as i8, (url.len() & 0xFF) as i8];
+        mi.extend(url.iter().map(|&b| b as i8));
+        g.shell.resources.insert("/mi".to_string(), mi);
+
+        load_promo_url(&mut g);
+
+        assert_eq!(g.shell.promo_url.as_deref(), Some("http://x"));
+        // find_menu_row_by_arg0(0,383) == -1 -> length = (8/4)-1 = 1 -> insert at
+        // row 2 (the end): the menu grows by one 4-short row [388,5,101,-1].
+        assert_eq!(g.shell.menus[0].len(), 12);
+        assert_eq!(&g.shell.menus[0][8..12], &[388, 5, 101, -1]);
+    }
+
+    #[test]
+    fn load_promo_url_without_mi_leaves_the_menu_untouched() {
+        // R3 control: with no /mi resource the read NPEs (swallowed), promo_url
+        // stays null, and the menu is NOT patched — proving the insert is gated on
+        // a URL actually being read.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.shell.menus = vec![vec![1, 0, 100, 0]];
+
+        load_promo_url(&mut g);
+
+        assert!(g.shell.promo_url.is_none());
+        assert_eq!(g.shell.menus[0].len(), 4, "no promo URL -> no inserted row");
+    }
+
+    #[test]
+    fn insert_menu_row_splices_at_the_front_middle_and_end() {
+        // The three arraycopy cases: insert before, between, and after existing
+        // rows, each growing the table by exactly one 4-short row.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.shell.menus = vec![vec![1, 1, 1, 1, 2, 2, 2, 2]]; // two rows
+        insert_menu_row(&mut g, 0, 1, 9, 9, 9, 9); // between row 0 and row 1
+        assert_eq!(g.shell.menus[0], vec![1, 1, 1, 1, 9, 9, 9, 9, 2, 2, 2, 2]);
+        insert_menu_row(&mut g, 0, 0, 7, 7, 7, 7); // at the front
+        assert_eq!(&g.shell.menus[0][0..4], &[7, 7, 7, 7]);
+        // Out-of-range row offset is a no-op (faithful guard).
+        let before = g.shell.menus[0].len();
+        insert_menu_row(&mut g, 0, 99, 0, 0, 0, 0);
+        assert_eq!(g.shell.menus[0].len(), before);
+    }
+}

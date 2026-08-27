@@ -110,9 +110,29 @@ Port bottom-up so a callee is always already ported; consult
   `hud_overlay_active` (`HG.l:Z`, medium), `menu_flags` (`HG.v:I`, low),
   `menu_selected_index` (`HG.j:I`, medium); `magnitude_lut` (`c.B:[I`, low); and
   the two boot strings `boot_version_text` (`c.e:String`) / `boot_about_text`
-  (`c.g:String`), all low confidence. `set_menu_state` (`HG.m27g`),
-  `load_sprite_frame` (`c.l:(I)Z`), `HG.g`, `c.ac`, `c.S`, `c.s` are named but stay
-  boundaries (the menu/engine-build increment).
+  (`c.g:String`), all low confidence.
+- **`c` MENU subsystem transliterated** (increment 5): the menu construction
+  surface is now named and ported — `set_menu_state` (`HG.g:(I)V`, m27g),
+  `clear_menu` (`HG.j:(I)V`, m25j), `build_menu_strings` (`HG.a:(S)V`, m24a),
+  `menu_layout` (`HG.a:(S)Z`), `measure_menu_height` (`HG.g:(I)I`),
+  `count_menu_rows` (`HG.j:(I)I`; the Rust fn reads `menu_row_count`, renamed in
+  the ledger to avoid the `menu_row_count` FIELD clash), `default_menu_index`
+  (`HG.d:(I)I`, m22d), `context_byte_for_row` (`HG.a:(I)B`, m20a),
+  `find_menu_row_by_arg0` (`HG.a:(II)I`), `insert_menu_row` (`HG.a:(IIIIII)V`),
+  `reset_font_offsets` (`HG.j:()V`), `load_promo_url` (`HG.g:()V`), and
+  `load_save_times` (`c.ac:()V`). The `c` layout writers `set_scroll_region`
+  (`c.a:(IIIII)V`), `set_scroll_region_bounds` (`c.c:(IIIIII)V`),
+  `set_scroll_active` (`c.c:(IZ)V`), `set_font_slot` (`c.f:(III)V`), and
+  `menu_header_height` (`c.a:(Z)I`, m70a) are ported. New field homes named: the
+  menu-construction statics on `GameShell` (`current_menu_id` `a:S`,
+  `menu_item_strings` `b:[Ljava/lang/String;`, `menu_list_content`
+  `c:[[Ljava/lang/String;`, `menu_row_count` `p:I`, `menu_option_count` `e:I`,
+  `menu_context_flags` `a:[B`, `menu_scroll_baseline` `l:I`, `menu_total_height`
+  `q:I`, `menu_layout_x/y/w/h` `F/A/n/f:I`) and the layout tables on `GameCanvas`
+  (`scroll_region_table` `f:[S`, `font_offset_table` `g:[S`, `screen_width`
+  `aC:I`, `screen_height` `l:I`). `load_sprite_frame` (`c.l:(I)Z`) and
+  `engine_build` (`c.S:()V`) / `c.s` stay boundaries (the render / engine-build
+  increment). `validate_symbols --check` = **341** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator

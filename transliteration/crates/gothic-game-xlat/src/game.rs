@@ -209,6 +209,54 @@ pub struct GameShell {
     /// `HG.b: [I` — the item/entity record currently detailed.
     pub info_subject_item: Option<Vec<i32>>,
 
+    // --- menu construction (set_menu_state -> build_menu_strings, inc 5) ---
+    /// `HG.a: S` (jadx `f40a`, init -1) — the current menu screen id; indexes
+    /// `menus`. Set by `set_menu_state`; -1 means no menu is shown.
+    pub current_menu_id: i16,
+    /// `HG.b: [Ljava/lang/String;` (jadx `f43b`) — the per-row rendered menu item
+    /// labels (`None` for a decorative row). `None` (whole array) = null. Rebuilt
+    /// by `build_menu_strings`; cleared by `clear_menu`.
+    pub menu_item_strings: Option<Vec<Option<String>>>,
+    /// `HG.c: [[Ljava/lang/String;` (jadx `f44c`) — per-list-row word-wrapped
+    /// content lines; allocated only when the menu has list rows (the fill is a
+    /// recorded text-metrics boundary). Cleared by `clear_menu`.
+    pub menu_list_content: Option<Vec<Vec<Option<String>>>>,
+    /// `HG.p: I` (jadx `f45p`) — the current menu's row count (`menus[id].len/4`).
+    pub menu_row_count: i32,
+    /// `HG.e: I` (jadx `f46e`) — count of option (106/107) rows in the menu.
+    /// Distinct from the `HG.e: [B` context register and `HG.e: Z` audio flag.
+    pub menu_option_count: i32,
+    /// `HG.a: [B` (jadx `f47a`) — per-102-row context-flag byte (from `m20a`);
+    /// `None` = null (allocated only when the menu has 102 rows).
+    pub menu_context_flags: Option<Vec<i8>>,
+    /// `HG.l: I` (jadx `l`) — vertical scroll baseline (set to `menu_layout_y`
+    /// when a menu is built). Distinct from the `HG.l: Z` overlay flag
+    /// `hud_overlay_active` (a different field, same obfuscated letter).
+    pub menu_scroll_baseline: i32,
+    /// `HG.q: I` — the menu's total content height (from `measure_menu_height`).
+    pub menu_total_height: i32,
+    /// `HG.F: I` — menu layout rectangle x.
+    pub menu_layout_x: i32,
+    /// `HG.A: I` — menu layout rectangle y (top).
+    pub menu_layout_y: i32,
+    /// `HG.n: I` — menu layout rectangle width.
+    pub menu_layout_w: i32,
+    /// `HG.f: I` (jadx `f34f`) — menu layout rectangle height. Distinct from the
+    /// `HG.f: Z` audio flag `audio_ready`.
+    pub menu_layout_h: i32,
+    /// `HG.t: I` / `HG.s: I` / `HG.r: I` (init -1) — field 0/1/3 of the FIRST
+    /// type-2 decorative menu row (`build_menu_strings` case 2). Roles unresolved
+    /// (consumed only by the unported paint); reset to -1 each build. Low.
+    pub menu_row2_f0: i32,
+    pub menu_row2_f1: i32,
+    pub menu_row2_f3: i32,
+    /// `HG.y: I` / `HG.E: I` / `HG.z: I` (init -1) — field 0/1/3 of the FIRST
+    /// type-3 decorative menu row (`build_menu_strings` case 3). Roles
+    /// unresolved; reset to -1 each build. Low.
+    pub menu_row3_f0: i32,
+    pub menu_row3_f1: i32,
+    pub menu_row3_f3: i32,
+
     // --- platform + context register + singletons ---
     /// `HG.a: Ljava/util/Random;` — the single RNG behind `random_*`.
     pub rng: JavaRandom,
@@ -416,6 +464,19 @@ pub struct GameCanvas {
     pub fonts: Vec<Option<Unmodeled>>,
     /// `c.f: [I` — per-font packed metrics.
     pub font_metrics: Vec<i32>,
+    /// `c.f: [S` (jadx `f107f`, `new short[165]`) — 15 scroll/layout regions of
+    /// 11 shorts each; the menu layout writes a region's bounds (`set_scroll_*`).
+    /// Distinct field from `c.f: [I` (font_metrics), same obfuscated letter.
+    pub scroll_region_table: Vec<i16>,
+    /// `c.g: [S` (jadx `f108g`, `new short[45]`) — 15 font slots of 3 shorts
+    /// `[dx, dy, 0]`; written by `set_font_slot` (`c.f:(III)V`). Distinct from
+    /// `c.g: [[I` (def_g) and `c.g: Ljava/lang/String;` (boot_about_text).
+    pub font_offset_table: Vec<i16>,
+    /// `c.aC: I` — canvas width (`getWidth()` in the `c` constructor); read by the
+    /// menu layout. Not set by `<clinit>` (0 default) — a host/test supplies it.
+    pub screen_width: i32,
+    /// `c.l: I` — canvas height (`getHeight()`); read by the menu layout.
+    pub screen_height: i32,
     /// `c.q: I` — camera pixel X.
     pub camera_x: i32,
     /// `c.c: I` — camera pixel Y.

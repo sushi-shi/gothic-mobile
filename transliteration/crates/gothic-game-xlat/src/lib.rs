@@ -16,7 +16,11 @@
 //! - **Preserved defects / exceptions:** faithful `try/catch` → `Result`;
 //!   unguarded throws → panic.
 //!
-//! Ported through Phase 3 increment 4: the `Game` ownership backbone +
+//! Ported through Phase 3 increment 5 (the [`shell_menu`] MENU subsystem —
+//! `set_menu_state`/`build_menu_strings`/`menu_layout` construct a main-menu
+//! STATE, retiring the `enter_state(5)` and `boot_engine` menu boundaries;
+//! `load_save_times` + `ByteSource::read_long`). Earlier increments: the
+//! `Game` ownership backbone +
 //! `<clinit>`s; classes `b`/`d` in full; the `HG` leaf primitives (random,
 //! resource access, RMS/`ByteArray`-stream save serialization, `.lng`
 //! localization); the whole `HG` **MMAPI sound engine** ([`shell_sound`], on the
@@ -27,9 +31,11 @@
 //! ([`canvas`]: `set_state`/`enter_state` with all three dispatch arms,
 //! `reset_key_release_state`, `load_master_data`, and `boot_engine`'s prefix) —
 //! so a full `b.run` executes the load path end-to-end. The remaining boundaries
-//! pull in the big `c` simulation (the level build + the menu subsystem) and the
-//! procedural generator (see [`world`], [`canvas`], and docs/PORT_PROGRESS.md).
-//! Only the host capability `host_sleep_ms` remains in [`stubs`].
+//! pull in the menu PIXEL layer (paint + text metrics + the sprite atlas
+//! `load_sprite_frame`), the big `c` simulation (the level build + `engine_build`),
+//! and the procedural generator (see [`world`], [`canvas`], [`shell_menu`], and
+//! docs/PORT_PROGRESS.md). Only the host capability `host_sleep_ms` remains in
+//! [`stubs`].
 
 pub mod background_ticker;
 pub mod canvas;
@@ -40,6 +46,7 @@ pub mod jrandom;
 pub mod level_load_task;
 pub mod rms;
 pub mod shell_localization;
+pub mod shell_menu;
 pub mod shell_random;
 pub mod shell_resource;
 pub mod shell_serialization;

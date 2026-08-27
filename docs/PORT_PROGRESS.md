@@ -325,6 +325,101 @@ reuses `language_table_wanted` (`HG.a:[Z`).
 - **Clock threading** (`level_load_task.rs`): the existing full-`b.run`
   end-to-end test still passes with `set_state(g, 3/6, clock)`.
 
+## Increment 5 (Phase 3)
+
+The **MENU subsystem** (`shell_menu.rs`, new) — retire the two menu boundaries
+increment 4 recorded: `enter_state(5)`'s arm and `boot_engine`'s tail. The game
+now reaches a CONSTRUCTED main-menu STATE: `set_menu_state(0)` builds the row
+model (item labels via the already-ported `localized_text_by_parts`, the row
+count, the default selection, and the layout rectangle). Pixel rendering is
+DEFERRED — three deep callees stay precise boundaries. Also ports `c.ac`
+(`load_save_times`) + `ByteSource::read_long` (inc-5a, committed first).
+
+### HG — GameShell (menu construction, `shell_menu.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `HG.g:(I)V` (m27g) | `set_menu_state` | ported | `clear_menu; current_menu_id = (short)i2; build_menu_strings`. shape `[i2s]`. |
+| `HG.j:(I)V` (m25j) | `clear_menu` | ported | Nulls `menu_item_strings`/`menu_list_content`, zeroes `menu_row_count`. Int arg unused. shape `[]`. |
+| `HG.a:(S)V` (m24a) | `build_menu_strings` | ported (+1 boundary) | Runs `menu_layout`, builds each row's label (`localized_text_by_parts`), tallies list/102 rows, fills the 102 context flags, then `measure_menu_height` + default-selection validation. The list-content word-wrap (`f44c`) is a boundary (`i2 > 0`). |
+| `HG.a:(S)Z` (a(short)) | `menu_layout` | ported (+per-id boundaries) | Three layout branches (type-6 framed / main-menu 0 / titled) write `menu_layout_x/y/w/h` into the scroll regions; the per-menu-id content switch is boundaries (case 18 `menu_flags=0` ported). Big shape (ledger in source). |
+| `HG.g:(I)I` (g(int)) | `measure_menu_height` | ported (+boundary) | Refreshes `menu_row_count`; font-measured rows (`50/100..=105/108/109`) are a text-metrics boundary; simple rows contribute 0. |
+| `HG.j:(I)I` (j(int)) | `count_menu_rows` | ported | `menus[i2].len()/4`. shape `[idiv,iadd,i2s,iinc]`. (Rust fn `menu_row_count`; symbols name `count_menu_rows` to avoid the `menu_row_count` FIELD clash, D20.) |
+| `HG.d:(I)I` (m22d) | `default_menu_index` | ported | First selectable row (type 100..=199), else -1. shape `[ishl,iadd,iinc]`. |
+| `HG.a:(I)B` (m20a) | `context_byte_for_row` | ported | Toggle-row on/off via `test_context`. shape `[]`. |
+| `HG.a:(II)I` | `find_menu_row_by_arg0` | ported | Row whose field-0 == arg, else -1. shape `[iadd,idiv,iinc]`. |
+| `HG.a:(IIIIII)V` | `insert_menu_row` | ported | Splice a 4-short row (3 arraycopy cases). shape `[imul,iadd,iadd,isub,iadd,i2s×4…]`. |
+| `HG.j:()V` (j()) | `reset_font_offsets` | ported | `set_font_slot(0,0,0)/(1,-2,0)/(2,-2,0)`. shape `[]`. |
+| `HG.g:()V` | `load_promo_url` | ported | `/mi` promo (u16 len + Latin-1) into `promo_url`, then the `find_menu_row_by_arg0`/`insert_menu_row` main-menu patch. shape `[iand,ishl,iand,ior,idiv,isub,iadd]`. |
+
+### c — GameCanvas (layout writers + boot tail, `canvas.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.ac:()V` | `load_save_times` | ported | Reads the slot-3/2 save timestamp longs (`begin_load_buffer` + `read_long`) under a per-slot try/catch; `c.o` = `save_slot_openable`. shape `[]`. (inc-5a) |
+| `c.a:(IIIII)V` | `set_scroll_region` | ported | Store region content rect into `scroll_region_table[i*11+6..9]`. |
+| `c.c:(IIIIII)V` | `set_scroll_region_bounds` | ported | Region outer rect + `set_scroll_active`. |
+| `c.c:(IZ)V` | `set_scroll_active` | ported | `scroll_region_table[i*11+5] = 1/0`. |
+| `c.f:(III)V` | `set_font_slot` | ported | `font_offset_table[i*3+0..2]`. |
+| `c.a:(Z)I` (m70a) | `menu_header_height` | ported | Header/content-top height from `sprite_meta[1629]` + font-2 glyph height. shape `[ishr,iand,i2b,iadd,iadd,iadd]`. |
+
+### c — recorded boundaries this increment
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.l:(I)Z` (m85c) | `load_sprite_frame` | sprite atlas / pixel | `Image.createImage`, `.off` offset tables, per-frame region math. Reached by `enter_state(5)`'s `l(159)` and boot case 1. Deferred to a render increment. |
+| `c.S:()V` | `engine_build` | c simulation | `boot_engine` case 1's first call (then `c.s()` / ported `init_audio` / `load_sprite_frame(159)`). Renderer/world init — a later engine increment. |
+
+### Retired boundaries
+
+- **`enter_state(5)` arm** (inc-4 D17): now runs `set_menu_state(0)` (builds the
+  full menu model) then reaches only the `load_sprite_frame(159)` sprite boundary.
+- **`boot_engine` tail** (inc-4 D17): `HG.g()` (`load_promo_url` + menu patch) and
+  `c.ac()` (`load_save_times`) are ported; only the case-1 engine build (`c.S`
+  first) remains a boundary.
+
+### New owner fields (R4)
+
+`GameShell` gained the menu-construction statics — `current_menu_id` (`a:S`),
+`menu_item_strings` (`b:[Ljava/lang/String;`), `menu_list_content`
+(`c:[[Ljava/lang/String;`), `menu_row_count` (`p:I`), `menu_option_count`
+(`e:I`), `menu_context_flags` (`a:[B`), `menu_scroll_baseline` (`l:I`, distinct
+from the `l:Z` overlay flag), `menu_total_height` (`q:I`), and the layout rect
+`menu_layout_x/y/w/h` (`F:I`/`A:I`/`n:I`/`f:I`, the last distinct from the `f:Z`
+audio flag) — all now in `symbols.toml`. `GameCanvas` gained `scroll_region_table`
+(`f:[S`), `font_offset_table` (`g:[S`), `screen_width` (`aC:I`), `screen_height`
+(`l:I`), also in `symbols.toml`; `save_time_slot3/2` (`c.d:J`/`c.a:J`) already
+had homes. The six decorative-row cursors `menu_row2_f0/1/3` + `menu_row3_f0/1/3`
+(`HG.t/s/r:I` and `HG.y/E/z:I`) are behavioral homes recorded here (D21), not yet
+`symbols.toml` (very low confidence — write-only layout scratch consumed by the
+unported paint). `class_init` sets `current_menu_id = -1` + the six cursors -1,
+and allocates `scroll_region_table[165]` / `font_offset_table[45]`.
+
+### Increment 5 verification
+
+- **Main-menu model** (`shell_menu.rs`): a synthetic id-0 menu of three type-107
+  rows over a localized MAIN table — `set_menu_state(0)` yields `current_menu_id
+  = 0`, `menu_row_count = 3`, the three item labels (cross-checked against
+  `localized_text` directly), and `menu_selected_index = 0`; the layout ran
+  (branch-B `menu_layout_x = 17`, `menu_scroll_baseline == menu_layout_y`). R3:
+  proven RED by a `default_menu_index` scan-start perturbation and by a label
+  store-index perturbation.
+- **Decorative-row control** (`shell_menu.rs`): a leading type-4 row has no label
+  and the default selection is the first SELECTABLE row (index 1) — R3 control
+  proving `default_menu_index` scans (proven red by the same perturbation).
+- **Promo patch** (`shell_menu.rs`): `/mi` read into `promo_url` + one appended
+  promo row `[388,5,101,-1]`; control: no `/mi` leaves the menu untouched (NPE
+  swallowed). `insert_menu_row` front/middle/end + out-of-range no-op.
+- **`enter_state(5)`** (`canvas.rs`): builds the menu then hits the
+  `load_sprite_frame(159)` boundary (should-panic `"boundary"` proves the build
+  did not panic).
+- **`boot_engine`** (`canvas.rs`): now runs `load_promo_url` + `load_save_times`
+  before reaching the case-1 `engine_build` boundary (should-panic `"boundary"`).
+- **`load_save_times`** (`canvas.rs`): reads known slot-3/2 timestamps; control —
+  a missing slot skipped and a truncated record swallowed leave the -1 sentinels.
+- **`read_long`** (`jio.rs`): big-endian round-trip incl. `-1` / `i64::MIN`
+  (sign-extended top byte); a short buffer raises EOF.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -421,6 +516,31 @@ observable result is unchanged for valid inputs.
   the argument is unused, so this is observationally identical there; a real device
   supplies a non-null locale. Recorded rather than widening `select_language`'s
   signature (an existing Phase-3-inc-1 choice).
+- **D20 — `count_menu_rows` vs the `menu_row_count` field (increment 5).** `HG`
+  has both a `menu_row_count` FIELD (`p:I`, `f45p`) and the method that computes
+  it (`j:(I)I`). `symbols.toml` requires unique semantic names within a class, so
+  the method is named **`count_menu_rows`** there while the Rust free function
+  reads naturally as `menu_row_count`. No behavior implication — a naming choice.
+- **D21 — decorative-row cursors as behavioral homes (increment 5).**
+  `build_menu_strings` resets six `HG` int statics to -1 and sets them from the
+  first type-2 / type-3 decorative row (`t/s/r` = row-2 field 0/1/3, `y/E/z` =
+  row-3 field 0/1/3). Their exact roles are unresolved and they are write-only
+  scratch consumed only by the unported paint layer, so — following the D14
+  precedent — they get behavioral homes on `GameShell` (`menu_row2_f0/1/3`,
+  `menu_row3_f0/1/3`) recorded here rather than in `symbols.toml` yet. All six are
+  real `(obf, descriptor)` `HG` int fields; promote them when the paint layer is
+  ported and their semantics resolve.
+- **D22 — menu-model boundaries (increment 5).** `build_menu_strings` /
+  `menu_layout` / `measure_menu_height` are ported in full control flow, but three
+  deep callees are precise boundaries that panic if executed: the list-content
+  word-wrap (`f44c`, `build_menu_strings` when `i2 > 0`), the font-measured rows
+  (`measure_menu_height`), and the per-menu-id content builders (`menu_layout`'s
+  switch — save slots / settings / dialogue). All reach the text-metrics or a
+  per-screen-content subsystem; the simple label-menu path (the main menu, type
+  106/107 rows) never hits one, so the model builds fully. `load_sprite_frame`
+  (`c.l`) and `engine_build` (`c.S`) are the sprite-atlas / engine-build
+  boundaries behind `enter_state(5)` and `boot_engine`. Deferred to the
+  render / engine increments.
 
 ## Verification (this increment)
 
@@ -484,25 +604,27 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 4 ported class **`c`'s state-machine skeleton**: `set_state` /
-`enter_state` (arms 1/2/5), `reset_key_release_state`, `load_master_data`, and
-`boot_engine` (prefix + boundary). `stubs.rs` now holds only the host
-`host_sleep_ms`. The remaining `c` boundaries all converge on two subsystems the
-current boundaries name — pick per lane direction:
+Increment 5 ported the **menu subsystem** (`shell_menu.rs`) and retired the
+`enter_state(5)` / `boot_engine` menu boundaries: `set_menu_state` builds a
+constructed main-menu STATE (labels, count, selection, layout). The two
+subsystems the surviving boundaries now name:
 
-- **The level build (unblocks `load_map` + `enter_state`/`boot_engine` tails).**
-  `a.q()` (reset), `c.o()`, `build_level` (`a.c:(II)V`) and its ~20 `c.*` builders,
-  then `build_entity_table` (`a.o:()V`) with the combat helpers `a.b:([I)I` /
-  `a.a:([III)V`; then the ten placement sub-parsers behind D16's no-op
-  (`a.f/g/a/h/n/k/j`) — retire `read_placement_tables` once the collapsed
-  `c`-field identities they fill are resolved (names reserved at low/medium).
-- **The menu subsystem (unblocks `enter_state(5)` + `boot_engine`'s `HG.g` tail).**
-  `HG.g` (the `/mi` promo + menu setup `HG.a:(II)I`/`HG.a:(IIIIII)V`),
-  `set_menu_state` (`HG.m27g` → the menu-string builder `HG.m24a`, over `menus`),
-  and `load_sprite_frame` (`c.l:(I)Z`, the sprite atlas). `c.ac` (`load_save_times`,
-  needs a `ByteSource::read_long`) rides along once `boot_engine`'s tail is reached.
-- **Render or input** (NAMING order 4b/4d) are independent chunks that do not
-  depend on the above; sequence per the lane plan.
+- **Render (the recommended next step; unblocks the menu on screen + the two new
+  boundaries).** The menu MODEL exists but nothing paints it. Port the menu paint
+  (`HG.m26a`, `paint`) and the text-metrics leaves the menu-model boundaries
+  named — the word-wrap `HG.a:(String,Font,I[,I])` and the row-measure
+  `a(Graphics,…)` overloads — then `load_sprite_frame` (`c.l:(I)Z`, the sprite
+  atlas: `Image.createImage` + `.off`). This retires D22's word-wrap / measure /
+  sprite boundaries. Gate against browser pixels per docs/RENDERING_TESTS.md.
+- **The level build (unblocks `load_map` + `boot_engine`'s `engine_build`).**
+  `c.S` (`engine_build`) + `c.s`, then `a.q()` (reset), `c.o()`, `build_level`
+  (`a.c:(II)V`) and its ~20 `c.*` builders, `build_entity_table` (`a.o:()V`) with
+  the combat helpers `a.b:([I)I`/`a.a:([III)V`, and the ten placement sub-parsers
+  behind D16's no-op (`a.f/g/a/h/n/k/j`) — retire `read_placement_tables` once the
+  collapsed `c`-field identities resolve.
+- **Input** (NAMING order 4d) — `keyPressed`/`keyReleased`/`process_key_edges`/
+  `is_action` and the menu nav (`HG.e()`/`HG.o()`/`HG.i()` over the built model) —
+  is an independent chunk that lets the constructed menu respond to keys.
 
 `try_load_map` (the procedural generator) and `map_exists` are their own larger
 subsystems; sequence them after `c`'s core so their `c.*` callees already exist.

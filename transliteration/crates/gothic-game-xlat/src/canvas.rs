@@ -24,7 +24,7 @@
 //! already thread. Both have an EMPTY numeric shape (R8) — pure control flow and
 //! array stores; `load_master_data` is `[iinc×4]` (loop counters only).
 
-use gothic_jvm::{Clock, JavaError};
+use gothic_jvm::{ishr, Clock, JavaError};
 
 use crate::game::Game;
 use crate::jio::ByteSource;
@@ -65,10 +65,10 @@ pub fn dispatch_state(g: &mut Game, clock: &dyn Clock) {
             crate::shell_sound::request_sound(g, 0, clock); // HG.m(0)
         }
         5 => {
-            // HG.m27g(0); l(159); — set the menu screen (which builds the menu
-            // strings via HG.m24a) then load the loading-screen sprite frame 159.
-            // Both reach later-increment subsystems: recorded boundary.
-            boundary!("c.enter_state(5): HG.set_menu_state(0) + c.load_sprite_frame(159)")
+            // HG.m27g(0); l(159); — build the main-menu screen model (inc 5) then
+            // load the loading-screen sprite frame 159 (the sprite atlas — pixel).
+            crate::shell_menu::set_menu_state(g, 0); // HG.set_menu_state(0)
+            load_sprite_frame(g, 159); // c.l(159) — sprite-atlas boundary
         }
         _ => {} // 3, 4, 6, and the rest: no case, no-op.
     }
@@ -171,12 +171,12 @@ pub fn load_master_data(g: &mut Game) -> bool {
 /// own body has no arithmetic; the string ids are constants).
 ///
 /// The linear prefix is transliterated (every leaf is an already-ported HG
-/// primitive). At `HG.g()` the method enters the MENU subsystem — `HG.g` loads the
-/// `/mi` promo string but ALSO does menu setup (`HG.a:(II)I` / `HG.a:(IIIIII)V`
-/// over `menus`) — and the tail behind it (`c.ac` save-times; switch case 1
-/// `S()` / `s()` / `init_audio` / `load_sprite_frame(159)`) is the engine build.
-/// `HG.g` / `c.ac` / `S` / `s` are reachable ONLY here, so they are one recorded
-/// boundary (D17), not orphan ports. Off the tested load path (`deferred_op = -1`).
+/// primitive). Increment 5 ports the tail's menu setup + save-times too:
+/// `HG.g()` (`load_promo_url` — the `/mi` promo string + the `insert_menu_row` /
+/// `find_menu_row_by_arg0` main-menu patch) and `c.ac()` (`load_save_times`). Only
+/// the switch **case 1** engine build remains a boundary (`c.S()` first, reaching
+/// the `c` simulation; `c.s()` / ported `init_audio` / `load_sprite_frame(159)`
+/// follow behind it). Off the tested load path (`deferred_op = -1`).
 pub fn boot_engine(g: &mut Game, i2: i32) {
     // Runtime.getRuntime(); — no-op (result discarded).
     crate::shell_localization::load_language_descriptor(g); // HG.m4b() — int discarded
@@ -201,12 +201,32 @@ pub fn boot_engine(g: &mut Game, i2: i32) {
     about.push_str(&l298);
     g.canvas.boot_about_text = Some(about);
 
-    // HG.g(); ac(); switch (i2) { case 1: S(); s(); HG.l(); l(159); } — the menu
-    // setup + save-times + engine build. One recorded boundary (see doc above).
-    let _ = i2; // the op selects the (boundary) switch case
-    boundary!(
-        "c.boot_engine: HG.g() menu setup + c.ac save-times + case-1 engine build (S/s/load_sprite_frame)"
-    )
+    // HG.g(); ac(); switch (i2) { case 1: S(); s(); HG.l(); l(159); }
+    crate::shell_menu::load_promo_url(g); // HG.g() — /mi promo + main-menu patch (inc 5)
+    load_save_times(g); // ac() — read the slot-3/2 save timestamps (inc 5)
+    if i2 == 1 {
+        // S(); s(); HG.l(); l(159); — the engine build. S() (the renderer/world
+        // init) is first and reaches the c simulation: recorded boundary. (init_audio
+        // HG.l() is ported; load_sprite_frame l(159) is a boundary — both behind S.)
+        engine_build(g);
+    }
+}
+
+/// `c.S:()V` — `engine_build` (boundary). The boot engine-build op: initialise the
+/// renderer/world/camera state (reaching the `c` simulation), then `c.s()`,
+/// `init_audio` (`HG.l()`, ported), and `load_sprite_frame(159)`. Reached only by
+/// `boot_engine`'s op-1 case; a recorded boundary (a later engine/render increment).
+pub fn engine_build(_g: &mut Game) -> ! {
+    boundary!("c.boot_engine case 1: engine build S()/s() + init_audio + load_sprite_frame(159)")
+}
+
+/// `c.l:(I)Z` (jadx `l` -> `m85c(i2, 0)`) — `load_sprite_frame` (boundary). Decode
+/// sprite `i2`'s frame image(s) from the atlas: `Image.createImage`, the `.off`
+/// offset table, and per-frame region math into `sprite_frames`. This is the
+/// sprite-atlas / pixel-decode subsystem — a recorded rendering boundary deferred
+/// to a render increment. Returns whether the frame is now loaded.
+pub fn load_sprite_frame(_g: &mut Game, _i2: i32) -> bool {
+    boundary!("c.load_sprite_frame: sprite-atlas / pixel decode (Image.createImage, .off)")
 }
 
 /// `HG.f1a/f2a/f3a/f4a = null` — drop the four serialization stream handles
@@ -262,6 +282,83 @@ pub fn load_save_times(g: &mut Game) {
         }
         clear_serialization_streams(g);
     }
+}
+
+// ===========================================================================
+// c — menu layout writers (`f107f` scroll regions, `f108g` font slots)
+//
+// These are pure short-array stores the menu layout (`shell_menu::menu_layout`)
+// drives; no pixels. Java recomputes `i2 * width + offset` per store, so the
+// transliteration does too (`wrapping_*`; the `+0` offset keeps its `iadd`, R8).
+// ===========================================================================
+
+/// `c.a:(IIIII)V` — `set_scroll_region`. Store region `i2`'s content rectangle
+/// `(i3,i4,i5,i6)` into `scroll_region_table[i2*11 + 6..=9]`. Shape
+/// `[imul,iadd,i2s ×4]`.
+pub fn set_scroll_region(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32, i6: i32) {
+    let t = &mut g.canvas.scroll_region_table;
+    t[(i2.wrapping_mul(11).wrapping_add(6)) as usize] = i3 as i16; // (short) i3
+    t[(i2.wrapping_mul(11).wrapping_add(7)) as usize] = i4 as i16;
+    t[(i2.wrapping_mul(11).wrapping_add(8)) as usize] = i5 as i16;
+    t[(i2.wrapping_mul(11).wrapping_add(9)) as usize] = i6 as i16;
+}
+
+/// `c.c:(IZ)V` — `set_scroll_active`. Set region `i2`'s active flag
+/// (`scroll_region_table[i2*11 + 5]`) to 1 (true) or 0 (false).
+pub fn set_scroll_active(g: &mut Game, i2: i32, z2: bool) {
+    let idx = i2.wrapping_mul(11).wrapping_add(5) as usize;
+    g.canvas.scroll_region_table[idx] = i16::from(z2); // 1 / 0
+}
+
+/// `c.c:(IIIIII)V` — `set_scroll_region_bounds`. Store region `i2`'s outer
+/// rectangle + style (`scroll_region_table[i2*11 + 0..=4]`) then mark it active.
+/// Shape `[imul,iadd,i2s ×5]`.
+pub fn set_scroll_region_bounds(
+    g: &mut Game,
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+    i6: i32,
+    i7: i32,
+) {
+    {
+        let t = &mut g.canvas.scroll_region_table;
+        t[(i2.wrapping_mul(11).wrapping_add(0)) as usize] = i3 as i16;
+        t[(i2.wrapping_mul(11).wrapping_add(1)) as usize] = i4 as i16;
+        t[(i2.wrapping_mul(11).wrapping_add(2)) as usize] = i5 as i16;
+        t[(i2.wrapping_mul(11).wrapping_add(3)) as usize] = i6 as i16;
+        t[(i2.wrapping_mul(11).wrapping_add(4)) as usize] = i7 as i16;
+    }
+    set_scroll_active(g, i2, true); // c(i2, true)
+}
+
+/// `c.f:(III)V` — `set_font_slot`. Store font slot `i2`'s `(dx, dy)` offset (and
+/// a constant 0) into `font_offset_table[i2*3 + 0..=2]`. Shape
+/// `[imul,iadd,i2s, imul,iadd,i2s, imul,iadd]` (the last store is a constant 0).
+pub fn set_font_slot(g: &mut Game, i2: i32, i3: i32, i4: i32) {
+    let t = &mut g.canvas.font_offset_table;
+    t[(i2.wrapping_mul(3).wrapping_add(0)) as usize] = i3 as i16;
+    t[(i2.wrapping_mul(3).wrapping_add(1)) as usize] = i4 as i16;
+    t[(i2.wrapping_mul(3).wrapping_add(2)) as usize] = 0;
+}
+
+/// `c.a:(Z)I` (jadx `m70a`) — `menu_header_height`. Derive the menu title-bar /
+/// content-top height from the sprite metric `sprite_meta[1629]` and the font-2
+/// glyph height (`(byte)((font_metrics[2] >> 16) & 255)`), optionally adding a
+/// header band when `z2`. Shape `[ishr, iand, i2b, iadd, iadd, iadd]`. Low
+/// confidence (the exact composition is a layout heuristic).
+pub fn menu_header_height(g: &Game, z2: bool) -> i32 {
+    let mut i2 = g.canvas.sprite_meta[1629] as i32; // int i2 = f175b[1629]
+                                                    // byte b2 = (byte)((f[2] >> 16) & 255);
+    let b2 = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32; // widen for arithmetic
+    if b2 > i2 {
+        i2 = b2;
+    }
+    if z2 {
+        i2 = i2.wrapping_add(b2.wrapping_add(6)); // i2 += b2 + 6
+    }
+    i2.wrapping_add(6) // return i2 + 6
 }
 
 #[cfg(test)]
@@ -448,11 +545,26 @@ mod tests {
         );
     }
 
+    /// Minimal main-menu (id 0) fixture so `set_menu_state(0)` builds without
+    /// touching the localization tables: one selectable type-107 row whose label
+    /// id is negative (so `localized_text_by_parts` yields "" without a lookup),
+    /// plus the sprite-metric + screen dims the layout reads.
+    fn setup_bare_menu0(g: &mut Game) {
+        g.shell.menus = vec![vec![-1i16, 0, 107, 0]];
+        g.canvas.sprite_meta = vec![0i16; 2000]; // layout reads up to index 1750
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+    }
+
     #[test]
     #[should_panic(expected = "boundary")]
-    fn enter_state_5_reaches_the_loading_screen_boundary() {
+    fn enter_state_5_builds_the_menu_then_reaches_the_sprite_boundary() {
+        // State 5 now RUNS set_menu_state(0) (building the menu model) and only
+        // then reaches load_sprite_frame(159) — the sprite-atlas boundary. The
+        // "boundary" panic proves the menu build itself did NOT panic.
         let mut g = Game::default();
         class_init_all(&mut g);
+        setup_bare_menu0(&mut g);
         let clock = VirtualClock::new(0);
         set_state(&mut g, 5, &clock);
     }
