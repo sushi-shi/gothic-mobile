@@ -224,6 +224,52 @@ pub struct World {
     pub entities: Vec<Vec<i32>>,
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
+
+    // --- `"d"`-pack loader statics (the tile-table geometry) ---
+    /// `a.r: I` (init -1) — tile grid width (`dim0`); (re)set by `read_int_table`.
+    pub dim0: i32,
+    /// `a.F: I` (init -1) — tile grid height (`dim1`); (re)set by `read_int_table`.
+    pub dim1: i32,
+    /// `a.i: I` (init 16) — tile cell pixel width; the divisor in the def parsers
+    /// and `read_packed_int_table` (rewritten 8/16 per current map).
+    pub tile_w: i32,
+    /// `a.p: I` (init 16) — tile cell pixel height.
+    pub tile_h: i32,
+    /// `a.N: I` (init 0) — packed level-origin id (low word plane 0, high word
+    /// plane 1); set from each plane's flag byte by `read_packed_int_table`.
+    pub level_origin: i32,
+    /// `a.b: I` — the map-category selector `read_map_section` derives from the
+    /// requested map id (consumed by the placement parsers). Distinct field from
+    /// the `a.b: [[I` tile map.
+    pub map_category: i32,
+
+    // --- placement-parser tally counters, reset at the top of read_map_section ---
+    /// `a.B: I`.
+    pub tally_b: i32,
+    /// `a.J: I`.
+    pub tally_j: i32,
+    /// `a.K: I`.
+    pub tally_k: i32,
+    /// `a.l: I`.
+    pub tally_l: i32,
+    /// `a.E: I`.
+    pub tally_e: i32,
+    /// `a.c: I`.
+    pub tally_c: i32,
+    /// `a.n: I`.
+    pub tally_n: i32,
+
+    // --- statics used by the (boundary) level-build / generator paths ---
+    /// `a.a: Z` (init true) — rebuild-tile-render flag read by `build_level`.
+    pub rebuild_tiles: bool,
+    /// `a.d: I` — the "departed level" fallback (get/set_departed_level).
+    pub departed_level: i32,
+    /// `a.L: I` — generator grid width (32); used by `try_load_map` (boundary).
+    pub gen_w: i32,
+    /// `a.I: I` — generator grid height (32); used by `try_load_map` (boundary).
+    pub gen_h: i32,
+    /// `a.s: I` — the map id `try_load_map` is loading (boundary).
+    pub loading_map: i32,
 }
 
 // ===========================================================================
@@ -280,10 +326,58 @@ pub struct GameCanvas {
     pub npc_entities: Vec<Vec<i32>>,
     /// `c.a: [[[I` — inventory: 6 categories of item-slot rows.
     pub inventory: Vec<Vec<Vec<i32>>>,
-    /// `c.a: [[I` — creature/NPC definition table.
+    /// `c.a: [[I` — the 30-column entity/item definition table filled by the
+    /// `d`-pack header parser `read_entity_defs` (`a.i`). One row per definition.
     pub npc_defs: Vec<Vec<i32>>,
     /// `c.s: [[I` — small persistent map/NPC state table.
     pub persistent_state: Vec<Vec<i32>>,
+
+    // --- `"d"`-pack header definition tables (one owner per c.* target, R4) ---
+    // Each is filled once by its `a.*` header section parser and left resident
+    // (later loads `skip(len-2)` over an already-populated table). Column widths
+    // and the per-column field decode come from the parsers, not the stream.
+    /// `c.r: [[I` (7 cols) — filled by `read_def_r` (`a.q`).
+    pub def_r: Vec<Vec<i32>>,
+    /// `c.c: [[I` (5 cols) — filled by `read_def_c` (`a.d`). Distinct field from
+    /// the `c.c: [[S` sprite-region table.
+    pub def_c: Vec<Vec<i32>>,
+    /// `c.e: [[I` (17 cols) — filled by `read_def_e` (`a.c`).
+    pub def_e: Vec<Vec<i32>>,
+    /// `c.p: [[I` (14 cols) — filled by `read_def_p` (`a.l`). Distinct from the
+    /// `c.p: [I` per-level bitmask.
+    pub def_p: Vec<Vec<i32>>,
+    /// `c.w: [[I` (6 cols) — sprite/tile-graphic definitions filled by
+    /// `read_def_w` (`a.p`). Distinct field from the `c.w: [I` player record.
+    pub def_w: Vec<Vec<i32>>,
+    /// `c.h: [[I` (12 cols) — filled by `read_def_h` (`a.r`).
+    pub def_h: Vec<Vec<i32>>,
+    /// `c.u: [[I` (11 cols) — filled by `read_def_u` (`a.e`).
+    pub def_u: Vec<Vec<i32>>,
+    /// `c.g: [[I` (5 cols) — filled by `read_def_g` (`a.m`).
+    pub def_g: Vec<Vec<i32>>,
+    /// `c.t: I` — `read_def_g` tally of `def_g` rows whose col 1 == 0. Distinct
+    /// from the `c.t: [[I` trigger table and the `c.t: [I` level bitmask.
+    pub def_g_count_type0: i32,
+    /// `c.ab: I` — `read_def_g` tally of `def_g` rows whose col 1 == 1.
+    pub def_g_count_type1: i32,
+
+    // --- per-level entity-state bitmask tables (int[map_count], read_map_section) ---
+    // Allocated together (guarded on `c.n == null`) the first time a map section
+    // is read; indexed by map id. `c.s` reuses [`enemies_killed_mask`].
+    /// `c.n: [I`.
+    pub level_bitmask_n: Vec<i32>,
+    /// `c.O: [I`.
+    pub level_bitmask_o: Vec<i32>,
+    /// `c.K: [I`.
+    pub level_bitmask_k: Vec<i32>,
+    /// `c.t: [I` — distinct from the trigger table `c.t: [[I`.
+    pub level_bitmask_t: Vec<i32>,
+    /// `c.M: [I`.
+    pub level_bitmask_m: Vec<i32>,
+    /// `c.J: [I`.
+    pub level_bitmask_j: Vec<i32>,
+    /// `c.p: [I` — distinct from the def table `c.p: [[I`.
+    pub level_bitmask_p: Vec<i32>,
     /// `c.Q: [I` — container/shop linked-list heads.
     pub container_contents: Vec<i32>,
 

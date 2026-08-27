@@ -1,0 +1,803 @@
+//! `a` (World) — the `"d"`-pack loader and the level tile/def tables.
+//!
+//! Implementation #1: strict transliteration. Provably the same program as the
+//! recovered Java, NOT idiomatic Rust — do not refactor (docs/TRANSLITERATION.md).
+//! Source: class `a` (jadx/cfr `a.java`), the resource-`"d"` reader driven by
+//! `load_map` (`a.c:(III)V`) and `try_load_map` (`a.a:(III)Z`).
+//!
+//! ## What this increment ports (the pure `d`-pack parse surface)
+//!
+//! `read_pack_header` (`a.o:(DIS)V`) → the nine header definition parsers
+//! (`read_entity_defs` = `a.i`, and `a.q/d/c/l/p/r/e/m`); then `read_map_section`
+//! (`a.a:(I,DIS)[[I`) walks the map directory and reads the target map's tile
+//! table via `read_int_table` (`a.a:(DIS,Z)[[I`) → `read_packed_int_table`
+//! (`a.a:(DIS,I,[[I,Z)[[I`, the R8 per-operand-widening site). These two
+//! implementations — this transliteration and the independent
+//! [`gothic_formats::dpack`] parser — decode the SAME `"d"` blob; the oracle
+//! (`tests/dpack_oracle.rs`) proves they agree (map count, section counts, tile
+//! grids).
+//!
+//! ## Recorded boundaries (increment 4+ — the `c` simulation)
+//!
+//! - `read_placement_tables` (`a.b:(DIS)V`) and its ten sub-parsers
+//!   (`a.f/g/a/h/n/k/j`) decode the per-map entity/item/exit/trigger placement.
+//!   They depend on the `c` simulation (e.g. `c.c(i)`, `c.h`, `HG.e`) and on
+//!   resolving the collapsed `c`-field identities; deferred. Modeled here as a
+//!   NO-OP: `read_map_section` returns its decoded tile table on the line right
+//!   after the `a.b` call, so the no-op does not change the returned grid (D16).
+//! - `build_entity_table` (`a.o:()V`), `build_level` (`a.c:(II)V`), the level-
+//!   build tail of `load_map`, `try_load_map` (the procedural generator, which
+//!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c`; they
+//!   are recorded boundaries that panic if executed (D17).
+
+use crate::game::Game;
+use crate::jio::ByteSource;
+use gothic_jvm::{java_div, JavaError};
+
+/// A recorded boundary: a translated method whose deep callees pull in the `c`
+/// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
+macro_rules! boundary {
+    ($name:literal) => {
+        unimplemented!(concat!(
+            "boundary: ",
+            $name,
+            " — deep `c` simulation / procedural generator (increment 4+); \
+             the d-pack parse surface it fronts is ported and oracle-verified"
+        ))
+    };
+}
+
+const MASK_HI: i32 = 0xFFFF0000u32 as i32;
+
+/// `(short)lo & 0xFFFF | (short)hi << 16 & 0xFFFF0000` — the recurring
+/// short-pair pack used throughout the `d`-pack parsers. `lo`/`hi` are already-
+/// widened `int`s holding a `byte`/`short` value; the pack keeps their low 16
+/// bits in the low/high halves (R8: the `(short)` casts narrow, the mask selects).
+#[inline]
+fn pack_lo_hi(lo: i32, hi: i32) -> i32 {
+    ((lo as i16 as i32) & 0xFFFF) | ((hi as i16 as i32).wrapping_shl(16) & MASK_HI)
+}
+
+/// `(short)(((byte)(word & 0xFF) << 12) / a.i)` — the scaled-coordinate cell used
+/// by `read_entity_defs`/`read_def_w`: extract byte `shift..shift+8` of `word`,
+/// narrow to a signed byte, shift up 12 and divide by the tile size.
+#[inline]
+fn scaled_coord(word: i32, shift: u32, tile_w: i32) -> Result<i32, JavaError> {
+    let b = ((word.wrapping_shr(shift)) & 0xFF) as i8 as i32;
+    java_div(b.wrapping_shl(12), tile_w).map(|v| v as i16 as i32)
+}
+
+// ===========================================================================
+// read_pack_header — the nine global definition sections (a.o:(DIS)V)
+// ===========================================================================
+
+/// `a.o:(Ljava/io/DataInputStream;)V` — `read_pack_header`. Reads the nine global
+/// definition sections back to back, in the fixed order the pack lays them out.
+/// Each parser fills its `c.*` table the first time and `skip(len-2)`s a resident
+/// one, so the header is consumed byte-exactly either way.
+pub fn read_pack_header(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    read_entity_defs(g, dis)?; // a.i -> c.a  (30 cols)
+    read_def_r(g, dis)?; // a.q -> c.r  (7 cols)
+    read_def_c(g, dis)?; // a.d -> c.c  (5 cols)
+    read_def_e(g, dis)?; // a.c -> c.e  (17 cols)
+    read_def_p(g, dis)?; // a.l -> c.p  (14 cols)
+    read_def_w(g, dis)?; // a.p -> c.w  (6 cols)
+    read_def_h(g, dis)?; // a.r -> c.h  (12 cols)
+    read_def_u(g, dis)?; // a.e -> c.u  (11 cols)
+    read_def_g(g, dis)?; // a.m -> c.g  (5 cols)
+    Ok(())
+}
+
+// ===========================================================================
+// The nine header section parsers.
+// ===========================================================================
+
+/// `a.i:(Ljava/io/DataInputStream;)V` — `read_entity_defs`. The 30-column
+/// entity/item definition table `c.a` (`npc_defs`). Rows carry a packed id, a
+/// scaled bounding box (divided by the tile size `a.i`), a class byte, and flags.
+pub fn read_entity_defs(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.npc_defs.is_empty() {
+        g.canvas.npc_defs = vec![vec![0i32; 30]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let tw = g.world.tile_w;
+            let row = &mut g.canvas.npc_defs[i];
+            row[13] = 0;
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[6] = dis.read_short()? as i32;
+            row[12] = dis.read_short()? as i32;
+            row[5] = dis.read_i8()? as i32;
+            row[7] = dis.read_i8()? as i32;
+            row[8] = dis.read_i8()? as i32;
+            row[10] = dis.read_i8()? as i32;
+            row[17] = dis.read_i8()? as i32;
+            row[18] = dis.read_i8()? as i32;
+            row[19] = dis.read_i8()? as i32;
+            row[20] = dis.read_i8()? as i32;
+            row[11] = dis.read_i8()? as i32;
+            row[14] = dis.read_i8()? as i32;
+            row[15] = dis.read_i8()? as i32;
+            row[16] = dis.read_i8()? as i32;
+            row[25] = dis.read_i8()? as i32;
+            row[27] = dis.read_i8()? as i32;
+            row[23] = dis.read_i8()? as i32;
+            row[24] = dis.read_i8()? as i32;
+            row[26] = dis.read_i8()? as i32;
+            row[21] = dis.read_i8()? as i32;
+            row[22] = dis.read_i8()? as i32;
+            row[28] = dis.read_i8()? as i32;
+            row[9] = java_div(4096, dis.read_i8()? as i32)?;
+            row[29] = java_div((dis.read_i8()? as i32).wrapping_mul(4096), 10)?;
+            row[13] |= 1i32.wrapping_shl(dis.read_i8()? as u32);
+            let by = dis.read_i8()? as i32;
+            if (by & 1) != 0 {
+                row[13] |= 0x200;
+            }
+            if (by & 2) != 0 {
+                row[13] |= 0x400;
+            }
+            if (by & 4) != 0 {
+                row[13] |= 0x800;
+            }
+            if (by & 8) != 0 {
+                row[13] |= 0x80;
+            }
+            let n2 = dis.read_int()?;
+            row[2] = pack_lo_hi(scaled_coord(n2, 24, tw)?, scaled_coord(n2, 8, tw)?);
+            row[3] = pack_lo_hi(scaled_coord(n2, 16, tw)?, scaled_coord(n2, 0, tw)?);
+            row[1] = pack_lo_hi(dis.read_short()? as i32, dis.read_i8()? as i32);
+            row[4] = -1;
+            let by2 = dis.read_i8()? as i32;
+            if by2 == 1 {
+                row[4] &= 0xFFFFFF00u32 as i32;
+                row[4] |= (dis.read_i8()? as i32) & 0xFF;
+                row[4] &= 0xFFFF00FFu32 as i32;
+                row[4] |= (dis.read_i8()? as i32).wrapping_shl(8) & 0xFF00;
+                row[4] &= 0xFF00FFFFu32 as i32;
+                row[4] |= (dis.read_i8()? as i32).wrapping_shl(16) & 0xFF0000;
+            }
+            if row[27] != 9 {
+                continue;
+            }
+            // The `col27 == 9` clamp (all four sub-bytes of col 4 -> 0).
+            row[4] &= 0xFFFFFF00u32 as i32;
+            row[4] &= 0xFFFF00FFu32 as i32;
+            row[4] &= 0xFF00FFFFu32 as i32;
+            row[4] &= 0xFFFF;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.q:(Ljava/io/DataInputStream;)V` — `read_def_r` -> `c.r` (7 columns).
+pub fn read_def_r(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_r.is_empty() {
+        g.canvas.def_r = vec![vec![0i32; 7]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let row = &mut g.canvas.def_r[i];
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[5] = dis.read_i8()? as i32;
+            row[3] = dis.read_i8()? as i32;
+            row[6] = dis.read_i8()? as i32;
+            row[4] = dis.read_short()? as i32;
+            row[1] &= MASK_HI;
+            row[1] |= (dis.read_short()? as i32) & 0xFFFF;
+            row[2] = dis.read_i8()? as i32;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.d:(Ljava/io/DataInputStream;)V` — `read_def_c` -> `c.c` (5 columns).
+pub fn read_def_c(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_c.is_empty() {
+        g.canvas.def_c = vec![vec![0i32; 5]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let row = &mut g.canvas.def_c[i];
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[3] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[4] = dis.read_i8()? as i32;
+            row[1] &= MASK_HI;
+            row[1] |= (dis.read_short()? as i32) & 0xFFFF;
+            row[2] = dis.read_i8()? as i32;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.c:(Ljava/io/DataInputStream;)V` — `read_def_e` -> `c.e` (17 columns, with a
+/// variable-length affix list in columns 5..=9).
+pub fn read_def_e(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_e.is_empty() {
+        g.canvas.def_e = vec![vec![0i32; 17]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let row = &mut g.canvas.def_e[i];
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[15] = dis.read_i8()? as i32;
+            row[11] = dis.read_i8()? as i32;
+            row[10] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+            row[13] = java_div((dis.read_i8()? as i32).wrapping_mul(4096), 10)?;
+            row[12] = dis.read_i8()? as i32;
+            row[4] = dis.read_short()? as i32;
+            row[14] = dis.read_i8()? as i32;
+            for k in 0..5 {
+                row[5 + k] = -1;
+            }
+            let by = dis.read_i8()? as i32;
+            if by >= 1 {
+                row[3] |= 1;
+                for j in 0..by as usize {
+                    row[5 + j] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+                }
+            }
+            row[1] &= MASK_HI;
+            row[1] |= (dis.read_short()? as i32) & 0xFFFF;
+            row[2] = dis.read_i8()? as i32;
+            row[16] = dis.read_i8()? as i32;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.l:(Ljava/io/DataInputStream;)V` — `read_def_p` -> `c.p` (14 columns, with a
+/// variable-length affix list in columns 5..=9).
+pub fn read_def_p(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_p.is_empty() {
+        g.canvas.def_p = vec![vec![0i32; 14]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let row = &mut g.canvas.def_p[i];
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[10] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+            row[11] = dis.read_i8()? as i32;
+            row[12] = dis.read_i8()? as i32;
+            row[13] = dis.read_i8()? as i32;
+            row[4] = dis.read_short()? as i32;
+            for k in 0..5 {
+                row[5 + k] = -1;
+            }
+            let by = dis.read_i8()? as i32;
+            if by >= 1 {
+                row[3] |= 1;
+                for j in 0..by as usize {
+                    row[5 + j] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+                }
+            }
+            row[1] &= MASK_HI;
+            row[1] |= (dis.read_short()? as i32) & 0xFFFF;
+            row[2] = dis.read_i8()? as i32;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.p:(Ljava/io/DataInputStream;)V` — `read_def_w` -> `c.w` (6 columns; the
+/// sprite/tile-graphic table, distinct from the `c.w` player record). Columns 2/3
+/// are scaled by the tile size; the high bit of the type byte sets column 5.
+pub fn read_def_w(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_w.is_empty() {
+        g.canvas.def_w = vec![vec![0i32; 6]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let tw = g.world.tile_w;
+            let row = &mut g.canvas.def_w[i];
+            let n2 = dis.read_int()?;
+            row[2] = pack_lo_hi(scaled_coord(n2, 24, tw)?, scaled_coord(n2, 8, tw)?);
+            row[3] = pack_lo_hi(scaled_coord(n2, 16, tw)?, scaled_coord(n2, 0, tw)?);
+            row[4] = java_div((dis.read_i8()? as i32).wrapping_shl(12), tw)?;
+            let s2 = dis.read_short()? as i32;
+            let mut by = dis.read_i8()? as i32;
+            if (by & 0x80) == 128 {
+                row[5] = 1;
+                by = (by & 0x7F) as i8 as i32;
+            }
+            row[1] = pack_lo_hi(s2, by);
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.r:(Ljava/io/DataInputStream;)V` — `read_def_h` -> `c.h` (12 columns, with a
+/// variable-length affix list in columns 5..=9).
+pub fn read_def_h(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_h.is_empty() {
+        g.canvas.def_h = vec![vec![0i32; 12]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let row = &mut g.canvas.def_h[i];
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[10] = dis.read_i8()? as i32;
+            row[11] = dis.read_i8()? as i32;
+            row[4] = dis.read_short()? as i32;
+            for k in 0..5 {
+                row[5 + k] = -1;
+            }
+            let by = dis.read_i8()? as i32;
+            if by >= 1 {
+                row[3] |= 1;
+                for j in 0..by as usize {
+                    row[5 + j] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+                }
+            }
+            row[1] &= MASK_HI;
+            row[1] |= (dis.read_short()? as i32) & 0xFFFF;
+            row[2] = dis.read_i8()? as i32;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.e:(Ljava/io/DataInputStream;)V` — `read_def_u` -> `c.u` (11 columns).
+pub fn read_def_u(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_u.is_empty() {
+        g.canvas.def_u = vec![vec![0i32; 11]; n.max(0) as usize];
+        for i in 0..n as usize {
+            let row = &mut g.canvas.def_u[i];
+            row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[10] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+            row[8] = dis.read_i8()? as i32;
+            row[3] = dis.read_i8()? as i32;
+            row[4] = dis.read_i8()? as i32;
+            row[5] = dis.read_i8()? as i32;
+            row[6] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+            row[7] = dis.read_i8()? as i32;
+            row[9] = dis.read_i8()? as i32;
+            row[1] = pack_lo_hi(dis.read_short()? as i32, dis.read_i8()? as i32);
+            row[2] = dis.read_i8()? as i32;
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+/// `a.m:(Ljava/io/DataInputStream;)V` — `read_def_g` -> `c.g` (5 columns). Tallies
+/// col-1==0 rows into `def_g_count_type0` (`c.t`) and col-1==1 into
+/// `def_g_count_type1` (`c.ab`) — static-field increments, hence `iadd` not
+/// `iinc` in the numeric shape.
+pub fn read_def_g(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let s = dis.read_short()?;
+    let n = dis.read_short()? as i32;
+    if g.canvas.def_g.is_empty() {
+        g.canvas.def_g = vec![vec![0i32; 5]; n.max(0) as usize];
+        for i in 0..n as usize {
+            {
+                let row = &mut g.canvas.def_g[i];
+                row[0] = (dis.read_i8()? as i32).wrapping_shl(16) | (dis.read_short()? as i32);
+                row[1] = dis.read_i8()? as i32;
+                row[3] = dis.read_i8()? as i32;
+                row[2] = dis.read_i8()? as i32;
+                row[4] = dis.read_i8()? as i32;
+            }
+            let col1 = g.canvas.def_g[i][1];
+            if col1 == 0 {
+                g.canvas.def_g_count_type0 = g.canvas.def_g_count_type0.wrapping_add(1);
+                continue;
+            }
+            if col1 != 1 {
+                continue;
+            }
+            g.canvas.def_g_count_type1 = g.canvas.def_g_count_type1.wrapping_add(1);
+        }
+    } else {
+        dis.skip((s as i32).wrapping_sub(2) as i64);
+    }
+    Ok(())
+}
+
+// ===========================================================================
+// Tile table — read_int_table (a.a:DIS,Z) -> read_packed_int_table (the R8 site)
+// ===========================================================================
+
+/// `a.a:(Ljava/io/DataInputStream;Z)[[I` — `read_int_table`. The tile-table
+/// header `[i16 dim0][i16 dim1][u8 plane_count]`, then each plane merged into one
+/// `dim1 × dim0` grid by [`read_packed_int_table`]. `bl` is set when this table is
+/// a map tile table (it stamps the level-origin id `N` from the plane flags).
+pub fn read_int_table(
+    g: &mut Game,
+    dis: &mut ByteSource,
+    bl: bool,
+) -> Result<Vec<Vec<i32>>, JavaError> {
+    g.world.dim0 = dis.read_short()? as i32; // static r
+    g.world.dim1 = dis.read_short()? as i32; // static F
+    let n = dis.read_i8()? as i32; // plane_count (sign-extended; <0 => no planes)
+    let mut grid: Option<Vec<Vec<i32>>> = None;
+    let mut i = 0;
+    while i < n {
+        grid = Some(read_packed_int_table(g, dis, i, grid, bl)?);
+        i += 1;
+    }
+    Ok(grid.unwrap_or_default())
+}
+
+/// `a.a:(Ljava/io/DataInputStream;I[[IZ)[[I` — `read_packed_int_table`. Decode one
+/// plane and OR it into `grid` at a 16-bit word offset of `16*n` (plane 0 = low
+/// word, plane 1 = high word). **R8 per-operand-widening site**: the cell value
+/// `(by3 | by4<<8) << 16*n` and the mask `65535 << 16*n` widen the two `byte`s to
+/// `int` first, and the shift count `16*n` is `wrapping_mul`/`wrapping_shl`
+/// (numeric shape `[…, ishl, ior, imul, ishl, imul, ishl, iand, ior, …]`).
+/// Encoding is a closed set: 0 = raw, 1 = RLE; any other value throws (R10).
+pub fn read_packed_int_table(
+    g: &mut Game,
+    dis: &mut ByteSource,
+    n: i32,
+    grid: Option<Vec<Vec<i32>>>,
+    bl: bool,
+) -> Result<Vec<Vec<i32>>, JavaError> {
+    let n2 = dis.read_short()? as i32; // width
+    let n3 = dis.read_short()? as i32; // height
+    let by = dis.read_i8()? as i32; // plane flag
+    if g.canvas.player_state[11] == 0 {
+        g.world.tile_w = 8;
+        g.world.tile_h = 8;
+    } else {
+        g.world.tile_w = 16;
+        g.world.tile_h = 16;
+    }
+    if bl {
+        if n == 0 {
+            g.world.level_origin &= MASK_HI;
+            g.world.level_origin |= (by as i16 as i32) & 0xFFFF;
+        } else {
+            g.world.level_origin &= 0xFFFF;
+            g.world.level_origin |= (by as i16 as i32).wrapping_shl(16) & MASK_HI;
+        }
+    }
+    let shift = (16i32.wrapping_mul(n)) as u32;
+    let mask = 65535i32.wrapping_shl(shift);
+
+    let by2 = dis.read_i8()? as i32; // encoding
+    let grid = match by2 {
+        0 => {
+            let mut grid =
+                grid.unwrap_or_else(|| vec![vec![0i32; n2.max(0) as usize]; n3.max(0) as usize]);
+            // Direct `grid[i2][n4]` indexing (an over-length later plane throws
+            // ArrayIndexOutOfBounds, as in the original) — while loops, not `for`,
+            // so the two-index mutable store stays borrow-checkable and faithful.
+            let mut i2 = 0i32;
+            while i2 < n3 {
+                let mut n4 = 0usize;
+                while (n4 as i32) < n2 {
+                    let by3 = dis.read_i8()? as i32;
+                    let by4 = dis.read_i8()? as i32;
+                    let n5 = (by3 | by4.wrapping_shl(8)).wrapping_shl(shift);
+                    grid[i2 as usize][n4] |= n5 & mask;
+                    n4 += 1;
+                }
+                i2 += 1;
+            }
+            grid
+        }
+        1 => {
+            let mut grid =
+                grid.unwrap_or_else(|| vec![vec![0i32; n2.max(0) as usize]; n3.max(0) as usize]);
+            let mut n7 = 0usize; // column
+            let mut n8 = 0usize; // row
+            while (n8 as i32) < n3 {
+                let mut n10 = dis.read_i8()? as i32;
+                if n10 < 0 {
+                    // `while (++n10 <= 0)` — a run of (-n10) fill cells (0xFFFF).
+                    loop {
+                        n10 = n10.wrapping_add(1);
+                        if n10 > 0 {
+                            break;
+                        }
+                        let n9 = (-1i32).wrapping_shl(shift);
+                        grid[n8][n7] |= n9 & mask;
+                        n7 += 1;
+                        if (n7 as i32) < n2 {
+                            continue;
+                        }
+                        n7 = 0;
+                        n8 += 1;
+                    }
+                    continue;
+                }
+                // `while (--n10 >= 0)` — `n10` literal 2-byte cells.
+                loop {
+                    n10 = n10.wrapping_sub(1);
+                    if n10 < 0 {
+                        break;
+                    }
+                    let n9v = dis.read_i8()? as i32;
+                    let by5 = dis.read_i8()? as i32;
+                    let n12 = (n9v | by5.wrapping_shl(8)).wrapping_shl(shift);
+                    grid[n8][n7] |= n12 & mask;
+                    n7 += 1;
+                    if (n7 as i32) < n2 {
+                        continue;
+                    }
+                    n7 = 0;
+                    n8 += 1;
+                }
+            }
+            grid
+        }
+        // The `switch default` throws `IOException` — the closed encoding set (R10).
+        _ => return Err(JavaError::Io("IOException".to_string())),
+    };
+    Ok(grid)
+}
+
+// ===========================================================================
+// read_map_section — walk the map directory to the target tile table (a.a:I,DIS)
+// ===========================================================================
+
+/// `a.a:(ILjava/io/DataInputStream;)[[I` — `read_map_section`. After
+/// [`read_pack_header`] has consumed the nine header sections, this reads the map
+/// directory `[i16 reserved][i16 map_count]`, allocates the per-level bitmask
+/// tables (once), then skips section by section until the requested map `n`,
+/// reads its tile table via [`read_int_table`], and returns it. Maps past the
+/// directory return `None`.
+///
+/// The `read_placement_tables` (`a.b`) call after the tile table is a recorded
+/// NO-OP boundary (D16); the method returns the tile table on the next line, so
+/// the returned grid is unaffected.
+pub fn read_map_section(
+    g: &mut Game,
+    n: i32,
+    dis: &mut ByteSource,
+) -> Result<Option<Vec<Vec<i32>>>, JavaError> {
+    // The map-category selector (`a.b: I`) the placement parsers consume.
+    g.world.map_category = 0;
+    if n == 4 || n == 15 {
+        g.world.map_category = 1;
+    }
+    if n == 5 || n == 16 {
+        g.world.map_category = 0;
+    }
+    if n == 6 || n == 17 {
+        g.world.map_category = 2;
+    }
+    if n == 7 || n == 18 {
+        g.world.map_category = 3;
+    }
+    if n == 12 || n == 48 {
+        g.world.map_category = 4;
+    }
+    if n == 3 || n == 24 {
+        g.world.map_category = 0;
+    }
+    // Reset the placement tallies (populated by the a.b sub-parsers).
+    g.world.tally_b = 0;
+    g.world.tally_j = 0;
+    g.world.tally_l = 0;
+    g.world.tally_k = 0;
+    g.world.tally_n = 0;
+    g.world.tally_e = 0;
+    g.world.tally_c = 0;
+
+    dis.read_short()?; // reserved (read and discarded)
+    let n2 = dis.read_short()? as i32; // map_count
+    if g.canvas.level_bitmask_n.is_empty() {
+        let len = n2.max(0) as usize;
+        g.canvas.level_bitmask_n = vec![0i32; len];
+        g.canvas.level_bitmask_o = vec![0i32; len];
+        g.canvas.enemies_killed_mask = vec![0i32; len]; // c.s
+        g.canvas.level_bitmask_k = vec![0i32; len];
+        g.canvas.level_bitmask_t = vec![0i32; len];
+        g.canvas.level_bitmask_m = vec![0i32; len];
+        g.canvas.level_bitmask_j = vec![0i32; len];
+        g.canvas.level_bitmask_p = vec![0i32; len];
+    }
+    for i in 0..n2 {
+        let s = dis.read_short()? as i32; // section_len
+        if i == n {
+            let grid = read_int_table(g, dis, true)?;
+            read_placement_tables(g, dis); // a.b — recorded no-op boundary (D16)
+            return Ok(Some(grid));
+        }
+        dis.skip(s as i64);
+    }
+    Ok(None)
+}
+
+/// `a.b:(Ljava/io/DataInputStream;)V` — `read_placement_tables`. RECORDED BOUNDARY
+/// (D16). The ten placement sub-parsers (`a.f/g/a/h/n/k/j`) decode per-map
+/// entity/item/exit/trigger placement and depend on the `c` simulation and the
+/// collapsed `c`-field identities; deferred to increment 4. Modeled as a no-op:
+/// [`read_map_section`] returns its tile table on the line immediately after this
+/// call, so the returned grid is identical to a full placement decode.
+pub fn read_placement_tables(_g: &mut Game, _dis: &mut ByteSource) {
+    // Intentionally empty — see the doc comment (D16).
+}
+
+// ===========================================================================
+// Recorded boundaries into the `c` simulation / procedural generator (D17).
+// ===========================================================================
+
+/// `a.o:()V` — `build_entity_table`. RECORDED BOUNDARY: assembles the master
+/// entity table `a.d` from the placement tables (`c.q/c.i/c.n/…`, filled by the
+/// deferred `a.b` sub-parsers) and stamps derived ids via the combat helpers
+/// `a.b:([I)I` / `a.a:([I II)V`. Deferred to increment 4/5.
+pub fn build_entity_table(_g: &mut Game) {
+    boundary!("a.build_entity_table")
+}
+
+/// `a.c:(II)V` — `build_level`. RECORDED BOUNDARY: allocates the tile render
+/// buffer `c.S` and runs the ~20 `c.*` level builders, stepping PROGRESS_PERCENT
+/// 25 -> 100 and selecting the region music track. Deferred to increment 4.
+pub fn build_level(_g: &mut Game, _n2: i32, _n3: i32) {
+    boundary!("a.build_level")
+}
+
+/// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The early guard is
+/// ported faithfully; the rest (`c.e(3)`, `a.q()` reset, then `read_pack_header` +
+/// `read_map_section`, then `c.o()` + `build_level` + `c.a(…)`) drives deep into
+/// the `c` simulation (D17). Retires the `stubs::load_map` panic-stub: the guard
+/// path now executes, which is the path a `b.run` load test takes.
+pub fn load_map(g: &mut Game, _n: i32, _n2: i32, _n3: i32) {
+    // if ((short)(c.w[12] & 0xFFFF) <= 0) return;
+    if ((g.canvas.player_state[12] & 0xFFFF) as i16) <= 0 {
+        return;
+    }
+    boundary!("a.load_map (post-guard: c.e/a.q/build_level pull in the c sim)")
+}
+
+/// `a.a:(III)Z` — `try_load_map`. RECORDED BOUNDARY: this is the PROCEDURAL MAP
+/// GENERATOR (`c.l`, `a.a(L,I)`, `a.c()/a.j()/a.d()/a.k()/a.h()/…`); it never
+/// opens the `"d"` pack. Reached only by `b.run`'s saved-spawn branch. Deferred to
+/// a later increment; retires the `stubs::try_load_map` panic-stub in place.
+pub fn try_load_map(_g: &mut Game, _n: i32, _n2: i32, _n3: i32) -> bool {
+    boundary!("a.try_load_map (procedural map generator)")
+}
+
+/// `a.a:(I)Z` — `map_exists`. RECORDED BOUNDARY: opens `"d"`, then preloads every
+/// map section at index >= 53 into `a.a`/`a.b`, calling `a.q()` (which resets a
+/// dozen `c.*` tables) each pass. Deferred to increment 4.
+pub fn map_exists(_g: &mut Game, _n: i32) -> bool {
+    boundary!("a.map_exists")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::class_init::class_init_all;
+
+    /// Build a synthetic `d`-style header + one map body and check the loader
+    /// walks the directory, decodes the tile table, and consumes the header
+    /// byte-exactly. Authored bytes (no game data), independent of `_originals`.
+    fn push_u16(out: &mut Vec<i8>, v: u16) {
+        out.push((v >> 8) as i8);
+        out.push(v as i8);
+    }
+
+    /// One header section `[i16 len][i16 count][records]` with `count` = 0 (empty),
+    /// so the parser allocates a zero-row table and reads no rows.
+    fn empty_section(out: &mut Vec<i8>) {
+        push_u16(out, 2); // len (only the count field)
+        push_u16(out, 0); // count
+    }
+
+    fn raw_one_plane_map(w: u16, h: u16) -> Vec<i8> {
+        let mut body = Vec::new();
+        push_u16(&mut body, w); // dim0
+        push_u16(&mut body, h); // dim1
+        body.push(1); // plane_count
+        push_u16(&mut body, w); // width
+        push_u16(&mut body, h); // height
+        body.push(7); // flag
+        body.push(0); // encoding 0 = raw
+        for i in 0..(w as usize * h as usize) {
+            body.push((i & 0x7F) as i8); // lo
+            body.push(0); // hi
+        }
+        body
+    }
+
+    #[test]
+    fn read_map_section_walks_to_the_target_tile_table() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+
+        // Header: nine empty sections. Then directory: reserved, map_count=2,
+        // two map bodies (each [len][body]); we target map 1.
+        let mut blob: Vec<i8> = Vec::new();
+        for _ in 0..9 {
+            empty_section(&mut blob);
+        }
+        push_u16(&mut blob, 0xBEEF); // reserved
+        push_u16(&mut blob, 2); // map_count
+        let m0 = raw_one_plane_map(2, 2);
+        let m1 = raw_one_plane_map(2, 3);
+        push_u16(&mut blob, m0.len() as u16);
+        blob.extend_from_slice(&m0);
+        push_u16(&mut blob, m1.len() as u16);
+        blob.extend_from_slice(&m1);
+
+        let mut dis = ByteSource::new(blob);
+        read_pack_header(&mut g, &mut dis).unwrap();
+        // Every empty section allocated a zero-row table (present, not skipped).
+        assert!(g.canvas.npc_defs.is_empty());
+        assert_eq!(g.canvas.def_g_count_type0, 0);
+
+        let grid = read_map_section(&mut g, 1, &mut dis).unwrap().unwrap();
+        // map 1 is 2 wide x 3 tall, ascending cells across row-major order.
+        assert_eq!(grid.len(), 3);
+        assert_eq!(grid[0], vec![0, 1]);
+        assert_eq!(grid[2], vec![4, 5]);
+        // A target past the directory is None.
+        let mut dis2 = ByteSource::new({
+            let mut b: Vec<i8> = Vec::new();
+            for _ in 0..9 {
+                empty_section(&mut b);
+            }
+            push_u16(&mut b, 0);
+            push_u16(&mut b, 1);
+            let mm = raw_one_plane_map(1, 1);
+            push_u16(&mut b, mm.len() as u16);
+            b.extend_from_slice(&mm);
+            b
+        });
+        let mut g2 = Game::default();
+        class_init_all(&mut g2);
+        g2.canvas.player_state = vec![0i32; 55];
+        read_pack_header(&mut g2, &mut dis2).unwrap();
+        assert!(read_map_section(&mut g2, 5, &mut dis2).unwrap().is_none());
+    }
+
+    #[test]
+    fn read_packed_int_table_rejects_unknown_encoding() {
+        // R10: the encoding switch is a closed set {0,1}; 2 throws.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        let mut body: Vec<i8> = Vec::new();
+        push_u16(&mut body, 1); // width
+        push_u16(&mut body, 1); // height
+        body.push(0); // flag
+        body.push(2); // encoding 2 = invalid
+        let mut dis = ByteSource::new(body);
+        assert!(read_packed_int_table(&mut g, &mut dis, 0, None, false).is_err());
+    }
+
+    #[test]
+    fn load_map_early_returns_when_slot12_low_short_nonpositive() {
+        // The faithful guard: (short)(c.w[12] & 0xFFFF) <= 0 returns immediately,
+        // never reaching the c-simulation boundary.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[12] = 0; // low short 0 <= 0
+        load_map(&mut g, 3, 10, 20); // must not panic
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn load_map_past_the_guard_hits_the_c_boundary() {
+        // R3 control: a positive slot-12 low short proves the guard has teeth —
+        // execution proceeds into the recorded c-simulation boundary.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[12] = 1; // low short 1 > 0
+        load_map(&mut g, 3, 10, 20);
+    }
+}

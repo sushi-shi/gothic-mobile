@@ -258,6 +258,38 @@ descriptor = "Z"
 semantic = "audio_defer_mode"
 evidence = "when set, play_or_defer_sound routes through deferred_sound_id instead of playing immediately."
 confidence = "medium"
+# The five sound statics the increment-2 sound engine uses that had only
+# behavioral names on GameShell (PORT_PROGRESS D14); promoted to the ledger.
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Z"
+semantic = "audio_dealloc_mode"
+evidence = "when set, start_sound accepts a merely-REALIZED player as ready and stop_player deallocates the player after stopping (the dealloc/readiness mode). Default false."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "k"
+descriptor = "Z"
+semantic = "audio_no_restart_playing"
+evidence = "when set, request_sound skips a sound already playing on its channel and stop_sound_for suppresses a self-stop. Default false."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "m"
+descriptor = "Z"
+semantic = "audio_category_stop_rule"
+evidence = "when set, stop_sound_for applies the category rule (a category-0 sound may not stop a category-7 one). Default false."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "w"
+descriptor = "I"
+semantic = "audio_alloc_retry"
+evidence = "allocate_audio_player's retry counter (retries a failed allocation while w<=2; incremented on failure but never reset — a preserved latent quirk, D15). Default 0."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "k"
+descriptor = "I"
+semantic = "audio_ready_retry"
+evidence = "start_sound's readiness-probe retry counter (bounded < 3, reset to 0 after the probe loop). Default 0."
+confidence = "medium"
 
 # --- fields: HUD / menu / dialogue presentation ----------------------------
 [[classes.HG.field]]
@@ -886,6 +918,36 @@ descriptor = "[[I"
 semantic = "tile_map"
 evidence = "the level tile grid returned by read_map_section and consumed by build_level (c.a(0,0,b[0].length*2,b.length*2,...))."
 confidence = "high"
+[[classes.a.field]]
+obf = "r"
+descriptor = "I"
+semantic = "tile_grid_width"
+evidence = "read_int_table sets it from the tile table's first dimension word (dim0); read back as the grid width in load_map/build_level. Init -1."
+confidence = "high"
+[[classes.a.field]]
+obf = "F"
+descriptor = "I"
+semantic = "tile_grid_height"
+evidence = "read_int_table sets it from the tile table's second dimension word (dim1); the grid height in load_map/build_level. Init -1."
+confidence = "high"
+[[classes.a.field]]
+obf = "i"
+descriptor = "I"
+semantic = "tile_cell_width"
+evidence = "the divisor `a.i` in the def parsers' scaled-coordinate maths and in read_packed_int_table, rewritten to 8 or 16 per current map (`c.w[11]==0`). Init 16."
+confidence = "high"
+[[classes.a.field]]
+obf = "p"
+descriptor = "I"
+semantic = "tile_cell_height"
+evidence = "the vertical companion of tile_cell_width, set to 8/16 alongside it in read_packed_int_table. Init 16."
+confidence = "high"
+[[classes.a.field]]
+obf = "N"
+descriptor = "I"
+semantic = "level_origin_id"
+evidence = "packed low/high level-origin id stamped from each map tile plane's flag byte in read_packed_int_table (low word plane 0, high word plane 1). Init 0."
+confidence = "high"
 [[classes.a.method]]
 obf = "o"
 descriptor = "()V"
@@ -957,6 +1019,115 @@ obf = "a"
 descriptor = "([I)I"
 semantic = "entity_value"
 evidence = "an entity/item's value: base c.a(rec)[4] plus an affix-scaled markup."
+confidence = "medium"
+
+# --- `"d"`-pack header definition parsers (the eight siblings of read_entity_defs;
+#     each `[i16 len][i16 count][records]`, fill c.* the first time else skip len-2) ---
+[[classes.a.method]]
+obf = "q"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_r"
+evidence = "read_pack_header's 2nd section parser; fills the 7-column definition table c.r (packed id in col 0, a short in col 1/4, class byte col 2)."
+confidence = "medium"
+[[classes.a.method]]
+obf = "d"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_c"
+evidence = "read_pack_header's 3rd section parser; fills the 5-column definition table c.c (two packed ids in cols 0 and 3)."
+confidence = "medium"
+[[classes.a.method]]
+obf = "c"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_e"
+evidence = "read_pack_header's 4th section parser; fills the 17-column definition table c.e with a variable-length affix list in cols 5..=9 (an item/spell definition table)."
+confidence = "medium"
+[[classes.a.method]]
+obf = "l"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_p"
+evidence = "read_pack_header's 5th section parser; fills the 14-column definition table c.p with a variable-length affix list in cols 5..=9."
+confidence = "medium"
+[[classes.a.method]]
+obf = "p"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_sprite_defs"
+evidence = "read_pack_header's 6th section parser; fills the 6-column sprite/tile-graphics table c.w — a readInt of packed scaled coordinates (divided by the tile size) plus a sprite id + frame-count byte (high bit sets col 5)."
+confidence = "medium"
+[[classes.a.method]]
+obf = "r"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_h"
+evidence = "read_pack_header's 7th section parser; fills the 12-column definition table c.h with a variable-length affix list in cols 5..=9."
+confidence = "medium"
+[[classes.a.method]]
+obf = "e"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_u"
+evidence = "read_pack_header's 8th section parser; fills the 11-column definition table c.u (two packed ids in cols 0 and 10)."
+confidence = "medium"
+[[classes.a.method]]
+obf = "m"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_def_g"
+evidence = "read_pack_header's 9th/last section parser; fills the 5-column definition table c.g and tallies rows by col 1 (==0 into c.t, ==1 into c.ab)."
+confidence = "medium"
+
+# --- per-map placement parsers (read_placement_tables sequences these ten over the
+#     map body after the tile table; each fills a c.* runtime table). Game roles are
+#     inferred from the target table + parse shape (low/medium confidence). ---
+[[classes.a.method]]
+obf = "b"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_tables"
+evidence = "called by read_map_section right after the tile table; invokes the ten placement sub-parsers (f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2), n, k, j) in order."
+confidence = "medium"
+[[classes.a.method]]
+obf = "f"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_creatures"
+evidence = "fills the 32-column runtime creature table c.q from creature-def indices into c.a, a spawn tile, and AI/quest/patrol flags; the richest placement record."
+confidence = "medium"
+[[classes.a.method]]
+obf = "g"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_objects"
+evidence = "fills the 7-column table c.l from a type byte and two packed tile positions, flagging entries present in the per-level bitmask c.O. Game role inferred."
+confidence = "low"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_items"
+evidence = "fills the 6-column table c.d from a type byte and two packed positions, flagged by the per-level bitmask c.K; records the count in the static j. Game role inferred."
+confidence = "low"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(Ljava/io/DataInputStream;I)V"
+semantic = "read_placement_category"
+evidence = "category-parameterized reader (n=0 -> c.i, 1 -> c.n, 2 -> c.y): a shared 4-field record (type, two packed positions, a carried flag 0x20000) plus a per-record helper a.a(I Z [I)V and the per-level bitmask flag."
+confidence = "medium"
+[[classes.a.method]]
+obf = "h"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_exits"
+evidence = "fills the 11-column table c.x with a target/transition byte and coordinates; branches on the target kind (4/5/8) and computes portal offsets from c.w/c.b. Game role (level exits/portals) inferred."
+confidence = "low"
+[[classes.a.method]]
+obf = "n"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_markers"
+evidence = "fills the 6-column table c.f from a type byte and two packed positions, flagged by the per-level bitmask c.p. Game role inferred."
+confidence = "low"
+[[classes.a.method]]
+obf = "k"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_triggers"
+evidence = "fills the 7-column trigger table c.t: an opcode byte selects a variable-width operand read (switch over 8/13/18, 3/11, 12, 4/9, 14) plus a trailing byte."
+confidence = "medium"
+[[classes.a.method]]
+obf = "j"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_placement_blobs"
+evidence = "fills c.b with n length-prefixed raw byte arrays ([i16 len][len bytes]) read straight into byte[]s; the per-map data blobs."
 confidence = "medium"
 
 # ===========================================================================

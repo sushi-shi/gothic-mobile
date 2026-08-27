@@ -100,8 +100,20 @@ pub fn class_init_hg(g: &mut Game) {
 /// Java defaults (0 / null / false); no non-default static init in the named set.
 pub fn class_init_c(_g: &mut Game) {}
 
-/// `a.<clinit>` — the world model starts empty.
-pub fn class_init_a(_g: &mut Game) {}
+/// `a.<clinit>` — the World loader statics. The `d`-pack geometry starts at its
+/// `<clinit>` sentinels: `r = F = -1`, `i = p = 16`, `N = 0`, `a = true`. The
+/// scratch counters and tables are left at Rust's zero/empty default (Java's
+/// default field values).
+pub fn class_init_a(g: &mut Game) {
+    let w = &mut g.world;
+    w.dim0 = -1; // static int r = -1
+    w.dim1 = -1; // static int F = -1
+    w.tile_w = 16; // static int i = 16
+    w.tile_h = 16; // static int p = 16
+    w.level_origin = 0; // static int N = 0
+    w.rebuild_tiles = true; // static boolean a = true
+    w.departed_level = 0; // static int d = 0 (default)
+}
 
 /// `b.<clinit>` + the one-shot instance constructor. `PROGRESS_PERCENT` is the
 /// static; the map/spawn/op fields are the instance defaults (-1 sentinels).

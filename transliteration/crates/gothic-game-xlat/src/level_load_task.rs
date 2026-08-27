@@ -11,9 +11,11 @@
 //! through `Game`, and the `synchronized` block / `Thread.yield` / `System.gc`
 //! are single-threaded no-ops (recorded deviations).
 
+use crate::canvas;
 use crate::game::Game;
 use crate::shell_sound;
 use crate::stubs;
+use crate::world;
 use gothic_jvm::{ishr, Clock};
 
 /// `b.a:(Lc;IIIZ)V` — `configure_map_load`. Set the map/spawn fields, clear the
@@ -52,10 +54,13 @@ pub fn configure_deferred_op(g: &mut Game, deferred_op: i32) {
 /// the saved-spawn fallback that unpacks `player_state[0]`), pick region-vs-combat
 /// music, state 6; `PROGRESS_PERCENT = 100`.
 ///
-/// Faithful control flow. Since increment 2 the music tail (`sound_state` /
-/// `stop_all_sounds` / `request_sound`) is the real sound engine; the map-load
-/// callees (`set_state`, `try_load_map`, `load_map` — the `c`/`a` classes)
-/// remain stubs, so a full `run` still panics at the loader until they land.
+/// Faithful control flow. Since increment 3 `set_state` ([`canvas::set_state`])
+/// and the map-load entries `try_load_map`/`load_map` ([`world`]) are ported, so
+/// a full `run` executes end-to-end along the load path (states 3 and 6 have no
+/// dispatch case; `load_map`'s guard returns before its `c`-simulation tail). The
+/// music tail (`sound_state` / `stop_all_sounds` / `request_sound`) has been the
+/// real sound engine since increment 2. `boot_engine` (the `deferred_op` branch)
+/// and the deep `c`/generator callees remain recorded boundaries.
 /// `System.currentTimeMillis()` (reached via `request_sound`) routes through the
 /// injected [`Clock`] (D9). The R8 site is the saved-spawn unpack (numeric shape
 /// `[iand, i2s, iand, ishr, i2s]`).
@@ -63,10 +68,10 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
     if g.level_load_task.deferred_op > 0 {
         stubs::boot_engine(g, g.level_load_task.deferred_op); // this.a.i(this.c)
     } else {
-        stubs::set_state(g, 3); // this.a.g(3)
-                                // Thread.yield();  — single-threaded no-op.
-                                // synchronized (load_lock) { — single-threaded no-op.
-                                // System.gc();  — no-op.
+        canvas::set_state(g, 3); // this.a.g(3)
+                                 // Thread.yield();  — single-threaded no-op.
+                                 // synchronized (load_lock) { — single-threaded no-op.
+                                 // System.gc();  — no-op.
         if g.level_load_task.use_saved_spawn {
             // short s  = (short)(c.w[0] & 0xFFFF);
             // short s2 = (short)((c.w[0] & 0xFFFF0000) >> 16);
@@ -77,9 +82,9 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
                 g.level_load_task.spawn_x,
                 g.level_load_task.spawn_y,
             );
-            if !stubs::try_load_map(g, map_id, spawn_x, spawn_y) {
+            if !world::try_load_map(g, map_id, spawn_x, spawn_y) {
                 // System.gc();  — no-op.
-                stubs::load_map(g, 0, s as i32, s2 as i32); // a.c(0, s, s2)
+                world::load_map(g, 0, s as i32, s2 as i32); // a.c(0, s, s2)
             }
         } else {
             let (map_id, spawn_x, spawn_y) = (
@@ -87,7 +92,7 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
                 g.level_load_task.spawn_x,
                 g.level_load_task.spawn_y,
             );
-            stubs::load_map(g, map_id, spawn_x, spawn_y);
+            world::load_map(g, map_id, spawn_x, spawn_y);
         }
         if g.canvas.active_enemy_count > 0 {
             if shell_sound::sound_state(g, 2) != 0 {
@@ -102,7 +107,7 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
             }
         }
         // } end synchronized
-        stubs::set_state(g, 6); // this.a.g(6)
+        canvas::set_state(g, 6); // this.a.g(6)
     }
     g.level_load_task.progress_percent = 100; // a = 100
 }
@@ -111,6 +116,51 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
 mod tests {
     use super::*;
     use crate::class_init::class_init_all;
+    use crate::shell_sound::init_audio;
+    use gothic_jvm::VirtualClock;
+
+    /// A full `b.run` down the load path executes end-to-end: `set_state(3)`, the
+    /// map load (`load_map`'s guard returns), the real sound-engine music tail, and
+    /// `set_state(6)` — none of which panic now that the `a`/`c` loader stubs are
+    /// retired. Proof the load path is wired, not bypassed.
+    #[test]
+    fn full_run_executes_the_load_path_end_to_end() {
+        let clock = VirtualClock::new(0);
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        // Audio present so the music tail drives the real engine.
+        g.shell
+            .resources
+            .insert("/20.mid".to_string(), vec![0i8; 4]);
+        init_audio(&mut g);
+        // Player record present; slot-12 low short 0 <= 0 makes load_map's guard
+        // return before its c-simulation tail.
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.active_enemy_count = 0; // take the region-music branch
+        g.canvas.region_music_track = 9; // logical 9 -> "/20.mid"
+
+        configure_map_load(&mut g, 3, 10, 20, false); // else branch (not saved-spawn)
+        g.canvas.game_state = 99; // prove set_state(6) writes it
+        run(&mut g, &clock);
+
+        assert_eq!(g.level_load_task.progress_percent, 100);
+        assert_eq!(g.canvas.game_state, 6); // set_state(6) ran (dispatch no-op for 6)
+    }
+
+    /// R3 control: the load path is genuinely reached. With slot-12 positive,
+    /// `load_map` proceeds past its guard into the recorded `c`-simulation boundary
+    /// — so a full `run` panics there, proving `run` truly calls the loader.
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn full_run_reaches_the_loader() {
+        let clock = VirtualClock::new(0);
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[12] = 1; // low short 1 > 0 -> load_map proceeds
+        configure_map_load(&mut g, 3, 10, 20, false);
+        run(&mut g, &clock);
+    }
 
     #[test]
     fn configure_map_load_sets_fields_and_resets_progress() {

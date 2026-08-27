@@ -37,12 +37,12 @@ Verified by `validate_symbols.py` (all resolve to real bytecode members):
 
 | Class | Fields named / total | Methods named / total | Method confidence (high/med/low) |
 | ----- | -------------------: | --------------------: | -------------------------------- |
-| `HG`  | 47 / 89  | 62 / 101 | 48 / 14 / 0 |
+| `HG`  | 52 / 89  | 62 / 101 | 48 / 14 / 0 |
 | `c`   | 51 / 249 | 81 / 305 | 59 / 22 / 0 |
-| `a`   | 2 / 81   | 12 / 99  | 7 / 5 / 0   |
+| `a`   | 8 / 81   | 29 / 99  | 7 / 18 / 4  |
 | `b`   | 8 / 8    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
 | `d`   | 5 / 5    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
-| **Σ** | **113 / 432** | **161 / 515** | **120 / 41 / 0** |
+| **Σ** | **124 / 432** | **178 / 515** | **120 / 54 / 4** |
 
 Fully named: the whole MIDlet **lifecycle**, **save/load** (RMS + int-array
 serialization), **localization** (`{MAIN, DIALOGUE_INITRIA, DIALOGUE_KHORINIS,
@@ -85,10 +85,14 @@ Port bottom-up so a callee is always already ported; consult
 
 ## Open naming questions
 
-- **`a`’s remaining ~87 methods** are combat/interaction sub-helpers and `"d"`-
-  pack section parsers not individually named yet; the section parsers all follow
-  the `X(DataInputStream)` shape and fill `c.*` tables (name during Phase-3
-  porting alongside FORMATS.md).
+- **`a`’s `"d"`-pack parsers are now named** (Phase-3 increment 3): the nine
+  header section parsers (`read_entity_defs` + `read_def_r/c/e/p/h/u/g` +
+  `read_sprite_defs`) and the ten placement sub-parsers (`read_placement_tables`
+  and `read_placement_creatures/objects/items/category/exits/markers/triggers/
+  blobs`). The placement roles are inferred from the target `c.*` table + parse
+  shape (low/medium confidence — pin them when class `c`'s field identities are
+  resolved). `a`’s remaining ~70 methods are the combat/interaction math and the
+  procedural map generator (`try_load_map`'s callees), unnamed until increment 4+.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

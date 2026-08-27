@@ -16,15 +16,20 @@
 //! - **Preserved defects / exceptions:** faithful `try/catch` → `Result`;
 //!   unguarded throws → panic.
 //!
-//! Ported through Phase 3 increment 2: the `Game` ownership backbone +
+//! Ported through Phase 3 increment 3: the `Game` ownership backbone +
 //! `<clinit>`s; classes `b`/`d` in full; the `HG` leaf primitives (random,
 //! resource access, RMS/`ByteArray`-stream save serialization, `.lng`
-//! localization); and the whole `HG` **MMAPI sound engine** ([`shell_sound`], on
-//! the `gothic-me` `Player` state model, R9) — so `d.run` runs end-to-end. The
-//! remaining stubs pull in the big `c` simulation and the `a` world loader (see
-//! [`stubs`] and docs/PORT_PROGRESS.md).
+//! localization); the whole `HG` **MMAPI sound engine** ([`shell_sound`], on the
+//! `gothic-me` `Player` state model, R9); the `a` **`"d"`-pack loader**
+//! ([`world`]: `read_pack_header`, the nine section parsers, `read_map_section`,
+//! `read_int_table`/`read_packed_int_table`) verified against the independent
+//! `gothic_formats::dpack` parser; and `c`'s `set_state` ([`canvas`]) — so a full
+//! `b.run` executes the load path end-to-end. The remaining boundaries pull in
+//! the big `c` simulation and the procedural generator (see [`world`], [`stubs`],
+//! and docs/PORT_PROGRESS.md).
 
 pub mod background_ticker;
+pub mod canvas;
 pub mod class_init;
 pub mod game;
 pub mod jio;
@@ -37,6 +42,7 @@ pub mod shell_resource;
 pub mod shell_serialization;
 pub mod shell_sound;
 pub mod stubs;
+pub mod world;
 
 pub use class_init::class_init_all;
 pub use game::Game;
