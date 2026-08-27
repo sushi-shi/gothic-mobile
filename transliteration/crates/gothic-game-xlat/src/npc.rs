@@ -45,8 +45,8 @@
 //! ## What this increment ports vs. defers
 //!
 //! * **Ported (skeleton):** the per-entity loop, the `iArr[3] & 0x10000` hidden-skip
-//!   guard, and the `!c(i6)` alive guard ([`handle_entity_death`], whose alive
-//!   fast-path is ported and whose dead-despawn path is a boundary).
+//!   guard, and the `!c(i6)` death guard ([`handle_entity_death`] — the alive fast-path
+//!   and, since increment 17, the dead-path despawn (D32 resolved)).
 //! * **Ported (the one behavior arm):** [`update_entity_timers`] — the col-21
 //!   countdown and the col-26 packed animation timer. Self-contained: reads/writes
 //!   only the entity's own row (plus the `z8` gate off col 20). No unported callees.
@@ -69,10 +69,11 @@
 //!   and the trailing anim advance. Every alive entity that is not routed to the move /
 //!   acquire arm is COUNTED (`UpdateNpcsStats::deferred`), never silently dropped; the
 //!   `z8` tree reaches combat + a CFR-resolved `z5` loop, so it stays a boundary (R10).
-//! * **Deferred boundary (should-panic):** [`handle_entity_death`]'s dead path — the
-//!   one-time despawn that drives `active_enemy_count` (`c.f129e`), spawns loot, and
-//!   fires triggers. Unreached on a fresh new-game (every spawn is alive), proven by
-//!   a hermetic dead-entity control.
+//! * **Ported (increment 17):** the `z8` in-range melee ATTACK ([`combat_target_arm`] —
+//!   `c.m`/`m78a` and the unarmed damage chain that lowers the target's `col12` HP) and
+//!   the dead-path DESPAWN ([`handle_entity_death`], D32 — `active_enemy_count` decrement,
+//!   the persistent kill-bit, the occupancy re-stamp; loot/sound/triggers collapsed). The
+//!   `z8` approach/give-up/`0x4000`-reposition arm and the ranged/flee arms stay boundaries.
 
 use crate::game::{EntityRef, EntitySource, Game};
 
@@ -289,30 +290,65 @@ fn update_entity_timers(g: &mut Game, i6: usize) {
     }
 }
 
-/// `c.c:(I)Z` — the per-entity death/despawn check the loop guard runs as `!c(i6)`.
+/// `c.c:(I)Z` — the per-entity death/despawn check the loop guard runs as `!c(i6)`
+/// (D32 RESOLVED, increment 17).
 ///
 /// Alive fast-path (ported): current HP — the low signed short of col 12 — greater
-/// than 0 ⇒ the entity is alive, returns `false` (no side effects). Shape `[iand,
-/// i2s]`, the prefix of `c.c`'s bytecode shape.
+/// than 0 ⇒ the entity is alive, returns `false` (no side effects). Shape `[iand, i2s]`.
 ///
-/// Dead path (boundary, increment 14): when HP has reached 0 the method runs the
-/// entity's ONE-TIME despawn — the death animation (`m95f`), sound stop, occupancy
-/// re-stamp (`b(.,true)`), the persistent enemies-killed bit (`f125s`), loot spawn
-/// (`m82a`), a death sound (`HG.m`), the `active_enemy_count` (`c.f129e`) decrement
-/// with its zero-count music/event trigger, and the trigger-event fire — then
-/// returns `true` so the AI is skipped. On a fresh new-game every spawn is alive
-/// (`read_placement_creatures` sets col 12 = `pack(maxHP, maxHP)` with maxHP > 0),
-/// so this path is unreached on the live path; a hermetic dead-entity control proves
-/// it is precise.
+/// Dead path (ported): when HP has reached 0 the method runs the entity's ONE-TIME
+/// despawn — mark it dead/passive (`col13 |= 2`) and hidden-from-AI (`col3 |= 0x8000`);
+/// re-stamp its tile occupancy as passable ([`crate::world::register_in_occupancy_grid`],
+/// `c.b(.,true)`); set the persistent per-level enemies-killed bit
+/// ([`crate::game::Canvas::enemies_killed_mask`], `c.s`/`f125s`, at `1 << n` when
+/// `w[11] >= 0`); and, for a non-`j` counted creature, decrement
+/// [`active_enemy_count`](crate::game::Canvas::active_enemy_count) (`c.f129e`, `--e`) — the
+/// count `init_entities_after_load` tallies. Then returns `true` so the AI skips the entity.
+///
+/// **Collapsed (extends D29/D32):** the death animation (`c.f(.,16)`/`c.a(.,false)`), the
+/// loot spawn (`c.a(n)` = `m82a`, the deep loot/quest sim), the death sounds
+/// (`HG.m`/`HG.k`), and the trigger-event fires (the zero-count `c.a(15,…)` and the
+/// per-entity `c.a(4,n,…)`) read the unmodeled loot/sound/trigger subsystems and produce
+/// no state any ported observable consumes; they are no-ops here. The loot RNG draws are
+/// skipped — a recorded consequence of the collapse (as in D29), unobserved by any test.
+/// R8: `1 << n` (`ishl`), the HP is the low signed short of col 12, `active_enemy_count`
+/// is a plain `int` counter.
 fn handle_entity_death(g: &mut Game, i2: usize) -> bool {
     // if (((short) (q[i2][12] & 0xFFFF)) > 0) return false;   — alive. [iand, i2s]
     if ((g.canvas.npc_entities[i2][12] & 0xFFFF) as i16 as i32) > 0 {
         return false;
     }
-    boundary!(
-        "c.c dead-despawn: m95f death anim / m82a loot / f125s kill-bit / \
-         f129e-- (active_enemy_count) + zero-count music/event / trigger 4 — increment 14"
-    )
+
+    // c.f(q[n], 16) death anim / c.a(q[n], false) anim step — collapsed (D35/D29).
+    // if ((q[n][13] & 2) == 0) { … the one-time despawn … }
+    if (g.canvas.npc_entities[i2][13] & 2) == 0 {
+        g.canvas.npc_entities[i2][13] |= 2; // mark dead / passive
+        g.canvas.npc_entities[i2][3] |= 0x8000; // hide from the AI
+                                                // c.b(q[n], true) — re-stamp the tile occupancy as passable (the body no longer blocks).
+        crate::world::register_in_occupancy_grid(
+            g,
+            EntityRef {
+                src: EntitySource::Npc,
+                row: i2,
+            },
+            true,
+        );
+        // if (w[11] >= 0) s[w[11]] |= 1 << n;  — the persistent per-level kill bit.
+        let map = g.canvas.player_state[11];
+        if map >= 0 {
+            g.canvas.enemies_killed_mask[map as usize] |= 1i32.wrapping_shl(i2 as u32);
+        }
+        // c.a(n) loot spawn (m82a) + HG.m death sound — collapsed (deep loot/quest sim).
+        // if (!c.j(n) && --e <= 0) { … zero-count music + trigger 15 … }
+        if !entity_def_type_is_hostile(g, i2) {
+            g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_sub(1);
+            if g.canvas.active_enemy_count <= 0 {
+                // HG.k()/HG.m(ad) + c.a(15, …) all-enemies-dead trigger — collapsed.
+            }
+        }
+        // c.a(4, n, 0, 0, 0, false) — the per-entity death trigger scan — collapsed.
+    }
+    true
 }
 
 /// The per-iteration predicate block (`c.w`, D31 restored) — the eager creature-def
@@ -500,6 +536,501 @@ pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
     }
 }
 
+/// `c.w`'s `if (bl5)` combat/target arm (CFR 4840–4990, R10) — the in-range branch a
+/// creature runs once it holds an AI link (`z8`/`bl5`, `(short)(col20 low) >= 0`).
+///
+/// Resolves the linked target in the master reference table `a.d`
+/// (`g.world.entities[col20 low]`, R4/D27), gates it through
+/// [`crate::world::can_target`] (`c.a:(I[I)Z`), and — when engageable — computes the
+/// double-resolution combat positions (`c.v`/`c.y`, the combat tiles `<< 11`), the
+/// attack range (`def[29]`; armed slots `col14`/`col15` refine it through the unmodeled
+/// weapon-def tables — a boundary), and the in-range predicate `bl13`, then dispatches:
+///
+/// * **In attack range** (`bl13 || (dist <= n12² && n7 > 3)`): the melee/contact attack —
+///   [`apply_melee_attack`] (`c.m`, applies a pending hit to the target's `col12` HP) and
+///   the attack decision [`attack_decision`] (`c.a:(IIZ)I` = `m78a`, which arms the attack
+///   flag `col13 & 0x10`). Ranged/projectile weapon arms are boundaries.
+/// * **Not in range** (`!bl14`): the reachability probe (`a.a:([I[II)Z`), the anim-driven
+///   approach, the give-up/link-reset, and the `col13 & 0x4000` committed-move reposition
+///   — combat- and anim-saturated ⇒ a recorded boundary (D34 stays open; see the ledger).
+/// * **Not engageable / def-flag-8 / stale link**: re-acquire (`c.b(i, bl8)`) or clear the
+///   AI link (`col20 low = 0xFFFF`).
+///
+/// Returns `None` when the Java arm `continue`s (ends the entity's iteration — the caller
+/// skips the trailing move / acquire / anim blocks); `Some(bl6)` when it falls through,
+/// carrying the (possibly-modified) waypoint-follow flag the bottom move block reads.
+fn combat_target_arm(g: &mut Game, i6: usize, p: &EntityPredicates) -> Option<bool> {
+    // n4 = (short) (nArray[20] & 0xFFFF);  int[] nArray9 = a.d[n4];
+    let n4 = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32;
+    let target_ref = g.world.entities[n4 as usize];
+    let target_row = crate::world::entity_row(g, target_ref).clone();
+    let def_id = g.canvas.npc_entities[i6][11] as usize;
+
+    // if (c.a(i, nArray9)) { … combat … }  — the target is still engageable.
+    if crate::world::can_target(g, i6, &target_row) {
+        // c.v / c.y — the double-resolution combat positions ((short) tile << 11).
+        let self_tile = crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i6].clone());
+        let tgt_tile = crate::world::entity_combat_tile(g, &target_row);
+        let v = [
+            ((self_tile & 0xFFFF) as i16 as i32).wrapping_shl(11),
+            (((self_tile & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32).wrapping_shl(11),
+        ];
+        let y = [
+            ((tgt_tile & 0xFFFF) as i16 as i32).wrapping_shl(11),
+            (((tgt_tile & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32).wrapping_shl(11),
+        ];
+
+        // n12 = def[29] base attack range; n13 = n12². Armed slots override via the
+        // unmodeled `c.i`/`c.k`/`c.l` weapon-def tables — a recorded boundary.
+        let n12 = g.canvas.npc_defs[def_id][29];
+        let n13 = n12.wrapping_mul(n12);
+        if g.canvas.npc_entities[i6][14] >= 0 {
+            boundary!(
+                "z8 armed weapon range (col14 >= 0): n12/n13 = c.k(i[col14])/c.l — the \
+                 `c.i`/weapon-def tables are unmodeled (increment 17)"
+            )
+        }
+        if g.canvas.npc_entities[i6][15] >= 0 {
+            boundary!(
+                "z8 armed weapon range (col15 >= 0): n12/n13 = c.k(i[col15])/c.l — the \
+                 `c.i`/weapon-def tables are unmodeled (increment 17)"
+            )
+        }
+
+        // boolean bl13 = (l = c.a(v, y)) <= (long) n13;  — in weapon range.
+        let l = crate::world::dist_sq(&v, &y);
+        let bl13 = l <= n13 as i64;
+
+        // n7 (the col-26 low anim counter, re-read post-timer); def flag 1|2 forces it to 10.
+        let mut n7 = (g.canvas.npc_entities[i6][26] & 0xFFFF) as i16 as i32;
+        if (g.canvas.npc_defs[def_id][13] & 1) != 0 || (g.canvas.npc_defs[def_id][13] & 2) != 0 {
+            n7 = 10;
+        }
+
+        let mut bl6 = p.z9; // Java `boolean bl6` — the z8 arm may flip it below
+        let mut bl14 = false;
+
+        // if (bl13 || l <= (long)(n12*n12) && n7 > 3) { … attack … }  — in attack range.
+        if bl13 || (l <= n12.wrapping_mul(n12) as i64 && n7 > 3) {
+            g.canvas.npc_entities[i6][26] = 10;
+            // if (c.m(i)) continue;  — apply any pending melee hit; still animating ⇒ continue.
+            if apply_melee_attack(g, i6) {
+                return None;
+            }
+            if g.canvas.npc_entities[i6][21] < 0 {
+                // n10 = c.a(i, n4, bl13);  — m78a arms the attack (unarmed ⇒ returns 5).
+                let n10 = attack_decision(g, i6, n4, bl13);
+                if n10 != -1 {
+                    // Face the target (col27 from the delta direction), set the attacking
+                    // flag (col13 & 0x10), drop the patrol flag + waypoint, and `continue`.
+                    let tgt = crate::world::entity_row(g, target_ref).clone();
+                    let dx = tgt[4].wrapping_sub(g.canvas.npc_entities[i6][4]);
+                    let dy = tgt[5].wrapping_sub(g.canvas.npc_entities[i6][5]);
+                    let dir = direction_from_delta(dx, dy); // c.b(II)
+                    g.canvas.npc_entities[i6][27] = ((dir as i16 as i32) & 0xFFFF)
+                        | ((dir as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
+                    // c.f(q[i], 8 + dir) attack anim, the `def[13] & 0x80` c.a(i, true) anim,
+                    // and c.b(i) = m81b waypoint re-eval are collapsed (the anim/waypoint
+                    // subsystems are unmodeled; col22 is overwritten to -1 immediately below).
+                    g.canvas.npc_entities[i6][13] |= 0x10; // arm the attack
+                    g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag
+                    g.canvas.npc_entities[i6][22] = -1; // drop the waypoint
+                    return None;
+                }
+                // n10 == -1 (armed weapon not ready) is unreachable on the unarmed melee path.
+            } else {
+                // The attack cooldown (col21) is pending: idle facing (c.f, collapsed);
+                // bl6 = false so the bottom move block does not fire; bl14 skips the approach.
+                bl6 = false;
+                bl14 = true;
+            }
+        }
+
+        // if (!bl14) { a.a reachability → approach / give-up / 0x4000 reposition }  BOUNDARY.
+        if !bl14 {
+            boundary!(
+                "z8 approach/give-up/reposition — a.a([I[II) reachability probe, the anim-driven \
+                 approach, c.b(i)=m81b, and the `col13 & 0x4000` committed-move set (D34, still \
+                 open) — combat/anim-saturated (increment 17)"
+            );
+        }
+        Some(bl6)
+    } else if (g.canvas.npc_defs[def_id][13] & 8) == 0 {
+        // else if ((a[col11][13] & 8) == 0) { if ((col13 & 0x20000)==0) c.b(i, bl8); }
+        if (g.canvas.npc_entities[i6][13] & 0x20000) == 0 {
+            acquire_target(g, i6, p.z10);
+        }
+        Some(p.z9)
+    } else {
+        // else { clear the AI link: col20 low = 0xFFFF. }
+        g.canvas.npc_entities[i6][20] &= 0xFFFF0000u32 as i32;
+        g.canvas.npc_entities[i6][20] |= 0xFFFF;
+        Some(p.z9)
+    }
+}
+
+/// `c.a:(IIZ)I` (`m78a`) — the attack decision the z8 tree runs as `c.a(i, n4, bl13)`.
+/// Writes the target link into `col20`'s HIGH half (`= n2`), then selects the weapon.
+/// For an UNARMED creature (`col14 == -1 && col15 == -1` — the only case the ported
+/// in-range block reaches, since armed slots trip the weapon-range boundary earlier) it
+/// restores the base attack range (`col29 = def[29]`) and returns the unarmed weapon-type
+/// `5`. The armed weapon-slot branches (types 0..3, the ranged `c.b(n, c.a(i[n5]))`
+/// projectile spawn, and the `col28` ammo decrement over the unmodeled `c.i`/`c.e` tables)
+/// are recorded boundaries. R8: the `col20` high write is `(short) n2 << 16 & 0xFFFF0000`.
+fn attack_decision(g: &mut Game, i6: usize, n2: i32, _bl13: bool) -> i32 {
+    // nArray[20] = (nArray[20] & 0xFFFF) | ((short) n2 << 16 & 0xFFFF0000);
+    g.canvas.npc_entities[i6][20] &= 0xFFFF;
+    g.canvas.npc_entities[i6][20] |= (n2 as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+    if g.canvas.npc_entities[i6][14] >= 0 || g.canvas.npc_entities[i6][15] >= 0 {
+        boundary!(
+            "m78a armed weapon attack (col14/col15 >= 0): ranged/projectile via \
+             c.k/c.l/c.b(n, c.a(i[n5])) — the `c.i`/`c.e` weapon-def tables are unmodeled \
+             (increment 17)"
+        );
+    }
+    // if (q[n][14] == -1 && q[n][15] == -1) { q[n][29] = a[q[n][11]][29]; return 5; }
+    let def_id = g.canvas.npc_entities[i6][11] as usize;
+    g.canvas.npc_entities[i6][29] = g.canvas.npc_defs[def_id][29];
+    5
+}
+
+/// `c.m:(I)Z` — the per-tick melee/contact application. When the creature holds the
+/// attacking flag (`col13 & 0x10`, armed by [`attack_decision`]) the sprite attack
+/// animation steps (`c.a:([IZ)Z`). Its hit-frame gate is COLLAPSED to "connects
+/// immediately" (**D35** — the sprite-animation table `c.b` is unmodeled, the same collapse
+/// as D25/D28/D29), so the hit lands the tick AFTER the attack is armed: the damage method
+/// [`compute_and_apply_damage`] runs against the linked target `a.d[col20 low]`, its
+/// returned cooldown is stored in `col21`, and the attacking flag clears. Returns the Java
+/// value — `true` only while still animating (the caller `continue`s), `false` otherwise
+/// (not attacking, or the hit just landed and the tree falls through).
+fn apply_melee_attack(g: &mut Game, i6: usize) -> bool {
+    if (g.canvas.npc_entities[i6][13] & 0x10) == 0 {
+        return false;
+    }
+    // c.a(q[n], true) attack-anim step — collapsed to true (D35); the hit lands now.
+    // int n2 = (q[n][13] & 0x2000) == 0 ? q[n][14] : q[n][15];  — the weapon slot.
+    let slot = if (g.canvas.npc_entities[i6][13] & 0x2000) == 0 {
+        g.canvas.npc_entities[i6][14]
+    } else {
+        g.canvas.npc_entities[i6][15]
+    };
+    let s = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32; // target link
+    let cooldown = compute_and_apply_damage(g, i6, s, slot);
+    g.canvas.npc_entities[i6][21] = cooldown;
+    g.canvas.npc_entities[i6][13] &= !0x10; // clear the attacking flag
+    false
+}
+
+/// `c.a:([I[I[I)I` — the melee/contact damage method, run by [`apply_melee_attack`] as
+/// `c.a(q[n], a.d[s], weapon)`; returns the attack cooldown (→ `col21`). This ports the
+/// UNARMED profile (`weapon slot < 0` ⇒ Java `nArray3 == null`): reach `n = def[29]` (a
+/// `0x20` creature) or 1024, damage-type `n5 = 5`, and the fully-visible attacker/target
+/// stat reads. Gated by the reach probe [`crate::world::reachable_within`] (`a.a:([I[II)`),
+/// it computes the hit via [`attack_damage_value`] and applies it to the target's `col12`
+/// HP through [`apply_hp_damage`], plus the creature-target retaliation (aggro-back). The
+/// armed profile (weapon-def reads `c.k/c.n/c.o/c.v/c.l`), the ranged types (2/3), the
+/// player-attacker cooldown adjust (`w[47]`), and the `n9 > 0` status-effect spawns are
+/// recorded boundaries / documented collapses. R8: all `int`; the HP is the packed short.
+fn compute_and_apply_damage(g: &mut Game, i6: usize, s: i32, slot: i32) -> i32 {
+    let attacker = g.canvas.npc_entities[i6].clone();
+    let def_id = attacker[11] as usize;
+    if slot >= 0 {
+        boundary!(
+            "armed melee/ranged damage (weapon slot >= 0): c.k/c.n/c.o/c.v/c.l weapon-def \
+             reads — the `c.e` weapon table is unmodeled (increment 17)"
+        );
+    }
+    // Unarmed constant profile (nArray3 == null).
+    let n = if (attacker[3] & 0x20) != 0 {
+        g.canvas.npc_defs[def_id][29]
+    } else {
+        1024
+    };
+    let n3 = 2i32;
+    let n2 = 0i32;
+    let n4 = 100i32;
+    let n5 = 5i32;
+    // int n7 = c.b(c.m(nArray), -1, n4);  — the cooldown (no RNG).
+    let n7 = attack_cooldown(attacker_stat_m(g, &attacker), -1, n4);
+    if (attacker[3] & 0x10) != 0 {
+        boundary!(
+            "player-attacker cooldown adjust (n7 -= w[47]) — player combat is a later increment"
+        );
+    }
+    let target_ref = g.world.entities[s as usize];
+    let target = crate::world::entity_row(g, target_ref).clone();
+    // if (a.a(nArray, nArray2, n)) { … damage … }
+    if crate::world::reachable_within(g, &attacker, &target, n) {
+        let n6 = offense_by_type(g, n5, &attacker); // c.a(n5, nArray)
+        let n8 = armor_by_type(g, n5, &target); // c.b(n5, nArray2)
+        let bl = (attacker[3] & 0x10) != 0; // attacker is the player (false for a creature)
+                                            // int n9 = c.a(c.f(nArray), c.m(nArray), n6, c.i(nArray), n8, n2, n3, bl);
+        let n9 = attack_damage_value(
+            g,
+            attacker_stat_f(g, &attacker),
+            attacker_stat_m(g, &attacker),
+            n6,
+            attacker_stat_i(g, &attacker),
+            n8,
+            n2,
+            n3,
+            bl,
+        );
+        // n5 == 5 ⇒ the melee (not the ranged 2/3) branch; the hit/miss `HG.m` sounds are
+        // collapsed. The creature-target retaliation (aggro-back) — 0x20 target with a free
+        // or stale link — points the target at its attacker before the damage lands.
+        if (target[3] & 0x20) != 0
+            && ((target[20] & 0xFFFF) as i16 as i32 == -1
+                || ((target[26] & 0xFFFF) as i16 as i32) < 3)
+        {
+            let self_id = (attacker[2] & 0xFFFF) as i16 as i32;
+            let combat_tile = crate::world::entity_combat_tile(g, &attacker);
+            if (g.canvas.npc_defs[target[11] as usize][13] & 0x80) != 0 {
+                // c.a((short) target[2] hi, true) — the linked-creature anim (collapsed, D35).
+            }
+            let t = crate::world::entity_row_mut(g, target_ref);
+            t[20] &= 0xFFFF0000u32 as i32;
+            t[20] |= self_id & 0xFFFF;
+            t[22] = combat_tile;
+            t[26] = 10;
+        }
+        // c.a(n9, nArray2, nArray) — apply n9 to the target's col12 HP.
+        apply_hp_damage(g, n9, target_ref, &attacker);
+        // The `n9 > 0` weapon status-effect spawns (poison/fire over the unmodeled weapon
+        // flags) are absent for an unarmed hit — collapsed (D35).
+    }
+    n7
+}
+
+/// `c.a:(IIIIIIIZ)I` — the melee hit value. A hit roll ([`hit_roll`], `c.a:(II)`) gates it;
+/// on a hit the base is a uniform draw between the min/max curves ([`damage_lo`]/[`damage_hi`],
+/// `c.a`/`c.c:(III)`) minus the target armour `n5`, floored at 1. The player-attacker
+/// bonus/crit tail (`w[48..50]`, the doubling crit `c.a:(IIII)`, and the `DeviceControl`
+/// vibra) is a recorded boundary — every z8-tree attacker is a creature (`bl == false`).
+/// R8: `wrapping_*`; the RNG is the seeded shell `HG.b`/`HG.e`.
+#[allow(clippy::too_many_arguments)]
+fn attack_damage_value(
+    g: &mut Game,
+    n: i32,
+    n2: i32,
+    n3: i32,
+    _n4: i32,
+    n5: i32,
+    _n6: i32,
+    n7: i32,
+    bl: bool,
+) -> i32 {
+    // if (!c.a(n3, n2)) return 0;  — the hit roll.
+    if !hit_roll(g, n3, n2) {
+        return 0;
+    }
+    // int n8 = c.a(n, n3, n7);  int n9 = c.c(n, n3, n7);  — the min/max damage curves.
+    let lo = damage_lo(n, n3, n7);
+    let hi = damage_hi(n, n3, n7);
+    let mut n10 = crate::shell_random::random_in_range(g, lo, hi); // HG.b(lo, hi)
+    if bl {
+        boundary!(
+            "player-attacker damage bonus + crit (w[48..50], c.a(IIII) doubling, vibra) — \
+             player combat is a later increment"
+        );
+    }
+    n10 = n10.wrapping_sub(n5); // subtract the target armour
+    if n10 < 1 {
+        n10 = 1;
+    }
+    n10
+}
+
+/// `c.a:(I[I[I)Z` — apply `n` damage to the target's `col12` current HP (the packed low
+/// short), returning whether the target just died. A `0x10` player target is guarded by
+/// the godmode flag `v` (modelled as the constant `false` — the debug toggle is
+/// unreachable in play); a `0x20` creature target always takes it and clears its
+/// `col13 & 8`. The attacker-is-player kill XP/quest grant is a recorded boundary (player
+/// combat is later). R8: `wrapping_sub`, the `(short) … & 0xFFFF` repack.
+fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]) -> bool {
+    let mut died = false;
+    let target_flags = crate::world::entity_row(g, target_ref)[3];
+    {
+        let target = crate::world::entity_row_mut(g, target_ref);
+        if (target_flags & 0x10) != 0 {
+            // godmode `v` is false ⇒ the hit lands.
+            let n2 = (target[12] & 0xFFFF) as i16 as i32;
+            let n3 = n2.wrapping_sub(n);
+            target[12] = (target[12] & (0xFFFF0000u32 as i32)) | ((n3 as i16 as i32) & 0xFFFF);
+            if n2 > 0 && n3 <= 0 {
+                died = true;
+            }
+        }
+        if (target_flags & 0x20) != 0 {
+            let n2 = (target[12] & 0xFFFF) as i16 as i32;
+            let n3 = n2.wrapping_sub(n);
+            target[12] = (target[12] & (0xFFFF0000u32 as i32)) | ((n3 as i16 as i32) & 0xFFFF);
+            if n2 > 0 && n3 <= 0 {
+                died = true;
+            }
+            target[13] &= !8; // 0xFFFFFFF7
+                              // c.d(ae) death/hit sound — collapsed (D35).
+        }
+    }
+    if died && (attacker[3] & 0x10) != 0 && (target_flags & 0x20) != 0 {
+        boundary!(
+            "player-attacker kill XP/quest grant (c.a(nArray) + trigger c.a(25,…)) — \
+             player combat is a later increment"
+        );
+    }
+    died
+}
+
+/// `c.f:([I)I` — attacker attack-stat 1: the player reads `w[14]`, a `0x20` creature reads
+/// `def[7]`.
+fn attacker_stat_f(g: &Game, row: &[i32]) -> i32 {
+    if (row[3] & 0x10) != 0 {
+        return (g.canvas.player_state[14] & 0xFFFF) as i16 as i32;
+    }
+    if (row[3] & 0x20) != 0 {
+        return g.canvas.npc_defs[row[11] as usize][7];
+    }
+    0
+}
+
+/// `c.m:([I)I` — attacker attack-stat 2: player `w[15]`, creature `def[8]`.
+fn attacker_stat_m(g: &Game, row: &[i32]) -> i32 {
+    if (row[3] & 0x10) != 0 {
+        return (g.canvas.player_state[15] & 0xFFFF) as i16 as i32;
+    }
+    if (row[3] & 0x20) != 0 {
+        return g.canvas.npc_defs[row[11] as usize][8];
+    }
+    0
+}
+
+/// `c.i:([I)I` — attacker attack-stat 3: player `w[26]`, creature 0.
+fn attacker_stat_i(g: &Game, row: &[i32]) -> i32 {
+    if (row[3] & 0x10) != 0 {
+        return (g.canvas.player_state[26] & 0xFFFF) as i16 as i32;
+    }
+    0
+}
+
+/// `c.a:(I[I)I` — the attacker's OFFENCE for damage-type `n`. Player: `w[20..24] + w[51]`
+/// (or `10 + w[51]` unarmed); creature: `def[17..20]` (0 for type 4, 10 for the unarmed
+/// type 5). Only type 5 is reached on the unarmed melee path.
+fn offense_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
+    if (row[3] & 0x10) != 0 {
+        let w = &g.canvas.player_state;
+        return match n {
+            0 => (w[20] & 0xFFFF) as i16 as i32 + w[51],
+            1 => (w[21] & 0xFFFF) as i16 as i32 + w[51],
+            2 => (w[22] & 0xFFFF) as i16 as i32 + w[51],
+            3 => (w[23] & 0xFFFF) as i16 as i32 + w[51],
+            4 => (w[24] & 0xFFFF) as i16 as i32 + w[51],
+            5 => 10 + w[51],
+            _ => 0,
+        };
+    }
+    if (row[3] & 0x20) != 0 {
+        let d = &g.canvas.npc_defs[row[11] as usize];
+        return match n {
+            0 => d[17],
+            1 => d[18],
+            2 => d[19],
+            3 => d[20],
+            4 => 0,
+            5 => 10,
+            _ => 0,
+        };
+    }
+    0
+}
+
+/// `c.b:(I[I)I` — the target's ARMOUR for damage-type `n`. Player: `w[27..29]`; creature:
+/// `def[14..16]` plus an equipment bonus when a shield/armour slot is worn (`col16 != -1`,
+/// via the unmodeled `c.n`/`p` tables — a recorded boundary). A fresh creature has
+/// `col16 == -1`, so its armour is the bare `def` value. Type 5 (unarmed) shares the 0/1
+/// case.
+fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
+    if (row[3] & 0x10) != 0 {
+        let w = &g.canvas.player_state;
+        return match n {
+            0 | 1 | 5 => w[27],
+            2 | 3 => w[28],
+            4 => w[29],
+            _ => 0,
+        };
+    }
+    if (row[3] & 0x20) != 0 {
+        if row[16] != -1 {
+            boundary!(
+                "worn-equipment armour bonus (col16 != -1): p[c.n[col16][4]][11..13] — the \
+                 `c.n`/`p` equipment tables are unmodeled (increment 17)"
+            );
+        }
+        let d = &g.canvas.npc_defs[row[11] as usize];
+        return match n {
+            0 | 1 | 5 => d[14],
+            2 | 3 => d[15],
+            4 => d[16],
+            _ => 0,
+        };
+    }
+    0
+}
+
+/// `c.b:(III)I` — the attack cooldown (frames): `5000 / max(1, 3·n3 + n + n2)`. No RNG.
+fn attack_cooldown(n: i32, n2: i32, n3: i32) -> i32 {
+    let mut n4 = (n3.wrapping_shl(1))
+        .wrapping_add(n3)
+        .wrapping_add(n)
+        .wrapping_add(n2);
+    if n4 < 1 {
+        n4 = 1;
+    }
+    5000 / n4
+}
+
+/// `c.a:(III)I` — the min damage curve: `(n + n2 + 2·n3) · 80 / 200`.
+fn damage_lo(n: i32, n2: i32, n3: i32) -> i32 {
+    let t = n.wrapping_add(n2).wrapping_add(n3.wrapping_shl(1));
+    let n5 = (-20i32).wrapping_mul(t);
+    t.wrapping_mul(100).wrapping_add(n5) / 200
+}
+
+/// `c.c:(III)I` — the max damage curve: `(n + n2 + 2·n3) · 100 / 200`.
+fn damage_hi(n: i32, n2: i32, n3: i32) -> i32 {
+    let t = n.wrapping_add(n2).wrapping_add(n3.wrapping_shl(1));
+    t.wrapping_mul(100) / 200
+}
+
+/// `c.a:(II)Z` — the hit roll: `((200 + 2·n + n2) >> 2) > HG.e(100)`.
+fn hit_roll(g: &mut Game, n: i32, n2: i32) -> bool {
+    let chance = (200i32.wrapping_add(n.wrapping_shl(1)).wrapping_add(n2)) >> 2; // c.c(II)
+    chance > crate::shell_random::random_below(g, 100)
+}
+
+/// `c.b:(II)I` — the four-way facing from a `(dx, dy)` delta: 1 = east, 3 = west,
+/// 0 = north, 2 = south. Uses `c.a(int)` (abs, with the Java `n <= 0 ⇒ -n` shape).
+fn direction_from_delta(n: i32, n2: i32) -> i32 {
+    if abs_i(n) >= abs_i(n2) {
+        if n < 0 {
+            return 3;
+        }
+        return 1;
+    }
+    if n2 < 0 {
+        return 0;
+    }
+    2
+}
+
+/// `c.a:(I)I` — Java abs: `n > 0 ? n : -n` (`wrapping_neg` preserves the `i32::MIN` quirk).
+fn abs_i(n: i32) -> i32 {
+    if n > 0 {
+        n
+    } else {
+        n.wrapping_neg()
+    }
+}
+
 /// `c.w`'s per-entity behavior tree — the ~6000-line flag-gated dispatch that runs
 /// after [`update_entity_timers`]. D31 restored: it first computes the per-iteration
 /// predicate block ([`entity_predicates`]). This increment ports the two arms that make
@@ -531,18 +1062,32 @@ pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
 /// so none is silently dropped.
 fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
     let p = entity_predicates(g, i6);
+    // bl6 (the waypoint-follow flag the bottom move block reads) starts as z9 and is
+    // threaded through the z8 arm, which may flip it (Java `boolean bl6` local, 4764).
+    let mut bl6 = p.z9;
 
     // if (bl4) continue; — z7 (col13 & 8): an idle/scripted creature skips the AI.
     if p.z7 {
         return;
     }
 
-    // if (bl5) { … the z8 target/combat tree … } — reaches combat (m(i6), a(IIZ)),
-    // facing (f(.)), the reachability probe a.a(…), and sets col13 & 0x4000 + refines
-    // col22. Combat-saturated ⇒ a deferred boundary (skip-with-count), R10.
+    // The pre-z8 flag blocks (CFR 4784–4839: the `bl3` combat-flag `col25` countdown, the
+    // `col30` flee countdown, and the def-flag-`0x200` flee/drop-item loop) are gated off
+    // for the acquire/pursue/melee paths (`col13 & 0x80`/`0x200` clear, `def[13] & 0x200`
+    // clear) and remain the ledger's deferred flee/dialogue boundaries — not executed here.
+
+    // if (bl5) { … the z8 target/combat tree … } — PORTED (increment 17): the melee attack
+    // in-range slice; approach/give-up/reposition (D34) remain a boundary. A Java `continue`
+    // ends the iteration (None); a fall-through returns the (possibly-flipped) bl6.
+    if p.z8 {
+        match combat_target_arm(g, i6, &p) {
+            None => return,
+            Some(new_bl6) => bl6 = new_bl6,
+        }
+    }
 
     // if (bl6 && (col13 & 0x200) == 0) { if ((col13 & 0x4000)==0 && y%q.len==i6){re-eval} move }
-    if p.z9 && (g.canvas.npc_entities[i6][13] & 0x200) == 0 {
+    if bl6 && (g.canvas.npc_entities[i6][13] & 0x200) == 0 {
         // The inner `(col13 & 0x4000)==0` waypoint re-evaluation (c.b(i)=m81b over the
         // unmodeled f123b/occupancy `S`, and a.d target tracking) is a deferred boundary
         // (skip-with-count): a committed pursuer steps toward its acquired col22 waypoint.
@@ -572,10 +1117,12 @@ mod tests {
     /// A minimal game with `n` freshly-spawned NPC rows (32 cols each), each alive
     /// with the given max HP packed into col 12 (lo|hi), col 21 = -1 (spent), col 20
     /// = 0 (z8 true), col 22 = -1 (no waypoint ⇒ z9 false, the `c.e()` init value), col
-    /// 26 = 0 (fresh timer), col 3 = 0 (active). A single all-zero creature-def row (30
-    /// cols) backs col 11 = 0 so the D31 predicate block's eager `npc_defs[col11]` load
-    /// resolves. With z9 false and z8 true these rows reach the dispatch and take no arm
-    /// (no waypoint to pursue, an AI link already present) — the timer-slice focus.
+    /// 26 = 0 (fresh timer), col 3 = 0 (active), col 13 = 8 (z7: an idle/scripted creature
+    /// that skips the behavior tree at the top of the dispatch). A single all-zero
+    /// creature-def row (30 cols) backs col 11 = 0 so the D31 predicate block's eager
+    /// `npc_defs[col11]` load resolves. z8 is true (the col-26 timer advances) but z7 makes
+    /// the dispatch return before the z8 combat tree (which would need the `a.d`
+    /// reference table + a player) — keeping the focus on the ported timer slice.
     fn game_with_npcs(hps: &[i32]) -> Game {
         let mut g = Game::default();
         class_init_all(&mut g);
@@ -587,6 +1134,7 @@ mod tests {
                 // col 12 = pack(lo = hp, hi = hp): (hp & 0xFFFF) | (hp << 16).
                 row[12] =
                     (hp & 0xFFFF) | ((hp as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
+                row[13] = 8; // z7: skip the behavior tree (the timer prologue still runs)
                 row[21] = -1;
                 row[22] = -1; // no waypoint: z9 false, so the move arm does not fire
                 row
@@ -676,14 +1224,43 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "dead-despawn")]
-    fn a_dead_entity_reaches_the_death_boundary() {
-        // R3 / boundary proof: current HP 0 ((short)0 <= 0) routes to the death
-        // handler's dead-despawn boundary (should-panic), proving the alive/dead
-        // split is real and the despawn path is a precise, reachable boundary.
+    fn a_dead_entity_despawns() {
+        // D32: current HP 0 ((short)0 <= 0) routes to the ported dead-path despawn — the
+        // entity is marked dead (col13 & 2) + hidden from the AI (col3 & 0x8000), and — a
+        // non-`j` counted creature — active_enemy_count is decremented. The AI loop then
+        // skips it (stats.active = 0).
         let mut g = game_with_npcs(&[100]);
-        g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // low half (current HP) = 0
-        update_npcs(&mut g);
+        g.canvas.player_state = vec![-1i32; 56]; // map w[11] = -1 ⇒ skip the persistent kill-bit
+        g.canvas.active_enemy_count = 1;
+        g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // current HP = 0 ⇒ dead
+        let s = update_npcs(&mut g);
+        assert_eq!(s.active, 0, "the dead entity is skipped by the AI loop");
+        assert_ne!(
+            g.canvas.npc_entities[0][13] & 2,
+            0,
+            "marked dead/passive (col13 & 2)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][3] & 0x8000,
+            0,
+            "hidden from the AI (col3 & 0x8000)"
+        );
+        assert_eq!(
+            g.canvas.active_enemy_count, 0,
+            "active_enemy_count decremented on death"
+        );
+
+        // R3 caused-by control: HP > 0 ⇒ the alive fast-path despawns nothing.
+        let mut g2 = game_with_npcs(&[100]);
+        g2.canvas.player_state = vec![-1i32; 56];
+        g2.canvas.active_enemy_count = 1;
+        let s2 = update_npcs(&mut g2);
+        assert_eq!(s2.active, 1, "an alive entity is processed");
+        assert_eq!(g2.canvas.npc_entities[0][13] & 2, 0, "not marked dead");
+        assert_eq!(
+            g2.canvas.active_enemy_count, 1,
+            "count unchanged while alive"
+        );
     }
 
     // ---- the predicate block (D31 restored) ----
@@ -835,7 +1412,8 @@ mod tests {
         row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
         row[1] = -1;
         row[12] = (100 & 0xFFFF) | (100 << 16); // alive (cur = max = 100)
-        row[13] = 0x4000; // committed-move flag (skips the deferred target re-eval)
+        row[13] = 0x4000 | 0x20000; // committed-move flag; 0x20000 skips the acquire scan
+        row[20] = 0xFFFF; // col20 low = -1 ⇒ bl5 false ⇒ bypass the z8 combat tree
         row[21] = -1;
         // col 22: the target as double-resolution tile coords ((short<<11)+2048 ⇒ centre).
         row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
@@ -857,8 +1435,9 @@ mod tests {
     /// `w×h` grid. Seeds a valid `magnitude_lut` (`c.B`, `B[j] = round(sqrt(j)·16)`, 256
     /// entries) so the far-step's [`crate::world::move_toward_target`] `msqrt` resolves,
     /// and a cleared `c.S` occupancy grid so `can_occupy_tile` passes on the stepped tile.
-    /// The NPC is idle-linked (`col20 = 0` ⇒ z8 true so the acquire arm is skipped;
-    /// `col22 >= 0` ⇒ z9 true so the move arm fires).
+    /// The NPC bypasses the z8 combat tree (`col20 low = -1` ⇒ bl5 false) with the acquire
+    /// scan suppressed (`col13 & 0x20000`), and `col22 >= 0` ⇒ z9/bl6 true so the bottom
+    /// move block (`move_toward_target`) fires.
     #[allow(clippy::too_many_arguments)]
     fn game_with_far_target_npc(
         w: usize,
@@ -889,8 +1468,8 @@ mod tests {
         row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
         row[1] = -1;
         row[12] = (100 & 0xFFFF) | (100 << 16); // alive
-        row[13] = 0; // no patrol/stun/committed; z9 comes from col22
-        row[20] = 0; // z8 true ⇒ the acquire arm is skipped
+        row[13] = 0x20000; // 0x20000 suppresses the acquire scan; z9 comes from col22
+        row[20] = 0xFFFF; // col20 low = -1 ⇒ bl5 false ⇒ bypass the z8 combat tree
         row[21] = -1;
         row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
         g.canvas.npc_entities = vec![row];
@@ -1058,7 +1637,7 @@ mod tests {
         // deferred inner re-eval — so clearing it alone would NOT stop the move.)
         let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
         g.canvas.npc_entities[0][22] = -1; // no waypoint
-        g.canvas.npc_entities[0][13] = 0; // no patrol (64), no committed-move (0x4000)
+        g.canvas.npc_entities[0][13] = 0x20000; // no patrol (64) / committed-move (0x4000); keep skip-acquire
         let x0 = g.canvas.npc_entities[0][4];
         let s = update_npcs(&mut g);
         assert_eq!(s.deferred, 1, "still counted at the dispatch");
@@ -1090,8 +1669,9 @@ mod tests {
     /// (col 20 = -1 ⇒ z8 false, so the `!bl5` acquire arm runs) and no waypoint
     /// (col 22 = -1 ⇒ z9 false, so it does not move before it acquires); its def type is
     /// non-hostile (col 27 = 0 ⇒ `!j`, so `acquire_target` scans the player) with a wide
-    /// aggro range (def col 11) and no weapon (col 14 = -1, avoiding the `k` boundary).
-    /// The player is flagged (col 3 & 16), alive (col 12), and carries id 3 (col 2).
+    /// aggro range (def col 11) and no weapon (col 14 = -1, avoiding the `k` boundary), plus
+    /// a base attack range (def col 29 = 8192) that puts an adjacent player in melee.
+    /// The player is flagged (col 3 & 16), alive (col 12), and is `a.d[0]` (col 2 = 0).
     fn game_with_hostile_near_player(
         w: usize,
         h: usize,
@@ -1106,12 +1686,15 @@ mod tests {
         let mut def = vec![0i32; 30];
         def[9] = 5000; // speed: a 1-tile (4096) target is within one step
         def[11] = 100; // aggro range in tiles ⇒ def[11] * 4096 easily reaches the player
+        def[29] = 8192; // base attack range: an adjacent player (dist² ≈ 8.4e6) is in melee
         g.canvas.npc_defs = vec![def];
 
-        // The player record `c.w`: id 3, player flag (0x10), alive.
+        // The player record `c.w`: running index 0 in `a.d`, the build_entity_table player
+        // flags (0x10 player | 0x4 | 0x8 movable ⇒ its bbox/point uses the col4/5 anchor),
+        // alive.
         let mut wrow = vec![0i32; 56];
-        wrow[2] = 3;
-        wrow[3] = 16;
+        wrow[2] = 0; // a.d[0] = the player ⇒ acquire links col20 low = 0
+        wrow[3] = 16 | 4 | 8;
         wrow[4] = px * 4096 + 2048;
         wrow[5] = py * 4096 + 2048;
         wrow[12] = (100 & 0xFFFF) | (100 << 16);
@@ -1125,7 +1708,8 @@ mod tests {
         row[1] = -1;
         row[12] = (100 & 0xFFFF) | (100 << 16); // alive
         row[13] = 0; // idle: no combat target, no patrol, not committed, not stunned
-        row[14] = -1; // no weapon slot
+        row[14] = -1; // no weapon slot (avoids the col14 weapon-range boundary)
+        row[15] = -1; // no weapon slot (avoids the col15 weapon-range boundary)
         row[20] = -1; // no AI link ⇒ z8 false ⇒ the acquire arm runs
         row[21] = -1;
         row[22] = -1; // no waypoint ⇒ z9 false until it acquires
@@ -1135,10 +1719,18 @@ mod tests {
         g.world.dim1 = h as i32;
         g.world.tile_map = vec![vec![0x8000i32; w]; h];
         g.world.entity_spatial_grid = vec![vec![-1i32; w]; h];
-        g.world.entities = vec![EntityRef {
-            src: EntitySource::Npc,
-            row: 0,
-        }];
+        // a.d = [player, npc]: the player is running index 0, the npc index 1 — so the
+        // acquired link (col20 low = 0) resolves to a.d[0] = the player when the z8 tree runs.
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Player,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+        ];
         g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S occupancy grid
         g
     }
@@ -1157,8 +1749,8 @@ mod tests {
         update_npcs(&mut g);
         assert_eq!(
             (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
-            3,
-            "col 20 low half linked to the player id"
+            0,
+            "col 20 low half linked to the player's a.d index (0)"
         );
         assert_ne!(
             g.canvas.npc_entities[0][22], -1,
@@ -1179,66 +1771,188 @@ mod tests {
     }
 
     #[test]
-    fn aggro_acquires_then_pursues_the_player() {
-        // THE D33 HEADLINE (hermetic): an idle creature one tile west of the player
-        // acquires it on tick 1 (the `!bl5` acquire arm — z9 is false at entry so it does
-        // not move yet), then, now linked with a waypoint, PURSUES it on tick 2 (the real
-        // move gate z9 && (col13 & 0x200) == 0 fires move_toward_target, stepping it east
-        // through the collision chain).
+    fn aggro_acquires_then_attacks_and_lowers_player_hp() {
+        // An idle creature one tile west of the player acquires it on tick 1 (the `!bl5`
+        // acquire arm links col20 low = 0 = the player's a.d index), then — now bl5 — enters
+        // the z8 combat tree: within the base attack range (def[29] = 8192) it arms the
+        // melee attack (tick 2) and lands it the next tick (tick 3, the D35 anim collapse),
+        // lowering the player's col12 current HP. def[7]/def[8] give a modest, in-range hit.
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
-        let x0 = g.canvas.npc_entities[0][4];
+        g.canvas.npc_defs[0][7] = 6; // c.f attacker stat ⇒ base damage curve (t = 6+14 = 20)
+        g.canvas.npc_defs[0][8] = 200; // c.m attacker stat ⇒ hit chance (220+200)/4 = 105 ⇒ always hits
+        seed_shell_rng(&mut g);
+        let hp0 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
 
-        // R3 caused-by control: an identical world with NO tick does not move or acquire.
+        // R3 caused-by control: an identical world with NO tick leaves the player HP intact.
         {
             let g_notick = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
-            assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
-            assert_eq!(g_notick.canvas.npc_entities[0][22], -1);
+            assert_eq!(
+                (g_notick.canvas.player_state[12] & 0xFFFF) as i16 as i32,
+                hp0
+            );
         }
 
-        // Tick 1 — ACQUIRE (no move: z9 false on entry).
-        update_npcs(&mut g);
-        assert_eq!(
-            g.canvas.npc_entities[0][4], x0,
-            "no move on the acquiring tick (no waypoint at entry)"
-        );
-        assert_ne!(
-            g.canvas.npc_entities[0][22], -1,
-            "acquired a waypoint toward the player"
-        );
-        assert_eq!(
-            (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
-            3,
-            "linked to the player id"
-        );
-
-        // Tick 2 — PURSUE (z9 now true from the acquired waypoint).
-        update_npcs(&mut g);
-        assert_eq!(
-            g.canvas.npc_entities[0][4],
-            x0 + 4096,
-            "the creature stepped one tile east toward the acquired player"
+        // Run ticks: acquire (1), arm (2), land the hit (3). The col21 cooldown then re-arms.
+        for _ in 0..3 {
+            update_npcs(&mut g);
+        }
+        let hp1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+        assert!(hp1 < hp0, "the player took melee damage: {hp0} -> {hp1}");
+        // The applied damage is the formula's armour-adjusted base, floored at 1: with
+        // t = 20 the curve is [80·20/200, 100·20/200] = [8, 10] and the player armour w[27]
+        // is 0, so a single landed hit removes 8..=10 HP.
+        let dealt = hp0 - hp1;
+        assert!(
+            (8..=10).contains(&dealt),
+            "one hit deals the unarmed melee curve [8,10]; dealt {dealt}"
         );
     }
 
+    /// Seed the shell RNG so `HG.b`/`HG.e` draws (the hit roll + damage) are deterministic.
+    fn seed_shell_rng(g: &mut Game) {
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(0x1234_5678);
+    }
+
+    /// Two NPCs on a walkable grid: a healthy attacker (npc 0, `a.d[1]`) pre-linked
+    /// (`col20 low = 2`) to an adjacent low-HP target creature (npc 1, `a.d[2]`), plus a
+    /// far player (`a.d[0]`, out of the 1-tile aggro range). One shared unarmed creature-def
+    /// gives a fast cooldown (`def[8]` large ⇒ `5000/… = 1`) and a modest hit (`def[7] = 6`
+    /// ⇒ the [8,10] curve). The target counts toward `active_enemy_count` (`def[27] = 0`,
+    /// non-`j`).
+    fn game_attacker_and_target_npc() -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut def = vec![0i32; 30];
+        def[7] = 6; // c.f ⇒ damage curve t = 6 + 14 = 20 ⇒ [8, 10]
+        def[8] = 4701; // c.m ⇒ cooldown 5000/(299+4701) = 1; hit chance ≫ 100 ⇒ always hits
+        def[11] = 1; // aggro range 1 tile (the far player is not re-acquired)
+        def[29] = 8192; // base melee range: adjacent tiles are in range
+        g.canvas.npc_defs = vec![def];
+
+        // The player: a.d[0], far away (tile 18,18), alive.
+        let mut wrow = vec![0i32; 56];
+        wrow[2] = 0;
+        wrow[3] = 16 | 4 | 8;
+        wrow[4] = 18 * 4096 + 2048;
+        wrow[5] = 18 * 4096 + 2048;
+        wrow[12] = (100 & 0xFFFF) | (100 << 16);
+        g.canvas.player_state = wrow;
+        g.canvas.player_state[11] = 0; // map 0 ⇒ the death kill-bit lands in enemies_killed_mask[0]
+        g.canvas.enemies_killed_mask = vec![0i32; 1];
+
+        // The attacker: npc 0 = a.d[1], at (5,5), 500 HP, pre-linked to the target (a.d[2]).
+        let mut atk = vec![0i32; 32];
+        atk[2] = 1; // running index 1
+        atk[3] = 8 | 32;
+        atk[4] = 5 * 4096 + 2048;
+        atk[5] = 5 * 4096 + 2048;
+        atk[0] = (5 & 0xFFFF) | ((5 & 0xFFFF) << 16);
+        atk[12] = (500 & 0xFFFF) | (500 << 16);
+        atk[13] = 0;
+        atk[14] = -1;
+        atk[15] = -1;
+        atk[16] = -1;
+        atk[20] = 2; // bl5 true, linked to a.d[2] = the target
+        atk[21] = -1;
+        atk[22] = -1;
+
+        // The target: npc 1 = a.d[2], at (6,5), 20 HP (dies in ~3 hits), a counted creature.
+        let mut tgt = vec![0i32; 32];
+        tgt[2] = 2; // running index 2
+        tgt[3] = 8 | 32; // 0x20 creature ⇒ can_target + apply_hp_damage's creature branch
+        tgt[4] = 6 * 4096 + 2048;
+        tgt[5] = 5 * 4096 + 2048;
+        tgt[0] = (6 & 0xFFFF) | ((5 & 0xFFFF) << 16);
+        tgt[12] = (20 & 0xFFFF) | (20 << 16);
+        tgt[13] = 0;
+        tgt[14] = -1;
+        tgt[15] = -1;
+        tgt[16] = -1;
+        tgt[20] = -1;
+        tgt[21] = -1;
+        tgt[22] = -1;
+
+        g.canvas.npc_entities = vec![atk, tgt];
+        g.canvas.active_enemy_count = 1; // the one counted target
+
+        g.world.dim0 = 20;
+        g.world.dim1 = 20;
+        g.world.tile_map = vec![vec![0x8000i32; 20]; 20];
+        g.world.entity_spatial_grid = vec![vec![-1i32; 20]; 20];
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Player,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+        ];
+        g.canvas.tile_render = vec![0i32; (20 * 2) * (20 * 2) * 3];
+        g
+    }
+
     #[test]
-    fn pursuit_is_blocked_by_a_wall() {
-        // R3 control on the pursue step: wall the acquired tile so the path-clearance
-        // raycast clips the line on the pursue tick and diverts to the ported c.m80g
-        // detour — which (clean give-up or the m81b success boundary) does not move the
-        // creature into the wall this tick.
-        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
-        update_npcs(&mut g); // tick 1: acquire
-        let x1 = g.canvas.npc_entities[0][4];
-        g.world.tile_map[5][6] = 0; // wall the player's tile (6,5) on the pursue line
+    fn npc_attack_kills_and_despawns_a_target_npc() {
+        // THE INCREMENT-17 HEADLINE — a complete attack → HP → death → despawn loop inside
+        // update_npcs: a hostile NPC repeatedly melee-attacks an adjacent low-HP target
+        // creature; the target's col12 current HP falls, and once it is lethal the dead-path
+        // despawn (D32) marks it dead (col13 & 2) and decrements active_enemy_count.
+        let mut g = game_attacker_and_target_npc();
+        seed_shell_rng(&mut g);
+        let target_hp0 = (g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32;
+        assert_eq!(target_hp0, 20);
 
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
-        std::panic::set_hook(prev);
-
-        assert_eq!(
-            g.canvas.npc_entities[0][4], x1,
-            "the creature did not move into the walled tile"
+        // Early ticks: the target takes damage but is not yet dead (HP strictly drops).
+        for _ in 0..3 {
+            update_npcs(&mut g);
+        }
+        let target_hp_mid = (g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32;
+        assert!(
+            target_hp_mid < target_hp0,
+            "the target took melee damage: {target_hp0} -> {target_hp_mid}"
         );
+
+        // Drive it lethal: within a bounded number of ticks the target dies and DESPAWNS.
+        for _ in 0..60 {
+            update_npcs(&mut g);
+        }
+        assert!(
+            ((g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32) <= 0,
+            "the target's HP was driven lethal"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[1][13] & 2,
+            0,
+            "the dead target is marked passive (col13 & 2)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[1][3] & 0x8000,
+            0,
+            "the dead target is hidden from the AI (col3 & 0x8000)"
+        );
+        assert_eq!(
+            g.canvas.active_enemy_count, 0,
+            "active_enemy_count decremented on the target's despawn"
+        );
+        assert_ne!(
+            g.canvas.enemies_killed_mask[0] & (1 << 1),
+            0,
+            "the persistent kill-bit for npc 1 is set"
+        );
+
+        // R3 caused-by control: no ticks ⇒ the target keeps full HP and never despawns.
+        let g_notick = game_attacker_and_target_npc();
+        assert_eq!(
+            (g_notick.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32,
+            20
+        );
+        assert_eq!(g_notick.canvas.npc_entities[1][13] & 2, 0);
     }
 }

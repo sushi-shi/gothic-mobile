@@ -1287,7 +1287,7 @@ pub fn read_placement_tables(g: &mut Game, dis: &mut ByteSource) -> Result<(), J
 
 /// Resolve an [`EntityRef`] in the master table `a.d` to its owning row (R4 — the
 /// placement/level table is the one owner; `a.d` is the reference view).
-fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
+pub(crate) fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
     match r.src {
         EntitySource::Player => &g.canvas.player_state,
         EntitySource::Npc => &g.canvas.npc_entities[r.row],
@@ -1305,7 +1305,7 @@ fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
 }
 
 /// Mutable [`entity_row`]. Stamps through `a.d` mutate the one owning table row.
-fn entity_row_mut(g: &mut Game, r: EntityRef) -> &mut Vec<i32> {
+pub(crate) fn entity_row_mut(g: &mut Game, r: EntityRef) -> &mut Vec<i32> {
     match r.src {
         EntitySource::Player => &mut g.canvas.player_state,
         EntitySource::Npc => &mut g.canvas.npc_entities[r.row],
@@ -1621,7 +1621,7 @@ fn occupancy_index(row: i32, col: i32, dim0: i32) -> usize {
 /// does not. `z2`/the row's `0x8000` flag pick the passable-vs-blocking flag value.
 /// R8 shape (the big `imul/iadd/iand/ior/i2s/ishr` sequence) is reproduced with
 /// `wrapping_*` and `as i16 as i32` narrows.
-fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) {
+pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) {
     if g.canvas.tile_render.is_empty() {
         return; // S == null
     }
@@ -1825,6 +1825,21 @@ fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
 /// `a.a:([I[I)Z` (jadx `m33a`) — do bounding boxes `a` and `b` overlap (inclusive)?
 fn bbox_intersect(a: &[i32; 4], b: &[i32; 4]) -> bool {
     a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1]
+}
+
+/// `a.a:([I[II)Z` — the z8 combat tree's attack-reach / reachability probe: does the
+/// attacker's bounding box (`a.d(nArray)`), expanded by `n` on every side, overlap the
+/// target's (`a.d(nArray2)`)? Faithful `wrapping_*` (R8) over [`entity_bbox`] +
+/// [`bbox_intersect`]. Used by the melee damage method (`c.a:([I[I[I)`) as the hit-reach
+/// gate and (recorded boundary) by the z8 approach arm.
+pub(crate) fn reachable_within(g: &Game, attacker: &[i32], target: &[i32], n: i32) -> bool {
+    let mut r = entity_bbox(g, attacker);
+    let l = entity_bbox(g, target);
+    r[0] = r[0].wrapping_sub(n);
+    r[1] = r[1].wrapping_sub(n);
+    r[2] = r[2].wrapping_add(n);
+    r[3] = r[3].wrapping_add(n);
+    bbox_intersect(&r, &l)
 }
 
 /// `a.a:([I I)I` — scan the entity spatial grid `f59a` over the tiles the bounding

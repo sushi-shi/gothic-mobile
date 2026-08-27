@@ -199,6 +199,29 @@ Port bottom-up so a callee is always already ported; consult
   `col 31` = a per-entity jitter; `c.S[+0/+1/+2]` per node hold the A* f|g / h|state /
   parent. The `z8` combat/target tree, the despawn (D32), and the model/equipment tail stay
   boundaries — combat is increment 17.
+- **`c`/`a` z8 combat + despawn transliterated** (increment 17): the `z8` in-range MELEE
+  attack and the dead-path despawn. New names accepted into `symbols.toml`:
+  `attack_decision` (`c.a:(IIZ)I`, jadx `m78a` — arms the attack; unarmed returns type 5),
+  `apply_melee_attack` (`c.m:(I)Z` — the per-tick contact application, gated by the
+  attacking flag `col13 & 0x10`), `compute_and_apply_damage` (`c.a:([I[I[I)I` — the melee
+  damage method; returns the cooldown), `apply_hp_damage` (`c.a:(I[I[I)Z` — subtracts from
+  the target's `col12` HP, returns died), the attacker-stat reads `attacker_attack_stat1/2/3`
+  (`c.f/m/i:([I)I`), `offense_by_type` (`c.a:(I[I)I`), `armor_by_type` (`c.b:(I[I)I`),
+  `attack_cooldown` (`c.b:(III)I`), `hit_roll` (`c.a:(II)Z`), `hit_chance` (`c.c:(II)I`), and
+  `reachable_within` (`a.a:([I[II)Z` — the expanded-bbox reach probe). Pre-existing entries
+  confirmed to HIGH by the port: `roll_melee_damage` (`c.a:(IIIIIIIZ)I`), `damage_min`
+  (`c.a:(III)I`) and `damage_max` (`c.c:(III)I`) (the `(n+n2+2·n3)·{80,100}/200` curves);
+  `facing` (`c.b:(II)I`) and `iabs` (`c.a:(I)I`) reused. `handle_entity_death` (`c.c:(I)Z`,
+  D32) despawn ported — the alive fast-path plus the dead one-time despawn (mark dead
+  `col13 & 2` + hidden `col3 & 0x8000`, occupancy re-stamp, the `enemies_killed_mask` kill-bit,
+  and the `active_enemy_count` (`c.f129e`) decrement); loot (`m82a`)/sounds/triggers collapsed.
+  New deviation **D35**: the sprite attack-anim step (`c.a:([IZ)Z`) is collapsed to "connects
+  immediately" (the anim table is unmodeled), so a hit lands the tick after it is armed.
+  Field resolutions: `col 12` packs `(cur|max)` HP as signed shorts (damage narrows through
+  `i2s`); `col 20` low = the target's `a.d` link index, high = set by `attack_decision`.
+  Boundaries: armed/ranged/projectile attacks (`col14/col15 >= 0`), the `z8`
+  approach/give-up/`0x4000`-reposition arm (D34 still open — the committed-move flag is set
+  there, NOT by the attack decision), player-attacker bonuses/crit/XP, and worn-equipment armour.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

@@ -1324,6 +1324,76 @@ over multiple tiles, and diverts around a blocked path — all on the real tile/
   assert no-step-into-wall (tolerating the clean give-up or the `m81b` success boundary). **R3
   proven red** by neutering `normalize_step` and the `c.m80g` waypoint clear.
 
+## Increment 17 (Phase 3)
+
+**COMBAT BEGINS — the `z8` in-range MELEE attack + the despawn (D32 resolved).** Increments
+13–16 built the AI loop up through acquire + pursuit; this increment ports the `z8`
+target/combat arm (`c.w`'s `if (bl5)`, CFR 4840–4990) far enough to make an NPC **attack**,
+and the dead-path despawn, so **attack → HP → death → despawn** is one complete tested loop.
+
+### Ported this increment — `npc.rs` + `world.rs`
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.w` `if (bl5)` | `combat_target_arm` (`npc.rs`) | ported (melee slice) + boundary | Resolves the linked target in `a.d` (`g.world.entities[col20 low]`), gates it through `can_target` (`c.a:(I[I)Z`), computes the double-resolution combat positions (`c.v`/`c.y`) + the base attack range (`def[29]`) + the in-range predicate `bl13`. In range ⇒ the melee attack; the `!bl14` approach/give-up/`0x4000`-reposition sub-tree and the armed weapon-range (`col14/col15 >= 0`) are boundaries; the else-if re-acquire + the else link-clear arms are ported. |
+| `c.a:(IIZ)I` (jadx `m78a`) | `attack_decision` | ported (unarmed) + boundary | Writes the target link into `col20` high, then (unarmed, both weapon slots -1) restores `col29 = def[29]` and returns weapon-type 5. Armed/ranged/projectile is a boundary. |
+| `c.m:(I)Z` | `apply_melee_attack` | ported | The per-tick contact application: when `col13 & 0x10` (attacking) is armed, run the damage method against the linked target, store its cooldown in `col21`, clear the flag. The sprite anim gate (`c.a:([IZ)Z`) is **collapsed to connects-immediately (D35)**. |
+| `c.a:([I[I[I)I` | `compute_and_apply_damage` | ported (unarmed) + boundary | The melee damage method; unarmed reach `def[29]`/1024, type 5, gated by `reachable_within`, applies `roll_melee_damage` to the target `col12` HP via `apply_hp_damage`, plus the creature-target aggro-back. Armed/ranged reads (`c.k/n/o/v`) are boundaries; the `n9>0` status-effect spawns are collapsed. |
+| `c.a:(I[I[I)Z` | `apply_hp_damage` | ported | Subtracts the damage from the target's `col12` current HP (packed low short), returns died. `0x10` player target guarded by the constant-`false` godmode `v`; `0x20` creature always takes it + clears `col13 & 8`. The player-attacker kill XP/quest grant is a boundary. |
+| `c.a:(IIIIIIIZ)I` | `roll_melee_damage` = `attack_damage_value` | ported (creature attacker) + boundary | `hit_roll` gate; base `HG.b(damage_min, damage_max)` minus armour, floored at 1. The player-attacker `w[48..50]`/crit/vibra tail is a boundary (every z8 attacker is a creature, `bl == false`). |
+| `c.f/m/i:([I)I`, `c.a:(I[I)I`, `c.b:(I[I)I` | `attacker_attack_stat1/2/3`, `offense_by_type`, `armor_by_type` | ported | The attacker/target stat reads over `player_state`/`npc_defs` (col reads; the worn-equipment armour bonus `col16 != -1` is a boundary). |
+| `c.b:(III)I`, `c.a:(II)Z`, `c.c:(II)I`, `c.a`/`c.c:(III)I`, `c.b:(II)I`, `c.a:(I)I` | `attack_cooldown`, `hit_roll`, `hit_chance`, `damage_min`/`damage_max`, `facing`, `iabs` | ported | The damage/cooldown/hit arithmetic (R8-exact); `damage_min/max`/`facing`/`iabs` were pre-named — confirmed HIGH. |
+| `a.a:([I[II)Z` | `reachable_within` (`world.rs`) | ported | The attacker bbox expanded by `n`, intersected with the target bbox (`entity_bbox` + `bbox_intersect`). The melee reach gate. |
+| `c.c:(I)Z` | `handle_entity_death` (D32) | ported (dead path) | The dead-path despawn: mark dead (`col13 & 2`) + hidden (`col3 & 0x8000`), occupancy re-stamp (`c.b(.,true)`), the persistent `enemies_killed_mask` kill-bit, and `active_enemy_count` (`c.f129e`) decrement for a non-`j` creature. Loot (`m82a`)/sounds/triggers collapsed. |
+
+### Recorded boundaries this increment (increment 18)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.w` `!bl14` chain | the `z8` approach/give-up/reposition arm | boundary | The `a.a` reach probe is portable, but the anim-driven approach (`c.a([IZ)`) and `c.b(i)`=`m81b` waypoint re-eval are unmodeled; **this is where `col13 & 0x4000` is set (D34)** — reached only when the target is present but out of melee range. |
+| `c.a:(IIZ)` / `c.a:([I[I[I)` armed | ranged/projectile attack | boundary | `col14/col15 >= 0`: `c.k/c.l` weapon range/type, the projectile spawn `c.b(n, c.a(i[n5]))`, the `col28` ammo. The `c.i`/`c.e` weapon tables are unmodeled. |
+| `c.w` pre-z8 blocks (4784–4839) | `bl3` combat-flag countdown, `col30` flee, def-flag-`0x200` flee/drop | boundary | Gated off (col13 `0x80`/`0x200`, def[13]&0x200 clear) for the acquire/pursue/melee paths; not executed. |
+| `c.a:([I[I[I)` player-attacker | crit/vibra/XP + `w[47..51]` | boundary | Reached only when the attacker is the player (`bl`) — player combat is a later increment. |
+
+### Deviations this increment
+
+- **D32 — RESOLVED (increment 17).** `handle_entity_death`'s dead path is ported (was a
+  should-panic boundary): `active_enemy_count` decrement, the kill-bit, the occupancy
+  re-stamp, mark-dead/hidden. Loot (`m82a`), death sounds, and the trigger fires are
+  collapsed no-ops (unmodeled subsystems; the skipped loot RNG draws are a recorded
+  consequence, as in D29).
+- **D34 — still OPEN, with a corrected reading.** The increment-16 note attributed the
+  `col13 & 0x4000` committed-move flag to "the attack decision"; the bytecode sets it in the
+  `z8` **reposition** arm (CFR 4964), reached when a target is present but out of melee range
+  and unreachable (`a.a` false). That arm needs the anim approach + `c.b(i)`=`m81b` and stays
+  a boundary, so D34 remains open. The ported melee attack path never sets `0x4000`.
+- **D35 — NEW: the sprite attack-anim step is collapsed.** `c.a:([IZ)Z` (the attack-frame
+  advance over the unmodeled sprite-animation table `c.b`) is collapsed to "connects
+  immediately" — so a melee hit lands the tick after it is armed, rather than after the
+  animation plays out. Consistent with the D25/D28/D29 anim-subsystem collapse; the exact
+  inter-hit frame timing (but not the cooldown, damage, or death) diverges. Unobserved by any
+  ported observable.
+- **Pursuit routing shift.** Adding the faithful `z8` tree means a target-linked (bl5) NPC
+  now runs the combat/approach tree, not the bottom `move_toward_target` block; a linked
+  pursuer's tile movement is the (boundary) `z8` approach arm. `move_toward_target` (the
+  `c.m77e` near/far step + `c.m80g`) stays reachable via bl5-false waypoint/patrol entities —
+  the inc-15/16 hermetic + real-map pursuit tests were re-pointed to that route (bl5-false),
+  and the real-map aggro headline now ATTACKS the player instead of tile-pursuing it.
+
+### Increment 17 verification
+
+- **Headline (hermetic)** `npc_attack_kills_and_despawns_a_target_npc`: a hostile NPC
+  melee-attacks an adjacent low-HP target creature across ticks — its `col12` HP falls, then
+  once lethal the D32 despawn marks it dead (`col13 & 2`, `col3 & 0x8000`), decrements
+  `active_enemy_count`, and sets the kill-bit. **R3** no-tick control.
+- **Headline (hermetic)** `aggro_acquires_then_attacks_and_lowers_player_hp`: an NPC acquires
+  the adjacent player, arms, and lands one melee hit removing the unarmed curve's `8..=10` HP
+  (seeded RNG; R3 no-tick control). **Real-map headline** (`tests/level_build.rs`, needs
+  `_originals`) `live_npc_aggroes_and_attacks_the_player_on_the_real_world`.
+- The `a_dead_entity_despawns` unit test now asserts the ported despawn (was a should-panic).
+  `just numeric-shape`, `just symbols` (452 named), `python3 tools/originals/verify.py`,
+  `cargo test --workspace`, clippy `-D warnings`, and `cargo fmt --check` all pass.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1565,11 +1635,24 @@ observable result is unchanged for valid inputs.
   headlines). Supersedes increment 14's narrowed `z9 && col13 & 0x4000` routing. New
   follow-on D34: the `0x4000` set lives in the deferred combat-saturated `z8` tree, so a
   pursuer steps toward its acquired waypoint without the (deferred) per-frame refinement.
-- **D32 — `handle_entity_death`' despawn as a should-panic boundary (increment 13).**
-  `c.c:(I)Z`'s alive fast-path (`(short)(col12&0xFFFF) > 0 ⇒ false`) is faithful; the
-  dead path (mutates `npc_entities`/`a.d`/`f125s`, drives `active_enemy_count`, spawns
-  loot/triggers) panics rather than half-run. Unreached on the live fresh-spawn path
-  (all HP > 0), so `update_npcs` runs the alive path for every entity on a real map.
+- **D32 — RESOLVED (increment 17).** `handle_entity_death` (`c.c:(I)Z`) now ports the
+  dead path: mark dead (`col13 & 2`) + hidden (`col3 & 0x8000`), the occupancy re-stamp
+  (`c.b(.,true)`), the persistent `enemies_killed_mask` kill-bit, and the `active_enemy_count`
+  (`c.f129e`) decrement for a non-`j` creature. The loot spawn (`m82a`), death sounds, and the
+  trigger fires (`c.a(15,…)`/`c.a(4,n,…)`) are collapsed no-ops — the loot/sound/trigger
+  subsystems are unmodeled and no ported observable consumes them; the skipped loot RNG draws
+  are a recorded consequence (as in D29). See the Increment 17 ledger.
+- **D34 — OPEN (corrected reading, increment 17).** The committed-move flag `col13 & 0x4000`
+  is set in the `z8` **reposition** arm (`c.w` CFR 4964), reached when a target is present but
+  out of melee range and unreachable — NOT by the attack decision (`m78a`), correcting the
+  increment-16 note. That arm needs the unmodeled anim approach + `c.b(i)`=`m81b`, so it stays
+  a boundary; the ported melee attack path never sets `0x4000`. Closed when increment 18 ports
+  the `z8` approach/reposition chain.
+- **D35 — the sprite attack-anim step is collapsed (increment 17).** `c.a:([IZ)Z` (the
+  attack-frame advance over the unmodeled sprite-animation table `c.b`) is collapsed to
+  "connects immediately", so a melee hit lands the tick after it is armed rather than after the
+  animation plays. The D25/D28/D29 anim-subsystem collapse pattern; only the inter-hit frame
+  timing diverges (not the cooldown, damage, or death). Unobserved by any ported observable.
 
 ## Verification (this increment)
 
@@ -1633,25 +1716,26 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increments 13–16 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
+Increments 13–17 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
 skeleton, the AI-timer slice, the predicate block (D31 restored), move-toward-target
 (`c.m77e`, near + FAR), the target-acquisition arm (`acquire_target`, D33 closed), the
-`c.e` NPC spawn-init (`init_entities_after_load`, D29 resolved for the init columns), and
-the full `c.m80g` A* pathfinding divert. NPCs now INITIALIZE idle, ACQUIRE the player, and
-PURSUE it over multiple tiles with a blocked-path detour — all on the real tile/occupancy
-grid. What remains before/around combat is the `z8` combat/target tree and the despawn.
-The surviving fronts, **recommended order**:
+`c.e` NPC spawn-init (`init_entities_after_load`, D29 resolved for the init columns), the
+full `c.m80g` A* pathfinding divert, and now the `z8` in-range MELEE attack + the despawn
+(D32 resolved). NPCs now INITIALIZE idle, ACQUIRE the player/creatures, PURSUE, and ATTACK —
+lowering the target's `col12` HP until it DIES and DESPAWNS. The surviving fronts,
+**recommended order**:
 
-- **The AI/NPC sim — COMBAT (increment 17, recommended next).** The `z8` target/combat tree
-  itself (`c.w`'s `if (bl5)`, CFR 4840–4990) — the LOS-in-range branch that SETS `col13 &
-  0x4000` (closes D34) and reaches combat `c.m(i6)` / `c.a(IIZ)` (`m78a`), facing `c.f`, the
-  reachability probe `a.a([I[II)Z`, and the waypoint re-eval `c.b(i6)` (`m81b`, over
-  `f123b`/occupancy `S`) — which is also the `c.m80g` SUCCESS path-commit + `f123b` patrol
-  build this increment left as a boundary. Watch the CFR-resolved def-flag-`0x200` flee/drop
-  loop (jadx's garbled `z5`, `c.w:5110`) and verify shapes against the bytecode (R10/R8).
-  Then the `handle_entity_death` despawn path (D32 — drives `active_enemy_count` `c.f129e`,
-  `m82a` loot, triggers), the `c.m77e`/`c.m80g` trigger-14 give-ups, and the `c.e` model/
-  equipment tail. Sequence with the `c.Z` player-sim tail (shared `c` setters).
+- **The AI/NPC sim — the rest of `z8` (increment 18, recommended next).** The `z8`
+  approach/give-up/**reposition** arm (`c.w`'s `!bl14` chain, CFR 4906–4980) — which SETS
+  `col13 & 0x4000` (closes **D34**; the increment-17 melee path does not) over the anim-driven
+  approach (`c.a([IZ)`), `c.b(i)`=`m81b` waypoint re-eval, and the `c.m80g` SUCCESS
+  path-commit + `f123b` patrol build; and the **ranged/projectile** attack (armed `col14/col15
+  >= 0`: `c.k/c.l` weapon range/type, the projectile spawn `c.b(n, c.a(i[n5]))`, `col28`
+  ammo). Then the CFR-resolved def-flag-`0x200` **flee**/drop loop (jadx's garbled `z5`,
+  `c.w:5110`), the `c.m77e`/`c.m80g` trigger-14 give-ups, and the `c.e` model/equipment tail.
+  Watch: a linked pursuer's tile movement is currently the (boundary) `z8` approach arm —
+  porting it restores faithful pursuit-through-combat. Verify shapes against the bytecode
+  (R10/R8). Sequence with the `c.Z` player-sim tail (shared `c` setters).
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
   trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and

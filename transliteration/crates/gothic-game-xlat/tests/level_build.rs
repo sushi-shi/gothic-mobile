@@ -863,6 +863,7 @@ fn live_npc_timers_advance_on_the_real_world() {
         row[22] = -1;
         row[13] &= !0x40;
         row[13] |= 0x20000;
+        row[13] |= 8; // z7: return before the z8 combat tree (the timer prologue still runs)
     }
 
     // Run the AI tick — the ported skeleton + timer slice execute over the real NPCs.
@@ -919,7 +920,9 @@ fn place_lone_npc(
     row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
     row[1] = -1;
     row[12] = (100 & 0xFFFF) | (100 << 16); // alive (cur = max = 100)
-    row[13] = 0x4000; // committed-move flag
+    row[13] = 0x4000 | 0x20000; // committed-move flag; 0x20000 suppresses the acquire scan
+    row[14] = -1; // no weapon slot
+    row[20] = 0xFFFF; // col20 low = -1 ⇒ bl5 false ⇒ bypass the z8 combat tree
     row[21] = -1;
     row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
     g.canvas.npc_entities = vec![row];
@@ -1044,19 +1047,30 @@ fn place_idle_npc_and_player(
     dim1: i32,
 ) {
     g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
-    g.world.entities = vec![EntityRef {
-        src: EntitySource::Npc,
-        row: 0,
-    }];
+    // a.d = [player, npc]: the player is running index 0 so the acquired link (col20 low = 0)
+    // resolves to a.d[0] = the player when the z8 combat tree runs.
+    g.world.entities = vec![
+        EntityRef {
+            src: EntitySource::Player,
+            row: 0,
+        },
+        EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        },
+    ];
     let mut def = vec![0i32; 30];
     def[9] = 5000; // speed: a 1-tile (4096) target is within one step
     def[11] = 100; // aggro range in tiles ⇒ def[11] * 4096 reaches the adjacent player
+    def[29] = 8192; // base melee range ⇒ the adjacent player is in attack range
+    def[7] = 6; // c.f attacker stat ⇒ damage curve t = 20 ⇒ [8,10]
+    def[8] = 200; // c.m attacker stat ⇒ hit chance (220+200)/4 = 105 ⇒ always hits
     def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16); // bbox x0/y0
     def[3] = (512 & 0xFFFF) | (512 << 16); // bbox x1/y1
     g.canvas.npc_defs = vec![def];
 
-    g.canvas.player_state[2] = 3; // player id ⇒ the acquired link is a valid (>= 0) short
-    g.canvas.player_state[3] |= 16; // the player marker the target tests read
+    g.canvas.player_state[2] = 0; // a.d[0] = the player ⇒ acquire links col20 low = 0
+    g.canvas.player_state[3] |= 16 | 8; // player marker | movable (its bbox uses the col4/5 anchor)
     g.canvas.player_state[4] = px * 4096 + 2048;
     g.canvas.player_state[5] = py * 4096 + 2048;
     g.canvas.player_state[12] = (100 & 0xFFFF) | (100 << 16); // alive
@@ -1069,7 +1083,8 @@ fn place_idle_npc_and_player(
     row[1] = -1;
     row[12] = (100 & 0xFFFF) | (100 << 16); // alive
     row[13] = 0; // idle
-    row[14] = -1; // no weapon slot (avoids the acquire k boundary)
+    row[14] = -1; // no weapon slot (avoids the weapon-range boundary)
+    row[15] = -1; // no weapon slot
     row[20] = -1; // no AI link ⇒ z8 false ⇒ the acquire arm runs
     row[21] = -1;
     row[22] = -1; // no waypoint ⇒ z9 false until it acquires
@@ -1078,19 +1093,17 @@ fn place_idle_npc_and_player(
     g.canvas.game_state = 6;
 }
 
-/// THE INCREMENT-15 HEADLINE — an NPC AGGROES then PURSUES the player on the REAL
-/// constructed world (closes D33). Build the real map 71, stand an idle, unlinked
-/// creature one tile west of the player over the real tile map, and run `update_npcs`:
-/// on the first tick the `!bl5` acquire arm (`acquire_target`, `c.b(IZ)`) links the
-/// player and sets the col-22 waypoint (no move yet — z9 is false at entry); on the
-/// second tick the real move gate `z9 && (col13 & 0x200) == 0` steps the creature east
-/// onto the real walkable neighbour through the collision chain
-/// (`los_clear` → `move_entity` → `tile_walkable`). With that neighbour walled the
-/// pursue tick diverts to the (boundary) pathfinding rather than walking into the wall.
-/// R3: the acquire is proven caused-by the identical no-tick build, and the pursue by
-/// the walled control. Fails loudly without `_originals`.
+/// THE INCREMENT-17 REAL-MAP HEADLINE — an NPC AGGROES then ATTACKS the player on the
+/// REAL constructed world (D33 acquire + the z8 melee attack). Build the real map 71,
+/// stand an idle, unlinked creature one tile west of the player over the real tile map,
+/// and run `update_npcs`: on the first tick the `!bl5` acquire arm (`acquire_target`,
+/// `c.b(IZ)`) links the player (`col20 low = 0`, the player's `a.d` index) and sets the
+/// col-22 waypoint (no move — z9 false at entry); now bl5 and within the base attack
+/// range, the following ticks run the z8 combat tree, which arms and lands the melee
+/// attack, lowering the player's `col12` current HP. R3: the acquire + the HP drop are
+/// proven caused-by the identical no-tick build. Fails loudly without `_originals`.
 #[test]
-fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
+fn live_npc_aggroes_and_attacks_the_player_on_the_real_world() {
     require_unzip();
     let d_i8 = to_i8(&d_pack_bytes());
     let a_i8 = to_i8(&a_pack_bytes());
@@ -1142,6 +1155,8 @@ fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
         assert_eq!(g2.canvas.npc_entities[0][22], -1);
     }
 
+    let _ = y0;
+
     // Tick 1 — ACQUIRE (no move: z9 is false at entry).
     let s = update_npcs(&mut g);
     assert_eq!(s.active, 1, "the lone creature was processed");
@@ -1151,44 +1166,27 @@ fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
     );
     assert_eq!(
         (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
-        3,
-        "col 20 low half linked to the player id"
+        0,
+        "col 20 low half linked to the player's a.d index (0)"
     );
     assert_ne!(
         g.canvas.npc_entities[0][22], -1,
         "acquired a col-22 waypoint toward the player"
     );
 
-    // Tick 2 — PURSUE (z9 now true) onto the real walkable neighbour.
-    update_npcs(&mut g);
-    assert_eq!(
-        g.canvas.npc_entities[0][4],
-        x0 + 4096,
-        "the creature pursued one tile east onto the real walkable neighbour"
-    );
-    assert_eq!(
-        g.canvas.npc_entities[0][5], y0,
-        "the y coordinate is unchanged"
-    );
-
-    // With the east neighbour walled, the pursue tick diverts to the ported c.m80g
-    // pathfinding detour rather than stepping into the wall. m80g either gives up cleanly
-    // or reaches the (still-boundary) m81b path-commit; either way the creature does not
-    // step into the wall this tick. Tolerate either outcome; assert only no movement.
-    let mut g3 = build(&d_i8, &a_i8);
-    place_idle_npc_and_player(&mut g3, tx, ty, tx + 1, ty, dim0, dim1);
-    update_npcs(&mut g3); // tick 1: acquire
-    let x1 = g3.canvas.npc_entities[0][4];
-    for row in g3.world.tile_map.iter_mut() {
-        row[(tx + 1) as usize] = 0; // wall the east column on the pursue line
+    // Ticks 2+ — ENGAGE: now linked (bl5) and within the base attack range, the creature
+    // runs the z8 combat tree, arms the melee attack, and lands it, lowering the player's
+    // col12 current HP. (Tile pursuit of a distant target is the z8 approach arm — a
+    // boundary this increment; the far normalize-step is covered by the bl5-false move
+    // tests here and in npc.rs.)
+    let php0 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+    for _ in 0..4 {
+        update_npcs(&mut g);
     }
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g3)));
-    std::panic::set_hook(prev);
-    assert_eq!(
-        g3.canvas.npc_entities[0][4], x1,
-        "a walled tile blocks the pursuing creature on the real map (m80g divert, no wall step)"
+    let php1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+    assert!(
+        php1 < php0,
+        "the acquired creature attacked the player on the real map: {php0} -> {php1}"
     );
 }
 
@@ -1205,10 +1203,17 @@ fn place_far_idle_npc_and_player(
     dim1: i32,
 ) {
     g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
-    g.world.entities = vec![EntityRef {
-        src: EntitySource::Npc,
-        row: 0,
-    }];
+    // a.d = [player, npc]: the player is running index 0 (its acquired link is col20 low = 0).
+    g.world.entities = vec![
+        EntityRef {
+            src: EntitySource::Player,
+            row: 0,
+        },
+        EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        },
+    ];
     let mut def = vec![0i32; 30];
     def[9] = speed;
     def[11] = 1000; // a wide aggro range so the distant player is in range
@@ -1216,8 +1221,8 @@ fn place_far_idle_npc_and_player(
     def[3] = (512 & 0xFFFF) | (512 << 16);
     g.canvas.npc_defs = vec![def];
 
-    g.canvas.player_state[2] = 3; // player id
-    g.canvas.player_state[3] |= 16;
+    g.canvas.player_state[2] = 0; // a.d[0] = the player ⇒ acquire links col20 low = 0
+    g.canvas.player_state[3] |= 16 | 8;
     g.canvas.player_state[4] = (nx + dist) * 4096 + 2048;
     g.canvas.player_state[5] = ny * 4096 + 2048;
     g.canvas.player_state[12] = (100 & 0xFFFF) | (100 << 16);
@@ -1236,11 +1241,13 @@ fn place_far_idle_npc_and_player(
     g.canvas.game_state = 6;
 }
 
-/// THE INCREMENT-16 HEADLINE — on the REAL map: an NPC INITIALIZES via `c.e`
-/// ([`init_entities_after_load`], D29 — `col22 = -1`, no test workaround), AGGROES, and
-/// PURSUES the player across MULTIPLE tiles via the `c.m77e` far normalize-step; and a
-/// separately-staged blocked path diverts to the ported `c.m80g` and gives up cleanly
-/// (no boundary panic). Fails loudly without `_originals`.
+/// THE INCREMENT-16 HEADLINE (increment-17 routing) — on the REAL map: an NPC
+/// INITIALIZES via `c.e` ([`init_entities_after_load`], D29 — `col22 = -1`, no test
+/// workaround) and AGGROES the player; then the ported `c.m77e` far normalize-step
+/// advances it one clamped tile toward the acquired waypoint (reached via the bl5-false
+/// bottom move block — a linked pursuer now runs the z8 approach arm, a boundary this
+/// increment); and a separately-staged blocked path diverts to the ported `c.m80g` and
+/// gives up cleanly (no boundary panic). Fails loudly without `_originals`.
 #[test]
 fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
     require_unzip();
@@ -1304,8 +1311,8 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
     update_npcs(&mut g);
     assert_eq!(
         (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
-        3,
-        "linked to the player id"
+        0,
+        "linked to the player's a.d index (0)"
     );
     assert_ne!(g.canvas.npc_entities[0][22], -1, "acquired a waypoint");
     assert_eq!(
@@ -1313,9 +1320,14 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
         "no move on the acquiring tick"
     );
 
-    // (C) FAR normalize-step on REAL data: tick 2 takes a single clamped speed-length
+    // (C) FAR normalize-step on REAL data. A distant target-linked creature pursues through
+    // the z8 approach arm (a boundary this increment); the ported far-step (`c.m77e`) is
+    // reached via the bl5-false bottom move block, so route the acquired waypoint that way
+    // (col20 low = -1, acquire suppressed). Tick 2 then takes a single clamped speed-length
     // (2048) step east — a NEAR move would jump the full tile (4096), so +2048 proves the
     // far branch fired over the real tile map + c.S occupancy grid.
+    g.canvas.npc_entities[0][20] = 0xFFFF; // bl5 false ⇒ the bottom move block runs
+    g.canvas.npc_entities[0][13] |= 0x20000; // suppress the acquire scan (z9 from col22)
     update_npcs(&mut g);
     assert_eq!(
         g.canvas.npc_entities[0][4],
