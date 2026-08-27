@@ -500,6 +500,72 @@ by the unported scroll nav).
   content rectangle. R3 can-fail: the SAME assertions FAIL on an unpainted (blank
   white) framebuffer — proving the gate rejects a blank frame.
 
+## Increment 7 (Phase 3)
+
+The **INPUT** increment — the paint→input→paint loop. Class `c`'s event-driven
+**key-edge machine** and the `HG` **menu-navigation** methods are ported, so a key
+event fed through the `gothic-me` MIDP serial queue moves the menu selection and
+repaints. The main menu is now interactive.
+
+### c — GameCanvas input (`input.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.keyPressed:(I)V` | `key_pressed` | ported | `A(); P();` then a device-code→logical-button (0..18) switch; outside states 1/2/3 stamps `key_down_state=20`, `key_up_state=0` (a fresh press); states 1/2 reset `attract_timer_ms`, state 3 ignores. shape `[]`. |
+| `c.keyReleased:(I)V` | `key_released` | ported | button switch stamping `key_up_state=10`. shape `[]`. |
+| `c.keyRepeated:(I)V` | `key_repeated` | ported | empty (auto-repeat is synthesized by the edge machine, not device events). |
+| `c.P:()V` | `process_key_edges` | ported | reconciles the 20 button edges into `action_state` via `action_key_map` (retire consumed press→release, fold to 5/10/0, promote 20→30); run at the END of `process_input_actions`. The two-tick latency is faithful. shape `[iinc]`. |
+| `c.b:(I)I` | `action_row_index` | ported | last-match row search of `action_key_map` by action id. shape `[iinc]`. |
+| `c.a:(I)Z` | `is_action` | ported | true on a fresh edge (5) or, for a `row[1]==15` auto-repeat action, while held (10). shape `[]`. |
+| `c.C:()V` | `clear_action_state` | ported | zero every `action_state` entry. shape `[iinc]`. |
+| `c.Y:()V` | `process_input_actions` | ported (menu arm) + boundary | the per-tick controller: pause probe + modal-lock nest + `process_key_edges`. The top-level menu arm (`hud_overlay_active`) is ported; the world case-6, the dialogue/message/conversation/quick-menu handlers (`af`/`U`/`B`/`y()`/`ae`), the paused cheat-code entry, the pause lifecycle, and the per-screen inventory/settings menu arms (`current_menu_id` 19/21/23/24/25) are boundaries (D26). |
+
+### HG — GameShell menu navigation (`shell_menu.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `HG.e:()V` | `navigate_down` | ported | advance `menu_selected_index` to the next selectable row (wrap→0 + baseline reset), recursing past decorative rows; scroll-row (103/104/108) path consumes `paint_can_scroll_down`/`paint_first_hidden_row` (D24). |
+| `HG.o:()V` | `navigate_up` | ported | step to the previous selectable row (wrap→`last_selectable_row`), recursing past decorative rows; consumes `paint_can_scroll_up`/`paint_scroll_marker_row` (D24). |
+| `HG.i:()V` | `select_menu_row` | ported (submenu arm) + boundary | 100/107 push `screen_stack` + `set_menu_state(target)`; the 101/105/106/109 (→`menu_action`) and 102 (settings-radio) arms are boundaries. |
+| `HG.n:()V` | `menu_back` | ported | pop `screen_stack` (saved selection + menu id) and re-enter via `set_menu_state`. |
+| `HG.i:(I)I` (m21i) | `count_selectable_rows` | ported | count of rows with type in 100..=199; the nav guard. shape `[idiv,iadd,iadd,i2s,iinc]`. |
+| `HG.c:(I)I` (m23c) | `last_selectable_row` | ported | index of the last selectable row (or -1). shape `[idiv,isub,ishl,iadd,iinc]`. |
+| `HG.q:(I)V` (q(int)) | `menu_action` | boundary | the New Game / Continue / settings / inventory action dispatch — nearly every arm spawns the level-load thread or transitions `game_state` into the unported `c` sim. Deferred to increment 8. |
+
+### New owner fields (R4)
+
+`GameCanvas` gained `attract_timer_ms` (`c.f:J`, `f101f` — the splash slide-show
+timer; behavioral, not symbols.toml) and the five `process_input_actions` modal-
+lock booleans `quick_menu_open` (`c.j:Z`), `info_overlay_open` (`c.r:Z`),
+`map_overlay_open` (`c.h:Z`), `pause_key_armed` (`c.A:Z`), `scripted_input_lock`
+(`c.p:Z`) — all `false` at `<clinit>`, behavioral homes (D26). `class_init_c` now
+allocates the real 40-row `action_key_map` `<clinit>` literal plus
+`key_down_state`/`action_state`; `al` is DERIVED from `action_key_map.len()`
+(R4 — never a stored mirror). The D24 paint scroll cursors `paint_can_scroll_down`
+(`HG.i:Z`), `paint_can_scroll_up` (`HG.n:Z`), `paint_first_hidden_row` (`HG.o:I`),
+and `paint_scroll_marker_row` (`HG.D:I`) are **promoted to `symbols.toml`** now that
+`navigate_down`/`navigate_up` consume them (medium); `paint_row_emitted` (`HG.g:Z`)
+and `paint_last_drawn_row` (`HG.d:I`) stay behavioral (no nav consumer yet).
+`validate_symbols --check` = **366** named members.
+
+### Increment 7 verification
+
+- **Edge machine** (`input.rs`, 6 unit tests, hermetic): a fresh press becomes a
+  fresh action edge only after the first `process_key_edges` (the two-tick
+  latency); a `row[1]==15` action keeps firing while held while a `row[1]==0`
+  action does not; release retires the button and clears the action; the
+  boot/intro/map-load states record nothing; an unmapped code records no press;
+  `is_action` rejects unmapped actions and `clear_action_state` zeroes state.
+- **paint→input→paint** (`tests/menu_input.rs`, `_originals`): boot to the real
+  main menu → show the `gothic-me` canvas (owed paint) → paint frame 0 → feed a
+  DOWN key; assert the owed paint services BEFORE the routed key (R9) and that
+  recording the press alone does not move the selection → two controller ticks
+  (the latency) → repaint; assert `menu_selected_index` advanced one row AND the
+  F[10] highlight bar moved DOWN in the framebuffer. UP then returns the selection
+  and the bar to their originals. R3 can-fail: the queue rejects an unknown Nokia
+  code and a non-nav key leaves the selection put; and the same two ticks with NO
+  routed key do not move it — so the "moved" assertion is proven caused by the key.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -652,6 +718,19 @@ observable result is unchanged for valid inputs.
   discipline `Graphics::draw_string` already applies to system-font glyphs (device
   glyphs unrecovered). The first frame therefore carries the menu chrome and
   selection but no label pixels; the text increment retires this.
+- **D26 — input controller guard flags as behavioral homes (increment 7).**
+  `process_input_actions` (`c.Y`) nests five modal-lock booleans around the input
+  arm — `quick_menu_open` (`c.j:Z`, `f242j`), `info_overlay_open` (`c.r:Z`),
+  `map_overlay_open` (`c.h:Z`), `pause_key_armed` (`c.A:Z`), and
+  `scripted_input_lock` (`c.p:Z`, the `|| p` override) — plus `attract_timer_ms`
+  (`c.f:J`, the boot slide-show timer `keyPressed` resets). All are `false`/`0` at
+  `<clinit>`, so the top-level menu arm runs by default; their sub-handlers (the
+  quick-menu / info / map / conversation / message screens) are unported, so — per
+  the D21/D24 precedent — the flags get behavioral homes on `GameCanvas` (low
+  confidence, NOT `symbols.toml`) rather than confident semantics guessed from the
+  obfuscated letter (R10). The ported `c.Y` reproduces the exact guard nest so the
+  order/short-circuits match; each un-ported arm is a precise `input_boundary!`.
+  Promote the flags when those screens land and their roles are confirmed.
 
 ## Verification (this increment)
 
@@ -715,17 +794,25 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 6 ported the **render path** (`sprite.rs`, `shell_paint.rs`,
-`gothic-me/image.rs`): `createImage`, the `/i` sprite-atlas loader, and
-`paint_menu` paint the main menu into a framebuffer — the first runnable frame.
-The surviving fronts:
+Increment 7 ported the **input path** (`input.rs`, `shell_menu.rs` nav): the
+key-edge machine + the menu navigation make the painted main menu interactive —
+a DOWN key through the `gothic-me` queue moves the selection and repaints
+(`tests/menu_input.rs`). The surviving fronts, **recommended order**:
 
-- **Input + menu nav (the recommended next step; makes the painted menu
-  interactive).** `keyPressed`/`keyReleased`/`process_key_edges`/`is_action`
-  (NAMING order 4d) and the menu nav (`HG.e()`/`HG.o()`/`HG.i()` over the built
-  model, plus `n()` and `q(int)` action dispatch) — this consumes the D24 paint
-  scroll-state and drives `set_menu_state` between screens. Then a paint→input→
-  paint loop is demonstrable end-to-end.
+- **The menu-action path (`menu_action` / `HG.q:(I)V`) — the recommended next
+  step.** It is the one boundary the input increment created and is directly on
+  the user's path: `select_menu_row` on an action row (101/105/106/109) and the
+  soft keys already route into it. Porting its menu-only arms (close/back:
+  cases 3/6/8/11) and recording the New Game / Continue / settings arms as precise
+  `set_state`/level-load boundaries lets the main menu *do* something (Options
+  submenu, Exit). New Game (`case 1`) and Continue (`case 5`) then join the level
+  build below.
+- **The level build (unblocks `load_map` + `boot_engine`'s `engine_build`, and the
+  New Game action).** `c.S` (`engine_build`) + `c.s`, then `a.q()` (reset),
+  `c.o()`, `build_level` (`a.c:(II)V`) and its ~20 `c.*` builders,
+  `build_entity_table` (`a.o:()V`) with the combat helpers `a.b:([I)I`/`a.a:([III)V`,
+  and the ten placement sub-parsers behind D16's no-op — the biggest chunk, and
+  what a New Game/Continue ultimately reaches.
 - **The bitmap-atlas TEXT (retires D25 + the remaining D22 text-metrics
   boundaries).** The word-wrap `HG.a:(String,Font,I[,I])` and the atlas glyph
   renderer `c.a(String,…)`/`c.r` — paint the menu LABELS (currently deferred),
@@ -740,9 +827,6 @@ The surviving fronts:
   the combat helpers `a.b:([I)I`/`a.a:([III)V`, and the ten placement sub-parsers
   behind D16's no-op (`a.f/g/a/h/n/k/j`) — retire `read_placement_tables` once the
   collapsed `c`-field identities resolve.
-- **Input** (NAMING order 4d) — `keyPressed`/`keyReleased`/`process_key_edges`/
-  `is_action` and the menu nav (`HG.e()`/`HG.o()`/`HG.i()` over the built model) —
-  is an independent chunk that lets the constructed menu respond to keys.
 
 `try_load_map` (the procedural generator) and `map_exists` are their own larger
 subsystems; sequence them after `c`'s core so their `c.*` callees already exist.
