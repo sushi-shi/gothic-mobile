@@ -41,6 +41,7 @@ pub mod background_ticker;
 pub mod canvas;
 pub mod class_init;
 pub mod game;
+pub mod input;
 pub mod jio;
 pub mod jrandom;
 pub mod level_load_task;

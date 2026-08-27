@@ -96,13 +96,15 @@ Port bottom-up so a callee is always already ported; consult
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
-- **`c.c: [B` `key_up_state` may be a misnomer** (flagged Phase-3 increment 4):
-  `reset_key_release_state` (`c.A`) fills all 20 slots with `10`, and `P()`
-  compares them against `10/40/30` — a per-slot FSM, not raw key-release state.
-  The high-confidence `key_up_state` name and its sibling `reset_key_release_state`
-  should be re-reviewed when the input/dialog subsystem is ported; the `c.c:[B`
-  *owner* is authoritative (R4), so the transliteration reuses it under the
-  existing name for now.
+- **`c.c: [B` `key_up_state` — re-reviewed, the name HOLDS** (flagged inc 4,
+  resolved Phase-3 increment 7): with the input machine ported, the FSM is clear —
+  `keyReleased` stamps `10` (released), `keyPressed` stamps `0` (pressed/active),
+  `reset_key_release_state` (`c.A`) primes all 20 to `10`, and `process_key_edges`
+  (`c.P`) retires a held button on `key_up_state ∈ {10, 40}`. It IS the per-button
+  release-edge companion to `key_down_state` (the values are FSM sentinels, but the
+  field's role is exactly what the name says). `key_up_state` /
+  `reset_key_release_state` kept (the `40` sentinel's writer is unported — a
+  dialogue/quick-menu path — so it stays a minor open point).
 - **`c` state-machine chunk transliterated** (increment 4): `set_state`
   (`c.g:(I)V`), `enter_state` (`c.g:()V`), `reset_key_release_state` (`c.A`),
   `load_master_data` (`c.b:()Z`), and `boot_engine` (`c.i:(I)V`, jadx `m136i`;
@@ -150,6 +152,20 @@ Port bottom-up so a callee is always already ported; consult
   behavioral homes (D24, not the ledger). Reference-gated: the flip/rotate/scale
   sprite transforms (D23) and the bitmap-atlas text (D25) stay boundaries.
   `validate_symbols --check` = **355** named members.
+- **`c`/`HG` INPUT + menu nav transliterated** (increment 7): the key-edge machine
+  and menu navigation are named and ported — on `c`, `key_pressed`/`key_released`/
+  `key_repeated`, `process_key_edges` (`c.P`), `action_row_index` (`c.b:(I)I`),
+  `is_action` (`c.a:(I)Z`), `clear_action_state` (`c.C`), and
+  `process_input_actions` (`c.Y`, menu arm + boundaries); on `HG`, `navigate_down`
+  (`e:()V`), `navigate_up` (`o:()V`), `select_menu_row` (`i:()V`), `menu_back`
+  (`n:()V`), `count_selectable_rows` (`i:(I)I`, m21i), `last_selectable_row`
+  (`c:(I)I`, m23c), and the boundary `menu_action` (`q:(I)V`). The four D24 paint
+  scroll cursors the nav consumes (`paint_can_scroll_down` `HG.i:Z`,
+  `paint_can_scroll_up` `HG.n:Z`, `paint_first_hidden_row` `HG.o:I`,
+  `paint_scroll_marker_row` `HG.D:I`) are PROMOTED to the ledger (medium). New
+  behavioral homes (NOT the ledger, D26): `attract_timer_ms` (`c.f:J`) and the five
+  `process_input_actions` modal-lock booleans (`c.j/r/h/A/p:Z`).
+  `validate_symbols --check` = **366** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator

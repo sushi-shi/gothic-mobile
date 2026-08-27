@@ -461,6 +461,35 @@ semantic = "menu_layout_h"
 evidence = "int f34f; the menu content rectangle height. Distinct from the HG.f:Z audio_ready flag."
 confidence = "medium"
 
+# menu paint scroll-state cursors (written by paint_menu, CONSUMED by the menu
+# nav navigate_down/navigate_up — promoted from behavioral homes now that the
+# consumer is ported, Phase-3 inc 7 / D24). paint_row_emitted (HG.g:Z) and
+# paint_last_drawn_row (HG.d:I) stay behavioral homes (no nav consumer yet).
+[[classes.HG.field]]
+obf = "i"
+descriptor = "Z"
+semantic = "paint_can_scroll_down"
+evidence = "boolean f48i; paint_menu sets it when the content extends below the window; navigate_down reads it to jump the selection to paint_first_hidden_row. Distinct from HG.i:(I)I (count_selectable_rows) and HG.i:()V (select_menu_row)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "n"
+descriptor = "Z"
+semantic = "paint_can_scroll_up"
+evidence = "boolean f49n; paint_menu sets it when a list row scrolled above the window; navigate_up reads it (with i2 == menu_selected_index) to step an extra row. Distinct from HG.n:I (menu_layout_w) and HG.n:()V (menu_back)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "o"
+descriptor = "I"
+semantic = "paint_first_hidden_row"
+evidence = "int f52o (init -1); the first row index past the visible window recorded by paint_menu; navigate_down jumps menu_selected_index to it when scrolling down. Distinct from HG.o:Z (rewind_before_start) and HG.o:()V (navigate_up)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "D"
+descriptor = "I"
+semantic = "paint_scroll_marker_row"
+evidence = "int D (init -1); the list row that triggered an up-scroll marker in paint_menu; navigate_up jumps menu_selected_index to it (when 0 <= D < menu_selected_index)."
+confidence = "medium"
+
 # --- methods: MIDlet lifecycle ---------------------------------------------
 [[classes.HG.method]]
 obf = "<init>"
@@ -639,6 +668,50 @@ obf = "j"
 descriptor = "()V"
 semantic = "reset_font_offsets"
 evidence = "jadx j(): c.f(0,0,0); c.f(1,-2,0); c.f(2,-2,0) — reset the three menu font-slot offsets."
+confidence = "high"
+
+# --- methods: menu navigation (driven by process_input_actions / c.Y) -------
+[[classes.HG.method]]
+obf = "i"
+descriptor = "(I)I"
+semantic = "count_selectable_rows"
+evidence = "jadx m21i: counts menu i2's rows whose type field (menus[i2][row*4+2]) is in 100..=199; navigate_up/down guard on it (>0). Distinct from HG.i:()V (select_menu_row) and HG.i:(I)V."
+confidence = "high"
+[[classes.HG.method]]
+obf = "c"
+descriptor = "(I)I"
+semantic = "last_selectable_row"
+evidence = "jadx m23c: scans menu i2 from the last row down, returns the index of the last selectable row (type 100..=199) or -1; navigate_up wraps to it below the first selectable row. Distinct from HG.c:(II)V/HG.c:(I)Z."
+confidence = "high"
+[[classes.HG.method]]
+obf = "e"
+descriptor = "()V"
+semantic = "navigate_down"
+evidence = "jadx e(): advances menu_selected_index to the next selectable row (wrapping to 0, resetting the scroll baseline), recursing past decorative rows; on a scroll row (103/104/108) nudges the baseline / jumps to paint_first_hidden_row using paint_can_scroll_down; ends with reset_font_offsets. Called for a(60)/a(62) in the c.Y menu arm."
+confidence = "high"
+[[classes.HG.method]]
+obf = "o"
+descriptor = "()V"
+semantic = "navigate_up"
+evidence = "jadx o(): steps menu_selected_index to the previous selectable row, wrapping below the first selectable row to last_selectable_row and recursing past decorative rows; on a scroll row nudges the baseline and consumes paint_can_scroll_up/paint_scroll_marker_row. Called for a(55)/a(61) in the c.Y menu arm."
+confidence = "high"
+[[classes.HG.method]]
+obf = "i"
+descriptor = "()V"
+semantic = "select_menu_row"
+evidence = "jadx i(): activates the current menu row — a submenu row (100/107) pushes (current_menu_id, menu_selected_index) onto screen_stack and set_menu_states the target; action rows (101/105/106/109) call menu_action(field1); a settings-radio row (102) toggles the context register. Called for a(65)/a(80) in the c.Y menu arm."
+confidence = "high"
+[[classes.HG.method]]
+obf = "n"
+descriptor = "()V"
+semantic = "menu_back"
+evidence = "jadx n(): pops the saved (selection, menu id) off screen_stack, restores menu_selected_index and re-enters the saved menu via set_menu_state; empty stack is a no-op. Called for a(85) in the c.Y menu arm."
+confidence = "high"
+[[classes.HG.method]]
+obf = "q"
+descriptor = "(I)V"
+semantic = "menu_action"
+evidence = "jadx q(int): the menu-action dispatch behind row activation and the soft keys — case 1/2/5 New Game/Exit/Continue spawn the level-load thread and transition game_state, other cases drive music/settings/inventory. Reached by an action row (101/105/106/109) or a soft-key override (HG.E/HG.s)."
 confidence = "high"
 
 # --- methods: random --------------------------------------------------------
