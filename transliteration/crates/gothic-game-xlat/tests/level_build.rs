@@ -849,6 +849,22 @@ fn live_npc_timers_advance_on_the_real_world() {
         );
     }
 
+    // Idle every NPC so this stays a focused probe of the ported per-entity TIMER
+    // slice. Two things force it: (1) the `c.e` spawn-init (D29, a collapsed build
+    // boundary) — which the real game runs to set col20/col22 = -1 — is not ported, so
+    // `read_placement_creatures` leaves col 22 = 0, spuriously satisfying z9; and (2) the
+    // increment-15 move gate `z9 && (col13 & 0x200) == 0` now routes a waypointed/patrol
+    // NPC into `move_toward_target`, whose far-step / patrol / `m80g` cases are still
+    // boundaries. Setting col 22 = -1 (the c.e init) and clearing the patrol flag
+    // (col13 & 0x40) makes z9 false (no move); `col13 |= 0x20000` suppresses the acquire
+    // scan. The wired acquire/pursue arms are exercised by the dedicated live aggro
+    // headline (`live_npc_aggroes_and_pursues_the_player_on_the_real_world`) instead.
+    for row in g.canvas.npc_entities.iter_mut() {
+        row[22] = -1;
+        row[13] &= !0x40;
+        row[13] |= 0x20000;
+    }
+
     // Run the AI tick — the ported skeleton + timer slice execute over the real NPCs.
     let s = update_npcs(&mut g);
     assert!(s.active > 0, "update_npcs advanced no NPCs");
@@ -1010,5 +1026,171 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
     assert_eq!(
         g.canvas.npc_entities[0][4], x1,
         "a walled tile blocks the NPC on the real map"
+    );
+}
+
+/// Reset the constructed world to a single **idle, unlinked** creature at tile
+/// `(nx, ny)` — no AI link (col 20 = -1 ⇒ z8 false, the acquire arm runs) and no
+/// waypoint (col 22 = -1 ⇒ z9 false until it acquires) — with a non-hostile def type
+/// (col 27 = 0 ⇒ `!j`, so it targets the player), a wide aggro range (def col 11), and
+/// a speed large enough for a one-tile step. The player record is moved to tile
+/// `(px, py)`, flagged (col3 & 16), given id 3 (col 2), and left alive (col 12).
+fn place_idle_npc_and_player(
+    g: &mut Game,
+    nx: i32,
+    ny: i32,
+    px: i32,
+    py: i32,
+    dim0: i32,
+    dim1: i32,
+) {
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Npc,
+        row: 0,
+    }];
+    let mut def = vec![0i32; 30];
+    def[9] = 5000; // speed: a 1-tile (4096) target is within one step
+    def[11] = 100; // aggro range in tiles ⇒ def[11] * 4096 reaches the adjacent player
+    def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16); // bbox x0/y0
+    def[3] = (512 & 0xFFFF) | (512 << 16); // bbox x1/y1
+    g.canvas.npc_defs = vec![def];
+
+    g.canvas.player_state[2] = 3; // player id ⇒ the acquired link is a valid (>= 0) short
+    g.canvas.player_state[3] |= 16; // the player marker the target tests read
+    g.canvas.player_state[4] = px * 4096 + 2048;
+    g.canvas.player_state[5] = py * 4096 + 2048;
+    g.canvas.player_state[12] = (100 & 0xFFFF) | (100 << 16); // alive
+
+    let mut row = vec![0i32; 32];
+    row[3] = 8 | 32; // movable | npc-def-linked
+    row[4] = nx * 4096 + 2048;
+    row[5] = ny * 4096 + 2048;
+    row[0] = (nx & 0xFFFF) | ((ny & 0xFFFF) << 16);
+    row[1] = -1;
+    row[12] = (100 & 0xFFFF) | (100 << 16); // alive
+    row[13] = 0; // idle
+    row[14] = -1; // no weapon slot (avoids the acquire k boundary)
+    row[20] = -1; // no AI link ⇒ z8 false ⇒ the acquire arm runs
+    row[21] = -1;
+    row[22] = -1; // no waypoint ⇒ z9 false until it acquires
+    g.canvas.npc_entities = vec![row];
+    g.canvas.frame_counter = 1;
+    g.canvas.game_state = 6;
+}
+
+/// THE INCREMENT-15 HEADLINE — an NPC AGGROES then PURSUES the player on the REAL
+/// constructed world (closes D33). Build the real map 71, stand an idle, unlinked
+/// creature one tile west of the player over the real tile map, and run `update_npcs`:
+/// on the first tick the `!bl5` acquire arm (`acquire_target`, `c.b(IZ)`) links the
+/// player and sets the col-22 waypoint (no move yet — z9 is false at entry); on the
+/// second tick the real move gate `z9 && (col13 & 0x200) == 0` steps the creature east
+/// onto the real walkable neighbour through the collision chain
+/// (`los_clear` → `move_entity` → `tile_walkable`). With that neighbour walled the
+/// pursue tick diverts to the (boundary) pathfinding rather than walking into the wall.
+/// R3: the acquire is proven caused-by the identical no-tick build, and the pursue by
+/// the walled control. Fails loudly without `_originals`.
+#[test]
+fn live_npc_aggroes_and_pursues_the_player_on_the_real_world() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let k: u16 = 71;
+
+    let build = |d_i8: &[i8], a_i8: &[i8]| -> Game {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, a_i8);
+        init_audio(&mut g);
+        g.shell.resources.insert("d".to_string(), d_i8.to_vec());
+        g.canvas.player_state[12] = 1;
+        g.canvas.player_state[11] = k as i32;
+        configure_map_load(&mut g, k as i32, 10, 20, false);
+        run(&mut g, &VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.game_state, 6,
+            "the world must build + the load complete"
+        );
+        g
+    };
+
+    let mut g = build(&d_i8, &a_i8);
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+
+    // A walkable tile with a walkable east neighbour (the pursue direction), off-border.
+    let mut spot = None;
+    'scan: for ty in 2..(dim1 - 2) {
+        for tx in 2..(dim0 - 2) {
+            if tile_ok(&g.world.tile_map, tx, ty) && tile_ok(&g.world.tile_map, tx + 1, ty) {
+                spot = Some((tx, ty));
+                break 'scan;
+            }
+        }
+    }
+    let (tx, ty) = spot.expect("map 71 has a walkable tile with a walkable east neighbour");
+
+    // The idle creature at (tx,ty); the player one tile east at (tx+1,ty).
+    place_idle_npc_and_player(&mut g, tx, ty, tx + 1, ty, dim0, dim1);
+    let x0 = g.canvas.npc_entities[0][4];
+    let y0 = g.canvas.npc_entities[0][5];
+
+    // R3 caused-by control: an identically-built world with NO tick neither moves nor
+    // acquires — no link, no waypoint.
+    {
+        let mut g2 = build(&d_i8, &a_i8);
+        place_idle_npc_and_player(&mut g2, tx, ty, tx + 1, ty, dim0, dim1);
+        assert_eq!(g2.canvas.npc_entities[0][4], x0);
+        assert_eq!(g2.canvas.npc_entities[0][20], -1);
+        assert_eq!(g2.canvas.npc_entities[0][22], -1);
+    }
+
+    // Tick 1 — ACQUIRE (no move: z9 is false at entry).
+    let s = update_npcs(&mut g);
+    assert_eq!(s.active, 1, "the lone creature was processed");
+    assert_eq!(
+        g.canvas.npc_entities[0][4], x0,
+        "no move on the acquiring tick"
+    );
+    assert_eq!(
+        (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+        3,
+        "col 20 low half linked to the player id"
+    );
+    assert_ne!(
+        g.canvas.npc_entities[0][22], -1,
+        "acquired a col-22 waypoint toward the player"
+    );
+
+    // Tick 2 — PURSUE (z9 now true) onto the real walkable neighbour.
+    update_npcs(&mut g);
+    assert_eq!(
+        g.canvas.npc_entities[0][4],
+        x0 + 4096,
+        "the creature pursued one tile east onto the real walkable neighbour"
+    );
+    assert_eq!(
+        g.canvas.npc_entities[0][5], y0,
+        "the y coordinate is unchanged"
+    );
+
+    // With the east neighbour walled, the pursue tick diverts to the pathfinding
+    // boundary rather than stepping into the wall.
+    let mut g3 = build(&d_i8, &a_i8);
+    place_idle_npc_and_player(&mut g3, tx, ty, tx + 1, ty, dim0, dim1);
+    update_npcs(&mut g3); // tick 1: acquire
+    let x1 = g3.canvas.npc_entities[0][4];
+    for row in g3.world.tile_map.iter_mut() {
+        row[(tx + 1) as usize] = 0; // wall the east column on the pursue line
+    }
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g3)));
+    std::panic::set_hook(prev);
+    assert!(
+        res.is_err(),
+        "a walled pursuit line reaches the m80g pathfinding boundary"
+    );
+    assert_eq!(
+        g3.canvas.npc_entities[0][4], x1,
+        "a walled tile blocks the pursuing creature on the real map"
     );
 }

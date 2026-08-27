@@ -733,4 +733,165 @@ mod tests {
             "the 0x200 stun bit suppresses the move arm"
         );
     }
+
+    // ---- the aggro / target-acquisition arm (D33, hermetic) ----
+
+    /// A movable, def-linked, **idle** creature at tile `(nx,ny)` and the player record
+    /// at tile `(px,py)`, on a fully-walkable `w×h` grid. The creature has no AI link
+    /// (col 20 = -1 ⇒ z8 false, so the `!bl5` acquire arm runs) and no waypoint
+    /// (col 22 = -1 ⇒ z9 false, so it does not move before it acquires); its def type is
+    /// non-hostile (col 27 = 0 ⇒ `!j`, so `acquire_target` scans the player) with a wide
+    /// aggro range (def col 11) and no weapon (col 14 = -1, avoiding the `k` boundary).
+    /// The player is flagged (col 3 & 16), alive (col 12), and carries id 3 (col 2).
+    fn game_with_hostile_near_player(
+        w: usize,
+        h: usize,
+        nx: i32,
+        ny: i32,
+        px: i32,
+        py: i32,
+    ) -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut def = vec![0i32; 30];
+        def[9] = 5000; // speed: a 1-tile (4096) target is within one step
+        def[11] = 100; // aggro range in tiles ⇒ def[11] * 4096 easily reaches the player
+        g.canvas.npc_defs = vec![def];
+
+        // The player record `c.w`: id 3, player flag (0x10), alive.
+        let mut wrow = vec![0i32; 56];
+        wrow[2] = 3;
+        wrow[3] = 16;
+        wrow[4] = px * 4096 + 2048;
+        wrow[5] = py * 4096 + 2048;
+        wrow[12] = (100 & 0xFFFF) | (100 << 16);
+        g.canvas.player_state = wrow;
+
+        let mut row = vec![0i32; 32];
+        row[3] = 8 | 32; // movable | npc-def-linked
+        row[4] = nx * 4096 + 2048;
+        row[5] = ny * 4096 + 2048;
+        row[0] = (nx & 0xFFFF) | ((ny & 0xFFFF) << 16);
+        row[1] = -1;
+        row[12] = (100 & 0xFFFF) | (100 << 16); // alive
+        row[13] = 0; // idle: no combat target, no patrol, not committed, not stunned
+        row[14] = -1; // no weapon slot
+        row[20] = -1; // no AI link ⇒ z8 false ⇒ the acquire arm runs
+        row[21] = -1;
+        row[22] = -1; // no waypoint ⇒ z9 false until it acquires
+        g.canvas.npc_entities = vec![row];
+
+        g.world.dim0 = w as i32;
+        g.world.dim1 = h as i32;
+        g.world.tile_map = vec![vec![0x8000i32; w]; h];
+        g.world.entity_spatial_grid = vec![vec![-1i32; w]; h];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g
+    }
+
+    #[test]
+    fn acquire_target_selects_the_player() {
+        // The idle creature one tile from the player runs the `!bl5` acquire arm, which
+        // links the player id into col 20's low half and sets the col 22 waypoint.
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        assert_eq!(g.canvas.npc_entities[0][20], -1, "starts unlinked");
+        assert_eq!(
+            g.canvas.npc_entities[0][22], -1,
+            "starts without a waypoint"
+        );
+
+        update_npcs(&mut g);
+        assert_eq!(
+            (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            3,
+            "col 20 low half linked to the player id"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][22], -1,
+            "a col-22 waypoint toward the player was set"
+        );
+
+        // R3 caused-by control: zero the aggro range and nothing is in range, so the
+        // creature stays unlinked (col 20 low := 0xFFFF ⇒ (short) -1) and keeps no waypoint.
+        let mut g2 = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g2.canvas.npc_defs[0][11] = 0;
+        update_npcs(&mut g2);
+        assert_eq!(
+            (g2.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            -1,
+            "range 0 ⇒ no link"
+        );
+        assert_eq!(g2.canvas.npc_entities[0][22], -1, "range 0 ⇒ no waypoint");
+    }
+
+    #[test]
+    fn aggro_acquires_then_pursues_the_player() {
+        // THE D33 HEADLINE (hermetic): an idle creature one tile west of the player
+        // acquires it on tick 1 (the `!bl5` acquire arm — z9 is false at entry so it does
+        // not move yet), then, now linked with a waypoint, PURSUES it on tick 2 (the real
+        // move gate z9 && (col13 & 0x200) == 0 fires move_toward_target, stepping it east
+        // through the collision chain).
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        let x0 = g.canvas.npc_entities[0][4];
+
+        // R3 caused-by control: an identical world with NO tick does not move or acquire.
+        {
+            let g_notick = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+            assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
+            assert_eq!(g_notick.canvas.npc_entities[0][22], -1);
+        }
+
+        // Tick 1 — ACQUIRE (no move: z9 false on entry).
+        update_npcs(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x0,
+            "no move on the acquiring tick (no waypoint at entry)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][22], -1,
+            "acquired a waypoint toward the player"
+        );
+        assert_eq!(
+            (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            3,
+            "linked to the player id"
+        );
+
+        // Tick 2 — PURSUE (z9 now true from the acquired waypoint).
+        update_npcs(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][4],
+            x0 + 4096,
+            "the creature stepped one tile east toward the acquired player"
+        );
+    }
+
+    #[test]
+    fn pursuit_is_blocked_by_a_wall() {
+        // R3 control on the pursue step: wall the acquired tile so the path-clearance
+        // raycast clips the line on the pursue tick and diverts to the c.m80g pathfinding
+        // boundary — caught, and the creature does not move into the wall.
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        update_npcs(&mut g); // tick 1: acquire
+        let x1 = g.canvas.npc_entities[0][4];
+        g.world.tile_map[5][6] = 0; // wall the player's tile (6,5) on the pursue line
+
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        std::panic::set_hook(prev);
+
+        assert!(
+            res.is_err(),
+            "a walled pursuit line reaches the m80g pathfinding boundary"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x1,
+            "the creature did not move into the walled tile"
+        );
+    }
 }
