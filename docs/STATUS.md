@@ -32,10 +32,23 @@ Living record of what is recovered and what is verified. Newest first.
   Java ME / Nokia UI surface the official game uses (Graphics, DirectGraphics,
   Image, Font, MMAPI Player, RMS, FullCanvas, vibra). All 2D.
 
-## In flight (Phase 1, two lanes)
+## 2026-08-27 — Phase 1 corpus classification MERGED (lane-a → master)
 
-- Lane A: corpus classification & Java fingerprinting (branch `lane-a`).
+- `tools/corpus/{classfile,corpus,classify,catalog_resources}.py` + 15 gate
+  tests (each with a negative control, R3). Findings: baseline confirmed;
+  `pl_en_v10` = base code + revised EN text (official, not a repack); RU is a
+  genuine fork (FullCanvas→GameCanvas); DE `gothic3_zip` pair; **transliteration
+  surface = 515 methods** across a/b/c/d/HG, 400 common to all official builds;
+  obfuscated names stable; no `RMSBackup` in official builds. `builds.toml`
+  refined with content-derived language + lineage. Gates wired into `just`.
+- `transliteration/crates/gothic-me`: 2D render core — `Image` (ARGB, source-
+  over) + `Graphics` (color/clip/translate/fillRect/drawLine/drawImage anchors),
+  pixel-tested; `DirectGraphics` typed formats/manipulations reject-unknown (R10).
+
+## In flight (two lanes)
+
 - Lane B: format reverse-engineering & bounded parsers (branch `lane-b`).
+- Phase 2: reviewed Java naming + numeric-shape authority (branch `phase2-naming`).
 
 ## Open decisions (from the plan)
 
