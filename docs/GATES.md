@@ -41,8 +41,10 @@ house rule from commit 1:
 | Originals provenance | `just originals-verify` | `just originals-verify-canfail` |
 | Java classification | `just classify` | `just classify-canfail` |
 | Resource catalog | `just catalog` | `just catalog-canfail` |
-| Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 15 tests, each paired with a negative control |
+| Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 24 tests, each paired with a negative control |
 | Resource format parsers | `cargo test -p gothic-formats` | synthetic malformed-input tests, each perturbed to red |
 | Format corpus acceptance | `just formats-corpus` | fails if `_originals` absent; perturbed terminator went red at offset 122103 |
+| Numeric-shape authority (R8) | `just numeric-shape` | `just numeric-shape-canfail` |
+| Symbols ledger integrity (R10/R14) | `just symbols` | `just symbols-canfail` |
 
 New gates append a row here and a can-fail proof beside them.

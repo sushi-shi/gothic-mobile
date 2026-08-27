@@ -1,0 +1,1795 @@
+# Reviewed naming authority for Gothic 3: The Beginning (J2ME).
+#
+# This file is the ONE tracked owner of obfuscated -> semantic identity for the
+# baseline's transliteration surface (rulebook R10: identity/naming is assigned
+# from SHAPE and behavior, never inferred from the obfuscated single letter).
+# The user chose "decompile + reviewed naming": there is no separately buildable
+# named-Java app; this ledger is what a transliterator consults to know what an
+# obfuscated `class.member` means.
+#
+# SCOPE: the 5 game classes of the baseline `handygames_en_v10` — the 515-method
+# transliteration surface (Phase 1 CLASS_MAP.md). Obfuscated names are STABLE
+# across the official builds (Phase 1), so a name assigned here holds for every
+# official build that shares the shape.
+#
+# KEYS: obfuscated names collide heavily (the obfuscator reuses `a` for many
+# unrelated members, distinguished only by descriptor). Every member is keyed by
+# its JVM-level `(obf, descriptor)` pair, which is unique within a class and
+# stable — NOT by the decompiler's invented disambiguations (`f96a`, `m50a`).
+#
+# EVIDENCE: derived from the jadx+cfr decompile in git-ignored
+# `_reference/decompiled/handygames_en_v10/`, cross-checked against `javap`
+# bytecode. `confidence` is high / medium / low. This ledger does not claim to
+# name all ~800 members; it names every class and role, the whole MIDlet
+# lifecycle / save / localization / audio surface, `a`'s loader + model surface,
+# the tiny `b`/`d` tasks, and `c`'s loop / paint / input / state / loader / save.
+#
+# The arithmetic each named method must reproduce is pinned separately, straight
+# from the bytecode, in `_reference/numeric-shapes.json` (rulebook R8; produced
+# by `tools/java/validate_numeric_shape.py`). Consult BOTH before porting.
+
+baseline = "handygames_en_v10"
+
+# ===========================================================================
+# HG — the application shell (MIDlet). Far more than a shell: it also owns the
+# localization tables, the RMS save/load, the MMAPI sound engine, and the
+# HUD/menu/dialogue presentation layer. `c` is the canvas+world; `a` is the
+# model; HG is everything the platform and the player-facing chrome touch.
+# ===========================================================================
+[classes.HG]
+obf = "HG"
+semantic = "GameShell"
+role = "MIDlet application shell: lifecycle, Display, RMS save/load, MMAPI sound engine, .lng localization, and HUD/menu/dialogue presentation."
+evidence = "extends javax.microedition.midlet.MIDlet, implements CommandListener + PlayerListener; named in the JAD manifest MIDlet-1 as ...,HG; constructor builds `c` and starts its thread."
+confidence = "high"
+
+# --- fields: localization (the .lng system) --------------------------------
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[C"
+semantic = "TEXT_BREAK_CHARS"
+evidence = "static init {'\\n',' ',',','?','-',':',';','/','.','!'}; iterated by the word-wrap `a(String,Font,II)` to find line-break points."
+confidence = "high"
+[[classes.HG.field]]
+obf = "d"
+descriptor = "[Ljava/lang/String;"
+semantic = "LANGUAGE_TABLE_NAMES"
+evidence = "static init {\"MAIN\",\"DIALOGUE_INITRIA\",\"DIALOGUE_KHORINIS\",\"DIALOGUE_MISC\",\"QUESTS\"}; used to build the resource path \"/<lang>.<NAME>.lng\"."
+confidence = "high"
+[[classes.HG.field]]
+obf = "c"
+descriptor = "[B"
+semantic = "LANGUAGE_TABLE_LOAD_POLICY"
+evidence = "static init {1,2,2,2,2}; in refresh_language_tables 1 => always resident, 2 => load only when wanted, and value 4 triggers lazy reload in localized_text."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[Z"
+semantic = "language_table_wanted"
+evidence = "new boolean[LANGUAGE_TABLE_NAMES.length]; per-table wanted flag consulted by refresh_language_tables."
+confidence = "high"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "[[Ljava/lang/String;"
+semantic = "language_strings"
+evidence = "new String[NAMES.length][]; language_strings[table][index] holds the decoded .lng strings; indexed by localized_text."
+confidence = "high"
+[[classes.HG.field]]
+obf = "d"
+descriptor = "[B"
+semantic = "lng_decode_buffer"
+evidence = "scratch byte[] holding the currently-parsed .lng file; filled by load_language_table, read by decode_lng_string, nulled after."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "B"
+semantic = "language_mode"
+evidence = "set from the /ldf header by load_language_descriptor; switch in select_language: 0 none,1 fixed,2 passed-through,3 code-mapped."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/lang/String;"
+semantic = "default_language_code"
+evidence = "read from /ldf as the default language string; fallback for current_language_code."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[[Ljava/lang/String;"
+semantic = "language_code_map"
+evidence = "when language_mode==3, /ldf carries a [n][2] code->code table walked by select_language."
+confidence = "high"
+[[classes.HG.field]]
+obf = "c"
+descriptor = "Ljava/lang/String;"
+semantic = "current_language_code"
+evidence = "resolved language code; prefixes the \"/<lang>.<TABLE>.lng\" resource path in load_language_table."
+confidence = "high"
+
+# --- fields: RMS save / serialization streams ------------------------------
+[[classes.HG.field]]
+obf = "i"
+descriptor = "I"
+semantic = "rms_status"
+evidence = "set 0/-1/-2 by read_save_record / write_save_record to report the last RMS op result."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/io/ByteArrayOutputStream;"
+semantic = "save_buffer"
+evidence = "reset/created by begin_save_buffer; toByteArray() flushed to a RECSTR record by flush_save_buffer."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/io/DataOutputStream;"
+semantic = "save_out"
+evidence = "wraps save_buffer; write_int_array writes through it."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/io/ByteArrayInputStream;"
+semantic = "load_buffer"
+evidence = "wraps the bytes read from a RECSTR record in begin_load_buffer."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/io/DataInputStream;"
+semantic = "load_in"
+evidence = "wraps load_buffer; read_int_array reads through it."
+confidence = "high"
+[[classes.HG.field]]
+obf = "g"
+descriptor = "I"
+semantic = "color_table_count"
+evidence = "count of ints read from resource \"c\" by load_color_table."
+confidence = "medium"
+
+# --- fields: MMAPI sound engine --------------------------------------------
+[[classes.HG.field]]
+obf = "b"
+descriptor = "[[I"
+semantic = "sound_bank"
+evidence = "8-column sound definitions built by build_sound_bank ([logicalId, fileNumber, category, priority, flags, group, chainNext, durationMs]); rows filtered to those whose audio file exists."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[Ljava/lang/Object;"
+semantic = "sound_players"
+evidence = "per-channel javax.microedition.media.Player[]; created by allocate_audio_player via Manager.createPlayer."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[[I"
+semantic = "sound_channels"
+evidence = "per-channel [logicalId, fileNumber, playerIndex, ...] allocation table; maintained by allocate_audio_player / channel_for_sound."
+confidence = "high"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "[B"
+semantic = "sound_channel_state"
+evidence = "per-channel play state byte (0 playing,1 stopped,2 ended,3 paused,4 pending); read by sound_state."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[I"
+semantic = "sound_resume_id"
+evidence = "logicalId backup per channel saved by pause_all_sounds, replayed by resume_all_sounds."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[J"
+semantic = "sound_expiry_ms"
+evidence = "per-channel System.currentTimeMillis() deadline; the ticker `d` stops/advances a track when now >= expiry."
+confidence = "high"
+[[classes.HG.field]]
+obf = "c"
+descriptor = "[Ljava/lang/String;"
+semantic = "AUDIO_EXTENSIONS"
+evidence = "static {\".mid\",\".amr\",\".wav\",\".mp3\",\".ott\",\".mmf\",\".spf\",\".wav\"}; indexed by a sound's category to build the file path."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[Ljava/lang/String;"
+semantic = "AUDIO_MIME_TYPES"
+evidence = "static {\"audio/midi\",\"audio/amr\",...}; passed to Manager.createPlayer alongside the file."
+confidence = "high"
+[[classes.HG.field]]
+obf = "u"
+descriptor = "I"
+semantic = "sound_channel_count"
+evidence = "= sound_bank.length; loop bound throughout the audio engine."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ld;"
+semantic = "ticker_thread"
+evidence = "the `d` background thread instance; started by init_audio / request_sound to drain the command queue and fire sound expiries."
+confidence = "high"
+[[classes.HG.field]]
+obf = "j"
+descriptor = "Z"
+semantic = "in_game"
+evidence = "gameplay-active flag; gates timer firing in `d.run`, expiry scheduling in start_sound, and deferral in request_sound; distinguishes in-game music from menu music."
+confidence = "high"
+[[classes.HG.field]]
+obf = "f"
+descriptor = "Z"
+semantic = "audio_ready"
+evidence = "set true at the end of init_audio once the bank+players are built."
+confidence = "high"
+[[classes.HG.field]]
+obf = "x"
+descriptor = "I"
+semantic = "deferred_sound_id"
+evidence = "-1 when idle; play_or_defer_sound stashes the highest-priority pending id here, flush_deferred_sound plays it."
+confidence = "high"
+[[classes.HG.field]]
+obf = "c"
+descriptor = "Z"
+semantic = "audio_paused"
+evidence = "set by pause_all_sounds, cleared by resume_all_sounds; short-circuits playerUpdate and play routing."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "J"
+semantic = "audio_pause_started_ms"
+evidence = "timestamp captured by pause_all_sounds; resume_all_sounds adds the elapsed gap back into sound_expiry_ms."
+confidence = "high"
+[[classes.HG.field]]
+obf = "h"
+descriptor = "Z"
+semantic = "sound_priority_ties_win"
+evidence = "selects >= vs > when comparing sound priorities in start_sound/stop_lower_priority_sounds."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "o"
+descriptor = "Z"
+semantic = "rewind_before_start"
+evidence = "if set, start_sound calls setMediaTime(0) before start()."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "p"
+descriptor = "Z"
+semantic = "rewind_after_start"
+evidence = "if set, start_sound calls setMediaTime(0) after start()."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "Z"
+semantic = "audio_defer_mode"
+evidence = "when set, play_or_defer_sound routes through deferred_sound_id instead of playing immediately."
+confidence = "medium"
+
+# --- fields: HUD / menu / dialogue presentation ----------------------------
+[[classes.HG.field]]
+obf = "d"
+descriptor = "Ljava/lang/String;"
+semantic = "info_title"
+evidence = "current info/stat/dialogue screen title; set by the build_*_page methods from localized_text."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/util/Vector;"
+semantic = "info_lines"
+evidence = "Vector of wrapped label lines built by append_info_lines; the left column of the stats/item/dialogue panels."
+confidence = "high"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "Ljava/util/Vector;"
+semantic = "info_values"
+evidence = "Vector kept parallel to info_lines; the right-hand value/delta column."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "[[S"
+semantic = "menus"
+evidence = "short[][] menu layout table; each menu is a short[] of 4-field entries [labelId, iconId, kind, target], filled by the build_*_menu methods."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/util/Stack;"
+semantic = "screen_stack"
+evidence = "navigation back-stack of screens/menus."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "m"
+descriptor = "I"
+semantic = "stats_page"
+evidence = "selects which character/combat/attributes page build_stats_page composes (switch on it)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "[I"
+semantic = "info_subject_item"
+evidence = "the item/entity record int[] currently detailed by build_item_detail_page."
+confidence = "medium"
+
+# --- fields: platform + game-context register + singletons -----------------
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Ljava/util/Random;"
+semantic = "rng"
+evidence = "the single java.util.Random behind random_in_range / random_below / random_nonnegative."
+confidence = "high"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "Ljava/lang/String;"
+semantic = "promo_url"
+evidence = "read from the /mi resource by load_promo_url; passed to MIDlet.platformRequest by request_promo_url."
+confidence = "high"
+[[classes.HG.field]]
+obf = "e"
+descriptor = "[B"
+semantic = "context_register"
+evidence = "private byte[7]; set with mutual exclusion among slots 1/2/5 by set_context, queried by test_context; gates which music/menu context is active."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "Lc;"
+semantic = "canvas"
+evidence = "the singleton game canvas `c`; created in the HG constructor."
+confidence = "high"
+[[classes.HG.field]]
+obf = "a"
+descriptor = "LHG;"
+semantic = "instance"
+evidence = "the MIDlet singleton (this); source of getClass().getResourceAsStream and platformRequest."
+confidence = "high"
+
+# --- methods: MIDlet lifecycle ---------------------------------------------
+[[classes.HG.method]]
+obf = "<init>"
+descriptor = "()V"
+semantic = "boot_game"
+evidence = "sets the singletons, constructs `c`, loads colors (load_color_table -> c.F) + fonts (load_fonts -> c.f100a), calibrates font metrics, sets the Display current to `c`, starts c's thread, and enters state 1 (c.g(1))."
+confidence = "high"
+[[classes.HG.method]]
+obf = "startApp"
+descriptor = "()V"
+semantic = "startApp"
+evidence = "MIDlet.startApp; empty in this build (all boot happens in the constructor)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "pauseApp"
+descriptor = "()V"
+semantic = "pauseApp"
+evidence = "MIDlet.pauseApp; calls c.I() to pause the running game when the canvas exists."
+confidence = "high"
+[[classes.HG.method]]
+obf = "destroyApp"
+descriptor = "(Z)V"
+semantic = "destroyApp"
+evidence = "MIDlet.destroyApp; calls notifyDestroyed()."
+confidence = "high"
+[[classes.HG.method]]
+obf = "commandAction"
+descriptor = "(Ljavax/microedition/lcdui/Command;Ljavax/microedition/lcdui/Displayable;)V"
+semantic = "commandAction"
+evidence = "CommandListener.commandAction; empty (FullCanvas has no soft-key commands; input is via c.keyPressed)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "playerUpdate"
+descriptor = "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V"
+semantic = "playerUpdate"
+evidence = "PlayerListener.playerUpdate; on \"stopped\"/\"endOfMedia\" stops the channel and advances the sound chain."
+confidence = "high"
+
+# --- methods: resource + startup helpers -----------------------------------
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;)Ljava/io/DataInputStream;"
+semantic = "open_resource_stream"
+evidence = "getResourceAsStream wrapped in DataInputStream; throws NullPointerException if the resource is missing."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "()[I"
+semantic = "load_color_table"
+evidence = "reads resource \"c\" as readInt count + ints; the HG constructor assigns the result to c.F (the color palette)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "()[Ljavax/microedition/lcdui/Font;"
+semantic = "load_fonts"
+evidence = "reads resource \"f\": a short count then per-font style/size bitflags decoded into 3 Font.getFont() faces (c.f100a)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "d"
+descriptor = "()V"
+semantic = "calibrate_font_metrics"
+evidence = "renders \"(Fg)\" per font to an offscreen Image, scans the RGB for the glyph bounding box, and packs left/top/height offsets into c.f[3]."
+confidence = "high"
+[[classes.HG.method]]
+obf = "g"
+descriptor = "()V"
+semantic = "load_promo_url"
+evidence = "reads the /mi resource (u16 length + bytes) into promo_url and schedules a follow-up animation."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "()Z"
+semantic = "request_promo_url"
+evidence = "MIDlet.platformRequest(promo_url) when set."
+confidence = "high"
+
+# --- methods: random --------------------------------------------------------
+[[classes.HG.method]]
+obf = "b"
+descriptor = "(II)I"
+semantic = "random_in_range"
+evidence = "min + ((rng.nextInt() & MAX_VALUE) % (span+1)); swaps args if reversed. Numeric shape isub,iadd,iand,irem,iadd (javap-verified)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "e"
+descriptor = "(I)I"
+semantic = "random_below"
+evidence = "(rng.nextInt() & MAX_VALUE) % n, 0 when n<=0."
+confidence = "high"
+[[classes.HG.method]]
+obf = "c"
+descriptor = "()I"
+semantic = "random_nonnegative"
+evidence = "rng.nextInt() & Integer.MAX_VALUE."
+confidence = "high"
+
+# --- methods: RMS save / load ----------------------------------------------
+[[classes.HG.method]]
+obf = "c"
+descriptor = "(I)Z"
+semantic = "save_slot_openable"
+evidence = "openRecordStore(\"RECSTR\"+slot,false); true if it opens (or is null), false on exception."
+confidence = "high"
+[[classes.HG.method]]
+obf = "d"
+descriptor = "(I)V"
+semantic = "delete_save_slot"
+evidence = "deletes record 1 and deleteRecordStore(\"RECSTR\"+slot)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I)[B"
+semantic = "read_save_record"
+evidence = "openRecordStore + getRecord(1); sets rms_status 0/-1."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I[B)I"
+semantic = "write_save_record"
+evidence = "openRecordStore(...,true) then addRecord/setRecord; sets rms_status 0/-2 (out of space)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "m"
+descriptor = "()V"
+semantic = "begin_save_buffer"
+evidence = "creates/resets save_buffer and save_out ready for serialization."
+confidence = "high"
+[[classes.HG.method]]
+obf = "e"
+descriptor = "(I)V"
+semantic = "flush_save_buffer"
+evidence = "save_buffer.toByteArray() -> write_save_record(slot) when non-empty."
+confidence = "high"
+[[classes.HG.method]]
+obf = "h"
+descriptor = "(I)V"
+semantic = "begin_load_buffer"
+evidence = "read_save_record(slot) -> wrap in load_buffer + load_in for deserialization."
+confidence = "high"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "()[I"
+semantic = "read_int_array"
+evidence = "readShort length then that many readInt from load_in; the save deserialization primitive."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "([I)V"
+semantic = "write_int_array"
+evidence = "writeShort length then writeInt each to save_out; the save serialization primitive."
+confidence = "high"
+
+# --- methods: localization (.lng) ------------------------------------------
+[[classes.HG.method]]
+obf = "b"
+descriptor = "()I"
+semantic = "load_language_descriptor"
+evidence = "reads /ldf: language_mode, default_language_code, and (mode 3) the language_code_map."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;)I"
+semantic = "select_language"
+evidence = "sets current_language_code per language_mode (fixed/passed/mapped), then refresh_language_tables."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "()I"
+semantic = "refresh_language_tables"
+evidence = "loads each table whose policy/wanted demands it, unloads the rest; drives load_language_table."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I)I"
+semantic = "load_language_table"
+evidence = "opens \"/<lang>.<TABLE>.lng\", reads the header/offset table into lng_decode_buffer, decodes each string via decode_lng_string into language_strings[table]."
+confidence = "high"
+[[classes.HG.method]]
+obf = "c"
+descriptor = "(I)Ljava/lang/String;"
+semantic = "decode_lng_string"
+evidence = "decodes one string from lng_decode_buffer using the file's encoding byte (0 Latin-1, 1 UTF-16LE, 2 modified-UTF8), CR->LF (rulebook R11)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I)Ljava/lang/String;"
+semantic = "localized_text"
+evidence = "the main string lookup: packed id => low16 index, bits16-23 table; returns language_strings[table][index], lazily reloading when policy==4."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(SS)Ljava/lang/String;"
+semantic = "localized_text_by_parts"
+evidence = "localized_text variant taking (table, index) as two shorts."
+confidence = "medium"
+
+# --- methods: MMAPI sound engine -------------------------------------------
+[[classes.HG.method]]
+obf = "h"
+descriptor = "()V"
+semantic = "build_sound_bank"
+evidence = "hard-codes the 34-row sound table, keeps only rows whose audio file exists, and stores them in sound_bank."
+confidence = "high"
+[[classes.HG.method]]
+obf = "l"
+descriptor = "()V"
+semantic = "init_audio"
+evidence = "build_sound_bank + allocate the per-channel arrays, preload flagged players, start ticker_thread; sets audio_ready."
+confidence = "high"
+[[classes.HG.method]]
+obf = "r"
+descriptor = "(I)V"
+semantic = "allocate_audio_player"
+evidence = "Manager.createPlayer for a sound's file, realize()+prefetch(); records the channel; retries up to 2."
+confidence = "high"
+[[classes.HG.method]]
+obf = "l"
+descriptor = "(I)V"
+semantic = "start_sound"
+evidence = "priority-arbitrated start: stop lower-priority channels, prefetch, setLoopCount(1)+start(), schedule sound_expiry_ms."
+confidence = "high"
+[[classes.HG.method]]
+obf = "t"
+descriptor = "(I)V"
+semantic = "stop_player"
+evidence = "player.stop() + deallocate/close per the channel's keep flag; clears the channel."
+confidence = "high"
+[[classes.HG.method]]
+obf = "m"
+descriptor = "(I)V"
+semantic = "request_sound"
+evidence = "gate a play by context/flags, optionally pick a random member of the sound's group, then enqueue to the ticker or play directly."
+confidence = "high"
+[[classes.HG.method]]
+obf = "u"
+descriptor = "(I)V"
+semantic = "play_or_defer_sound"
+evidence = "either start_sound now or, in defer mode, stash the higher-priority id in deferred_sound_id."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "()V"
+semantic = "flush_deferred_sound"
+evidence = "if deferred_sound_id set, start_sound it and clear."
+confidence = "high"
+[[classes.HG.method]]
+obf = "s"
+descriptor = "(I)V"
+semantic = "stop_sound"
+evidence = "route a stop through the ticker (in-game/async flag) or directly via stop_player."
+confidence = "high"
+[[classes.HG.method]]
+obf = "k"
+descriptor = "()V"
+semantic = "stop_all_sounds"
+evidence = "stop_sound for every channel's logical id."
+confidence = "high"
+[[classes.HG.method]]
+obf = "c"
+descriptor = "(I)V"
+semantic = "stop_lower_priority_sounds"
+evidence = "stops each playing channel whose priority is below the requested sound's."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "(II)V"
+semantic = "stop_sound_for"
+evidence = "conditionally stops one channel on behalf of another (restart/category rules)."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I)Z"
+semantic = "advance_sound_chain"
+evidence = "on a channel that ended, plays its chainNext (sound_bank col 6) or a random group member; true if it chained."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "p"
+descriptor = "()V"
+semantic = "pause_all_sounds"
+evidence = "records audio_pause_started_ms, stops playing/pending channels, marks them paused (state 3)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "f"
+descriptor = "()V"
+semantic = "resume_all_sounds"
+evidence = "for each paused channel, shift its expiry by the elapsed pause and request_sound it again."
+confidence = "high"
+[[classes.HG.method]]
+obf = "h"
+descriptor = "(I)I"
+semantic = "channel_for_sound"
+evidence = "find the channel index whose allocation or bank row matches the logical id."
+confidence = "high"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "(I)I"
+semantic = "sound_state"
+evidence = "returns sound_channel_state for a logical id (-1 if unallocated)."
+confidence = "high"
+
+# --- methods: HUD / menu / dialogue presentation ---------------------------
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;"
+semantic = "wrap_text_to_width"
+evidence = "word-wraps a string to pixel width using TEXT_BREAK_CHARS and Font metrics; returns the wrapped lines (used for every panel)."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;"
+semantic = "wrap_localized_text"
+evidence = "wrap_text_to_width variant that first resolves a localized_text id."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;Ljava/lang/String;Z)V"
+semantic = "append_info_lines"
+evidence = "wraps (label,value) and appends to info_lines/info_values (parallel); the primitive behind the stat/item/dialogue panels."
+confidence = "high"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "(I)Ljava/lang/String;"
+semantic = "format_signed_delta"
+evidence = "returns \" (+n)\" or \" (n)\"; the equip/stat comparison delta suffix."
+confidence = "high"
+[[classes.HG.method]]
+obf = "i"
+descriptor = "(I)V"
+semantic = "build_stats_page"
+evidence = "composes the character/combat/attributes info panel from the player-state array c.w[], selected by stats_page."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "([I[I)V"
+semantic = "build_item_compare_lines"
+evidence = "appends an item's stats and their deltas vs the equipped item via append_info_lines + format_signed_delta."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "f"
+descriptor = "(I)V"
+semantic = "build_item_detail_page"
+evidence = "builds the detail panel for info_subject_item, branching on its type flags."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "f"
+descriptor = "(I)I"
+semantic = "build_dialogue_menu"
+evidence = "fills menus[i] with the NPC dialogue/trade options walked from the entity graph (a.d[]); returns the count."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "()V"
+semantic = "build_inventory_menu"
+evidence = "fills menus[19] with the inventory items of the currently-selected category tab."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "k"
+descriptor = "(I)V"
+semantic = "build_quest_menu"
+evidence = "fills a menu from the quest table c.s[] filtered by active quest chapter."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "([SISS)V"
+semantic = "set_menu_entry"
+evidence = "writes one 4-field entry [label,icon,kind,target] into a menu short[] at an offset."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(IIIIII)V"
+semantic = "schedule_animation"
+evidence = "the (a,b,c,d,e,f) scheduler-add called e.g. a(0,len+1,388,5,101,-1) from load_promo_url; registers a timed UI animation."
+confidence = "medium"
+
+# --- methods: game-context register ----------------------------------------
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(II)V"
+semantic = "set_context"
+evidence = "writes context_register with mutual exclusion among slots 1/2/5 (radio-style game-context state)."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "(I)Z"
+semantic = "test_context"
+evidence = "reads context_register; slot 0 means 'none of 1/2/5 set'; gates music routing in request_sound."
+confidence = "medium"
+
+# ===========================================================================
+# b — the level-load worker task (Runnable). One-shot: configured, then run on
+# a worker thread to load a map (or perform a deferred canvas op) while the
+# canvas shows a progress bar driven by PROGRESS_PERCENT.
+# ===========================================================================
+[classes.b]
+obf = "b"
+semantic = "LevelLoadTask"
+role = "Runnable worker that loads a map off the paint thread (or runs one deferred canvas op) and reports progress; byte-shape identical across every official build."
+evidence = "implements java.lang.Runnable; run() calls a.c/a.a (map load) and HG music, updating the static PROGRESS_PERCENT 0->100."
+confidence = "high"
+[[classes.b.field]]
+obf = "a"
+descriptor = "Lc;"
+semantic = "canvas"
+evidence = "the game canvas the task drives (state changes g(3)/g(6), deferred op i())."
+confidence = "high"
+[[classes.b.field]]
+obf = "a"
+descriptor = "I"
+semantic = "PROGRESS_PERCENT"
+evidence = "static; 0 at configure, 100 at end; the loading-bar value the canvas polls (also written from a.c and HG.init_audio)."
+confidence = "high"
+[[classes.b.field]]
+obf = "c"
+descriptor = "I"
+semantic = "deferred_op"
+evidence = "if > 0, run() performs canvas.i(deferred_op) instead of a map load."
+confidence = "high"
+[[classes.b.field]]
+obf = "e"
+descriptor = "I"
+semantic = "map_id"
+evidence = "passed to a.c(map_id, spawn_x, spawn_y) / a.a(map_id,...) in run()."
+confidence = "high"
+[[classes.b.field]]
+obf = "b"
+descriptor = "I"
+semantic = "spawn_x"
+evidence = "the spawn X passed to the map loader."
+confidence = "high"
+[[classes.b.field]]
+obf = "d"
+descriptor = "I"
+semantic = "spawn_y"
+evidence = "the spawn Y passed to the map loader."
+confidence = "high"
+[[classes.b.field]]
+obf = "a"
+descriptor = "Z"
+semantic = "use_saved_spawn"
+evidence = "when set, run() calls a.a(...) (spawn from saved coords) with a fallback to a.c(0, packedSpawn) using c.w[0]."
+confidence = "high"
+[[classes.b.field]]
+obf = "a"
+descriptor = "Ljava/lang/Object;"
+semantic = "load_lock"
+evidence = "the monitor run() synchronizes on around the load + GC + music."
+confidence = "high"
+[[classes.b.method]]
+obf = "a"
+descriptor = "(Lc;IIIZ)V"
+semantic = "configure_map_load"
+evidence = "sets canvas/map_id/spawn/use_saved_spawn, clears deferred_op, resets PROGRESS_PERCENT."
+confidence = "high"
+[[classes.b.method]]
+obf = "a"
+descriptor = "(Lc;I)V"
+semantic = "configure_deferred_op"
+evidence = "sets canvas + deferred_op, clears the map fields, resets PROGRESS_PERCENT."
+confidence = "high"
+[[classes.b.method]]
+obf = "run"
+descriptor = "()V"
+semantic = "run"
+evidence = "either canvas.i(deferred_op), or: state g(3), gc, load the map (a.a/a.c) with the c.w[0] fallback spawn, (re)start the region music via HG, state g(6); PROGRESS_PERCENT=100."
+confidence = "high"
+
+# ===========================================================================
+# d — the background ticker thread. Drives timed sound expiries, drains a
+# command queue of sound ids, and pumps HG's pause bookkeeping on a 110ms tick.
+# ===========================================================================
+[classes.d]
+obf = "d"
+semantic = "BackgroundTicker"
+role = "Thread that every ~110ms fires due sound expiries, drains the queued sound commands, and services HG audio pause; byte-shape stable across builds."
+evidence = "extends java.lang.Thread; run() loops on HG audio state (f17a expiries, the command Vector, HG.pause) with sleep(110)."
+confidence = "high"
+[[classes.d.field]]
+obf = "a"
+descriptor = "Ljava/util/Vector;"
+semantic = "command_queue"
+evidence = "static Vector of Integer sound ids; enqueue_command adds, run() drains via HG.play_or_defer_sound."
+confidence = "high"
+[[classes.d.field]]
+obf = "b"
+descriptor = "Z"
+semantic = "thread_running"
+evidence = "static; set true in run(); HG checks it before starting a fresh ticker."
+confidence = "high"
+[[classes.d.field]]
+obf = "a"
+descriptor = "Z"
+semantic = "queue_aborted"
+evidence = "static; when set, run() skips draining and enqueue_command resets it; cancels stale commands."
+confidence = "medium"
+[[classes.d.field]]
+obf = "c"
+descriptor = "Z"
+semantic = "idle"
+evidence = "static; false at the top of the loop, true after a pass; lets other code see the ticker is between ticks."
+confidence = "medium"
+[[classes.d.field]]
+obf = "a"
+descriptor = "I"
+semantic = "tick_count"
+evidence = "static; incremented each loop pass."
+confidence = "medium"
+[[classes.d.method]]
+obf = "a"
+descriptor = "(I)V"
+semantic = "enqueue_command"
+evidence = "lazily creates command_queue and addElement(Integer(id))."
+confidence = "high"
+[[classes.d.method]]
+obf = "b"
+descriptor = "(I)V"
+semantic = "stop_track"
+evidence = "if id>=0 calls HG.stop_player(id) (HG.t)."
+confidence = "high"
+[[classes.d.method]]
+obf = "run"
+descriptor = "()V"
+semantic = "run"
+evidence = "infinite loop: fire due HG sound expiries (HG.f17a/f15b/f14a), drain command_queue via HG.play_or_defer_sound, service HG.pause, sleep(110); swallows exceptions."
+confidence = "high"
+
+# ===========================================================================
+# a — the world data-pack loader + entity/item model + game logic. Pure logic
+# (no lcdui/media/rms); reads the extension-less "d" world pack through the
+# classloader and owns the master entity table `d`, the tile map `b`, combat and
+# interaction math. NOTE (evidence correction): `a` parses the "d" pack, NOT
+# ".mdl" files — the provisional CLASS_MAP ".mdl interpreter" guess is not borne
+# out; .mdl handling lives in `c` (lane-b owns the format itself).
+# ===========================================================================
+[classes.a]
+obf = "a"
+semantic = "World"
+role = "World/level data-pack loader, entity+item model, and combat/interaction logic; builds the entity table and tile map and computes derived stats."
+evidence = "extends Object, no lcdui/media/rms use; opens resource \"d\" via HG.instance.getClass().getResourceAsStream and fills c.* tables; owns the entity table `d` and tile map `b`."
+confidence = "high"
+[[classes.a.field]]
+obf = "d"
+descriptor = "[[I"
+semantic = "entities"
+evidence = "the master entity table built by build_entity_table from c.* arrays; a.d[i] is entity i, e.g. col 3 = flags, col 1 = link; indexed all over HG/c."
+confidence = "high"
+[[classes.a.field]]
+obf = "b"
+descriptor = "[[I"
+semantic = "tile_map"
+evidence = "the level tile grid returned by read_map_section and consumed by build_level (c.a(0,0,b[0].length*2,b.length*2,...))."
+confidence = "high"
+[[classes.a.method]]
+obf = "o"
+descriptor = "()V"
+semantic = "build_entity_table"
+evidence = "allocates `entities` from the summed lengths of c.q/c.i/c.n/... and copies each source row in, stamping packed ids and flags."
+confidence = "high"
+[[classes.a.method]]
+obf = "c"
+descriptor = "(III)V"
+semantic = "load_map"
+evidence = "the map-load entry (called from b.run as a.c(map,x,y)): opens \"d\", read_map_section into tile_map, then build_level(x,y) and seed the camera."
+confidence = "high"
+[[classes.a.method]]
+obf = "c"
+descriptor = "(II)V"
+semantic = "build_level"
+evidence = "allocates the tile render buffer c.S, runs the c.* level builders, steps PROGRESS_PERCENT 25->100, and selects the region music track c.ad."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(ILjava/io/DataInputStream;)[[I"
+semantic = "read_map_section"
+evidence = "walks the section directory of \"d\", skipping until the requested map index, then reads that section's int[][]."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(I)Z"
+semantic = "map_exists"
+evidence = "opens \"d\" and checks whether a section for the given map id is present."
+confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(III)Z"
+semantic = "try_load_map"
+evidence = "the fallback map-load path b.run uses (a.a(map,x,y)); returns whether the load succeeded."
+confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(Ljava/io/DataInputStream;I[[IZ)[[I"
+semantic = "read_packed_int_table"
+evidence = "reads a delta/word-split int table where each cell is (readByte | readByte<<8) << (16*wordSel); an R8 per-operand-widening site (consult numeric-shapes.json)."
+confidence = "high"
+[[classes.a.method]]
+obf = "i"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_entity_defs"
+evidence = "reads the entity/animation definition rows into c.f112a[][] (many readByte fields per entity)."
+confidence = "high"
+[[classes.a.method]]
+obf = "o"
+descriptor = "(Ljava/io/DataInputStream;)V"
+semantic = "read_pack_header"
+evidence = "first section parser called after opening \"d\"; reads the pack header before read_map_section."
+confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(Ljava/io/DataInputStream;Z)[[I"
+semantic = "read_int_table"
+evidence = "generic int[][] section reader (short rows/cols) used by several section parsers."
+confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "([I)Ljava/lang/String;"
+semantic = "entity_display_name"
+evidence = "localized name of an entity/item record via HG.localized_text(c.a(rec)[0]) with prefix/suffix affixes from c.f120g; used by the HG panels."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "([I)I"
+semantic = "entity_value"
+evidence = "an entity/item's value: base c.a(rec)[4] plus an affix-scaled markup."
+confidence = "medium"
+
+# ===========================================================================
+# c — the game canvas / engine (the ~151 KB core). Runnable game loop, state
+# machine, tile+sprite+model renderer, input, entity/AI/combat, and the RMS save
+# payload orchestration. Names below are a reviewed SUBSET of its 305 methods /
+# 249 fields, keyed by (obf, descriptor); the loop / paint / input / state /
+# loaders / save surface is named at high confidence, combat/AI/effect groups at
+# medium. The main loop runs a fixed ~110ms tick (~9 fps).
+# ===========================================================================
+[classes.c]
+obf = "c"
+semantic = "GameCanvas"
+role = "The game engine: FullCanvas game loop, state machine, tile/sprite/model renderer, key input, entity+AI+combat simulation, and save-payload serialization."
+evidence = "extends com.nokia.mid.ui.FullCanvas implements Runnable; run() is the ~110ms tick loop; owns the player-state array, camera, sprite atlas, and model tables."
+confidence = "high"
+
+# --- fields: loop + lifecycle + singletons ---------------------------------
+[[classes.c.field]]
+obf = "a"
+descriptor = "LHG;"
+semantic = "shell"
+evidence = "back-reference to the HG MIDlet passed to the constructor."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "Ljava/lang/Thread;"
+semantic = "loop_thread"
+evidence = "the Thread(this) started by the HG constructor to run the game loop."
+confidence = "high"
+[[classes.c.field]]
+obf = "k"
+descriptor = "Z"
+semantic = "loop_running"
+evidence = "main-loop guard; run() loops while set."
+confidence = "high"
+[[classes.c.field]]
+obf = "y"
+descriptor = "Z"
+semantic = "paused"
+evidence = "pause flag set by enter_pause, cleared by resume; skips world update/render."
+confidence = "high"
+[[classes.c.field]]
+obf = "g"
+descriptor = "J"
+semantic = "last_tick_ms"
+evidence = "System.currentTimeMillis() of the previous tick; used to hold the ~110ms cadence."
+confidence = "high"
+[[classes.c.field]]
+obf = "y"
+descriptor = "I"
+semantic = "frame_counter"
+evidence = "per-tick counter mod 100000."
+confidence = "medium"
+[[classes.c.field]]
+obf = "I"
+descriptor = "I"
+semantic = "game_state"
+evidence = "current state/screen id set by set_state; dispatched by update_by_state and the renderer (1 boot,2 intro,3 map-load,4 quit,5 loading,6 in-world)."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "Lb;"
+semantic = "load_task"
+evidence = "the LevelLoadTask instance; the world update/render synchronize on its lock."
+confidence = "high"
+
+# --- fields: player / entities / inventory / defs --------------------------
+[[classes.c.field]]
+obf = "w"
+descriptor = "[I"
+semantic = "player_state"
+evidence = "the ~55-int player entity: pos, [11] world/level id, [12] HP packed cur|max, stats, [30] facing, quick-slots, equipment, [46] gold; serialized first."
+confidence = "high"
+[[classes.c.field]]
+obf = "q"
+descriptor = "[[I"
+semantic = "npc_entities"
+evidence = "runtime creature/NPC entity records (pos, HP, behavior, AI timers); driven by update_npcs."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[[I"
+semantic = "inventory"
+evidence = "6 item categories of slots; HG.build_inventory_menu reads inventory[category] as int[][]."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[I"
+semantic = "npc_defs"
+evidence = "creature/NPC definition table (type, model, size, equipment, speed) indexed by an entity's def id."
+confidence = "high"
+[[classes.c.field]]
+obf = "s"
+descriptor = "[[I"
+semantic = "persistent_state"
+evidence = "small persistent map/NPC state table (19x4); serialized in the save payload."
+confidence = "medium"
+[[classes.c.field]]
+obf = "Q"
+descriptor = "[I"
+semantic = "container_contents"
+evidence = "linked-list heads into the world-object table for the open container/shop (barter)."
+confidence = "medium"
+
+# --- fields: per-level progress bitmasks (all serialized) ------------------
+[[classes.c.field]]
+obf = "D"
+descriptor = "[I"
+semantic = "progress_mask_D"
+evidence = "per-level progress bitmask indexed by player_state[11]; part of the save payload."
+confidence = "medium"
+[[classes.c.field]]
+obf = "s"
+descriptor = "[I"
+semantic = "enemies_killed_mask"
+evidence = "per-level enemies-killed bitmask; serialized alongside the other progress masks."
+confidence = "medium"
+
+# --- fields: rendering (palette, fonts, camera, tile buffer, sprites) ------
+[[classes.c.field]]
+obf = "F"
+descriptor = "[I"
+semantic = "color_palette"
+evidence = "assigned by HG.load_color_table in the constructor; F[0..27] are the UI fill/text colors."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "[Ljavax/microedition/lcdui/Font;"
+semantic = "fonts"
+evidence = "the 3 Fonts built by HG.load_fonts."
+confidence = "high"
+[[classes.c.field]]
+obf = "f"
+descriptor = "[I"
+semantic = "font_metrics"
+evidence = "per-font packed dx/dy/height offsets computed by HG.calibrate_font_metrics."
+confidence = "high"
+[[classes.c.field]]
+obf = "q"
+descriptor = "I"
+semantic = "camera_x"
+evidence = "camera pixel X, lerped toward its target by update_camera."
+confidence = "high"
+[[classes.c.field]]
+obf = "c"
+descriptor = "I"
+semantic = "camera_y"
+evidence = "camera pixel Y, lerped toward its target by update_camera."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "Ljavax/microedition/lcdui/Image;"
+semantic = "tile_buffer"
+evidence = "offscreen scrolling tile cache blitted by blit_tile_buffer; sized in tiles."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "Ljavax/microedition/lcdui/Graphics;"
+semantic = "tile_buffer_gfx"
+evidence = "the Graphics of tile_buffer, drawn into by render_tiles_to_buffer."
+confidence = "high"
+[[classes.c.field]]
+obf = "b"
+descriptor = "Ljavax/microedition/lcdui/Image;"
+semantic = "splash_image"
+evidence = "the current splash/intro image drawn by render_splash."
+confidence = "medium"
+[[classes.c.field]]
+obf = "b"
+descriptor = "[S"
+semantic = "sprite_meta"
+evidence = "11 shorts/sprite (w,h,frames,fileId,modelId,cols,rows,anchors,flags,alias)."
+confidence = "high"
+[[classes.c.field]]
+obf = "c"
+descriptor = "[[S"
+semantic = "sprite_regions"
+evidence = "7 shorts/frame region tables read from the .off files."
+confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[Ljavax/microedition/lcdui/Image;"
+semantic = "sprite_frames"
+evidence = "the decoded per-sprite frame Images."
+confidence = "high"
+[[classes.c.field]]
+obf = "j"
+descriptor = "[I"
+semantic = "sprite_load_flags"
+evidence = "per-sprite load-request bitmask consumed by load_flagged_sprites."
+confidence = "medium"
+[[classes.c.field]]
+obf = "a"
+descriptor = "Ljava/io/DataInputStream;"
+semantic = "sprite_index_stream"
+evidence = "the open stream over the packed \"/i\" sprite index."
+confidence = "high"
+[[classes.c.field]]
+obf = "g"
+descriptor = "[B"
+semantic = "image_read_buffer"
+evidence = "scratch byte[] holding the current packed image bytes."
+confidence = "medium"
+
+# --- fields: live sim (projectiles / particles / spells / scripts) ---------
+[[classes.c.field]]
+obf = "j"
+descriptor = "[[I"
+semantic = "projectiles"
+evidence = "live projectile records (spawned, moved by update_projectiles, drawn by the projectile renderer)."
+confidence = "high"
+[[classes.c.field]]
+obf = "o"
+descriptor = "[[I"
+semantic = "particles"
+evidence = "live particle-FX records ticked by update_particles."
+confidence = "high"
+[[classes.c.field]]
+obf = "v"
+descriptor = "[[I"
+semantic = "active_spells"
+evidence = "active spell/ability casts ticked by update_spells."
+confidence = "medium"
+[[classes.c.field]]
+obf = "k"
+descriptor = "[[I"
+semantic = "active_scripts"
+evidence = "active script-action slots run by run_scripts / run_script_action."
+confidence = "medium"
+[[classes.c.field]]
+obf = "t"
+descriptor = "[[I"
+semantic = "triggers"
+evidence = "the trigger/event table (region enter/leave/inside and exact triggers) scanned by dispatch_trigger."
+confidence = "medium"
+
+# --- fields: input ---------------------------------------------------------
+[[classes.c.field]]
+obf = "d"
+descriptor = "[[B"
+semantic = "action_key_map"
+evidence = "action->keys table (41 actions) reconciled by process_key_edges."
+confidence = "high"
+[[classes.c.field]]
+obf = "d"
+descriptor = "[B"
+semantic = "key_down_state"
+evidence = "per-button key-down state written by keyPressed (=20)."
+confidence = "high"
+[[classes.c.field]]
+obf = "c"
+descriptor = "[B"
+semantic = "key_up_state"
+evidence = "per-button key-up state written by keyReleased (=10)."
+confidence = "high"
+[[classes.c.field]]
+obf = "e"
+descriptor = "[B"
+semantic = "action_state"
+evidence = "per-action input state produced by process_key_edges and queried by is_action."
+confidence = "high"
+
+# --- fields: HUD / dialogue / target / audio ------------------------------
+[[classes.c.field]]
+obf = "ai"
+descriptor = "I"
+semantic = "interaction_target_id"
+evidence = "world-object id under the interaction probe; set by probe_interaction."
+confidence = "medium"
+[[classes.c.field]]
+obf = "ae"
+descriptor = "I"
+semantic = "combat_target"
+evidence = "index of the locked combat target entity in npc_entities."
+confidence = "medium"
+[[classes.c.field]]
+obf = "Q"
+descriptor = "I"
+semantic = "hud_action_id"
+evidence = "context action id driving the HUD action prompt."
+confidence = "medium"
+[[classes.c.field]]
+obf = "q"
+descriptor = "Z"
+semantic = "in_conversation"
+evidence = "true while the NPC conversation UI is open (guards the world tick and input)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "t"
+descriptor = "Z"
+semantic = "in_message_box"
+evidence = "true while a modal message box is up (guards the world tick)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "i"
+descriptor = "Ljava/lang/String;"
+semantic = "tooltip_text"
+evidence = "the interaction tooltip string set by probe_interaction."
+confidence = "medium"
+[[classes.c.field]]
+obf = "d"
+descriptor = "Ljava/lang/String;"
+semantic = "location_banner"
+evidence = "the location-name banner text drawn over the world."
+confidence = "medium"
+[[classes.c.field]]
+obf = "e"
+descriptor = "I"
+semantic = "active_enemy_count"
+evidence = "count of live hostiles (c.f129e); b.run consults it to pick region vs combat music."
+confidence = "medium"
+[[classes.c.field]]
+obf = "ad"
+descriptor = "I"
+semantic = "region_music_track"
+evidence = "the region's music track id (c.ad); selected by a.build_level, played by b.run."
+confidence = "medium"
+[[classes.c.field]]
+obf = "v"
+descriptor = "Z"
+semantic = "god_mode"
+evidence = "cheat/invulnerability toggle set in the cheat handler."
+confidence = "medium"
+[[classes.c.field]]
+obf = "d"
+descriptor = "J"
+semantic = "save_time_slot3"
+evidence = "timestamp of save slot 3, shown in the load menu."
+confidence = "low"
+[[classes.c.field]]
+obf = "a"
+descriptor = "J"
+semantic = "save_time_slot2"
+evidence = "timestamp of save slot 2, shown in the load menu."
+confidence = "low"
+
+# --- methods: loop + state -------------------------------------------------
+[[classes.c.method]]
+obf = "<init>"
+descriptor = "(LHG;)V"
+semantic = "construct_canvas"
+evidence = "stores the HG shell reference."
+confidence = "high"
+[[classes.c.method]]
+obf = "run"
+descriptor = "()V"
+semantic = "main_loop"
+evidence = "the game loop: input+action dispatch (process_input_actions), update_by_state, deferred-play flush, repaint()+serviceRepaints(), sleep to a ~110ms tick."
+confidence = "high"
+[[classes.c.method]]
+obf = "Y"
+descriptor = "()V"
+semantic = "process_input_actions"
+evidence = "per-tick controller: routes input to pause/dialog/menu/quick-menu or (state 6) in-world action handling; reads is_action."
+confidence = "high"
+[[classes.c.method]]
+obf = "ag"
+descriptor = "()V"
+semantic = "update_by_state"
+evidence = "per-tick update dispatched on game_state; case 6 runs the world tick (scripts, AI, player, camera, projectiles, particles, spells) under the load_task lock."
+confidence = "high"
+[[classes.c.method]]
+obf = "g"
+descriptor = "(I)V"
+semantic = "set_state"
+evidence = "game_state = arg; then enter_state. The g(1)/g(3)/g(6) entry called from HG and b/d."
+confidence = "high"
+[[classes.c.method]]
+obf = "g"
+descriptor = "()V"
+semantic = "enter_state"
+evidence = "state-enter init: 1 loads master data, 2 resets menu + menu music, 5 shows a loading screen."
+confidence = "high"
+[[classes.c.method]]
+obf = "I"
+descriptor = "()V"
+semantic = "enter_pause"
+evidence = "enter pause: set paused, pause audio (called from HG.pauseApp)."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "()V"
+semantic = "resume_from_pause"
+evidence = "clear paused and resume from a pause."
+confidence = "medium"
+[[classes.c.method]]
+obf = "hideNotify"
+descriptor = "()V"
+semantic = "hideNotify"
+evidence = "Canvas.hideNotify; forces pause when state > 3."
+confidence = "high"
+[[classes.c.method]]
+obf = "showNotify"
+descriptor = "()V"
+semantic = "showNotify"
+evidence = "Canvas.showNotify override."
+confidence = "high"
+[[classes.c.method]]
+obf = "sizeChanged"
+descriptor = "(II)V"
+semantic = "sizeChanged"
+evidence = "Canvas.sizeChanged override."
+confidence = "medium"
+
+# --- methods: paint / render ----------------------------------------------
+[[classes.c.method]]
+obf = "paint"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "paint"
+evidence = "Canvas.paint: render_frame then menu/dialog/message overlays."
+confidence = "high"
+[[classes.c.method]]
+obf = "f"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "render_frame"
+evidence = "top render dispatch on game_state: pause screen, loading screen with progress bar, intro, or the world (render_world vs render_overworld)."
+confidence = "high"
+[[classes.c.method]]
+obf = "d"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "render_world"
+evidence = "main world renderer: tile window from the camera, blit the tile buffer, z-sorted entities, overlays and HUD."
+confidence = "high"
+[[classes.c.method]]
+obf = "q"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "render_overworld"
+evidence = "the world-map/overview renderer used when player_state[11]==0."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "([IZLjavax/microedition/lcdui/Graphics;)V"
+semantic = "render_entity"
+evidence = "entity/sprite renderer: pick the def table by the entity's type bits and blit frames + model overlay; the bool is the shadow/back pass."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIILjavax/microedition/lcdui/Graphics;)V"
+semantic = "render_tile"
+evidence = "draws one map tile with one of 8 flip/rotate orientations via DirectGraphics."
+confidence = "high"
+[[classes.c.method]]
+obf = "d"
+descriptor = "([ILjavax/microedition/lcdui/Graphics;)V"
+semantic = "render_model"
+evidence = "the animated paper-doll model renderer: assembles parts per anim state and blits with flips."
+confidence = "high"
+[[classes.c.method]]
+obf = "p"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "blit_tile_buffer"
+evidence = "blits the offscreen tile buffer (with wraparound) at the camera offset."
+confidence = "high"
+[[classes.c.method]]
+obf = "E"
+descriptor = "()V"
+semantic = "scroll_tile_cache"
+evidence = "recomputes the camera tile origin and repaints newly-exposed strips into the tile buffer."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(IIII)V"
+semantic = "render_tiles_to_buffer"
+evidence = "renders a tile range into the offscreen buffer."
+confidence = "high"
+[[classes.c.method]]
+obf = "K"
+descriptor = "()V"
+semantic = "alloc_tile_buffer"
+evidence = "allocates the offscreen tile buffer + its Graphics."
+confidence = "high"
+[[classes.c.method]]
+obf = "D"
+descriptor = "()V"
+semantic = "free_tile_buffer"
+evidence = "releases the offscreen tile buffer."
+confidence = "high"
+[[classes.c.method]]
+obf = "n"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "render_pause"
+evidence = "draws the pause overlay."
+confidence = "high"
+[[classes.c.method]]
+obf = "h"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "render_splash"
+evidence = "draws the splash/intro image centered on a color fill."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;IIIILjavax/microedition/lcdui/Graphics;)V"
+semantic = "draw_string_clipped"
+evidence = "draws a string within a clip window with shadow/outline from the font-box config."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V"
+semantic = "draw_text_line"
+evidence = "draws one line of text into a font-box slot."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "([Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V"
+semantic = "draw_text_lines"
+evidence = "draws multiple wrapped lines into a font-box slot."
+confidence = "medium"
+
+# --- methods: input --------------------------------------------------------
+[[classes.c.method]]
+obf = "keyPressed"
+descriptor = "(I)V"
+semantic = "keyPressed"
+evidence = "maps a device key code to a logical button and marks key_down_state=20."
+confidence = "high"
+[[classes.c.method]]
+obf = "keyReleased"
+descriptor = "(I)V"
+semantic = "keyReleased"
+evidence = "marks key_up_state=10 for the released button."
+confidence = "high"
+[[classes.c.method]]
+obf = "keyRepeated"
+descriptor = "(I)V"
+semantic = "keyRepeated"
+evidence = "empty (no auto-repeat)."
+confidence = "high"
+[[classes.c.method]]
+obf = "P"
+descriptor = "()V"
+semantic = "process_key_edges"
+evidence = "reconciles key_down_state vs key_up_state into action_state via action_key_map."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(I)Z"
+semantic = "is_action"
+evidence = "the isAction(id) query used throughout the controller and menus."
+confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "(I)I"
+semantic = "action_row_index"
+evidence = "look up an action's row in action_key_map by action id."
+confidence = "medium"
+[[classes.c.method]]
+obf = "A"
+descriptor = "()V"
+semantic = "reset_key_release_state"
+evidence = "resets all key_up_state entries to 10."
+confidence = "medium"
+[[classes.c.method]]
+obf = "C"
+descriptor = "()V"
+semantic = "clear_action_state"
+evidence = "clears action_state."
+confidence = "medium"
+[[classes.c.method]]
+obf = "d"
+descriptor = "(I)I"
+semantic = "navigate_selection"
+evidence = "directional/numeric selection navigation for grids/wheels."
+confidence = "medium"
+
+# --- methods: resource loaders --------------------------------------------
+[[classes.c.method]]
+obf = "i"
+descriptor = "(I)V"
+semantic = "boot_engine"
+evidence = "the deferred boot op b.run runs when its op>0: locale + sound setup then build the engine (sprite atlas, models, ...)."
+confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "()Z"
+semantic = "load_master_data"
+evidence = "reads the \"/a\" pack: sprite-meta table, the menu tables (HG.menus), a global int table."
+confidence = "high"
+[[classes.c.method]]
+obf = "z"
+descriptor = "()V"
+semantic = "alloc_core_arrays"
+evidence = "allocates the core game arrays (player_state, inventory, progress masks)."
+confidence = "high"
+[[classes.c.method]]
+obf = "S"
+descriptor = "()V"
+semantic = "init_sprite_atlas"
+evidence = "opens the packed \"/i\" sprite index and allocates the sprite region/image/flag tables; preloads persistent sprites."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(II)Z"
+semantic = "load_sprite_frame"
+evidence = "loads one sprite frame from the packed \"/i\" or a \"/0NN.png\" + its \"/0NN.off\" region table; handles the +10 alias."
+confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "(II)Z"
+semantic = "read_packed_sprite"
+evidence = "seeks the packed \"/i\" to a sprite id and reads its image + off-table."
+confidence = "high"
+[[classes.c.method]]
+obf = "n"
+descriptor = "(I)Z"
+semantic = "load_png_asset"
+evidence = "loads a standalone \"/0NN.png\"+\".off\" as raw bytes (large one-off images)."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(I)V"
+semantic = "load_model"
+evidence = "reads a \"/0NN.mdl\" model (magic 4,17,7) into the part/attach/sprite/meta/bbox/skin tables."
+confidence = "high"
+[[classes.c.method]]
+obf = "s"
+descriptor = "()V"
+semantic = "alloc_model_slots"
+evidence = "allocates the model table slots."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(ZII)V"
+semantic = "load_flagged_sprites"
+evidence = "sorts the flagged sprites and loads each via load_sprite_frame, stepping b.PROGRESS_PERCENT."
+confidence = "high"
+[[classes.c.method]]
+obf = "g"
+descriptor = "(II)V"
+semantic = "flag_sprite_load"
+evidence = "marks a sprite/frame for loading in sprite_load_flags."
+confidence = "medium"
+[[classes.c.method]]
+obf = "G"
+descriptor = "()V"
+semantic = "unload_transient_sprites"
+evidence = "frees the non-persistent sprite images."
+confidence = "medium"
+[[classes.c.method]]
+obf = "N"
+descriptor = "()V"
+semantic = "close_sprite_index"
+evidence = "closes the \"/i\" index stream."
+confidence = "medium"
+
+# --- methods: save / load orchestration ------------------------------------
+[[classes.c.method]]
+obf = "e"
+descriptor = "(I)Z"
+semantic = "save_game"
+evidence = "serializes the save payload (timestamp then player_state, progress masks, inventory, persistent_state) via HG.write_int_array and commits with HG.flush_save_buffer."
+confidence = "high"
+[[classes.c.method]]
+obf = "d"
+descriptor = "(I)Z"
+semantic = "load_game"
+evidence = "reads the payload back in the same order via HG.read_int_array and rebuilds inventory + persistent_state."
+confidence = "high"
+[[classes.c.method]]
+obf = "ac"
+descriptor = "()V"
+semantic = "read_save_timestamps"
+evidence = "reads only the slot timestamps for the load menu."
+confidence = "high"
+[[classes.c.method]]
+obf = "o"
+descriptor = "(I)Z"
+semantic = "save_slot_exists"
+evidence = "whether a save slot exists (HG.save_slot_openable)."
+confidence = "high"
+
+# --- methods: world / camera / entity update -------------------------------
+[[classes.c.method]]
+obf = "Z"
+descriptor = "()V"
+semantic = "update_player"
+evidence = "player tick: death check, stamina/xp, movement from the input flags, collision, attack, targeting, animation, interaction probe."
+confidence = "high"
+[[classes.c.method]]
+obf = "w"
+descriptor = "()V"
+semantic = "update_npcs"
+evidence = "the large per-tick NPC/creature AI: aggro/flee/patrol/attack per creature, driven by npc_defs and per-entity timers."
+confidence = "high"
+[[classes.c.method]]
+obf = "k"
+descriptor = "()V"
+semantic = "update_camera"
+evidence = "lerps the camera toward its target (player+facing or the combat midpoint) clamped to the map bounds."
+confidence = "high"
+[[classes.c.method]]
+obf = "ad"
+descriptor = "()V"
+semantic = "snap_camera_to_player"
+evidence = "snaps the camera to the player then runs update_camera."
+confidence = "high"
+[[classes.c.method]]
+obf = "x"
+descriptor = "()V"
+semantic = "update_projectiles"
+evidence = "moves each live projectile, tests collision, resolves impact."
+confidence = "high"
+[[classes.c.method]]
+obf = "i"
+descriptor = "()V"
+semantic = "update_particles"
+evidence = "ticks the live particle-FX records, dispatched by particle type."
+confidence = "high"
+[[classes.c.method]]
+obf = "p"
+descriptor = "()V"
+semantic = "update_spells"
+evidence = "ticks the active spell/ability casts and applies their effects."
+confidence = "high"
+[[classes.c.method]]
+obf = "L"
+descriptor = "()V"
+semantic = "run_scripts"
+evidence = "runs the active script/trigger actions via run_script_action."
+confidence = "high"
+[[classes.c.method]]
+obf = "g"
+descriptor = "([II)V"
+semantic = "run_script_action"
+evidence = "the script-action interpreter (a large opcode switch)."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIIIIZ)Z"
+semantic = "dispatch_trigger"
+evidence = "scans the trigger table (region enter/leave/inside or exact), spawns the matching script, plays a cue; called as a(3,..)/a(8,..)/a(13,..)."
+confidence = "medium"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(II)V"
+semantic = "probe_interaction"
+evidence = "scans the tiles in front of the player for a world object and sets the interaction target + tooltip."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(II)[I"
+semantic = "pick_object_at_tile"
+evidence = "returns the world-object record at a tile via the spatial grid."
+confidence = "high"
+[[classes.c.method]]
+obf = "i"
+descriptor = "(I)Z"
+semantic = "pick_up_object"
+evidence = "moves a world object into inventory and sets the per-level collected bitmask."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(I[I)Z"
+semantic = "add_inventory_item"
+evidence = "adds an item to an inventory category (stacking ammo, auto quick-slot)."
+confidence = "high"
+[[classes.c.method]]
+obf = "d"
+descriptor = "(II)V"
+semantic = "use_inventory_item"
+evidence = "uses/equips an inventory item, dispatched by category."
+confidence = "medium"
+[[classes.c.method]]
+obf = "e"
+descriptor = "()V"
+semantic = "init_entities_after_load"
+evidence = "post-map-load entity init (timers, models, spawn flags, active-enemy count); called from a after the map loads."
+confidence = "high"
+[[classes.c.method]]
+obf = "f"
+descriptor = "(II)V"
+semantic = "teleport_player"
+evidence = "places the player at a tile and resets pose."
+confidence = "high"
+[[classes.c.method]]
+obf = "l"
+descriptor = "()V"
+semantic = "init_new_game_player"
+evidence = "sets the new-game player position/HP/stats/gold and clears inventory."
+confidence = "high"
+[[classes.c.method]]
+obf = "X"
+descriptor = "()V"
+semantic = "update_player_pose"
+evidence = "sets the player animation/pose from the equipped weapon class."
+confidence = "medium"
+
+# --- methods: item/entity + combat math ------------------------------------
+[[classes.c.method]]
+obf = "a"
+descriptor = "([I)[I"
+semantic = "entity_descriptor"
+evidence = "resolves an entity/item record to its definition row (col 0 name id, col 4 value); used by a.entity_display_name / a.entity_value."
+confidence = "high"
+[[classes.c.method]]
+obf = "l"
+descriptor = "([I)I"
+semantic = "weapon_class"
+evidence = "the weapon class of an equipped item, selecting the player attack pose."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIIIIIIZ)I"
+semantic = "roll_melee_damage"
+evidence = "rolls melee damage from attacker/defender stats with a crit branch."
+confidence = "medium"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(III)I"
+semantic = "damage_max"
+evidence = "upper damage bound from a weapon+stat triple (paired with damage_min)."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(III)I"
+semantic = "damage_min"
+evidence = "lower damage bound from a weapon+stat triple."
+confidence = "medium"
+[[classes.c.method]]
+obf = "r"
+descriptor = "([I)I"
+semantic = "entity_tile_x"
+evidence = "the tile X of an entity from its fixed-point position."
+confidence = "medium"
+[[classes.c.method]]
+obf = "t"
+descriptor = "([I)I"
+semantic = "entity_tile_y"
+evidence = "the tile Y of an entity from its fixed-point position."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "([I[I)J"
+semantic = "squared_distance"
+evidence = "squared distance between two entities (long to avoid overflow)."
+confidence = "medium"

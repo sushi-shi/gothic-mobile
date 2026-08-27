@@ -28,6 +28,22 @@ originals-verify-canfail:
 decompile build="":
     python3 tools/java/decompile.py {{build}}
 
+# Verify each method's numeric-opcode shape matches the class bytes (R8).
+numeric-shape:
+    python3 tools/java/validate_numeric_shape.py --check
+
+# Prove the numeric-shape gate can fail (rulebook R3).
+numeric-shape-canfail:
+    python3 tools/java/validate_numeric_shape.py --self-test
+
+# Verify every named symbol exists in the bytecode (R10/R14).
+symbols:
+    python3 tools/java/validate_symbols.py --check
+
+# Prove the symbols gate can fail (rulebook R3).
+symbols-canfail:
+    python3 tools/java/validate_symbols.py --self-test
+
 # --- Corpus classification (Phase 1) -----------------------------------------
 
 # Fingerprint the official builds' Java and emit class inventory/deltas.
@@ -67,6 +83,10 @@ check:
     just originals-verify-canfail
     just classify-canfail
     just catalog-canfail
+    just numeric-shape
+    just numeric-shape-canfail
+    just symbols
+    just symbols-canfail
     python3 -m unittest discover -s tools/tests
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
