@@ -1481,6 +1481,53 @@ fn entity_point(row: &[i32]) -> [i32; 2] {
     [x, y]
 }
 
+/// `c.a:(I[I)Z` — the target-eligibility test the AI runs as `a(i6, a.d[link])`
+/// (jadx `a(int, int[])`): may creature `i2` (a row of `npc_entities`) engage the
+/// candidate `target` row? A candidate flagged the player (`col3 & 16`) is engageable
+/// when the creature has no active combat target (`col13 & 128 == 0`) and the player
+/// is alive (`(short) w[12] > 0`); a candidate flagged a creature (`col3 & 32`) that
+/// is neither passive (`col13 & 2`) nor culled (`col3 & 0x10000`) is engageable when
+/// either side lacks the combat-target flag. Anything else is not a target.
+///
+/// Reads only `npc_entities[i2]` (the aggressor) and the `target` row plus the player
+/// record `player_state` (`c.w`); no mutation. R8: all `int`, the HP is the low signed
+/// short of the player's col 12.
+pub(crate) fn can_target(g: &Game, i2: usize, target: &[i32]) -> bool {
+    if target[3] & 16 != 0 {
+        return (g.canvas.npc_entities[i2][13] & 128) == 0
+            && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0;
+    }
+    if target[3] & 32 != 0 && target[13] & 2 == 0 && target[3] & 0x10000 == 0 {
+        return (g.canvas.npc_entities[i2][13] & 128) == 0 || (target[13] & 128) == 0;
+    }
+    false
+}
+
+/// `c.b:([I)I` — an entity's combat/target tile position, packed `lo|hi<<16` in
+/// **double-resolution** tile units (`>> 11`, so 2 units per tile), the anchor the
+/// AI stores in a creature's `col 22` waypoint and steps toward in
+/// [`move_toward_target`]. The player (`col3 & 16`) uses a fixed sprite anchor
+/// (`-1024, -2048`); every other entity reads the sprite offset from its descriptor
+/// (`entity_descriptor(row)[2]`, packed `lo|hi`). Distinct from [`combat_position`]
+/// (`a.b`, `>> 12` single-resolution) — this is the `c`-class overload the NPC sim uses.
+///
+/// R8: `row[4] + s2` is an `int` add (wrap) before the arithmetic `>> 11`; the two
+/// halves are re-narrowed to signed shorts by [`pack_lo_hi`].
+pub(crate) fn entity_combat_tile(g: &Game, row: &[i32]) -> i32 {
+    let (s2, s3) = if row[3] & 16 != 0 {
+        (-1024i32, -2048i32)
+    } else {
+        let desc = entity_descriptor(g, row).expect(
+            "entity_combat_tile: a non-player entity has a descriptor (Java NPEs otherwise)",
+        );
+        (
+            (desc[2] & 0xFFFF) as i16 as i32,
+            ((desc[2] & MASK_HI) >> 16) as i16 as i32,
+        )
+    };
+    pack_lo_hi(row[4].wrapping_add(s2) >> 11, row[5].wrapping_add(s3) >> 11)
+}
+
 /// `a.a:([III)V` — place an entity at tile `(i2, i3)`. Unlinks it first if already
 /// linked (`0x2`, only on re-placement — a boundary), writes the packed position
 /// to col 0, then links it into the spatial grids if the tile is in bounds.
@@ -2238,7 +2285,7 @@ fn msqrt(g: &Game, i2: i32) -> i32 {
 /// `c.a:([I[I)J` — squared distance between two fixed-point points (cols 0/1). The
 /// subtractions are `int` (wrap before widening, R8) then widened to `long` for the
 /// non-overflowing square-sum, exactly as Java's `long j = iArr[0] - iArr2[0]; …`.
-fn dist_sq(a: &[i32], b: &[i32]) -> i64 {
+pub(crate) fn dist_sq(a: &[i32], b: &[i32]) -> i64 {
     let dx = a[0].wrapping_sub(b[0]) as i64;
     let dy = a[1].wrapping_sub(b[1]) as i64;
     dx * dx + dy * dy

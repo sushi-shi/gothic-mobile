@@ -159,6 +159,26 @@ Port bottom-up so a callee is always already ported; consult
   divert (`c.m80g`), the facing (`c.m87b`)/walk-anim (`c.m95f`), and the reached-
   target trigger are increment-15 boundaries; the aggro/target-acquire arm that SETS
   the committed-move state (which routes to `move_toward_target`) stays deferred.
+  **Increment 15** ported the aggro/target-**acquisition** arm (D33 closed — a
+  creature acquires the player and pursues). New names in `symbols.toml`:
+  `acquire_target` (`c.b:(IZ)V`, the target-selection scan that stores the col-22
+  waypoint + col-20 AI link), `can_target` (`c.a:(I[I)Z`, the target-eligibility test
+  `a(i6, a.d[link])`), and `entity_combat_tile` (`c.b:([I)I`, the double-resolution
+  waypoint anchor — distinct from `combat_position` `a.b:([I)I`, which is `>> 12`
+  single-resolution). The move arm's real gate is `z9 && (col13 & 0x200) == 0` (the
+  committed-move flag `col13 & 0x4000` gates only the deferred inner re-eval, not the
+  move — superseding increment 14's narrowed `z9 && col13 & 0x4000` routing, whose
+  narrowing was the old D33). Field resolutions confirmed against `c.b(IZ)`/`c.a(I[I)`:
+  a non-hostile creature (`!j`, def col 27 ∉ {6..9}) targets the **player**; a hostile
+  one sweeps for `!j` creatures — so the arm that makes an idle creature engage the
+  protagonist is the player scan. `col 20` low half = the AI-link id (`0xFFFF` = none,
+  the `z8` gate); `col 22` = the double-resolution tile waypoint. The `z8` target/combat
+  tree (which reaches combat `c.m`/`c.a(IIZ)`, facing `c.f`, the reachability probe
+  `a.a([I[II)Z`), the inner `(col13 & 0x4000)==0` re-eval (`c.b(I)` = `m81b` over the
+  unmodeled `f123b`/occupancy `S`), the idle-wander, the trailing anim advance
+  (`c.a([IZ)Z`), and the weapon-range `k(i[col14])` are increment-16 boundaries; combat
+  is not ported (R10). The `c.e:()V` spawn-init (D29) that sets `col20/col22 = -1`
+  remains a collapsed-build boundary — the live loop over a whole real map depends on it.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
