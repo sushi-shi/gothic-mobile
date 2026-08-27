@@ -810,6 +810,93 @@ DIRECTLY over the real `d` (its headline oracle), the path the plan sanctions.
   controls still hold (the past-guard control now reaches the `load_map` reset
   boundary).
 
+## Increment 11 (Phase 3)
+
+**New-Game → world is RUNTIME-LIVE.** A live `b.run` (the New-Game load task) over a
+real map now runs `set_state(3)` → `load_map` → the `a.a`/`a.q` resets → the live
+pack read → `build_level` end-to-end, constructing the FULL world (tile grid, the
+`c.V` vertical-run/occlusion pass, the `c.n/T/j` build tables, the master entity
+table with every entity registered into BOTH the `f59a` spatial grid and — the deep
+stamp this increment adds — the `c.S` occupancy/collision grid). Only the
+`finish_build_level` tail (the ~15 deep-sim builders after `a.o`) remains a boundary.
+Increment 10 wired the driver but stopped at the reset/terrain/occupancy boundaries;
+this increment retires all three, so the constructed world is now proven from a LIVE
+`b.run`, not just the direct entity build.
+
+### c — the occupancy stamp (`world.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.b:([IZ)V` | `register_in_occupancy_grid` | ported | Past its faithful `S==null` guard: three flag-selected footprints into `c.S` — bit `0x10` sprite (2×2 anchor cell), bit `0x20` movable (def-bbox-scaled cell), bit `0x1000` blocker (projected bbox, stronger `0x8000`). The `0x10`/`0x20` writes skip fully-blocked cells (`col2 & 0xC000 == 0x8000`); the `0x1000` write does not. `z2`/the row's `0x8000` pick the flag value. R8: `wrapping_*` + `as i16 as i32` narrows. The `<= dim1*2` cell guard is a preserved off-by-one quirk (AIOOBE-equivalent, never reached on a real map). |
+| `c.b:([I)I` | `occupancy_tile` | ported | The occupancy anchor tile, packed `lo\|hi<<16`; bit-`0x10` fixed `(-1024,-2048)` offset else the `entity_descriptor` bbox origin, `(iArr[4]+off)>>11` into grid units. shape `[iand,iand,i2s,iand,ishr,i2s,iadd,iadd,ishr,i2s,iand,ishr,i2s,ishl,iand,ior]`. Self-contained (only `entity_descriptor`). |
+
+### a — `load_map` resets + live pack read (`world.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `a.a:()V` | `reset_world_nav_caches` | ported | All nine targets are unmodeled nav/collision caches → collapsed no-op (D28). |
+| `a.q:()V` | `reset_level_tables` | ported | Clears every MODELED world-construction table field-by-field (the `c.F`/`c.W`/`a.i`/`a.e` sub-clears + the direct nulls: dims, tile_map, tile_render, the eight placement + three level tables, tallies, player map slot, `region_music_track=3`, `scripted_input_lock`). The unmodeled clears collapse (D28). |
+| `c.G:()V` | `reset_sprite_caches` | ported (modeled part) | Evicts non-persistent `sprite_frames`/`sprite_regions` (keep bit `sprite_meta[i*11+9] & 2`); the `f178j`/`f183f`/`f184b` scratch collapses (D28). |
+| `a.c:(III)V` (try body) | `load_map_read_and_build` | ported (RUNTIME-LIVE) | The `try { … } catch (Exception) { close }` body: open `"d"` from the resources map (D1), the oracle-verified `read_pack_header` + `read_map_section` → `tile_map`, the collapsed `c.o` (`rebuild_blob_events`, D28), and `build_level`. Any `JavaError` (missing `"d"` NPE, EOF, map-not-found) is swallowed leaving the partial state (R10). |
+| `c.o:()V` | `rebuild_blob_events` | ported (collapsed, D28) | Rebuilds the unmodeled `f237a` event Vector from `placement_blobs`; the bytes are already parsed byte-exactly by `read_placement_blobs`. No-op. |
+
+### a/c — `build_level` terrain builders (`world.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.V:()V` | `build_vertical_runs` | ported | The 3-pass tile vertical-run/occlusion builder over `a.b` (`tile_map`): clear run bits, accumulate the upward run of matching floor tiles into bits 12–14/28–30 (window 7), cap untagged cells. Pure `a.b` bit-manipulation — shape all `iand/ior/ishl/ishr/isub`; the Java `\| 0` identity dropped. |
+| `c.K:()V` | `alloc_camera_tile_buffer` | ported (collapsed, D28) | The camera tile-cache Image + dims (`X`/`f134s`/`f132a`/`f133a`/`H`/`af`/`f135a`) are unmodeled render state (gothic-me has no mutable `Image.createImage(w,h)`); no-op, no effect on the constructed world. |
+| `c.n:()V` | `build_table_j` | ported | Allocate `table_j` = `new int[1 + npc.len][15]`, all -1 except col 3 = `0x10000` (skip flag). shape `[iadd,iinc,iinc]`. |
+| `c.T:()V` | `build_table_o` | ported | Allocate `table_o` = `new int[8][13]`, all -1, col 3 = 0; `f127b`/`f250w` unmodeled (D28). shape `[iinc,iinc]`. |
+| `c.j:()V` | `build_table_v` | ported | (Re)init `table_v` = `new int[10][11]` on first build, re-seed cols 6/0/4/5 = -1, col 3 = 0; `f245m` unmodeled (D28). shape `[iinc]`. |
+
+### a/c — surviving boundaries after increment 11
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.m71f`/`c.m75e`/`a.l`/… | `finish_build_level` | boundary | `build_level`'s tail after `a.o` — ~15 deep-sim builders + the region track. The ONE boundary a live world build now reaches (after the world is fully constructed). |
+| `c.m133e` | `load_map_enter_loading_state` | boundary | `load_map`'s `w[11] != map` enter-loading state transition (a `c` state-machine step orthogonal to world construction). |
+| `c.a:(IIIIIZ)Z` | `load_map_enqueue` | boundary | The two post-build trigger-fire scans (`c.a(2,…)`/`c.a(18,…)`); reach `f201k`/`c.m101g` (sim). Downstream of `finish_build_level`, so unreached on the live path. |
+| `a.b:([I)V` (m34b) | `unlink_entity` | boundary | Unlink-from-`f59a` on re-registration (movement/AI); never in the fresh build. |
+| `a.a:(III)Z` / `a.a:(I)Z` | `try_load_map` / `map_exists` | boundary | The procedural generator + the map preloader. Their own later increments. |
+
+### New named members (R4)
+
+New `c` methods promoted to `symbols.toml`: `occupancy_tile` (`c.b:([I)I`),
+`build_vertical_runs` (`c.V`), `alloc_camera_tile_buffer` (`c.K`), `build_table_j`
+(`c.n`, distinct from the field `c.n`), `build_table_o` (`c.T`), `build_table_v`
+(`c.j`, distinct from the field `c.j`). No new owner FIELDS — the resets/builders
+write the existing homes (`table_j/o/v`, `tile_render`, `tile_map`, `sprite_frames`/
+`sprite_regions`, the placement tables, `region_music_track`, `scripted_input_lock`).
+`validate_symbols --check` = **400** named members (+6). No numeric-shape change (the
+JSON is bytecode-derived; all new methods' shapes already resolve).
+
+### Increment 11 verification
+
+- **Live constructed-world headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_b_run_constructs_the_world_over_the_real_pack` drives the actual New-Game load
+  task (`configure_map_load` + `b.run`) over the real `"d"` for map 71. `b.run` runs
+  `set_state(3)` → `load_map` → resets → live pack read → `build_level`, fully
+  constructing the world, then reaches the `finish_build_level` tail boundary
+  (caught). Asserts valid dims + tile grid, `table_o/v/j` allocated, creature count
+  == `dpack`'s leading placement byte, the `f59a` grid walked (every link-bit entity
+  reached once, no cycles), AND the `c.S` occupancy grid stamped (the per-cell `+2`
+  slots carry `0xC000` bits). **R3 proven red** by neutering
+  `register_in_occupancy_grid` (the `+2` occupancy assertion fails); the `+0`-slot
+  check would be vacuous (`0xFFFF` from the `c.S` alloc) and was avoided.
+- **Occupancy stamp** (`world.rs`, hermetic): the `S==null` early-return; the movable
+  bbox 2×2 footprint with a pre-blocked cell preserved; the blocker's stronger
+  `0x8000`. R3: both stamping tests proven red by an XOR perturbation of the flag.
+- **Resets** (`world.rs`, hermetic): `reset_level_tables` clears all 20+ modeled
+  fields (R3 proven red by neutering one clear); `reset_sprite_caches` keeps
+  persistent, evicts the rest (keep-bit control); `load_map` past the guard runs the
+  resets then swallows a missing pack, returning cleanly.
+- **Terrain builders** (`world.rs`, hermetic): `build_vertical_runs` caps an
+  all-floor grid (R3 proven red by a pass-3 mask perturbation); the three table
+  builders' allocation/seeding; `build_level` over a small world constructs
+  tiles+tables+entities+`f59a` and reaches the tail boundary (`catch_unwind` proves
+  it is the last step).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -997,6 +1084,24 @@ observable result is unchanged for valid inputs.
   mirror (which would drift — the R4 hazard). `f59a` and the registration store
   RUNNING INDICES into `a.d` (as Java does), resolved back through the ref view.
   No behavior change — the observable stamps and grid links match the aliased Java.
+- **D28 — collapsed render/nav-cache resets & builders (increment 11).** The
+  `load_map` resets (`a.a`/`a.q`) and the `build_level` terrain builders touch a mix
+  of modeled world-construction state and UNMODELED render/model/nav subsystems. The
+  modeled state is cleared/built faithfully field-by-field; the unmodeled targets are
+  collapsed to documented no-ops, exactly the D6 subsystem-collapse pattern. The
+  collapsed set: `a.a`'s nine tile-nav/collision scratch caches
+  (`f72a/f73b/f74e/w/f75a/f76b/f91j/f92i/f93m/f94g`); `a.q`'s tooltip/scratch strings
+  (`c.J`/`c.c`/`c.O` = `f251d`/`f145a`/`f146c`), the model/animation page caches
+  (`c.ab`), the camera tile buffer (`c.D` = `f132a`/`f133a`), the blob-event Vector
+  (`c.aa` = `f237a`), the `c.Q` table, and the `f221q`/`f206t`/`f201k`/`f246s` flags;
+  `c.G`'s `f178j` load-request bitmask + `f183f`/`f184b` (its `sprite_frames`/
+  `sprite_regions` eviction IS modeled); `c.K`'s entire camera tile-cache Image +
+  dims (unmodeled — gothic-me has no mutable `Image.createImage(w,h)`); `c.T`'s
+  `f127b`/`f250w`; `c.j`'s `f245m`; and `c.o` (`rebuild_blob_events`) which rebuilds
+  the unmodeled `f237a` event Vector from `placement_blobs` (already parsed
+  byte-exactly). None affect the constructed world (tiles, occupancy, the entity
+  spatial grid) the level build produces; each is restored when its subsystem (the
+  render/model increment, the AI/nav sim) is modeled. `System.gc()` is a no-op (D7).
 
 ## Verification (this increment)
 
@@ -1060,23 +1165,27 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 10 ported the level-build driver: `build_entity_table` (`a.o`) assembles
-`a.d` and registers every entity into `f59a`; `build_level` (`a.c:(II)V`) and
-`load_map` (`a.c:(III)V`) are ported to their allocation/parse surface with the
-deep `c.*` builders/resets recorded as boundaries. A real map now constructs a
-world (entity table + spatial grid), verified over `_originals`. The surviving
-fronts, **recommended order**:
+Increment 11 made New-Game → world RUNTIME-LIVE: the `c.S` occupancy stamp
+(`register_in_occupancy_grid` + `occupancy_tile`), `load_map`'s `a.a`/`a.q` resets +
+the live pack read, and `build_level`'s terrain builders (`c.V/K/n/T/j`) are ported,
+so a live `b.run` over a real map constructs the full world end-to-end (through
+`build_entity_table`, with both `f59a` and `c.S` populated) and reaches only the
+`finish_build_level` tail boundary. The surviving fronts, **recommended order**:
 
-- **The remaining `build_level` builders + the gameplay tick — the recommended next
-  step (increment 11).** Port `build_level`'s terrain/collision builders
-  (`c.V/K/n/T/j`, before `a.o`) and the tail (`c.m71f`/`c.m75e`/`a.l` + ~12 more +
-  region track) so a LIVE `build_level` runs `a.o` end-to-end; port the `c.S`
-  occupancy stamp `register_in_occupancy_grid` (`c.b:([IZ)V`, past its faithful
-  `S==null` guard) + its helper `c.b:([I)I`; and port `load_map`'s `a.a`/`a.q`
-  resets (the 9 `c.*` clear builders) so the FULL New-Game → constructed-world path
-  goes runtime-live. Then the per-tick gameplay update (`c.Y`'s world case-6 arm →
-  the entity sim over `a.d`/`f59a`). **Recommended batch:** the occupancy stamp +
-  resets first (unblock the live path), then the terrain builders, then the tick.
+- **The gameplay tick — the recommended next step (increment 12).** The world is now
+  built and standing still; nothing steps it. Port `c.Y`'s (`process_input_actions`)
+  **world case-6 arm** — the in-game per-tick controller over `a.d`/`f59a` — as a
+  skeleton, then a coherent first slice (player movement / camera, or the simplest
+  entity update), recording the AI/combat sim (`update_npcs`, the ~6k-line switch)
+  and the script interpreter as precise boundaries. The tick is reached from the
+  paint/loop driver (`c.run`/`c.paint`), so wiring it needs the main loop's case-6
+  dispatch. This is the natural sequel: increment 11 built the stage, increment 12
+  makes it move.
+- **The `build_level` tail (`finish_build_level`) — the ~15 deep-sim builders after
+  `a.o`** (`c.m71f`/`c.m75e`/`a.l` + region track). Retiring this makes `build_level`
+  return normally so a live `b.run` completes the load task (music tail +
+  `set_state(6)`) instead of stopping at the tail boundary. Many of these reach the
+  same sim the tick pulls in, so sequence it with/after increment 12.
 - **The menu-action path (`menu_action` / `HG.q:(I)V`).** `select_menu_row` on an
   action row (101/105/106/109) and the soft keys already route into it. Porting its
   menu-only arms (close/back: cases 3/6/8/11) and recording New Game / Continue /

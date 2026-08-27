@@ -38,11 +38,15 @@ Verified by `validate_symbols.py` (all resolve to real bytecode members):
 | Class | Fields named / total | Methods named / total | Method confidence (high/med/low) |
 | ----- | -------------------: | --------------------: | -------------------------------- |
 | `HG`  | 52 / 89  | 62 / 101 | 48 / 14 / 0 |
-| `c`   | 56 / 249 | 82 / 305 | 59 / 23 / 0 |
+| `c`   | 56 / 249 | 88 / 305 | 59 / 24 / 5 |
 | `a`   | 8 / 81   | 32 / 99  | 7 / 21 / 4  |
 | `b`   | 8 / 8    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
 | `d`   | 5 / 5    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
-| **Σ** | **129 / 432** | **182 / 515** | **120 / 58 / 4** |
+| **Σ** | **129 / 432** | **188 / 515** | **120 / 59 / 9** |
+
+The per-class breakdown above is a running summary and lags behind the authoritative
+ledger; `validate_symbols.py --check` reports the current total (**400** named
+members through increment 11) and is the source of truth.
 
 Fully named: the whole MIDlet **lifecycle**, **save/load** (RMS + int-array
 serialization), **localization** (`{MAIN, DIALOGUE_INITRIA, DIALOGUE_KHORINIS,
@@ -117,6 +121,19 @@ Port bottom-up so a callee is always already ported; consult
   (`c.b:([IZ)V`, faithful `S==null` early-return + boundary), `unlink_entity`
   (`a.b:([I)V` = m34b, re-registration/AI), the ~20 `c.*` `build_level` builders,
   `load_map`’s `a.a`/`a.q` resets, and the procedural generator — increment 11+.
+  **Increment 11:** New-Game → world is now runtime-live. New `c` methods named —
+  `register_in_occupancy_grid` (`c.b:([IZ)V`) and its helper `occupancy_tile`
+  (`c.b:([I)I`, the occupancy anchor tile); the `build_level` terrain builders
+  `build_vertical_runs` (`c.V`, the tile vertical-run/occlusion pass over `a.b`),
+  `alloc_camera_tile_buffer` (`c.K`, the render-only camera tile-cache, collapsed
+  D28), `build_table_j` (`c.n`, distinct from the FIELD `c.n`), `build_table_o`
+  (`c.T`), `build_table_v` (`c.j`, distinct from the FIELD `c.j`). The `load_map`
+  resets `a.a`/`a.q` and the sub-clears `c.F`/`c.W`/`c.G`/`c.o`/`a.i`/`a.e` are ported
+  (Rust helpers `reset_world_nav_caches`/`reset_level_tables`/`reset_sprite_caches`/
+  `rebuild_blob_events`/`load_map_read_and_build`; the unmodeled render/nav caches
+  collapse, D28). Surviving boundaries: `finish_build_level` (the `build_level` tail
+  after `a.o`), `load_map_enter_loading_state` (`c.m133e`), the enqueues
+  (`c.a:(IIIIIZ)Z`), `unlink_entity`, and the procedural generator — increment 12+.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
