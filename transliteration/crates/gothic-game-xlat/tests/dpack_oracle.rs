@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gothic_formats::dpack::{DPack, MapId};
+use gothic_game_xlat::canvas::load_master_data;
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::world::{read_map_section, read_pack_header};
@@ -85,16 +86,32 @@ fn d_pack_bytes() -> Vec<u8> {
     bytes
 }
 
+/// The `"a"` master-data pack bytes from the baseline EN jar.
+fn a_pack_bytes() -> Vec<u8> {
+    let jar = originals_dir().join("Gothic-3-The-Beginning_J2ME_EN_v10.jar");
+    assert!(jar.is_file(), "missing baseline EN jar {}", jar.display());
+    read_member(&jar, "a")
+}
+
 fn to_i8(bytes: &[u8]) -> Vec<i8> {
     bytes.iter().map(|&b| b as i8).collect()
 }
 
 /// A fresh game with the player record sized (`c.w[11]`/`[12]` are read by the
-/// loader) and every class initializer run.
+/// loader), every class initializer run, and the `/a` master-data pack loaded so
+/// `sprite_meta` is populated — `read_map_section` now decodes the placement body
+/// (`read_placement_tables`), whose exit parser reads `sprite_meta`.
 fn fresh_game() -> Game {
     let mut g = Game::default();
     class_init_all(&mut g);
     g.canvas.player_state = vec![0i32; 55];
+    g.shell
+        .resources
+        .insert("/a".to_string(), to_i8(&a_pack_bytes()));
+    assert!(
+        !load_master_data(&mut g),
+        "load_master_data over the real `/a` reported failure"
+    );
     g
 }
 
@@ -119,6 +136,9 @@ fn translit_section_counts(g: &Game) -> [usize; 9] {
 /// directory to `map_id` and decode its tile table.
 fn translit_tile_grid(d_i8: &[i8], map_id: u16) -> Vec<Vec<i32>> {
     let mut g = fresh_game();
+    // load_map sets c.w[11] = map before read_map_section (its tile reader + the
+    // placement parsers read it); the grid is unaffected by the placement decode.
+    g.canvas.player_state[11] = map_id as i32;
     let mut dis = ByteSource::new(d_i8.to_vec());
     read_pack_header(&mut g, &mut dis).expect("read_pack_header");
     read_map_section(&mut g, map_id as i32, &mut dis)
@@ -189,6 +209,7 @@ fn d_loader_agrees_with_the_format_parser_on_the_real_pack() {
     // --- map_count pinned from the transliteration side too: map 143 is present,
     // map 144 walks the whole directory and finds nothing.
     let mut g = fresh_game();
+    g.canvas.player_state[11] = (EXPECTED_MAP_COUNT - 1) as i32;
     let mut dis = ByteSource::new(d_i8.clone());
     read_pack_header(&mut g, &mut dis).unwrap();
     assert!(

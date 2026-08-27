@@ -1,50 +1,42 @@
-//! Level-build oracle — the constructed world from a REAL map's placement stream.
+//! Level-build oracle — WHOLE-BODY byte-exact placement decode over the real `d`.
 //!
-//! Increment 8 ports the front of the per-map placement decode (D16): the
-//! creature (`a.f`), object (`a.g`), and item (`a.a:(DIS)V`) sub-parsers that
-//! `read_placement_tables` (`a.b`) runs first, in that order, over the map body
-//! immediately after the tile table. This test drives them over the REAL `"d"`
-//! pack from `_originals`, exactly as a level load would reach them, and asserts
-//! the CONSTRUCTED WORLD.
+//! Increment 9 retires D16: `read_placement_tables` (`a.b`) now wires all ten
+//! per-map sub-parsers in the fixed stream order `f, g, a(DIS), a(DIS,0),
+//! a(DIS,1), h, a(DIS,2), n, k, j` (creatures, objects, items, category 0/1,
+//! exits, category 2, markers, triggers, blobs), and `read_map_section` calls it
+//! immediately after the tile table — exactly as a real level load does.
 //!
 //! The independent reversed parser [`gothic_formats::dpack`] frames each map body
-//! and decodes the tile table, but exposes the ten placement tables only as raw
-//! [`MapSection::placement_bytes`] (it does not decode them). So the cross-checks
-//! this test can make against dpack are:
+//! and decodes the tile table, and exposes the ten placement tables only as raw
+//! [`MapSection::placement_bytes`]. That framing is the cross-check: the placement
+//! slice's absolute offset in `d` (plus its length) is the byte-exact map-body EOF
+//! the transliteration must land on. So this test asserts, for every sampled map:
 //!
 //! * **Tile grid** — the transliteration's decoded grid equals dpack's, cell for
-//!   cell (the map-body framing, shared with the `dpack_oracle`).
-//! * **Map-body boundary** — the creature count the parser reads equals dpack's
-//!   raw first placement byte, i.e. both implementations agree on where the tile
-//!   table ends and the placement stream begins.
+//!   cell (shared with the `dpack_oracle`).
+//! * **Whole-body byte-exact** — after `read_map_section` (its wired
+//!   `read_placement_tables`), the stream cursor lands EXACTLY on the section
+//!   boundary dpack reports (`dis.pos == placement_start + placement.len()`). A
+//!   framing bug in ANY of the ten sub-parsers — one byte over or under for one
+//!   record — would land the cursor off that boundary. This is the strongest
+//!   cross-check yet: the entire placement body consumed to the last byte.
+//! * **Structural validity** — every decoded creature's def index (col 11) is a
+//!   valid `npc_defs` row.
 //!
-//! dpack cannot validate the per-section framing (it decodes no section), so the
-//! *internal* correctness of the ported prefix is asserted structurally against
-//! the real data instead: every decoded creature's definition index (col 11, the
-//! first byte of each variable-width record) must be a valid `npc_defs` index. A
-//! framing bug that consumed the wrong number of bytes for any record would shift
-//! every following record and land these indices on garbage bytes — so this
-//! holding across four maps is real evidence the conditional-width creature record
-//! is framed correctly. A full byte-exact placement oracle (the whole map body
-//! consumed to the last byte) awaits the remaining sub-parsers — the category
-//! reader `a.a:(DIS,I)V` and the exit reader `a.h` — in a later increment.
+//! The exit parser reads `sprite_meta` (`c.f175b`), populated at boot from the
+//! `/a` master-data pack, so this test loads `/a` first — the real boot order.
 //!
-//! `read_placement_tables` itself stays the D16 no-op boundary, so
-//! `read_map_section` leaves the stream cursor at the placement start and this
-//! test resumes reading the ported prefix from there — the real build path.
-//!
-//! If `_originals/` is missing the test FAILS loudly — it never skips (R3/GATES).
+//! If `_originals/` (or `unzip`) is missing the test FAILS loudly — it never skips
+//! (R3/GATES).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gothic_formats::dpack::{DPack, MapId};
+use gothic_game_xlat::canvas::load_master_data;
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::jio::ByteSource;
-use gothic_game_xlat::world::{
-    read_map_section, read_pack_header, read_placement_creatures, read_placement_items,
-    read_placement_objects,
-};
+use gothic_game_xlat::world::{read_map_section, read_pack_header};
 use gothic_game_xlat::Game;
 
 /// Maps sampled across the directory (first, second, middle, last).
@@ -91,13 +83,27 @@ fn read_member(jar: &Path, member: &str) -> Vec<u8> {
     out.stdout
 }
 
-fn d_pack_bytes() -> Vec<u8> {
+fn en_jar() -> PathBuf {
     let jar = originals_dir().join("Gothic-3-The-Beginning_J2ME_EN_v10.jar");
     assert!(jar.is_file(), "missing baseline EN jar {}", jar.display());
-    let bytes = read_member(&jar, "d");
+    jar
+}
+
+fn d_pack_bytes() -> Vec<u8> {
+    let bytes = read_member(&en_jar(), "d");
     assert!(
         bytes.len() > 90_000,
         "the `d` member is suspiciously small ({} bytes)",
+        bytes.len()
+    );
+    bytes
+}
+
+fn a_pack_bytes() -> Vec<u8> {
+    let bytes = read_member(&en_jar(), "a");
+    assert!(
+        bytes.len() > 4_000,
+        "the `a` master-data member is suspiciously small ({} bytes)",
         bytes.len()
     );
     bytes
@@ -114,65 +120,35 @@ fn fresh_game() -> Game {
     g
 }
 
-/// The constructed world after the ported placement prefix, for one map.
-struct BuiltPrefix {
-    grid: Vec<Vec<i32>>,
-    /// The definition index (col 11) of every decoded creature.
-    creature_defs: Vec<i32>,
-    object_count: i32,
-    item_count: i32,
-    /// How many bytes the ported prefix consumed from the placement region.
-    prefix_len: usize,
-    /// Count of `npc_defs` rows (for validating the creature def indices).
-    def_count: usize,
+/// Load the `/a` master-data pack so `sprite_meta` (`c.f175b`) is populated — the
+/// exit parser (`a.h`) reads it. Mirrors the real boot: `load_master_data` runs
+/// long before any map load.
+fn load_a_pack(g: &mut Game, a_i8: &[i8]) {
+    g.shell.resources.insert("/a".to_string(), a_i8.to_vec());
+    let failed = load_master_data(g);
+    assert!(
+        !failed,
+        "load_master_data over the real `/a` reported failure"
+    );
+    assert!(
+        !g.canvas.sprite_meta.is_empty(),
+        "sprite_meta empty after loading the real `/a`"
+    );
 }
 
-/// Run `read_pack_header`, walk to `map_id` (`read_map_section` returns the grid
-/// AND — because `read_placement_tables` is the D16 no-op — leaves the cursor at
-/// the placement start), then drive the ported prefix (creatures -> objects ->
-/// items) from the same cursor.
-fn build_prefix(d_i8: &[i8], map_id: u16) -> BuiltPrefix {
-    let mut g = fresh_game();
-    let mut dis = ByteSource::new(d_i8.to_vec());
-    read_pack_header(&mut g, &mut dis).expect("read_pack_header over the real `d`");
-    let grid = read_map_section(&mut g, map_id as i32, &mut dis)
-        .expect("read_map_section")
-        .unwrap_or_else(|| panic!("map {map_id} present in the directory"));
-
-    // load_map sets c.w[11] = map before reading placement (the parsers read it to
-    // index the per-level bitmasks).
-    let placement_start = dis.pos;
-    g.canvas.player_state[11] = map_id as i32;
-
-    read_placement_creatures(&mut g, &mut dis).expect("read_placement_creatures");
-    let creature_defs: Vec<i32> = g.canvas.npc_entities.iter().map(|c| c[11]).collect();
-    // Neither objects nor items mutate these tallies, so their post-creature values
-    // are what the object/item sizing uses.
-    let tally_j = g.world.tally_j;
-    let tally_n = g.world.tally_n;
-
-    read_placement_objects(&mut g, &mut dis).expect("read_placement_objects");
-    let object_count = g.canvas.placement_objects.len() as i32 - tally_j - 15;
-
-    read_placement_items(&mut g, &mut dis).expect("read_placement_items");
-    let item_count = g.canvas.placement_items.len() as i32 - tally_n;
-
-    BuiltPrefix {
-        grid,
-        creature_defs,
-        object_count,
-        item_count,
-        prefix_len: dis.pos - placement_start,
-        def_count: g.canvas.npc_defs.len(),
-    }
+/// The absolute byte offset of `sub` within `whole` (both slices of the same
+/// backing buffer) — dpack's independent frame of where the placement body ends.
+fn offset_in(whole: &[u8], sub: &[u8]) -> usize {
+    sub.as_ptr() as usize - whole.as_ptr() as usize
 }
 
 #[test]
-fn level_build_prefix_constructs_the_world_from_the_real_pack() {
+fn level_build_consumes_the_whole_placement_body_to_eof() {
     require_unzip();
-    let bytes = d_pack_bytes();
-    let d_i8 = to_i8(&bytes);
-    let pack = DPack::parse(&bytes).expect("gothic_formats::dpack rejected the real `d`");
+    let d_bytes = d_pack_bytes();
+    let a_i8 = to_i8(&a_pack_bytes());
+    let d_i8 = to_i8(&d_bytes);
+    let pack = DPack::parse(&d_bytes).expect("gothic_formats::dpack rejected the real `d`");
 
     let mut total_records = 0usize;
     for &k in &SAMPLE_MAPS {
@@ -186,112 +162,124 @@ fn level_build_prefix_constructs_the_world_from_the_real_pack() {
             .placement_bytes()
             .unwrap_or_else(|e| panic!("dpack: map {k} placement bytes: {e}"));
 
-        let built = build_prefix(&d_i8, k);
+        // dpack frames the section independently; the placement slice's absolute
+        // offset in `d` is the byte-exact EOF the transliteration must land on.
+        let placement_end = offset_in(&d_bytes, placement) + placement.len();
+
+        let mut g = fresh_game();
+        load_a_pack(&mut g, &a_i8);
+        // load_map sets c.w[11] = map before read_map_section (its tile reader picks
+        // the tile size from it; the placement parsers index the per-level bitmasks).
+        g.canvas.player_state[11] = k as i32;
+
+        let mut dis = ByteSource::new(d_i8.clone());
+        read_pack_header(&mut g, &mut dis).expect("read_pack_header over the real `d`");
+        let grid = read_map_section(&mut g, k as i32, &mut dis)
+            .expect("read_map_section")
+            .unwrap_or_else(|| panic!("map {k} present in the directory"));
 
         // (1) Tile grid agrees with dpack, cell for cell (map-body framing).
         assert_eq!(
-            built.grid.as_slice(),
+            grid.as_slice(),
             dpack_tiles.cells(),
             "map {k}: transliteration tile grid differs from dpack"
         );
 
-        // (2) Map-body boundary: the creature count equals dpack's raw first
-        // placement byte — both implementations end the tile table at the same
-        // offset, so the placement stream begins at the same place.
-        let dpack_creatures = (placement[0] as i8 as i32).max(0) as usize;
+        // (2) WHOLE-BODY byte-exact: read_map_section's wired read_placement_tables
+        // consumed the ENTIRE placement body — the cursor lands exactly on the
+        // section boundary dpack reports.
         assert_eq!(
-            built.creature_defs.len(),
-            dpack_creatures,
-            "map {k}: creature count {} != dpack raw byte {}",
-            built.creature_defs.len(),
-            dpack_creatures
+            dis.pos,
+            placement_end,
+            "map {k}: placement decode ended at {} but the map-body EOF is {} \
+             (delta {}) — a sub-parser mis-framed the placement stream",
+            dis.pos,
+            placement_end,
+            dis.pos as i64 - placement_end as i64
         );
 
         // (3) Structural validity on real data: every decoded creature's def index
-        // is a valid npc_defs row. A record mis-framed by even one byte would shift
-        // the following records and land these on garbage.
-        for (i, &def) in built.creature_defs.iter().enumerate() {
+        // is a valid npc_defs row.
+        for (i, c) in g.canvas.npc_entities.iter().enumerate() {
+            let def = c[11];
             assert!(
-                def >= 0 && (def as usize) < built.def_count,
-                "map {k}: creature {i} def index {def} out of range 0..{} — the \
-                 creature record mis-framed",
-                built.def_count
+                def >= 0 && (def as usize) < g.canvas.npc_defs.len(),
+                "map {k}: creature {i} def index {def} out of range 0..{} — mis-framed",
+                g.canvas.npc_defs.len()
             );
         }
 
-        // (4) Object / item counts are non-negative and the prefix is a strict,
-        // in-bounds prefix of the map body (the unported category/exit/... tail
-        // still follows).
-        assert!(built.object_count >= 0, "map {k}: negative object count");
-        assert!(built.item_count >= 0, "map {k}: negative item count");
-        assert!(
-            built.prefix_len < placement.len(),
-            "map {k}: ported prefix consumed the whole body ({} of {}) — the \
-             unported tail is missing",
-            built.prefix_len,
-            placement.len()
-        );
-
-        total_records +=
-            built.creature_defs.len() + built.object_count as usize + built.item_count as usize;
+        // Count the exact-sized tables (no reserved tail) for the vacuity guard.
+        total_records += g.canvas.npc_entities.len()
+            + g.canvas.placement_exits.len()
+            + g.canvas.placement_markers.len()
+            + g.canvas.trigger_table.len();
     }
 
     // Vacuity guard (R3): the sampled maps carry real placement records, not zeros.
     assert!(
         total_records > 0,
-        "no creature/object/item records across the sampled maps — suspicious"
+        "no creature/exit/marker/trigger records across the sampled maps — suspicious"
     );
 }
 
-/// Can-fail proof (R3): the constructed world is content-sensitive. Bumping the
-/// creature count byte in the map's placement region (located via an honest first
-/// pass) must change the number of creatures the parser builds — an agreement that
-/// survived the perturbation would be vacuous.
+/// Can-fail proof (R3): the whole-body EOF landing is content-sensitive. Bumping
+/// the leading creature-count byte in the map's placement region shifts how many
+/// bytes the ten sub-parsers consume, so the cursor can no longer land exactly on
+/// the map-body boundary — an agreement that survived the perturbation would be
+/// vacuous. A shifted frame may also error or index out of range mid-decode; every
+/// such outcome equally breaks the exact-EOF agreement (caught below).
 #[test]
-fn level_build_negative_control_perturbed_creature_count_changes_the_world() {
+fn level_build_whole_body_negative_control_perturbed_count_breaks_eof() {
     require_unzip();
-    let bytes = d_pack_bytes();
-    let d_i8 = to_i8(&bytes);
+    let d_bytes = d_pack_bytes();
+    let a_i8 = to_i8(&a_pack_bytes());
+    let d_i8 = to_i8(&d_bytes);
+    let pack = DPack::parse(&d_bytes).expect("dpack parse");
 
-    // A sampled map with a small non-negative creature count (so +1 is a clean
-    // change, never the -1 -> 0 max(0) edge).
-    let pack = DPack::parse(&bytes).expect("dpack parse");
+    // A non-last sampled map with a small non-negative creature count: +1 is a
+    // clean change (never the -1 -> 0 max(0) edge) and trailing maps remain to
+    // over-read into, so a shifted frame never EOF-traps on the final section.
+    let last = *SAMPLE_MAPS.last().unwrap();
     let &k = SAMPLE_MAPS
         .iter()
         .find(|&&k| {
-            let p = pack.map(MapId(k)).unwrap().placement_bytes().unwrap();
-            (0..120).contains(&(p[0] as i8 as i32))
+            k != last && {
+                let p = pack.map(MapId(k)).unwrap().placement_bytes().unwrap();
+                (0..120).contains(&(p[0] as i8 as i32))
+            }
         })
-        .expect("a sampled map with a workable creature count");
+        .expect("a workable non-last sampled map");
 
-    // Honest pass: find the placement start (absolute offset in the `d` stream).
-    let mut g = fresh_game();
-    let mut dis = ByteSource::new(d_i8.clone());
-    read_pack_header(&mut g, &mut dis).unwrap();
-    read_map_section(&mut g, k as i32, &mut dis)
-        .unwrap()
-        .unwrap();
-    let placement_start = dis.pos;
-    g.canvas.player_state[11] = k as i32;
-    read_placement_creatures(&mut g, &mut dis).unwrap();
-    let baseline = g.canvas.npc_entities.len();
+    let placement = pack.map(MapId(k)).unwrap().placement_bytes().unwrap();
+    let placement_start = offset_in(&d_bytes, placement);
+    let placement_end = placement_start + placement.len();
 
-    // Perturbed pass: bump the creature count byte at the placement start.
+    // Perturb the leading creature-count byte at the placement start.
     let mut d_pert = d_i8.clone();
     d_pert[placement_start] = d_pert[placement_start].wrapping_add(1);
-    let mut g2 = fresh_game();
-    let mut dis2 = ByteSource::new(d_pert);
-    read_pack_header(&mut g2, &mut dis2).unwrap();
-    read_map_section(&mut g2, k as i32, &mut dis2)
-        .unwrap()
-        .unwrap();
-    g2.canvas.player_state[11] = k as i32;
-    read_placement_creatures(&mut g2, &mut dis2).unwrap();
 
-    assert_ne!(
-        g2.canvas.npc_entities.len(),
-        baseline,
-        "perturbing the creature count byte left the built creature count unchanged \
-         — the constructed world is not content-sensitive"
+    // A shifted frame may panic (an out-of-range def index) as well as land off or
+    // error; suppress the backtrace and treat every non-exact outcome as broken.
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let landed_exact = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, &a_i8);
+        g.canvas.player_state[11] = k as i32;
+        let mut dis = ByteSource::new(d_pert);
+        read_pack_header(&mut g, &mut dis).unwrap();
+        match read_map_section(&mut g, k as i32, &mut dis) {
+            Ok(Some(_)) => dis.pos == placement_end,
+            _ => false,
+        }
+    }))
+    .unwrap_or(false);
+    std::panic::set_hook(prev);
+
+    assert!(
+        !landed_exact,
+        "map {k}: perturbing the creature-count byte still consumed to the exact \
+         body EOF ({placement_end}) — the whole-body oracle is not content-sensitive"
     );
 }
