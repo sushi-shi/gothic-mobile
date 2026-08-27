@@ -89,6 +89,12 @@ xlat-test:
 xlat-lng-oracle:
     cargo test -p gothic-game-xlat --test lng_oracle
 
+# The first rendered frame: boot -> build menu -> paint into a framebuffer and
+# assert real pixels (distinct colours, foreground vs background). Fails on a
+# blank frame (R3). Fails if _originals absent.
+first-frame:
+    cargo test -p gothic-game-xlat --test first_frame
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.

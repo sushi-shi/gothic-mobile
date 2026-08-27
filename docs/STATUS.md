@@ -81,7 +81,21 @@ Living record of what is recovered and what is verified. Newest first.
   arbitration (loser ignored, never mixed). `d.run` runs end-to-end. 111 tests.
   Deviations D12–D15; D14 flags 5 sound statics for a `symbols.toml` naming pass.
 
-## Next
+## 2026-08-27 — MILESTONE: first runnable frame (Phase 3 through increment 6)
+
+The game now boots through its state machine to a **rendered main menu**. Since
+the last status: class `a` `d`-pack loader (inc 3, `dpack` oracle), class `c`
+state machine + boot (inc 4), the menu subsystem (inc 5), and the render layer
+(inc 6): `gothic-me` decodes sprite PNGs via `Image.createImage(byte[])`; the
+`/i` atlas + `load_sprite_frame` + `paint_menu` paint menu 0 into a framebuffer.
+`tests/first_frame.rs` asserts a real frame (5 rows, 42 distinct colours, 114/114
+sprites, selection highlight) — proven red on a blank frame. FIVE independent
+two-implementation oracles now guard correctness (`.lng`, `d`-pack, `/i` sprite
+seek, plus per-method opcode authority). 186 workspace tests; `symbols.toml` 355
+members. Reference-gated boundaries: D23 (Nokia flip/rotate sprites), D25
+(bitmap-atlas label glyphs) — computed, not painted, pending the reference.
+
+## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,
   `read_map_section`, `read_packed_int_table` — the R8 per-operand-widening site,
