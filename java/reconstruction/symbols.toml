@@ -1232,6 +1232,18 @@ semantic = "build_entity_table"
 evidence = "allocates `entities` from the summed lengths of c.q/c.i/c.n/... and copies each source row in, stamping packed ids and flags."
 confidence = "high"
 [[classes.a.method]]
+obf = "a"
+descriptor = "(IIIII[IZ)I"
+semantic = "los_clear"
+evidence = "jadx a.a(int,int,int,int,int,int[],boolean): path-clearance raycast from (i2,i3) to (i4,i5); sweeps the four axes for the first unwalkable tile (c.f) and scans the swept box's blocking entities (a.a([II)I scan + a.a(IIII[I[I)Z segment clip). Returns -2 clear, -1 tile-walled, else the blocking entity index. move_toward_target (c.m77e) gates the move on it."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(IIII[I[I)Z"
+semantic = "segment_clip"
+evidence = "jadx a.a(int,int,int,int,int[],int[]): clip the segment (i2,i3)->(i4,i5) against the AABB iArr, writing the entry point into iArr2 and returning whether it crosses a near edge. Pure geometry; the per-entity test los_clear runs."
+confidence = "high"
+[[classes.a.method]]
 obf = "c"
 descriptor = "(III)V"
 semantic = "load_map"
@@ -2653,6 +2665,27 @@ obf = "g"
 descriptor = "(I)I"
 semantic = "msqrt"
 evidence = "jadx m58g: integer square root via the magnitude_lut (c.B) with a Newton refinement for large inputs; used for diagonal movement speed and the distance helpers."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "j"
+descriptor = "(I)Z"
+semantic = "entity_def_type_is_hostile"
+evidence = "jadx c.j(int): returns npc_defs[q[i2][11]][27] in {6,7,8,9}. update_npcs' death handler c.c(int) runs !j(i2) before decrementing active_enemy_count (c.f129e), so j marks a counted hostile creature."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "e"
+descriptor = "(I)V"
+semantic = "move_toward_target"
+evidence = "jadx m77e(int): the straight-line move-toward-target AI arm. Reads the col-22 waypoint, gates on the los_clear path-clearance raycast, and on a near target moves the entity directly through the collision chain a.a([III)I (move_entity); the far normalize-step, patrol path, and pathfinding divert are increment-15 boundaries. Called from ~24 sites inside update_npcs' behavior tree."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "([I[I)J"
+semantic = "dist_sq"
+evidence = "jadx c.a(int[],int[]): squared distance between two fixed-point points (cols 0/1). The int subtractions widen to long for the non-overflowing square-sum; move_toward_target's near/far split and the AI range checks use it."
 confidence = "high"
 
 [[classes.c.field]]

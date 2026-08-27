@@ -1106,6 +1106,78 @@ and col 26 = a packed `(countdown, wrap)` animation timer, and col 20's low shor
   (`#[should_panic]` — proof the alive/dead split is real and the despawn is a precise,
   reachable boundary).
 
+## Increment 14 (Phase 3)
+
+**The AI/NPC sim CONTINUES — the predicate block (D31 restored) + the move-toward-target
+arm.** Increment 13 ported `update_npcs` (`c.w`)'s per-entity iteration + guard skeleton
+and the AI-timer slice, leaving the eager def load + `z6..z14`/`zJ` predicate block
+deferred (D31) and the ~6k-line behavior tree a counted boundary. This increment
+restores the predicate block faithfully and ports the first behavior arm — the
+straight-line move-toward-target (`c.m77e`) — so NPCs actually MOVE on the real tile
+grid. The remaining arm SELECTION stays a boundary (R10): it reaches unported LOS/attack
+(`a(i6,·)`, `m78a`, `m(i6)`) and a garbled decompiled `z5` loop.
+
+### The predicate block (D31 restored) — `npc.rs`
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.w` lines 5061–5070 | `entity_predicates` → `EntityPredicates` | ported | The eager `iArr2 = f112a[iArr[11]]` def load + `zJ`/`z6`/`z7`/`z8`/`z9`/`z10`/`z11`/`z12`/`z14` (flag bits on col13 + `npc_defs[col11][13]`; the HP-ratio predicates `< 50%`/`< 20%`). `z13` omitted — a working flag the deferred arms set, not an input. HP-ratio: `int *100` (wrap) `/` positive maxHP via `java_div`, guarded by `maxHP > 0` (short-circuit ⇒ no div-by-zero). A faithful decomposition returned for the routed arm + the tests. |
+| `c.j:(I)Z` | `entity_def_type_is_hostile` | ported | `npc_defs[q[i2][11]][27] ∈ {6,7,8,9}`; the counted-enemy test `handle_entity_death` runs `!j` on before the `active_enemy_count` (`c.f129e`) decrement. Faithful order: the def col-27 read precedes the col-11 sign guard (a negative col 11 AIOOBEs the def load, as in Java). NEW name. |
+
+### The move-toward-target arm — `world.rs` (the collision chain, `c.m77e`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.m77e:(I)V` | `move_toward_target` | ported (near/direct move) + boundary | The `col13 & 64 == 0` no-patrol path: the col-22 waypoint → fixed-point centre (`(short<<11)+2048`, double-resolution tile), the [`los_clear`] path-clearance gate, the speed `entity_descriptor(row)[9]`, the [`dist_sq`] near/far split, and — target within one step — the direct `move_entity(er, i10, i11, 0)` through the collision chain, then the `col 22` clear. `i12*i12` is an `int` product (wrap) widened for the `long` compare. |
+| `a.a:(IIIII[IZ)I` | `los_clear` | ported | The path-clearance raycast: four axis sweeps to the first unwalkable tile (`tile_walkable`, setting the wall flag) + the swept-box entity scan (`scan_entities` + `segment_clip`, skipping wall-entities `0x8000` / passable object-defs). Returns -2 clear, -1 tile-walled, else the blocking index. R8: the interpolation widens to `i64` before the multiply. |
+| `a.a:(IIII[I[I)Z` | `segment_clip` | ported | Segment-vs-AABB near-edge clip, writing the entry point. Pure geometry; R8 `i64` interpolation. |
+| `c.a:([I[I)J` | `dist_sq` | ported | Squared distance of two fixed-point points (cols 0/1); `int` subtractions widened to `long` for the non-overflowing square-sum. |
+
+**Routing.** `dispatch_entity_behavior` computes the predicate block, then routes the
+move arm under its **fully-visible immediate guard** `p.z9 && (col13 & 0x4000)` — the
+committed-move flag that skips `c.m77e`'s deferred target re-evaluation (the `c.w`
+`if (z9) { if ((col13 & 16384) == 0) { …re-eval… } m77e(i6); }` shape). Every other arm
+is the counted boundary.
+
+### Recorded boundaries this increment (increment 15)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.w` arm SELECTION | the aggro / target-acquire / LOS / flee / attack tree | skip-with-count | Sets the committed-move state (`col22`, `col13 & 0x4000`) `move_toward_target` consumes. Its guards reach unported LOS `a(i6,a.d[link])`, attack `m78a`/`m(i6)`, and a **garbled decompiled `z5` loop** (uninitialized `i5`, empty `while`) — not fully visible, so deferred whole (R10). Counted, never dropped. |
+| `c.m77e` patrol branch | `col13 & 64` path | boundary | Reads `f123b[i2][col24]` patrol-waypoint arrays (unmodeled). |
+| `c.m77e` far step | normalize + trigger + facing + anim | boundary | The clamped `a(f171y,i12,f172q)` step, the tile-cross trigger scan `c.a(IIIIZZ)`, facing `c.m87b`, walk anim `c.m95f`. |
+| `c.m80g` | pathfinding divert | boundary | Taken when `los_clear != -2` (a clipped line to target). |
+| `c.m77e` reached target | trigger 14 | boundary | `c.a(14,…)` when `col13 & 0x10000`. |
+
+### Deviations this increment
+
+- **D31 RESOLVED (increment 14).** The eager def load + `z6..z14`/`zJ` predicate block
+  are restored in the live loop (`entity_predicates`, called by `dispatch_entity_behavior`),
+  faithful to `c.w` — a corrupt col-11 def id AIOOBEs the tick exactly as Java does.
+- **D33 — the move arm is wired under its immediate guard, ahead of the aggro arm that
+  arms it.** `dispatch_entity_behavior` routes `z9 && (col13 & 0x4000) ⇒ move_toward_target`
+  — the exact, visible guard on `c.m77e`'s call sites. The garbled/unported PREFIX guards
+  (the `8252`/`z5`/`z13`/LOS aggro-selection chain) that would SET `col13 & 0x4000` remain
+  deferred, so on a fresh real map NO ported code sets that flag and NO entity routes to the
+  move (identical observable result — fresh NPCs do not move until aggro fires). The move
+  path is proven by seeding the committed-move state directly.
+
+### Increment 14 verification
+
+- **Live NPC-move headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_npc_moves_toward_its_target_on_the_real_world` builds real map 71 (full `b.run`),
+  places a lone movable NPC with a committed move target one tile east over the real tile
+  map, runs `update_npcs` — the dispatch routes `move_toward_target`, which steps the NPC
+  east onto the real walkable neighbour through the collision chain
+  (`los_clear → move_entity → tile_walkable`). With that neighbour walled, the SAME setup
+  leaves the NPC put (it diverts to the `c.m80g` boundary). **R3 proven red** by neutering
+  the move (skipping `move_entity`); the caused-by control is the identical no-tick build.
+- **Hermetic unit tests** (`npc.rs`, +5): the predicate block's flag / def-type reads and
+  the `z11`/`z12` HP-ratio thresholds (a strict-`<` control at exactly 50%); the move arm
+  steps a synthetic NPC one tile toward its target and clears its waypoint; a walled direct
+  line reaches the `c.m80g` boundary (caught, no move); and — R3 control — clearing
+  `col13 & 0x4000` routes the entity to the counted boundary instead of the move (no move).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1333,12 +1405,16 @@ observable result is unchanged for valid inputs.
   `axis_move` `a.a:([IIII)I` and the rest of the chain do resolve and are named).
   Recorded as a behavioral home pending the cross-build signature resolution, rather
   than a `symbols.toml` entry that would fail `validate_symbols --check`.
-- **D31 — `update_npcs`' eager def load + z-predicate block deferred (increment 13).**
-  `c.w`'s per-iteration `iArr2 = f112a[iArr[11]]` load and `z6..z14`/`zJ` predicate
-  block are consumed only by the deferred behavior tree (except `z8`, which the ported
-  timer slice computes), so the skeleton does not index `npc_defs`. An R10-favorable
-  change (a corrupt def id can no longer AIOOBE the tick); identical observable result
-  on a valid map. The block moves into `dispatch_entity_behavior` when it is ported.
+- **D31 — RESOLVED (increment 14).** The eager `iArr2 = f112a[iArr[11]]` load and the
+  `z6..z14`/`zJ` predicate block are restored in the live loop (`entity_predicates`,
+  called by `dispatch_entity_behavior`), faithful to `c.w` — a corrupt col-11 def id
+  AIOOBEs the tick exactly as Java does. Superseded by D33 (the move arm's routing).
+- **D33 — the move arm is wired under its immediate guard, ahead of the aggro arm that
+  arms it (increment 14).** `dispatch_entity_behavior` routes `z9 && (col13 & 0x4000) ⇒
+  move_toward_target` — the exact visible guard on `c.m77e`'s call sites — while the
+  garbled/unported aggro-selection prefix that would SET `col13 & 0x4000` stays deferred.
+  On a fresh real map nothing sets that flag, so no entity routes to the move (identical
+  observable result); the move path is proven by seeding the committed-move state.
 - **D32 — `handle_entity_death`' despawn as a should-panic boundary (increment 13).**
   `c.c:(I)Z`'s alive fast-path (`(short)(col12&0xFFFF) > 0 ⇒ false`) is faithful; the
   dead path (mutates `npc_entities`/`a.d`/`f125s`, drives `active_enemy_count`, spawns
@@ -1407,23 +1483,24 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 13 began the AI/NPC sim: `update_npcs` (`c.w`)'s per-entity iteration +
-guard skeleton (over `npc_entities`, guarded by `handle_entity_death` `c.c:(I)Z`) and
-one behavior slice (the per-entity col-21/col-26 AI timer advance) are ported, with the
-deep behavior tree a counted boundary and the death despawn a should-panic boundary.
-The surviving fronts, **recommended order**:
+Increments 13–14 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
+skeleton, the AI-timer slice, the predicate block (D31 restored), and the first behavior
+arm — the straight-line move-toward-target (`c.m77e`, routed under `z9 && col13 & 0x4000`)
+— are ported. NPCs now MOVE on the real tile grid through the collision chain. The
+remaining arm selection, the despawn, and the NPC init are boundaries. The surviving
+fronts, **recommended order**:
 
-- **The AI/NPC sim — CONTINUE it (increment 14, recommended next).** `dispatch_entity_behavior`
-  (`c.w`'s per-entity behavior tree, the `if(z6){combat}else{patrol/move}` after the
-  ported timer prologue) is the counted boundary to slice next. Port the **straight-line
-  move-toward-target arm first** — it has the fewest unported deps (it reuses the already-
-  ported `move_entity`/`tile_walkable`/`msqrt` collision chain), and it makes the NPCs
-  actually MOVE, so `world_step`'s wired frame steps closer to runtime-live. Then the
-  `handle_entity_death` despawn path (D32) — which drives `active_enemy_count` (`c.f129e`)
-  and reaches `m82a` loot / triggers — plus `c.m75e` the NPC init (D29). After movement,
-  slice the target-acquisition/aggro/flee arms, then combat (`m(i6)`). First restore the
-  eager def load + `z6..z14`/`zJ` predicate block (D31) into the dispatch, since those
-  arms consume it. Sequence with the `c.Z` player-sim tail (they share the `c` setters).
+- **The AI/NPC sim — CONTINUE it (increment 15, recommended next).** Slice the
+  **aggro / target-acquisition arm** — the `c.w` `if (z6) {…}` combat/target block and
+  the non-combat target re-eval (`col13 & 16384 == 0`) that SET the committed-move state
+  (`col22`, `col13 & 0x4000`) `move_toward_target` consumes. It needs the LOS test
+  `a(i6, a.d[link])`, the combat-position `b(.)`, and range via `msqrt`; watch the garbled
+  decompiled `z5` loop at `c.w:8271` (verify against the bytecode, don't guess — R10). That
+  closes D33 (the move fires from real aggro). Then the `c.m77e` far normalize-step and the
+  `c.m80g` pathfinding divert (so far/blocked movement lands), the `handle_entity_death`
+  despawn path (D32 — drives `active_enemy_count` `c.f129e`, `m82a` loot, triggers), and
+  `c.m75e` the NPC init (D29). Combat (`m(i6)`) and the flee arm after. Sequence with the
+  `c.Z` player-sim tail (they share the `c` setters).
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
   trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and
