@@ -1451,6 +1451,66 @@ faithful `c.w` control flow.
 - `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`,
   `just symbols`, and `python3 tools/originals/verify.py` all pass.
 
+## Increment 19 (Phase 3)
+
+**The first IN-GAME rendered frame — the in-world paint (state 6).** The menu painted
+(increment 6) and gameplay ran (New Game → world → walk → NPC AI), but the in-world frame did
+not paint. This increment ports `c`'s state-6 render: `paint`'s first call `c.f`
+(`render_frame`) clears to black and dispatches on the player map-column `w[11]`
+(`player_state[11]`, which `load_map` sets to the map id) — a real gameplay map (`w[11] != 0`)
+renders through `c.d` (`render_world`), a `w[11] == 0` map through `c.q` (`render_overworld`).
+Both share the tile-map background `c.p` (`blit_tile_buffer`). The offscreen tile cache — a
+mutable `gothic-me` Image — is now realized (was D28-collapsed). So a real map's tile world is
+VISIBLE through the true `paint` entry, and the player draws on the `c.q` path.
+
+### Ported this increment — `world_paint.rs` (new), `world.rs`, `sprite.rs`
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.f:(Graphics)V` | `render_frame` | ported (case 6) + boundary | Clear to black, then dispatch on `game_state` (`c.I`). Case 6: `synchronized(a.a)` (a no-op serial lock, R9) then `w[11] != 0 ? c.d : c.q`. Loading cases 1/2/3 (`c.h`/progress) and the paused overlay (`c.n`) are recorded boundaries. |
+| `c.d:(Graphics)V` | `render_world` | ported (guard + tile bg) + boundary | The entry guard `((HG.f39l && HG.f40a>17) \|\| !HG.f39l) && !f221q && HG.v==0` (jadx-exact) then the shared `c.p` tile background. The viewport-culled depth-sorted entity render (`a.f59a`/`a.d` + `c.a([IZ)`) + the interleaved elevated-tile pass (`c.a(III)`) are the D37 boundary. |
+| `c.q:(Graphics)V` | `render_overworld` | ported | `c.p` tile background, then `a.c(w,m)` (`entity_point`) projects the player and `c.b(...,134,...)` draws it as sprite 134. HUD (`c.a(Graphics)`) + overlay chrome collapsed no-ops. |
+| `c.p:(Graphics)V` | `blit_tile_buffer` | ported | `c.E` refresh, then the tile cache Image blitted toroidally (4 placements) at the camera-fraction offset, each an identity `DirectGraphics.drawImage(f132a, x, y, TOP\|LEFT, 0)`. |
+| `c.E:()V` | `scroll_tile_cache` | ported | Floor-divides the camera into the cache tile origin (`H`/`af`), then the full-redraw (`f135a`) or the incremental exposed-strip repaint via `c.c`. |
+| `c.c:(IIII)V` | `render_tiles_to_buffer` | ported (identity) + boundary | Paints tile cells into the cache (a transient Graphics over `f132a`): black the cell, then per layer (2 when `w[11]==0`, else 1) blit the tile atlas page. Identity orientation `b3==0` only; the seven flip/rotate orientations (`b3` 1–7) are the D38 reference-gated boundary. |
+| `c.K:()V` | `alloc_camera_tile_buffer` | ported (was D28) | `X`/`s` = `screen/tile + 2` (`java_div`), a mutable `gothic-me` Image `X*tile_w × s*tile_h`, `H`/`af`=-1, `f135a`=true. |
+| `c.b:(IIIIIILGraphics)V` | `draw_sprite_frame_world` | ported | The world-space blit: translate `(x,y)` by the camera then `draw_sprite_frame_transformed` (the ported `c.a` blit). |
+| `a.c:([I[I)V` | `entity_point` | reused | Made `pub`; `c.q` projects the player through it. |
+
+### Recorded boundaries this increment (increment 19)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.d` visible-entity block | the depth-sorted per-entity render + elevated tiles | **D37** | The `a.f59a`/`a.d` z-sort + `c.a([IZ)` (`render_entity`) select frames from the unmodeled per-type sprite-descriptor/animation tables (`f119w`/`f113e`/…); the elevated-tile pass `c.a(III)` (`render_tile`) draws raised terrain. Collapsed to a no-op inside the guard (D6/D28 pattern) — the tile background paints, the foreground entities do not yet. Increment 20. |
+| `c.c` `b3` 1–7 | the DirectGraphics flip/rotate tile blit | **D38** | The seven Nokia manipulations (8372/8192/180/16474/270/90/16654). Reference-gated (R10/D23) — omitted, not guessed. Only identity tiles paint. |
+| `c.q`/`c.d` HUD tail | `c.a(Graphics)` HUD + `c.o`/`c.e`/`c.c(G)`/`c.u`/`c.b(G,I)`/`c.i`/`c.l(G)` | boundary | The HUD (health/radar/item bars) + overlays: collapsed no-ops (unmodeled; nothing ported reads their pixels). |
+| `a.f56b` | animated-tile page-column selector | boundary | An unmodeled season/environment global; modeled as its dormant init `0` (D36 pattern) — animated tiles use base variant 0. |
+
+### Deviations this increment
+
+- **D37 / D38 — NEW** (see the D-notes). The map-71 headline paints the tile background (the
+  shared `c.p`); the depth-sorted entities/elevated tiles (D37) and the flip/rotate tile
+  orientations (D38) are deferred.
+- **The tile cache is realized (retires the D28 `c.K`/`f132a`/`f133a` collapse for the render
+  path).** `alloc_camera_tile_buffer` now allocates a real mutable `gothic-me` Image; the D28
+  note's "gothic-me has no mutable `Image.createImage(w,h)`" is superseded (it does).
+- **Player-render path split.** Map 71 (`w[11] = 71`) routes to `c.d`, whose per-entity render
+  is D37, so the map-71 headline proves the tile WORLD; the PLAYER sprite is proven on the `c.q`
+  path (the `w[11] == 0` render), which draws sprite 134 unconditionally.
+
+### Increment 19 verification
+
+- **Headline gate** (`tests/first_ingame_frame.rs`, needs `_originals`, fails loud):
+  `first_ingame_frame_paints_the_tile_world` — map 71 built live over the real `d`/`a`/`i`/`c`
+  packs, painted through the true `c.f` entry (→ `c.d` → `c.p`) into a `gothic-me` framebuffer;
+  asserts the black clear is covered by real tiles (23 distinct colours; ~53% of the 6×6-tile
+  map region painted; 0 white ⇒ the clear ran). Proven RED by an all-white (skipped-paint) and
+  an all-black (clear-only) control. `simple_render_path_paints_the_player` — the `c.q` path
+  draws the player (sprite 134) as a foreground region, diffed against the tiles-only frame (R3).
+- `cargo test --workspace` (124 xlat unit + all integration incl. the menu `first_frame`),
+  clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`, `just symbols` (457 members),
+  and `python3 tools/originals/verify.py` all pass.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1720,6 +1780,23 @@ observable result is unchanged for valid inputs.
   transitions). Within the ported paths it is always false, so it is modeled as the constant
   `false` (the same treatment as the godmode `c.v`). Block 2 therefore reduces to the pure
   flee-timer expiry; the `c.n`-forced immediate clear is deferred with those event handlers.
+- **D37 — the depth-sorted per-entity render is collapsed (increment 19).** `render_world`
+  (`c.d`) ports its entry guard and the shared `c.p` tile background, but the viewport-culled
+  visible-entity block — the `a.f59a` grid walk + `a.d` z-sort, the per-entity render
+  `render_entity` (`c.a:([IZLGraphics)V`), and the interleaved elevated-tile pass `render_tile`
+  (`c.a:(IIILGraphics)V`) — is collapsed to a no-op inside the guard (the D6/D28 subsystem
+  pattern). `render_entity` selects a frame from the per-type sprite-descriptor/animation tables
+  (`f119w`/`f113e`/`f114p`/`r`/`h`/`u`/`f117c`), which are unmodeled. So a real gameplay map paints
+  its base tile layer but not the foreground entities/raised terrain yet. The player is drawn on
+  the `c.q` path instead (sprite 134). Resolved when the sprite-animation subsystem lands
+  (increment 20).
+- **D38 — the flip/rotate tile orientations are reference-gated (increment 19).**
+  `render_tiles_to_buffer` (`c.c:(IIII)V`) paints only the identity tile orientation (`b3 == 0`).
+  Orientations 1–7 pass a non-zero Nokia `DirectGraphics.drawImage` manipulation
+  (8372/8192/180/16474/270/90/16654, the same FLIP_*/ROTATE_* family as D23's sprite blits); their
+  exact source row-order / anchor handling is pinned against the reference before implementation,
+  never guessed (R10). Omitted, not painted. A map whose tiles all use orientation 0 renders in
+  full; oriented tiles leave their cell black until D23/D38 are pinned.
 
 ## Verification (this increment)
 
@@ -1783,29 +1860,32 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increments 13–18 built out the AI/NPC sim: `update_npcs` (`c.w`)'s iteration + guard
-skeleton, the AI-timer slice, the predicate block (D31 restored), move-toward-target
-(`c.m77e`, near + FAR), the target-acquisition arm (`acquire_target`, D33 closed), the
-`c.e` NPC spawn-init (`init_entities_after_load`, D29 resolved for the init columns), the
-full `c.m80g` A* pathfinding divert, the `z8` in-range MELEE attack + the despawn (D32
-resolved), and now the `z8` approach/give-up/reposition chain (**D34 resolved**) + the pre-z8
-`bl3`/flee blocks. NPCs now INITIALIZE idle, ACQUIRE the player/creatures, PURSUE (through the
-z8 tree), LEASH/COMMIT (`0x4000`) toward home, DISENGAGE, ATTACK — lowering the target's
-`col12` HP until it DIES and DESPAWNS — and expire their flee timers. The surviving fronts,
-**recommended order**:
+Increment 19 landed the first IN-GAME rendered frame: `c.f`/`c.d`/`c.q`/`c.p`/`c.E`/`c.c`/`c.K`
+(the state-6 paint + the offscreen tile cache) render map 71's tile world through the true
+`paint` entry, and `c.q` draws the player (sprite 134). Earlier: increments 13–18 built the
+AI/NPC sim (INITIALIZE → ACQUIRE → PURSUE → LEASH/COMMIT → DISENGAGE → ATTACK → DESPAWN, D31–D36),
+and the menu paint (increment 6). The surviving fronts, **recommended order** (increment 20):
 
-- **The AI/NPC sim — the last `z8`/`c.w` remnants (increment 19).** The still-deferred
-  boundaries the ported flow now reaches: the anim-driven approach sub-branch (`c.a([IZ)`
-  frame gate + `c.f` facing) and the leash-arm patrol re-eval `c.b(i)`=`m81b`; the `c.m80g`
+- **The sprite-ANIMATION subsystem + the depth-sorted entity render (retires D37, unblocks the
+  full in-world frame).** Model the per-type sprite-descriptor/animation tables
+  (`f119w`/`f113e`/`f114p`/`r`/`h`/`u`/`f117c` — the `c.ab` model/anim page caches, D28) and the
+  animation advance (`m99g`), then port `render_entity` (`c.a:([IZLGraphics)V`) and the
+  `render_world` (`c.d`) visible-entity block: the `a.f59a` grid walk, the `a.d` z-sort, and the
+  interleaved elevated-tile pass `render_tile` (`c.a:(IIILGraphics)V`, already partly shaped by
+  `render_tiles_to_buffer`). This makes a gameplay map paint its foreground entities + raised
+  terrain, not just the base tile layer. Sequence with the `c.Z` walk-animation `m95f` (shared
+  anim state). The flip/rotate blits (D38/D23) can follow once the reference is pinned.
+- **The AI/NPC sim — the last `z8`/`c.w` remnants.** The still-deferred boundaries the ported flow
+  now reaches: the anim-driven approach sub-branch (`c.a([IZ)` frame gate + `c.f` facing — shares
+  the sprite-anim table above) and the leash-arm patrol re-eval `c.b(i)`=`m81b`; the `c.m80g`
   SUCCESS path-commit + `f123b` patrol build; the **ranged/projectile** attack (armed
   `col14/col15 >= 0`: `c.k/c.l` weapon range/type, the projectile spawn `c.b(n, c.a(i[n5]))`,
   `col28` ammo — needs the weapon-def + projectile-entity tables); the def-flag-`0x200`
   panic item-drop loop (needs the `c.l` item tables + dropped-entity spawn); the
   `c.m77e`/`c.m80g` trigger-14 give-ups; the idle-wander sub-block; the trailing per-frame
-  anim advance; and the `c.e` model/equipment tail. Many of these share the unmodeled
-  anim/item/projectile subsystems — sequence a subsystem (sprite-anim table, item tables, or
-  projectile-entity sim) rather than one call at a time. Verify shapes against the bytecode
+  anim advance; and the `c.e` model/equipment tail. Verify shapes against the bytecode
   (R10/R8). Sequence with the `c.Z` player-sim tail (shared `c` setters).
+
 - **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
   walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
   trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and

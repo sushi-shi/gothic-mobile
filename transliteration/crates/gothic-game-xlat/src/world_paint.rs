@@ -2,11 +2,11 @@
 //!
 //! `paint`'s first call (`c.f`, `render_frame`) clears the screen and, in the
 //! in-world state (`game_state == 6`, Java `c.I == 6`), dispatches to one of two
-//! world renderers: `render_world_full` (`c.d`, the depth-sorted entity render,
-//! taken when the player column `w[11] != 0`) or `render_world_simple` (`c.q`,
+//! world renderers: `render_world` (`c.d`, the depth-sorted entity render,
+//! taken when the player column `w[11] != 0`) or `render_overworld` (`c.q`,
 //! taken when `w[11] == 0`). Both begin with the shared tile-map background
-//! `tile_background` (`c.p`), which blits the offscreen tile cache the tile-cell
-//! renderer `blit_tile_region` (`c.c`) paints, refreshed by `refresh_tile_cache`
+//! `blit_tile_buffer` (`c.p`), which blits the offscreen tile cache the tile-cell
+//! renderer `render_tiles_to_buffer` (`c.c`) paints, refreshed by `scroll_tile_cache`
 //! (`c.E`).
 //!
 //! Implementation #1: strict transliteration (docs/TRANSLITERATION.md) — provably
@@ -37,7 +37,7 @@ use gothic_jvm::{ishr, java_div, java_rem};
 use gothic_me::graphics::{Graphics, TOP_LEFT};
 
 use crate::game::Game;
-use crate::sprite::{blit_sprite_world, load_sprite_frame_default};
+use crate::sprite::{draw_sprite_frame_world, load_sprite_frame_default};
 use crate::world::entity_point;
 
 /// A world-paint arm that reaches a subsystem this increment does not model (the
@@ -85,16 +85,16 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
         6 => {
             // synchronized (a.a) — the single-threaded serial model needs no lock.
             if g.canvas.player_state[11] != 0 {
-                render_world_full(g, gfx); // c.d(graphics)
+                render_world(g, gfx); // c.d(graphics)
             } else {
-                render_world_simple(g, gfx); // c.q(graphics)
+                render_overworld(g, gfx); // c.q(graphics)
             }
         }
         _ => {} // Java: the switch has no default arm — falls through and returns.
     }
 }
 
-/// `c.d:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world_full`, the
+/// `c.d:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world`, the
 /// depth-sorted world render taken for a real gameplay map (`w[11]` = the map id
 /// ≠ 0). Increment 19 ports its ENTRY GUARD and the shared base tile background
 /// (`c.p`); the viewport-culled depth-sorted entity render and the interleaved
@@ -105,10 +105,10 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
 /// HG.v == 0` — draw the world unless a fullscreen menu (`hud_overlay_active` with
 /// a menu id ≤ 17), the quick-menu (`quick_menu_open`), or a HUD state flag
 /// (`menu_flags`) is up.
-fn render_world_full(g: &mut Game, gfx: &mut Graphics) {
+fn render_world(g: &mut Game, gfx: &mut Graphics) {
     if world_render_guard(g) {
         // c.p(graphics) — the shared base tile-layer background (ported).
-        tile_background(g, gfx);
+        blit_tile_buffer(g, gfx);
         // [Viewport culling (n6..n13) → the depth-sorted entity render over the
         //  spatial grid `a.f59a` and `a.d` links (`c.a([IZLGraphics)`), interleaved
         //  with the elevated-tile pass (`c.a(IIILGraphics)`), draw the foreground
@@ -130,14 +130,14 @@ fn world_render_guard(g: &Game) -> bool {
         && g.shell.menu_flags == 0
 }
 
-/// `c.q:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world_simple`, the
+/// `c.q:(Ljavax/microedition/lcdui/Graphics;)V` — `render_overworld`, the
 /// in-world render taken when `w[11] == 0`. Draw the tile background (`c.p`),
 /// project the player's reference point and draw it as sprite `134` (`c.b`), then
 /// the HUD. The HUD (`c.a(Graphics)`) and its overlay chrome are collapsed no-ops
 /// (unmodeled; the D6/D28 pattern), so nothing after the player is painted.
 /// Numeric shape `[imul, ishr, imul, ishr]` (the player-point projection).
-pub fn render_world_simple(g: &mut Game, gfx: &mut Graphics) {
-    tile_background(g, gfx); // c.p(graphics)
+pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
+    blit_tile_buffer(g, gfx); // c.p(graphics)
 
     // a.c(w, m): the player's fixed-point reference point.
     let m = entity_point(&g.canvas.player_state);
@@ -146,7 +146,7 @@ pub fn render_world_simple(g: &mut Game, gfx: &mut Graphics) {
     let n2 = ishr(m[1].wrapping_mul(g.world.tile_w), 12);
     // if (l(134)) b(i2, i3, 134, 0, 0, 0, graphics);
     if load_sprite_frame_default(g, 134) {
-        blit_sprite_world(g, gfx, n, n2, 134, 0, 0, 0);
+        draw_sprite_frame_world(g, gfx, n, n2, 134, 0, 0, 0);
     }
     hud_render(g, gfx); // c.a(graphics) — collapsed
                         // if (!HG.l) { if (h || r) { c.b(graphics,0); c.i(graphics); } if (t) c.l(graphics); }
@@ -161,15 +161,15 @@ pub fn render_world_simple(g: &mut Game, gfx: &mut Graphics) {
 /// the frame paints the world and player.
 fn hud_render(_g: &mut Game, _gfx: &mut Graphics) {}
 
-/// `c.p:(Ljavax/microedition/lcdui/Graphics;)V` — `tile_background`. Refresh the
+/// `c.p:(Ljavax/microedition/lcdui/Graphics;)V` — `blit_tile_buffer`. Refresh the
 /// offscreen tile cache (`c.E`), then blit it to the screen up to four times
 /// (toroidally, so the wrapped cache covers the viewport) at the camera-derived
 /// offset. Each blit is the identity `DirectGraphics.drawImage(f132a, x, y,
 /// TOP|LEFT, 0)` under a clip that exposes the whole cache. Numeric shape
 /// `[irem, imul, irem, imul, irem, iadd]` (the cache-origin and camera-fraction
 /// offsets).
-pub fn tile_background(g: &mut Game, gfx: &mut Graphics) {
-    refresh_tile_cache(g); // E()
+pub fn blit_tile_buffer(g: &mut Game, gfx: &mut Graphics) {
+    scroll_tile_cache(g); // E()
 
     let tw = g.world.tile_w;
     let th = g.world.tile_h;
@@ -254,12 +254,12 @@ fn blit_cache(g: &Game, gfx: &mut Graphics, x: i32, y: i32, cache_w: i32, cache_
     gfx.set_clip(cx, cy, cw, ch);
 }
 
-/// `c.E:()V` — `refresh_tile_cache`. Update the cache tile origin (`H`/`af`) from
+/// `c.E:()V` — `scroll_tile_cache`. Update the cache tile origin (`H`/`af`) from
 /// the camera (floor-division: Java `/` truncates, the `< 0` decrement floors),
 /// then repaint the newly-exposed tile columns/rows. A full-redraw request
 /// (`f135a`) repaints the whole cache once. Numeric shape `[idiv, isub, idiv,
 /// isub, iadd, iadd]`.
-fn refresh_tile_cache(g: &mut Game) {
+fn scroll_tile_cache(g: &mut Game) {
     let tw = g.world.tile_w;
     let th = g.world.tile_h;
     let cols = g.canvas.cache_cols; // X
@@ -283,7 +283,7 @@ fn refresh_tile_cache(g: &mut Game) {
 
     if g.canvas.cache_dirty_full {
         // if (f135a) { c(H, af, H+X, af+s); f135a = false; return; }
-        blit_tile_region(
+        render_tiles_to_buffer(
             g,
             new_h,
             new_af,
@@ -300,7 +300,7 @@ fn refresh_tile_cache(g: &mut Game) {
             while i2.wrapping_add(cols) < new_h {
                 i2 = i2.wrapping_add(cols);
             }
-            blit_tile_region(
+            render_tiles_to_buffer(
                 g,
                 i2.wrapping_add(cols),
                 i3,
@@ -311,7 +311,7 @@ fn refresh_tile_cache(g: &mut Game) {
             while i2.wrapping_sub(cols) > new_h {
                 i2 = i2.wrapping_sub(cols);
             }
-            blit_tile_region(g, new_h, i3, i2, i3.wrapping_add(rows));
+            render_tiles_to_buffer(g, new_h, i3, i2, i3.wrapping_add(rows));
         }
         i2 = new_h;
     }
@@ -321,7 +321,7 @@ fn refresh_tile_cache(g: &mut Game) {
             while i3.wrapping_add(rows) < new_af {
                 i3 = i3.wrapping_add(rows);
             }
-            blit_tile_region(
+            render_tiles_to_buffer(
                 g,
                 i2,
                 i3.wrapping_add(rows),
@@ -332,12 +332,12 @@ fn refresh_tile_cache(g: &mut Game) {
             while i3.wrapping_sub(rows) > new_af {
                 i3 = i3.wrapping_sub(rows);
             }
-            blit_tile_region(g, i2, new_af, i2.wrapping_add(cols), i3);
+            render_tiles_to_buffer(g, i2, new_af, i2.wrapping_add(cols), i3);
         }
     }
 }
 
-/// `c.c:(IIII)V` — `blit_tile_region`. Paint tile columns `[i2, i4)` × rows
+/// `c.c:(IIII)V` — `render_tiles_to_buffer`. Paint tile columns `[i2, i4)` × rows
 /// `[i3, i5)` into the tile cache (`f132a`, via a transient Graphics that is the
 /// observable of Java's retained `f133a = f132a.getGraphics()`): black the cell,
 /// then for each layer (2 layers when `w[11] == 0`, else 1) blit the layer's tile
@@ -347,7 +347,7 @@ fn refresh_tile_cache(g: &mut Game) {
 /// non-zero Nokia manipulation (flip/rotate) whose pixel semantics are
 /// reference-gated (R10/D23) — omitted, not guessed. Numeric shape `[irem, imul,
 /// irem, imul, ishr, iand, irem, imul, idiv, irem, imul]`.
-fn blit_tile_region(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32) {
+fn render_tiles_to_buffer(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32) {
     let tw = g.world.tile_w;
     let th = g.world.tile_h;
     let cols = g.canvas.cache_cols; // X

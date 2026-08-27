@@ -580,7 +580,7 @@ pub fn draw_sprite_frame(g: &Game, gfx: &mut Graphics, x: i32, y: i32, sprite: i
 /// is reference-gated inside `draw_sprite`, R10/D23). `i5` is the ignored scale
 /// slot. Shape `[isub, isub]` (the two camera subtractions).
 #[allow(clippy::too_many_arguments)]
-pub fn blit_sprite_world(
+pub fn draw_sprite_frame_world(
     g: &Game,
     gfx: &mut Graphics,
     x: i32,

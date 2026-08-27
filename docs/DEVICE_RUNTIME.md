@@ -33,7 +33,13 @@ Usage counts (baseline) in parentheses.
   reject malformed bytes / out-of-range regions as typed `IllegalArgument` /
   `ArrayIndexOutOfBounds` (R10), never a panic. The `Image`-to-`Image` region/
   transform overload (a sub-image with a Nokia flip/rotate) stays deferred with
-  the DirectGraphics blit semantics.
+  the DirectGraphics blit semantics. **The offscreen render-to-texture path is
+  exercised (increment 19):** the in-world tile cache (`c.K`
+  `alloc_camera_tile_buffer`) is a `createImage(w, h)` mutable Image; the tile
+  renderer (`c.c`) paints into it through a transient `Graphics` created over it
+  (Java's retained `getGraphics()`), and the world paint (`c.p`) blits it back
+  onto the screen `Graphics` with the identity `drawImage(image, x, y, TOP|LEFT)`
+  — no new API, just the existing mutable-Image / Graphics / `drawImage` surface.
 - `javax.microedition.lcdui.Font` (10) + `getFont`/`getDefaultFont` — the system
   font. NOTE: most game text is drawn from the BITMAP glyph atlas via the `.lng`
   glyph-index tables (R11); `Font` is used for metrics/UI chrome. **IMPLEMENTED**

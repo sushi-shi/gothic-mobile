@@ -35,7 +35,7 @@ use gothic_game_xlat::world::{
     alloc_camera_tile_buffer, alloc_entity_spatial_grid, build_entity_table, read_map_section,
     read_pack_header,
 };
-use gothic_game_xlat::world_paint::{render_frame, render_world_simple};
+use gothic_game_xlat::world_paint::{render_frame, render_overworld};
 use gothic_game_xlat::Game;
 
 use gothic_me::graphics::Graphics;
@@ -297,12 +297,12 @@ fn simple_render_path_paints_the_player() {
     {
         let mut gfx = Graphics::new(&mut tiles_only);
         // Tile background alone (the shared c.p), no player.
-        gothic_game_xlat::world_paint::tile_background(&mut g, &mut gfx);
+        gothic_game_xlat::world_paint::blit_tile_buffer(&mut g, &mut gfx);
     }
     let mut with_player = Image::create_mutable(W, H);
     {
         let mut gfx = Graphics::new(&mut with_player);
-        render_world_simple(&mut g, &mut gfx); // c.q: tiles + player sprite 134
+        render_overworld(&mut g, &mut gfx); // c.q: tiles + player sprite 134
     }
 
     // The player added foreground pixels that the tile-only frame does not have.
