@@ -499,6 +499,29 @@ pub struct GameCanvas {
     /// (`a.f`) allocates alongside `npc_entities` (`new int[count][]`, jagged: rows
     /// start empty/`null` and are filled by the `c` sim, not the parser).
     pub creature_aux: Vec<Vec<i32>>,
+    /// `c.f118x: [[I` (11 cols) — the exit/portal placement table filled by
+    /// `read_placement_exits` (`a.h`). Each record is a fixed 9-byte frame, then
+    /// derived tile coordinates (`>>12`/`%4096` of `b*4096 ± (b*4096)/tile_w`) and
+    /// RNG-seeded runtime state; sized exactly `count`. Merged into the master
+    /// entity table `a.d` alongside the categories/objects/items.
+    pub placement_exits: Vec<Vec<i32>>,
+    /// `c.i: [[I` (9 cols) — placement category 0 (`read_placement_category`
+    /// `a.a:(DIS,0)`), sized `count + tally_b + 15`; its rows link the `def_e`
+    /// table (`c.a` flag bit 6/64). Distinct from the tile size `a.i:I`.
+    pub placement_category_0: Vec<Vec<i32>>,
+    /// `c.n: [[I` (9 cols) — placement category 1 (`a.a:(DIS,1)`), sized
+    /// `count + tally_l + 15`; rows link the `def_p` table (flag bit 7/128).
+    pub placement_category_1: Vec<Vec<i32>>,
+    /// `c.f121y: [[I` (8 cols) — placement category 2 (`a.a:(DIS,2)`), sized
+    /// `count + tally_k + 15`; rows link the `def_h` table (flag bit 13/8192).
+    pub placement_category_2: Vec<Vec<i32>>,
+    /// `c.f174n: Z` (init false) — a world/sim flag reset each frame by the `c`
+    /// update and set by `read_placement_exits` when a `b6 == 5` exit lands under
+    /// the `level_bitmask_n` bit; the `c` sim later reads it to force per-entity
+    /// state decay (`update_npcs`). Written here by the exits parser (a behavioral
+    /// home like the placement tallies); its full read semantics are a `c`-sim
+    /// boundary. Low confidence.
+    pub world_flag_n: bool,
 
     // --- per-level progress bitmasks (serialized) ---
     /// `c.D: [I` — per-level progress bitmask.

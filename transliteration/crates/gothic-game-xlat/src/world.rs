@@ -47,8 +47,8 @@
 
 use crate::game::Game;
 use crate::jio::ByteSource;
-use crate::shell_random::random_below;
-use gothic_jvm::{java_div, JavaError};
+use crate::shell_random::{random_below, random_in_range};
+use gothic_jvm::{java_div, java_rem, JavaError};
 
 /// A recorded boundary: a translated method whose deep callees pull in the `c`
 /// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
@@ -572,9 +572,10 @@ pub fn read_packed_int_table(
 /// reads its tile table via [`read_int_table`], and returns it. Maps past the
 /// directory return `None`.
 ///
-/// The `read_placement_tables` (`a.b`) call after the tile table is a recorded
-/// NO-OP boundary (D16); the method returns the tile table on the next line, so
-/// the returned grid is unaffected.
+/// The `read_placement_tables` (`a.b`) call after the tile table decodes the ten
+/// per-map placement tables (D16 retired, increment 9); the method returns the
+/// tile table on the next line, so the returned grid is unaffected while the
+/// placement body is consumed to the section boundary.
 pub fn read_map_section(
     g: &mut Game,
     n: i32,
@@ -626,7 +627,7 @@ pub fn read_map_section(
         let s = dis.read_short()? as i32; // section_len
         if i == n {
             let grid = read_int_table(g, dis, true)?;
-            read_placement_tables(g, dis); // a.b — still the D16 no-op (not yet wired)
+            read_placement_tables(g, dis)?; // a.b — decode the placement body (D16 retired)
             return Ok(Some(grid));
         }
         dis.skip(s as i64);
@@ -957,30 +958,347 @@ pub fn read_placement_blobs(g: &mut Game, dis: &mut ByteSource) -> Result<(), Ja
     Ok(())
 }
 
-/// `a.b:(Ljava/io/DataInputStream;)V` — `read_placement_tables`. RECORDED BOUNDARY
-/// (D16), still a NO-OP. It calls its ten sub-parsers in stream order —
-/// `f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2), n, k, j`. Increment 8 ported
-/// six of them (`f/g/a(DIS)/n/k/j`, exposed as `read_placement_*`), but the 4th–7th
-/// (`read_placement_category` `a.a:(DIS,I)V`, thrice, and `read_placement_exits`
-/// `a.h`) are unported and interleave BEFORE `n/k/j`, so the full sequence cannot
-/// be wired byte-exactly yet. Left a no-op: [`read_map_section`] returns its tile
-/// table on the line immediately after this call, so the returned grid is
-/// unchanged; the oracle drives the ported prefix directly from that cursor.
-/// Wiring (and whole-body byte-exact consumption) lands with category + exits in
-/// increment 9.
-pub fn read_placement_tables(_g: &mut Game, _dis: &mut ByteSource) {
-    // Intentionally empty — see the doc comment (D16); category (a.a:(DIS,I)V) and
-    // exits (a.h) must be ported before the ten-parser sequence can be wired.
+/// `c.a:([I)[I` — `entity_descriptor`. Returns the definition-table row an
+/// entity/placement record points at, selected by the first set def-flag bit in
+/// `row[3]`. The def index is `row[4]` for every table except `npc_defs` (bit 32),
+/// which is keyed by the creature def slot `row[11]`. `None` mirrors the Java
+/// `null` when no def flag is set. Field homes resolved by descriptor + the
+/// `read_def_*` write targets (R4): bit 32 `c.f112a` = `npc_defs`, 64 `c.f113e` =
+/// `def_e`, 128 `c.f114p` = `def_p`, 256 `c.r` = `def_r`, 512 `c.f117c` = `def_c`,
+/// 4096 `c.f119w` = `def_w`, 8192 `c.h` = `def_h`, 1024 `c.u` = `def_u`.
+fn entity_descriptor<'a>(g: &'a Game, row: &[i32]) -> Option<&'a Vec<i32>> {
+    let flags = row[3];
+    if (flags & 32) != 0 {
+        return Some(&g.canvas.npc_defs[row[11] as usize]);
+    }
+    if (flags & 64) != 0 {
+        return Some(&g.canvas.def_e[row[4] as usize]);
+    }
+    if (flags & 128) != 0 {
+        return Some(&g.canvas.def_p[row[4] as usize]);
+    }
+    if (flags & 256) != 0 {
+        return Some(&g.canvas.def_r[row[4] as usize]);
+    }
+    if (flags & 512) != 0 {
+        return Some(&g.canvas.def_c[row[4] as usize]);
+    }
+    if (flags & 4096) != 0 {
+        return Some(&g.canvas.def_w[row[4] as usize]);
+    }
+    if (flags & 8192) != 0 {
+        return Some(&g.canvas.def_h[row[4] as usize]);
+    }
+    if (flags & 1024) != 0 {
+        return Some(&g.canvas.def_u[row[4] as usize]);
+    }
+    None
+}
+
+/// `a.b:([IIIII)I` — `combat_roll`. Draws one weighted `def_g` (`c.f120g`) entry
+/// into `row[i5]` (packed `magnitude | row-index`) and returns the residual
+/// budget `i2 - magnitude`. `i2` is a budget capped at 10 (early-out at ≤ 0);
+/// candidates are the `def_g` rows whose col 1 == `i3` and whose col 4 has bit
+/// `i4` set — one is chosen uniformly (`HG.b(1, count)`), its magnitude scaled by
+/// `HG.b(1, cap) * col2`. Reads only `def_g` + the RNG. R8: `wrapping_mul` for the
+/// magnitude, `pack_lo_hi` for the `(short)`-narrowed pack, `wrapping_sub` residual.
+fn combat_roll(g: &mut Game, row: &mut [i32], i2: i32, i3: i32, i4: i32, i5: usize) -> i32 {
+    let mut i6 = 0i32;
+    let mut i7 = i2;
+    if i2 > 10 {
+        i7 = 10;
+    } else if i7 <= 0 {
+        return 0;
+    }
+    for i8 in 0..g.canvas.def_g.len() {
+        if (g.canvas.def_g[i8][4] & 1i32.wrapping_shl(i4 as u32)) != 0
+            && g.canvas.def_g[i8][1] == i3
+        {
+            i6 = i6.wrapping_add(1);
+        }
+    }
+    if i6 <= 0 {
+        return 0;
+    }
+    let target = random_in_range(g, 1, i6);
+    let mut i9 = 0i32;
+    for i10 in 0..g.canvas.def_g.len() {
+        if (g.canvas.def_g[i10][4] & 1i32.wrapping_shl(i4 as u32)) != 0
+            && g.canvas.def_g[i10][1] == i3
+        {
+            i9 = i9.wrapping_add(1);
+            if i9 == target {
+                let magnitude = random_in_range(g, 1, i7).wrapping_mul(g.canvas.def_g[i10][2]);
+                row[i5] = pack_lo_hi(magnitude, i10 as i32);
+                return i2.wrapping_sub(magnitude);
+            }
+        }
+    }
+    0
+}
+
+/// `a.c:([I)V` (jadx `m49c`) — `roll_placement_loot`. Rolls a category record's
+/// two loot slots (cols 6 and 7) from the `def_g` pool via [`combat_roll`], then
+/// flags the row generated (`|= 0x20000`). The loot budget seed is
+/// `player_state[18]` floored at 5; the def-flag bit picks the pool index `i4`
+/// (0/1/2 for the `def_e`/`def_p`/`def_h`-linked categories). A `HG.b(0, 100)`
+/// roll chooses one slot, the other, or both (chaining the residual budget).
+fn roll_placement_loot(g: &mut Game, row: &mut [i32]) {
+    let seed = g.canvas.player_state[18];
+    let budget = if seed < 5 { 5 } else { seed };
+    let pool = if (row[3] & 64) != 0 {
+        0
+    } else if (row[3] & 128) != 0 {
+        1
+    } else if (row[3] & 8192) != 0 {
+        2
+    } else {
+        0
+    };
+    let roll = random_in_range(g, 0, 100);
+    if roll < 50 {
+        combat_roll(g, row, budget, 1, pool, 6);
+    } else if roll < 75 {
+        combat_roll(g, row, budget, 0, pool, 7);
+    } else {
+        let residual = combat_roll(g, row, budget, 1, pool, 6);
+        combat_roll(g, row, residual, 0, pool, 7);
+    }
+    row[3] |= 131072;
+}
+
+/// `a.a:(IZ[I)V` — `apply_placement_category_def`. The per-record tail of
+/// [`read_placement_category`]: stamps the def id (col 4), clears the two loot
+/// slots (cols 6/7), copies the linked def's col-10 datum into col 8 when the row
+/// links a `def_e`/`def_p` table (flag bit 64/128, via [`entity_descriptor`]), and — when
+/// the record's generate flag `z2` is set — rolls its loot ([`roll_placement_loot`]).
+fn apply_placement_category_def(g: &mut Game, i2: i32, z2: bool, row: &mut [i32]) {
+    row[4] = i2;
+    row[6] = -1;
+    row[7] = -1;
+    if (row[3] & 64) != 0 || (row[3] & 128) != 0 {
+        row[8] =
+            entity_descriptor(g, row).expect("entity_descriptor: category flag bit 64/128 set")[10];
+    }
+    if z2 {
+        roll_placement_loot(g, row);
+    }
+}
+
+/// `a.a:(Ljava/io/DataInputStream;I)V` — `read_placement_category`. The generic
+/// category-placement reader, run three times (`i2` = 0/1/2) over consecutive
+/// stream segments to fill `c.i` / `c.n` / `c.f121y`. Allocates the table (`count`
+/// rows + the sizing tally `tally_b`/`tally_l`/`tally_k` + 15 reserved runtime
+/// rows), seeds it (`clear_placement_table`), then reads a FIXED 6-byte frame per
+/// record — id byte (col 4), two packed byte-pairs (cols 0 and 5), and a
+/// generate-flag byte (sets `0x20000`) — stamps the category flag bit
+/// (`1 << {6,7,13}`), applies the def/loot tail ([`apply_placement_category_def`]),
+/// and sets `0x10000` from the per-level bitmask (`c.t`/`c.M`/`c.J`). Each record
+/// is detached (`mem::take`) while the def/loot helpers borrow `g`, then replaced.
+pub fn read_placement_category(
+    g: &mut Game,
+    dis: &mut ByteSource,
+    i2: i32,
+) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // byte b2
+    let (cols, cat_bit, rows) = match i2 {
+        0 => (
+            9usize,
+            6u32,
+            count.wrapping_add(g.world.tally_b).wrapping_add(15),
+        ),
+        1 => (
+            9usize,
+            7u32,
+            count.wrapping_add(g.world.tally_l).wrapping_add(15),
+        ),
+        2 => (
+            8usize,
+            13u32,
+            count.wrapping_add(g.world.tally_k).wrapping_add(15),
+        ),
+        _ => unreachable!("read_placement_category: i2 in {{0, 1, 2}}"),
+    };
+    let mut table = vec![vec![0i32; cols]; rows.max(0) as usize];
+    clear_placement_table(&mut table);
+    let map = g.canvas.player_state[11];
+    // Faithful `for (i4 = 0; i4 < b2; i4++)`; i4 also drives the per-level bitmask
+    // bit, so the index is load-bearing (not a plain row iteration).
+    #[allow(clippy::needless_range_loop)]
+    for i4 in 0..count as usize {
+        let mut row = std::mem::take(&mut table[i4]);
+        row[4] = dis.read_i8()? as i32;
+        row[0] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        row[5] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        if dis.read_i8()? as i32 == 1 {
+            row[3] |= 131072;
+        }
+        row[3] |= 1i32.wrapping_shl(cat_bit);
+        apply_placement_category_def(g, row[4], (row[3] & 131072) != 0, &mut row);
+        let bitmask = match i2 {
+            0 => &g.canvas.level_bitmask_t,
+            1 => &g.canvas.level_bitmask_m,
+            _ => &g.canvas.level_bitmask_j,
+        };
+        if map >= 0 && (bitmask[map as usize] & 1i32.wrapping_shl(i4 as u32)) != 0 {
+            row[3] |= 0x10000;
+        }
+        table[i4] = row;
+    }
+    match i2 {
+        0 => g.canvas.placement_category_0 = table,
+        1 => g.canvas.placement_category_1 = table,
+        _ => g.canvas.placement_category_2 = table,
+    }
+    Ok(())
+}
+
+/// `c.h:(I)I` (jadx `m114h`) — `random_door_mask`. Accumulates `i2` independent
+/// coin flips (`HG.e(2) == 1`) into a bitmask (`i2 <= 0` → 0). Pure — RNG only.
+fn random_door_mask(g: &mut Game, i2: i32) -> i32 {
+    let mut mask = 0i32;
+    for i4 in 0..i2 {
+        if random_below(g, 2) == 1 {
+            mask |= 1i32.wrapping_shl(i4 as u32);
+        }
+    }
+    mask
+}
+
+/// `a.h:(Ljava/io/DataInputStream;)V` — `read_placement_exits`. Fills the 11-col
+/// exit/portal table `c.f118x`, sized exactly `count`. Each record is a FIXED
+/// 9-byte frame: id (col 4), four tile bytes `b2..b5`, cols 6/7, a type byte `b6`,
+/// and the high byte of col 8. A closed `b6` switch then derives runtime state
+/// WITHOUT consuming more stream — `b6 <= 0` seeds an animation phase from the
+/// sprite frame count (`sprite_meta[def_w[id][1]*11+5]`) via `HG.e` + `c.m98a`
+/// (`row[10] |= 0x30000`); `b6 == 4/5` packs a random door mask
+/// ([`random_door_mask`]) and a per-map instance id (`tally_e`, stepped by 2), and
+/// `b6 == 5` under the level bitmask sets `world_flag_n`; `b6 == 8` just bumps
+/// `tally_c`. The tile coordinates come from `b2..b5` scaled by the tile size
+/// `a.i` (`tile_w`). R8: each `byte << 12` widens, `java_div` by `tile_w`,
+/// `java_rem` by 4096, `pack_lo_hi` narrows via `(short)`.
+pub fn read_placement_exits(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // int i2 = readByte()
+    g.canvas.placement_exits = vec![vec![0i32; 11]; count.max(0) as usize];
+    for i3 in 0..count as usize {
+        g.canvas.placement_exits[i3][4] = dis.read_i8()? as i32;
+        let b2 = dis.read_i8()? as i32;
+        let b3 = dis.read_i8()? as i32;
+        let b4 = dis.read_i8()? as i32;
+        let b5 = dis.read_i8()? as i32;
+        g.canvas.placement_exits[i3][6] = dis.read_i8()? as i32;
+        g.canvas.placement_exits[i3][7] = dis.read_i8()? as i32;
+        let b6 = dis.read_i8()? as i32;
+        let hi8 = dis.read_i8()? as i32;
+        g.canvas.placement_exits[i3][8] = pack_lo_hi(b6, hi8);
+        if b6 <= 0 {
+            let def_id = g.canvas.placement_exits[i3][4] as usize;
+            let w1 = g.canvas.def_w[def_id][1];
+            let s2 = g.canvas.sprite_meta[w1.wrapping_mul(11).wrapping_add(5) as usize] as i32;
+            if s2 > 1 {
+                g.canvas.placement_exits[i3][10] &= MASK_HI;
+                let phase = random_below(g, s2); // (short) HG.e(s2)
+                g.canvas.placement_exits[i3][10] |= (phase as i16 as i32) & 0xFFFF;
+                // c.m98a(row, true): row[10] |= 0x10000, then (z2) row[10] |= 0x20000.
+                g.canvas.placement_exits[i3][10] |= 0x10000;
+                g.canvas.placement_exits[i3][10] |= 0x20000;
+            }
+        } else if b6 == 4 || b6 == 5 {
+            let e = g.world.tally_e; // a.E, unchanged until the `E += 2` at the branch end
+            let i4 = g.canvas.placement_exits[i3][6];
+            g.canvas.placement_exits[i3][8] &= 0x00FF_FFFF;
+            g.canvas.placement_exits[i3][8] |=
+                (i4 as i8 as i32).wrapping_shl(24) & (0xFF00_0000u32 as i32);
+            g.canvas.placement_exits[i3][6] = 0;
+            g.world.tally_c = g.world.tally_c.wrapping_add(1); // f57c++
+            let door_mask = random_door_mask(g, i4);
+            g.canvas.placement_exits[i3][9] &= 0xFFFF;
+            g.canvas.placement_exits[i3][9] |= (door_mask as i16 as i32).wrapping_shl(16) & MASK_HI;
+            let map = g.canvas.player_state[11];
+            if map >= 0
+                && (g.canvas.level_bitmask_n[map as usize] & 1i32.wrapping_shl(e as u32)) != 0
+            {
+                let def_id = g.canvas.placement_exits[i3][4] as usize;
+                let w1 = g.canvas.def_w[def_id][1];
+                let i5 =
+                    g.canvas.sprite_meta[w1.wrapping_mul(11).wrapping_add(5) as usize] as i32 - 1;
+                g.canvas.placement_exits[i3][10] &= MASK_HI;
+                g.canvas.placement_exits[i3][10] |= (i5 as i16 as i32) & 0xFFFF;
+                if b6 == 5 {
+                    g.canvas.placement_exits[i3][3] |= 0x8000;
+                    g.canvas.world_flag_n = true;
+                }
+            }
+            g.canvas.placement_exits[i3][8] &= 0xFFFF_00FFu32 as i32; // & (-65281)
+            g.canvas.placement_exits[i3][8] |= (e as i8 as i32).wrapping_shl(8) & 0xFF00;
+            g.world.tally_e = e.wrapping_add(2); // E += 2
+        } else if b6 == 8 {
+            g.world.tally_c = g.world.tally_c.wrapping_add(1); // f57c++
+        }
+        g.canvas.placement_exits[i3][10] &= 0x00FF_FFFF;
+        g.canvas.placement_exits[i3][10] |= 0x0100_0000;
+        let tile_w = g.world.tile_w;
+        let i6 = b2
+            .wrapping_shl(12)
+            .wrapping_add(java_div(b4.wrapping_shl(12), tile_w)?)
+            .wrapping_add(2048);
+        let i7 = b3
+            .wrapping_shl(12)
+            .wrapping_sub(java_div(b5.wrapping_shl(12), tile_w)?)
+            .wrapping_add(4096)
+            .wrapping_add(g.canvas.placement_exits[i3][6].wrapping_mul(4096))
+            .wrapping_sub(1);
+        g.canvas.placement_exits[i3][0] = pack_lo_hi(i6 >> 12, i7 >> 12);
+        g.canvas.placement_exits[i3][5] = pack_lo_hi(java_rem(i6, 4096)?, java_rem(i7, 4096)?);
+        let def_id = g.canvas.placement_exits[i3][4] as usize;
+        if g.canvas.def_w[def_id][2] == g.canvas.def_w[def_id][3] {
+            g.canvas.placement_exits[i3][3] |= 0x8000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.b:(Ljava/io/DataInputStream;)V` — `read_placement_tables`. Runs the ten
+/// per-map placement sub-parsers over the map body after the tile table, in the
+/// fixed stream order `f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2), n, k, j`:
+/// creatures, objects, items, category 0, category 1, exits, category 2, markers,
+/// triggers, blobs. Consumes the ENTIRE placement body to the section boundary —
+/// **D16 retired** in increment 9 by landing the last two interleaved parsers
+/// (`read_placement_category` and `read_placement_exits`). [`read_map_section`]
+/// returns its tile table on the line immediately after; the whole-body byte-exact
+/// consumption is proven by `tests/level_build.rs`.
+pub fn read_placement_tables(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    read_placement_creatures(g, dis)?; // a.f
+    read_placement_objects(g, dis)?; // a.g
+    read_placement_items(g, dis)?; // a.a:(DIS)
+    read_placement_category(g, dis, 0)?; // a.a:(DIS,0)
+    read_placement_category(g, dis, 1)?; // a.a:(DIS,1)
+    read_placement_exits(g, dis)?; // a.h
+    read_placement_category(g, dis, 2)?; // a.a:(DIS,2)
+    read_placement_markers(g, dis)?; // a.n
+    read_placement_triggers(g, dis)?; // a.k
+    read_placement_blobs(g, dis)?; // a.j
+    Ok(())
 }
 
 // ===========================================================================
 // Recorded boundaries into the `c` simulation / procedural generator (D17).
 // ===========================================================================
 
-/// `a.o:()V` — `build_entity_table`. RECORDED BOUNDARY: assembles the master
-/// entity table `a.d` from the placement tables (`c.q/c.i/c.n/…`, filled by the
-/// deferred `a.b` sub-parsers) and stamps derived ids via the combat helpers
-/// `a.b:([I)I` / `a.a:([I II)V`. Deferred to increment 4/5.
+/// `a.o:()V` — `build_entity_table`. RECORDED BOUNDARY (increment 10). Now that
+/// the placement decode is complete, its structure is pinned: it allocates the
+/// master entity table `a.d` sized `1 + Σ table lengths`, puts `player_state`
+/// (`c.w`) at `a.d[0]`, then appends each placement table's rows BY REFERENCE in a
+/// fixed order — `npc_entities`(q), `placement_exits`(f118x), `placement_category_0`(i),
+/// `placement_category_1`(n), `placement_objects`(f115l), `placement_items`(f116d),
+/// `placement_category_2`(f121y), `placement_markers`(f122f), then three tables the
+/// placement decode does NOT fill (`c.j`, `c.o`, `c.f244v` — allocated by the level
+/// build / `a.q` reset, still to be mapped) — stamping each row's col 2 (running
+/// index | source index) and a per-source category flag bit into col 3. The copy
+/// loops are pure and portable; the FINAL loop (`for i14: if (d[i14][3] & 0x10000)
+/// == 0 { a.b(row); a.a(row, …) }`) registers each entity into the `c.b` SPATIAL
+/// GRID — the deep boundary. Reached only from `load_map`'s tail, so porting the
+/// copy prefix before the spatial grid + `c.j/c.o/c.f244v` land would orphan it.
 pub fn build_entity_table(_g: &mut Game) {
     boundary!("a.build_entity_table")
 }
@@ -1053,6 +1371,10 @@ mod tests {
             body.push((i & 0x7F) as i8); // lo
             body.push(0); // hi
         }
+        // The ten placement sub-tables (read_placement_tables) after the tile
+        // table: an all-empty body is ten zero count bytes (each parser reads a
+        // zero count and builds no records), consumed to the section boundary.
+        body.extend_from_slice(&[0i8; 10]);
         body
     }
 
@@ -1347,5 +1669,155 @@ mod tests {
         assert_eq!(b[0], vec![1i8, 2, 3]);
         assert_eq!(b[1], Vec::<i8>::new());
         assert_eq!(b[2], vec![-1i8, 127]); // byte[] -> Vec<i8> keeps negatives
+    }
+
+    #[test]
+    fn read_placement_category_frames_rows_links_def_and_flags() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 0; // current map id (indexes the per-level bitmask)
+        g.canvas.level_bitmask_t = vec![0b10]; // bit 1 set -> record 1 flagged (0x10000)
+        g.world.tally_b = 3; // reserved-tail sizing (category 0 uses tally_b)
+        g.canvas.def_e = vec![vec![0i32; 17], vec![0i32; 17]]; // two def_e rows
+        g.canvas.def_e[1][10] = 0x55; // linked datum copied into col 8 for id 1
+
+        let mut body: Vec<i8> = Vec::new();
+        body.push(2); // count = 2 category-0 records
+                      // record 0: id=0, pos0(lo,hi)=(1,2), pos5(lo,hi)=(3,4), generate=0
+        body.extend_from_slice(&[0, 1, 2, 3, 4, 0]);
+        // record 1: id=1, pos0=(5,6), pos5=(7,8), generate=0
+        body.extend_from_slice(&[1, 5, 6, 7, 8, 0]);
+        let mut dis = ByteSource::new(body);
+        let before = dis.pos;
+        read_placement_category(&mut g, &mut dis, 0).unwrap();
+        // Fixed 6-byte framing: count byte + 2 records * 6 = 13 bytes.
+        assert_eq!(dis.pos - before, 1 + 2 * 6);
+
+        let c = &g.canvas.placement_category_0;
+        assert_eq!(c.len(), 2 + 3 + 15); // count + tally_b + 15
+        assert_eq!(c[0].len(), 9); // category 0/1 are 9 columns
+        assert_eq!(c[0][4], 0);
+        assert_eq!(c[0][0], 0x0002_0001); // pack_lo_hi(1, 2)
+        assert_eq!(c[0][5], 0x0004_0003);
+        assert_eq!(c[0][3], 64); // cat bit 6 set; generate clear; bitmask bit 0 clear
+        assert_eq!((c[0][6], c[0][7]), (-1, -1)); // loot slots seeded by the def tail
+        assert_eq!(c[0][8], 0); // def_e[0][10] = 0
+                                // record 1: linked def datum copied via entity_descriptor (bit 64) + bitmask flag.
+        assert_eq!(c[1][4], 1);
+        assert_eq!(c[1][8], 0x55); // def_e[1][10]
+        assert_eq!(c[1][3], 64 | 0x10000); // cat bit + per-level bitmask bit 1
+                                           // A reserved-tail row was cleared to -1 in cols 0 and 4.
+        assert_eq!((c[16][0], c[16][4]), (-1, -1));
+    }
+
+    #[test]
+    fn roll_placement_loot_picks_from_def_g_and_flags_generated() {
+        // The generate-flag tail: fills a category row's loot slots from def_g and
+        // stamps the generated bit. Candidates for BOTH kinds (col1 0 and 1) so a
+        // slot is written whichever way the HG.b(0,100) roll falls (RNG-robust).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[18] = 0; // loot budget floored to 5
+        g.canvas.def_g = vec![vec![0i32; 5], vec![0i32; 5]];
+        g.canvas.def_g[0][1] = 1; // kind 1 (slot 6)
+        g.canvas.def_g[0][4] = 0b1; // pool bit 0
+        g.canvas.def_g[0][2] = 2; // magnitude scale (nonzero -> nonzero packed value)
+        g.canvas.def_g[1][1] = 0; // kind 0 (slot 7)
+        g.canvas.def_g[1][4] = 0b1;
+        g.canvas.def_g[1][2] = 2;
+
+        let mut row = vec![0i32; 9];
+        row[3] = 64; // links pool 0 (i4 = 0)
+        roll_placement_loot(&mut g, &mut row);
+        assert_eq!(row[3] & 131072, 131072); // generated flag stamped
+        assert!(
+            row[6] != 0 || row[7] != 0,
+            "roll_placement_loot wrote no loot slot despite a candidate"
+        );
+    }
+
+    #[test]
+    fn read_placement_exits_frames_records_and_derives_coords() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = -1; // map unset -> the b6==4/5 bitmask branch skips
+        g.world.tile_w = 16; // a.i divisor
+        g.canvas.def_w = vec![vec![0i32; 6], vec![0i32; 6]];
+        g.canvas.def_w[0][2] = 5;
+        g.canvas.def_w[0][3] = 5; // equal cols 2/3 -> 0x8000 flag on col 3
+        g.canvas.def_w[1][1] = 0; // sprite index base
+        g.canvas.def_w[1][2] = 1;
+        g.canvas.def_w[1][3] = 2; // unequal -> no 0x8000
+        g.canvas.sprite_meta = vec![0i16; 16];
+        g.canvas.sprite_meta[5] = 4; // s2 = sprite_meta[def_w[1][1]*11 + 5] = 4 > 1
+
+        let mut body: Vec<i8> = Vec::new();
+        body.push(2); // count = 2 exits
+                      // record 0 (id 0, b6=8): id, b2, b3, b4, b5, col6, col7, b6, hi8
+        body.extend_from_slice(&[0, 1, 1, 0, 0, 0, 7, 8, 0]);
+        // record 1 (id 1, b6=0): the sprite-phase branch (s2 > 1)
+        body.extend_from_slice(&[1, 2, 2, 0, 0, 0, 7, 0, 0]);
+        let mut dis = ByteSource::new(body);
+        let before = dis.pos;
+        read_placement_exits(&mut g, &mut dis).unwrap();
+        // Fixed 9-byte framing: count byte + 2 records * 9 = 19 bytes.
+        assert_eq!(dis.pos - before, 1 + 2 * 9);
+
+        let x = &g.canvas.placement_exits;
+        assert_eq!(x.len(), 2);
+        assert_eq!(x[0].len(), 11);
+        assert_eq!(x[0][4], 0);
+        assert_eq!(x[0][7], 7);
+        // Coord tail (tile_w=16, b4=b5=0): i6 = (1<<12)+0+2048 = 6144 -> >>12 = 1,
+        // %4096 = 2048; i7 = (1<<12)-0+4096+0-1 = 8191 -> >>12 = 1, %4096 = 4095.
+        assert_eq!(x[0][0], pack_lo_hi(1, 1));
+        assert_eq!(x[0][5], pack_lo_hi(2048, 4095));
+        assert_eq!(x[0][3] & 0x8000, 0x8000); // def_w[0][2] == [3]
+        assert_eq!(x[0][10] & 0x0100_0000, 0x0100_0000); // col10 |= 0x01000000 tail
+                                                         // record 1: b6<=0 with s2>1 seeds the phase + m98a bits 0x30000.
+        assert_eq!(x[1][4], 1);
+        assert_eq!(x[1][10] & 0x30000, 0x30000); // c.m98a set 0x10000 | 0x20000
+        assert!((x[1][10] & 0xFFFF) < 4, "phase must be in [0, s2)"); // HG.e(4)
+        assert_eq!(x[1][3] & 0x8000, 0); // def_w[1][2] != [3]
+        assert_eq!(g.world.tally_c, 1); // b6=8 bumped f57c; b6=0 did not
+    }
+
+    #[test]
+    fn read_placement_tables_runs_all_ten_in_order_and_consumes_the_body() {
+        // Wiring smoke test (D16 retired): all-empty placement (ten zero count
+        // bytes) still exercises every sub-parser in sequence — each reads its count
+        // byte and sizes its table from the SHARED tallies, a per-parser fingerprint.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = -1; // no per-level bitmask indexing (all counts 0)
+                                        // Pre-seed the tallies read_map_section would have reset; the object/item/
+                                        // category parsers size their reserved tails from them.
+        g.world.tally_j = 2;
+        g.world.tally_n = 5;
+        g.world.tally_b = 1;
+        g.world.tally_l = 3;
+        g.world.tally_k = 4;
+
+        let body: Vec<i8> = vec![0; 10]; // ten zero count bytes
+        let mut dis = ByteSource::new(body);
+        read_placement_tables(&mut g, &mut dis).unwrap();
+
+        assert_eq!(dis.pos, 10); // every parser consumed exactly its count byte
+        assert_eq!(g.canvas.npc_entities.len(), 0); // creatures (a.f)
+        assert_eq!(g.canvas.placement_objects.len(), 2 + 15); // objects: count(0)+tally_j+15
+        assert_eq!(g.canvas.placement_items.len(), 5); // items: count(0)+tally_n
+        assert_eq!(g.canvas.placement_category_0.len(), 1 + 15); // cat0: count(0)+tally_b+15
+        assert_eq!(g.canvas.placement_category_0[0].len(), 9);
+        assert_eq!(g.canvas.placement_category_1.len(), 3 + 15); // cat1: count(0)+tally_l+15
+        assert_eq!(g.canvas.placement_exits.len(), 0); // exits (a.h)
+        assert_eq!(g.canvas.placement_category_2.len(), 4 + 15); // cat2: count(0)+tally_k+15
+        assert_eq!(g.canvas.placement_category_2[0].len(), 8);
+        assert_eq!(g.canvas.placement_markers.len(), 0); // markers (a.n)
+        assert_eq!(g.canvas.trigger_table.len(), 0); // triggers (a.k)
+        assert_eq!(g.canvas.placement_blobs.len(), 0); // blobs (a.j)
     }
 }

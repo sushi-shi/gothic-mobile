@@ -641,6 +641,80 @@ bitmask allocation order pins `c.f124n/O/f125s/K/t/M/J/f126p` →
   `0x10000` flag (set vs clear bit control); `creature_init` gates on `0x800` and
   bumps `tally_j` (a control asserts no bump without the flag).
 
+## Increment 9 (Phase 3)
+
+**The level build — placement decode is COMPLETE; D16 RETIRED.** The two
+interleaved sub-parsers landed, so `read_placement_tables` (`a.b`) is wired to run
+all ten in the fixed stream order `f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2),
+n, k, j`, and `read_map_section` now consumes the ENTIRE placement body to the
+section boundary.
+
+### a — placement sub-parsers ported (retiring D16 in full)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `a.a:(DIS,I)V` | `read_placement_category` | ported | Generic reader run thrice (`i2`=0/1/2 → `c.i`/`c.n`/`c.f121y`, 9/9/8 cols; sized `count + {tally_b,tally_l,tally_k} + 15`). FIXED 6-byte record: id (col 4), two `pack_lo_hi` byte-pairs (cols 0/5), a generate byte (`0x20000`). Stamps the category bit `1<<{6,7,13}`, applies `apply_placement_category_def`, then the per-level bitmask `0x10000` (`c.t`/`c.M`/`c.J`). Rows detached (`mem::take`) so the def/loot helpers borrow `g`. |
+| `a.a:(IZ[I)V` | `apply_placement_category_def` | ported | Per-record tail: col 4=id, cols 6/7=-1; for bit-64/128 rows copies `entity_descriptor(row)[10]` into col 8; if generate flag → `roll_placement_loot`. |
+| `c.a:([I)[I` | `entity_descriptor` (was boundary) | ported | Flag-bit def dispatch, homes resolved (R4): 32 `npc_defs[row[11]]`, 64 `def_e`, 128 `def_p`, 256 `def_r`, 512 `def_c`, 4096 `def_w`, 8192 `def_h`, 1024 `def_u`, else `None`. |
+| `a.c:([I)V` (m49c) | `roll_placement_loot` | ported | Fills a category row's loot slots (cols 6/7) from `def_g` via `combat_roll`, weighted by `HG.b(0,100)`; budget `player_state[18]` floored at 5; stamps `0x20000`. |
+| `a.b:([IIIII)I` | `combat_roll` | ported | One weighted `def_g` pick into `row[i5]` (`pack_lo_hi(mag, idx)`), residual budget returned; `HG.b` for the pick + magnitude. shape `[iand,ishl,iand,imul,ior,isub]`. |
+| `a.h:(DIS)V` | `read_placement_exits` | ported | 11-col `c.f118x`, sized exactly `count`. FIXED 9-byte record; a closed `b6` switch derives runtime state WITHOUT more reads: `b6<=0` seeds a phase from `sprite_meta[def_w[id][1]*11+5]` via `HG.e` + `m98a` (`row[10]|=0x30000`); `b6==4/5` packs `random_door_mask` + a `tally_e` instance id (stepped by 2), `b6==5` under the level bitmask sets `world_flag_n`; `b6==8` bumps `tally_c`. Coords: each `byte<<12`, `java_div` by `tile_w`, `java_rem` 4096, `pack_lo_hi` narrows. |
+| `c.h:(I)I` (m114h) | `random_door_mask` | ported | `i2` coin flips (`HG.e(2)==1`) accumulated into a mask. Pure RNG. |
+| `c.a:([IZ)V` (m98a) | inlined into `read_placement_exits` | ported | `row[10]|=0x10000`; `if z2 row[10]|=0x20000`. Trivial; not a standalone fn. |
+
+`read_placement_tables` (`a.b`) is now a plain ten-call sequence returning
+`Result`; `read_map_section` calls it with `?`. The synthetic `read_map_section`
+unit test gained an empty (ten zero-count) placement body so the wired decode runs.
+
+### Field-home resolutions (R8, one owner each)
+
+The two collapsed exit/category letters resolve by descriptor + the def-parser
+write targets: `c.a:([I)[I`'s dispatch pins `c.f112a`=`npc_defs`, `c.f113e`=`def_e`,
+`c.f114p`=`def_p`, `c.r`=`def_r`, `c.f117c`=`def_c`, `c.f119w`=`def_w`, `c.h`=`def_h`,
+`c.u`=`def_u` (each confirmed against `a.i/c/l/q/d/p/r/e`). `c.n` now carries THREE
+descriptors — `level_bitmask_n` (`[I`), `placement_category_1` (`[[I`), and the new
+bool `world_flag_n` (`Z`). The exits use `a.i`=`tile_w` as the coord divisor (set by
+`read_packed_int_table` from `player_state[11]`).
+
+### New owner fields (R4)
+
+`GameCanvas` gained `placement_exits` (`c.f118x`), `placement_category_0/1/2`
+(`c.i`/`c.n`/`c.f121y`), and the bool `world_flag_n` (`c.f174n`) — each keyed to its
+`(obf, descriptor)` and promoted to `symbols.toml` (low confidence; game roles
+inferred). `entity_descriptor` reuses the existing `symbols.toml` name (`c.a:([I)[I`,
+high). New named `a`/`c` methods: `apply_placement_category_def`,
+`roll_placement_loot`, `combat_roll`, `random_door_mask`. `validate_symbols --check`
+= **382** named members (+9).
+
+### Increment 9 verification
+
+- **Whole-body byte-exact oracle** (`tests/level_build.rs`, needs `_originals`):
+  loads `/a` (so `sprite_meta` is populated for exits) then the real `"d"`, sets
+  `player_state[11]=map` (as `load_map` does), and runs `read_pack_header` +
+  `read_map_section` for all four sampled maps (0/1/71/143). Asserts (1) the tile
+  grid still equals `dpack`'s cell-for-cell AND (2) the stream cursor lands EXACTLY
+  on the map-body EOF `dpack` reports (`dis.pos == placement_start + placement.len()`,
+  the placement slice's absolute offset in `d`) — the whole placement body consumed
+  to the last byte by the wired `read_placement_tables`. **Proven red** by a
+  one-extra-byte-per-record misframe injected in `read_placement_exits` (the cursor
+  lands off EOF). Negative control: perturbing the leading creature-count byte breaks
+  the exact-EOF landing (a `catch_unwind` treats a shifted-frame error/OOB as broken
+  too). Fails loudly if `_originals` absent.
+- **Unit tests** (`world.rs`, hermetic): `read_placement_category` 6-byte framing +
+  9/8 cols + `tally`-sized tail + `entity_descriptor` col-8 copy + bitmask `0x10000`;
+  `roll_placement_loot` stamps `0x20000` and writes a loot slot from `def_g`;
+  `read_placement_exits` 9-byte framing + coord derivation (`i6/i7` maths) + the
+  `b6<=0` phase branch (`0x30000`) + the `def_w[2]==[3]` `0x8000` flag; and a
+  `read_placement_tables` wiring test proving all ten run in order and consume the
+  body (per-parser reserved-tail fingerprint from the shared tallies).
+
+### Still boundary after increment 9
+
+`build_level` (`a.c:(II)V`), `build_entity_table` (`a.o:()V`), `map_exists`, and
+`try_load_map` (the procedural generator) still call deep into the `c` sim (the
+`c.b` spatial grid + the ~20 `c.*` builders); recorded D17 boundaries. The
+placement DECODE is done — the level BUILD is increment 10.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -706,20 +780,20 @@ observable result is unchanged for valid inputs.
 - **D15 — `w` never resets.** `allocate_audio_player`'s retry counter `w` is
   incremented on a failed allocation but never reset (a preserved latent quirk);
   transliterated faithfully. Unreached on the shipped bank (files exist).
-- **D16 — placement decode is a no-op boundary.** `read_placement_tables`
+- **D16 — placement decode. RETIRED (increment 9).** `read_placement_tables`
   (`a.b:(DIS)V`) and its ten sub-parsers decode per-map placement into `c.*`
-  runtime tables and depend on the `c` simulation (`c.c(i)`, `c.h`, `HG.e`) and on
-  resolving the collapsed `c`-field identities. `read_map_section` calls `a.b`
-  then `return`s the tile table on the very next line, so `read_placement_tables`
-  is modeled as a NO-OP: the returned tile grid is byte-identical to a full
-  placement decode (verified by the oracle). The placement bytes are left
-  unconsumed — harmless, since the method returns immediately. **Increment 8
-  update:** six of the ten sub-parsers are ported (creatures/objects/items/
-  markers/triggers/blobs; see the Increment 8 ledger) and exercised over the real
-  pack by `tests/level_build.rs`. `read_placement_tables` itself stays the no-op
-  because the unported category (`a.a:(DIS,I)V`) and exits (`a.h`) interleave
-  before `n/k/j` in stream order — wiring the full sequence (and asserting
-  whole-body byte-exact consumption) waits on those two, in increment 9.
+  runtime tables. It was modeled as a NO-OP through increment 7 (the returned tile
+  grid was byte-identical to a full decode, since `read_map_section` returns the
+  grid on the next line), then partially ported in increment 8 (six sub-parsers).
+  **Increment 9 finished it:** the last two sub-parsers (`read_placement_category`
+  `a.a:(DIS,I)V` and `read_placement_exits` `a.h`, plus the helpers
+  `entity_descriptor`/`roll_placement_loot`/`combat_roll`/`random_door_mask`) are
+  ported, so `read_placement_tables` is wired to run all ten in stream order and
+  `read_map_section` consumes the ENTIRE placement body. Verified WHOLE-BODY
+  byte-exact against the section boundary `gothic_formats::dpack` reports
+  (`tests/level_build.rs`, all four sampled maps). No longer a boundary. The value
+  computations that reach into the `c` sim proper (`m98a` is inlined; the loot roll
+  is self-contained over `def_g` + RNG) are all local to the parse surface.
 - **D17 — `c`-simulation / generator boundaries.** `set_state`'s dispatch arms for
   states 1/2/5, `load_map`'s post-guard tail, `try_load_map` (the procedural
   generator), `map_exists`, `build_entity_table`, and `build_level` call deep into
@@ -874,27 +948,23 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 8 ported **six of the ten placement sub-parsers** (`a.f/g/a/n/k/j` +
-`creature_init`), decoding creatures/objects/items/markers/triggers/blobs of a
-real map into the runtime tables and validating them over the real `"d"` pack
-(`tests/level_build.rs`). The surviving fronts, **recommended order**:
+Increment 9 finished the placement decode: `read_placement_tables` (`a.b`) is
+wired over all ten sub-parsers and consumes the whole map body byte-exactly (D16
+RETIRED, verified against `gothic_formats::dpack`'s section boundary for maps
+0/1/71/143). The surviving fronts, **recommended order**:
 
-- **Finish the placement decode + wire `read_placement_tables` — the recommended
-  next step.** Port the two interleaved boundaries: `read_placement_category`
-  (`a.a:(DIS,I)V`, thrice) with its per-record helper `a.a:(IZ[I)V` →
-  `c.a:([I)[I` + `c.m49c`, and `read_placement_exits` (`a.h`) with `c.m98a`/
-  `c.m114h`/`HG.e` and the `sprite_meta`/`def_w` lookups (fixed 9-byte records).
-  Then wire `a.b` to call all ten in stream order and retire D16 in full — the
-  headline becomes whole-body byte-exact consumption (`prefix_len ==
-  placement_bytes.len()`, the tile-oracle bar) instead of a structural prefix
-  check. This is directly on top of what increment 8 built.
-- **The level-build driver + entity table (unblocks `load_map` + `boot_engine`'s
-  `engine_build`, and New Game).** `build_level` (`a.c:(II)V`) drives ~20 `c.*`
-  builders and `build_entity_table` (`a.o:()V`) assembles `a.d` from the placement
-  tables via the combat/spatial helpers (`a.b:([I)I`, `a.a:([III)V` → `a.a:([I)`
-  register → `c.b:([IZ)V` spatial grid). Both reach deep `c` and need the spatial
-  grid `c.S` (`tile_render`) + `f59a` allocated first — a larger chunk to sequence
-  after the placement decode is complete.
+- **The level-build driver + entity table — the recommended next step (increment
+  10).** With the placement tables fully decoded, `build_entity_table` (`a.o:()V`)
+  assembles the master entity table `a.d` from them (`npc_entities`/`placement_exits`/
+  `placement_category_0/1/2`/`placement_objects`/`placement_items`, the `a.d` length
+  composition seen at `c.java` ~1419) via the combat/spatial helpers (`a.b:([I)I`,
+  `a.a:([III)V` → `a.a:([I)` register → `c.b:([IZ)V` spatial grid), and
+  `build_level` (`a.c:(II)V`) drives the ~20 `c.*` builders, stepping the progress
+  percent and selecting the region track. Both need the spatial grid `c.S`
+  (`tile_render`) + `f59a` allocated first. **Recommended batch:** port the tile/
+  terrain builders first, commit, and record `c.b` (spatial grid) + the AI/sim
+  builders as boundaries — don't force all twenty. This unblocks `load_map`'s tail,
+  `boot_engine`'s `engine_build`, and New Game.
 - **The menu-action path (`menu_action` / `HG.q:(I)V`).** `select_menu_row` on an
   action row (101/105/106/109) and the soft keys already route into it. Porting its
   menu-only arms (close/back: cases 3/6/8/11) and recording New Game / Continue /

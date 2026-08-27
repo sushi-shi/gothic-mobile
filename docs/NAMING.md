@@ -38,11 +38,11 @@ Verified by `validate_symbols.py` (all resolve to real bytecode members):
 | Class | Fields named / total | Methods named / total | Method confidence (high/med/low) |
 | ----- | -------------------: | --------------------: | -------------------------------- |
 | `HG`  | 52 / 89  | 62 / 101 | 48 / 14 / 0 |
-| `c`   | 51 / 249 | 81 / 305 | 59 / 22 / 0 |
-| `a`   | 8 / 81   | 29 / 99  | 7 / 18 / 4  |
+| `c`   | 56 / 249 | 82 / 305 | 59 / 23 / 0 |
+| `a`   | 8 / 81   | 32 / 99  | 7 / 21 / 4  |
 | `b`   | 8 / 8    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
 | `d`   | 5 / 5    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
-| **Σ** | **124 / 432** | **178 / 515** | **120 / 54 / 4** |
+| **Σ** | **129 / 432** | **182 / 515** | **120 / 58 / 4** |
 
 Fully named: the whole MIDlet **lifecycle**, **save/load** (RMS + int-array
 serialization), **localization** (`{MAIN, DIALOGUE_INITRIA, DIALOGUE_KHORINIS,
@@ -94,10 +94,19 @@ Port bottom-up so a callee is always already ported; consult
   `placement_blobs` `c.b:[[B`, `placement_objects` `c.l:[[I`, `placement_items`
   `c.d:[[I`, `placement_markers` `c.f:[[I`, `creature_aux` `c.b:[[I`; creatures
   reuse `npc_entities` `c.q`), plus the helper `creature_init` (`c.c:(I)I`) and
-  the clear helper `clear_placement_table` (`c.a:([[I)V`). The category (`c.i`/
-  `c.n`/`c.y`) and exits (`c.x`) tables + `a`’s combat/interaction math and the
-  procedural map generator (`try_load_map`'s callees) stay unnamed/boundary until
-  increment 9+.
+  the clear helper `clear_placement_table` (`c.a:([[I)V`). **Increment 9:** the
+  last two sub-parsers landed — `read_placement_category` (`a.a:(DIS,I)V`) and
+  `read_placement_exits` (`a.h`) — so `read_placement_tables` (`a.b`) is wired and
+  the whole placement body is consumed byte-exactly (D16 retired). Their target
+  tables are named: `placement_category_0/1/2` (`c.i`/`c.n`/`c.f121y`, resolved by
+  descriptor against `level_bitmask_n` `c.n:[I` and the new bool `world_flag_n`
+  `c.n:Z`) and `placement_exits` (`c.f118x`). New helpers: `entity_descriptor`
+  (`c.a:([I)[I`, its flag-bit def dispatch resolved), `roll_placement_loot`
+  (`a.c:([I)V` = m49c) → `combat_roll` (`a.b:([IIIII)I`, the `def_g` loot roll),
+  `apply_placement_category_def` (`a.a:(IZ[I)V`), and `random_door_mask`
+  (`c.h:(I)I` = m114h). `a`’s remaining combat/interaction math and the level-build
+  driver (`build_level`/`build_entity_table`) + procedural generator stay boundary
+  until increment 10+.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

@@ -1400,6 +1400,24 @@ descriptor = "(Ljava/io/DataInputStream;)V"
 semantic = "read_placement_blobs"
 evidence = "fills c.b with n length-prefixed raw byte arrays ([i16 len][len bytes]) read straight into byte[]s; the per-map data blobs."
 confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(IZ[I)V"
+semantic = "apply_placement_category_def"
+evidence = "the per-record tail of read_placement_category: stamps the def id (col 4), clears the loot slots (cols 6/7), copies the linked def's col-10 datum into col 8 for def_e/def_p-linked rows (entity_descriptor, flag bit 64/128), and rolls loot (roll_placement_loot) when the generate flag is set."
+confidence = "medium"
+[[classes.a.method]]
+obf = "c"
+descriptor = "([I)V"
+semantic = "roll_placement_loot"
+evidence = "fills a category record's two loot slots (cols 6/7) from the def_g pool via combat_roll, weighted by a HG.b(0,100) roll; loot budget seed is player_state[18] floored at 5; stamps the generated flag 0x20000. jadx m49c."
+confidence = "medium"
+[[classes.a.method]]
+obf = "b"
+descriptor = "([IIIII)I"
+semantic = "combat_roll"
+evidence = "draws one weighted def_g entry into row[i5] (packed magnitude|index) and returns the residual budget; candidates are def_g rows with col1==i3 and col4 bit i4 set, one chosen uniformly (HG.b), magnitude HG.b(1,cap)*col2."
+confidence = "medium"
 
 # ===========================================================================
 # c — the game canvas / engine (the ~151 KB core). Runnable game loop, state
@@ -1541,6 +1559,36 @@ obf = "b"
 descriptor = "[[I"
 semantic = "creature_aux"
 evidence = "per-creature auxiliary table allocated jagged (new int[count][]) alongside npc_entities by read_placement_creatures (a.f); rows filled by the c sim, not the parser. Distinct from placement_blobs (c.b:[[B) and splash_image (c.b:Image)."
+confidence = "low"
+[[classes.c.field]]
+obf = "x"
+descriptor = "[[I"
+semantic = "placement_exits"
+evidence = "11-col exit/portal placement table filled by read_placement_exits (a.h), sized exactly count; a fixed 9-byte record then derives tile coords + RNG-seeded state (entity_descriptor/random_door_mask). Merged into the master entity table a.d."
+confidence = "low"
+[[classes.c.field]]
+obf = "i"
+descriptor = "[[I"
+semantic = "placement_category_0"
+evidence = "9-col category placement table 0 filled by read_placement_category (a.a:(DIS,0)), sized count+tally_b+15; rows link def_e via entity_descriptor (flag bit 64). Distinct from the tile size a.i:I."
+confidence = "low"
+[[classes.c.field]]
+obf = "n"
+descriptor = "[[I"
+semantic = "placement_category_1"
+evidence = "9-col category placement table 1 filled by read_placement_category (a.a:(DIS,1)), sized count+tally_l+15; rows link def_p (flag bit 128). Distinct from level_bitmask_n (c.n:[I) and world_flag_n (c.n:Z)."
+confidence = "low"
+[[classes.c.field]]
+obf = "y"
+descriptor = "[[I"
+semantic = "placement_category_2"
+evidence = "8-col category placement table 2 filled by read_placement_category (a.a:(DIS,2)), sized count+tally_k+15; rows link def_h (flag bit 8192)."
+confidence = "low"
+[[classes.c.field]]
+obf = "n"
+descriptor = "Z"
+semantic = "world_flag_n"
+evidence = "boolean reset each frame by the c update and set by read_placement_exits when a b6==5 exit lands under level_bitmask_n; the sim reads it to force per-entity state decay. Distinct from level_bitmask_n (c.n:[I) and placement_category_1 (c.n:[[I). Full read semantics are a c-sim boundary."
 confidence = "low"
 
 # --- fields: per-level progress bitmasks (all serialized) ------------------
@@ -2302,8 +2350,14 @@ confidence = "medium"
 obf = "a"
 descriptor = "([I)[I"
 semantic = "entity_descriptor"
-evidence = "resolves an entity/item record to its definition row (col 0 name id, col 4 value); used by a.entity_display_name / a.entity_value."
+evidence = "resolves an entity/item record to its definition row (col 0 name id, col 4 value); used by a.entity_display_name / a.entity_value. Flag-bit dispatch resolved (R4): 32 npc_defs, 64 def_e, 128 def_p, 256 def_r, 512 def_c, 4096 def_w, 8192 def_h, 1024 def_u."
 confidence = "high"
+[[classes.c.method]]
+obf = "h"
+descriptor = "(I)I"
+semantic = "random_door_mask"
+evidence = "accumulates i2 independent coin flips (HG.e(2)==1) into a bitmask; read_placement_exits uses it to seed a b6==4/5 exit's door mask (packed into col 9). jadx m114h."
+confidence = "medium"
 [[classes.c.method]]
 obf = "l"
 descriptor = "([I)I"
