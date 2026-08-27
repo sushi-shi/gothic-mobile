@@ -11,14 +11,29 @@ Usage counts (baseline) in parentheses.
 ## Graphics & rendering
 - `javax.microedition.lcdui.Graphics` (75) — the core 2D API: clip, translate,
   `drawImage`, `drawRegion`, `fillRect`, `drawLine`, `setColor`, `drawString`.
-  This is the hot path; model it over an ARGB framebuffer.
+  This is the hot path; model it over an ARGB framebuffer. **IMPLEMENTED**
+  (`graphics.rs`): color/translate/clip (`setClip`/`clipRect` + the `getClipX/Y/
+  Width/Height` accessors), `fillRect`, `drawLine`, `drawRect` (inclusive-edge
+  `w+1 × h+1` outline), `drawImage` (anchor-resolved source-over blit), `setFont`,
+  and `drawString` anchor positioning. The sprite blit clips to a frame rectangle
+  then `drawImage`s the atlas page — the identity (`manipulation 0`) form of the
+  Nokia `DirectGraphics.drawImage`. `drawRegion` and the DirectGraphics
+  flip/rotate/scale blits stay reference-gated (D23).
 - `com.nokia.mid.ui.DirectGraphics` (36) + `DirectUtils.getDirectGraphics` (12)
   — Nokia extended drawing: `drawPixels`/`getPixels` with explicit pixel formats,
   `drawTriangle`, `fillPolygon`, manipulated-image draw (flips/rotations). Model
   the exact TYPE_* pixel formats the game passes; reject unknown formats (R10).
 - `javax.microedition.lcdui.Image` (13) + `createImage` (7) — immutable and
   mutable images; `createImage(w,h)` (offscreen buffer), from bytes (PNG), and
-  the region/transform createImage overloads.
+  the region/transform createImage overloads. **IMPLEMENTED**: `createImage(w,h)`
+  (mutable, `gothic_canvas::Image::create_mutable`); `createImage(byte[])` and
+  `createImage(byte[], off, len)` (`image.rs`, `create_image` /
+  `create_image_region`) decode PNG to ARGB via `EXPAND | STRIP_16` exactly as the
+  production `gothic-content` importer — the paletted/`tRNS` corpus shape — and
+  reject malformed bytes / out-of-range regions as typed `IllegalArgument` /
+  `ArrayIndexOutOfBounds` (R10), never a panic. The `Image`-to-`Image` region/
+  transform overload (a sub-image with a Nokia flip/rotate) stays deferred with
+  the DirectGraphics blit semantics.
 - `javax.microedition.lcdui.Font` (10) + `getFont`/`getDefaultFont` — the system
   font. NOTE: most game text is drawn from the BITMAP glyph atlas via the `.lng`
   glyph-index tables (R11); `Font` is used for metrics/UI chrome. **IMPLEMENTED**
