@@ -96,6 +96,18 @@ pub fn class_init_hg(g: &mut Game) {
     // static int v = 0; static int j = 0 — left at Rust's default (0), matching
     // Java. (menu_flags, menu_selected_index.)
 
+    // static short a = -1 (f40a) — no menu shown yet (current_menu_id).
+    s.current_menu_id = -1;
+    // static int E = s = z = r = y = t = -1 — the two decorative-row cursor sets
+    // start at the -1 sentinel; build_menu_strings resets them each build.
+    s.menu_row2_f0 = -1; // t
+    s.menu_row2_f1 = -1; // s
+    s.menu_row2_f3 = -1; // r
+    s.menu_row3_f0 = -1; // y
+    s.menu_row3_f1 = -1; // E
+    s.menu_row3_f3 = -1; // z
+                         // f43b/f44c/f47a start null; the layout/scroll/height ints start 0 (defaults).
+
     // static final Random a = new Random(); (seedable; production seeds from
     // wall time — a run seeds this deterministically, R3).
     s.rng = crate::jrandom::JavaRandom::default();
@@ -108,6 +120,12 @@ pub fn class_init_c(g: &mut Game) {
     // static byte[] c = new byte[20]  (jadx f106c) — key_up_state, reset to 10 by
     // reset_key_release_state (c.A). Allocated at <clinit>; the elements default 0.
     g.canvas.key_up_state = vec![0i8; 20];
+    // static short[] f = new short[165] (f107f) — 15 layout regions × 11 shorts.
+    g.canvas.scroll_region_table = vec![0i16; 165];
+    // static short[] g = new short[45] (f108g) — 15 font slots × 3 shorts.
+    g.canvas.font_offset_table = vec![0i16; 45];
+    // aC/l (screen_width/height) are set by the c(HG) constructor from
+    // getWidth()/getHeight(), not <clinit>; they default 0 (a host/test supplies).
 }
 
 /// `a.<clinit>` — the World loader statics. The `d`-pack geometry starts at its
