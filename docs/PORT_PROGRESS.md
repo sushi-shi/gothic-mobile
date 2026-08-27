@@ -63,8 +63,9 @@ classes `b`/`d`.
 
 ### Recorded stubs (callees pending their own increment)
 
-Each panics if executed (the ported `b.run`/`d.run` are not exercised until these
-land). They pull in the big `c` simulation or the MMAPI sound engine.
+Each panics if executed. After increment 2 the sound engine is fully ported, so
+`d.run` runs end-to-end; what remains blocks only a *full* `b.run` (its map-load
+callees). They pull in the big `c` simulation or the `a` world loader.
 
 | Source | Semantic | Pulls in |
 | --- | --- | --- |
@@ -72,15 +73,74 @@ land). They pull in the big `c` simulation or the MMAPI sound engine.
 | `c.i:(I)V` | `boot_engine` | c engine boot |
 | `a.a:(III)Z` | `try_load_map` | a world loader |
 | `a.c:(III)V` | `load_map` | a world loader |
-| `HG.b:(I)I` | `sound_state` | MMAPI sound engine |
-| `HG.k:()V` | `stop_all_sounds` | MMAPI sound engine |
-| `HG.m:(I)V` | `request_sound` | MMAPI sound engine |
-| `HG.s:(I)V` | `stop_sound` | MMAPI sound engine |
-| `HG.a:(I)Z` | `advance_sound_chain` | MMAPI sound engine |
-| `HG.u:(I)V` | `play_or_defer_sound` | MMAPI sound engine |
-| `HG.p:()V` | `pause_all_sounds` | MMAPI sound engine |
-| `HG.t:(I)V` | `stop_player` | MMAPI `Player` |
 | `Thread.sleep` | `host_sleep_ms` | host capability |
+
+The MMAPI sound stubs (`sound_state`, `stop_all_sounds`, `request_sound`,
+`stop_sound`, `advance_sound_chain`, `play_or_defer_sound`, `pause_all_sounds`,
+`stop_player`) were RETIRED in increment 2 — see the increment-2 ledger below.
+
+## Increment 2 (Phase 3)
+
+The `HG` **MMAPI sound engine** onto a new `gothic-me` `Player`/`Manager` state
+model (`shell_sound.rs`), retiring every SOUND stub. `gothic-me` grew a `media`
+module: the `Player` lifecycle (`UNREALIZED/REALIZED/PREFETCHED/STARTED/CLOSED`
+projected to the `getState()` integers `100/200/300/400/0`, R10), `Manager`,
+`setMediaTime`/`setLoopCount`/`start`/`stop`/`deallocate`/`close`, and — instead
+of samples — an ordered **host-operation** sink with ONE owner (R9/R4):
+`Create/Realize/Prefetch/SetLoopCount/SetMediaTime/Start/Stop/Deallocate/Close`.
+The transliteration emits these; the host renders them. `Player` references are
+handles into the `MediaRuntime` arena (R10).
+
+**Single-channel semantics (found, not guessed).** The engine is not one channel;
+it is a per-sound `Player[]` funneled through priority arbitration that yields
+one audible sound. `start_sound` takes the max priority among *playing* channels;
+the request starts only if it beats that (`>=` when `sound_priority_ties_win`,
+else `>`). A winner runs `stop_lower_priority_sounds` (and `stop_all_sounds` when
+a player is not yet ready) first; a loser is **ignored** (incumbent keeps
+playing). Rewind is `setMediaTime(0)` before/after `start()` per the
+`rewind_before/after_start` flags — one buffer, never a second stream.
+
+### HG — sound engine (jadx name in parens)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `HG.h:()V` (`h`) | `build_sound_bank` | ported | Hard-coded 34-row table; keeps rows whose file exists. shape `[iinc×4]`. |
+| `HG.l:()V` (`l`) | `init_audio` | ported | Allocates channel arrays, preloads bit0-flagged players (none in the shipped bank), starts the ticker. shape `[iinc,ishr,iand,ishr,iand,imul,idiv,iadd,iinc]`. |
+| `HG.r:(I)V` (`r`) | `allocate_audio_player` | ported | Reuse-or-createPlayer+realize+prefetch(+listener); retry `w<=2`. shape `[iinc,iinc,iadd]` (`w++` static → iadd). |
+| `HG.l:(I)V` (`l int`) | `start_sound` | ported | Priority-arbitrated start + expiry. shape `[iinc,iadd,i2l,ladd,ldiv,ladd]`. `f23k` readiness retry. |
+| `HG.t:(I)V` (`t`) | `stop_player` | ported | stop()+deallocate/close per keep bit1; nulls `f13a[channel]` not `[i3]` (quirk). shape `[ishr,iand]`. |
+| `HG.s:(I)V` (`s`) | `stop_sound` | ported | Route via ticker (bit2/in-game) or direct. shape `[ishr,iand]`. |
+| `HG.k:()V` (`k`) | `stop_all_sounds` | ported | shape `[iinc]`. |
+| `HG.c:(I)V` (`m10c`) | `stop_lower_priority_sounds` | ported | Music-context match on flags bits 3/4. shape `[ishr,iand,ishr,iand,ishr,iand,iinc]`. |
+| `HG.b:(II)V` (`m11b`) | `stop_sound_for` | ported | Channel guard is `> 0` (channel 0 never stopped — quirk). shape `[]`. |
+| `HG.a:(I)Z` (`m12a`) | `advance_sound_chain` | ported | chainNext (col 6) or random group member; reads `f14a[i2][0]` before the `i2>=0` guard (quirk). shape `[ishr,iand,iinc]`. |
+| `HG.m:(I)V` (`m`) | `request_sound` | ported | Context/flag gate; random group pick; ticker vs direct. shape `[ishr,iand,ishr,iand,ishr,iand,iinc]`. |
+| `HG.u:(I)V` (`u`) | `play_or_defer_sound` | ported | Direct start or defer highest-priority via `x`. shape `[]`. |
+| `HG.a:()V` (`m13a`) | `flush_deferred_sound` | ported | shape `[]`. |
+| `HG.p:()V` (`p`) | `pause_all_sounds` | ported | Records `f25a`, stops playing/pending, marks paused. shape `[iinc]`. |
+| `HG.f:()V` (`f`) | `resume_all_sounds` | ported | Shifts expiry by the pause gap, re-requests. shape `[lsub,lcmp,ladd,iinc]`. |
+| `HG.h:(I)I` (`m14h`) | `channel_for_sound` | ported | Match allocation then bank row. shape `[iinc,iinc]`. |
+| `HG.b:(I)I` (`b int`) | `sound_state` | ported | `sound_channel_state` or -1. shape `[]`. |
+| `HG.playerUpdate` | `playerUpdate` | ported | PlayerListener: "stopped"/"endOfMedia" → stop + advance chain. shape `[iinc,iinc]`. |
+| `HG.a:(II)V` (`m29a`) | `set_context` | ported | Radio slots 1/2/5. shape `[i2b]`. |
+| `HG.b:(I)Z` (`m30b`) | `test_context` | ported | Slot 0 = "none of 1/2/5". shape `[]`. |
+
+### b/d re-pointed at the real engine
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `d.b:(I)V` | `stop_track` | ported | Now calls the real `stop_player` (was a stub). |
+| `d.run:()V` | `run` | ported | Split into `run_tick` (one pass) + `run` (the `loop`) — a faithful structural decomposition, so a test drives one tick under a `VirtualClock`. Callees are the real sound engine; runs **end-to-end**. |
+| `b.run:()V` | `run` | ported | Music tail (`sound_state`/`stop_all_sounds`/`request_sound`) is the real engine now; a full `run` still stops at the `a`/`c` loader stubs. `run` now takes a `&dyn Clock` (D9, reached via `request_sound`). |
+
+### New owner fields (not in symbols.toml — behavioral names, D14)
+
+Homes were added to `GameShell` for sound statics not named in the ledger, each
+a real `(obf, descriptor)` HG member. Candidates for `symbols.toml` review:
+`audio_dealloc_mode` (`a:Z`, jadx `f21a`), `audio_no_restart_playing` (`k:Z`),
+`audio_category_stop_rule` (`m:Z`), `audio_alloc_retry` (`w:I`),
+`audio_ready_retry` (`k:I`, jadx `f23k`), `ticker_thread_started` (the `f20a`
+presence bool; the `d` thread itself is collapsed, D6).
 
 ## Recorded deviations
 
@@ -122,6 +182,30 @@ observable result is unchanged for valid inputs.
   the transliteration seeds deterministically (default 0), per the oracle rule to
   seed nondeterminism (R3). Verified against the reference `Random(0)`/`Random(42)`
   sequences.
+- **D12 — MMAPI as host operations (R9).** `javax.microedition.media.Player` is a
+  STATE machine in `gothic-me::media`; each device-visible call records a
+  `HostAudioOp` (play/stop/set-time/…) instead of producing samples. The `Player`
+  lifecycle states project to the exact `getState()` integers the game compares
+  (`0/100/200/300/400`). `Manager.createPlayer(stream, mime)` needs only the
+  resource to EXIST (the bytes are the host's to decode); a missing file leaves
+  the player null exactly as the swallowed `createPlayer` NPE would. Player refs
+  are arena handles (`PlayerId`, R10). Tests assert the emitted op sequence, never
+  audio.
+- **D13 — collapsed ticker thread.** `HG.ticker_thread` (`f20a`) and its
+  `.start()` are collapsed (D6/D7): a `ticker_thread_started` bool models
+  `f20a != null`; the host drives `d.run`'s ticks. `d.run` is split into
+  `run_tick` (one faithful pass) + `run` (the infinite `loop`) so a single tick is
+  testable — no behavior change (the Java loop body IS one tick).
+- **D14 — unnamed sound statics.** Five HG members the sound engine uses are not
+  in `symbols.toml`; they got behavioral names on `GameShell`
+  (`audio_dealloc_mode` `a:Z`, `audio_no_restart_playing` `k:Z`,
+  `audio_category_stop_rule` `m:Z`, `audio_alloc_retry` `w:I`, `audio_ready_retry`
+  `k:I`). All are real `(obf, descriptor)` HG members; each defaults to its
+  `<clinit>` value (false/0) so the shipped happy path is unaffected. Flagged for
+  `symbols.toml` review (naming stays the ledger's authority — R10).
+- **D15 — `w` never resets.** `allocate_audio_player`'s retry counter `w` is
+  incremented on a failed allocation but never reset (a preserved latent quirk);
+  transliterated faithfully. Unreached on the shipped bank (files exist).
 
 ## Verification (this increment)
 
@@ -137,12 +221,34 @@ observable result is unchanged for valid inputs.
 - b/d task state transitions (`level_load_task.rs`, `background_ticker.rs`).
 - Numeric helpers vs hand-computed Java values (`shell_random.rs`, `jrandom.rs`).
 
+### Increment 2 verification
+
+- MMAPI model (`gothic-me::media`): lifecycle-state integers, on-demand
+  prefetch, rewind = `setMediaTime(0)` (one player, not a new process),
+  `setLoopCount`-while-STARTED rejection, closed-player rejection.
+- Sound-engine behavior (`shell_sound.rs`, 10 tests): bank file-existence
+  filtering; on-demand allocate + play-once; the rewind flags emitting
+  `SetMediaTime(0)` before/after `Start`; **single-channel arbitration** — a
+  lower-priority request is ignored, a higher-priority one stops the incumbent
+  then starts (asserting the `Stop`→`Start` host-op order); `advance_sound_chain`
+  routing `chainNext`; the `request_sound` context gate; the radio-slot context
+  register; pause→resume shifting expiry by the gap. Each has an in-test control;
+  the arbitration control was additionally proven red by disabling the guard.
+- **`d.run` end-to-end** (`tests/sound_ticker.rs`, 4 tests, under a
+  `VirtualClock`): the queue-drain tick asks the host to play (asserting the
+  emitted `Start`), the expiry tick stops the host and ends the channel
+  (asserting `Stop` + cleared deadline). Controls: an aborted queue is not
+  drained; a not-in-game tick ignores a due deadline.
+
 ## Gates to wire (I do not edit the Justfile — R14)
 
-Add to the `Justfile`:
+`xlat-test` (from increment 1) now also covers `gothic-game-xlat`'s
+`tests/sound_ticker.rs`; `cargo test --workspace` covers `gothic-me`'s new
+`media` unit tests. No new recipe is required — `xlat-test` and the workspace
+`test`/`check` already run everything. Keep from increment 1:
 
 ```make
-# Strict transliteration unit + behavioral tests.
+# Strict transliteration unit + behavioral tests (now includes the sound ticker).
 xlat-test:
     cargo test -p gothic-game-xlat
 
@@ -151,18 +257,17 @@ xlat-lng-oracle:
     cargo test -p gothic-game-xlat --test lng_oracle
 ```
 
-and add both to `check`. The can-fail proof for the oracle is the internal
-rotation control (`lng_oracle_negative_control_rotation_breaks_agreement`) plus the
-manual one-unit perturbation demonstrated during development. A GATES.md row is
-added below.
+The sound tests need NO `_originals` (they synthesize the resource map), so
+`xlat-test` stays a hermetic gate. Can-fail proofs are the in-test controls plus
+the demonstrated guard-disable perturbation.
 
 ## Next increment
 
-Per the Phase-2 order, the **HG sound engine** (`build_sound_bank`, `init_audio`,
-`allocate_audio_player`, `start_sound`, `stop_player`, `request_sound`,
-`sound_state`, `pause/resume_all_sounds`, `advance_sound_chain`) — this retires
-most of the recorded stubs and lets `b.run`/`d.run` be executed end-to-end. It
-needs `gothic-me` to grow the MMAPI `Player` (single-channel state, R9). Then
-class `a`'s `"d"`-pack loader (`read_map_section`, `read_packed_int_table` — the
-R8 per-operand-widening site — `build_entity_table`, `build_level`), which
-retires `set_state`/`load_map`/`try_load_map`.
+The sound engine is done. Per the Phase-2 order, class **`a`'s `"d"`-pack
+loader**: `read_pack_header`, `read_map_section`, `read_packed_int_table` (the R8
+per-operand-widening site — port straight from the numeric shape),
+`read_entity_defs`, `build_entity_table`, `build_level`, plus `load_map` /
+`try_load_map` / `map_exists`. That retires the `load_map`/`try_load_map` stubs
+and lets a **full `b.run`** execute (its music tail already runs). `set_state` /
+`boot_engine` follow with `c`'s state skeleton. Coordinate the `"d"`-pack section
+shapes with lane `formats-dpack` (FORMATS.md).

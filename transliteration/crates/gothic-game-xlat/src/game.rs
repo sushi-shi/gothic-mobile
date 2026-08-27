@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use crate::jio::{ByteSink, ByteSource};
 use crate::jrandom::JavaRandom;
 use crate::rms::RmsRuntime;
+use gothic_me::media::{MediaRuntime, PlayerId};
 
 /// A Java ME device object reference whose behavior this increment does not yet
 /// model (Player, Image, Graphics, Font, the live sprite-index DataInputStream).
@@ -103,22 +104,28 @@ pub struct GameShell {
     /// `HG.g: I` — count of ints in the color table `/c` (init -1).
     pub color_table_count: i32,
 
-    // --- MMAPI sound engine (skeleton; not ported this increment) ---
-    /// `HG.b: [[I` — 8-column sound definitions.
+    // --- MMAPI sound engine ---
+    /// `HG.b: [[I` (jadx `f12b`) — 8-column sound definitions
+    /// `[logicalId, fileNumber, category, priority, flags, group, chainNext,
+    /// durationMs]`. `None` until `build_sound_bank`.
     pub sound_bank: Option<Vec<Vec<i32>>>,
-    /// `HG.a: [Ljava/lang/Object;` — per-channel `Player`s.
-    pub sound_players: Vec<Option<Unmodeled>>,
-    /// `HG.a: [[I` — per-channel allocation table.
+    /// `HG.a: [Ljava/lang/Object;` (jadx `f13a`) — per-channel `Player` handles
+    /// into [`GameShell::media`] (R10). `None` = no player allocated.
+    pub sound_players: Vec<Option<PlayerId>>,
+    /// `HG.a: [[I` (jadx `f14a`) — per-channel allocation
+    /// `[logicalId, fileNumber, playerIndex, _]`.
     pub sound_channels: Vec<Vec<i32>>,
-    /// `HG.b: [B` — per-channel play-state byte.
+    /// `HG.b: [B` (jadx `f15b`) — per-channel play-state byte (0 playing,
+    /// 1 stopped, 2 ended, 3 paused, 4 pending; -1 unallocated).
     pub sound_channel_state: Vec<i8>,
-    /// `HG.a: [I` — per-channel logical-id backup for pause/resume.
+    /// `HG.a: [I` (jadx `f16a`) — per-channel logical-id backup for pause/resume.
     pub sound_resume_id: Vec<i32>,
-    /// `HG.a: [J` — per-channel expiry deadline (ms).
+    /// `HG.a: [J` (jadx `f17a`) — per-channel expiry deadline (ms).
     pub sound_expiry_ms: Vec<i64>,
-    /// `HG.c: [Ljava/lang/String;` — `{.mid,.amr,.wav,.mp3,.ott,.mmf,.spf,.wav}`.
+    /// `HG.c: [Ljava/lang/String;` (jadx `f18c`) — the extension per category
+    /// `{.mid,.amr,.wav,.mp3,.ott,.mmf,.spf,.wav}`.
     pub audio_extensions: Vec<String>,
-    /// `HG.a: [Ljava/lang/String;` — the parallel MIME types.
+    /// `HG.a: [Ljava/lang/String;` (jadx `f19a`) — the parallel MIME types.
     pub audio_mime_types: Vec<String>,
     /// `HG.u: I` — channel count (= `sound_bank.length`).
     pub sound_channel_count: i32,
@@ -128,9 +135,9 @@ pub struct GameShell {
     pub audio_ready: bool,
     /// `HG.x: I` — deferred sound id (-1 idle).
     pub deferred_sound_id: i32,
-    /// `HG.c: Z` — audio paused.
+    /// `HG.c: Z` (jadx `f24c`) — audio paused.
     pub audio_paused: bool,
-    /// `HG.a: J` — timestamp audio was paused.
+    /// `HG.a: J` (jadx `f25a`) — timestamp audio was paused.
     pub audio_pause_started_ms: i64,
     /// `HG.h: Z` — `>=` vs `>` on priority ties.
     pub sound_priority_ties_win: bool,
@@ -138,8 +145,39 @@ pub struct GameShell {
     pub rewind_before_start: bool,
     /// `HG.p: Z` — rewind after `start()`.
     pub rewind_after_start: bool,
-    /// `HG.b: Z` — route through the deferred id instead of playing now.
+    /// `HG.b: Z` (jadx `f22b`) — route through the deferred id instead of playing
+    /// now.
     pub audio_defer_mode: bool,
+    /// `HG.a: Z` (jadx `f21a`, obf `a:Z`) — audio dealloc/readiness mode. When
+    /// set, `start_sound` also accepts a merely-REALIZED player as ready and
+    /// `stop_player` deallocates the player after stopping. NOT in symbols.toml
+    /// (behavioral name; recorded in PORT_PROGRESS.md). Default false.
+    pub audio_dealloc_mode: bool,
+    /// `HG.k: Z` (jadx `k`, obf `k:Z`) — when set, `request_sound` skips a sound
+    /// already playing on its channel and `stop_sound_for` suppresses a self-stop.
+    /// NOT in symbols.toml (behavioral name). Default false.
+    pub audio_no_restart_playing: bool,
+    /// `HG.m: Z` (jadx `m`, obf `m:Z`) — when set, `stop_sound_for` applies the
+    /// category rule (don't let a category-0 stop a category-7). NOT in
+    /// symbols.toml (behavioral name). Default false.
+    pub audio_category_stop_rule: bool,
+    /// `HG.w: I` (jadx `w`) — `allocate_audio_player` retry counter (retries a
+    /// failed allocation up to twice; never reset — a preserved latent quirk).
+    /// NOT in symbols.toml. Default 0.
+    pub audio_alloc_retry: i32,
+    /// `HG.k: I` (jadx `f23k`, obf `k:I`) — `start_sound` readiness-probe retry
+    /// counter (bounded `< 3`, reset to 0 after the probe loop). NOT in
+    /// symbols.toml. Default 0.
+    pub audio_ready_retry: i32,
+    /// `HG.a: Ld;` (jadx `f20a`, `ticker_thread`) — the `d` background thread
+    /// instance. Under R4/D6 the thread is collapsed into `Game`; this bool is
+    /// `f20a != null` (whether the ticker has been created/started). `.start()` is
+    /// a host concern (D7), so this only gates the "start the ticker" branches.
+    pub ticker_thread_started: bool,
+
+    /// `javax.microedition.media` runtime: the `Player` arena + the single
+    /// host-operation sink the sound engine drives (device surface, R10/R9).
+    pub media: MediaRuntime,
 
     // --- HUD / menu / dialogue presentation (skeleton) ---
     /// `HG.d: Ljava/lang/String;` — current panel title.
