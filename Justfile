@@ -10,7 +10,8 @@ default:
 bootstrap resources:
     nix run .#fetch-resources -- {{quote(resources)}}
     just originals-verify
-    # Phase 1 will add: just classify && just catalog
+    just classify
+    just catalog
 
 # Verify the materialized _originals against builds.toml's sha256/bytes table.
 originals-verify:
@@ -27,6 +28,24 @@ originals-verify-canfail:
 decompile build="":
     python3 tools/java/decompile.py {{build}}
 
+# --- Corpus classification (Phase 1) -----------------------------------------
+
+# Fingerprint the official builds' Java and emit class inventory/deltas.
+classify:
+    python3 tools/corpus/classify.py
+
+# Prove the classify gate can fail (rulebook R3).
+classify-canfail:
+    python3 tools/corpus/classify.py --self-test
+
+# Deduplicate every non-class resource across the official builds.
+catalog:
+    python3 tools/corpus/catalog_resources.py
+
+# Prove the catalog gate can fail (rulebook R3).
+catalog-canfail:
+    python3 tools/corpus/catalog_resources.py --self-test
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.
@@ -39,6 +58,9 @@ test:
 check:
     just originals-verify
     just originals-verify-canfail
+    just classify-canfail
+    just catalog-canfail
+    python3 -m unittest discover -s tools/tests
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace

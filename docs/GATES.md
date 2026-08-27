@@ -39,5 +39,8 @@ house rule from commit 1:
 | Gate | Command | Can-fail proof |
 | --- | --- | --- |
 | Originals provenance | `just originals-verify` | `just originals-verify-canfail` |
+| Java classification | `just classify` | `just classify-canfail` |
+| Resource catalog | `just catalog` | `just catalog-canfail` |
+| Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 15 tests, each paired with a negative control |
 
 New gates append a row here and a can-fail proof beside them.
