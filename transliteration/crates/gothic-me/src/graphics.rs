@@ -1,13 +1,16 @@
 //! `javax.microedition.lcdui.Graphics` over a mutable [`Image`] target.
 //!
-//! Only the unambiguous MIDP operations are implemented here: current color,
-//! integer translation, a clip rectangle, `fillRect`, `drawLine`, and
-//! `drawImage` with anchor resolution. Transformed/region blits
-//! (`drawRegion`) and the Nokia `DirectGraphics` pixel-format and manipulation
-//! operations are pinned against the transliteration reference before
-//! implementation (they decide sprite flips/rotations and must match the
-//! original exactly, not a guess) — see `direct.rs`.
+//! Implemented here: current color, integer translation, a clip rectangle,
+//! `fillRect`, `drawLine`, `drawImage` with anchor resolution, the current
+//! font (`setFont`/`getFont`, see [`crate::font`]), and `drawString` **anchor
+//! positioning** (glyph rasterization deferred — the game draws text from the
+//! atlas). Transformed/region blits (`drawRegion`) and the Nokia
+//! `DirectGraphics` pixel-format and manipulation operations are pinned against
+//! the transliteration reference before implementation (they decide sprite
+//! flips/rotations and must match the original exactly, not a guess) — see
+//! `direct.rs`.
 
+use crate::font::Font;
 use gothic_canvas::{source_over, Image};
 
 // MIDP anchor constants (javax.microedition.lcdui.Graphics).
@@ -17,6 +20,8 @@ pub const LEFT: i32 = 4;
 pub const RIGHT: i32 = 8;
 pub const TOP: i32 = 16;
 pub const BOTTOM: i32 = 32;
+/// The text vertical anchor `BASELINE` (valid for `drawString`, not images).
+pub const BASELINE: i32 = 64;
 /// The MIDP default anchor for `drawImage(img, x, y, 0)` callers that pass
 /// `TOP | LEFT`.
 pub const TOP_LEFT: i32 = TOP | LEFT;
@@ -28,6 +33,7 @@ pub struct Graphics<'a> {
     tx: i32,
     ty: i32,
     clip: Rect,
+    font: Font,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +78,20 @@ impl<'a> Graphics<'a> {
             tx: 0,
             ty: 0,
             clip,
+            font: Font::get_default_font(),
         }
+    }
+
+    /// `setFont(Font)` — the current font used for `drawString` positioning and
+    /// any `Font`-relative metrics. The game sets one of its three `HG` fonts
+    /// before drawing chrome text.
+    pub fn set_font(&mut self, font: Font) {
+        self.font = font;
+    }
+
+    /// `getFont()` — the current font.
+    pub fn font(&self) -> Font {
+        self.font
     }
 
     /// `setColor(int rgb)` — the low 24 bits are RGB; drawing is opaque.
@@ -192,6 +211,23 @@ impl<'a> Graphics<'a> {
         self.blit(img, tlx + self.tx, tly + self.ty, region);
     }
 
+    /// `drawString(str, x, y, anchor)` — resolve the pen origin from the
+    /// current font's metrics and the MIDP text anchor, translate it, and draw.
+    ///
+    /// **Positioning is implemented; glyph rasterization is deferred.** The
+    /// MIDP system font's glyph bitmaps are device-specific and were not
+    /// recovered — and the game draws virtually all of its text from the bitmap
+    /// atlas, using `Font` for metrics/chrome — so this computes and returns the
+    /// resolved top-left pen origin (in translated target space) without
+    /// painting glyphs, rather than guessing pixels. See `docs/DEVICE_RUNTIME.md`
+    /// and the DirectGraphics blit deferral for the same discipline. The origin
+    /// is the load-bearing, testable part of the call.
+    pub fn draw_string(&mut self, s: &str, x: i32, y: i32, anchor: i32) -> (i32, i32) {
+        let (ox, oy) = string_anchor_origin(x, y, s, self.font, anchor);
+        // Glyph rasterization deferred (no recovered system-font glyphs).
+        (ox + self.tx, oy + self.ty)
+    }
+
     /// Internal source-over blit of a source sub-rectangle to target-space
     /// (`dx`, `dy`), clipped to the current clip and both images' bounds.
     fn blit(&mut self, src: &Image, dx: i32, dy: i32, region: Rect) {
@@ -228,6 +264,30 @@ pub fn anchor_top_left(x: i32, y: i32, w: i32, h: i32, anchor: i32) -> (i32, i32
         y - h
     } else if anchor & VCENTER != 0 {
         y - h / 2
+    } else {
+        y // TOP
+    };
+    (ax, ay)
+}
+
+/// Resolve a MIDP `drawString` anchor to the text's top-left pen origin, using
+/// the font's metrics. Horizontal: `LEFT` (default) / `HCENTER` / `RIGHT` over
+/// `stringWidth`. Vertical: `TOP` (default) / `BASELINE` (subtract the baseline
+/// position) / `BOTTOM` (subtract the height). The game passes `TOP|LEFT` (20),
+/// `TOP|HCENTER` (17), and `TOP|RIGHT` (24).
+pub fn string_anchor_origin(x: i32, y: i32, s: &str, font: Font, anchor: i32) -> (i32, i32) {
+    let w = font.string_width(s);
+    let ax = if anchor & RIGHT != 0 {
+        x - w
+    } else if anchor & HCENTER != 0 {
+        x - w / 2
+    } else {
+        x // LEFT
+    };
+    let ay = if anchor & BOTTOM != 0 {
+        y - font.get_height()
+    } else if anchor & BASELINE != 0 {
+        y - font.get_baseline_position()
     } else {
         y // TOP
     };
@@ -272,6 +332,64 @@ mod tests {
         g.draw_image(&src, 1, 1, TOP_LEFT);
         assert_eq!(img.get(1, 1), Some(0xFF00_00FF)); // opaque blue landed
         assert_eq!(img.get(2, 1), Some(0xFFFF_FFFF)); // transparent left white
+    }
+
+    #[test]
+    fn set_font_is_the_current_font_and_default_is_default_font() {
+        let mut img = Image::create_mutable(4, 4);
+        let mut g = Graphics::new(&mut img);
+        assert_eq!(g.font(), Font::get_default_font());
+        let f = Font::get_font(
+            crate::font::FACE_PROPORTIONAL,
+            crate::font::STYLE_BOLD,
+            crate::font::SIZE_LARGE,
+        )
+        .unwrap();
+        g.set_font(f);
+        assert_eq!(g.font(), f);
+    }
+
+    #[test]
+    fn draw_string_resolves_the_anchor_origin_and_honors_translate() {
+        let mut img = Image::create_mutable(64, 64);
+        let mut g = Graphics::new(&mut img);
+        let f = Font::get_font(
+            crate::font::FACE_MONOSPACE,
+            crate::font::STYLE_PLAIN,
+            crate::font::SIZE_MEDIUM,
+        )
+        .unwrap();
+        g.set_font(f);
+        let s = "ABCD"; // width = 4 * 6 = 24 at medium advance
+                        // TOP|LEFT (20): origin is (x, y) plus translate.
+        assert_eq!(g.draw_string(s, 10, 5, TOP | LEFT), (10, 5));
+        // TOP|HCENTER (17): x shifts left by half the width.
+        assert_eq!(g.draw_string(s, 30, 5, TOP | HCENTER), (30 - 12, 5));
+        // TOP|RIGHT (24): x shifts left by the full width.
+        assert_eq!(g.draw_string(s, 30, 5, TOP | RIGHT), (30 - 24, 5));
+        // Translation is applied to the returned target-space origin.
+        g.translate(3, 7);
+        assert_eq!(g.draw_string(s, 10, 5, TOP | LEFT), (13, 12));
+    }
+
+    #[test]
+    fn string_anchor_origin_vertical_modes() {
+        let f = Font::get_font(
+            crate::font::FACE_SYSTEM,
+            crate::font::STYLE_PLAIN,
+            crate::font::SIZE_MEDIUM,
+        )
+        .unwrap();
+        // BASELINE subtracts the baseline position; BOTTOM subtracts the height.
+        assert_eq!(string_anchor_origin(0, 20, "x", f, LEFT | TOP), (0, 20));
+        assert_eq!(
+            string_anchor_origin(0, 20, "x", f, LEFT | BASELINE),
+            (0, 20 - f.get_baseline_position())
+        );
+        assert_eq!(
+            string_anchor_origin(0, 20, "x", f, LEFT | BOTTOM),
+            (0, 20 - f.get_height())
+        );
     }
 
     #[test]

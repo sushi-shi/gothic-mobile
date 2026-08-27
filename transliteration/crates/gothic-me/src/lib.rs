@@ -3,30 +3,44 @@
 //! the Java ME contract. **2D only** (no M3G). See `docs/DEVICE_RUNTIME.md` for
 //! the full API surface the official game uses and the ownership model.
 //!
-//! Implemented so far (the certain, unambiguous render core):
+//! Implemented so far:
 //! - [`Image`] — the ARGB pixel buffer behind `lcdui.Image` (re-exported from the
 //!   neutral `gothic-canvas` crate);
 //! - [`graphics::Graphics`] — `lcdui.Graphics` color/clip/translate/fillRect/
-//!   drawLine/drawImage;
+//!   drawLine/drawImage, plus `setFont` and `drawString` anchor positioning
+//!   (glyph rasterization deferred — the game draws text from the atlas);
+//! - [`font`] — `lcdui.Font` metrics (`getFont`/`getDefaultFont`, `stringWidth`/
+//!   `charWidth`/`charsWidth`, `getHeight`/`getBaselinePosition`) with typed,
+//!   reject-unknown face/style/size constants (R10);
+//! - [`canvas`] — `FullCanvas`/`Display`/`Displayable` and the MIDP serialized
+//!   paint/input queue (R9): the host feeds `key_pressed`/`key_released`/
+//!   `request_repaint`, and an owed paint is dispatched before the next key;
 //! - [`direct`] — the Nokia `DirectGraphics` typed vocabulary (formats and
 //!   manipulations reject unknown values; blit semantics pinned against the
 //!   reference before implementation);
+//! - [`device`] — `DeviceControl` vibration as a host capability (emits ops,
+//!   never a real device poke);
 //! - [`media`] — the MMAPI `Player`/`Manager` state model the `HG` sound engine
 //!   drives: lifecycle states, `setMediaTime`/`setLoopCount`/`start`/`stop`/
 //!   `close`, emitting host operations rather than samples (single-channel
 //!   state, R9).
 //!
 //! Not yet modeled (pinned against the transliteration reference as it reaches
-//! them): `Font` metrics, RMS `RecordStore`, `FullCanvas`/`Display` and the MIDP
-//! serialized paint/input queue (R9), and `DeviceControl` vibration (a host
-//! capability).
+//! them): RMS `RecordStore`; DirectGraphics blit/manipulation pixel semantics;
+//! and system-font `drawString` glyph rasterization (device glyphs unrecovered).
 
+pub mod canvas;
+pub mod device;
 pub mod direct;
+pub mod font;
 pub mod graphics;
 pub mod media;
 
 // The ARGB pixel buffer lives in the neutral `gothic-canvas` crate so the
 // production content pipeline can share it without depending on this
 // transliteration crate. `gothic-me` surfaces it as `lcdui.Image`.
+pub use canvas::{Canvas, CanvasEvent, Display, Displayable, Key};
+pub use device::{DeviceControl, HostDeviceOp};
+pub use font::Font;
 pub use gothic_canvas::{source_over, Argb, Image};
 pub use graphics::Graphics;

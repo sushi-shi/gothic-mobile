@@ -20,19 +20,61 @@ Usage counts (baseline) in parentheses.
   mutable images; `createImage(w,h)` (offscreen buffer), from bytes (PNG), and
   the region/transform createImage overloads.
 - `javax.microedition.lcdui.Font` (10) + `getFont`/`getDefaultFont` — the system
-  font. NOTE: game text is drawn from the BITMAP glyph atlas via the `.lng`
-  glyph-index tables (R11), not from `Font.drawString`; `Font` is used for
-  metrics/UI chrome. Confirm during transliteration.
+  font. NOTE: most game text is drawn from the BITMAP glyph atlas via the `.lng`
+  glyph-index tables (R11); `Font` is used for metrics/UI chrome. **IMPLEMENTED**
+  (`font.rs`): `getDefaultFont`, `getFont(face, style, size)`, `stringWidth`,
+  `charWidth`, `charsWidth`, `getHeight`, `getBaselinePosition`, with typed
+  face/style/size constants that reject unknown values (R10). `HG.a()` builds a
+  `Font[3]` from a `"f"` resource selecting `face ∈ {SYSTEM, MONOSPACE(32),
+  PROPORTIONAL(64)}`, a `BOLD|ITALIC|UNDERLINED` style bitmask, and
+  `size ∈ {MEDIUM(0), SMALL(8), LARGE(16)}`; `c`/`HG` then call `stringWidth`,
+  `charWidth`, `charsWidth`, `getHeight`, and `Graphics.setFont`.
+  - Metric VALUES are a documented placeholder: MIDP fixes the *relationships*
+    (`stringWidth` = Σ `charWidth`; `getBaselinePosition` < `getHeight`) but the
+    exact pixel advances are device-specific and unrecoverable from bytecode.
+    The model uses a fixed per-`size` advance (a monospace metric) — it satisfies
+    additivity exactly and is deterministic. Because game text is atlas-drawn the
+    pixel values do not affect rendered text, only chrome placement. Pin the
+    advance/height/baseline table against the FreeJ2ME-Plus reference only if
+    pixel-exact `Font`-drawn chrome ever needs validating (same discipline as
+    DirectGraphics blit).
+  - `Graphics.setFont`/`Graphics.drawString`: `setFont` and drawString **anchor
+    positioning** are implemented (`graphics.rs`); system-font glyph
+    *rasterization* is deferred (device glyph bitmaps unrecovered; `drawString`
+    returns the resolved pen origin without painting glyphs, rather than guessing
+    pixels).
 
 ## Canvas, display, input
+**IMPLEMENTED** (`canvas.rs`).
 - `com.nokia.mid.ui.FullCanvas` — the game canvas base (fullscreen, no soft-key
-  labels). `c extends FullCanvas implements Runnable`.
-- `Display.getDisplay`, `Displayable`, `Command`, `CommandListener` — lifecycle
-  and command routing. Model the MIDP serialized paint/input queue here (R9):
-  service owed repaints before routing key input; do not rely on a retained
-  framebuffer.
-- `com.nokia.mid.ui.DeviceControl.startVibra` (11) — vibration; a host capability
-  (honest no-op / evdev on desktop, navigator.vibrate on web).
+  labels). `c extends FullCanvas implements Runnable`. Modeled as [`Canvas`]:
+  `getWidth`/`getHeight` (read into `aC`/`l` in `c`'s constructor),
+  `showNotify`/`hideNotify`, and the serial queue below.
+- Key codes (closed set, R10) — from `c.keyPressed`'s switch: `KEY_UP`=-1,
+  `KEY_DOWN`=-2, `KEY_LEFT`=-3, `KEY_RIGHT`=-4, fire/select=-5, `KEY_SOFTKEY1`=-6,
+  `KEY_SOFTKEY2`=-7, plus the ASCII `'0'..'9'` (48–57), `'#'` (35), `'*'` (42);
+  `KEY_SEND`/-10, `KEY_END`/-11 resolve too though the game ignores them.
+  `key_pressed`/`key_released` reject any other code. The game is event-driven —
+  it does NOT call `getKeyStates`/`getGameAction`.
+- `Display.getDisplay(midlet).setCurrent(canvas)` (used by `HG`) — modeled as
+  [`Display`]: `set_current` shows the canvas (`showNotify` + an initial owed
+  paint) so the first serviced event is the paint. `Displayable` is the base
+  trait ([`Canvas`] is the sole implementor). `Command`/`CommandListener` are not
+  reached by `c` (a `FullCanvas` has no soft-key commands).
+- **The MIDP serialized paint/input queue (R9).** A `Canvas` has a single serial
+  event queue. The host feeds `key_pressed(code)` / `key_released(code)` /
+  `request_repaint()` and pulls `poll_event()`. Repaints coalesce to one owed
+  paint (`repaint()` is idempotent). **`poll_event()` returns an owed
+  `CanvasEvent::Paint` BEFORE any queued key** — an owed repaint is serviced
+  before the next key is routed, so a host can never deliver a key ahead of the
+  pending paint (the #1 J2ME-port bug). `service_repaints()` consumes the owed
+  paint synchronously (the game's run loop does `repaint(); serviceRepaints();`).
+  Nothing retains a framebuffer between paints — every `Paint` must fully redraw.
+- `com.nokia.mid.ui.DeviceControl.startVibra` (11) — vibration. **IMPLEMENTED**
+  (`device.rs`): `startVibra(freq, duration_ms)` / `stopVibra` as a host
+  capability that emits `HostDeviceOp`s (like `media`), never a real device poke;
+  rejects `freq ∉ 0..=100` / negative duration (R10). The game calls
+  `startVibra(50, 500)` (and one `1000`).
 
 ## Audio (MMAPI)
 - `javax.microedition.media.Player` (8) + `Manager.createPlayer` +
