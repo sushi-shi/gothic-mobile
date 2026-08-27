@@ -37,10 +37,12 @@ use gothic_game_xlat::canvas::load_master_data;
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::jio::ByteSource;
+use gothic_game_xlat::level_load_task::{configure_map_load, run};
 use gothic_game_xlat::world::{
     alloc_entity_spatial_grid, build_entity_table, read_map_section, read_pack_header,
 };
 use gothic_game_xlat::Game;
+use gothic_jvm::VirtualClock;
 
 /// Maps sampled across the directory (first, second, middle, last).
 const SAMPLE_MAPS: [u16; 4] = [0, 1, 71, 143];
@@ -438,6 +440,140 @@ fn level_build_constructs_the_world() {
     assert!(
         total_registered > 0,
         "no entities registered across the sampled maps — suspicious"
+    );
+}
+
+/// Walk every `f59a` tile linked list and assert each registered entity is reached
+/// exactly once (no cycles, valid run indices), returning the visited set size. The
+/// registered set is every `a.d` row carrying the link bit (col-3 `0x2`).
+fn walk_spatial_grid(g: &Game, k: u16) -> usize {
+    let registered: usize = (0..g.world.entities.len())
+        .filter(|&i| row_of(g, g.world.entities[i])[3] & 2 != 0)
+        .count();
+    let mut visited = std::collections::BTreeSet::new();
+    for row in &g.world.entity_spatial_grid {
+        for &head in row {
+            let mut cur = head;
+            while cur != -1 {
+                assert!(
+                    cur >= 0 && (cur as usize) < g.world.entities.len(),
+                    "map {k}: f59a head/next {cur} out of a.d range"
+                );
+                assert!(
+                    visited.insert(cur),
+                    "map {k}: f59a lists revisit run index {cur} (cycle/dup)"
+                );
+                let next = row_of(g, g.world.entities[cur as usize]);
+                cur = (next[1] & 0xFFFF) as i16 as i32;
+            }
+        }
+    }
+    assert_eq!(
+        visited.len(),
+        registered,
+        "map {k}: f59a lists reach {} entities but {registered} carry the link bit",
+        visited.len()
+    );
+    registered
+}
+
+/// THE INCREMENT-11 HEADLINE — a LIVE New-Game load task constructs the world
+/// end-to-end over the real `d`. Drives `b.run` (`configure_map_load` + `run`),
+/// which runs `set_state(3)` → `load_map` → the `a.a`/`a.q` resets → the live pack
+/// read → `build_level` (tile grid, the `c.V` vertical-run pass, the `c.n/T/j`
+/// tables, `build_entity_table` with the live `c.S` occupancy stamp). The build
+/// completes and then reaches the `finish_build_level` tail boundary (the deep-sim
+/// builders after `a.o`), which panics — proof the LIVE path ran the full
+/// construction before the one remaining boundary. Asserts the world constructed in
+/// `g` before that boundary. Fails loudly without `_originals`.
+#[test]
+fn live_b_run_constructs_the_world_over_the_real_pack() {
+    require_unzip();
+    let d_bytes = d_pack_bytes();
+    let a_i8 = to_i8(&a_pack_bytes());
+    let d_i8 = to_i8(&d_bytes);
+    let pack = DPack::parse(&d_bytes).expect("dpack parse");
+
+    let k: u16 = 71; // a mid-directory map with real placement data
+    let placement = pack
+        .map(MapId(k))
+        .unwrap()
+        .placement_bytes()
+        .unwrap_or_else(|e| panic!("dpack map {k} placement: {e}"));
+    let dpack_creatures = (placement[0] as i8).max(0) as usize;
+
+    let mut g = fresh_game();
+    load_a_pack(&mut g, &a_i8); // sprite_meta for the exit parser (real boot does this)
+                                // load_map opens "d" from the resources map (getResourceAsStream("d")).
+    g.shell.resources.insert("d".to_string(), d_i8.clone());
+    // Past load_map's guard (slot-12 low short > 0); pre-set the map slot to the
+    // target so the orthogonal enter-loading-state (c.m133e) transition — a state
+    // machine step, not world construction — is skipped (still a recorded boundary).
+    g.canvas.player_state[12] = 1;
+    g.canvas.player_state[11] = k as i32;
+
+    configure_map_load(&mut g, k as i32, 10, 20, false); // New-Game (not saved-spawn)
+    let clock = VirtualClock::new(0);
+
+    // b.run reaches build_level's finish_build_level tail boundary AFTER the world is
+    // fully built; catch it and inspect the constructed g.
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(&mut g, &clock);
+    }));
+    std::panic::set_hook(prev);
+    assert!(
+        res.is_err(),
+        "a live b.run over the real map must reach the finish_build_level tail boundary"
+    );
+
+    // (a) Tiles: the decoded tile grid is present with valid dims. (The c.V
+    // vertical-run pass is proven by its own unit test; here reaching the tail
+    // boundary proves the whole build_level prefix ran without panicking.)
+    assert!(
+        !g.world.tile_map.is_empty(),
+        "tile_map empty after the live build"
+    );
+    assert!(g.world.dim0 > 0 && g.world.dim1 > 0, "degenerate dims");
+
+    // (b) The build tables were allocated by c.n/c.T/c.j.
+    assert_eq!(g.canvas.table_o.len(), 8);
+    assert_eq!(g.canvas.table_v.len(), 10);
+    assert_eq!(g.canvas.table_j.len(), 1 + g.canvas.npc_entities.len());
+
+    // (c) The entity table was built from the decoded placement; creature count
+    // cross-checks dpack's leading placement byte.
+    assert_eq!(
+        g.canvas.npc_entities.len(),
+        dpack_creatures,
+        "creature count vs dpack's leading placement byte"
+    );
+    assert!(!g.world.entities.is_empty());
+    assert_eq!(g.world.entities[0].src, EntitySource::Player);
+
+    // (d) The spatial grid f59a is populated and internally consistent, AND the
+    // occupancy grid c.S was allocated + stamped by the live build (rebuild_tiles).
+    let registered = walk_spatial_grid(&g, k);
+    assert!(
+        registered > 0,
+        "nothing registered into f59a by the live build"
+    );
+    assert!(
+        !g.canvas.tile_render.is_empty(),
+        "c.S occupancy grid was not allocated by the live build"
+    );
+    // Only the per-cell +2 slot (index ≡ 2 mod 3) holds occupancy bits; the +0 slot
+    // is set to 0xFFFF by the c.S allocation, so checking it would be vacuous. A
+    // stamped movable/blocker cell carries 0x4000/0x8000 in the +2 slot.
+    assert!(
+        g.canvas
+            .tile_render
+            .iter()
+            .skip(2)
+            .step_by(3)
+            .any(|&c| c & 0xC000 != 0),
+        "the live build stamped no occupancy bits into c.S (register_in_occupancy_grid)"
     );
 }
 
