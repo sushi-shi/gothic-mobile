@@ -107,6 +107,19 @@ grid (`live_player_walks_on_the_real_world`, proven red). `symbols.toml` 417;
 switch, in progress, sliced), then combat/dialogue/screens/campaign, then the
 reference-gated pixel bits (sprite flips D23, bitmap text D25).
 
+## 2026-08-28 — MILESTONE: gameplay is VISIBLE (AI sim + in-game render)
+
+Phase 3 increments 13–19 landed the AI sim and the in-game render. `update_npcs`'
+common-creature path is essentially complete: init → predicates → acquire →
+melee attack (damage → death → despawn) → pursue (A* divert) → leash/reposition
+→ flee. And `render_frame` (`c.f`) now paints the in-world frame: the real tile
+world (23 distinct colours over map 71) + the player sprite
+(`tests/first_ingame_frame.rs`, proven red). So: boot → menu → New Game →
+**rendered world** → walk → NPCs aggro/attack/die. `symbols.toml` 457; ~130 xlat
+tests. Reference-gated/boundary remnants: the full NPC entity render + sprite-anim
+tables (D37), tile & sprite flip/rotate blits (D38/D23), ranged/projectile
+combat, HUD, player firing, dialogue, the pause/inventory screens, campaign.
+
 ## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,

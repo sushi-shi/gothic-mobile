@@ -95,6 +95,12 @@ xlat-lng-oracle:
 first-frame:
     cargo test -p gothic-game-xlat --test first_frame
 
+# The first IN-GAME frame: New Game -> construct the world -> paint the tile world
+# + player into a framebuffer and assert real pixels. Fails on a blank/clear-only
+# frame (R3). Fails if _originals absent.
+first-ingame-frame:
+    cargo test -p gothic-game-xlat --test first_ingame_frame
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.
