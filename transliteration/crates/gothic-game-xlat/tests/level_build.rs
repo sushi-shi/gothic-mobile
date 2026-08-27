@@ -35,8 +35,11 @@ use std::process::Command;
 use gothic_formats::dpack::{DPack, MapId};
 use gothic_game_xlat::canvas::load_master_data;
 use gothic_game_xlat::class_init_all;
+use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::jio::ByteSource;
-use gothic_game_xlat::world::{read_map_section, read_pack_header};
+use gothic_game_xlat::world::{
+    alloc_entity_spatial_grid, build_entity_table, read_map_section, read_pack_header,
+};
 use gothic_game_xlat::Game;
 
 /// Maps sampled across the directory (first, second, middle, last).
@@ -281,5 +284,214 @@ fn level_build_whole_body_negative_control_perturbed_count_breaks_eof() {
         !landed_exact,
         "map {k}: perturbing the creature-count byte still consumed to the exact \
          body EOF ({placement_end}) — the whole-body oracle is not content-sensitive"
+    );
+}
+
+/// Resolve an [`EntityRef`] in the master table `a.d` to a copy of its owning row,
+/// via the public owner tables — the same view `build_entity_table` stamps (R4).
+fn row_of(g: &Game, r: EntityRef) -> Vec<i32> {
+    match r.src {
+        EntitySource::Player => g.canvas.player_state.clone(),
+        EntitySource::Npc => g.canvas.npc_entities[r.row].clone(),
+        EntitySource::Exit => g.canvas.placement_exits[r.row].clone(),
+        EntitySource::Cat0 => g.canvas.placement_category_0[r.row].clone(),
+        EntitySource::Cat1 => g.canvas.placement_category_1[r.row].clone(),
+        EntitySource::Object => g.canvas.placement_objects[r.row].clone(),
+        EntitySource::Item => g.canvas.placement_items[r.row].clone(),
+        EntitySource::Cat2 => g.canvas.placement_category_2[r.row].clone(),
+        EntitySource::Marker => g.canvas.placement_markers[r.row].clone(),
+        EntitySource::TableJ => g.canvas.table_j[r.row].clone(),
+        EntitySource::TableO => g.canvas.table_o[r.row].clone(),
+        EntitySource::TableV => g.canvas.table_v[r.row].clone(),
+    }
+}
+
+/// Decode a real map's placement body, then run the level-build driver's entity
+/// stage (`alloc_entity_spatial_grid` = `a.f`, `build_entity_table` = `a.o`) and
+/// return the constructed `Game`. This is exactly what `build_level` runs after
+/// its (boundary) terrain builders.
+fn build_world_for(g: &mut Game, d_i8: &[i8], k: u16) -> Vec<Vec<i32>> {
+    g.canvas.player_state[11] = k as i32;
+    let mut dis = ByteSource::new(d_i8.to_vec());
+    read_pack_header(g, &mut dis).expect("read_pack_header");
+    let grid = read_map_section(g, k as i32, &mut dis)
+        .expect("read_map_section")
+        .unwrap_or_else(|| panic!("map {k} present"));
+    alloc_entity_spatial_grid(g); // a.f()
+    build_entity_table(g); // a.o()
+    grid
+}
+
+/// THE HEADLINE — constructed world. Over the real `d`, drive the full entity
+/// build for every sampled map and assert the world it constructs: the master
+/// entity table `a.d` composition, the creature count cross-checked against
+/// `gothic_formats::dpack`, and the `f59a` spatial grid — every registered entity
+/// reachable through the tile linked lists exactly once. Fails loudly without
+/// `_originals`.
+#[test]
+fn level_build_constructs_the_world() {
+    require_unzip();
+    let d_bytes = d_pack_bytes();
+    let a_i8 = to_i8(&a_pack_bytes());
+    let d_i8 = to_i8(&d_bytes);
+    let pack = DPack::parse(&d_bytes).expect("dpack parse");
+
+    let mut total_registered = 0usize;
+    for &k in &SAMPLE_MAPS {
+        let placement = pack
+            .map(MapId(k))
+            .unwrap()
+            .placement_bytes()
+            .unwrap_or_else(|e| panic!("dpack map {k} placement: {e}"));
+
+        let mut g = fresh_game();
+        load_a_pack(&mut g, &a_i8);
+        let grid = build_world_for(&mut g, &d_i8, k);
+
+        // Tile grid still round-trips (the build did not disturb it).
+        assert!(!grid.is_empty(), "map {k}: empty tile grid");
+
+        // (1) a.d composition: player + the eight decoded placement tables + the
+        // three (empty on this path) level-build tables, in build order.
+        let expected = 1
+            + g.canvas.npc_entities.len()
+            + g.canvas.placement_exits.len()
+            + g.canvas.placement_category_0.len()
+            + g.canvas.placement_category_1.len()
+            + g.canvas.placement_objects.len()
+            + g.canvas.placement_items.len()
+            + g.canvas.placement_category_2.len()
+            + g.canvas.placement_markers.len()
+            + g.canvas.table_j.len()
+            + g.canvas.table_o.len()
+            + g.canvas.table_v.len();
+        assert_eq!(
+            g.world.entities.len(),
+            expected,
+            "map {k}: master entity table length"
+        );
+        assert_eq!(g.world.entities[0].src, EntitySource::Player);
+
+        // (2) Cross-check the creature count against dpack's first placement byte.
+        let dpack_creatures = (placement[0] as i8).max(0) as usize;
+        assert_eq!(
+            g.canvas.npc_entities.len(),
+            dpack_creatures,
+            "map {k}: creature count vs dpack's leading placement byte"
+        );
+
+        // (3) f59a spatial grid: dims [dim1][dim0], allocated from the decoded map.
+        assert_eq!(
+            g.world.entity_spatial_grid.len(),
+            g.world.dim1.max(0) as usize,
+            "map {k}: f59a row count = dim1"
+        );
+        assert!(
+            g.world.dim0 > 0 && g.world.dim1 > 0,
+            "map {k}: degenerate dims"
+        );
+        assert_eq!(
+            g.world.entity_spatial_grid[0].len(),
+            g.world.dim0 as usize,
+            "map {k}: f59a col count = dim0"
+        );
+
+        // (4) The registered set (col-3 bit 2, set only by link_entity) equals the
+        // set of entities reachable by walking EVERY f59a tile linked list — each
+        // entity in exactly one cell, no cycles, all heads valid run indices.
+        let registered: usize = (0..g.world.entities.len())
+            .filter(|&i| row_of(&g, g.world.entities[i])[3] & 2 != 0)
+            .count();
+        assert!(
+            registered > 0,
+            "map {k}: nothing registered into the spatial grid"
+        );
+
+        let mut visited = std::collections::BTreeSet::new();
+        for row in &g.world.entity_spatial_grid {
+            for &head in row {
+                let mut cur = head;
+                while cur != -1 {
+                    assert!(
+                        cur >= 0 && (cur as usize) < g.world.entities.len(),
+                        "map {k}: f59a head/next {cur} out of a.d range"
+                    );
+                    assert!(
+                        visited.insert(cur),
+                        "map {k}: f59a lists revisit run index {cur} (cycle/dup)"
+                    );
+                    let nrow = row_of(&g, g.world.entities[cur as usize]);
+                    cur = (nrow[1] & 0xFFFF) as i16 as i32; // next = (short)(col1 & 0xFFFF)
+                }
+            }
+        }
+        assert_eq!(
+            visited.len(),
+            registered,
+            "map {k}: f59a lists reach {} entities but {registered} carry the link bit",
+            visited.len()
+        );
+
+        total_registered += registered;
+    }
+
+    assert!(
+        total_registered > 0,
+        "no entities registered across the sampled maps — suspicious"
+    );
+}
+
+/// Can-fail proof (R3): the constructed world is content-sensitive. Perturbing the
+/// leading creature-count byte changes how many creature rows land in `a.d`, so the
+/// master table length must differ from the clean build (or the shifted frame
+/// panics — equally a change). An unchanged length would mean the build ignores the
+/// decoded data.
+#[test]
+fn level_build_constructs_the_world_negative_control() {
+    require_unzip();
+    let d_bytes = d_pack_bytes();
+    let a_i8 = to_i8(&a_pack_bytes());
+    let d_i8 = to_i8(&d_bytes);
+    let pack = DPack::parse(&d_bytes).expect("dpack parse");
+
+    // A non-last sampled map with a small non-negative creature count.
+    let last = *SAMPLE_MAPS.last().unwrap();
+    let &k = SAMPLE_MAPS
+        .iter()
+        .find(|&&k| {
+            k != last && {
+                let p = pack.map(MapId(k)).unwrap().placement_bytes().unwrap();
+                (0..120).contains(&(p[0] as i8 as i32))
+            }
+        })
+        .expect("a workable non-last sampled map");
+    let placement = pack.map(MapId(k)).unwrap().placement_bytes().unwrap();
+    let placement_start = offset_in(&d_bytes, placement);
+
+    let clean_len = {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, &a_i8);
+        build_world_for(&mut g, &d_i8, k);
+        g.world.entities.len()
+    };
+
+    let mut d_pert = d_i8.clone();
+    d_pert[placement_start] = d_pert[placement_start].wrapping_add(1);
+
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let pert_len = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, &a_i8);
+        build_world_for(&mut g, &d_pert, k);
+        g.world.entities.len()
+    }))
+    .ok();
+    std::panic::set_hook(prev);
+
+    assert!(
+        pert_len != Some(clean_len),
+        "map {k}: perturbing the creature count left the entity table length at \
+         {clean_len} — the constructed world ignores the decoded placement data"
     );
 }
