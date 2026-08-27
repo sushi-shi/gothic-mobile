@@ -70,7 +70,7 @@ callees). They pull in the big `c` simulation or the `a` world loader.
 | Source | Semantic | Pulls in | Status |
 | --- | --- | --- | --- |
 | `c.g:(I)V` | `set_state` | c state machine | RETIRED inc 3 (`canvas.rs`) |
-| `c.i:(I)V` | `boot_engine` | c engine boot | stubbed (`deferred_op` branch) |
+| `c.i:(I)V` | `boot_engine` | c engine boot | RETIRED inc 4 (`canvas.rs`, prefix + boundary) |
 | `a.a:(III)Z` | `try_load_map` | a procedural generator | RETIRED inc 3 (`world.rs`, boundary) |
 | `a.c:(III)V` | `load_map` | a world loader | RETIRED inc 3 (`world.rs`, guard ported) |
 | `Thread.sleep` | `host_sleep_ms` | host capability | stubbed |
@@ -78,8 +78,9 @@ callees). They pull in the big `c` simulation or the `a` world loader.
 The MMAPI sound stubs (`sound_state`, `stop_all_sounds`, `request_sound`,
 `stop_sound`, `advance_sound_chain`, `play_or_defer_sound`, `pause_all_sounds`,
 `stop_player`) were RETIRED in increment 2; `set_state`/`try_load_map`/`load_map`
-were RETIRED in increment 3 — see the ledgers below. Only `boot_engine` and
-`host_sleep_ms` remain in `stubs.rs`, both off the tested load path.
+were RETIRED in increment 3; `boot_engine` in increment 4 (`canvas.rs`, prefix +
+boundary) — see the ledgers below. Only the host capability `host_sleep_ms`
+remains in `stubs.rs` (no game logic left there).
 
 ## Increment 2 (Phase 3)
 
@@ -265,6 +266,7 @@ numeric shape (R8): pure control flow + array stores.
 | `c.g:()V` | `enter_state` | ported | `switch(I)`; arm 2 fully ported, arms 1/5 precise boundaries (below). shape `[]`. |
 | `c.A:()V` | `reset_key_release_state` | ported | `for i in 0..20 { key_up_state[i] = 10 }`. shape `[iinc]` (loop counter only). Called by `enter_state(2)` + `keyPressed`. |
 | `c.b:()Z` | `load_master_data` | ported | `enter_state(1)`. Reads the `/a` pack into `sprite_meta` (`c.b:[S`), `menus` (`HG.a:[[S`), `magnitude_lut` (`c.B:[I`). Returns true on any exception (swallowed). shape `[iinc×4]`. |
+| `c.i:(I)V` (jadx `m136i`) | `boot_engine` | ported (prefix) + boundary | The deferred boot op (`b.run`'s `deferred_op > 0` branch). Prefix transliterated: `load_language_descriptor`, `language_table_wanted[4] = true`, host-locale `select_language`, and the two boot strings `boot_version_text`/`boot_about_text` (`localized_text` 396 / 407+408+298). Then `HG.g()` onward is the menu/engine-build boundary. shape `[]`. Retires the last `stubs.rs` game-logic stub. |
 
 **`enter_state` arm 2 (menu reset) — fully transliterated.** `splash_image = null`
 (`c.b`), `hud_overlay_active = false` (`HG.l`), `menu_flags = 0` (`HG.v`),
@@ -282,20 +284,23 @@ panic on malformed input, verified by a missing-`/a` and a truncated-pack test).
 | Source | Semantic | Boundary | Notes |
 | --- | --- | --- | --- |
 | `HG.m27g` + `c.l:(I)Z` | `set_menu_state` + `load_sprite_frame` | `enter_state(5)` arm | State 5 sets the menu screen — which BUILDS the menu strings via `HG.m24a` (menu localization + `f38a`) — then loads loading-screen sprite frame 159 (the sprite atlas). Both later increments. |
-| `c.i:(I)V` (jadx `m136i`) | `boot_engine` | still stubbed | The `deferred_op > 0` boot op. After a small ported prefix (`load_language_descriptor`, `select_language`, two `localized_text` strings, `language_table_wanted[4]`) it calls **`HG.g()`**, which — despite loading the `/mi` promo string — also does menu setup (`HG.a:(II)I` / `HG.a:(IIIIII)V` over `menus`), so it is a menu-subsystem boundary; the tail (`c.ac` save-times, then switch case 1 `S()`/`s()`/`load_sprite_frame`) sits behind it. `S()`/`s()`/`c.ac` are reachable ONLY from `boot_engine`'s post-boundary tail, so porting them now would orphan them — deferred to the menu/engine-build increment. Off the tested load path (`deferred_op = -1`). |
+| `HG.g:()V` + `c.ac:()V` + `c.S:()V` + `c.s:()V` + `c.l:(I)Z` | `HG.g` menu setup / `load_save_times` / engine build | `boot_engine`'s tail | `HG.g()` loads the `/mi` promo string but ALSO does menu setup (`HG.a:(II)I` / `HG.a:(IIIIII)V` over `menus`), so it is a menu-subsystem boundary; the tail behind it (`c.ac` save-times, then switch case 1 `S()`/`s()`/`init_audio`/`load_sprite_frame`) is the engine build. All are reachable ONLY from `boot_engine` behind this boundary, so porting them now would orphan them — deferred to the menu/engine-build increment. |
 
 ### New owner fields (R4)
 
 `GameShell` gained the three menu/HUD statics `enter_state(2)` resets, each a real
 `(obf, descriptor)` HG member now in `symbols.toml`: `hud_overlay_active`
 (`HG.l:Z`, init true), `menu_flags` (`HG.v:I`), `menu_selected_index` (`HG.j:I`).
-`GameCanvas` gained `magnitude_lut` (`c.B:[I`, a `/a` int LUT), also in
-`symbols.toml`. `class_init_hg` sets `hud_overlay_active = true` (the `<clinit>`
-value); the two ints default 0. `class_init_c` now allocates
-`key_up_state = byte[20]` (the `c.c:[B` = jadx `f106c = new byte[20]` `<clinit>`
-allocation that `reset_key_release_state` writes). Arm 1 reuses the existing homes
-`sprite_meta` (`c.b:[S`) and `menus` (`HG.a:[[S`); arm 2 reuses `splash_image`
-(`c.b:Image`).
+`GameCanvas` gained `magnitude_lut` (`c.B:[I`, a `/a` int LUT) and the two boot
+strings `boot_version_text` (`c.e:String`) / `boot_about_text` (`c.g:String`), all
+in `symbols.toml`. `GameShell` also gained a host field `system_locale`
+(`System.getProperty("microedition.locale")`, not a Java static; default `None`).
+`class_init_hg` sets `hud_overlay_active = true` (the `<clinit>` value); the two
+ints default 0. `class_init_c` now allocates `key_up_state = byte[20]` (the
+`c.c:[B` = jadx `f106c = new byte[20]` `<clinit>` allocation that
+`reset_key_release_state` writes). Arm 1 reuses `sprite_meta` (`c.b:[S`) and
+`menus` (`HG.a:[[S`); arm 2 reuses `splash_image` (`c.b:Image`); `boot_engine`
+reuses `language_table_wanted` (`HG.a:[Z`).
 
 ### Increment 4 verification
 
@@ -312,6 +317,11 @@ allocation that `reset_key_release_state` writes). Arm 1 reuses the existing hom
 - **Arm-5 boundary** (`canvas.rs`): `set_state(5)` reaches its recorded boundary
   (should-panic) — proof the fall-through arms (3/4/6) are genuinely case-less and
   arm 5 is transliterated to its precise deep callees.
+- **`boot_engine` prefix + boundary** (`canvas.rs`): `boot_engine(1)` runs its
+  full language/version-string prefix on a bare game without panicking, then
+  reaches the `HG.g()` menu/engine-build boundary (should-panic, message
+  `"boundary"` — proof no earlier panic). `level_load_task::deferred_op_runs_boot_engine`
+  proves `b.run`'s `deferred_op > 0` branch dispatches to it (not the map path).
 - **Clock threading** (`level_load_task.rs`): the existing full-`b.run`
   end-to-end test still passes with `set_state(g, 3/6, clock)`.
 
@@ -403,6 +413,14 @@ observable result is unchanged for valid inputs.
   the D9 injection point for `System.currentTimeMillis()`, which `enter_state(2)`
   reaches through the menu-music `request_sound`. Same host clock `b.run`/`d.run`
   already thread; deterministic (`VirtualClock`) in tests. No behavior change.
+- **D19 — host locale + null (increment 4).** `boot_engine` reads
+  `System.getProperty("microedition.locale")`, modeled as a host field
+  `system_locale: Option<String>` (default `None` = property null). Java passes the
+  (possibly null) string to `select_language`; the ported `select_language` takes
+  `&str`, so a null locale is modeled as `""`. In the shipped language modes 0/1
+  the argument is unused, so this is observationally identical there; a real device
+  supplies a non-null locale. Recorded rather than widening `select_language`'s
+  signature (an existing Phase-3-inc-1 choice).
 
 ## Verification (this increment)
 
@@ -466,19 +484,25 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-The `"d"`-pack loader's parse surface is done. Increment 4 starts class **`c` in
-evidence-grouped chunks** (NAMING.md order), beginning with the **state + loop
-skeleton** that unblocks the current boundaries:
+Increment 4 ported class **`c`'s state-machine skeleton**: `set_state` /
+`enter_state` (arms 1/2/5), `reset_key_release_state`, `load_master_data`, and
+`boot_engine` (prefix + boundary). `stubs.rs` now holds only the host
+`host_sleep_ms`. The remaining `c` boundaries all converge on two subsystems the
+current boundaries name — pick per lane direction:
 
-- `set_state`'s dispatch arms for states 1/2/5 (`c.b()`, `c.l(int)`, `c.A()`,
-  `HG.g`/`HG.m`) and `boot_engine` (`c.i:(I)V`);
-- the `load_map` level-build tail: `a.q()` (reset), `c.o()`, `build_level`
-  (`a.c:(II)V`) and its ~20 `c.*` builders, then `build_entity_table` (`a.o:()V`)
-  with the combat helpers `a.b:([I)I` / `a.a:([I II)V`;
-- the ten placement sub-parsers behind D16's no-op (`a.f/g/a/h/n/k/j`) — retire
-  `read_placement_tables` once the collapsed `c`-field identities they fill
-  (`c.q/i/n/y/l/d/f/x/t/b`) are resolved; the `symbols.toml` names are already
-  reserved at low/medium confidence.
+- **The level build (unblocks `load_map` + `enter_state`/`boot_engine` tails).**
+  `a.q()` (reset), `c.o()`, `build_level` (`a.c:(II)V`) and its ~20 `c.*` builders,
+  then `build_entity_table` (`a.o:()V`) with the combat helpers `a.b:([I)I` /
+  `a.a:([III)V`; then the ten placement sub-parsers behind D16's no-op
+  (`a.f/g/a/h/n/k/j`) — retire `read_placement_tables` once the collapsed
+  `c`-field identities they fill are resolved (names reserved at low/medium).
+- **The menu subsystem (unblocks `enter_state(5)` + `boot_engine`'s `HG.g` tail).**
+  `HG.g` (the `/mi` promo + menu setup `HG.a:(II)I`/`HG.a:(IIIIII)V`),
+  `set_menu_state` (`HG.m27g` → the menu-string builder `HG.m24a`, over `menus`),
+  and `load_sprite_frame` (`c.l:(I)Z`, the sprite atlas). `c.ac` (`load_save_times`,
+  needs a `ByteSource::read_long`) rides along once `boot_engine`'s tail is reached.
+- **Render or input** (NAMING order 4b/4d) are independent chunks that do not
+  depend on the above; sequence per the lane plan.
 
 `try_load_map` (the procedural generator) and `map_exists` are their own larger
 subsystems; sequence them after `c`'s core so their `c.*` callees already exist.

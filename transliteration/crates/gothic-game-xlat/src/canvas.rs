@@ -160,6 +160,51 @@ pub fn load_master_data(g: &mut Game) -> bool {
     z2 // return z2;
 }
 
+/// `c.i:(I)V` (jadx `m136i`) — `boot_engine`. The deferred boot op `b.run` runs
+/// when its op > 0: load the language descriptor, mark language table 4 wanted,
+/// resolve the host locale + select the language, build two localized boot strings,
+/// then (`HG.g()` onward) enter the menu/engine build. Shape `[]` (this method's
+/// own body has no arithmetic; the string ids are constants).
+///
+/// The linear prefix is transliterated (every leaf is an already-ported HG
+/// primitive). At `HG.g()` the method enters the MENU subsystem — `HG.g` loads the
+/// `/mi` promo string but ALSO does menu setup (`HG.a:(II)I` / `HG.a:(IIIIII)V`
+/// over `menus`) — and the tail behind it (`c.ac` save-times; switch case 1
+/// `S()` / `s()` / `init_audio` / `load_sprite_frame(159)`) is the engine build.
+/// `HG.g` / `c.ac` / `S` / `s` are reachable ONLY here, so they are one recorded
+/// boundary (D17), not orphan ports. Off the tested load path (`deferred_op = -1`).
+pub fn boot_engine(g: &mut Game, i2: i32) {
+    // Runtime.getRuntime(); — no-op (result discarded).
+    crate::shell_localization::load_language_descriptor(g); // HG.m4b() — int discarded
+    g.shell.language_table_wanted[4] = true; // HG.f5a[4] = true
+
+    // String property = System.getProperty("microedition.locale");
+    // String upperCase = property; if (property != null) upperCase = toUpperCase();
+    let upper_case = g.shell.system_locale.clone().map(|s| s.to_uppercase());
+    // HG.a(upperCase): a null locale is modeled as "" — select_language takes &str,
+    // and in the shipped mode-0/1 paths the argument is unused (D19).
+    crate::shell_localization::select_language(g, upper_case.as_deref().unwrap_or(""));
+
+    // f130e = HG.a(396);
+    g.canvas.boot_version_text = Some(crate::shell_localization::localized_text(g, 396));
+    // f131g = HG.a(407); f131g += "\n" + HG.a(408); f131g += " " + HG.a(298);
+    let mut about = crate::shell_localization::localized_text(g, 407);
+    let l408 = crate::shell_localization::localized_text(g, 408);
+    about.push('\n');
+    about.push_str(&l408);
+    let l298 = crate::shell_localization::localized_text(g, 298);
+    about.push(' ');
+    about.push_str(&l298);
+    g.canvas.boot_about_text = Some(about);
+
+    // HG.g(); ac(); switch (i2) { case 1: S(); s(); HG.l(); l(159); } — the menu
+    // setup + save-times + engine build. One recorded boundary (see doc above).
+    let _ = i2; // the op selects the (boundary) switch case
+    boundary!(
+        "c.boot_engine: HG.g() menu setup + c.ac save-times + case-1 engine build (S/s/load_sprite_frame)"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,5 +346,17 @@ mod tests {
         class_init_all(&mut g);
         let clock = VirtualClock::new(0);
         set_state(&mut g, 5, &clock);
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn boot_engine_runs_its_prefix_then_reaches_the_menu_boundary() {
+        // The deferred boot op: the language/version-string prefix (all ported HG
+        // leaves) runs, then HG.g() enters the menu subsystem — a recorded
+        // boundary. `expected = "boundary"` also proves the prefix itself does NOT
+        // panic on a bare game (any earlier panic would carry a different message).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        boot_engine(&mut g, 1);
     }
 }

@@ -224,6 +224,10 @@ pub struct GameShell {
     /// The RMS namespace the save methods persist into (stand-in until `gothic-me`
     /// models `RecordStore`).
     pub rms: RmsRuntime,
+    /// `System.getProperty("microedition.locale")` — the host locale. Not a Java
+    /// static; the host provides it (like `resources`). `None` models the property
+    /// returning null (the default on many devices), which `boot_engine` handles.
+    pub system_locale: Option<String>,
 }
 
 // ===========================================================================
@@ -482,6 +486,14 @@ pub struct GameCanvas {
     pub save_time_slot3: i64,
     /// `c.a: J` — save-slot-2 timestamp.
     pub save_time_slot2: i64,
+    /// `c.e: Ljava/lang/String;` (jadx `f130e`) — a localized line built at boot
+    /// (`boot_engine`) from `localized_text(396)`. Behavioral name (low).
+    pub boot_version_text: Option<String>,
+    /// `c.g: Ljava/lang/String;` (jadx `f131g`) — a multi-line localized block
+    /// built at boot from `localized_text(407) + "\n" + (408) + " " + (298)`.
+    /// Behavioral name (low). Distinct from the `c.g:[[I` def table and the
+    /// `c.g:(…)` methods.
+    pub boot_about_text: Option<String>,
 }
 
 // ===========================================================================

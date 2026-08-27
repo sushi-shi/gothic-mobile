@@ -14,7 +14,6 @@
 use crate::canvas;
 use crate::game::Game;
 use crate::shell_sound;
-use crate::stubs;
 use crate::world;
 use gothic_jvm::{ishr, Clock};
 
@@ -60,13 +59,15 @@ pub fn configure_deferred_op(g: &mut Game, deferred_op: i32) {
 /// dispatch case; `load_map`'s guard returns before its `c`-simulation tail). The
 /// music tail (`sound_state` / `stop_all_sounds` / `request_sound`) has been the
 /// real sound engine since increment 2. `boot_engine` (the `deferred_op` branch)
-/// and the deep `c`/generator callees remain recorded boundaries.
+/// is ported ([`canvas::boot_engine`]); it runs its language/version prefix then
+/// reaches the menu/engine-build boundary. The deep `c`/generator callees remain
+/// recorded boundaries.
 /// `System.currentTimeMillis()` (reached via `request_sound`) routes through the
 /// injected [`Clock`] (D9). The R8 site is the saved-spawn unpack (numeric shape
 /// `[iand, i2s, iand, ishr, i2s]`).
 pub fn run(g: &mut Game, clock: &dyn Clock) {
     if g.level_load_task.deferred_op > 0 {
-        stubs::boot_engine(g, g.level_load_task.deferred_op); // this.a.i(this.c)
+        canvas::boot_engine(g, g.level_load_task.deferred_op); // this.a.i(this.c)
     } else {
         canvas::set_state(g, 3, clock); // this.a.g(3)
                                         // Thread.yield();  — single-threaded no-op.
@@ -159,6 +160,20 @@ mod tests {
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0 -> load_map proceeds
         configure_map_load(&mut g, 3, 10, 20, false);
+        run(&mut g, &clock);
+    }
+
+    /// R3 control: the deferred-op branch is wired to the real `boot_engine`. With
+    /// `deferred_op > 0`, `run` takes the boot branch, whose prefix runs and then
+    /// reaches `boot_engine`'s menu/engine-build boundary — so it panics there,
+    /// proving the branch calls `canvas::boot_engine` (not the map-load path).
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn deferred_op_runs_boot_engine() {
+        let clock = VirtualClock::new(0);
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        configure_deferred_op(&mut g, 1); // deferred_op = 1 > 0
         run(&mut g, &clock);
     }
 

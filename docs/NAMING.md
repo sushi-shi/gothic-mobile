@@ -103,14 +103,16 @@ Port bottom-up so a callee is always already ported; consult
   should be re-reviewed when the input/dialog subsystem is ported; the `c.c:[B`
   *owner* is authoritative (R4), so the transliteration reuses it under the
   existing name for now.
-- **`c` state-machine names added** (increment 4): `set_state` (`c.g:(I)V`),
-  `enter_state` (`c.g:()V`), `reset_key_release_state` (`c.A`) verified; the three
-  menu/HUD statics `enter_state(2)` resets are named on `HG` —
+- **`c` state-machine chunk transliterated** (increment 4): `set_state`
+  (`c.g:(I)V`), `enter_state` (`c.g:()V`), `reset_key_release_state` (`c.A`),
+  `load_master_data` (`c.b:()Z`), and `boot_engine` (`c.i:(I)V`, jadx `m136i`;
+  prefix + menu boundary). New field homes named: the three menu/HUD statics
   `hud_overlay_active` (`HG.l:Z`, medium), `menu_flags` (`HG.v:I`, low),
-  `menu_selected_index` (`HG.j:I`, medium). `boot_engine` (`c.i:(I)V`, jadx
-  `m136i`), `load_master_data` (`c.b:()Z`), `set_menu_state` (`HG.m27g`) and
-  `load_sprite_frame` (`c.l:(I)Z`) are named but not yet transliterated (their own
-  increment).
+  `menu_selected_index` (`HG.j:I`, medium); `magnitude_lut` (`c.B:[I`, low); and
+  the two boot strings `boot_version_text` (`c.e:String`) / `boot_about_text`
+  (`c.g:String`), all low confidence. `set_menu_state` (`HG.m27g`),
+  `load_sprite_frame` (`c.l:(I)Z`), `HG.g`, `c.ac`, `c.S`, `c.s` are named but stay
+  boundaries (the menu/engine-build increment).
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator
