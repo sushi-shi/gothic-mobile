@@ -77,6 +77,18 @@ formats-corpus:
 content-test:
     cargo test -p gothic-content
 
+# --- Transliteration (Phase 3) -----------------------------------------------
+
+# Behavioral unit tests for the strict transliteration.
+xlat-test:
+    cargo test -p gothic-game-xlat
+
+# Cross-check the transliterated .lng decoder against gothic-formats' independent
+# parser on every real corpus blob (two implementations, one truth; R3 rotation
+# control inside the test). Fails if _originals absent.
+xlat-lng-oracle:
+    cargo test -p gothic-game-xlat --test lng_oracle
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.
