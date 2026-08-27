@@ -180,6 +180,19 @@ pub struct GameShell {
     pub media: MediaRuntime,
 
     // --- HUD / menu / dialogue presentation (skeleton) ---
+    /// `HG.l: Z` (jadx `f39l`, init true) — HUD/menu overlay draw flag: `paint`
+    /// draws the overlay (`HG.m26a`) when set. Cleared entering state 2 (menu
+    /// reset), set true once gameplay begins. Behavioral name (medium; not the
+    /// obfuscated letter, R10).
+    pub hud_overlay_active: bool,
+    /// `HG.v: I` (init 0) — menu/HUD state bitfield (`v |= 1`, `v |= 2`, `v & 1`
+    /// gate the overlay draw); reset to 0 entering state 2. Behavioral name (low).
+    pub menu_flags: i32,
+    /// `HG.j: I` (jadx `f41j`, init 0) — highlighted menu-entry index tracked
+    /// during menu layout (set to `entry + 1`, cleared to the `-1` sentinel);
+    /// reset to -1 entering state 2. Behavioral name (medium). Distinct from the
+    /// gameplay-active bool `in_game` (`HG.j: Z`).
+    pub menu_selected_index: i32,
     /// `HG.d: Ljava/lang/String;` — current panel title.
     pub info_title: Option<String>,
     /// `HG.a: Ljava/util/Vector;` — wrapped label lines (left column).
@@ -211,6 +224,10 @@ pub struct GameShell {
     /// The RMS namespace the save methods persist into (stand-in until `gothic-me`
     /// models `RecordStore`).
     pub rms: RmsRuntime,
+    /// `System.getProperty("microedition.locale")` — the host locale. Not a Java
+    /// static; the host provides it (like `resources`). `None` models the property
+    /// returning null (the default on many devices), which `boot_engine` handles.
+    pub system_locale: Option<String>,
 }
 
 // ===========================================================================
@@ -331,6 +348,11 @@ pub struct GameCanvas {
     pub npc_defs: Vec<Vec<i32>>,
     /// `c.s: [[I` — small persistent map/NPC state table.
     pub persistent_state: Vec<Vec<i32>>,
+    /// `c.B: [I` (private int[]) — an int lookup table loaded from the `/a`
+    /// master-data pack by `load_master_data`, indexed by shifted magnitudes
+    /// (`B[i >> 8]`, `B[i >> 4] >> 2`, …) to derive a bit-length/scale in the
+    /// coordinate math. Behavioral name (low; the obfuscated letter is `B`, R10).
+    pub magnitude_lut: Vec<i32>,
 
     // --- `"d"`-pack header definition tables (one owner per c.* target, R4) ---
     // Each is filled once by its `a.*` header section parser and left resident
@@ -464,6 +486,14 @@ pub struct GameCanvas {
     pub save_time_slot3: i64,
     /// `c.a: J` — save-slot-2 timestamp.
     pub save_time_slot2: i64,
+    /// `c.e: Ljava/lang/String;` (jadx `f130e`) — a localized line built at boot
+    /// (`boot_engine`) from `localized_text(396)`. Behavioral name (low).
+    pub boot_version_text: Option<String>,
+    /// `c.g: Ljava/lang/String;` (jadx `f131g`) — a multi-line localized block
+    /// built at boot from `localized_text(407) + "\n" + (408) + " " + (298)`.
+    /// Behavioral name (low). Distinct from the `c.g:[[I` def table and the
+    /// `c.g:(…)` methods.
+    pub boot_about_text: Option<String>,
 }
 
 // ===========================================================================

@@ -96,6 +96,23 @@ Port bottom-up so a callee is always already ported; consult
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
+- **`c.c: [B` `key_up_state` may be a misnomer** (flagged Phase-3 increment 4):
+  `reset_key_release_state` (`c.A`) fills all 20 slots with `10`, and `P()`
+  compares them against `10/40/30` — a per-slot FSM, not raw key-release state.
+  The high-confidence `key_up_state` name and its sibling `reset_key_release_state`
+  should be re-reviewed when the input/dialog subsystem is ported; the `c.c:[B`
+  *owner* is authoritative (R4), so the transliteration reuses it under the
+  existing name for now.
+- **`c` state-machine chunk transliterated** (increment 4): `set_state`
+  (`c.g:(I)V`), `enter_state` (`c.g:()V`), `reset_key_release_state` (`c.A`),
+  `load_master_data` (`c.b:()Z`), and `boot_engine` (`c.i:(I)V`, jadx `m136i`;
+  prefix + menu boundary). New field homes named: the three menu/HUD statics
+  `hud_overlay_active` (`HG.l:Z`, medium), `menu_flags` (`HG.v:I`, low),
+  `menu_selected_index` (`HG.j:I`, medium); `magnitude_lut` (`c.B:[I`, low); and
+  the two boot strings `boot_version_text` (`c.e:String`) / `boot_about_text`
+  (`c.g:String`), all low confidence. `set_menu_state` (`HG.m27g`),
+  `load_sprite_frame` (`c.l:(I)Z`), `HG.g`, `c.ac`, `c.S`, `c.s` are named but stay
+  boundaries (the menu/engine-build increment).
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator

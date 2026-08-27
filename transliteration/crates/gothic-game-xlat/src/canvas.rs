@@ -1,72 +1,366 @@
-//! `c` (GameCanvas) — the first sliver of the engine: the state setter.
+//! `c` (GameCanvas) — the state machine: `set_state` and its state-enter dispatch.
 //!
 //! Implementation #1: strict transliteration. Provably the same program as the
 //! recovered Java, NOT idiomatic Rust — do not refactor (docs/TRANSLITERATION.md).
 //! Source: class `c` (jadx/cfr `c.java`), `set_state` (`c.g:(I)V`) and its
-//! dispatch `c.g:()V`.
+//! state-enter dispatch `c.g:()V` (semantic `enter_state`).
 //!
-//! This is the only `c` surface increment 3 needs: `b.run` calls `set_state(3)`
-//! then `set_state(6)`, and neither state has a case in the dispatch switch (only
-//! 1/2/5 do), so both are pure `game_state` writes here. The 1/2/5 arms drive
-//! deep into the `c` simulation and are recorded boundaries (D17) — unreached on
-//! the load-task path, so a full `b.run` executes end-to-end.
+//! Increment 4 retires the three dispatch boundary arms increment 3 left:
+//! * **state 2** (menu reset) is fully transliterated — clear the splash image,
+//!   reset the three HG menu statics, `reset_key_release_state` (`c.A`), and the
+//!   menu-music `request_sound(0)` (the real sound engine since inc 2).
+//! * **state 1** runs `load_master_data` (`c.b`, the `/a` pack) — ported here.
+//! * **state 5** (`HG.set_menu_state(0)` + `c.load_sprite_frame(159)`) still
+//!   reaches later-increment subsystems (the menu-string builder `HG.m24a` and
+//!   the sprite atlas), so it stays a recorded boundary (D17). The tested load
+//!   path (states 3/6) never dispatches, so a full `b.run` still runs end-to-end.
+//!
+//! It also retires the `boot_engine` stub (`c.i:(I)V`): its language/version-string
+//! prefix is transliterated here, with `HG.g()` onward (menu setup + engine build)
+//! a recorded boundary.
+//!
+//! `set_state`/`enter_state` take a `&dyn Clock`: state 2's `request_sound`
+//! reaches `System.currentTimeMillis()` (D9), the same host clock `b.run`/`d.run`
+//! already thread. Both have an EMPTY numeric shape (R8) — pure control flow and
+//! array stores; `load_master_data` is `[iinc×4]` (loop counters only).
+
+use gothic_jvm::{Clock, JavaError};
 
 use crate::game::Game;
+use crate::jio::ByteSource;
 
 macro_rules! boundary {
     ($name:literal) => {
         unimplemented!(concat!(
             "boundary: ",
             $name,
-            " — c state-enter body pulls in the c simulation (increment 4+)"
+            " — reaches the c simulation / sprite atlas (a later increment)"
         ))
     };
 }
 
 /// `c.g:(I)V` — `set_state`. Set the current state id, then run the state-enter
-/// dispatch. States 3 and 6 (the load-task transitions) have no dispatch case, so
-/// this is a faithful `game_state = n` for them.
-pub fn set_state(g: &mut Game, n: i32) {
+/// dispatch. Shape `[]`.
+pub fn set_state(g: &mut Game, n: i32, clock: &dyn Clock) {
     g.canvas.game_state = n; // this.I = n
-    dispatch_state(g); // this.g()
+    dispatch_state(g, clock); // this.g()
 }
 
-/// `c.g:()V` — the state-enter dispatch. A `switch (I)` over the newly-entered
-/// state; only 1/2/5 have bodies (recorded boundaries), every other state
-/// (including 3 and 6) falls through to a no-op.
-pub fn dispatch_state(g: &mut Game) {
+/// `c.g:()V` — `enter_state` (the state-enter dispatch). A `switch (I)` over the
+/// newly-entered state. Shape `[]`. States 3, 4, 6 and every other value have no
+/// case and fall through to a no-op — so the load-task transitions (3, 6) are pure
+/// `game_state` writes.
+pub fn dispatch_state(g: &mut Game, clock: &dyn Clock) {
     match g.canvas.game_state {
-        1 => boundary!("c.enter_state(1)"), // c.b()
-        5 => boundary!("c.enter_state(5)"), // HG.g(0); c.l(159)
-        2 => boundary!("c.enter_state(2)"), // teardown: c.A(); HG.m(0); …
-        _ => {}                             // 3, 6, and the rest: no-op
+        1 => {
+            load_master_data(g); // b() — return value discarded (as in the switch)
+        }
+        2 => {
+            // Faithful case-2 body: reset the intro/menu state, then menu music.
+            g.canvas.splash_image = None; // b = null
+            g.shell.hud_overlay_active = false; // HG.f39l = false
+            g.shell.menu_flags = 0; // HG.v = 0
+            g.shell.menu_selected_index = -1; // HG.f41j = -1
+            reset_key_release_state(g); // A()
+            crate::shell_sound::request_sound(g, 0, clock); // HG.m(0)
+        }
+        5 => {
+            // HG.m27g(0); l(159); — set the menu screen (which builds the menu
+            // strings via HG.m24a) then load the loading-screen sprite frame 159.
+            // Both reach later-increment subsystems: recorded boundary.
+            boundary!("c.enter_state(5): HG.set_menu_state(0) + c.load_sprite_frame(159)")
+        }
+        _ => {} // 3, 4, 6, and the rest: no case, no-op.
     }
+}
+
+/// `c.A:()V` — `reset_key_release_state`. Reset all 20 slots of `key_up_state`
+/// (`c.c: [B`, jadx `f106c = new byte[20]`) to 10. Shape `[iinc]` (the loop
+/// counter only). Called on entering state 2 and at the top of `keyPressed`.
+///
+/// NOTE: the stored value 10 (and the `10/40/30` states `P()` compares) reads
+/// more like a per-slot FSM than raw key-release state — the high-confidence
+/// `key_up_state` name may be a Phase-2 misnomer (flagged in NAMING.md open
+/// questions). The *owner* (`c.c: [B`) is authoritative for R4, so this reuses it.
+pub fn reset_key_release_state(g: &mut Game) {
+    // for (int i = 0; i < 20; i++) f106c[i] = 10;
+    for i2 in 0..20 {
+        g.canvas.key_up_state[i2] = 10; // f106c[i2] = 10 (constant store; no widening)
+    }
+}
+
+/// `new T[len]` where `len` is `DataInputStream.readShort()` widened to `int` for
+/// the array-size context. A negative size throws `NegativeArraySizeException`
+/// (caught by `load_master_data`'s `catch (Exception)`); returns the length.
+fn new_array_len(short_len: i16) -> Result<usize, JavaError> {
+    let len = short_len as i32; // short -> int (array-size context)
+    if len < 0 {
+        return Err(JavaError::IllegalArgument("NegativeArraySizeException"));
+    }
+    Ok(len as usize)
+}
+
+/// `c.b:()Z` — `load_master_data`. Load the `/a` master-data pack: the
+/// sprite-metadata shorts (`sprite_meta`, `c.b:[S`), the menu-layout table
+/// (`menus`, `HG.a:[[S`), then an int lookup table (`magnitude_lut`, `c.B:[I`).
+/// Returns `true` on failure — every exception is swallowed and the tables keep
+/// whatever was read so far, exactly as the recovered `catch (Exception)` does.
+/// Shape `[iinc×4]` (four loop counters; no data arithmetic).
+///
+/// D1: `HG.f55a.getClass().getResourceAsStream("/a")` is the resources map. A
+/// missing "/a" leaves the stream null, so the first `readShort` NPEs — modeled
+/// here as the failure path (returns true), the same observable outcome.
+// Faithful index loops mirror the recovered `for (i=0; i<len; i++) arr[i]=read()`
+// (the strict transliteration is not idiomatic Rust; do not rewrite as iterators).
+#[allow(clippy::needless_range_loop)]
+pub fn load_master_data(g: &mut Game) -> bool {
+    // System.gc(); — no-op (D7).
+    let mut z2 = false; // boolean z2 = false;
+                        // DataInputStream dataInputStream = null; — the finally handle stays null
+                        // on the success path, so its cleanup branches are dead (transliterated as
+                        // the closure's error path setting z2, matching catch (Exception)).
+    let result: Result<(), JavaError> = (|| {
+        // new DataInputStream(getResourceAsStream("/a")): a missing resource makes
+        // the wrapper's first read NPE.
+        let bytes = match g.shell.resources.get("/a") {
+            Some(b) => b.clone(),
+            None => return Err(JavaError::NullPointer),
+        };
+        let mut din = ByteSource::new(bytes);
+
+        // f175b = new short[readShort()]; for (i) f175b[i] = readShort();
+        let n1 = new_array_len(din.read_short()?)?;
+        g.canvas.sprite_meta = vec![0i16; n1];
+        for i2 in 0..n1 {
+            g.canvas.sprite_meta[i2] = din.read_short()?;
+        }
+
+        // HG.f38a = new short[readShort()][];  (null rows -> empty Vec rows)
+        let n2 = new_array_len(din.read_short()?)?;
+        g.shell.menus = vec![Vec::new(); n2];
+        for i3 in 0..n2 {
+            // HG.f38a[i3] = new short[readShort()]; for (i4) HG.f38a[i3][i4] = readShort();
+            let m = new_array_len(din.read_short()?)?;
+            let mut row = vec![0i16; m];
+            for i4 in 0..m {
+                row[i4] = din.read_short()?;
+            }
+            g.shell.menus[i3] = row;
+        }
+
+        // B = new int[readShort()]; for (i) B[i] = readShort();  (short -> int store)
+        let n3 = new_array_len(din.read_short()?)?;
+        g.canvas.magnitude_lut = vec![0i32; n3];
+        for i5 in 0..n3 {
+            g.canvas.magnitude_lut[i5] = din.read_short()? as i32;
+        }
+        // dataInputStream2.close(); — nothing to release in the byte-cursor model.
+        Ok(())
+    })();
+    if result.is_err() {
+        z2 = true; // catch (Exception unused2) { z2 = true; }
+    }
+    // System.gc(); — no-op.
+    z2 // return z2;
+}
+
+/// `c.i:(I)V` (jadx `m136i`) — `boot_engine`. The deferred boot op `b.run` runs
+/// when its op > 0: load the language descriptor, mark language table 4 wanted,
+/// resolve the host locale + select the language, build two localized boot strings,
+/// then (`HG.g()` onward) enter the menu/engine build. Shape `[]` (this method's
+/// own body has no arithmetic; the string ids are constants).
+///
+/// The linear prefix is transliterated (every leaf is an already-ported HG
+/// primitive). At `HG.g()` the method enters the MENU subsystem — `HG.g` loads the
+/// `/mi` promo string but ALSO does menu setup (`HG.a:(II)I` / `HG.a:(IIIIII)V`
+/// over `menus`) — and the tail behind it (`c.ac` save-times; switch case 1
+/// `S()` / `s()` / `init_audio` / `load_sprite_frame(159)`) is the engine build.
+/// `HG.g` / `c.ac` / `S` / `s` are reachable ONLY here, so they are one recorded
+/// boundary (D17), not orphan ports. Off the tested load path (`deferred_op = -1`).
+pub fn boot_engine(g: &mut Game, i2: i32) {
+    // Runtime.getRuntime(); — no-op (result discarded).
+    crate::shell_localization::load_language_descriptor(g); // HG.m4b() — int discarded
+    g.shell.language_table_wanted[4] = true; // HG.f5a[4] = true
+
+    // String property = System.getProperty("microedition.locale");
+    // String upperCase = property; if (property != null) upperCase = toUpperCase();
+    let upper_case = g.shell.system_locale.clone().map(|s| s.to_uppercase());
+    // HG.a(upperCase): a null locale is modeled as "" — select_language takes &str,
+    // and in the shipped mode-0/1 paths the argument is unused (D19).
+    crate::shell_localization::select_language(g, upper_case.as_deref().unwrap_or(""));
+
+    // f130e = HG.a(396);
+    g.canvas.boot_version_text = Some(crate::shell_localization::localized_text(g, 396));
+    // f131g = HG.a(407); f131g += "\n" + HG.a(408); f131g += " " + HG.a(298);
+    let mut about = crate::shell_localization::localized_text(g, 407);
+    let l408 = crate::shell_localization::localized_text(g, 408);
+    about.push('\n');
+    about.push_str(&l408);
+    let l298 = crate::shell_localization::localized_text(g, 298);
+    about.push(' ');
+    about.push_str(&l298);
+    g.canvas.boot_about_text = Some(about);
+
+    // HG.g(); ac(); switch (i2) { case 1: S(); s(); HG.l(); l(159); } — the menu
+    // setup + save-times + engine build. One recorded boundary (see doc above).
+    let _ = i2; // the op selects the (boundary) switch case
+    boundary!(
+        "c.boot_engine: HG.g() menu setup + c.ac save-times + case-1 engine build (S/s/load_sprite_frame)"
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::class_init::class_init_all;
+    use gothic_jvm::VirtualClock;
 
     #[test]
     fn set_state_writes_game_state_for_the_load_task_transitions() {
         let mut g = Game::default();
         class_init_all(&mut g);
+        let clock = VirtualClock::new(0);
         g.canvas.game_state = 99;
-        set_state(&mut g, 3);
+        set_state(&mut g, 3, &clock);
         assert_eq!(g.canvas.game_state, 3);
-        set_state(&mut g, 6);
+        set_state(&mut g, 6, &clock);
         assert_eq!(g.canvas.game_state, 6);
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn set_state_dispatch_has_a_case_for_state_1() {
-        // R3 control: the dispatch is not a blanket no-op — state 1 reaches the
-        // recorded c-simulation boundary, proving states 3/6 are genuinely the
-        // fall-through arm.
+    fn enter_state_2_resets_the_menu_and_key_release_state() {
         let mut g = Game::default();
         class_init_all(&mut g);
-        set_state(&mut g, 1);
+        let clock = VirtualClock::new(0);
+
+        // Perturb every field state 2 must reset, away from its target value.
+        g.canvas.splash_image = Some(crate::game::Unmodeled);
+        g.shell.hud_overlay_active = true; // <clinit> value; state 2 clears it
+        g.shell.menu_flags = 0b111;
+        g.shell.menu_selected_index = 7;
+        for slot in g.canvas.key_up_state.iter_mut() {
+            *slot = 0;
+        }
+
+        set_state(&mut g, 2, &clock);
+
+        assert_eq!(g.canvas.game_state, 2);
+        assert!(g.canvas.splash_image.is_none()); // b = null
+        assert!(!g.shell.hud_overlay_active); // HG.f39l = false
+        assert_eq!(g.shell.menu_flags, 0); // HG.v = 0
+        assert_eq!(g.shell.menu_selected_index, -1); // HG.f41j = -1
+                                                     // A(): all 20 key-release slots set to 10.
+        assert_eq!(g.canvas.key_up_state.len(), 20);
+        assert!(g.canvas.key_up_state.iter().all(|&s| s == 10));
+        // request_sound(0) with no sound bank loaded is a safe no-op (no channel).
+    }
+
+    #[test]
+    fn enter_state_2_is_the_arm_that_runs_reset() {
+        // R3 control: prove the reset is the state-2 arm specifically, not a blanket
+        // side effect. Entering state 6 (a no-op arm) must NOT touch key_up_state.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let clock = VirtualClock::new(0);
+        for slot in g.canvas.key_up_state.iter_mut() {
+            *slot = 3;
+        }
+        set_state(&mut g, 6, &clock);
+        assert!(
+            g.canvas.key_up_state.iter().all(|&s| s == 3),
+            "state 6 has no dispatch case; it must not run the reset"
+        );
+    }
+
+    /// A synthetic `/a` master-data pack: sprite_meta = `parts.0`, menus =
+    /// `parts.1` (rows), magnitude_lut = `parts.2`.
+    fn synthetic_a(sprite_meta: &[i16], menus: &[&[i16]], lut: &[i16]) -> Vec<i8> {
+        let mut a = crate::jio::ByteSink::new();
+        a.write_short(sprite_meta.len() as i32);
+        for &v in sprite_meta {
+            a.write_short(v as i32);
+        }
+        a.write_short(menus.len() as i32);
+        for row in menus {
+            a.write_short(row.len() as i32);
+            for &v in *row {
+                a.write_short(v as i32);
+            }
+        }
+        a.write_short(lut.len() as i32);
+        for &v in lut {
+            a.write_short(v as i32);
+        }
+        a.to_byte_array()
+    }
+
+    #[test]
+    fn enter_state_1_loads_the_master_data_pack() {
+        // State 1 runs load_master_data over the `/a` pack, filling sprite_meta,
+        // menus, and magnitude_lut from the stream.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let clock = VirtualClock::new(0);
+        g.shell.resources.insert(
+            "/a".to_string(),
+            synthetic_a(&[111, 222], &[&[7], &[8, 9]], &[10, 20, 30]),
+        );
+
+        set_state(&mut g, 1, &clock);
+
+        assert_eq!(g.canvas.game_state, 1);
+        assert_eq!(g.canvas.sprite_meta, vec![111i16, 222]);
+        assert_eq!(g.shell.menus, vec![vec![7i16], vec![8i16, 9]]);
+        assert_eq!(g.canvas.magnitude_lut, vec![10i32, 20, 30]);
+    }
+
+    #[test]
+    fn load_master_data_reports_failure_and_is_hermetic_without_a() {
+        // R3 control: no "/a" -> the first readShort NPEs -> caught -> returns true,
+        // and the tables are untouched (proof the load populates them, not defaults).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        assert!(load_master_data(&mut g), "missing /a must report failure");
+        assert!(g.canvas.sprite_meta.is_empty());
+        assert!(g.shell.menus.is_empty());
+        assert!(g.canvas.magnitude_lut.is_empty());
+    }
+
+    #[test]
+    fn load_master_data_swallows_a_truncated_pack_without_panicking() {
+        // R10: a truncated /a raises EOF mid-parse; the catch swallows it (returns
+        // true) rather than panicking, leaving the faithful partial state.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut a = crate::jio::ByteSink::new();
+        a.write_short(3); // sprite_meta claims 3 shorts...
+        a.write_short(1); // ...but only one follows -> EOF in the first loop.
+        g.shell
+            .resources
+            .insert("/a".to_string(), a.to_byte_array());
+        assert!(load_master_data(&mut g));
+        assert_eq!(g.canvas.sprite_meta.len(), 3); // allocated then partially filled
+        assert_eq!(g.canvas.sprite_meta[0], 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn enter_state_5_reaches_the_loading_screen_boundary() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let clock = VirtualClock::new(0);
+        set_state(&mut g, 5, &clock);
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn boot_engine_runs_its_prefix_then_reaches_the_menu_boundary() {
+        // The deferred boot op: the language/version-string prefix (all ported HG
+        // leaves) runs, then HG.g() enters the menu subsystem — a recorded
+        // boundary. `expected = "boundary"` also proves the prefix itself does NOT
+        // panic on a bare game (any earlier panic would carry a different message).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        boot_engine(&mut g, 1);
     }
 }

@@ -367,6 +367,26 @@ semantic = "instance"
 evidence = "the MIDlet singleton (this); source of getClass().getResourceAsStream and platformRequest."
 confidence = "high"
 
+# menu/HUD state statics reset by c.enter_state(2) (Phase-3 increment 4).
+[[classes.HG.field]]
+obf = "l"
+descriptor = "Z"
+semantic = "hud_overlay_active"
+evidence = "init true; paint draws the menu/HUD overlay (m26a) when set; cleared by c.enter_state(2) (menu reset) and set true once gameplay begins (c.ag state 1)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "v"
+descriptor = "I"
+semantic = "menu_flags"
+evidence = "int used as a bitfield (v |= 1, v |= 2, tested v & 1) gating the menu/HUD overlay layout; reset to 0 by c.enter_state(2)."
+confidence = "low"
+[[classes.HG.field]]
+obf = "j"
+descriptor = "I"
+semantic = "menu_selected_index"
+evidence = "-1-sentinel highlighted menu-entry index tracked during menu layout (set to entry+1, cleared to -1); reset to -1 by c.enter_state(2). Distinct from the gameplay-active bool in_game (HG.j:Z)."
+confidence = "medium"
+
 # --- methods: MIDlet lifecycle ---------------------------------------------
 [[classes.HG.method]]
 obf = "<init>"
@@ -1300,8 +1320,26 @@ confidence = "medium"
 obf = "b"
 descriptor = "[S"
 semantic = "sprite_meta"
-evidence = "11 shorts/sprite (w,h,frames,fileId,modelId,cols,rows,anchors,flags,alias)."
+evidence = "11 shorts/sprite (w,h,frames,fileId,modelId,cols,rows,anchors,flags,alias). Loaded from the /a master-data pack by load_master_data."
 confidence = "high"
+[[classes.c.field]]
+obf = "B"
+descriptor = "[I"
+semantic = "magnitude_lut"
+evidence = "private int[] loaded from the /a master-data pack by load_master_data; indexed by shifted magnitudes (B[i>>8], B[i>>4]>>2, ...) to derive a bit-length/scale in the coordinate math."
+confidence = "low"
+[[classes.c.field]]
+obf = "e"
+descriptor = "Ljava/lang/String;"
+semantic = "boot_version_text"
+evidence = "a localized line built by boot_engine from localized_text(396)."
+confidence = "low"
+[[classes.c.field]]
+obf = "g"
+descriptor = "Ljava/lang/String;"
+semantic = "boot_about_text"
+evidence = "a multi-line localized block built by boot_engine: localized_text(407) + \"\\n\" + (408) + \" \" + (298)."
+confidence = "low"
 [[classes.c.field]]
 obf = "c"
 descriptor = "[[S"
