@@ -32,6 +32,7 @@
 
 use crate::game::Game;
 use crate::jio::ByteSource;
+use crate::shell_random::random_below;
 use gothic_jvm::{java_div, JavaError};
 
 /// A recorded boundary: a translated method whose deep callees pull in the `c`
@@ -633,6 +634,184 @@ fn clear_placement_table(table: &mut [Vec<i32>]) {
     }
 }
 
+/// `c.c:(I)I` (jadx `m84c`) — `creature_init`. Rolls a creature's initial derived
+/// stat (col 19): 0 when the def lacks flag `0x800`, else a jittered value scaled
+/// from the def's magnitude (col 12) — six seeded RNG draws (`HG.e`) plus a base.
+/// Bumps `a.J` (`tally_j`) once. Divisors 5/20 are nonzero constants (plain `/`
+/// matches Java integer division; no `i32::MIN / -1` case). R8 shape
+/// `[iand,idiv,idiv,ishr,iadd,ishr,iadd,iadd,ishr,iadd,iadd,ishr,iadd,iadd,iadd]`.
+fn creature_init(g: &mut Game, i2: usize) -> i32 {
+    let d = g.canvas.npc_entities[i2][11] as usize; // def index
+    if (g.canvas.npc_defs[d][13] & 0x800) == 0 {
+        return 0;
+    }
+    let i4 = g.canvas.npc_defs[d][12] / 5;
+    let i5 = if i4 > 2500 { 2500 } else { i4 };
+    let i6 = i5 / 20;
+    // Six RNG draws, left-to-right (each advances the shell RNG) — order pinned.
+    let a1 = random_below(g, i6).wrapping_shr(2);
+    let a2 = random_below(g, 2);
+    let a3 = random_below(g, i6).wrapping_shr(2);
+    let a4 = random_below(g, 2);
+    let a5 = random_below(g, i6).wrapping_shr(2);
+    let a6 = random_below(g, 2);
+    let ie = a1
+        .wrapping_add(a2)
+        .wrapping_add(a3)
+        .wrapping_add(a4)
+        .wrapping_add(a5)
+        .wrapping_add(a6);
+    let i7 = i6.wrapping_shr(2).wrapping_add(2);
+    g.world.tally_j = g.world.tally_j.wrapping_add(1); // a.J++
+    i7.wrapping_add(ie)
+}
+
+/// `a.f:(Ljava/io/DataInputStream;)V` — `read_placement_creatures`. The richest
+/// placement record: fills the 32-column runtime creature table `c.q`
+/// (`npc_entities`) from a def index (col 11), a spawn tile (cols 4/5 = `byte *
+/// 4096 + {2048,4095}`), the def's packed size (col 12), two AI/state indices
+/// (cols 14/15), flag bits (col 13), two 2-slot quest/patrol operands (cols
+/// 17/18, an opcode byte selecting a follow-up read — R10 closed switch), the
+/// seeded initial stat via [`creature_init`] (col 19), and a trailing class byte
+/// (col 27 low half). Bumps the tallies `a.B/J/l/K/n` and `f57c` (which size the
+/// later object/item/category tables). Applies the persistent enemies-killed
+/// bitmask `c.f125s` (`enemies_killed_mask`, indexed by the current map id
+/// `c.w[11]`): a killed spawn is either respawn-cleared (col fixups) or hidden
+/// (`0x10000`). Allocates the jagged aux table `c.f123b` (`creature_aux`).
+pub fn read_placement_creatures(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // int i2 = readByte()
+    let n = count.max(0) as usize;
+    g.canvas.npc_entities = vec![vec![0i32; 32]; n];
+    g.canvas.creature_aux = vec![Vec::new(); n]; // new int[count][] — jagged null rows
+    let map = g.canvas.player_state[11];
+    if map <= 2 {
+        g.world.rebuild_tiles = false;
+    }
+    for i3 in 0..count as usize {
+        g.canvas.npc_entities[i3][11] = dis.read_i8()? as i32;
+        let d = g.canvas.npc_entities[i3][11] as usize;
+        let i4 = g.canvas.npc_defs[d][27];
+        if i4 != 9 && !(6..=8).contains(&i4) {
+            g.world.rebuild_tiles = true;
+        }
+        let b2 = dis.read_i8()? as i32;
+        let b3 = dis.read_i8()? as i32;
+        g.canvas.npc_entities[i3][4] = b2.wrapping_mul(4096).wrapping_add(2048);
+        g.canvas.npc_entities[i3][5] = b3.wrapping_mul(4096).wrapping_add(4095);
+        let def6 = g.canvas.npc_defs[d][6];
+        g.canvas.npc_entities[i3][12] = pack_lo_hi(def6, def6);
+        g.canvas.npc_entities[i3][14] = dis.read_i8()? as i32;
+        g.canvas.npc_entities[i3][15] = dis.read_i8()? as i32;
+        let b4 = dis.read_i8()? as i32;
+        if (b4 & 1) != 0 {
+            g.canvas.npc_entities[i3][13] |= 1024;
+        }
+        if (b4 & 2) != 0 {
+            g.canvas.npc_entities[i3][13] |= 2048;
+        }
+        if (b4 & 4) != 0 {
+            g.canvas.npc_entities[i3][13] |= 4096;
+        }
+        let q14 = g.canvas.npc_entities[i3][14];
+        let q15 = g.canvas.npc_entities[i3][15];
+        let d23 = g.canvas.npc_defs[d][23];
+        let d24 = g.canvas.npc_defs[d][24];
+        let d26 = g.canvas.npc_defs[d][26];
+        if q14 >= 0 || (d23 >= 0 && q14 != -2) {
+            g.world.tally_b = g.world.tally_b.wrapping_add(1);
+        }
+        if q15 >= 0 || (d24 >= 0 && q15 != -2) {
+            g.world.tally_b = g.world.tally_b.wrapping_add(1);
+        }
+        if d26 >= 0 {
+            g.world.tally_l = g.world.tally_l.wrapping_add(1);
+        }
+        let mut i5 = if q14 >= 0 {
+            g.canvas.def_e[q14 as usize][15]
+        } else {
+            -1
+        };
+        if q15 >= 0 && i5 != 2 && i5 != 3 {
+            i5 = g.canvas.def_e[q15 as usize][15];
+        }
+        if d23 >= 0 && i5 != 2 && i5 != 3 {
+            i5 = d23;
+        }
+        if d24 >= 0 && i5 != 2 && i5 != 3 {
+            i5 = d24;
+        }
+        if i5 == 2 || i5 == 3 {
+            g.world.tally_j = g.world.tally_j.wrapping_add(1);
+        }
+        let mut z2 = false;
+        for i6 in 0..2usize {
+            let b5 = dis.read_i8()? as i32;
+            match b5 {
+                2 => {
+                    let hi = dis.read_i8()? as i32;
+                    g.canvas.npc_entities[i3][17 + i6] = pack_lo_hi(b5, hi);
+                    g.world.tally_j = g.world.tally_j.wrapping_add(1);
+                }
+                3 => {
+                    let hi = dis.read_i8()? as i32;
+                    g.canvas.npc_entities[i3][17 + i6] = pack_lo_hi(b5, hi);
+                    g.world.tally_k = g.world.tally_k.wrapping_add(1);
+                }
+                5 => {
+                    let hi = dis.read_i8()? as i32;
+                    g.canvas.npc_entities[i3][17 + i6] = pack_lo_hi(b5, hi);
+                    z2 = true;
+                    g.world.tally_n = g.world.tally_n.wrapping_add(1);
+                }
+                // case 4 and the switch default both store -1.
+                _ => {
+                    g.canvas.npc_entities[i3][17 + i6] = -1;
+                }
+            }
+            if g.canvas.npc_entities[i3][17 + i6] == -1 && g.canvas.npc_defs[d][21 + i6] != -1 {
+                g.world.tally_j = g.world.tally_j.wrapping_add(1);
+            }
+        }
+        let init = creature_init(g, i3);
+        g.canvas.npc_entities[i3][19] = init;
+        g.canvas.npc_entities[i3][21] = -1;
+        if i4 == 7 || i4 == 8 {
+            g.world.tally_b = g.world.tally_b.wrapping_add(25);
+            g.world.tally_j = g.world.tally_j.wrapping_add(25);
+            g.world.tally_l = g.world.tally_l.wrapping_add(25);
+            g.world.tally_k = g.world.tally_k.wrapping_add(25);
+            g.world.tally_c = g.world.tally_c.wrapping_add(4);
+        } else {
+            g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        }
+        if (g.canvas.enemies_killed_mask[map as usize] & 1i32.wrapping_shl(i3 as u32)) != 0 {
+            if z2 {
+                g.canvas.npc_entities[i3][14] = -1;
+                g.canvas.npc_entities[i3][15] = -1;
+                g.canvas.npc_entities[i3][19] = 0;
+                if ((g.canvas.npc_entities[i3][17] & 0xFFFF) as i16) != 5 {
+                    g.canvas.npc_entities[i3][17] = -1;
+                }
+                if ((g.canvas.npc_entities[i3][18] & 0xFFFF) as i16) != 5 {
+                    g.canvas.npc_entities[i3][18] = -1;
+                }
+                g.canvas.npc_entities[i3][12] &= MASK_HI;
+                g.canvas.npc_entities[i3][12] |= 0xFFFF;
+                g.canvas.enemies_killed_mask[map as usize] &= 1i32.wrapping_shl(i3 as u32) ^ -1;
+            } else {
+                g.canvas.npc_entities[i3][3] |= 0x10000;
+                g.canvas.npc_entities[i3][0] = -1;
+            }
+        }
+        g.canvas.npc_entities[i3][27] &= MASK_HI;
+        g.canvas.npc_entities[i3][27] |= dis.read_i8()? as i32 & 0xFFFF;
+        if map <= 2 && i4 == 9 {
+            g.canvas.npc_entities[i3][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
 /// `a.g:(Ljava/io/DataInputStream;)V` — `read_placement_objects`. Fills the
 /// 7-column object table `c.f115l`, sized `count + tally_j + 15` (reserved tail).
 /// Per row: an id byte (col 4), two packed byte-pairs (cols 0 and 5), a type byte
@@ -992,6 +1171,77 @@ mod tests {
         assert_eq!(t[3][0], 99);
         assert_eq!(t[3][2], 0); // untouched by the default arm
         assert_eq!(t[3][6], 63);
+    }
+
+    #[test]
+    fn read_placement_creatures_decodes_a_row_and_bumps_tallies() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 0; // current map id (indexes enemies_killed_mask)
+        g.canvas.enemies_killed_mask = vec![0]; // no spawn killed
+        g.canvas.npc_defs = vec![vec![0i32; 30]]; // one def row (index 0)
+        g.canvas.npc_defs[0][27] = 5; // class byte i4
+        g.canvas.npc_defs[0][6] = 0x1234; // packed size -> col 12
+        g.canvas.npc_defs[0][23] = -1;
+        g.canvas.npc_defs[0][24] = -1;
+        g.canvas.npc_defs[0][26] = -1;
+        g.canvas.npc_defs[0][21] = -1;
+        g.canvas.npc_defs[0][13] = 0; // no 0x800 -> creature_init returns 0
+
+        // count=1, then: def, b2, b3, col14, col15, b4, op0(default), op1(case2)+hi, col27.
+        let body: Vec<i8> = vec![1, 0, 3, 2, -1, -1, 5, 4, 2, 7, 9];
+        let mut dis = ByteSource::new(body);
+        read_placement_creatures(&mut g, &mut dis).unwrap();
+
+        let q = &g.canvas.npc_entities;
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0][11], 0);
+        assert_eq!(q[0][4], 3 * 4096 + 2048); // 14336
+        assert_eq!(q[0][5], 2 * 4096 + 4095); // 12287
+        assert_eq!(q[0][12], 0x1234_1234); // pack_lo_hi(size, size)
+        assert_eq!(q[0][13], 1024 | 4096); // b4 = 0b101 -> bits 0 and 2
+        assert_eq!((q[0][14], q[0][15]), (-1, -1));
+        assert_eq!(q[0][17], -1); // op0 default arm
+        assert_eq!(q[0][18], 0x0007_0002); // op1 case 2: pack_lo_hi(2, 7)
+        assert_eq!(q[0][19], 0); // creature_init: def lacks 0x800
+        assert_eq!(q[0][21], -1);
+        // The trailing class byte only lands in col 27 if every conditional read
+        // (op0 reads no hi byte, op1 does) framed correctly — the in-test control.
+        assert_eq!(q[0][27], 9);
+        assert_eq!(g.world.tally_c, 1); // non-boss class -> f57c += 1
+        assert_eq!(g.world.tally_j, 1); // only the op1 case-2 bump
+        assert_eq!(
+            (g.world.tally_b, g.world.tally_l, g.world.tally_k),
+            (0, 0, 0)
+        );
+        assert!(g.world.rebuild_tiles); // class 5 is not in {6..=8, 9} -> set true
+    }
+
+    #[test]
+    fn creature_init_gates_on_flag_and_bumps_tally_j() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.npc_entities = vec![vec![0i32; 32]];
+        g.canvas.npc_defs = vec![vec![0i32; 30]];
+
+        // Flag 0x800 absent: returns 0, does NOT bump tally_j (the R3-style control).
+        g.canvas.npc_defs[0][13] = 0;
+        let before = g.world.tally_j;
+        assert_eq!(creature_init(&mut g, 0), 0);
+        assert_eq!(g.world.tally_j, before);
+
+        // Flag present, magnitude 0 -> i6 = 0: the three random_below(1) draws are 0,
+        // so the result is the base 2 plus three random_below(2) draws in {0,1};
+        // tally_j is bumped once.
+        g.canvas.npc_defs[0][13] = 0x800;
+        g.canvas.npc_defs[0][12] = 0;
+        let v = creature_init(&mut g, 0);
+        assert!(
+            (2..=5).contains(&v),
+            "creature_init base+jitter out of range: {v}"
+        );
+        assert_eq!(g.world.tally_j, before + 1);
     }
 
     #[test]

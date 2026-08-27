@@ -495,6 +495,10 @@ pub struct GameCanvas {
     /// `c.f122f: [[I` (6 cols) — the marker placement table filled by
     /// `read_placement_markers` (`a.n`). Sized exactly `count`.
     pub placement_markers: Vec<Vec<i32>>,
+    /// `c.f123b: [[I` — the per-creature auxiliary table `read_placement_creatures`
+    /// (`a.f`) allocates alongside `npc_entities` (`new int[count][]`, jagged: rows
+    /// start empty/`null` and are filled by the `c` sim, not the parser).
+    pub creature_aux: Vec<Vec<i32>>,
 
     // --- per-level progress bitmasks (serialized) ---
     /// `c.D: [I` — per-level progress bitmask.
