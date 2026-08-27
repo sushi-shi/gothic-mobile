@@ -344,6 +344,11 @@ pub struct GameCanvas {
     pub npc_defs: Vec<Vec<i32>>,
     /// `c.s: [[I` — small persistent map/NPC state table.
     pub persistent_state: Vec<Vec<i32>>,
+    /// `c.B: [I` (private int[]) — an int lookup table loaded from the `/a`
+    /// master-data pack by `load_master_data`, indexed by shifted magnitudes
+    /// (`B[i >> 8]`, `B[i >> 4] >> 2`, …) to derive a bit-length/scale in the
+    /// coordinate math. Behavioral name (low; the obfuscated letter is `B`, R10).
+    pub magnitude_lut: Vec<i32>,
 
     // --- `"d"`-pack header definition tables (one owner per c.* target, R4) ---
     // Each is filled once by its `a.*` header section parser and left resident

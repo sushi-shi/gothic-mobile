@@ -264,30 +264,38 @@ numeric shape (R8): pure control flow + array stores.
 | `c.g:(I)V` | `set_state` | ported | `game_state = n; enter_state()`. Now takes `&dyn Clock`. shape `[]`. |
 | `c.g:()V` | `enter_state` | ported | `switch(I)`; arm 2 fully ported, arms 1/5 precise boundaries (below). shape `[]`. |
 | `c.A:()V` | `reset_key_release_state` | ported | `for i in 0..20 { key_up_state[i] = 10 }`. shape `[iinc]` (loop counter only). Called by `enter_state(2)` + `keyPressed`. |
+| `c.b:()Z` | `load_master_data` | ported | `enter_state(1)`. Reads the `/a` pack into `sprite_meta` (`c.b:[S`), `menus` (`HG.a:[[S`), `magnitude_lut` (`c.B:[I`). Returns true on any exception (swallowed). shape `[iinc×4]`. |
 
 **`enter_state` arm 2 (menu reset) — fully transliterated.** `splash_image = null`
 (`c.b`), `hud_overlay_active = false` (`HG.l`), `menu_flags = 0` (`HG.v`),
 `menu_selected_index = -1` (`HG.j`), `reset_key_release_state()` (`c.A`), then
 `request_sound(0)` (the real sound engine since inc 2).
 
+**`enter_state` arm 1 (load master data) — fully transliterated.** Faithful
+`try { ... } catch (Exception) { z2 = true }` over the `/a` `DataInputStream`: a
+missing resource (`getResourceAsStream` null → first read NPE) or a truncated pack
+(EOF) is swallowed and returns true, leaving the partially-read tables (R10: no
+panic on malformed input, verified by a missing-`/a` and a truncated-pack test).
+
 ### c — recorded boundaries this increment (D17)
 
 | Source | Semantic | Boundary | Notes |
 | --- | --- | --- | --- |
-| `c.b:()Z` | `load_master_data` | `enter_state(1)` arm | The `/a` master-data pack loader (fills `sprite_meta`/`menus` + a new int LUT). Self-contained; its own increment (4b). shape `[iinc×4]`. |
 | `HG.m27g` + `c.l:(I)Z` | `set_menu_state` + `load_sprite_frame` | `enter_state(5)` arm | State 5 sets the menu screen — which BUILDS the menu strings via `HG.m24a` (menu localization + `f38a`) — then loads loading-screen sprite frame 159 (the sprite atlas). Both later increments. |
-| `c.i:(I)V` (jadx `m136i`) | `boot_engine` | still stubbed | The `deferred_op > 0` boot op: locale + `.lng` + sound setup, then (switch case 1) the engine build `S()`/`s()`/`load_sprite_frame`. Retire in 4b once its self-contained callees (`HG.g` promo/`c.ac` save-times) + the engine-build boundary are placed. Off the tested load path (`deferred_op = -1`). |
+| `c.i:(I)V` (jadx `m136i`) | `boot_engine` | still stubbed | The `deferred_op > 0` boot op. After a small ported prefix (`load_language_descriptor`, `select_language`, two `localized_text` strings, `language_table_wanted[4]`) it calls **`HG.g()`**, which — despite loading the `/mi` promo string — also does menu setup (`HG.a:(II)I` / `HG.a:(IIIIII)V` over `menus`), so it is a menu-subsystem boundary; the tail (`c.ac` save-times, then switch case 1 `S()`/`s()`/`load_sprite_frame`) sits behind it. `S()`/`s()`/`c.ac` are reachable ONLY from `boot_engine`'s post-boundary tail, so porting them now would orphan them — deferred to the menu/engine-build increment. Off the tested load path (`deferred_op = -1`). |
 
 ### New owner fields (R4)
 
 `GameShell` gained the three menu/HUD statics `enter_state(2)` resets, each a real
 `(obf, descriptor)` HG member now in `symbols.toml`: `hud_overlay_active`
 (`HG.l:Z`, init true), `menu_flags` (`HG.v:I`), `menu_selected_index` (`HG.j:I`).
-`class_init_hg` sets `hud_overlay_active = true` (the `<clinit>` value); the two
-ints default 0. `class_init_c` now allocates `key_up_state = byte[20]` (the
-`c.c:[B` = jadx `f106c = new byte[20]` `<clinit>` allocation that
-`reset_key_release_state` writes). No new struct field was needed for arm 2 —
-`splash_image` (`c.b:Image`) and the three HG statics cover it.
+`GameCanvas` gained `magnitude_lut` (`c.B:[I`, a `/a` int LUT), also in
+`symbols.toml`. `class_init_hg` sets `hud_overlay_active = true` (the `<clinit>`
+value); the two ints default 0. `class_init_c` now allocates
+`key_up_state = byte[20]` (the `c.c:[B` = jadx `f106c = new byte[20]` `<clinit>`
+allocation that `reset_key_release_state` writes). Arm 1 reuses the existing homes
+`sprite_meta` (`c.b:[S`) and `menus` (`HG.a:[[S`); arm 2 reuses `splash_image`
+(`c.b:Image`).
 
 ### Increment 4 verification
 
@@ -296,10 +304,14 @@ ints default 0. `class_init_c` now allocates `key_up_state = byte[20]` (the
   cleared, `hud_overlay_active` false, `menu_flags` 0, `menu_selected_index` -1,
   all 20 `key_up_state` == 10). R3: proven red by neutering one reset; a
   state-6 control proves the reset is the state-2 arm, not a blanket side effect.
-- **Arm boundaries** (`canvas.rs`): `set_state(1)` and `set_state(5)` reach their
-  recorded boundaries (should-panic) — proof the fall-through arms (3/4/6) are
-  genuinely case-less, and the two remaining arms are transliterated to their
-  precise deep callees.
+- **`enter_state(1)` master-data load** (`canvas.rs`): `set_state(1)` over a
+  synthetic `/a` fills `sprite_meta`, `menus`, and `magnitude_lut` exactly (R3:
+  proven red by a `+1` perturbation on the LUT read). Controls: a missing `/a`
+  reports failure and leaves the tables empty; a truncated `/a` is swallowed
+  (returns true) without panicking, leaving the faithful partial state (R10).
+- **Arm-5 boundary** (`canvas.rs`): `set_state(5)` reaches its recorded boundary
+  (should-panic) — proof the fall-through arms (3/4/6) are genuinely case-less and
+  arm 5 is transliterated to its precise deep callees.
 - **Clock threading** (`level_load_task.rs`): the existing full-`b.run`
   end-to-end test still passes with `set_state(g, 3/6, clock)`.
 

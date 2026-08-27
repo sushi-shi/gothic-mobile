@@ -6,24 +6,24 @@
 //! state-enter dispatch `c.g:()V` (semantic `enter_state`).
 //!
 //! Increment 4 retires the three dispatch boundary arms increment 3 left:
-//! * **state 2** (menu reset) is now fully transliterated — clear the splash
-//!   image, reset the three HG menu statics, `reset_key_release_state` (`c.A`),
-//!   and the menu-music `request_sound(0)` (the real sound engine since inc 2).
-//! * **state 1** (`c.b()` = `load_master_data`, the `/a` pack) and **state 5**
-//!   (`HG.set_menu_state(0)` + `c.load_sprite_frame(159)`) still reach later-
-//!   increment subsystems (the master-data loader; the menu-string builder
-//!   `HG.m24a` and the sprite atlas), so those calls stay recorded boundaries
-//!   (D17). The tested load path (states 3/6) never dispatches, so a full `b.run`
-//!   still executes end-to-end.
+//! * **state 2** (menu reset) is fully transliterated — clear the splash image,
+//!   reset the three HG menu statics, `reset_key_release_state` (`c.A`), and the
+//!   menu-music `request_sound(0)` (the real sound engine since inc 2).
+//! * **state 1** runs `load_master_data` (`c.b`, the `/a` pack) — ported here.
+//! * **state 5** (`HG.set_menu_state(0)` + `c.load_sprite_frame(159)`) still
+//!   reaches later-increment subsystems (the menu-string builder `HG.m24a` and
+//!   the sprite atlas), so it stays a recorded boundary (D17). The tested load
+//!   path (states 3/6) never dispatches, so a full `b.run` still runs end-to-end.
 //!
-//! `set_state`/`enter_state` now take a `&dyn Clock`: state 2's `request_sound`
+//! `set_state`/`enter_state` take a `&dyn Clock`: state 2's `request_sound`
 //! reaches `System.currentTimeMillis()` (D9), the same host clock `b.run`/`d.run`
-//! already thread. Both methods have an EMPTY numeric shape (R8) — pure control
-//! flow and array stores.
+//! already thread. Both have an EMPTY numeric shape (R8) — pure control flow and
+//! array stores; `load_master_data` is `[iinc×4]` (loop counters only).
 
-use gothic_jvm::Clock;
+use gothic_jvm::{Clock, JavaError};
 
 use crate::game::Game;
+use crate::jio::ByteSource;
 
 macro_rules! boundary {
     ($name:literal) => {
@@ -49,9 +49,7 @@ pub fn set_state(g: &mut Game, n: i32, clock: &dyn Clock) {
 pub fn dispatch_state(g: &mut Game, clock: &dyn Clock) {
     match g.canvas.game_state {
         1 => {
-            // b(); — load_master_data (the `/a` master-data pack). Self-contained
-            // but its own increment (reuses sprite_meta/menus + a new LUT home).
-            boundary!("c.enter_state(1): load_master_data (c.b, /a pack)")
+            load_master_data(g); // b() — return value discarded (as in the switch)
         }
         2 => {
             // Faithful case-2 body: reset the intro/menu state, then menu music.
@@ -85,6 +83,81 @@ pub fn reset_key_release_state(g: &mut Game) {
     for i2 in 0..20 {
         g.canvas.key_up_state[i2] = 10; // f106c[i2] = 10 (constant store; no widening)
     }
+}
+
+/// `new T[len]` where `len` is `DataInputStream.readShort()` widened to `int` for
+/// the array-size context. A negative size throws `NegativeArraySizeException`
+/// (caught by `load_master_data`'s `catch (Exception)`); returns the length.
+fn new_array_len(short_len: i16) -> Result<usize, JavaError> {
+    let len = short_len as i32; // short -> int (array-size context)
+    if len < 0 {
+        return Err(JavaError::IllegalArgument("NegativeArraySizeException"));
+    }
+    Ok(len as usize)
+}
+
+/// `c.b:()Z` — `load_master_data`. Load the `/a` master-data pack: the
+/// sprite-metadata shorts (`sprite_meta`, `c.b:[S`), the menu-layout table
+/// (`menus`, `HG.a:[[S`), then an int lookup table (`magnitude_lut`, `c.B:[I`).
+/// Returns `true` on failure — every exception is swallowed and the tables keep
+/// whatever was read so far, exactly as the recovered `catch (Exception)` does.
+/// Shape `[iinc×4]` (four loop counters; no data arithmetic).
+///
+/// D1: `HG.f55a.getClass().getResourceAsStream("/a")` is the resources map. A
+/// missing "/a" leaves the stream null, so the first `readShort` NPEs — modeled
+/// here as the failure path (returns true), the same observable outcome.
+// Faithful index loops mirror the recovered `for (i=0; i<len; i++) arr[i]=read()`
+// (the strict transliteration is not idiomatic Rust; do not rewrite as iterators).
+#[allow(clippy::needless_range_loop)]
+pub fn load_master_data(g: &mut Game) -> bool {
+    // System.gc(); — no-op (D7).
+    let mut z2 = false; // boolean z2 = false;
+                        // DataInputStream dataInputStream = null; — the finally handle stays null
+                        // on the success path, so its cleanup branches are dead (transliterated as
+                        // the closure's error path setting z2, matching catch (Exception)).
+    let result: Result<(), JavaError> = (|| {
+        // new DataInputStream(getResourceAsStream("/a")): a missing resource makes
+        // the wrapper's first read NPE.
+        let bytes = match g.shell.resources.get("/a") {
+            Some(b) => b.clone(),
+            None => return Err(JavaError::NullPointer),
+        };
+        let mut din = ByteSource::new(bytes);
+
+        // f175b = new short[readShort()]; for (i) f175b[i] = readShort();
+        let n1 = new_array_len(din.read_short()?)?;
+        g.canvas.sprite_meta = vec![0i16; n1];
+        for i2 in 0..n1 {
+            g.canvas.sprite_meta[i2] = din.read_short()?;
+        }
+
+        // HG.f38a = new short[readShort()][];  (null rows -> empty Vec rows)
+        let n2 = new_array_len(din.read_short()?)?;
+        g.shell.menus = vec![Vec::new(); n2];
+        for i3 in 0..n2 {
+            // HG.f38a[i3] = new short[readShort()]; for (i4) HG.f38a[i3][i4] = readShort();
+            let m = new_array_len(din.read_short()?)?;
+            let mut row = vec![0i16; m];
+            for i4 in 0..m {
+                row[i4] = din.read_short()?;
+            }
+            g.shell.menus[i3] = row;
+        }
+
+        // B = new int[readShort()]; for (i) B[i] = readShort();  (short -> int store)
+        let n3 = new_array_len(din.read_short()?)?;
+        g.canvas.magnitude_lut = vec![0i32; n3];
+        for i5 in 0..n3 {
+            g.canvas.magnitude_lut[i5] = din.read_short()? as i32;
+        }
+        // dataInputStream2.close(); — nothing to release in the byte-cursor model.
+        Ok(())
+    })();
+    if result.is_err() {
+        z2 = true; // catch (Exception unused2) { z2 = true; }
+    }
+    // System.gc(); — no-op.
+    z2 // return z2;
 }
 
 #[cfg(test)]
@@ -150,15 +223,75 @@ mod tests {
         );
     }
 
+    /// A synthetic `/a` master-data pack: sprite_meta = `parts.0`, menus =
+    /// `parts.1` (rows), magnitude_lut = `parts.2`.
+    fn synthetic_a(sprite_meta: &[i16], menus: &[&[i16]], lut: &[i16]) -> Vec<i8> {
+        let mut a = crate::jio::ByteSink::new();
+        a.write_short(sprite_meta.len() as i32);
+        for &v in sprite_meta {
+            a.write_short(v as i32);
+        }
+        a.write_short(menus.len() as i32);
+        for row in menus {
+            a.write_short(row.len() as i32);
+            for &v in *row {
+                a.write_short(v as i32);
+            }
+        }
+        a.write_short(lut.len() as i32);
+        for &v in lut {
+            a.write_short(v as i32);
+        }
+        a.to_byte_array()
+    }
+
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn enter_state_1_reaches_the_master_data_boundary() {
-        // R3 control: state 1 is a real arm reaching load_master_data — proof that
-        // the fall-through arms (3/6) are genuinely case-less, not a blanket no-op.
+    fn enter_state_1_loads_the_master_data_pack() {
+        // State 1 runs load_master_data over the `/a` pack, filling sprite_meta,
+        // menus, and magnitude_lut from the stream.
         let mut g = Game::default();
         class_init_all(&mut g);
         let clock = VirtualClock::new(0);
+        g.shell.resources.insert(
+            "/a".to_string(),
+            synthetic_a(&[111, 222], &[&[7], &[8, 9]], &[10, 20, 30]),
+        );
+
         set_state(&mut g, 1, &clock);
+
+        assert_eq!(g.canvas.game_state, 1);
+        assert_eq!(g.canvas.sprite_meta, vec![111i16, 222]);
+        assert_eq!(g.shell.menus, vec![vec![7i16], vec![8i16, 9]]);
+        assert_eq!(g.canvas.magnitude_lut, vec![10i32, 20, 30]);
+    }
+
+    #[test]
+    fn load_master_data_reports_failure_and_is_hermetic_without_a() {
+        // R3 control: no "/a" -> the first readShort NPEs -> caught -> returns true,
+        // and the tables are untouched (proof the load populates them, not defaults).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        assert!(load_master_data(&mut g), "missing /a must report failure");
+        assert!(g.canvas.sprite_meta.is_empty());
+        assert!(g.shell.menus.is_empty());
+        assert!(g.canvas.magnitude_lut.is_empty());
+    }
+
+    #[test]
+    fn load_master_data_swallows_a_truncated_pack_without_panicking() {
+        // R10: a truncated /a raises EOF mid-parse; the catch swallows it (returns
+        // true) rather than panicking, leaving the faithful partial state.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut a = crate::jio::ByteSink::new();
+        a.write_short(3); // sprite_meta claims 3 shorts...
+        a.write_short(1); // ...but only one follows -> EOF in the first loop.
+        g.shell
+            .resources
+            .insert("/a".to_string(), a.to_byte_array());
+        assert!(load_master_data(&mut g));
+        assert_eq!(g.canvas.sprite_meta.len(), 3); // allocated then partially filled
+        assert_eq!(g.canvas.sprite_meta[0], 1);
     }
 
     #[test]
