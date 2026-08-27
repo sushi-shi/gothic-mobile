@@ -1287,7 +1287,7 @@ pub fn read_placement_tables(g: &mut Game, dis: &mut ByteSource) -> Result<(), J
 
 /// Resolve an [`EntityRef`] in the master table `a.d` to its owning row (R4 — the
 /// placement/level table is the one owner; `a.d` is the reference view).
-fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
+pub(crate) fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
     match r.src {
         EntitySource::Player => &g.canvas.player_state,
         EntitySource::Npc => &g.canvas.npc_entities[r.row],
@@ -1305,7 +1305,7 @@ fn entity_row(g: &Game, r: EntityRef) -> &Vec<i32> {
 }
 
 /// Mutable [`entity_row`]. Stamps through `a.d` mutate the one owning table row.
-fn entity_row_mut(g: &mut Game, r: EntityRef) -> &mut Vec<i32> {
+pub(crate) fn entity_row_mut(g: &mut Game, r: EntityRef) -> &mut Vec<i32> {
     match r.src {
         EntitySource::Player => &mut g.canvas.player_state,
         EntitySource::Npc => &mut g.canvas.npc_entities[r.row],
