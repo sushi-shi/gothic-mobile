@@ -14,6 +14,7 @@
 
 use thiserror::Error;
 
+pub mod dpack;
 pub mod lng;
 pub mod mdl;
 pub mod pack;
@@ -72,10 +73,24 @@ impl<'a> Reader<'a> {
         Ok(self.take(1)?[0])
     }
 
+    /// One signed byte (Java `DataInput.readByte` order/sign). The `.mdl` model
+    /// stream and the `d`-pack tile RLE read signed bytes, so the sign-extension
+    /// must be reproduced exactly to match the original arithmetic.
+    pub fn i8(&mut self) -> Result<i8, FormatError> {
+        Ok(self.take(1)?[0] as i8)
+    }
+
     /// Big-endian u16 (Java `DataInput` order).
     pub fn u16_be(&mut self) -> Result<u16, FormatError> {
         let b = self.take(2)?;
         Ok(u16::from_be_bytes([b[0], b[1]]))
+    }
+
+    /// Big-endian i16 (Java `DataInput.readShort` order/sign). The `d`-pack
+    /// section framing and tile dimensions are signed shorts in the original.
+    pub fn i16_be(&mut self) -> Result<i16, FormatError> {
+        let b = self.take(2)?;
+        Ok(i16::from_be_bytes([b[0], b[1]]))
     }
 
     /// Little-endian u16. The `.lng` string tables and the packs' width/count

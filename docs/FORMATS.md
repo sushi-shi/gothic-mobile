@@ -1,8 +1,9 @@
 # Original resource formats (Gothic 3: The Beginning, J2ME)
 
-Status: **Phase 1 in progress.** `.lng`, the `c`/`ldf`/`mi`/`i` packs are fully
-decoded; `.mdl` has a confident header and a characterized (not yet decoded)
-body; `a`/`d`/`f` are characterized as hypotheses. Every parser lives in
+Status: **Phase 2 in progress.** `.lng`, the `c`/`ldf`/`mi`/`i` packs, the `a`
+master-data pack, the `d` world pack, and the full `.mdl` body are decoded from
+their consumers in the reviewed decompile (rulebook R10); only the 8-byte `f`
+pack, which no code reads by name, remains a hypothesis. Every parser lives in
 `crates/gothic-formats`, rejects malformed/truncated input with a typed error
 without panicking, and is exercised against every applicable unique blob by the
 `corpus_acceptance` test (rulebook R1/R2/R3).
@@ -81,29 +82,51 @@ using `0x80–0x9F` would need re-checking against CP1252.
 
 ## `.mdl` — model / animation (2D vector)  → `gothic_formats::mdl`
 
-Header decoded; record body characterized but **not** decoded (no speculative
-schema, R10). Header (big-endian, Java order):
+Header and **body** decoded, pinned by the consumer `c.load_model` (`c.c:(I)V`).
+Header (big-endian, Java order):
 
 ```text
 offset  size     field
 0       u16 BE   lead        (0x0000 in every corpus blob)
-2       u16 BE   element_ct  (primitive count; scales with size, never == size)
+2       u16 BE   element_ct  (primitive count; larger than, and NOT, part_count)
 4       3 bytes  magic       (04 11 07 — constant across all 40 blobs)
-7       u8       sub_count   (01/02/04/06 observed)
-8       …        body        (record stream — see below)
+7       u8       part_count  (01/02/04/06 observed; the loop bound in c.load_model)
+8       …        body        (seven sections — see below)
 ```
 
-`04 11 07` is a reliable signature (all 8 files × 5 builds). `sub_count`
-co-varies with the model and language: the four files byte-identical across all
-builds (`101/103/104/105.mdl`) carry `sub_count = 1`; the per-build files
-(`100/102/106/107.mdl`, larger in RU) carry `2`/`4`/`6` — consistent with a
-frame/part count.
+`c.load_model` reads the header with `readInt()` (the `lead`+`element_ct`
+words), the three magic bytes, then the `part_count` byte at offset 7 — what
+Phase 1 called `sub_count`. `04 11 07` is a reliable signature (all 8 files × 5
+builds). `part_count` is a genuine per-model count: the four files byte-identical
+across all builds (`101/103/104/105.mdl`) carry `1`; the per-build files
+(`100/102/106/107.mdl`) carry `2`/`4`, and the RU fork's rise to `6`.
 
-**Body (hypothesis).** A stream of small records: short control bytes interleaved
-with runs of signed bytes that ascend then descend around zero (e.g. `+7,+8,+9`
-then `−13,−14,−15`), reading as grouped vertex/index runs of a 2D outline or
-skeletal animation. The record grammar is unresolved; `MdlHeader::body()` exposes
-the raw bytes for a later pass.
+**Body (decoded — `c.load_model`).** Seven sections in a fixed order; the parser
+[`gothic_formats::mdl::Mdl`] reproduces the read sequence and decodes EOF-exact
+against all 40 corpus blobs (including the recompiled RU fork):
+
+```text
+1 part_streams  : part_count × ( 17 × [u8 m][m*5 bytes] )     per-part anim streams
+2 part_attach   : part_count × ( [u8 k][k*68 bytes] )         (68 = 17*4) attach rows
+3 frame_meta    : [u8 frame_count][frame_count × 6 × i16]
+4 blob_table    : [i32 count][count × ([u8 len][len bytes])]
+5 int_matrices  : [u8 count][count × ([u8 rows][u8 cols][rows*cols × i32])]
+6 trailing      : [u8 len][len bytes]
+7 frame_content : [i32 reserved][frame_count × ([i32 reserved][i32 payload_len]
+                    [i32 region_len][payload_len bytes][region_len bytes])]
+```
+
+Section 7 loops `frame_count` (section 3's count); each entry advances the stream
+by exactly `12 + payload_len + region_len` bytes in every branch of
+`c.load_model` — the branch only decides whether the payload is decoded as a PNG,
+skipped, or shared with another sprite. The obfuscator collapses several distinct
+`c.a/b/c` fields onto one letter, so the decompiler shows one field reused for
+many types; only the **read sequence** (bytes consumed), not the field identity,
+matters to the container and is what is decoded here.
+
+Still unknown: the internal meaning of the 5-byte stream entries (section 1), the
+68-byte attach rows (section 2), and the 6-short frame-meta tuples (section 3) —
+these feed `c.render_model`'s paper-doll assembly and are a render-time concern.
 
 ## Extension-less packs  → `gothic_formats::pack`
 
@@ -142,18 +165,68 @@ classification table above).
 RU build only. `[u16 BE length][ASCII url]`, e.g.
 `http://wapg.playfon.ru/event.php?v=277&d=7977004` — a carrier event ping.
 
-### `d` — build-constant blob (hypothesis, not decoded)
-97 550 bytes, byte-identical across all builds → language-independent. Header
-`0f 77 00 61 …`. Likely the world/level or master sprite-descriptor table. No
-parser yet.
+### `d` — world / level pack (decoded)  → `gothic_formats::dpack::DPack`
+97 550 bytes, byte-identical across all builds → language-independent. Opened as
+resource `"d"` by `a.load_map`/`a.try_load_map` and parsed by class `a` (World).
+Big-endian (Java order) throughout. Structure (proven EOF-exact on all 5 builds):
 
-### `a` — fixed-record table (hypothesis, not decoded)
-~8 KB (8066 EN, 8074 RU). A table of fixed-size records dense with `0xFFFF`
-sentinels (null indices) and small incrementing ids. No parser yet.
+```text
+9 header sections   each [i16 len][i16 count][len-2 record bytes]   (a.read_pack_header)
+                    in order: c.a[30] c.r[7] c.c[5] c.e[17] c.p[14]
+                              c.w[6] c.h[12] c.u[11] c.g[5]
+[i16 reserved][i16 map_count]                                       (a.read_map_section)
+map_count × ( [i16 section_len][section_len bytes] )               map directory
+```
 
-### `f` — build-constant config (hypothesis, not decoded)
+`a.read_pack_header` reads the nine global definition sections back to back —
+each `len` frames `count + records` and re-opens `skip(len - 2)` past an
+already-loaded table, so `len` is the authoritative size. The map directory is a
+plain table of lengths: every non-target section is `skip(section_len)`-ed, and
+the sections tile the file to the last byte (baseline `map_count = 144`).
+
+Each **map body** opens with a **tile table** (`a.read_int_table` →
+`a.read_packed_int_table`):
+
+```text
+[i16 dim0][i16 dim1][u8 plane_count]
+plane_count × ( [i16 width][i16 height][u8 flag][u8 encoding]{data} )
+```
+
+`encoding` is a **closed set**: `0` = raw (`width*height` little-endian-in-pair
+cells), `1` = RLE (a signed control byte: `-k` = `k` fill cells `0xFFFF`, `+k` =
+`k` literal 2-byte cells); any other value is rejected (`a`'s `switch default`
+throws). Each plane merges into one `height × width` `i32` grid at word offset
+`16 * plane_index`, so plane 0 is the low half of each tile id and plane 1 the
+high half. Every corpus map is `30 × 40`, 2 planes (plane 0 raw, plane 1 RLE).
+
+**Still characterized-unknown:** the ten per-map placement tables after the tile
+table inside a map body (entity/item/exit/trigger placement, read by `a.b`). Their
+per-record field layouts are legible in `a.f/g/a/h/n/k/j`, but carry
+conditional-width records; `DPack` frames the map body and decodes the tile table,
+exposing the remainder via `MapSection::placement_bytes` rather than inventing a
+schema (R10). The map directory's leading `reserved` short is read and discarded
+by the game.
+
+### `a` — master data (decoded)  → `gothic_formats::pack::MasterData`
+~8 KB (8066 EN, 8074 RU). Opened as `"/a"` and read by `c.load_master_data`
+(`c.b:()Z`) as three big-endian `i16`-count-prefixed short tables:
+
+```text
+[i16 n0][n0 × i16]                            sprite_meta  (-> c.b; 11 shorts/sprite)
+[i16 menu_count]                              menus        (-> HG.menus, ragged)
+  menu_count × ( [i16 row_len][row_len × i16] )
+[i16 n2][n2 × i16]                            globals      (-> c.B)
+```
+
+Baseline: `n0 = 3003` (= 273 sprites × 11), `menu_count = 27`, `n2 = 256`. The
+`0xFFFF` bytes the Phase-1 hypothesis flagged are `-1` short sentinels for unset
+menu-item slots — not "null indices in a fixed-record table".
+
+### `f` — build-constant config (hypothesis, no reachable consumer)
 8 bytes, byte-identical across all builds: `00 03 00 62 02 0a 00 52` = four
-big-endian u16 (`3, 98, 522, 82`). Semantics unknown. No parser yet.
+big-endian u16 (`3, 98, 522, 82`). No class opens a resource named `f` (the only
+literal resource opens are `/a`, `d`, `/i`, `/ldf`, `/mi`), so its consumer — if
+any — is unreached and its semantics stay unknown. No parser (R10).
 
 ## Class files
 `c.class` (the game), `HG.class` (the MIDlet), `a.class`, small `b`/`d`. Some
