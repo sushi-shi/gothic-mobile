@@ -17,21 +17,37 @@
 //! (`tests/dpack_oracle.rs`) proves they agree (map count, section counts, tile
 //! grids).
 //!
-//! ## Recorded boundaries (increment 4+ — the `c` simulation)
+//! ## The placement decode (increment 8 — retiring D16 in part)
 //!
-//! - `read_placement_tables` (`a.b:(DIS)V`) and its ten sub-parsers
-//!   (`a.f/g/a/h/n/k/j`) decode the per-map entity/item/exit/trigger placement.
-//!   They depend on the `c` simulation (e.g. `c.c(i)`, `c.h`, `HG.e`) and on
-//!   resolving the collapsed `c`-field identities; deferred. Modeled here as a
-//!   NO-OP: `read_map_section` returns its decoded tile table on the line right
-//!   after the `a.b` call, so the no-op does not change the returned grid (D16).
+//! `read_placement_tables` (`a.b:(DIS)V`) sequences ten per-map sub-parsers over
+//! the map body after the tile table. Increment 8 ports the six that do not reach
+//! the `c` simulation's spatial/def-lookup layer: `read_placement_creatures`
+//! (`a.f`, with its one helper `creature_init` = `c.c:(I)I`),
+//! `read_placement_objects` (`a.g`), `read_placement_items` (`a.a:(DIS)V`),
+//! `read_placement_markers` (`a.n`), `read_placement_triggers` (`a.k`), and
+//! `read_placement_blobs` (`a.j`). They fill the runtime placement tables and the
+//! tallies that size them. The `level_build` oracle drives the ported prefix over
+//! the real `"d"` pack (`tests/level_build.rs`).
+//!
+//! ## Recorded boundaries (increment 9+ — the `c` simulation)
+//!
+//! - `read_placement_tables` (`a.b:(DIS)V`) is **not yet wired**: its 4th–7th
+//!   callees — `read_placement_category` (`a.a:(DIS,I)V`, needs the per-record
+//!   helper `a.a:(IZ[I)V` → `c.a([I)[I` + `c.m49c`) and `read_placement_exits`
+//!   (`a.h`, needs `c.m98a`/`c.m114h`/`HG.e` + the sprite-meta table) — are
+//!   unported and interleave between the ported ones in stream order, so the full
+//!   sequence cannot run byte-exactly until they land. It stays the D16 no-op, so
+//!   `read_map_section` returns its tile table unchanged; the ported sub-parsers
+//!   are called directly by the oracle. Increment 9 ports category + exits, wires
+//!   `read_placement_tables`, and asserts whole-body byte-exact consumption.
 //! - `build_entity_table` (`a.o:()V`), `build_level` (`a.c:(II)V`), the level-
 //!   build tail of `load_map`, `try_load_map` (the procedural generator, which
-//!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c`; they
-//!   are recorded boundaries that panic if executed (D17).
+//!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c` (the
+//!   spatial grid `c.b:([IZ)V`, ~20 `c.*` builders); recorded boundaries (D17).
 
 use crate::game::Game;
 use crate::jio::ByteSource;
+use crate::shell_random::random_below;
 use gothic_jvm::{java_div, JavaError};
 
 /// A recorded boundary: a translated method whose deep callees pull in the `c`
@@ -610,7 +626,7 @@ pub fn read_map_section(
         let s = dis.read_short()? as i32; // section_len
         if i == n {
             let grid = read_int_table(g, dis, true)?;
-            read_placement_tables(g, dis); // a.b — recorded no-op boundary (D16)
+            read_placement_tables(g, dis); // a.b — still the D16 no-op (not yet wired)
             return Ok(Some(grid));
         }
         dis.skip(s as i64);
@@ -618,14 +634,343 @@ pub fn read_map_section(
     Ok(None)
 }
 
+// ===========================================================================
+// Placement sub-parsers — the ten callees `read_placement_tables` (a.b) drives
+// over the map body after the tile table. Each fills one `c.*` runtime table.
+// ===========================================================================
+
+/// `c.a:([[I)V` (jadx `m55a`) — `clear_placement_table`. Resets each row's id
+/// columns 0 and 4 to -1 across the whole table (the reserved-tail rows included),
+/// the seed the object/item/marker/category parsers apply before writing rows.
+fn clear_placement_table(table: &mut [Vec<i32>]) {
+    for row in table.iter_mut() {
+        row[4] = -1;
+        row[0] = -1;
+    }
+}
+
+/// `c.c:(I)I` (jadx `m84c`) — `creature_init`. Rolls a creature's initial derived
+/// stat (col 19): 0 when the def lacks flag `0x800`, else a jittered value scaled
+/// from the def's magnitude (col 12) — six seeded RNG draws (`HG.e`) plus a base.
+/// Bumps `a.J` (`tally_j`) once. Divisors 5/20 are nonzero constants (plain `/`
+/// matches Java integer division; no `i32::MIN / -1` case). R8 shape
+/// `[iand,idiv,idiv,ishr,iadd,ishr,iadd,iadd,ishr,iadd,iadd,ishr,iadd,iadd,iadd]`.
+fn creature_init(g: &mut Game, i2: usize) -> i32 {
+    let d = g.canvas.npc_entities[i2][11] as usize; // def index
+    if (g.canvas.npc_defs[d][13] & 0x800) == 0 {
+        return 0;
+    }
+    let i4 = g.canvas.npc_defs[d][12] / 5;
+    let i5 = if i4 > 2500 { 2500 } else { i4 };
+    let i6 = i5 / 20;
+    // Six RNG draws, left-to-right (each advances the shell RNG) — order pinned.
+    let a1 = random_below(g, i6).wrapping_shr(2);
+    let a2 = random_below(g, 2);
+    let a3 = random_below(g, i6).wrapping_shr(2);
+    let a4 = random_below(g, 2);
+    let a5 = random_below(g, i6).wrapping_shr(2);
+    let a6 = random_below(g, 2);
+    let ie = a1
+        .wrapping_add(a2)
+        .wrapping_add(a3)
+        .wrapping_add(a4)
+        .wrapping_add(a5)
+        .wrapping_add(a6);
+    let i7 = i6.wrapping_shr(2).wrapping_add(2);
+    g.world.tally_j = g.world.tally_j.wrapping_add(1); // a.J++
+    i7.wrapping_add(ie)
+}
+
+/// `a.f:(Ljava/io/DataInputStream;)V` — `read_placement_creatures`. The richest
+/// placement record: fills the 32-column runtime creature table `c.q`
+/// (`npc_entities`) from a def index (col 11), a spawn tile (cols 4/5 = `byte *
+/// 4096 + {2048,4095}`), the def's packed size (col 12), two AI/state indices
+/// (cols 14/15), flag bits (col 13), two 2-slot quest/patrol operands (cols
+/// 17/18, an opcode byte selecting a follow-up read — R10 closed switch), the
+/// seeded initial stat via [`creature_init`] (col 19), and a trailing class byte
+/// (col 27 low half). Bumps the tallies `a.B/J/l/K/n` and `f57c` (which size the
+/// later object/item/category tables). Applies the persistent enemies-killed
+/// bitmask `c.f125s` (`enemies_killed_mask`, indexed by the current map id
+/// `c.w[11]`): a killed spawn is either respawn-cleared (col fixups) or hidden
+/// (`0x10000`). Allocates the jagged aux table `c.f123b` (`creature_aux`).
+pub fn read_placement_creatures(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // int i2 = readByte()
+    let n = count.max(0) as usize;
+    g.canvas.npc_entities = vec![vec![0i32; 32]; n];
+    g.canvas.creature_aux = vec![Vec::new(); n]; // new int[count][] — jagged null rows
+    let map = g.canvas.player_state[11];
+    if map <= 2 {
+        g.world.rebuild_tiles = false;
+    }
+    for i3 in 0..count as usize {
+        g.canvas.npc_entities[i3][11] = dis.read_i8()? as i32;
+        let d = g.canvas.npc_entities[i3][11] as usize;
+        let i4 = g.canvas.npc_defs[d][27];
+        if i4 != 9 && !(6..=8).contains(&i4) {
+            g.world.rebuild_tiles = true;
+        }
+        let b2 = dis.read_i8()? as i32;
+        let b3 = dis.read_i8()? as i32;
+        g.canvas.npc_entities[i3][4] = b2.wrapping_mul(4096).wrapping_add(2048);
+        g.canvas.npc_entities[i3][5] = b3.wrapping_mul(4096).wrapping_add(4095);
+        let def6 = g.canvas.npc_defs[d][6];
+        g.canvas.npc_entities[i3][12] = pack_lo_hi(def6, def6);
+        g.canvas.npc_entities[i3][14] = dis.read_i8()? as i32;
+        g.canvas.npc_entities[i3][15] = dis.read_i8()? as i32;
+        let b4 = dis.read_i8()? as i32;
+        if (b4 & 1) != 0 {
+            g.canvas.npc_entities[i3][13] |= 1024;
+        }
+        if (b4 & 2) != 0 {
+            g.canvas.npc_entities[i3][13] |= 2048;
+        }
+        if (b4 & 4) != 0 {
+            g.canvas.npc_entities[i3][13] |= 4096;
+        }
+        let q14 = g.canvas.npc_entities[i3][14];
+        let q15 = g.canvas.npc_entities[i3][15];
+        let d23 = g.canvas.npc_defs[d][23];
+        let d24 = g.canvas.npc_defs[d][24];
+        let d26 = g.canvas.npc_defs[d][26];
+        if q14 >= 0 || (d23 >= 0 && q14 != -2) {
+            g.world.tally_b = g.world.tally_b.wrapping_add(1);
+        }
+        if q15 >= 0 || (d24 >= 0 && q15 != -2) {
+            g.world.tally_b = g.world.tally_b.wrapping_add(1);
+        }
+        if d26 >= 0 {
+            g.world.tally_l = g.world.tally_l.wrapping_add(1);
+        }
+        let mut i5 = if q14 >= 0 {
+            g.canvas.def_e[q14 as usize][15]
+        } else {
+            -1
+        };
+        if q15 >= 0 && i5 != 2 && i5 != 3 {
+            i5 = g.canvas.def_e[q15 as usize][15];
+        }
+        if d23 >= 0 && i5 != 2 && i5 != 3 {
+            i5 = d23;
+        }
+        if d24 >= 0 && i5 != 2 && i5 != 3 {
+            i5 = d24;
+        }
+        if i5 == 2 || i5 == 3 {
+            g.world.tally_j = g.world.tally_j.wrapping_add(1);
+        }
+        let mut z2 = false;
+        for i6 in 0..2usize {
+            let b5 = dis.read_i8()? as i32;
+            match b5 {
+                2 => {
+                    let hi = dis.read_i8()? as i32;
+                    g.canvas.npc_entities[i3][17 + i6] = pack_lo_hi(b5, hi);
+                    g.world.tally_j = g.world.tally_j.wrapping_add(1);
+                }
+                3 => {
+                    let hi = dis.read_i8()? as i32;
+                    g.canvas.npc_entities[i3][17 + i6] = pack_lo_hi(b5, hi);
+                    g.world.tally_k = g.world.tally_k.wrapping_add(1);
+                }
+                5 => {
+                    let hi = dis.read_i8()? as i32;
+                    g.canvas.npc_entities[i3][17 + i6] = pack_lo_hi(b5, hi);
+                    z2 = true;
+                    g.world.tally_n = g.world.tally_n.wrapping_add(1);
+                }
+                // case 4 and the switch default both store -1.
+                _ => {
+                    g.canvas.npc_entities[i3][17 + i6] = -1;
+                }
+            }
+            if g.canvas.npc_entities[i3][17 + i6] == -1 && g.canvas.npc_defs[d][21 + i6] != -1 {
+                g.world.tally_j = g.world.tally_j.wrapping_add(1);
+            }
+        }
+        let init = creature_init(g, i3);
+        g.canvas.npc_entities[i3][19] = init;
+        g.canvas.npc_entities[i3][21] = -1;
+        if i4 == 7 || i4 == 8 {
+            g.world.tally_b = g.world.tally_b.wrapping_add(25);
+            g.world.tally_j = g.world.tally_j.wrapping_add(25);
+            g.world.tally_l = g.world.tally_l.wrapping_add(25);
+            g.world.tally_k = g.world.tally_k.wrapping_add(25);
+            g.world.tally_c = g.world.tally_c.wrapping_add(4);
+        } else {
+            g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        }
+        if (g.canvas.enemies_killed_mask[map as usize] & 1i32.wrapping_shl(i3 as u32)) != 0 {
+            if z2 {
+                g.canvas.npc_entities[i3][14] = -1;
+                g.canvas.npc_entities[i3][15] = -1;
+                g.canvas.npc_entities[i3][19] = 0;
+                if ((g.canvas.npc_entities[i3][17] & 0xFFFF) as i16) != 5 {
+                    g.canvas.npc_entities[i3][17] = -1;
+                }
+                if ((g.canvas.npc_entities[i3][18] & 0xFFFF) as i16) != 5 {
+                    g.canvas.npc_entities[i3][18] = -1;
+                }
+                g.canvas.npc_entities[i3][12] &= MASK_HI;
+                g.canvas.npc_entities[i3][12] |= 0xFFFF;
+                g.canvas.enemies_killed_mask[map as usize] &= 1i32.wrapping_shl(i3 as u32) ^ -1;
+            } else {
+                g.canvas.npc_entities[i3][3] |= 0x10000;
+                g.canvas.npc_entities[i3][0] = -1;
+            }
+        }
+        g.canvas.npc_entities[i3][27] &= MASK_HI;
+        g.canvas.npc_entities[i3][27] |= dis.read_i8()? as i32 & 0xFFFF;
+        if map <= 2 && i4 == 9 {
+            g.canvas.npc_entities[i3][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.g:(Ljava/io/DataInputStream;)V` — `read_placement_objects`. Fills the
+/// 7-column object table `c.f115l`, sized `count + tally_j + 15` (reserved tail).
+/// Per row: an id byte (col 4), two packed byte-pairs (cols 0 and 5), a type byte
+/// (col 6), and the "already-consumed" flag `0x10000` from the per-level bitmask
+/// `c.O`. Reaches only the clear helper — no `c` sim.
+pub fn read_placement_objects(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // byte b2
+    let rows = count.wrapping_add(g.world.tally_j).wrapping_add(15);
+    g.canvas.placement_objects = vec![vec![0i32; 7]; rows.max(0) as usize];
+    clear_placement_table(&mut g.canvas.placement_objects);
+    for i2 in 0..count as usize {
+        g.canvas.placement_objects[i2][4] = dis.read_i8()? as i32;
+        g.canvas.placement_objects[i2][0] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_objects[i2][5] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_objects[i2][6] = dis.read_i8()? as i32;
+        let map = g.canvas.player_state[11];
+        if map >= 0 && (g.canvas.level_bitmask_o[map as usize] & 1i32.wrapping_shl(i2 as u32)) != 0
+        {
+            g.canvas.placement_objects[i2][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.a:(Ljava/io/DataInputStream;)V` — `read_placement_items`. Fills the 6-column
+/// item table `c.f116d`, sized `count + tally_n`, and stamps the item count into
+/// `a.j` (`placement_item_count`). Per row: id byte (col 4), two packed byte-pairs
+/// (cols 0 and 5), and the `0x10000` flag from the per-level bitmask `c.K`.
+pub fn read_placement_items(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // byte b2
+    g.world.placement_item_count = count; // a.j = b2
+    let rows = count.wrapping_add(g.world.tally_n);
+    g.canvas.placement_items = vec![vec![0i32; 6]; rows.max(0) as usize];
+    clear_placement_table(&mut g.canvas.placement_items);
+    for i2 in 0..count as usize {
+        g.canvas.placement_items[i2][4] = dis.read_i8()? as i32;
+        g.canvas.placement_items[i2][0] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_items[i2][5] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        let map = g.canvas.player_state[11];
+        if map >= 0 && (g.canvas.level_bitmask_k[map as usize] & 1i32.wrapping_shl(i2 as u32)) != 0
+        {
+            g.canvas.placement_items[i2][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.n:(Ljava/io/DataInputStream;)V` — `read_placement_markers`. Fills the
+/// 6-column marker table `c.f122f`, sized exactly `count`. Per row: id byte
+/// (col 4), two packed byte-pairs (cols 0 and 5), and the `0x10000` flag from the
+/// per-level bitmask `c.f126p`.
+pub fn read_placement_markers(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // int i2 = readByte()
+    g.canvas.placement_markers = vec![vec![0i32; 6]; count.max(0) as usize];
+    clear_placement_table(&mut g.canvas.placement_markers);
+    for i3 in 0..count as usize {
+        g.canvas.placement_markers[i3][4] = dis.read_i8()? as i32;
+        g.canvas.placement_markers[i3][0] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_markers[i3][5] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        let map = g.canvas.player_state[11];
+        if map >= 0 && (g.canvas.level_bitmask_p[map as usize] & 1i32.wrapping_shl(i3 as u32)) != 0
+        {
+            g.canvas.placement_markers[i3][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.k:(Ljava/io/DataInputStream;)V` — `read_placement_triggers`. Fills the
+/// 7-column trigger table `c.f200t`: a `count` byte, then per row an opcode byte
+/// (col 0) whose value selects a variable-width operand read (`switch` over
+/// {3,11}/{4,9}/{8,13,18}/12/14, R10 closed — other opcodes read no operands),
+/// col 1 stamped 1, and a trailing byte in col 6. Pure — no `c` sim reach.
+pub fn read_placement_triggers(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32;
+    g.canvas.trigger_table = vec![vec![0i32; 7]; count.max(0) as usize];
+    for i3 in 0..count as usize {
+        g.canvas.trigger_table[i3][0] = dis.read_i8()? as i32;
+        g.canvas.trigger_table[i3][1] = 1;
+        match g.canvas.trigger_table[i3][0] {
+            3 | 11 => {
+                g.canvas.trigger_table[i3][2] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_short()? as i32;
+            }
+            4 | 9 => {
+                g.canvas.trigger_table[i3][2] = dis.read_short()? as i32;
+            }
+            8 | 13 | 18 => {
+                g.canvas.trigger_table[i3][2] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][4] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][5] = dis.read_i8()? as i32;
+            }
+            12 => {
+                g.canvas.trigger_table[i3][2] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_short()? as i32;
+                g.canvas.trigger_table[i3][4] = dis.read_i8()? as i32;
+            }
+            14 => {
+                g.canvas.trigger_table[i3][2] = dis.read_short()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][4] = dis.read_i8()? as i32;
+            }
+            _ => {}
+        }
+        g.canvas.trigger_table[i3][6] = dis.read_i8()? as i32;
+    }
+    Ok(())
+}
+
+/// `a.j:(Ljava/io/DataInputStream;)V` — `read_placement_blobs`. Fills the raw blob
+/// list `c.f199b`: a `count` byte, then per row an `i16` length and that many
+/// bytes read verbatim. Pure — no `c` sim reach.
+pub fn read_placement_blobs(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32;
+    g.canvas.placement_blobs = vec![Vec::new(); count.max(0) as usize];
+    for i3 in 0..count as usize {
+        let len = dis.read_short()? as i32;
+        let len = len.max(0) as usize;
+        let mut blob = vec![0i8; len];
+        dis.read(&mut blob, 0, len);
+        g.canvas.placement_blobs[i3] = blob;
+    }
+    Ok(())
+}
+
 /// `a.b:(Ljava/io/DataInputStream;)V` — `read_placement_tables`. RECORDED BOUNDARY
-/// (D16). The ten placement sub-parsers (`a.f/g/a/h/n/k/j`) decode per-map
-/// entity/item/exit/trigger placement and depend on the `c` simulation and the
-/// collapsed `c`-field identities; deferred to increment 4. Modeled as a no-op:
-/// [`read_map_section`] returns its tile table on the line immediately after this
-/// call, so the returned grid is identical to a full placement decode.
+/// (D16), still a NO-OP. It calls its ten sub-parsers in stream order —
+/// `f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2), n, k, j`. Increment 8 ported
+/// six of them (`f/g/a(DIS)/n/k/j`, exposed as `read_placement_*`), but the 4th–7th
+/// (`read_placement_category` `a.a:(DIS,I)V`, thrice, and `read_placement_exits`
+/// `a.h`) are unported and interleave BEFORE `n/k/j`, so the full sequence cannot
+/// be wired byte-exactly yet. Left a no-op: [`read_map_section`] returns its tile
+/// table on the line immediately after this call, so the returned grid is
+/// unchanged; the oracle drives the ported prefix directly from that cursor.
+/// Wiring (and whole-body byte-exact consumption) lands with category + exits in
+/// increment 9.
 pub fn read_placement_tables(_g: &mut Game, _dis: &mut ByteSource) {
-    // Intentionally empty — see the doc comment (D16).
+    // Intentionally empty — see the doc comment (D16); category (a.a:(DIS,I)V) and
+    // exits (a.h) must be ported before the ten-parser sequence can be wired.
 }
 
 // ===========================================================================
@@ -799,5 +1144,208 @@ mod tests {
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
         load_map(&mut g, 3, 10, 20);
+    }
+
+    #[test]
+    fn read_placement_triggers_frames_each_opcode_width() {
+        // The opcode switch (R10 closed) selects each row's operand width; the
+        // trailing col-6 byte only lands correctly if every width is right.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut body: Vec<i8> = Vec::new();
+        body.push(4); // count = 4 triggers
+                      // row 0: opcode 8 -> four operand bytes (cols 2..=5), then trailing byte.
+        body.extend_from_slice(&[8, 10, 11, 12, 13, 60]);
+        // row 1: opcode 4 -> one i16 operand (col 2), then trailing byte.
+        body.push(4);
+        push_u16(&mut body, 0x1234);
+        body.push(61);
+        // row 2: opcode 12 -> byte, i16, byte (cols 2,3,4), then trailing byte.
+        body.push(12);
+        body.push(7);
+        push_u16(&mut body, 0x00AA);
+        body.push(9);
+        body.push(62);
+        // row 3: opcode 99 (default) -> NO operands, then trailing byte.
+        body.extend_from_slice(&[99, 63]);
+
+        let mut dis = ByteSource::new(body);
+        read_placement_triggers(&mut g, &mut dis).unwrap();
+        let t = &g.canvas.trigger_table;
+        assert_eq!(t.len(), 4);
+        assert!(t.iter().all(|r| r[1] == 1)); // col 1 stamped 1 on every row
+        assert_eq!(t[0][0], 8);
+        assert_eq!(&t[0][2..6], &[10, 11, 12, 13][..]);
+        assert_eq!(t[0][6], 60);
+        assert_eq!(t[1][0], 4);
+        assert_eq!(t[1][2], 0x1234); // i16 sign-extended into the int cell
+        assert_eq!(t[1][6], 61);
+        assert_eq!(t[2][0], 12);
+        assert_eq!((t[2][2], t[2][3], t[2][4]), (7, 0x00AA, 9));
+        assert_eq!(t[2][6], 62);
+        // The default opcode reads no operands — the trailing byte still frames.
+        assert_eq!(t[3][0], 99);
+        assert_eq!(t[3][2], 0); // untouched by the default arm
+        assert_eq!(t[3][6], 63);
+    }
+
+    #[test]
+    fn read_placement_creatures_decodes_a_row_and_bumps_tallies() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 0; // current map id (indexes enemies_killed_mask)
+        g.canvas.enemies_killed_mask = vec![0]; // no spawn killed
+        g.canvas.npc_defs = vec![vec![0i32; 30]]; // one def row (index 0)
+        g.canvas.npc_defs[0][27] = 5; // class byte i4
+        g.canvas.npc_defs[0][6] = 0x1234; // packed size -> col 12
+        g.canvas.npc_defs[0][23] = -1;
+        g.canvas.npc_defs[0][24] = -1;
+        g.canvas.npc_defs[0][26] = -1;
+        g.canvas.npc_defs[0][21] = -1;
+        g.canvas.npc_defs[0][13] = 0; // no 0x800 -> creature_init returns 0
+
+        // count=1, then: def, b2, b3, col14, col15, b4, op0(default), op1(case2)+hi, col27.
+        let body: Vec<i8> = vec![1, 0, 3, 2, -1, -1, 5, 4, 2, 7, 9];
+        let mut dis = ByteSource::new(body);
+        read_placement_creatures(&mut g, &mut dis).unwrap();
+
+        let q = &g.canvas.npc_entities;
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0][11], 0);
+        assert_eq!(q[0][4], 3 * 4096 + 2048); // 14336
+        assert_eq!(q[0][5], 2 * 4096 + 4095); // 12287
+        assert_eq!(q[0][12], 0x1234_1234); // pack_lo_hi(size, size)
+        assert_eq!(q[0][13], 1024 | 4096); // b4 = 0b101 -> bits 0 and 2
+        assert_eq!((q[0][14], q[0][15]), (-1, -1));
+        assert_eq!(q[0][17], -1); // op0 default arm
+        assert_eq!(q[0][18], 0x0007_0002); // op1 case 2: pack_lo_hi(2, 7)
+        assert_eq!(q[0][19], 0); // creature_init: def lacks 0x800
+        assert_eq!(q[0][21], -1);
+        // The trailing class byte only lands in col 27 if every conditional read
+        // (op0 reads no hi byte, op1 does) framed correctly — the in-test control.
+        assert_eq!(q[0][27], 9);
+        assert_eq!(g.world.tally_c, 1); // non-boss class -> f57c += 1
+        assert_eq!(g.world.tally_j, 1); // only the op1 case-2 bump
+        assert_eq!(
+            (g.world.tally_b, g.world.tally_l, g.world.tally_k),
+            (0, 0, 0)
+        );
+        assert!(g.world.rebuild_tiles); // class 5 is not in {6..=8, 9} -> set true
+    }
+
+    #[test]
+    fn creature_init_gates_on_flag_and_bumps_tally_j() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.npc_entities = vec![vec![0i32; 32]];
+        g.canvas.npc_defs = vec![vec![0i32; 30]];
+
+        // Flag 0x800 absent: returns 0, does NOT bump tally_j (the R3-style control).
+        g.canvas.npc_defs[0][13] = 0;
+        let before = g.world.tally_j;
+        assert_eq!(creature_init(&mut g, 0), 0);
+        assert_eq!(g.world.tally_j, before);
+
+        // Flag present, magnitude 0 -> i6 = 0: the three random_below(1) draws are 0,
+        // so the result is the base 2 plus three random_below(2) draws in {0,1};
+        // tally_j is bumped once.
+        g.canvas.npc_defs[0][13] = 0x800;
+        g.canvas.npc_defs[0][12] = 0;
+        let v = creature_init(&mut g, 0);
+        assert!(
+            (2..=5).contains(&v),
+            "creature_init base+jitter out of range: {v}"
+        );
+        assert_eq!(g.world.tally_j, before + 1);
+    }
+
+    #[test]
+    fn read_placement_objects_packs_rows_reserves_tail_and_flags_from_bitmask() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 0; // current map id
+        g.canvas.level_bitmask_o = vec![0b0010]; // bit 1 set -> object 1 consumed
+        g.world.tally_j = 3; // reserved-tail sizing
+
+        let mut body: Vec<i8> = Vec::new();
+        body.push(2); // count = 2 objects
+        body.extend_from_slice(&[5, 1, 2, 3, 4, 9]); // obj0: id, pos0(lo,hi), pos5(lo,hi), type
+        body.extend_from_slice(&[6, -1, 0, 0, 0, 1]); // obj1
+        let mut dis = ByteSource::new(body);
+        read_placement_objects(&mut g, &mut dis).unwrap();
+
+        let o = &g.canvas.placement_objects;
+        assert_eq!(o.len(), 2 + 3 + 15); // count + tally_j + 15
+        assert_eq!(o[0][4], 5);
+        assert_eq!(o[0][0], 0x0002_0001); // pack_lo_hi(1, 2)
+        assert_eq!(o[0][5], 0x0004_0003);
+        assert_eq!(o[0][6], 9);
+        assert_eq!(o[0][3], 0); // bitmask bit 0 clear
+        assert_eq!(o[1][4], 6);
+        assert_eq!(o[1][0], 0x0000_FFFF); // pack_lo_hi(-1, 0): low byte sign-extended
+        assert_eq!(o[1][3], 0x10000); // bitmask bit 1 set -> flagged
+                                      // A reserved-tail row was cleared to -1 in cols 0 and 4 (never written).
+        assert_eq!(o[19][0], -1);
+        assert_eq!(o[19][4], -1);
+    }
+
+    #[test]
+    fn read_placement_items_and_markers_pack_and_count() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = -1; // map unset -> no bitmask indexing
+        g.world.tally_n = 2;
+
+        let mut body: Vec<i8> = Vec::new();
+        body.push(1); // 1 item
+        body.extend_from_slice(&[7, 10, 20, 30, 40]); // id, pos0(lo,hi), pos5(lo,hi)
+        let mut dis = ByteSource::new(body);
+        read_placement_items(&mut g, &mut dis).unwrap();
+        assert_eq!(g.world.placement_item_count, 1); // a.j = b2
+        let it = &g.canvas.placement_items;
+        assert_eq!(it.len(), 1 + 2); // count + tally_n
+        assert_eq!(it[0][4], 7);
+        assert_eq!(it[0][0], 0x0014_000A); // pack_lo_hi(10, 20)
+        assert_eq!(it[0][5], 0x0028_001E);
+        assert_eq!(it[2][0], -1); // reserved row cleared
+
+        // Markers: sized exactly count, with a bitmask-driven flag.
+        g.canvas.player_state[11] = 0;
+        g.canvas.level_bitmask_p = vec![0b01]; // bit 0 -> marker 0 flagged
+        let mut mbody: Vec<i8> = Vec::new();
+        mbody.push(2);
+        mbody.extend_from_slice(&[1, 2, 3, 4, 5]); // marker0
+        mbody.extend_from_slice(&[2, 6, 7, 8, 9]); // marker1
+        let mut mdis = ByteSource::new(mbody);
+        read_placement_markers(&mut g, &mut mdis).unwrap();
+        let mk = &g.canvas.placement_markers;
+        assert_eq!(mk.len(), 2);
+        assert_eq!(mk[0][4], 1);
+        assert_eq!(mk[0][0], 0x0003_0002);
+        assert_eq!(mk[0][3], 0x10000); // flagged
+        assert_eq!(mk[1][3], 0); // not flagged
+    }
+
+    #[test]
+    fn read_placement_blobs_reads_length_prefixed_bytes() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut body: Vec<i8> = Vec::new();
+        body.push(3); // count = 3 blobs
+        push_u16(&mut body, 3); // blob 0 length
+        body.extend_from_slice(&[1, 2, 3]);
+        push_u16(&mut body, 0); // blob 1 empty
+        push_u16(&mut body, 2); // blob 2 length
+        body.extend_from_slice(&[-1, 127]); // signed bytes must survive
+        let mut dis = ByteSource::new(body);
+        read_placement_blobs(&mut g, &mut dis).unwrap();
+        let b = &g.canvas.placement_blobs;
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[0], vec![1i8, 2, 3]);
+        assert_eq!(b[1], Vec::<i8>::new());
+        assert_eq!(b[2], vec![-1i8, 127]); // byte[] -> Vec<i8> keeps negatives
     }
 }

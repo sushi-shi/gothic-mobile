@@ -343,6 +343,10 @@ pub struct World {
     pub tally_c: i32,
     /// `a.n: I`.
     pub tally_n: i32,
+    /// `a.j: I` (init 0) — the placement item count `read_placement_items` stamps
+    /// from its leading count byte (`a.j = b2`); reset by `a.q`. Distinct from the
+    /// tally `a.J: I` ([`tally_j`](Self::tally_j)).
+    pub placement_item_count: i32,
 
     // --- statics used by the (boundary) level-build / generator paths ---
     /// `a.a: Z` (init true) — rebuild-tile-render flag read by `build_level`.
@@ -470,6 +474,31 @@ pub struct GameCanvas {
     pub level_bitmask_p: Vec<i32>,
     /// `c.Q: [I` — container/shop linked-list heads.
     pub container_contents: Vec<i32>,
+
+    // --- per-map runtime placement tables (filled by the `a.b` placement sub-
+    //     parsers each map load; nulled by `a.q` reset). One owner per c.* target
+    //     (R4). Column widths + the per-column decode come from the parsers. ---
+    /// `c.f200t: [[I` (7 cols) — the trigger table filled by `read_placement_triggers`
+    /// (`a.k`): an opcode byte in col 0 selects a variable-width operand read.
+    /// Distinct from the def-`g` tally `c.t: I` and the level bitmask `c.t: [I`.
+    pub trigger_table: Vec<Vec<i32>>,
+    /// `c.f199b: [[B` — the raw placement blob list filled by `read_placement_blobs`
+    /// (`a.j`): `count` length-prefixed byte arrays read verbatim.
+    pub placement_blobs: Vec<Vec<i8>>,
+    /// `c.f115l: [[I` (7 cols) — the object placement table filled by
+    /// `read_placement_objects` (`a.g`). Sized `count + tally_j + 15` (the tail
+    /// rows are reserved runtime slots). Distinct from the def table `c.p`.
+    pub placement_objects: Vec<Vec<i32>>,
+    /// `c.f116d: [[I` (6 cols) — the item placement table filled by
+    /// `read_placement_items` (`a.a:(DIS)V`). Sized `count + tally_n`.
+    pub placement_items: Vec<Vec<i32>>,
+    /// `c.f122f: [[I` (6 cols) — the marker placement table filled by
+    /// `read_placement_markers` (`a.n`). Sized exactly `count`.
+    pub placement_markers: Vec<Vec<i32>>,
+    /// `c.f123b: [[I` — the per-creature auxiliary table `read_placement_creatures`
+    /// (`a.f`) allocates alongside `npc_entities` (`new int[count][]`, jagged: rows
+    /// start empty/`null` and are filled by the `c` sim, not the parser).
+    pub creature_aux: Vec<Vec<i32>>,
 
     // --- per-level progress bitmasks (serialized) ---
     /// `c.D: [I` — per-level progress bitmask.
