@@ -2578,3 +2578,110 @@ descriptor = "I"
 semantic = "screen_height"
 evidence = "int l = getHeight() (set in the c constructor); the canvas height read by the menu layout."
 confidence = "high"
+
+# --- Increment 12: the gameplay tick + player movement ---
+
+[[classes.a.method]]
+obf = "a"
+descriptor = "([IIII)I"
+semantic = "axis_move"
+evidence = "moves one coordinate (col 4 x or 5 y) and validates the destination box against tile_walkable (c.f) over its tiles plus a blocking-entity scan; restores + returns -1 on a wall."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "([II)I"
+semantic = "scan_entities"
+evidence = "scans f59a over the box's tiles (+/-6 margin) and threads every entity whose flags intersect the mask and whose box overlaps onto a temp list (col-1 high half), returning its head."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "([IZZ)I"
+semantic = "edge_slide"
+evidence = "the wall-slide probe: scans the leading edge of a box and ORs bit 1/2 for each blocked tile whose perpendicular neighbour is open, driving move_entity's slide redirection."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "([I[I)Z"
+semantic = "bbox_intersect"
+evidence = "inclusive bounding-box overlap test (jadx m33a): a[0]<=b[2] && a[1]<=b[3] && a[2]>=b[0] && a[3]>=b[1]."
+confidence = "high"
+[[classes.a.method]]
+obf = "d"
+descriptor = "([I[I)V"
+semantic = "entity_bbox"
+evidence = "writes an entity's fixed-point bounding box: entity_point centre plus the flag-selected half-extents (0x10 fixed, 0x20 npc_defs col 2/3, 0x1000 def_w col 2/3)."
+confidence = "high"
+[[classes.a.method]]
+obf = "b"
+descriptor = "([I[I)V"
+semantic = "bbox_center"
+evidence = "writes the centre of an entity's bounding box ((box[2]+box[0])>>1, (box[3]+box[1])>>1) via entity_bbox."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "Z"
+descriptor = "()V"
+semantic = "player_move_tick"
+evidence = "the per-frame player-movement sim: consumes the movement-intent flags, steps player_state on the tile grid via move_entity (respecting tile_walkable), scales diagonals by msqrt."
+confidence = "high"
+[[classes.c.method]]
+obf = "f"
+descriptor = "(II)Z"
+semantic = "tile_walkable"
+evidence = "is tile (x,y) walkable: in bounds AND tile_map[y][x] bit 0x8000 set AND low byte != 0xFF. The occupancy read the movement collision consults."
+confidence = "high"
+[[classes.c.method]]
+obf = "f"
+descriptor = "(I)I"
+semantic = "level_xp_threshold"
+evidence = "the XP threshold for a level: i>=30 ? -1 : i*i*60. Read by player_move_tick's level-up guard."
+confidence = "high"
+[[classes.c.method]]
+obf = "p"
+descriptor = "([I)I"
+semantic = "p_field"
+evidence = "an entity's world-object state id (col 6 low half) when it carries the 0x4 def-linked flag and the id is in 0..=17, else -1."
+confidence = "medium"
+[[classes.c.method]]
+obf = "g"
+descriptor = "(I)I"
+semantic = "msqrt"
+evidence = "jadx m58g: integer square root via the magnitude_lut (c.B) with a Newton refinement for large inputs; used for diagonal movement speed and the distance helpers."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "d"
+descriptor = "Z"
+semantic = "move_intent_up"
+evidence = "jadx f154d: set by Y's world case-6 arm on the UP action; player_move_tick reads it to move player_state[5] up and face 0. Written and cleared each tick."
+confidence = "high"
+[[classes.c.field]]
+obf = "u"
+descriptor = "Z"
+semantic = "move_intent_down"
+evidence = "jadx f155u: the DOWN movement intent; player_move_tick moves player_state[5] down and faces 2."
+confidence = "high"
+[[classes.c.field]]
+obf = "l"
+descriptor = "Z"
+semantic = "move_intent_left"
+evidence = "jadx f152l: the LEFT movement intent; player_move_tick moves player_state[4] left and faces 3."
+confidence = "high"
+[[classes.c.field]]
+obf = "b"
+descriptor = "Z"
+semantic = "move_intent_right"
+evidence = "jadx f153b: the RIGHT movement intent; player_move_tick moves player_state[4] right and faces 1."
+confidence = "high"
+[[classes.c.field]]
+obf = "f"
+descriptor = "Z"
+semantic = "move_intent_walk"
+evidence = "jadx f156f: the walk/step activation (action 35); gates the entity step commit and the walk animation in Z."
+confidence = "medium"
+[[classes.c.field]]
+obf = "c"
+descriptor = "Z"
+semantic = "move_intent_action"
+evidence = "jadx f157c: the action-100 toggle intent, consumed by Z's target-cycle (Q())."
+confidence = "low"

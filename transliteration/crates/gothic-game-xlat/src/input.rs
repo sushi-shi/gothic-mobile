@@ -261,9 +261,11 @@ pub fn process_input_actions(g: &mut Game) {
                                 // World / no-menu arm: the gameplay controller.
                                 if !is_action(g, 50) {
                                     if !g.canvas.scripted_input_lock {
-                                        input_boundary!(
-                                            "Y world input (switch game_state, case 6 gameplay)"
-                                        );
+                                        // switch (I) — only state 6 (the in-world
+                                        // tick) has a case; the rest fall through.
+                                        if g.canvas.game_state == 6 {
+                                            world_case6_input(g);
+                                        }
                                     }
                                 } else {
                                     input_boundary!("Y a(50) world quick-menu open");
@@ -358,6 +360,75 @@ fn menu_input_arm(g: &mut Game) {
         } else if (g.shell.menu_flags & 1) != 0 {
             crate::shell_menu::set_menu_state(g, 21);
         }
+    }
+}
+
+/// The world case-6 arm of `process_input_actions` (`c.Y`, jadx lines
+/// 18397–18630): the in-game per-tick controller. **This increment ports the
+/// movement-intent mapping** — the `!a(65)` (no-fire) arm that folds the
+/// directional / diagonal / walk action edges into the write-only movement-intent
+/// flags `move_intent_up` … which the player-movement sim `Z`
+/// (`crate::world::player_move_tick`) consumes and clears each tick. The
+/// menu-open (`a(45)`), teleport (`f253Q >= 0`), and use/interact (`a(65)` fire →
+/// the `f148b` interaction switch) arms reach the unported `c` sim / menu action
+/// dispatch and stay precise boundaries (D26); none are on the movement path
+/// (a movement key leaves `a(45)`/`a(65)` inactive).
+fn world_case6_input(g: &mut Game) {
+    if is_action(g, 45) {
+        // Menu / inventory open (soft-menu key). Both sub-arms reach the unported
+        // level-load thread / menu-action dispatch.
+        if g.canvas.pending_teleport >= 0 {
+            input_boundary!("Y case6 a(45): resume level-load thread (f253Q teleport)");
+        } else if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
+            input_boundary!("Y case6 a(45): open in-game menu (m27g(18))");
+        }
+    } else if !is_action(g, 65) {
+        // The MOVEMENT-INTENT mapping: each action edge sets its intent flag(s).
+        if is_action(g, 35) {
+            g.canvas.move_intent_walk = true;
+        }
+        if is_action(g, 15) {
+            g.canvas.move_intent_up = true;
+        }
+        if is_action(g, 20) {
+            g.canvas.move_intent_down = true;
+        }
+        if is_action(g, 25) {
+            g.canvas.move_intent_left = true;
+        }
+        if is_action(g, 30) {
+            g.canvas.move_intent_right = true;
+        }
+        if is_action(g, 33) {
+            g.canvas.move_intent_left = true;
+            g.canvas.move_intent_up = true;
+        }
+        if is_action(g, 34) {
+            g.canvas.move_intent_left = true;
+            g.canvas.move_intent_down = true;
+        }
+        if is_action(g, 31) {
+            g.canvas.move_intent_right = true;
+            g.canvas.move_intent_up = true;
+        }
+        if is_action(g, 32) {
+            g.canvas.move_intent_right = true;
+            g.canvas.move_intent_down = true;
+        }
+        if is_action(g, 100) {
+            g.canvas.move_intent_action = true;
+        }
+        if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
+            g.canvas.map_overlay_open = true;
+            input_boundary!("Y case6 a(95): open map/quest overlay (c.f())");
+        }
+    } else if g.canvas.pending_teleport >= 0 {
+        input_boundary!("Y case6 a(65) fire: resume level-load thread (f253Q teleport)");
+    } else {
+        // a(65) fire with no teleport pending: the use/interact arm — the `f148b`
+        // interaction switch (combat / pickup / dialogue / container) reaches deep
+        // `c` sim; then (unconditionally) the movement mapping repeats. All deep.
+        input_boundary!("Y case6 a(65) fire: use/interact (f148b switch) + move mapping");
     }
 }
 
@@ -468,6 +539,65 @@ mod tests {
         assert_eq!(g.canvas.key_down_state[4], 10);
         assert_eq!(g.canvas.action_state[fire_row as usize], 0);
         assert!(!is_action(&g, 65));
+    }
+
+    /// Drive a device key through the edge machine into an armed action, then run
+    /// the world case-6 arm once and return the game. `world_state6` puts the game
+    /// in the in-world state with no menu/lock so `process_input_actions` reaches
+    /// `world_case6_input`.
+    fn world_state6() -> Game {
+        let mut g = fresh();
+        g.canvas.game_state = 6; // I == 6 (in-world tick)
+        g.shell.hud_overlay_active = false; // f39l = false -> world arm, not menu
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[12] = 1; // (short) w[12] > 0 (a live map)
+        g
+    }
+
+    #[test]
+    fn world_case6_maps_direction_keys_to_movement_intent_flags() {
+        // A DOWN key (device -2 -> button 3) fires action 20 (move down). After the
+        // two-tick latency the world case-6 arm sets move_intent_down and no other.
+        let mut g = world_state6();
+        key_pressed(&mut g, B_DOWN); // records button 3 press
+        process_input_actions(&mut g); // tick 1: arms the edges (no flag yet)
+        assert!(
+            !g.canvas.move_intent_down,
+            "not armed until the edge pass completes"
+        );
+        process_input_actions(&mut g); // tick 2: is_action(20) fires -> flag set
+        assert!(g.canvas.move_intent_down, "DOWN sets move_intent_down");
+        // R3: a DOWN key must not set any orthogonal intent.
+        assert!(!g.canvas.move_intent_up, "DOWN must not set move_intent_up");
+        assert!(!g.canvas.move_intent_left);
+        assert!(!g.canvas.move_intent_right);
+    }
+
+    #[test]
+    fn world_case6_up_key_maps_to_move_intent_up() {
+        // The UP key (device -1 -> button 0) fires action 15 (move up).
+        let mut g = world_state6();
+        key_pressed(&mut g, B_UP);
+        process_input_actions(&mut g);
+        process_input_actions(&mut g);
+        assert!(g.canvas.move_intent_up, "UP sets move_intent_up");
+        assert!(
+            !g.canvas.move_intent_down,
+            "UP must not set move_intent_down"
+        );
+    }
+
+    #[test]
+    fn world_case6_no_key_leaves_intent_clear() {
+        // A control: ticking the world arm with no key pressed sets no intent.
+        let mut g = world_state6();
+        process_input_actions(&mut g);
+        process_input_actions(&mut g);
+        assert!(!g.canvas.move_intent_up);
+        assert!(!g.canvas.move_intent_down);
+        assert!(!g.canvas.move_intent_left);
+        assert!(!g.canvas.move_intent_right);
+        assert!(!g.canvas.move_intent_walk);
     }
 
     #[test]

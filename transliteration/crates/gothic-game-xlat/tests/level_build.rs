@@ -36,10 +36,13 @@ use gothic_formats::dpack::{DPack, MapId};
 use gothic_game_xlat::canvas::load_master_data;
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::game::{EntityRef, EntitySource};
+use gothic_game_xlat::input::{key_pressed, process_input_actions, process_key_edges};
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::level_load_task::{configure_map_load, run};
+use gothic_game_xlat::shell_sound::init_audio;
 use gothic_game_xlat::world::{
-    alloc_entity_spatial_grid, build_entity_table, read_map_section, read_pack_header,
+    alloc_entity_spatial_grid, build_entity_table, player_move_tick, read_map_section,
+    read_pack_header,
 };
 use gothic_game_xlat::Game;
 use gothic_jvm::VirtualClock;
@@ -477,17 +480,18 @@ fn walk_spatial_grid(g: &Game, k: u16) -> usize {
     registered
 }
 
-/// THE INCREMENT-11 HEADLINE — a LIVE New-Game load task constructs the world
-/// end-to-end over the real `d`. Drives `b.run` (`configure_map_load` + `run`),
-/// which runs `set_state(3)` → `load_map` → the `a.a`/`a.q` resets → the live pack
-/// read → `build_level` (tile grid, the `c.V` vertical-run pass, the `c.n/T/j`
-/// tables, `build_entity_table` with the live `c.S` occupancy stamp). The build
-/// completes and then reaches the `finish_build_level` tail boundary (the deep-sim
-/// builders after `a.o`), which panics — proof the LIVE path ran the full
-/// construction before the one remaining boundary. Asserts the world constructed in
-/// `g` before that boundary. Fails loudly without `_originals`.
+/// THE INCREMENT-11/12 HEADLINE — a LIVE New-Game load task constructs the world
+/// end-to-end over the real `d` AND now **completes the load**. Drives `b.run`
+/// (`configure_map_load` + `run`): `set_state(3)` → `load_map` → the `a.a`/`a.q`
+/// resets → the live pack read → `build_level` (tile grid, the `c.V` vertical-run
+/// pass, the `c.n/T/j` tables, `build_entity_table` with the live `c.S` occupancy
+/// stamp) → the `finish_build_level` tail (its deep builders collapsed to no-ops,
+/// D29) → the music tail → `set_state(6)`. Since increment 12 completes the tail,
+/// `b.run` RETURNS (no boundary) with `game_state == 6` and `progress == 100`.
+/// Asserts the world constructed and the load completed. Fails loudly without
+/// `_originals`.
 #[test]
-fn live_b_run_constructs_the_world_over_the_real_pack() {
+fn live_b_run_constructs_the_world_and_completes_the_load() {
     require_unzip();
     let d_bytes = d_pack_bytes();
     let a_i8 = to_i8(&a_pack_bytes());
@@ -504,7 +508,8 @@ fn live_b_run_constructs_the_world_over_the_real_pack() {
 
     let mut g = fresh_game();
     load_a_pack(&mut g, &a_i8); // sprite_meta for the exit parser (real boot does this)
-                                // load_map opens "d" from the resources map (getResourceAsStream("d")).
+    init_audio(&mut g); // real boot inits the sound engine (the music tail uses it)
+                        // load_map opens "d" from the resources map (getResourceAsStream("d")).
     g.shell.resources.insert("d".to_string(), d_i8.clone());
     // Past load_map's guard (slot-12 low short > 0); pre-set the map slot to the
     // target so the orthogonal enter-loading-state (c.m133e) transition — a state
@@ -515,22 +520,17 @@ fn live_b_run_constructs_the_world_over_the_real_pack() {
     configure_map_load(&mut g, k as i32, 10, 20, false); // New-Game (not saved-spawn)
     let clock = VirtualClock::new(0);
 
-    // b.run reaches build_level's finish_build_level tail boundary AFTER the world is
-    // fully built; catch it and inspect the constructed g.
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run(&mut g, &clock);
-    }));
-    std::panic::set_hook(prev);
-    assert!(
-        res.is_err(),
-        "a live b.run over the real map must reach the finish_build_level tail boundary"
+    // The load task runs to completion (no boundary): the tail no longer panics.
+    run(&mut g, &clock);
+
+    // THE LOAD COMPLETED: set_state(6) ran and the loading bar hit 100.
+    assert_eq!(g.canvas.game_state, 6, "b.run must reach set_state(6)");
+    assert_eq!(
+        g.level_load_task.progress_percent, 100,
+        "the loading bar must reach 100"
     );
 
-    // (a) Tiles: the decoded tile grid is present with valid dims. (The c.V
-    // vertical-run pass is proven by its own unit test; here reaching the tail
-    // boundary proves the whole build_level prefix ran without panicking.)
+    // (a) Tiles: the decoded tile grid is present with valid dims.
     assert!(
         !g.world.tile_map.is_empty(),
         "tile_map empty after the live build"
@@ -574,6 +574,137 @@ fn live_b_run_constructs_the_world_over_the_real_pack() {
             .step_by(3)
             .any(|&c| c & 0xC000 != 0),
         "the live build stamped no occupancy bits into c.S (register_in_occupancy_grid)"
+    );
+}
+
+/// Is tile `(x, y)` walkable per the game's `c.f` rule (bit 0x8000 set, low byte not
+/// 0xFF)? Used to pick a deterministic spot on the real map.
+fn tile_ok(tile_map: &[Vec<i32>], x: i32, y: i32) -> bool {
+    x >= 0
+        && y >= 0
+        && (y as usize) < tile_map.len()
+        && (x as usize) < tile_map[y as usize].len()
+        && (tile_map[y as usize][x as usize] & 0x8000) != 0
+        && (tile_map[y as usize][x as usize] & 255) != 255
+}
+
+/// Reset the constructed world to a single movable player standing at the centre of
+/// tile `(tx, ty)`, over the REAL tile map, ready for a movement tick. Speed 3000 ⇒
+/// a 1500 step (reaches the neighbour tile for the occupancy check, stays in-tile so
+/// no trigger). The entity grid is cleared so the walk is deterministic (no real
+/// creatures nearby to collide with); the walkability still comes from the real map.
+fn place_lone_player(g: &mut Game, tx: i32, ty: i32, dim0: i32, dim1: i32) {
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Player,
+        row: 0,
+    }];
+    if g.canvas.player_state.len() < 55 {
+        g.canvas.player_state.resize(55, 0);
+    }
+    for v in g.canvas.player_state.iter_mut() {
+        *v = 0;
+    }
+    let w = &mut g.canvas.player_state;
+    w[3] = 16 | 4 | 8; // sprite | def-linked | movable
+    w[11] = 71; // map
+    w[12] = 1; // (short) > 0
+    w[18] = 1; // level 1 (no level-up)
+    w[16] = 3000; // base speed
+    w[52] = 1500; // step
+    w[4] = tx * 4096 + 2048;
+    w[5] = ty * 4096 + 2048;
+    w[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
+    w[1] = -1;
+    g.canvas.frame_counter = 1;
+    g.canvas.game_state = 6;
+    g.shell.hud_overlay_active = false;
+}
+
+/// Run one movement tick, catching the deep-sim tail boundary (so the position is
+/// observable) and silencing its panic message.
+fn move_tick_catching(g: &mut Game) {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| player_move_tick(g)));
+    std::panic::set_hook(prev);
+    assert!(
+        res.is_err(),
+        "the tick must reach its deep-sim tail boundary"
+    );
+}
+
+/// THE INCREMENT-12 HEADLINE — the player WALKS on the REAL constructed world. Build
+/// the real map 71 via `b.run` (the load now completes), then, over the real tile
+/// map, feed a RIGHT key through the increment-7 input path (`key_pressed` → the edge
+/// machine → `process_input_actions`, which sets the movement intent in `Y`'s case-6
+/// arm) and run the movement tick (`player_move_tick` = `Z`). The player advances one
+/// step onto the walkable neighbour; then, with that neighbour walled, the SAME key
+/// leaves the player put — movement respects the real map's walkability. Fails loudly
+/// without `_originals`.
+#[test]
+fn live_player_walks_on_the_real_world() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let k: u16 = 71;
+
+    let mut g = fresh_game();
+    load_a_pack(&mut g, &a_i8);
+    init_audio(&mut g);
+    g.shell.resources.insert("d".to_string(), d_i8);
+    g.canvas.player_state[12] = 1;
+    g.canvas.player_state[11] = k as i32;
+    configure_map_load(&mut g, k as i32, 10, 20, false);
+    run(&mut g, &VirtualClock::new(0));
+    assert_eq!(
+        g.canvas.game_state, 6,
+        "the world must build + the load complete"
+    );
+
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+    // A walkable tile with a walkable right neighbour, away from the border.
+    let mut spot = None;
+    'scan: for ty in 2..(dim1 - 2) {
+        for tx in 2..(dim0 - 2) {
+            if tile_ok(&g.world.tile_map, tx, ty) && tile_ok(&g.world.tile_map, tx + 1, ty) {
+                spot = Some((tx, ty));
+                break 'scan;
+            }
+        }
+    }
+    let (tx, ty) = spot.expect("map 71 has a walkable tile with a walkable right neighbour");
+
+    // (1) The player WALKS right over the real walkable neighbour.
+    place_lone_player(&mut g, tx, ty, dim0, dim1);
+    let x0 = g.canvas.player_state[4];
+    key_pressed(&mut g, -4); // RIGHT (device -4 -> button 2 -> action 30)
+    process_key_edges(&mut g); // arm the edge
+    process_input_actions(&mut g); // Y: world case-6 sets move_intent_right
+    assert!(
+        g.canvas.move_intent_right,
+        "the RIGHT key set the movement intent"
+    );
+    move_tick_catching(&mut g); // Z: consume it, move
+    assert_eq!(
+        g.canvas.player_state[4],
+        x0 + 1500,
+        "the player walked right on the real map"
+    );
+
+    // (2) With the right column walled, the SAME key does NOT move the player.
+    place_lone_player(&mut g, tx, ty, dim0, dim1);
+    for row in g.world.tile_map.iter_mut() {
+        row[(tx + 1) as usize] = 0; // clear 0x8000 -> wall the neighbour column
+    }
+    let x1 = g.canvas.player_state[4];
+    key_pressed(&mut g, -4);
+    process_key_edges(&mut g);
+    process_input_actions(&mut g);
+    move_tick_catching(&mut g);
+    assert_eq!(
+        g.canvas.player_state[4], x1,
+        "a walled tile blocks the move on the real map"
     );
 }
 

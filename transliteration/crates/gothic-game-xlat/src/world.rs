@@ -1661,12 +1661,683 @@ fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) {
     }
 }
 
-/// `a.b:([I)V` (jadx `m34b`) — unlink a placed entity from `f59a` before it is
-/// re-placed. Reached only when an entity is registered a second time (movement /
-/// AI), never in the fresh build (each row is placed once; the `0x2` link bit is
-/// set only by [`link_entity`]). Recorded boundary — the AI/movement increment.
-fn unlink_entity(_g: &mut Game, _er: EntityRef) {
-    boundary!("a.m34b unlink-from-spatial-grid (entity re-registration; AI increment)")
+/// `a.d[0]` — the player entity reference (the single `c.w` record). Its running
+/// index in the master table `a.d` is 0, so it is the [`EntityRef`] the movement
+/// tick moves.
+const PLAYER: EntityRef = EntityRef {
+    src: EntitySource::Player,
+    row: 0,
+};
+
+/// `a.b:([I)V` (jadx `m34b`) — unlink an entity from its `f59a` tile list before it
+/// is re-placed. Walk the tile's list to the node just before this entity, splice
+/// it out (its predecessor's next-link, or the head, points past it), clear its
+/// link bit `0x2`, set its own next-link low half to `0xFFFF`, then re-stamp the
+/// occupancy grid (`register_in_occupancy_grid`, `z2 = true`). Identity in the walk
+/// (`d[i4] != iArr`) is [`EntityRef`] equality — each `a.d` slot is a distinct
+/// owner+row, so the aliasing test is faithful. Reached now by the movement tick.
+fn unlink_entity(g: &mut Game, er: EntityRef) {
+    let pos = entity_row(g, er)[0];
+    let s2 = (pos & 0xFFFF) as i16 as i32; // tile x
+    let s3 = ((pos & MASK_HI) >> 16) as i16 as i32; // tile y
+    entity_row_mut(g, er)[3] &= -3; // clear the 0x2 link bit
+    let mut i3 = -1i32;
+    let mut i4 = g.world.entity_spatial_grid[s3 as usize][s2 as usize];
+    while i4 != -1 && g.world.entities[i4 as usize] != er {
+        i3 = i4;
+        i4 = (entity_row(g, g.world.entities[i4 as usize])[1] & 0xFFFF) as i16 as i32;
+    }
+    let s4 = (entity_row(g, er)[1] & 0xFFFF) as i16 as i32; // this entity's next-link
+    if i3 != -1 {
+        let pred = g.world.entities[i3 as usize];
+        let r = entity_row_mut(g, pred);
+        r[1] &= MASK_HI;
+        r[1] |= s4 & 0xFFFF;
+    } else {
+        g.world.entity_spatial_grid[s3 as usize][s2 as usize] = s4;
+    }
+    {
+        let r = entity_row_mut(g, er);
+        r[1] &= MASK_HI;
+        r[1] |= 65535;
+    }
+    register_in_occupancy_grid(g, er, true); // c.b(iArr, true)
+}
+
+// ===========================================================================
+// Movement + collision (increment 12) — the "player walks" slice.
+//
+// The player-movement tick `player_move_tick` (`c.Z`) consumes the movement-intent
+// flags `crate::input` wrote in `Y`'s case-6 arm and steps `player_state` on the
+// tile grid via the class-`a` collision move `move_entity` (`a.a:([III)I`), which
+// respects the tile-map walkability grid (`tile_walkable`, `c.f:(II)Z`) and the
+// entity spatial grid `f59a`. The deep-sim tail of `Z` (combat targeting, the
+// walk animation, the camera) and the post-cross trigger scans are recorded
+// boundaries. Every method here is bounded geometry/grid code — no AI/script sim.
+// ===========================================================================
+
+/// `c.f:(II)Z` — is tile `(i2, i3)` walkable? True iff the tile is in bounds, its
+/// `a.b` (tile_map) cell has bit `0x8000` set, and its low byte is not `0xFF`
+/// (`255`). Faithful short-circuit order (bounds before index). Shape `[iand,iand]`.
+fn tile_walkable(g: &Game, i2: i32, i3: i32) -> bool {
+    if i2 < 0 || i3 < 0 {
+        return false;
+    }
+    let b = &g.world.tile_map;
+    (i3 as usize) < b.len()
+        && (i2 as usize) < b[i3 as usize].len()
+        && (b[i3 as usize][i2 as usize] & 32768) != 0
+        && (b[i3 as usize][i2 as usize] & 255) != 255
+}
+
+/// `a.d:([I[I)V` — an entity's fixed-point bounding box `[x0, y0, x1, y1]`. Centres
+/// via [`entity_point`] (`a.c`), then applies the flag-selected half-extents: bit
+/// `0x10` a fixed `(-1024,-2048)…(1024,256)`; bit `0x20` the `npc_defs[col 11]`
+/// cols 2/3; bit `0x1000` the `def_w[col 4]` cols 2/3 (each a packed lo/hi pair).
+/// The later flags overwrite the earlier, matching the sequential Java `if`s. A
+/// value-returning port of the `a.d` global write (assigned into the World scratch
+/// at the call site to preserve the persistent-scratch semantics, R4).
+fn entity_bbox(g: &Game, row: &[i32]) -> [i32; 4] {
+    let c = entity_point(row);
+    let (mut s2, mut s3, mut s4, mut s5) = (0i32, 0i32, 0i32, 0i32);
+    if row[3] & 16 != 0 {
+        s2 = -1024;
+        s3 = 1024;
+        s4 = -2048;
+        s5 = 256;
+    }
+    if row[3] & 32 != 0 {
+        let d = &g.canvas.npc_defs[row[11] as usize];
+        s2 = (d[2] & 0xFFFF) as i16 as i32;
+        s4 = ((d[2] & MASK_HI) >> 16) as i16 as i32;
+        s3 = (d[3] & 0xFFFF) as i16 as i32;
+        s5 = ((d[3] & MASK_HI) >> 16) as i16 as i32;
+    }
+    if row[3] & 4096 != 0 {
+        let d = &g.canvas.def_w[row[4] as usize];
+        s2 = (d[2] & 0xFFFF) as i16 as i32;
+        s4 = ((d[2] & MASK_HI) >> 16) as i16 as i32;
+        s3 = (d[3] & 0xFFFF) as i16 as i32;
+        s5 = ((d[3] & MASK_HI) >> 16) as i16 as i32;
+    }
+    [
+        c[0].wrapping_add(s2),
+        c[1].wrapping_add(s4),
+        c[0].wrapping_add(s3),
+        c[1].wrapping_add(s5),
+    ]
+}
+
+/// `a.b:([I[I)V` — the centre `[cx, cy]` of an entity's bounding box.
+fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
+    let k = entity_bbox(g, row);
+    [k[2].wrapping_add(k[0]) >> 1, k[3].wrapping_add(k[1]) >> 1]
+}
+
+/// `a.a:([I[I)Z` (jadx `m33a`) — do bounding boxes `a` and `b` overlap (inclusive)?
+fn bbox_intersect(a: &[i32; 4], b: &[i32; 4]) -> bool {
+    a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1]
+}
+
+/// `a.a:([I I)I` — scan the entity spatial grid `f59a` over the tiles the bounding
+/// box `bbox` (± a 6-tile margin) covers and thread every entity whose col-3 flags
+/// intersect `i2` AND whose own bbox overlaps `bbox` onto a temporary list (through
+/// each row's col-1 HIGH half), returning its head (a running index) or -1. The
+/// `f59a` walk itself threads col-1 LOW half (untouched). `i2 == 0` returns -1.
+fn scan_entities(g: &mut Game, bbox: &[i32; 4], i2: i32) -> i32 {
+    if i2 == 0 {
+        return -1;
+    }
+    let mut i3 = -1i32;
+    let mut i4 = (bbox[0] >> 12) - 6;
+    let mut i5 = (bbox[1] >> 12) - 6;
+    let mut i6 = (bbox[2] >> 12) + 6;
+    let mut i7 = (bbox[3] >> 12) + 6;
+    if i4 < 0 {
+        i4 = 0;
+    }
+    if i5 < 0 {
+        i5 = 0;
+    }
+    if i6 > g.world.dim0 {
+        i6 = g.world.dim0;
+    }
+    if i7 > g.world.dim1 {
+        i7 = g.world.dim1;
+    }
+    let mut i8 = i5;
+    while i8 < i7 {
+        let mut i9 = i4;
+        while i9 < i6 {
+            let mut i10 = g.world.entity_spatial_grid[i8 as usize][i9 as usize];
+            loop {
+                let i11 = i10;
+                if i11 == -1 {
+                    break;
+                }
+                let er = g.world.entities[i11 as usize];
+                let row = entity_row(g, er).clone();
+                if (i2 & row[3]) == 0 {
+                    i10 = (row[1] & 0xFFFF) as i16 as i32;
+                } else {
+                    let f60a = entity_bbox(g, &row);
+                    g.world.scratch_f60a = f60a;
+                    if bbox_intersect(bbox, &f60a) {
+                        {
+                            let r = entity_row_mut(g, er);
+                            r[1] &= 65535;
+                            r[1] |= ((i3 as i16 as i32) << 16) & MASK_HI;
+                        }
+                        i3 = i11;
+                        i10 = (entity_row(g, er)[1] & 0xFFFF) as i16 as i32;
+                    } else {
+                        i10 = (row[1] & 0xFFFF) as i16 as i32;
+                    }
+                }
+            }
+            i9 += 1;
+        }
+        i8 += 1;
+    }
+    i3
+}
+
+/// `a.a:([I ZZ)I` — the wall-slide probe. Scan the leading edge of bounding box
+/// `iarr` (right/left column when `z2`, else bottom/top row; `z3` picks the far
+/// edge) and, for each blocked tile whose neighbour on the perpendicular is open,
+/// OR in bit 1 (the near side) or bit 2 (the far side). The returned mask drives the
+/// caller's slide redirection. Pure `tile_walkable` reads.
+fn edge_slide(g: &Game, iarr: &[i32; 4], z2: bool, z3: bool) -> i32 {
+    let mut i2 = 0i32;
+    let i3 = iarr[0].wrapping_add(iarr[2]) >> 1;
+    let i4 = iarr[1].wrapping_add(iarr[3]) >> 1;
+    let mut i5 = iarr[0] >> 12;
+    let mut i6 = iarr[1] >> 12;
+    let mut i7 = iarr[2] >> 12;
+    let mut i8 = iarr[3] >> 12;
+    if i5 < 0 {
+        i5 = 0;
+    }
+    if i6 < 0 {
+        i6 = 0;
+    }
+    if i7 >= g.world.dim0 {
+        i7 = g.world.dim0 - 1;
+    }
+    if i8 >= g.world.dim1 {
+        i8 = g.world.dim1 - 1;
+    }
+    if z2 {
+        let i9 = if z3 { i7 } else { i5 };
+        let mut i10 = i6;
+        while i10 <= i8 {
+            if !tile_walkable(g, i9, i10) {
+                if i4 < i10.wrapping_mul(4096).wrapping_add(2048) {
+                    if tile_walkable(g, i9, i10 - 1) {
+                        i2 |= 1;
+                    }
+                } else if tile_walkable(g, i9, i10 + 1) {
+                    i2 |= 2;
+                }
+            }
+            i10 += 1;
+        }
+    } else {
+        let i11 = if z3 { i8 } else { i6 };
+        let mut i12 = i5;
+        while i12 <= i7 {
+            if !tile_walkable(g, i12, i11) {
+                if i3 < i12.wrapping_mul(4096).wrapping_add(2048) {
+                    if tile_walkable(g, i12 - 1, i11) {
+                        i2 |= 1;
+                    }
+                } else if tile_walkable(g, i12 + 1, i11) {
+                    i2 |= 2;
+                }
+            }
+            i12 += 1;
+        }
+    }
+    i2
+}
+
+/// `a.a:([IIII)I` — move entity `er`'s coordinate `i3` (col 4 = x, or 5 = y) to
+/// `i2`, checking the destination against the tile-map walkability (`tile_walkable`
+/// over the new bounding box's tiles) and blocking entities in `f59a`. On a wall
+/// (any covered tile unwalkable) or out of bounds the coordinate is restored and it
+/// returns -1; a blocking entity returns that entity's index (and restores); a clear
+/// move keeps the new coordinate and returns -2. `i5` selects the axis (0 = x,
+/// 1 = y) for the entity-centre comparison. Uses the persistent World scratch
+/// (`scratch_o`/`_f62p`/`_h`/`_f61b`); `scratch_h` reads the STALE `scratch_f62p`.
+fn axis_move(g: &mut Game, er: EntityRef, i2: i32, i3: usize, i4: i32, i5: usize) -> i32 {
+    let mut i7 = -2i32;
+    let i8 = entity_row(g, er)[i3]; // old coordinate
+    g.world.scratch_o = entity_bbox(g, &entity_row(g, er).clone()); // d(iArr, o) at old pos
+    g.world.scratch_h[0] = g.world.scratch_f62p[0].wrapping_add(g.world.scratch_f62p[2]) >> 1;
+    g.world.scratch_h[1] = g.world.scratch_f62p[1].wrapping_add(g.world.scratch_f62p[3]) >> 1;
+    entity_row_mut(g, er)[i3] = i2; // move
+    g.world.scratch_f62p = entity_bbox(g, &entity_row(g, er).clone()); // d(iArr, f62p) at new pos
+    let f62p = g.world.scratch_f62p;
+    if f62p[0] < 0
+        || f62p[1] < 0
+        || f62p[2] >= g.world.dim0.wrapping_mul(4096)
+        || f62p[3] >= g.world.dim1.wrapping_mul(4096)
+    {
+        entity_row_mut(g, er)[i3] = i8;
+        return -1;
+    }
+    let i9 = f62p[0] >> 12;
+    let i10 = f62p[1] >> 12;
+    let i11 = f62p[2] >> 12;
+    let i12 = f62p[3] >> 12;
+    let mut i13 = i9;
+    while i13 <= i11 {
+        let mut i14 = i10;
+        while i14 <= i12 {
+            if !tile_walkable(g, i13, i14) {
+                entity_row_mut(g, er)[i3] = i8;
+                return -1;
+            }
+            i14 += 1;
+        }
+        i13 += 1;
+    }
+    // Flag the entities the pre-move box overlaps that lie on the leading side.
+    let o = g.world.scratch_o;
+    let mut ia = scan_entities(g, &o, i4);
+    while ia != -1 {
+        let er2 = g.world.entities[ia as usize];
+        g.world.scratch_f61b = bbox_center(g, &entity_row(g, er2).clone());
+        if (i8 < i2 && g.world.scratch_f61b[i5] <= g.world.scratch_h[i5])
+            || (i8 > i2 && g.world.scratch_f61b[i5] >= g.world.scratch_h[i5])
+        {
+            entity_row_mut(g, er2)[3] |= 2097152;
+        }
+        ia = (entity_row(g, er2)[1] & MASK_HI) >> 16;
+        ia = ia as i16 as i32;
+    }
+    // A blocking entity (a wall entity 0x8000, or one just flagged 0x200000) in the
+    // new box stops the move.
+    let f62p_box = g.world.scratch_f62p;
+    let mut ia2 = scan_entities(g, &f62p_box, i4);
+    let mut i6;
+    loop {
+        i6 = ia2;
+        if i6 == -1 {
+            break;
+        }
+        let row3 = entity_row(g, g.world.entities[i6 as usize])[3];
+        if (row3 & 32768) == 0 && (row3 & 2097152) == 0 {
+            break;
+        }
+        ia2 = (entity_row(g, g.world.entities[i6 as usize])[1] & MASK_HI) >> 16;
+        ia2 = ia2 as i16 as i32;
+    }
+    if i6 != -1 {
+        i7 = i6;
+        entity_row_mut(g, er)[i3] = i8;
+    }
+    // Clear the temporary 0x200000 flags on the pre-move scan list.
+    let o2 = g.world.scratch_o;
+    let mut ia3 = scan_entities(g, &o2, i4);
+    while ia3 != -1 {
+        let er3 = g.world.entities[ia3 as usize];
+        entity_row_mut(g, er3)[3] &= -2097153;
+        ia3 = (entity_row(g, er3)[1] & MASK_HI) >> 16;
+        ia3 = ia3 as i16 as i32;
+    }
+    i7
+}
+
+/// `a.a:([III)I` — move entity `er` toward fixed-point `(i2, i3)` with entity-flag
+/// mask `i4`, resolving tile and entity collision. Returns -2 on a clear move, -1
+/// when blocked (or out of bounds), or a blocking entity's running index. Non-movable
+/// entities (`col 3 & 0x8 == 0`) and no-op moves return -2 immediately. A single-axis
+/// move (`i5 == i2 || i6 == i3`) runs the entity sweep + wall-slide resolution before
+/// the per-axis [`axis_move`]s; a diagonal splits into both axes. Unlinks from `f59a`
+/// first ([`unlink_entity`]) and relinks ([`link_entity`]) after, updating the packed
+/// tile position (col 0).
+fn move_entity(g: &mut Game, er: EntityRef, mut i2: i32, mut i3: i32, i4: i32) -> i32 {
+    if entity_row(g, er)[3] & 8 == 0 {
+        return -2;
+    }
+    let i5 = entity_row(g, er)[4];
+    let i6 = entity_row(g, er)[5];
+    if i5 == i2 && i6 == i3 {
+        return -2;
+    }
+    let mut z2 = false;
+    let mut i7 = -1i32;
+    unlink_entity(g, er);
+    let mut z3 = false;
+    let mut z4 = false;
+    if i5 == i2 || i6 == i3 {
+        let mut z5 = true;
+        let mut z6 = true;
+        let mut z7 = false;
+        g.world.scratch_s = entity_bbox(g, &entity_row(g, er).clone()); // d(iArr, s)
+        let s0 = g.world.scratch_s;
+        let mut ia2 = scan_entities(g, &s0, i4);
+        while ia2 != -1 {
+            entity_row_mut(g, g.world.entities[ia2 as usize])[3] |= 2097152;
+            ia2 = (entity_row(g, g.world.entities[ia2 as usize])[1] & MASK_HI) >> 16;
+            ia2 = ia2 as i16 as i32;
+        }
+        g.world.scratch_x[0] = g.world.scratch_s[0].wrapping_add(g.world.scratch_s[2]) >> 1;
+        g.world.scratch_x[1] = g.world.scratch_s[1].wrapping_add(g.world.scratch_s[3]) >> 1;
+        let ia;
+        if i2 != i5 {
+            if i2 < i5 {
+                g.world.scratch_s[0] = g.world.scratch_s[0].wrapping_add(i2.wrapping_sub(i5));
+                ia = edge_slide(g, &g.world.scratch_s, true, false);
+            } else {
+                g.world.scratch_s[2] = g.world.scratch_s[2].wrapping_add(i2.wrapping_sub(i5));
+                ia = edge_slide(g, &g.world.scratch_s, true, true);
+            }
+            z3 = true;
+        } else {
+            if i3 < i6 {
+                g.world.scratch_s[1] = g.world.scratch_s[1].wrapping_add(i3.wrapping_sub(i6));
+                ia = edge_slide(g, &g.world.scratch_s, false, false);
+            } else {
+                g.world.scratch_s[3] = g.world.scratch_s[3].wrapping_add(i3.wrapping_sub(i6));
+                ia = edge_slide(g, &g.world.scratch_s, false, true);
+            }
+            z4 = true;
+        }
+        match ia {
+            0 => {}
+            1 => {
+                z7 = true;
+                z5 = false;
+            }
+            2 => {
+                z7 = true;
+                z6 = false;
+            }
+            _ => {
+                z7 = true;
+                z5 = false;
+                z6 = false;
+            }
+        }
+        let s1 = g.world.scratch_s;
+        let ia3 = scan_entities(g, &s1, i4);
+        let mut i9 = ia3;
+        if ia3 != -1 {
+            while i9 != -1 {
+                let er2 = g.world.entities[i9 as usize];
+                let row3 = entity_row(g, er2)[3];
+                if (row3 & 2097152) != 0 {
+                    entity_row_mut(g, er2)[3] &= -2097153;
+                    i9 = ((entity_row(g, er2)[1] & MASK_HI) >> 16) as i16 as i32;
+                } else if (row3 & 32768) != 0 {
+                    i9 = ((entity_row(g, er2)[1] & MASK_HI) >> 16) as i16 as i32;
+                } else if (row3 & 4096) == 0 || (entity_row(g, er2)[8] & 0xFFFF) as i16 as i32 <= 0
+                {
+                    z7 = true;
+                    g.world.scratch_f63d = bbox_center(g, &entity_row(g, er2).clone());
+                    if z3 {
+                        if g.world.scratch_f63d[1] > g.world.scratch_x[1] {
+                            z5 = false;
+                        } else {
+                            z6 = false;
+                        }
+                    } else if g.world.scratch_f63d[0] > g.world.scratch_x[0] {
+                        z5 = false;
+                    } else {
+                        z6 = false;
+                    }
+                    i9 = ((entity_row(g, er2)[1] & MASK_HI) >> 16) as i16 as i32;
+                } else {
+                    i9 = ((entity_row(g, er2)[1] & MASK_HI) >> 16) as i16 as i32;
+                }
+            }
+        }
+        if z7 {
+            if z5 {
+                if z3 {
+                    z3 = false;
+                    z4 = true;
+                    i3 = i3.wrapping_add(i2.wrapping_sub(i5).wrapping_abs());
+                    i2 = i5;
+                } else {
+                    z3 = true;
+                    z4 = false;
+                    i2 = i2.wrapping_add(i3.wrapping_sub(i6).wrapping_abs());
+                    i3 = i6;
+                }
+            }
+            if z6 {
+                if z3 {
+                    z3 = false;
+                    z4 = true;
+                    i3 = i3.wrapping_sub(i2.wrapping_sub(i5).wrapping_abs());
+                    i2 = i5;
+                } else {
+                    z3 = true;
+                    z4 = false;
+                    i2 = i2.wrapping_sub(i3.wrapping_sub(i6).wrapping_abs());
+                    i3 = i6;
+                }
+            }
+        }
+    } else {
+        z3 = true;
+        z4 = true;
+    }
+    if i2 < 0
+        || i3 < 0
+        || i2 >= g.world.dim0.wrapping_mul(4096)
+        || i3 >= g.world.dim1.wrapping_mul(4096)
+    {
+        link_entity(g, er);
+        return -1;
+    }
+    if z3 {
+        let ia4 = axis_move(g, er, i2, 4, i4, 0);
+        if ia4 == -1 {
+            z2 = true;
+        } else if ia4 >= 0 {
+            i7 = ia4;
+        }
+    }
+    if z4 {
+        let ia5 = axis_move(g, er, i3, 5, i4, 1);
+        if ia5 == -1 {
+            z2 = true;
+        } else if ia5 >= 0 {
+            i7 = ia5;
+        }
+    }
+    let lo = (entity_row(g, er)[4] >> 12) as i16 as i32;
+    let hi = (entity_row(g, er)[5] >> 12) as i16 as i32;
+    entity_row_mut(g, er)[0] = pack_lo_hi(lo, hi);
+    link_entity(g, er);
+    if i7 != -1 {
+        return i7;
+    }
+    if z2 {
+        -1
+    } else {
+        -2
+    }
+}
+
+/// `c.m58g:(I)I` — integer square root of `i2` via the `magnitude_lut` (`c.B`),
+/// with a Newton refinement for larger inputs. Reached only by diagonal movement
+/// (and the distance helpers). `i2 / i4` etc. are positive-operand divisions (plain
+/// `/`); the `i*i` refinement compares use `wrapping_mul` (Java `int` overflow).
+fn msqrt(g: &Game, i2: i32) -> i32 {
+    let b = &g.canvas.magnitude_lut;
+    if i2 < 65536 {
+        if i2 < 256 {
+            if i2 >= 0 {
+                return b[i2 as usize] >> 4;
+            }
+            return -1;
+        }
+        let i3 = if i2 >= 4096 {
+            if i2 >= 16384 {
+                b[(i2 >> 8) as usize] + 1
+            } else {
+                (b[(i2 >> 6) as usize] >> 1) + 1
+            }
+        } else if i2 >= 1024 {
+            (b[(i2 >> 4) as usize] >> 2) + 1
+        } else {
+            (b[(i2 >> 2) as usize] >> 3) + 1
+        };
+        return if i3.wrapping_mul(i3) > i2 { i3 - 1 } else { i3 };
+    }
+    if i2 < 16777216 {
+        let i4 = if i2 >= 1048576 {
+            if i2 >= 4194304 {
+                b[(i2 >> 16) as usize] << 4
+            } else {
+                b[(i2 >> 14) as usize] << 3
+            }
+        } else if i2 >= 262144 {
+            b[(i2 >> 12) as usize] << 2
+        } else {
+            b[(i2 >> 10) as usize] << 1
+        };
+        let i6 = ((i4 + 1) + (i2 / i4)) >> 1;
+        return if i6.wrapping_mul(i6) > i2 { i6 - 1 } else { i6 };
+    }
+    let i5 = if i2 >= 268435456 {
+        if i2 >= 1073741824 {
+            b[(i2 >> 24) as usize] << 8
+        } else {
+            b[(i2 >> 22) as usize] << 7
+        }
+    } else if i2 >= 67108864 {
+        b[(i2 >> 20) as usize] << 6
+    } else {
+        b[(i2 >> 18) as usize] << 5
+    };
+    let i7 = ((i5 + 1) + (i2 / i5)) >> 1;
+    let i8 = ((i7 + 1) + (i2 / i7)) >> 1;
+    if i8.wrapping_mul(i8) > i2 {
+        i8 - 1
+    } else {
+        i8
+    }
+}
+
+/// `c.f:(I)I` — the XP threshold for level `i2` (`i2*i2*60`, or -1 past level 30).
+fn level_xp_threshold(i2: i32) -> i32 {
+    if i2 >= 30 {
+        return -1;
+    }
+    i2.wrapping_mul(i2).wrapping_mul(60)
+}
+
+/// `c.p:([I)I` — an entity's world-object state id (col 6 low half) when it carries
+/// the `0x4` def-linked flag and the id is in `0..=17`, else -1.
+fn p_field(row: &[i32]) -> i32 {
+    if row[3] & 4 != 0 {
+        let s2 = (row[6] & 0xFFFF) as i16 as i32;
+        if (0..=17).contains(&s2) {
+            return s2;
+        }
+    }
+    -1
+}
+
+/// `c.Z:()V` — the **player-movement tick**. Consumes the movement-intent flags
+/// (`move_intent_up/down/left/right`) `crate::input`'s world case-6 arm set, and
+/// steps `player_state` (`c.w`) on the tile grid through [`move_entity`]
+/// (`a.a:([III)`), which respects tile-map walkability and the entity grid. Diagonal
+/// moves scale the step by [`msqrt`]. The move-intent flags are cleared at the end.
+///
+/// **This increment ports the movement slice.** The pre-move branches are ported to
+/// their guards with their deep bodies recorded as boundaries — the level-clear
+/// branch (`(short)w[12] <= 0`), the periodic HP regen (`f102y % 20 == 0`), the
+/// level-up (`f(w[18]) <= w[17]`), and the world-object interaction (`p(w) ∈ 8..=11`)
+/// — none on the tested walking path. The post-move trigger scans (only when the
+/// packed tile `w[0]` changes) and the whole deep tail after the move (combat
+/// targeting `m72a`/`m73b`, the walk animation `m95f`, the camera) are boundaries.
+/// The move itself (position update + tile/entity collision) is fully ported.
+pub fn player_move_tick(g: &mut Game) {
+    let mut z2 = false;
+    let z3 = false;
+    if g.canvas.player_state[11] == 0 {
+        g.canvas.move_intent_walk = false; // f156f
+    }
+    if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 <= 0 {
+        boundary!(
+            "Z level-clear branch ((short)w[12] <= 0): m95f/a(17,..)/vibra/HG.m/m63d + return"
+        )
+    }
+    if g.canvas.frame_counter % 20 == 0 && !g.canvas.sim_frozen {
+        boundary!("Z periodic HP regen (f102y % 20 == 0): a(1, hpStep, true, false, w)")
+    }
+    let i_f = level_xp_threshold(g.canvas.player_state[18]);
+    if i_f >= 0 && i_f <= g.canvas.player_state[17] {
+        boundary!("Z level-up (f(w[18]) <= w[17]): HG.m(7)/g(..)/a(24,..)/a(2,..)")
+    }
+    if matches!(p_field(&g.canvas.player_state), 8..=11) {
+        boundary!("Z world-object interaction (p(w) in 8..=11): a(w,true)/a()/a(w,q[C],..)/m63d")
+    }
+    if !z3 && !g.canvas.sim_frozen {
+        let d = g.canvas.move_intent_up || g.canvas.move_intent_down;
+        let lr = g.canvas.move_intent_left || g.canvas.move_intent_right;
+        let step = if d && lr {
+            let sp = g.canvas.player_state[52];
+            msqrt(g, sp.wrapping_mul(sp) >> 1)
+        } else {
+            g.canvas.player_state[52]
+        };
+        let mut i8 = g.canvas.player_state[4];
+        let mut i9 = g.canvas.player_state[5];
+        if g.canvas.move_intent_up {
+            i9 = i9.wrapping_sub(step);
+            g.canvas.player_state[30] = 0;
+            z2 = true;
+        }
+        if g.canvas.move_intent_down {
+            i9 = i9.wrapping_add(step);
+            g.canvas.player_state[30] = 2;
+            z2 = true;
+        }
+        if g.canvas.move_intent_left {
+            i8 = i8.wrapping_sub(step);
+            g.canvas.player_state[30] = 3;
+            z2 = true;
+        }
+        if g.canvas.move_intent_right {
+            i8 = i8.wrapping_add(step);
+            g.canvas.player_state[30] = 1;
+            z2 = true;
+        }
+        if z2 {
+            g.canvas.walk_anim_counter -= 1;
+            if g.canvas.walk_anim_counter <= 0 {
+                g.canvas.walk_anim_counter = 4;
+            }
+            let i10 = g.canvas.player_state[0];
+            if move_entity(g, PLAYER, i8, i9, 4128) == -2 {
+                g.canvas.player_state[52] =
+                    g.canvas.player_state[52].wrapping_add(g.canvas.player_state[16] >> 3);
+                if g.canvas.player_state[52] > g.canvas.player_state[16] {
+                    g.canvas.player_state[52] = g.canvas.player_state[16];
+                }
+            } else {
+                g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
+            }
+            if g.canvas.player_state[0] != i10 {
+                boundary!("Z post-move trigger scans a(8/13/18,..) + e() (c.a(IIIIIZ)Z sim)")
+            }
+        } else {
+            g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
+        }
+    }
+    // 4797 onward: combat targeting (m72a/m74b/m73b), the walk animation (m95f),
+    // X(), and the camera c(int,int) — all deep `c` sim.
+    boundary!(
+        "Z tail after the move: m72a combat/target + m95f animation + X + camera (deep c sim)"
+    )
 }
 
 /// `a.f:()V` — allocate the entity spatial grid `f59a = new int[dim1][dim0]`, every
@@ -1828,11 +2499,98 @@ fn build_table_v(g: &mut Game) {
     }
 }
 
-/// `build_level` tail boundary: everything after `a.o()` — `c.m71f`/`c.m75e`/`a.l`,
-/// the remaining ~12 `c.*` builders, the extra progress steps and the region track.
-fn finish_build_level(_g: &mut Game, _n2: i32, _n3: i32) {
-    boundary!("build_level tail after a.o: c.m71f/m75e/a.l + ~12 c.* builders + region track")
+/// `a.c:(II)V` tail (after `a.o()`) — `finish_build_level`. Steps the loading-bar
+/// percent to 100 through the ~13 deep builders, sets the region-music/camera zone
+/// from the level origin, and clears the pending-teleport + paused flags. With this
+/// the whole `build_level` returns, so a live `b.run` runs on into the music tail and
+/// `set_state(6)` — the load task **completes** instead of stopping at a boundary.
+///
+/// The deep builders are recorded as documented **no-op collapses** (D29): each is
+/// the player-spawn / NPC-AI / render / camera init subsystem, which either targets
+/// unmodeled state or reaches the `c` simulation not yet ported. Collapsing them lets
+/// the load complete without a partial guess (R10); their modeled effects (the
+/// player spawn position, NPC combat state, and — the one observable here —
+/// `active_enemy_count`, which the b.run music tail reads to pick combat-vs-region
+/// music) are deferred to their own increments. The modeled scalars (progress, the
+/// region-music zone, `pending_teleport`, `paused`) are ported.
+fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
+    g.level_load_task.progress_percent = 50; // b.f96a = 50 (twice)
+    build_player_spawn(g, n2, n3); // c.m71f(i2, i3)
+    build_npc_states(g); // c.m75e()
+    build_region_track(g); // a.l()
+    build_render_progress(g); // c.a(true, 50, 75)
+    g.level_load_task.progress_percent = 75; // 75 (twice)
+    g.level_load_task.progress_percent = 77;
+    build_particles(g); // c.m()
+    g.level_load_task.progress_percent = 79;
+    build_projectiles(g); // c.R()
+    g.level_load_task.progress_percent = 81;
+    build_spells(g); // c.v()
+    g.level_load_task.progress_percent = 84;
+    build_scripts(g); // c.q()
+    g.level_load_task.progress_percent = 86;
+    build_hud(g); // c.r()
+    g.level_load_task.progress_percent = 88;
+    center_camera(g); // c.ad()
+    g.level_load_task.progress_percent = 90;
+    build_world_nav(g); // a.m47b()
+    g.level_load_task.progress_percent = 93;
+    build_world_paths(g); // a.p()
+    g.level_load_task.progress_percent = 95;
+    build_render_grid(g); // c.a(0, 0, b[0].length*2, b.length*2, true)
+    g.level_load_task.progress_percent = 97;
+    g.level_load_task.progress_percent = 100; // b.f96a = 100
+                                              // switch ((short)((N & -65536) >> 16)) — the level-origin high word selects the
+                                              // region music / camera zone (c.ad field).
+    let zone = ((g.world.level_origin & MASK_HI) >> 16) as i16 as i32;
+    g.canvas.region_music_track = match zone {
+        3 | 5 => 4,
+        4 | 6 => 5,
+        7 => 6,
+        _ => 3,
+    };
+    g.canvas.pending_teleport = -1; // c.f253Q = -1
+    g.canvas.paused = false; // c.y = false
+                             // System.gc() — a no-op (D7).
 }
+
+// The `finish_build_level` deep builders, collapsed to documented no-ops (D29). Each
+// names its recovered method and the subsystem it initializes; ported when that
+// subsystem lands (the player spawn / NPC-AI / render / world-nav increments).
+
+/// `c.m71f:(II)V` — the **player spawn**: set `w[4]/w[5]` to `(tile<<12)+2048`, the
+/// facing `w[30]`, reset the combat locks, run the per-entity animation/inventory
+/// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
+/// the movement path positions the player explicitly; the setter block is unmodeled.
+fn build_player_spawn(_g: &mut Game, _n2: i32, _n3: i32) {}
+/// `c.m75e:()V` — **NPC/AI init**: initialize every `q` (npc) row's combat/anim
+/// state, apply the killed-spawn mask, and count the live hostiles into
+/// `active_enemy_count`. Collapsed (increment 13, the AI sim); its `active_enemy_count`
+/// consequence steers the b.run music branch (documented D29).
+fn build_npc_states(_g: &mut Game) {}
+/// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
+fn build_region_track(_g: &mut Game) {}
+/// `c.a:(ZII)V` — a progress-driven sprite/render staging pass. Collapsed (render).
+fn build_render_progress(_g: &mut Game) {}
+/// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
+fn build_particles(_g: &mut Game) {}
+/// `c.R:()V` — projectile table init. Collapsed (render/sim).
+fn build_projectiles(_g: &mut Game) {}
+/// `c.v:()V` — active-spell table init. Collapsed (sim).
+fn build_spells(_g: &mut Game) {}
+/// `c.q:()V` — script/action-slot init. Collapsed (script sim).
+fn build_scripts(_g: &mut Game) {}
+/// `c.r:()V` — HUD/overlay build. Collapsed (render).
+fn build_hud(_g: &mut Game) {}
+/// `c.ad:()V` — centre the camera on the player (`f166q/f167c` + `k()`). Collapsed
+/// (unmodeled render camera).
+fn center_camera(_g: &mut Game) {}
+/// `a.m47b:()V` — world nav-graph build. Collapsed (unmodeled nav).
+fn build_world_nav(_g: &mut Game) {}
+/// `a.p:()V` — world path/region build. Collapsed (unmodeled).
+fn build_world_paths(_g: &mut Game) {}
+/// `c.a:(IIIIZ)V` — stage the render grid over the whole tile map. Collapsed (render).
+fn build_render_grid(_g: &mut Game) {}
 
 /// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The guard, the
 /// `w[11] != map` transition, the progress/`w[11]` writes, and the `a.a()`/`a.q()`
@@ -1964,13 +2722,15 @@ fn reset_sprite_caches(g: &mut Game) {
     }
 }
 
-/// `load_map` boundary: the two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
-/// `c.a:(IIIIIZ)Z`, the trigger-fire scan over `f200t` that activates a trigger slot
-/// (`f201k`, unmodeled) and reaches the sim (`c.m101g`). Unreached on the live path
-/// (`build_level`'s `finish_build_level` tail boundary fires first).
-fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {
-    boundary!("load_map: c.a(2,…) + c.a(18,…) post-build canvas ops")
-}
+/// `load_map`'s two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
+/// `c.a:(IIIIIZ)Z`, the trigger-fire scan over the trigger table `f200t` that
+/// activates a map-entry trigger slot (`f201k`, unmodeled) and reaches the script
+/// sim (`c.m101g`). These fire scripted map-entry events (cut-scenes, spawns) and
+/// run **inside `load_map`'s swallow-try** in Java. Collapsed to a documented no-op
+/// (D29): the map-entry scripts are the script/trigger increment; nothing between
+/// here and the load-completing `set_state(6)` reads their effect, so collapsing
+/// them (rather than guessing the sim, R10) lets the load task finish.
+fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {}
 
 /// `a.a:(III)Z` — `try_load_map`. RECORDED BOUNDARY: this is the PROCEDURAL MAP
 /// GENERATOR (`c.l`, `a.a(L,I)`, `a.c()/a.j()/a.d()/a.k()/a.h()/…`); it never
@@ -2474,17 +3234,21 @@ mod tests {
     }
 
     #[test]
-    fn build_level_constructs_world_then_reaches_tail_boundary() {
+    fn build_level_constructs_world_and_completes() {
         // A live build_level runs the terrain builders (c.V + the c.n/c.T/c.j
-        // tables) and the entity table, then reaches the finish_build_level tail
-        // boundary. catch_unwind proves the boundary is the LAST step and the world
-        // is fully constructed before it.
-        use std::panic::{catch_unwind, AssertUnwindSafe};
+        // tables), the entity table, and now the finish_build_level tail (the deep
+        // builders collapsed to no-ops, D29) — so it RETURNS, driving progress to
+        // 100 and setting the region-music zone from the level origin.
         let mut g = setup_small_world();
         g.world.tile_map = vec![vec![0i32; 4]; 4]; // 4x4 floor grid for c.V
         g.world.rebuild_tiles = false; // c.S stays null -> occupancy early-returns
-        let res = catch_unwind(AssertUnwindSafe(|| build_level(&mut g, 10, 20)));
-        assert!(res.is_err(), "build_level must reach the tail boundary");
+        g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5
+        build_level(&mut g, 10, 20);
+        // The load-bar reached 100 and the tail scalars were set.
+        assert_eq!(g.level_load_task.progress_percent, 100);
+        assert_eq!(g.canvas.region_music_track, 5); // zone 4 -> 5
+        assert_eq!(g.canvas.pending_teleport, -1);
+        assert!(!g.canvas.paused);
         // c.V transformed the tile grid (every floor cell capped to the max run).
         assert_eq!(g.world.tile_map[0][0], 0x70000000u32 as i32);
         // The build tables were allocated by c.n/c.T/c.j.
@@ -2866,5 +3630,138 @@ mod tests {
         assert_eq!(g.canvas.placement_markers.len(), 0); // markers (a.n)
         assert_eq!(g.canvas.trigger_table.len(), 0); // triggers (a.k)
         assert_eq!(g.canvas.placement_blobs.len(), 0); // blobs (a.j)
+    }
+
+    // --- movement / player-walk slice (increment 12) ---
+
+    /// An 8×8 all-walkable hermetic world with a single movable player at tile
+    /// (2, 2), linked into `f59a`, ready for a movement tick. `player_state` is set
+    /// so the pre-move boundary branches are all skipped: a live map (`w[12] = 1`),
+    /// mid-cycle frame (`frame_counter = 1`), fresh level-1 char (no level-up),
+    /// `w[6] = 0` (`p(w) = 0`, not an interaction). Base speed 3000 ⇒ a 1500 step,
+    /// which is ≥ 1024 (the box reaches the neighbour tile, so occupancy is
+    /// consulted) but < 2048 (the centre stays in tile 2, so no tile-cross trigger).
+    fn setup_walk_world() -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.tile_w = 16;
+        g.world.tile_map = vec![vec![0x8000i32; 8]; 8]; // every tile walkable
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        let mut w = vec![0i32; 55];
+        w[3] = 16 | 4 | 8; // sprite | def-linked | movable
+        w[11] = 71; // map != 0
+        w[12] = 1; // (short) w[12] > 0
+        w[17] = 0; // current XP
+        w[18] = 1; // level 1 -> threshold 60 > XP, so no level-up
+        w[16] = 3000; // base speed
+        w[52] = 1500; // this-tick step (1024 ..< 2048)
+        w[4] = 2 * 4096 + 2048; // centre x of tile (2, 2)
+        w[5] = 2 * 4096 + 2048; // centre y
+        w[0] = pack_lo_hi(2, 2);
+        w[2] = pack_lo_hi(0, 0); // running index 0
+        w[1] = -1;
+        g.canvas.player_state = w;
+        g.canvas.frame_counter = 1;
+        g.canvas.game_state = 6;
+        g.shell.hud_overlay_active = false;
+        g.world.entities = vec![PLAYER];
+        link_entity(&mut g, PLAYER);
+        g
+    }
+
+    /// Run one player-movement tick, catching the deep-sim tail boundary the tick
+    /// reaches after the move (so the position update is observable). Panics if the
+    /// tick reaches a boundary OTHER than the tail (e.g. a pre-move branch), by
+    /// re-raising — the tests set state so only the tail is hit.
+    fn run_move_tick(g: &mut Game) {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let res = catch_unwind(AssertUnwindSafe(|| player_move_tick(g)));
+        assert!(
+            res.is_err(),
+            "player_move_tick must reach its deep-sim tail boundary"
+        );
+    }
+
+    #[test]
+    fn player_walks_right_over_a_walkable_tile() {
+        // Feed the RIGHT movement intent; the player advances one step (1500 fixed-
+        // point units) into the walkable neighbour, staying in tile 2 (no trigger).
+        let mut g = setup_walk_world();
+        let x0 = g.canvas.player_state[4];
+        g.canvas.move_intent_right = true;
+        run_move_tick(&mut g);
+        assert_eq!(
+            g.canvas.player_state[4],
+            x0 + 1500,
+            "the player advanced right by the step"
+        );
+        assert_eq!(
+            g.canvas.player_state[0],
+            pack_lo_hi(2, 2),
+            "still tile (2,2)"
+        );
+        assert_eq!(g.canvas.player_state[30], 1, "facing right");
+    }
+
+    #[test]
+    fn player_walks_down_over_a_walkable_tile() {
+        let mut g = setup_walk_world();
+        let y0 = g.canvas.player_state[5];
+        g.canvas.move_intent_down = true;
+        run_move_tick(&mut g);
+        assert_eq!(
+            g.canvas.player_state[5],
+            y0 + 1500,
+            "advanced down by the step"
+        );
+        assert_eq!(g.canvas.player_state[30], 2, "facing down");
+    }
+
+    #[test]
+    fn player_blocked_by_a_wall_does_not_move() {
+        // Wall the entire right column (tile x = 3): the RIGHT step's destination box
+        // reaches a blocked tile, and both perpendicular neighbours are walls too, so
+        // no wall-slide is possible. The player must NOT move. R3: with the wall
+        // removed (setup_walk_world alone) the same tick DOES move (the test above).
+        let mut g = setup_walk_world();
+        for row in g.world.tile_map.iter_mut() {
+            row[3] = 0; // clear bit 0x8000 -> tile (3, y) not walkable
+        }
+        let x0 = g.canvas.player_state[4];
+        g.canvas.move_intent_right = true;
+        run_move_tick(&mut g);
+        assert_eq!(
+            g.canvas.player_state[4], x0,
+            "a blocked direction leaves the player put"
+        );
+        assert_eq!(
+            g.canvas.player_state[0],
+            pack_lo_hi(2, 2),
+            "still tile (2,2)"
+        );
+    }
+
+    #[test]
+    fn full_input_path_right_key_walks_the_player() {
+        // The headline path (hermetic): a device RIGHT key (-4 -> button 2 -> action
+        // 30) fed through the increment-7 edge machine, then process_input_actions
+        // (Y) sets move_intent_right, then the movement tick (Z) advances the player.
+        let mut g = setup_walk_world();
+        let x0 = g.canvas.player_state[4];
+        crate::input::key_pressed(&mut g, -4); // RIGHT: records button 2
+        crate::input::process_key_edges(&mut g); // arm action 30
+        crate::input::process_input_actions(&mut g); // Y: world case-6 sets intent
+        assert!(
+            g.canvas.move_intent_right,
+            "the key set the movement intent"
+        );
+        run_move_tick(&mut g); // Z: consume the intent, move
+        assert_eq!(
+            g.canvas.player_state[4],
+            x0 + 1500,
+            "the key walked the player"
+        );
     }
 }

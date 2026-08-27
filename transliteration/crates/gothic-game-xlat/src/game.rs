@@ -363,6 +363,35 @@ pub struct World {
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
 
+    // --- collision/movement scratch (class-`a` static int[] scratch, R4) ---
+    // The move/collision methods (`a.a([III)`, `a.a([IIII)`, `a.a([I I)`,
+    // `a.a([I ZZ)`, and the bbox helpers `d`/`b`/`c`) read and write a handful of
+    // class-`a` static `int[]` scratch buffers. They are write-before-read WITHIN a
+    // call, but at least one (`f62p`) is read STALE across calls (`axis_move`'s `h`
+    // reads the previous call's `f62p` centre), so under R4 they are persistent
+    // owners — modeled here as fixed-size arrays, never localized mirrors. The
+    // value-returning bbox helpers assign into these where the Java writes the
+    // global (e.g. `d(iArr, s)` ⇒ `scratch_s = entity_bbox(row)`), preserving the
+    // stale-read quirk.
+    /// `a.s: [I` (`new int[4]`) — the moving entity's swept bounding box.
+    pub scratch_s: [i32; 4],
+    /// `a.x: [I` (`new int[2]`) — the swept-box centre (`(s[0]+s[2])>>1`, …).
+    pub scratch_x: [i32; 2],
+    /// `a.o: [I` (`new int[4]`) — the pre-move bounding box in `axis_move`.
+    pub scratch_o: [i32; 4],
+    /// `a.h: [I` (`new int[2]`) — the pre-move box centre, from the STALE `f62p`.
+    pub scratch_h: [i32; 2],
+    /// `a.f60a: [I` (`new int[4]`) — a scanned entity's bounding box.
+    pub scratch_f60a: [i32; 4],
+    /// `a.f61b: [I` (`new int[2]`) — a scanned entity's box centre in `axis_move`.
+    pub scratch_f61b: [i32; 2],
+    /// `a.f62p: [I` (`new int[4]`) — the post-move bounding box; read stale by the
+    /// next call's `scratch_h`.
+    pub scratch_f62p: [i32; 4],
+    /// `a.f63d: [I` (`new int[2]`) — a blocking entity's box centre in the move
+    /// driver's slide resolution.
+    pub scratch_f63d: [i32; 2],
+
     // --- `"d"`-pack loader statics (the tile-table geometry) ---
     /// `a.r: I` (init -1) — tile grid width (`dim0`); (re)set by `read_int_table`.
     pub dim0: i32,
@@ -720,6 +749,69 @@ pub struct GameCanvas {
     /// bypasses the modal locks (`!lock || scripted_input_lock`). Distinct field
     /// from `c.p: [I`/`c.p: [[I`, same obfuscated letter.
     pub scripted_input_lock: bool,
+
+    // --- movement intent + player-sim state (process_input_actions case 6 / Z) ---
+    // `Y`'s world case-6 arm maps the per-tick action edges to these directional
+    // **movement-intent flags**; the player-movement sim `Z` consumes them (moving
+    // `player_state` on the tile grid, respecting the tile-map walkability), then
+    // clears them at the end of the tick. All `false` at `<clinit>`. The four
+    // directions are unambiguous from the consumer (each sets a `player_state[30]`
+    // facing and a fixed-point step); `move_intent_walk`/`_action` are the walk/step
+    // activation and the action-100 toggle.
+    /// `c.d: Z` (jadx `f154d`) — move UP this tick (`player_state[5] -= step`,
+    /// facing 0). Distinct field from `c.d` (font/map/save homes), same obf letter.
+    pub move_intent_up: bool,
+    /// `c.u: Z` (jadx `f155u`) — move DOWN (`player_state[5] += step`, facing 2).
+    /// Distinct from `c.u: [[I` (`def_u`).
+    pub move_intent_down: bool,
+    /// `c.l: Z` (jadx `f152l`) — move LEFT (`player_state[4] -= step`, facing 3).
+    /// Distinct from `c.l: I` (`screen_height`) and `c.l:(I)Z`.
+    pub move_intent_left: bool,
+    /// `c.b: Z` (jadx `f153b`) — move RIGHT (`player_state[4] += step`, facing 1).
+    /// Distinct from the other `c.b` homes, same obf letter.
+    pub move_intent_right: bool,
+    /// `c.f: Z` (jadx `f156f`) — the walk/step activation (action 35). Gates the
+    /// entity step commit and the walk animation in `Z`. Distinct from the other
+    /// `c.f` homes (font_metrics, scroll_region_table, attract_timer_ms).
+    pub move_intent_walk: bool,
+    /// `c.c: Z` (jadx `f157c`) — the action-100 toggle intent, consumed by `Z`'s
+    /// `Q()` target-cycle (a boundary). Distinct from the other `c.c` homes.
+    pub move_intent_action: bool,
+    /// `c.s: Z` (jadx `f246s`, init false) — a scripted/frozen-frame lock read by
+    /// `Z`: while set, the movement + animation blocks are skipped. Behavioral home
+    /// (low). Distinct from `c.s: [[I`/`c.s: [I` (persistent/killed-mask tables).
+    pub sim_frozen: bool,
+    /// `c.aA: I` (init -1) — the walk-animation frame cadence counter `Z` decrements
+    /// each moving tick (`aA--; if aA <= 0 { aA = 4 }`). Behavioral home (low).
+    pub walk_anim_counter: i32,
+    /// `c.f148b: I` (init -1) — the interaction sub-state selector read by `Y`'s
+    /// `a(65)` use/interact arm (a boundary this increment). Behavioral home (low).
+    pub interact_substate: i32,
+    /// `c.V: I` (init -1) — a world-sim scratch id reset in `Z`'s level-clear branch
+    /// (a boundary this increment). Behavioral home (low). Distinct from the method
+    /// `c.V:()V` (`build_vertical_runs`), same obf letter.
+    pub sim_scratch_v: i32,
+    /// `c.C: I` (init 0) — the combat-lock target `Z` records for the current melee
+    /// swing (`C = combat_target` on commit; read after the melee boundary).
+    /// Behavioral home (low). Distinct from the method `c.C:()V`
+    /// (`clear_action_state`).
+    pub melee_lock_target: i32,
+    /// `c.f158g: Z` (init false) — "has an acquired combat target" flag `Z`'s
+    /// targeting block (a boundary) maintains. Behavioral home (low).
+    pub has_combat_target: bool,
+    /// `c.f159i: Z` (init false) — a melee-swing-in-progress flag paired with
+    /// `melee_lock_target`. Behavioral home (low).
+    pub melee_in_progress: bool,
+    /// `c.f160m: Z` (init false) — an auto-target suppression flag read by `Z`'s
+    /// targeting block (a boundary). Behavioral home (low).
+    pub auto_target_suppressed: bool,
+    /// `c.f161d: I` (init -1) — the melee/attack cooldown counter `Z` decrements each
+    /// tick; `< 0` re-arms the step commit. Behavioral home (low).
+    pub attack_cooldown: i32,
+    /// `c.f253Q: I` (init -1) — the pending map-teleport target `Y`'s `a(45)`/`a(65)`
+    /// arms and `Z`'s post-move exit scan consult (all boundaries this increment).
+    /// Behavioral home (low). Distinct from `c.Q: I` (`hud_action_id`), obf `Q`.
+    pub pending_teleport: i32,
 
     // --- HUD / dialogue / target / audio ---
     /// `c.ai: I` — world-object id under the interaction probe.

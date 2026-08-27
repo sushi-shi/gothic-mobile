@@ -179,6 +179,15 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.font_offset_table = vec![0i16; 45];
     // aC/l (screen_width/height) are set by the c(HG) constructor from
     // getWidth()/getHeight(), not <clinit>; they default 0 (a host/test supplies).
+
+    // The player-sim -1 sentinels (field initializers / c.<clinit>). The movement
+    // intent flags + sim_frozen + the combat bools default false; melee_lock_target
+    // (C) defaults 0 — all matching Rust's zero default, so only the -1s are set.
+    g.canvas.walk_anim_counter = -1; // private static int aA = -1
+    g.canvas.interact_substate = -1; // static int f148b = -1
+    g.canvas.sim_scratch_v = -1; // static int V = -1
+    g.canvas.attack_cooldown = -1; // private static int f161d = -1
+    g.canvas.pending_teleport = -1; // c.<clinit>: f253Q = -1
 }
 
 /// `a.<clinit>` — the World loader statics. The `d`-pack geometry starts at its

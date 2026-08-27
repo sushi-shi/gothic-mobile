@@ -897,6 +897,101 @@ JSON is bytecode-derived; all new methods' shapes already resolve).
   tiles+tables+entities+`f59a` and reaches the tail boundary (`catch_unwind` proves
   it is the last step).
 
+## Increment 12 (Phase 3)
+
+**The load COMPLETES and the player WALKS.** Two fronts land: (1) the New-Game load
+task now runs to `set_state(6)` — `build_level`'s tail (`finish_build_level`) is
+retired so a live `b.run` reaches the music tail + `set_state(6)` instead of
+stopping at a boundary; and (2) the **gameplay tick** — `c.Y`'s world case-6 arm maps
+the per-tick action edges to the movement-intent flags, and the player-movement sim
+`c.Z` consumes them to walk the player on the tile grid, respecting the tile-map
+walkability. The ~6k-line AI switch (`update_npcs`), the script/dialogue interpreter,
+and combat are recorded boundaries (increment 13).
+
+### c — the input→movement path (`input.rs`, `world.rs`, `canvas.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.Y:()V` case 6 | `process_input_actions` world arm | ported (movement mapping) + boundaries | The `!a(65)` no-fire arm folds the directional/diagonal/walk action edges into the write-only movement-intent flags. The `a(45)` menu-open, `f253Q` teleport, and `a(65)` use/interact (`f148b` switch) arms are precise boundaries (D26). shape `[]`. |
+| `c.Z:()V` | `player_move_tick` | ported (movement slice) + boundaries | Consumes the intent flags, steps `player_state` via `move_entity`. Pre-move branches (level-clear, HP regen, level-up, world-object interaction) keep their guards with deep bodies as boundaries; the deep tail after the move (`m72a` combat, `m95f` animation, camera) and the post-tile-cross trigger scan (`c.a(IIIIIZ)Z`) are boundaries. shape has `isub/iadd/ishr/imul` (the step + speed math). |
+| `c.ag:()V` | `update_by_state` | ported | Run-loop state update: cases 3/5/default no-op, 1/2/4 boundaries, **case 6 → `world_step`**. shape `[]`. |
+| `c.run:()V` (one tick) | `main_loop_tick` | ported | The frame body: `process_input_actions` (Y) then `update_by_state` (ag); the deferred-sound flush + repaint + 110ms pacing is a host boundary (the `d.run` split pattern). Connects the intent producer to the movement consumer. |
+
+`world_step` (c.ag case 6) statically calls `player_move_tick` after the `L()`/`w()`
+(update_npcs) boundaries, giving the movement consumer a production caller
+(reachable-caller); the full case-6 frame is wired but not yet runtime-live (the
+headline drives the movement tick directly, as inc-10/11 drove the build).
+
+### a — the collision move chain (`world.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `a.a:([III)I` | `move_entity` (pending symbols.toml, D30) | ported | The move driver: `unlink_entity`, single-axis entity sweep + wall-slide (`edge_slide`) or diagonal split, per-axis `axis_move`, then `link_entity` + packed-tile update. -2 clear / -1 blocked / entity index. shape all `iand/ior/ishl/ishr/i2s` + `wrapping_abs`. |
+| `a.a:([IIII)I` | `axis_move` | ported | Per-axis tile move: set the coord, check `tile_walkable` over the new box's tiles + a blocking-entity scan; restore + -1 on a wall. `scratch_h` reads the STALE `scratch_f62p` (a preserved cross-call quirk, R4). |
+| `a.a:([II)I` | `scan_entities` | ported | `f59a` scan (±6-tile margin), threading matching+overlapping entities onto a temp list (col-1 high half). |
+| `a.a:([IZZ)I` | `edge_slide` | ported | The wall-slide probe over a box's leading edge; pure `tile_walkable` reads. |
+| `a.a:([I[I)Z` | `bbox_intersect` (m33a) | ported | Inclusive AABB overlap. |
+| `a.d:([I[I)V` | `entity_bbox` | ported | Fixed-point bbox: `entity_point` centre + flag-selected half-extents (`0x10` fixed / `0x20` npc_defs / `0x1000` def_w). Value-returning; assigned into the World scratch at the call site. |
+| `a.b:([I[I)V` | `bbox_center` | ported | Centre of `entity_bbox`. |
+| `a.b:([I)V` (m34b) | `unlink_entity` | ported | Retires its inc-10/11 boundary: splice out of the `f59a` tile list, clear `0x2`, re-stamp occupancy. |
+| `c.f:(II)Z` | `tile_walkable` | ported | The tile-map (`a.b`) walkability read: bit `0x8000` set AND low byte `!= 0xFF`. The occupancy the movement respects. |
+| `c.g:(I)I` (m58g) | `msqrt` | ported | Integer sqrt via `magnitude_lut`; diagonal-move speed (unreached on single-direction moves). |
+| `c.f:(I)I` | `level_xp_threshold` | ported | `i>=30 ? -1 : i*i*60`. |
+| `c.p:([I)I` | `p_field` | ported | World-object state id (col 6) for a `0x4` flagged entity in `0..=17`, else -1. |
+
+### a — `finish_build_level` (the `build_level` tail, `world.rs`)
+
+`a.c:(II)` after `a.o()` — ported as the modeled scalar tail (the progress steps to
+100, the level-origin→region-music/camera zone, `pending_teleport=-1`, `paused=false`)
+with the ~13 deep builders collapsed to documented no-ops (D29). Also collapses
+`load_map_enqueue` (the two post-build map-entry trigger scans `c.a(2/18,…)`). With
+these, `build_level`/`load_map` RETURN, so a live `b.run` completes the load task.
+
+### New owner fields (R4)
+
+`GameCanvas` gained the six directional/walk **movement-intent flags**
+`move_intent_up/down/left/right` (`c.d/u/l/b:Z`, jadx `f154d/f155u/f152l/f153b`),
+`move_intent_walk` (`c.f:Z`, `f156f`), `move_intent_action` (`c.c:Z`, `f157c`) — all
+**promoted to `symbols.toml`** (the four directions high confidence, walk medium,
+action low; the consumer proves each). Also the player-sim state `sim_frozen`
+(`c.s:Z`, `f246s`), `walk_anim_counter` (`c.aA:I`), `interact_substate` (`c.f148b:I`),
+`sim_scratch_v` (`c.V:I`), `melee_lock_target` (`c.C:I`), `has_combat_target`
+(`c.f158g:Z`), `melee_in_progress` (`c.f159i:Z`), `auto_target_suppressed`
+(`c.f160m:Z`), `attack_cooldown` (`c.f161d:I`), `pending_teleport` (`c.f253Q:I`) —
+behavioral homes (low; not `symbols.toml`), the -1 sentinels initialized in
+`class_init_c`. `World` gained the eight class-`a` collision scratch buffers
+`scratch_s/x/o/h/f60a/f61b/f62p/f63d` (`a.s/x/o/h/f60a/f61b/f62p/f63d:[I`) — persistent
+owners (R4: `f62p` is read stale across calls), fixed-size arrays. New named methods
+promoted to `symbols.toml`: `axis_move`, `scan_entities`, `edge_slide`,
+`bbox_intersect`, `entity_bbox`, `bbox_center` (`a`); `player_move_tick`,
+`tile_walkable`, `level_xp_threshold`, `p_field`, `msqrt` (`c`). `unlink_entity`
+(`a.b:([I)V`) was already named. `validate_symbols --check` = **417** named members
+(+17).
+
+### Increment 12 verification
+
+- **Live player-walk headline** (`tests/level_build.rs`, needs `_originals`):
+  `live_player_walks_on_the_real_world` builds the real map 71 via `b.run` (the load
+  now completes), then over the REAL tile map feeds a RIGHT key through the inc-7
+  input path (`key_pressed` → edge machine → `process_input_actions`, which sets the
+  intent in `Y`'s case-6 arm) and runs the movement tick (`player_move_tick`): the
+  player advances one step onto the walkable neighbour; with that neighbour walled,
+  the same key leaves it put. Fails loudly without `_originals`.
+- **Live load-complete** (`tests/level_build.rs`): `live_b_run_constructs_the_world_and_completes_the_load`
+  asserts `game_state == 6` and `progress == 100` after a live `b.run` over map 71
+  (was: reached the `finish_build_level` boundary).
+- **Movement collision** (`world.rs`, hermetic 8×8 world): RIGHT/DOWN intents advance
+  the player one step over walkable tiles (staying in-tile, no trigger); a walled
+  column blocks the move with no wall-slide. **R3 proven red** by an always-walkable
+  `tile_walkable` perturbation (the blocked test then moves). The full input path
+  (`key_pressed` → `Y` → `Z`) walks the player.
+- **Y case-6 mapping** (`input.rs`, hermetic): DOWN/UP keys set the matching intent
+  and no other after the two-tick edge latency; a no-key control leaves intent clear.
+  R3 proven red by an `a(20)` action-id perturbation.
+- **`finish_build_level`** (`world.rs`): `build_level_constructs_world_and_completes`
+  asserts progress 100 + the region-music zone from the level origin (was: the tail
+  boundary).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1102,6 +1197,28 @@ observable result is unchanged for valid inputs.
   byte-exactly). None affect the constructed world (tiles, occupancy, the entity
   spatial grid) the level build produces; each is restored when its subsystem (the
   render/model increment, the AI/nav sim) is modeled. `System.gc()` is a no-op (D7).
+- **D29 — collapsed `build_level` tail + map-entry enqueues (increment 12).** So the
+  New-Game load task can COMPLETE (`set_state(6)`), `finish_build_level` (`a.c:(II)`
+  after `a.o`) and `load_map_enqueue` port their modeled scalar effects (the progress
+  steps to 100, the level-origin→region-music/camera zone `c.ad`, `pending_teleport`,
+  `paused`) and collapse the ~13 deep builders to documented no-ops — the player
+  spawn (`c.m71f`), the NPC/AI init (`c.m75e`), the render/HUD builders (`c.m/R/v/q/r`
+  + `c.a(ZII)`/`c.a(IIIIZ)`), the camera (`c.ad()`), the world nav (`a.l/m47b/p`), and
+  the two post-build map-entry trigger scans (`c.a(2/18,…)`, which run inside
+  `load_map`'s swallow-try). Same D6/D28 subsystem-collapse pattern: each targets
+  unmodeled state or reaches the `c` sim not yet ported; nothing between the tail and
+  `set_state(6)` reads their output, so collapsing them (rather than guessing, R10)
+  lets the load finish. **One observable consequence:** collapsing `c.m75e` leaves
+  `active_enemy_count` at 0, so the `b.run` music tail takes the region-music branch
+  (it would take the combat-music branch if the map has live hostiles). Each collapse
+  is restored when its subsystem lands (the spawn / AI / render increments).
+- **D30 — `move_entity` pending `symbols.toml` (increment 12).** The move driver
+  `a.a:([III)I` is fully ported and has the reachable caller `player_move_tick`, but
+  its `([III)I` descriptor does not resolve in the N70 baseline bytecode (the
+  handygames build the jadx source is from and N70 differ here; the sibling
+  `axis_move` `a.a:([IIII)I` and the rest of the chain do resolve and are named).
+  Recorded as a behavioral home pending the cross-build signature resolution, rather
+  than a `symbols.toml` entry that would fail `validate_symbols --check`.
 
 ## Verification (this increment)
 
@@ -1165,27 +1282,30 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 11 made New-Game → world RUNTIME-LIVE: the `c.S` occupancy stamp
-(`register_in_occupancy_grid` + `occupancy_tile`), `load_map`'s `a.a`/`a.q` resets +
-the live pack read, and `build_level`'s terrain builders (`c.V/K/n/T/j`) are ported,
-so a live `b.run` over a real map constructs the full world end-to-end (through
-`build_entity_table`, with both `f59a` and `c.S` populated) and reaches only the
-`finish_build_level` tail boundary. The surviving fronts, **recommended order**:
+Increment 12 completed the load (`set_state(6)`) and made the player WALK: `c.Y`'s
+world case-6 movement mapping, the movement sim `c.Z` (`player_move_tick`) with the
+class-`a` collision move chain (`move_entity`/`axis_move`/`scan_entities`/`edge_slide`
++ the bbox helpers + `tile_walkable`), and `finish_build_level` (the tail collapsed to
+no-ops, D29). A live `b.run` over a real map now constructs the world AND finishes the
+load; a RIGHT key fed through the input path walks the player on the real tile grid,
+respecting walkability. The surviving fronts, **recommended order**:
 
-- **The gameplay tick — the recommended next step (increment 12).** The world is now
-  built and standing still; nothing steps it. Port `c.Y`'s (`process_input_actions`)
-  **world case-6 arm** — the in-game per-tick controller over `a.d`/`f59a` — as a
-  skeleton, then a coherent first slice (player movement / camera, or the simplest
-  entity update), recording the AI/combat sim (`update_npcs`, the ~6k-line switch)
-  and the script interpreter as precise boundaries. The tick is reached from the
-  paint/loop driver (`c.run`/`c.paint`), so wiring it needs the main loop's case-6
-  dispatch. This is the natural sequel: increment 11 built the stage, increment 12
-  makes it move.
-- **The `build_level` tail (`finish_build_level`) — the ~15 deep-sim builders after
-  `a.o`** (`c.m71f`/`c.m75e`/`a.l` + region track). Retiring this makes `build_level`
-  return normally so a live `b.run` completes the load task (music tail +
-  `set_state(6)`) instead of stopping at the tail boundary. Many of these reach the
-  same sim the tick pulls in, so sequence it with/after increment 12.
+- **The AI/NPC sim — the recommended next step (increment 13).** `c.w:()V`
+  (`update_npcs`, the ~6000-line per-entity behaviour switch) is the largest single
+  method and the reason `c.ag` case 6 (`world_step`) is wired-but-not-runtime-live:
+  it runs before `player_move_tick` each frame. Porting it (plus `c.m75e` the NPC
+  init, D29) makes the whole in-world frame live — the NPCs move, `active_enemy_count`
+  drives the music branch, and combat becomes reachable. Its own large increment;
+  slice it (movement/pathfinding first, then state machine, then combat).
+- **The player-sim tail of `c.Z`** — the combat targeting (`m72a`/`m73b`/`m74b`), the
+  walk animation (`m95f`), the camera (`c(int,int)`/`ad`), and the post-tile-cross
+  trigger scans (`c.a(IIIIIZ)Z`) — retires the `player_move_tick` tail boundary and
+  the D26 interaction/quick-menu arms of `c.Y`. Sequences with/after the AI sim (they
+  share the `c` entity setters).
+- **`finish_build_level`'s collapsed builders (D29)** — the player spawn (`c.m71f`),
+  the render/HUD/particle/projectile/spell builders (`c.m/R/v/q/r`), the camera, and
+  the world nav (`a.l/m47b/p`). Restoring each makes the constructed world fully
+  live (a positioned player, live FX). Sequence per subsystem as they land.
 - **The menu-action path (`menu_action` / `HG.q:(I)V`).** `select_menu_row` on an
   action row (101/105/106/109) and the soft keys already route into it. Porting its
   menu-only arms (close/back: cases 3/6/8/11) and recording New Game / Continue /
