@@ -16,11 +16,13 @@
 //! - **Preserved defects / exceptions:** faithful `try/catch` → `Result`;
 //!   unguarded throws → panic.
 //!
-//! Ported this increment (Phase 3, increment 1): the `Game` ownership backbone +
-//! `<clinit>`s; classes `b`/`d` in full; and the `HG` leaf primitives (random,
-//! resource access, the RMS/`ByteArray`-stream save serialization, and the `.lng`
-//! localization system). Callees that would pull in the big `c` simulation or the
-//! MMAPI sound engine are recorded stubs (see [`stubs`] and docs/PORT_PROGRESS.md).
+//! Ported through Phase 3 increment 2: the `Game` ownership backbone +
+//! `<clinit>`s; classes `b`/`d` in full; the `HG` leaf primitives (random,
+//! resource access, RMS/`ByteArray`-stream save serialization, `.lng`
+//! localization); and the whole `HG` **MMAPI sound engine** ([`shell_sound`], on
+//! the `gothic-me` `Player` state model, R9) — so `d.run` runs end-to-end. The
+//! remaining stubs pull in the big `c` simulation and the `a` world loader (see
+//! [`stubs`] and docs/PORT_PROGRESS.md).
 
 pub mod background_ticker;
 pub mod class_init;
@@ -33,6 +35,7 @@ pub mod shell_localization;
 pub mod shell_random;
 pub mod shell_resource;
 pub mod shell_serialization;
+pub mod shell_sound;
 pub mod stubs;
 
 pub use class_init::class_init_all;

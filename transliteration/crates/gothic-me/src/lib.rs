@@ -9,15 +9,20 @@
 //!   drawLine/drawImage;
 //! - [`direct`] — the Nokia `DirectGraphics` typed vocabulary (formats and
 //!   manipulations reject unknown values; blit semantics pinned against the
-//!   reference before implementation).
+//!   reference before implementation);
+//! - [`media`] — the MMAPI `Player`/`Manager` state model the `HG` sound engine
+//!   drives: lifecycle states, `setMediaTime`/`setLoopCount`/`start`/`stop`/
+//!   `close`, emitting host operations rather than samples (single-channel
+//!   state, R9).
 //!
 //! Not yet modeled (pinned against the transliteration reference as it reaches
-//! them): `Font` metrics, MMAPI `Player` (single-channel state, R9), RMS
-//! `RecordStore`, `FullCanvas`/`Display` and the MIDP serialized paint/input
-//! queue (R9), and `DeviceControl` vibration (a host capability).
+//! them): `Font` metrics, RMS `RecordStore`, `FullCanvas`/`Display` and the MIDP
+//! serialized paint/input queue (R9), and `DeviceControl` vibration (a host
+//! capability).
 
 pub mod direct;
 pub mod graphics;
+pub mod media;
 
 // The ARGB pixel buffer lives in the neutral `gothic-canvas` crate so the
 // production content pipeline can share it without depending on this

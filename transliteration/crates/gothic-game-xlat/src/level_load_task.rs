@@ -12,8 +12,9 @@
 //! are single-threaded no-ops (recorded deviations).
 
 use crate::game::Game;
+use crate::shell_sound;
 use crate::stubs;
-use gothic_jvm::ishr;
+use gothic_jvm::{ishr, Clock};
 
 /// `b.a:(Lc;IIIZ)V` — `configure_map_load`. Set the map/spawn fields, clear the
 /// deferred op, and reset `PROGRESS_PERCENT` to 0.
@@ -51,10 +52,14 @@ pub fn configure_deferred_op(g: &mut Game, deferred_op: i32) {
 /// the saved-spawn fallback that unpacks `player_state[0]`), pick region-vs-combat
 /// music, state 6; `PROGRESS_PERCENT = 100`.
 ///
-/// Faithful control flow around not-yet-ported callees (see `crate::stubs`);
-/// executing it panics until those land. The R8 site is the saved-spawn unpack
-/// (numeric shape `[iand, i2s, iand, ishr, i2s]`).
-pub fn run(g: &mut Game) {
+/// Faithful control flow. Since increment 2 the music tail (`sound_state` /
+/// `stop_all_sounds` / `request_sound`) is the real sound engine; the map-load
+/// callees (`set_state`, `try_load_map`, `load_map` — the `c`/`a` classes)
+/// remain stubs, so a full `run` still panics at the loader until they land.
+/// `System.currentTimeMillis()` (reached via `request_sound`) routes through the
+/// injected [`Clock`] (D9). The R8 site is the saved-spawn unpack (numeric shape
+/// `[iand, i2s, iand, ishr, i2s]`).
+pub fn run(g: &mut Game, clock: &dyn Clock) {
     if g.level_load_task.deferred_op > 0 {
         stubs::boot_engine(g, g.level_load_task.deferred_op); // this.a.i(this.c)
     } else {
@@ -85,15 +90,15 @@ pub fn run(g: &mut Game) {
             stubs::load_map(g, map_id, spawn_x, spawn_y);
         }
         if g.canvas.active_enemy_count > 0 {
-            if stubs::sound_state(g, 2) != 0 {
-                stubs::stop_all_sounds(g);
-                stubs::request_sound(g, 2);
+            if shell_sound::sound_state(g, 2) != 0 {
+                shell_sound::stop_all_sounds(g);
+                shell_sound::request_sound(g, 2, clock);
             }
         } else {
             let track = g.canvas.region_music_track;
-            if stubs::sound_state(g, track) != 0 {
-                stubs::stop_all_sounds(g);
-                stubs::request_sound(g, track);
+            if shell_sound::sound_state(g, track) != 0 {
+                shell_sound::stop_all_sounds(g);
+                shell_sound::request_sound(g, track, clock);
             }
         }
         // } end synchronized
