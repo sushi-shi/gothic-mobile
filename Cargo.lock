@@ -10,6 +10,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gothic-game-xlat"
+version = "0.1.0"
+dependencies = [
+ "gothic-formats",
+ "gothic-jvm",
+ "gothic-me",
+]
+
+[[package]]
 name = "gothic-jvm"
 version = "0.1.0"
 

@@ -1,0 +1,22 @@
+[package]
+name = "gothic-game-xlat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Implementation #1: the STRICT transliteration of Gothic 3: The Beginning
+# (J2ME). This crate exists to be *provably the same program* as the recovered
+# Java — the executable spec the idiomatic engine is validated against — NOT good
+# Rust. Do not refactor it. Every rule it follows lives in docs/TRANSLITERATION.md
+# (R4 one owner, R8 Java arithmetic, preserved defects). It depends only on the
+# JVM-primitive and device-runtime layers below it.
+
+[dependencies]
+gothic-jvm = { path = "../gothic-jvm" }
+gothic-me = { path = "../gothic-me" }
+
+[dev-dependencies]
+# The `.lng` decoder cross-check: an INDEPENDENT second implementation of the
+# same format (the reversed bounded parser) that this transliteration is proven
+# to agree with over real corpus blobs. A genuine oracle, not a mirror.
+gothic-formats = { path = "../../../crates/gothic-formats" }

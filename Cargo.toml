@@ -4,6 +4,7 @@ members = [
     "crates/gothic-formats",
     "transliteration/crates/gothic-jvm",
     "transliteration/crates/gothic-me",
+    "transliteration/crates/gothic-game-xlat",
 ]
 
 [workspace.package]

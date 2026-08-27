@@ -46,5 +46,11 @@ house rule from commit 1:
 | Format corpus acceptance | `just formats-corpus` | fails if `_originals` absent; perturbed terminator went red at offset 122103 |
 | Numeric-shape authority (R8) | `just numeric-shape` | `just numeric-shape-canfail` |
 | Symbols ledger integrity (R10/R14) | `just symbols` | `just symbols-canfail` |
+| Transliteration unit/behavioral | `cargo test -p gothic-game-xlat` (suggested recipe `xlat-test`) | 27 unit tests, each with a negative control (RMS `-2` perturbation, RNG reference vectors, `null_3` guard, task-state) |
+| `.lng` decoder oracle (R1/R3) | `cargo test -p gothic-game-xlat --test lng_oracle` (suggested recipe `xlat-lng-oracle`) | in-test rotation control (`lng_oracle_negative_control_rotation_breaks_agreement`); proven red by a one-unit offset perturbation during dev |
 
 New gates append a row here and a can-fail proof beside them.
+
+The two transliteration gates are not yet wired into the `Justfile`/`check`
+(R14: the worker does not edit the `Justfile`); the raw `cargo` commands above are
+correct and run today. See `docs/PORT_PROGRESS.md` for the suggested recipes.
