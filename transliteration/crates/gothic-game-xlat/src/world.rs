@@ -1722,8 +1722,9 @@ const PLAYER: EntityRef = EntityRef {
 /// link bit `0x2`, set its own next-link low half to `0xFFFF`, then re-stamp the
 /// occupancy grid (`register_in_occupancy_grid`, `z2 = true`). Identity in the walk
 /// (`d[i4] != iArr`) is [`EntityRef`] equality — each `a.d` slot is a distinct
-/// owner+row, so the aliasing test is faithful. Reached now by the movement tick.
-fn unlink_entity(g: &mut Game, er: EntityRef) {
+/// owner+row, so the aliasing test is faithful. Reached now by the movement tick and
+/// by [`crate::npc::init_entities_after_load`]'s dead-quest-creature hide path.
+pub(crate) fn unlink_entity(g: &mut Game, er: EntityRef) {
     let pos = entity_row(g, er)[0];
     let s2 = (pos & 0xFFFF) as i16 as i32; // tile x
     let s3 = ((pos & MASK_HI) >> 16) as i16 as i32; // tile y
@@ -2888,11 +2889,20 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
 /// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
 /// the movement path positions the player explicitly; the setter block is unmodeled.
 fn build_player_spawn(_g: &mut Game, _n2: i32, _n3: i32) {}
-/// `c.m75e:()V` — **NPC/AI init**: initialize every `q` (npc) row's combat/anim
-/// state, apply the killed-spawn mask, and count the live hostiles into
-/// `active_enemy_count`. Collapsed (increment 13, the AI sim); its `active_enemy_count`
-/// consequence steers the b.run music branch (documented D29).
-fn build_npc_states(_g: &mut Game) {}
+/// `c.m75e:()V` — **NPC/AI init** ([`crate::npc::init_entities_after_load`]). The init
+/// columns (`col20/col22 = -1`, timers, base attack range, combat tile), the killed-spawn
+/// mask, and the `active_enemy_count` count are now ported (increment 16, D29 resolved for
+/// the init columns); the per-creature model/equipment/animation tail stays collapsed
+/// (extends D29). Its `active_enemy_count` now correctly steers the b.run music branch.
+fn build_npc_states(g: &mut Game) {
+    crate::npc::init_entities_after_load(g);
+}
+/// Test-only accessor: prove `finish_build_level`'s NPC-init step (`c.m75e`) is wired to
+/// the ported `init_entities_after_load`.
+#[cfg(test)]
+pub(crate) fn build_npc_states_for_test(g: &mut Game) {
+    build_npc_states(g);
+}
 /// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
 fn build_region_track(_g: &mut Game) {}
 /// `c.a:(ZII)V` — a progress-driven sprite/render staging pass. Collapsed (render).
@@ -3243,6 +3253,15 @@ mod tests {
         npc[4] = 1 << 12; // fixed-point x -> tile 1
         npc[5] = 2 << 12; // fixed-point y -> tile 2
         g.canvas.npc_entities = vec![npc];
+        // A backing 30-col creature-def row (col 11 = 0) so the finish_build_level NPC
+        // init (`c.e`) resolves `npc_defs[col11][29]` and the descriptor, as a real build
+        // (which decodes the def table) always has.
+        g.canvas.npc_defs = vec![vec![0i32; 30]];
+        // The persistent per-map masks `c.e` reads (map 0): `c.f125s`
+        // (enemies_killed_mask, the killed-spawn continue) and `c.K` (level_bitmask_k, the
+        // quest-collected bitmask). A real build allocates these before `read_map_section`.
+        g.canvas.enemies_killed_mask = vec![0i32; 1];
+        g.canvas.level_bitmask_k = vec![0i32; 1];
         // One exit at tile (3, 0): static, position via col 0 (no bit 8).
         let mut exit = vec![0i32; 11];
         exit[0] = pack_lo_hi(3, 0);

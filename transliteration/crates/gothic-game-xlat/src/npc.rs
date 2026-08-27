@@ -74,7 +74,7 @@
 //!   fires triggers. Unreached on a fresh new-game (every spawn is alive), proven by
 //!   a hermetic dead-entity control.
 
-use crate::game::Game;
+use crate::game::{EntityRef, EntitySource, Game};
 
 /// A recorded boundary: a translated path whose deep callees pull in the `c`
 /// simulation (increment 14+). Panics if executed, exactly like [`crate::stubs`].
@@ -135,6 +135,115 @@ pub fn update_npcs(g: &mut Game) -> UpdateNpcsStats {
         i6 += 1;
     }
     stats
+}
+
+/// `c.e:()V` (jadx `m75e`) — `init_entities_after_load`, the per-creature spawn-init
+/// [`crate::world::build_level`]'s `finish_build_level` tail runs after the entity table
+/// is built (D29 resolved for the init columns). For every runtime creature row it resets
+/// the AI/waypoint columns to their idle values and counts the live combatants:
+///
+/// * `col21 = col20 = col16 = col22 = -1`, `col26 = 0x0015_0000` (the per-target anim
+///   timer seed), `col31 = HG.b(20, 50)` (a per-entity jitter, one shell-RNG draw),
+///   `col29 = def[29]` (the base attack range), `col23 = entity_combat_tile(row)`.
+/// * The killed-spawn quest logic: for a creature carrying a quest item (`col17/col18`
+///   low short `== 5`), consult the persistent per-level collected bitmask
+///   [`crate::game::Canvas::level_bitmask_k`] (`c.K`, at bit offset `placement_item_count
+///   + running`) and, when every item is collected and the creature is dead
+///   (`s2 < 0`), hide it (`col3 |= 0x10000`), unlink it, and set its
+///   [`enemies_killed_mask`](crate::game::Canvas::enemies_killed_mask) (`c.f125s`) bit.
+/// * `active_enemy_count` (`c.f129e`): reset to 0, then `++` for every active
+///   (`col3 & 0x10000 == 0`), live (`s2 > 0`), non-`j` creature — the count the `b.run`
+///   music tail reads to pick combat-vs-region music.
+///
+/// Setting `col20/col22 = -1` is what makes a fresh NPC start IDLE: `z8` (col20 low short
+/// `>= 0`) is false so it runs the acquire arm, and `z9` (col22 `>= 0`) is false so it
+/// does not spuriously pursue. Before this port `read_placement_creatures` left col 20/22
+/// = 0, spuriously satisfying `z9`.
+///
+/// **Collapsed (extends D29):** the per-creature MODEL / EQUIPMENT / ANIMATION init that
+/// closes each iteration (`c.d/e/i/h/b/a` model setters, the equipment roll `a.b(i)`, the
+/// weapon-range `k(c.i[col14])`/`m76b`, and the walk anim `c.f` = `m95f`) reads the
+/// unmodeled creature-model metadata tables (`f187a`/`f188b`/`f189a`/…, eagerly via
+/// `c.e(q[i], (int) f187a[0][0])`) and the weapon/item def tables (`f113e`, the `c.i`
+/// item instances, `c.n`/`c.h`/`c.r`). It is collapsed to a no-op — exactly the D28/D29
+/// subsystem-collapse pattern: nothing between here and the AI observable (or the `b.run`
+/// music tail that reads `active_enemy_count`) consumes the model/equipment columns it
+/// would set. Its skipped RNG draws (the equipment roll) leave the post-init RNG sequence
+/// divergent from the real game — a recorded consequence of the collapse, unobserved by
+/// any test. `col29` therefore keeps its `def[29]` base range for an armed creature
+/// (the weapon-derived override is in the collapsed block).
+///
+/// R8: `1 << (placement_item_count + i2)` / `1 << i3` are `int` shifts (`ishl`); the HP
+/// value is the low signed short of col 12; `active_enemy_count`/`i2`/`i4` are plain
+/// `int` counters. Faithful to `c.e` (jadx 11313, CFR 5049); the killed-spawn `continue`
+/// mirrors the CFR `if (w[11] != -1 && (c.s[w[11]] & 1 << i) != 0) continue;`.
+pub fn init_entities_after_load(g: &mut Game) {
+    g.canvas.active_enemy_count = 0; // f129e = 0
+    let mut i2 = 0i32; // the running quest-item bit offset (Java `n`)
+    let map = g.canvas.player_state[11]; // w[11]
+    let mut i3 = 0usize;
+    while i3 < g.canvas.npc_entities.len() {
+        // ---- the idle init columns ----
+        g.canvas.npc_entities[i3][21] = -1;
+        g.canvas.npc_entities[i3][20] = -1;
+        g.canvas.npc_entities[i3][16] = -1;
+        g.canvas.npc_entities[i3][22] = -1;
+        g.canvas.npc_entities[i3][26] = 0x0015_0000; // 1376256
+        let jitter = crate::shell_random::random_in_range(g, 20, 50); // HG.b(20, 50)
+        g.canvas.npc_entities[i3][31] = jitter;
+        let def_id = g.canvas.npc_entities[i3][11] as usize;
+        g.canvas.npc_entities[i3][29] = g.canvas.npc_defs[def_id][29];
+        let combat_tile = crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i3].clone());
+        g.canvas.npc_entities[i3][23] = combat_tile; // c.b(q[i])
+        let s2 = (g.canvas.npc_entities[i3][12] & 0xFFFF) as i16 as i32; // current HP low short
+
+        // ---- the killed-spawn / hidden quest logic (w[11] >= 0) ----
+        if map >= 0 {
+            let mut i4 = 0i32;
+            for i5 in 0..2usize {
+                if ((g.canvas.npc_entities[i3][17 + i5] & 0xFFFF) as i16 as i32) == 5 {
+                    let bit = 1i32.wrapping_shl((g.world.placement_item_count + i2) as u32);
+                    if (g.canvas.level_bitmask_k[map as usize] & bit) == 0 {
+                        i4 = i4.wrapping_add(1);
+                    }
+                    i2 = i2.wrapping_add(1);
+                }
+            }
+            if i4 == 0 && s2 < 0 {
+                g.canvas.npc_entities[i3][3] |= 0x10000;
+                if (g.canvas.npc_entities[i3][3] & 2) != 0 {
+                    crate::world::unlink_entity(
+                        g,
+                        EntityRef {
+                            src: EntitySource::Npc,
+                            row: i3,
+                        },
+                    ); // a.b([I) = m34b
+                }
+                g.canvas.npc_entities[i3][0] = -1;
+                g.canvas.enemies_killed_mask[map as usize] |= 1i32.wrapping_shl(i3 as u32);
+            }
+        }
+
+        // if (w[11] != -1 && (f125s[w[11]] & (1 << i)) != 0) continue;  — a killed spawn.
+        if map != -1
+            && (g.canvas.enemies_killed_mask[map as usize] & 1i32.wrapping_shl(i3 as u32)) != 0
+        {
+            i3 += 1;
+            continue;
+        }
+
+        // active_enemy_count++ for an active, live, non-`j` combatant.
+        if (g.canvas.npc_entities[i3][3] & 0x10000) == 0
+            && !entity_def_type_is_hostile(g, i3)
+            && s2 > 0
+        {
+            g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_add(1);
+        }
+
+        // ---- the per-creature MODEL / EQUIPMENT / ANIMATION init — COLLAPSED (D29). ----
+        i3 += 1;
+    }
 }
 
 /// The ported behavior arm — `c.w`'s per-entity AI timer advance, run once per frame
@@ -607,6 +716,95 @@ mod tests {
         assert!(
             !entity_predicates(&g, 0).z11,
             "the threshold is strict (< 50), so 50% is not below"
+        );
+    }
+
+    // ---- the c.e spawn-init (init_entities_after_load, D29) ----
+
+    #[test]
+    fn init_entities_resets_the_idle_columns() {
+        // A def-linked creature whose AI columns are dirtied; c.e must reset them to the
+        // idle state (col20/col22 = -1) so z8/z9 are false — the point of D29.
+        let mut g = game_with_npcs(&[100]);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[11] = -1; // map -1 ⇒ the quest/killed block is skipped
+        g.canvas.npc_defs[0][29] = 42; // base attack range
+        let row = &mut g.canvas.npc_entities[0];
+        row[3] = 32; // npc-def-linked ⇒ entity_combat_tile resolves the descriptor
+        row[20] = 7; // dirty AI link
+        row[22] = 9; // dirty waypoint (would spuriously satisfy z9)
+        row[16] = 5;
+        row[26] = 0x1234;
+
+        // Caused-by control: z9 is TRUE before c.e (col22 = 9 >= 0).
+        assert!(
+            entity_predicates(&g, 0).z9,
+            "z9 true with the dirty waypoint"
+        );
+
+        init_entities_after_load(&mut g);
+
+        assert_eq!(g.canvas.npc_entities[0][20], -1, "col20 reset (z8 false)");
+        assert_eq!(g.canvas.npc_entities[0][22], -1, "col22 reset (z9 false)");
+        assert_eq!(g.canvas.npc_entities[0][16], -1);
+        assert_eq!(g.canvas.npc_entities[0][21], -1);
+        assert_eq!(g.canvas.npc_entities[0][26], 0x0015_0000);
+        assert_eq!(
+            g.canvas.npc_entities[0][29], 42,
+            "col29 = def[29] base attack range"
+        );
+        let jitter = g.canvas.npc_entities[0][31];
+        assert!(
+            (20..=50).contains(&jitter),
+            "col31 jitter in [20,50], got {jitter}"
+        );
+        // The reset makes both AI predicates idle.
+        let p = entity_predicates(&g, 0);
+        assert!(!p.z8 && !p.z9, "a c.e-initialized creature starts idle");
+    }
+
+    #[test]
+    fn init_entities_counts_only_live_non_j_combatants() {
+        // Three def-linked creatures: (0) !j + alive counts; (1) a j-type (def27 = 7)
+        // does not; (2) dead (HP 0) does not. active_enemy_count = 1.
+        let mut g = game_with_npcs(&[100, 100, 100]);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[11] = -1;
+        // Two defs: def0 (!j, col27 = 0), def1 (j, col27 = 7).
+        g.canvas.npc_defs = vec![vec![0i32; 30], vec![0i32; 30]];
+        g.canvas.npc_defs[1][27] = 7;
+        g.canvas.npc_entities[0][3] = 32;
+        g.canvas.npc_entities[1][3] = 32;
+        g.canvas.npc_entities[1][11] = 1; // the j-type def
+        g.canvas.npc_entities[2][3] = 32;
+        g.canvas.npc_entities[2][12] &= 0xFFFF0000u32 as i32; // current HP low half = 0 (dead)
+
+        init_entities_after_load(&mut g);
+
+        assert_eq!(
+            g.canvas.active_enemy_count, 1,
+            "only the live non-j creature counts"
+        );
+        // Every processed row still got the idle reset.
+        for row in &g.canvas.npc_entities {
+            assert_eq!(row[22], -1);
+            assert_eq!(row[20], -1);
+        }
+    }
+
+    #[test]
+    fn init_entities_via_the_load_wires_build_npc_states() {
+        // The reachable caller: build_npc_states (finish_build_level's c.m75e step) now
+        // runs c.e. A minimal def-linked creature reaches the idle reset through it.
+        let mut g = game_with_npcs(&[100]);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[11] = -1;
+        g.canvas.npc_entities[0][3] = 32;
+        g.canvas.npc_entities[0][22] = 9; // dirty
+        crate::world::build_npc_states_for_test(&mut g);
+        assert_eq!(
+            g.canvas.npc_entities[0][22], -1,
+            "the load's NPC-init step reset the waypoint"
         );
     }
 
