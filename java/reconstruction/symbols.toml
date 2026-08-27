@@ -1656,6 +1656,12 @@ descriptor = "([IZ)V"
 semantic = "register_in_occupancy_grid"
 evidence = "stamps an entity's tile occupancy/collision bits into c.S; guarded by `if (S == null) return;`. Called by link_entity (a.a:([I)V)."
 confidence = "medium"
+[[classes.c.method]]
+obf = "b"
+descriptor = "([I)I"
+semantic = "occupancy_tile"
+evidence = "the occupancy-grid anchor tile of an entity, packed lo|hi<<16; bit-0x10 rows use a fixed (-1024,-2048) sub-tile offset, others offset by the def bbox origin (entity_descriptor col 2), then (iArr[4]+off)>>11 into grid tile units. Called by register_in_occupancy_grid (c.b:([IZ)V)."
+confidence = "medium"
 [[classes.c.field]]
 obf = "n"
 descriptor = "Z"

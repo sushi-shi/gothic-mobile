@@ -1518,18 +1518,147 @@ fn link_entity(g: &mut Game, er: EntityRef) {
     register_in_occupancy_grid(g, er, false);
 }
 
+/// `c.b:([I)I` (jadx `int b(int[])`) — the occupancy anchor tile of an entity,
+/// packed `lo | hi<<16`. Bit-`0x10` rows use a fixed `(-1024, -2048)` sub-tile
+/// offset; every other row offsets by its def bounding-box origin (col 2 of
+/// [`entity_descriptor`]). The `(iArr[4]+off) >> 11` narrows the fixed-point anchor
+/// into occupancy-grid tile units. R8 shape `[iand,iand,i2s,iand,ishr,i2s,iadd,
+/// iadd,ishr,i2s,iand,ishr,i2s,ishl,iand,ior]`: each `(short)` is `as i16 as i32`,
+/// `>> 11` is `ishr`, the `iArr[4]+s2` widen-add is `wrapping_add`.
+fn occupancy_tile(g: &Game, row: &[i32]) -> i32 {
+    let (s2, s3);
+    if row[3] & 16 != 0 {
+        s2 = -1024i32;
+        s3 = -2048i32;
+    } else {
+        // a(iArr): the def descriptor — always present for a row that reaches here
+        // (bit 0x10 clear ⇒ a def-flag bit is set), matching the Java non-null deref.
+        let desc = entity_descriptor(g, row).expect("occupancy_tile: entity has no def row");
+        s2 = (desc[2] & 0xFFFF) as i16 as i32;
+        s3 = ((desc[2] & MASK_HI) >> 16) as i16 as i32;
+    }
+    let lo = ((row[4].wrapping_add(s2) >> 11) as i16 as i32) & 0xFFFF;
+    let hi = (((row[5].wrapping_add(s3) >> 11) as i16 as i32) << 16) & MASK_HI;
+    lo | hi
+}
+
+/// The occupancy write both branches share: clear bits 14–15 of `S[idx].col2`
+/// (`& -49153` = `& ~0xC000`) then OR in the flag value (`flag & 0xC000`).
+fn stamp_occupancy_cell(s: &mut [i32], idx: usize, flag: i32) {
+    s[idx] &= -49153;
+    s[idx] |= flag & 49152;
+}
+
+/// `S[(row*dim0*2*3) + (col*3) + 2]` — the col-2 slot of the occupancy/render grid
+/// `c.S` (`= new int[dim1*2 * dim0*2 * 3]`). Faithful `wrapping_mul`/`wrapping_add`
+/// (R8 `imul`/`iadd`); the callers gate `col < dim0*2` but only `row <= dim1*2`
+/// (an inclusive upper bound — a preserved off-by-one that would AIOOBE on the very
+/// last grid row, exactly as the Java `S[…]` deref does; never reached on shipped
+/// maps because entities never sit on it).
+fn occupancy_index(row: i32, col: i32, dim0: i32) -> usize {
+    row.wrapping_mul(dim0)
+        .wrapping_mul(2)
+        .wrapping_mul(3)
+        .wrapping_add(col.wrapping_mul(3))
+        .wrapping_add(2) as usize
+}
+
 /// `c.b:([IZ)V` — stamp an entity's tile occupancy/collision bits into the `c.S`
-/// render grid. Faithful early-return when `c.S` is unallocated (`S == null`):
-/// `build_level` allocates `c.S` only under `a.rebuild_tiles`, and the terrain
-/// builders that fill it are a boundary this increment, so on the tested New-Game
-/// path `c.S` is empty and the `f59a` registration completes without it. The deep
-/// stamping (which reaches `c.b:([I)I` and reads `a.b`/the def tables) is the
-/// recorded boundary — increment 11's collision/render-grid work.
-fn register_in_occupancy_grid(g: &mut Game, _er: EntityRef, _z2: bool) {
+/// render/collision grid. Faithful early-return when `c.S` is unallocated
+/// (`S == null` ⇒ `tile_render` empty): `build_level` allocates `c.S` only under
+/// `a.rebuild_tiles`. Three flag-selected footprints (checked in the Java order):
+/// bit `0x10` sprites stamp a 2×2 cell around their anchor; bit `0x20` movable
+/// actors stamp their def-bbox-scaled cell; bit `0x1000` blockers stamp their
+/// projected bbox with the stronger `0x8000`-block value. The `0x10`/`0x20` writes
+/// skip cells already fully blocked (`col2 & 0xC000 == 0x8000`); the `0x1000` write
+/// does not. `z2`/the row's `0x8000` flag pick the passable-vs-blocking flag value.
+/// R8 shape (the big `imul/iadd/iand/ior/i2s/ishr` sequence) is reproduced with
+/// `wrapping_*` and `as i16 as i32` narrows.
+fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) {
     if g.canvas.tile_render.is_empty() {
+        return; // S == null
+    }
+    let row = entity_row(g, er).clone(); // iArr — a reference view; copy for the def reads
+    let i2 = row[3];
+    let dim0 = g.world.dim0;
+    let dim1x2 = g.world.dim1.wrapping_mul(2);
+    let dim0x2 = dim0.wrapping_mul(2);
+
+    if i2 & 16 != 0 {
+        let ib = occupancy_tile(g, &row);
+        let s2 = (ib & 0xFFFF) as i16 as i32;
+        let s3 = ((ib & MASK_HI) >> 16) as i16 as i32;
+        let i3 = s2 + 1;
+        let i4 = s3 + 1;
+        let i5 = if z2 { 0 } else { 16384 };
+        let s = &mut g.canvas.tile_render;
+        for i6 in s3..=i4 {
+            for i7 in s2..=i3 {
+                if i6 >= 0 && i7 >= 0 && i6 <= dim1x2 && i7 < dim0x2 {
+                    let idx = occupancy_index(i6, i7, dim0);
+                    if s[idx] & 49152 != 32768 {
+                        stamp_occupancy_cell(s, idx, i5);
+                    }
+                }
+            }
+        }
+        // iArr[3] = i2 — a no-op (i2 == the value already at row[3]); omitted.
         return;
     }
-    boundary!("c.b occupancy-grid stamping over c.S (needs c.b([I)I + terrain builders)")
+
+    if i2 & 32 != 0 {
+        let (d2, d3) = {
+            let desc = entity_descriptor(g, &row).expect("register: 0x20 entity has no def row");
+            (desc[2], desc[3])
+        };
+        let ib2 = occupancy_tile(g, &row);
+        let s4 = (ib2 & 0xFFFF) as i16 as i32;
+        let s5 = ((ib2 & MASK_HI) >> 16) as i16 as i32;
+        let i10 = s4 + (((d3 & 0xFFFF) as i16 as i32 - (d2 & 0xFFFF) as i16 as i32) >> 11);
+        let i11 = s5
+            + ((((d3 & MASK_HI) >> 16) as i16 as i32 - ((d2 & MASK_HI) >> 16) as i16 as i32) >> 11);
+        let i12 = if z2 || (i2 & 32768) != 0 { 0 } else { 16384 };
+        let s = &mut g.canvas.tile_render;
+        for i13 in s5..=i11 {
+            for i14 in s4..=i10 {
+                if i13 >= 0 && i14 >= 0 && i13 <= dim1x2 && i14 < dim0x2 {
+                    let idx = occupancy_index(i13, i14, dim0);
+                    if s[idx] & 49152 != 32768 {
+                        stamp_occupancy_cell(s, idx, i12);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    if i2 & 4096 != 0 {
+        let (d2, d3) = {
+            let desc = entity_descriptor(g, &row).expect("register: 0x1000 entity has no def row");
+            (desc[2], desc[3])
+        };
+        // a.c(iArr, a.q): entity_point writes the a.q scratch; the port returns it.
+        let q = entity_point(&row);
+        let i17 = q[0].wrapping_add((d2 & 0xFFFF) as i16 as i32) >> 11;
+        let i18 = q[1].wrapping_add(((d2 & MASK_HI) >> 16) as i16 as i32) >> 11;
+        let i19 = q[0].wrapping_add((d3 & 0xFFFF) as i16 as i32) >> 11;
+        let i20 = q[1].wrapping_add(((d3 & MASK_HI) >> 16) as i16 as i32) >> 11;
+        let i21 = if z2 || (i2 & 32768) != 0 {
+            16384
+        } else {
+            32768
+        };
+        let s = &mut g.canvas.tile_render;
+        for i22 in i18..=i20 {
+            for i23 in i17..=i19 {
+                if i22 >= 0 && i23 >= 0 && i22 <= dim1x2 && i23 < dim0x2 {
+                    let idx = occupancy_index(i22, i23, dim0);
+                    stamp_occupancy_cell(s, idx, i21);
+                }
+            }
+        }
+        // iArr[3] = i2 — a no-op; omitted.
+    }
 }
 
 /// `a.b:([I)V` (jadx `m34b`) — unlink a placed entity from `f59a` before it is
@@ -1903,6 +2032,112 @@ mod tests {
         assert_eq!(g.canvas.table_o[0][3] & 0x10000, 0x10000);
         // f59a has ONLY player/exit/object heads; tile (1,2) stayed empty.
         assert_eq!(g.world.entity_spatial_grid[2][1], -1);
+    }
+
+    /// A `c.S` occupancy grid sized exactly as `build_level` allocates it
+    /// (`dim1*2 * dim0*2 * 3`), all zero.
+    fn alloc_occupancy_grid(g: &mut Game) {
+        let len = (g.world.dim1 * 2 * g.world.dim0 * 2 * 3) as usize;
+        g.canvas.tile_render = vec![0i32; len];
+    }
+
+    /// The col-2 occupancy slot for grid cell (row, col).
+    fn occ(g: &Game, row: i32, col: i32) -> i32 {
+        g.canvas.tile_render[occupancy_index(row, col, g.world.dim0)]
+    }
+
+    #[test]
+    fn register_in_occupancy_grid_empty_when_c_s_null() {
+        // Faithful S == null early-return: no grid, no panic, nothing stamped.
+        let mut g = setup_small_world();
+        assert!(g.canvas.tile_render.is_empty());
+        let er = EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        };
+        register_in_occupancy_grid(&mut g, er, false); // must not panic
+        assert!(g.canvas.tile_render.is_empty());
+    }
+
+    #[test]
+    fn register_in_occupancy_grid_stamps_movable_bbox_footprint() {
+        // A movable creature (bit 0x20, the flag build_entity_table gives Npc rows)
+        // whose def bbox origin (col 2) is 0 and extent (col 3) is one grid cell
+        // wide in each axis: the anchor at fixed-point (4096, 2048) resolves to
+        // occupancy tile (2, 1) and the bbox scales the footprint to a 2×2 block.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4; // a.r
+        g.world.dim1 = 4; // a.F
+        alloc_occupancy_grid(&mut g);
+        // Def row 0: bbox origin (0,0), extent (2048, 2048).
+        let mut def = vec![0i32; 30];
+        def[2] = pack_lo_hi(0, 0);
+        def[3] = pack_lo_hi(2048, 2048);
+        g.canvas.npc_defs = vec![def];
+        let mut npc = vec![0i32; 32];
+        npc[3] = 32; // bit 0x20 movable (no 0x10, no 0x8000)
+        npc[11] = 0; // def index
+        npc[4] = 4096; // fixed-point x -> occupancy tile col 2
+        npc[5] = 2048; // fixed-point y -> occupancy tile row 1
+        g.canvas.npc_entities = vec![npc];
+
+        // Pre-block one cell inside the footprint (col2 & 0xC000 == 0x8000) — it must
+        // be skipped by the movable write (the `!= 32768` guard).
+        let blocked = occupancy_index(1, 3, g.world.dim0);
+        g.canvas.tile_render[blocked] = 32768;
+
+        let er = EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        };
+        register_in_occupancy_grid(&mut g, er, false);
+
+        // Footprint rows 1..=2, cols 2..=3, value 16384 in bits 14-15 — except the
+        // pre-blocked (1,3) cell which keeps 0x8000.
+        for (r, c) in [(1, 2), (2, 2), (2, 3)] {
+            assert_eq!(occ(&g, r, c) & 49152, 16384, "cell ({r},{c})");
+        }
+        assert_eq!(occ(&g, 1, 3) & 49152, 32768, "pre-blocked cell preserved");
+        // Cells outside the 2×2 footprint are untouched (proves it is not a blanket
+        // fill — R3: a wrong bbox scale in i10/i11 would stamp these).
+        assert_eq!(occ(&g, 0, 0) & 49152, 0);
+        assert_eq!(occ(&g, 3, 3) & 49152, 0);
+        assert_eq!(occ(&g, 1, 1) & 49152, 0);
+    }
+
+    #[test]
+    fn register_in_occupancy_grid_blocker_uses_stronger_value() {
+        // A bit-0x1000 blocker stamps 0x8000 (32768) and — unlike the movable path —
+        // does NOT honour the `!= 32768` skip. z2 = true would instead stamp 16384.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        alloc_occupancy_grid(&mut g);
+        // Exit-style def (bit 0x1000 dispatches entity_descriptor to def_w).
+        let mut def = vec![0i32; 30];
+        def[2] = pack_lo_hi(0, 0);
+        def[3] = pack_lo_hi(0, 0); // zero extent -> a single-tile footprint
+        g.canvas.def_w = vec![def];
+        let mut ent = vec![0i32; 11];
+        ent[3] = 4096; // bit 0x1000 blocker (no movable bit -> entity_point projects col 0)
+        ent[4] = 0;
+        ent[0] = pack_lo_hi(1, 1); // packed tile (1,1) -> fixed-point centre via entity_point
+        g.canvas.placement_exits = vec![ent];
+
+        let er = EntityRef {
+            src: EntitySource::Exit,
+            row: 0,
+        };
+        register_in_occupancy_grid(&mut g, er, false);
+        // entity_point projects tile (1,1) to fixed-point 1<<12 = 4096 in each axis
+        // (bit 0x1000 adds the zero col-5 offset, not the half-cell 2048); >> 11 = 2.
+        // The zero-extent def gives a single stamped cell (2, 2), value 0x8000.
+        assert_eq!(occ(&g, 2, 2) & 49152, 32768);
+        // Every other cell stays clear (single-tile footprint).
+        assert_eq!(occ(&g, 0, 0) & 49152, 0);
+        assert_eq!(occ(&g, 3, 3) & 49152, 0);
     }
 
     #[test]
