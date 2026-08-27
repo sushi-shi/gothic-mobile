@@ -407,7 +407,7 @@ pub fn entity_predicates(g: &Game, i6: usize) -> EntityPredicates {
 ///
 /// R8: `def[11] * 4096` is an `int` product (wrap) widened to `long` for the squared
 /// range compare; every id/flag operand is `int`, the ids narrowed through signed `short`.
-fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
+pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
     let def_id = g.canvas.npc_entities[i2][11] as usize;
     // long j2 = iArr[11] * 4096;  — the aggro range (int product, widened).
     let range = g.canvas.npc_defs[def_id][11].wrapping_mul(4096) as i64;
@@ -849,6 +849,123 @@ mod tests {
             row: 0,
         }];
         g
+    }
+
+    /// A movable, def-linked NPC at `(tx, ty)` with a **distant** waypoint (`col 22`)
+    /// toward `(target_tx, target_ty)` and a chosen `speed` (def col 9), on a walkable
+    /// `w×h` grid. Seeds a valid `magnitude_lut` (`c.B`, `B[j] = round(sqrt(j)·16)`, 256
+    /// entries) so the far-step's [`crate::world::move_toward_target`] `msqrt` resolves,
+    /// and a cleared `c.S` occupancy grid so `can_occupy_tile` passes on the stepped tile.
+    /// The NPC is idle-linked (`col20 = 0` ⇒ z8 true so the acquire arm is skipped;
+    /// `col22 >= 0` ⇒ z9 true so the move arm fires).
+    #[allow(clippy::too_many_arguments)]
+    fn game_with_far_target_npc(
+        w: usize,
+        h: usize,
+        tx: i32,
+        ty: i32,
+        target_tx: i32,
+        target_ty: i32,
+        speed: i32,
+    ) -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.magnitude_lut = (0..256)
+            .map(|j| ((j as f64).sqrt() * 16.0).round() as i32)
+            .collect();
+        let mut def = vec![0i32; 30];
+        def[9] = speed;
+        // A small non-degenerate bbox so the entity strictly contains its own centre —
+        // los_clear then does not self-clip when the creature is registered in the grid.
+        def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16); // bbox x0/y0 = -512
+        def[3] = (512 & 0xFFFF) | (512 << 16); // bbox x1/y1 = +512
+        g.canvas.npc_defs = vec![def];
+        let mut row = vec![0i32; 32];
+        row[3] = 8 | 32; // movable | npc-def-linked
+        row[4] = tx * 4096 + 2048;
+        row[5] = ty * 4096 + 2048;
+        row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
+        row[1] = -1;
+        row[12] = (100 & 0xFFFF) | (100 << 16); // alive
+        row[13] = 0; // no patrol/stun/committed; z9 comes from col22
+        row[20] = 0; // z8 true ⇒ the acquire arm is skipped
+        row[21] = -1;
+        row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
+        g.canvas.npc_entities = vec![row];
+        g.world.dim0 = w as i32;
+        g.world.dim1 = h as i32;
+        g.world.tile_map = vec![vec![0x8000i32; w]; h];
+        g.world.entity_spatial_grid = vec![vec![-1i32; w]; h];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S, all cells clear
+        g
+    }
+
+    #[test]
+    fn move_arm_far_steps_toward_a_distant_target() {
+        // NPC at (5,5), target five tiles east (10,5); speed 4096 (one tile). The FAR
+        // branch normalizes the delta to a single speed-length step east and — unlike the
+        // near path — keeps the col-22 waypoint so it keeps pursuing next tick.
+        let mut g = game_with_far_target_npc(20, 20, 5, 5, 10, 5, 4096);
+        let x0 = g.canvas.npc_entities[0][4];
+        let y0 = g.canvas.npc_entities[0][5];
+        let wp0 = g.canvas.npc_entities[0][22];
+
+        // Caused-by control (R3): an identical world with NO tick does not move.
+        {
+            let g_notick = game_with_far_target_npc(20, 20, 5, 5, 10, 5, 4096);
+            assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
+        }
+
+        let s = update_npcs(&mut g);
+        assert_eq!(s.active, 1);
+        assert_eq!(
+            g.canvas.npc_entities[0][4],
+            x0 + 4096,
+            "the far step is clamped to one speed-length east"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][5], y0,
+            "no y drift (target is due east)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][22], -1,
+            "the far step keeps the waypoint (still pursuing)"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][22], wp0,
+            "the waypoint is unchanged"
+        );
+        // col 27 latched the east facing (hi16 = 1).
+        assert_eq!(
+            ((g.canvas.npc_entities[0][27] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+            1,
+            "col27 hi = east facing (m87b)"
+        );
+    }
+
+    #[test]
+    fn move_arm_far_steps_over_multiple_tiles() {
+        // Three ticks carry the NPC three tiles toward a distant target (a genuine
+        // multi-tile pursuit), the waypoint preserved throughout.
+        let mut g = game_with_far_target_npc(20, 20, 5, 5, 15, 5, 4096);
+        let x0 = g.canvas.npc_entities[0][4];
+        for step in 1..=3 {
+            update_npcs(&mut g);
+            assert_eq!(
+                g.canvas.npc_entities[0][4],
+                x0 + step * 4096,
+                "tick {step}: one more tile east"
+            );
+            assert_ne!(
+                g.canvas.npc_entities[0][22], -1,
+                "waypoint kept while pursuing"
+            );
+        }
     }
 
     #[test]

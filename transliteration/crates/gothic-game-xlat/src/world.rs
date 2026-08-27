@@ -2489,23 +2489,185 @@ fn los_clear(
     i7
 }
 
-/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
-/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported (the
-/// no-patrol, near-target direct move):** the col-22 target centre (double-resolution
-/// tile → fixed point, `<<11`), the [`los_clear`] path-clearance gate, the speed
-/// `entity_descriptor(row)[9]`, the [`dist_sq`] near/far split, and — when the target
-/// is within one step's reach — the direct [`move_entity`] to it (which resolves the
-/// tile/occupancy collision), then the `col 22` clear. **Boundaries (increment 15):**
-/// the `col13 & 64` patrol-path branch (`f123b` waypoint arrays, unmodeled); the
-/// `los_clear != -2` pathfinding divert (`c.m80g`); the far normalize-step (the
-/// `a(f171y,i12,f172q)` clamp, the tile-cross trigger scan `c.a(IIIIZZ)`, the facing
-/// `m87b`, the walk anim `m95f`); and the reached-target trigger 14 (`c.a(14,…)`).
-/// R8: `i12*i12` is an `int` product (wrap) widened for the `long` compare.
+/// `c.m57a:(I)I` — `iabs`, the AI's integer absolute value (`i2 > 0 ? i2 : -i2`).
+/// `wrapping_neg` for the `i32::MIN` edge (Java `-i2` wraps); the movement deltas that
+/// reach it are bounded.
+fn iabs(i2: i32) -> i32 {
+    if i2 > 0 {
+        i2
+    } else {
+        i2.wrapping_neg()
+    }
+}
+
+/// `c.m87b:(II)I` — `facing`, the four-way facing index for a move delta `(i2, i3)`:
+/// the dominant axis picks east/west (`1`/`3`) or north/south (`2`/`0`).
+fn facing(i2: i32, i3: i32) -> i32 {
+    if iabs(i2) >= iabs(i3) {
+        if i2 < 0 {
+            3
+        } else {
+            1
+        }
+    } else if i3 < 0 {
+        0
+    } else {
+        2
+    }
+}
+
+/// `c.r:([I)I` — `vec_magnitude`, the length of a 2-D fixed-point vector via
+/// [`msqrt`] (`c.m58g`). The squared sum is a `long`; when it overflows `int` the
+/// value is pre-scaled `>> 8` and the root re-scaled `<< 4` (`z2`), exactly as Java.
+/// R8: the `i32` narrowings and `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
+/// Only the 2-D case is reached from the NPC move (`f171y` is length 2); the 3-D `c.t`
+/// overload is a separate, unreached caller.
+fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
+    let j2 = v[0] as i64;
+    let j3 = v[1] as i64;
+    let j4 = j2 * j2 + j3 * j3;
+    let mut i2 = j4 as i32;
+    let mut z2 = false;
+    if j4 != i2 as i64 {
+        i2 = ((j4 + 128) >> 8) as i32;
+        z2 = true;
+    }
+    let mut m = msqrt(g, i2);
+    if z2 {
+        m = m.wrapping_shl(4);
+    }
+    m
+}
+
+/// `c.m56a:([I[I)V` — `normalize_vec`: the unit vector of `v` scaled by 256
+/// (`(component << 8) / magnitude`), or the zero vector when the magnitude is 0.
+/// R8: `java_div` by the non-negative magnitude (guarded `!= 0`, so never traps).
+fn normalize_vec(g: &Game, v: [i32; 2]) -> [i32; 2] {
+    let r = vec_magnitude(g, v);
+    if r != 0 {
+        [
+            gothic_jvm::java_div(v[0].wrapping_shl(8), r).unwrap(),
+            gothic_jvm::java_div(v[1].wrapping_shl(8), r).unwrap(),
+        ]
+    } else {
+        [0, 0]
+    }
+}
+
+/// `c.a:([II[I)V` — `normalize_step`: the delta `v` clamped to a step of length `mag`
+/// (`normalize_vec(v) * mag >> 8`). R8: `wrapping_mul` then arithmetic `>> 8`.
+fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
+    let n = normalize_vec(g, v);
+    [n[0].wrapping_mul(mag) >> 8, n[1].wrapping_mul(mag) >> 8]
+}
+
+/// `c.p:([I)I` — the entity's current animation frame index (`col 6` low short) when it
+/// carries a model (`col3 & 4`) and the frame is in `[0, 17]`; else -1.
+fn anim_frame(row: &[i32]) -> i32 {
+    if (row[3] & 4) != 0 {
+        let s2 = (row[6] & 0xFFFF) as i16 as i32;
+        if (0..=17).contains(&s2) {
+            return s2;
+        }
+    }
+    -1
+}
+
+/// `c.m95f:([II)V` — `set_anim`: set the entity's animation direction to `i2`. A no-op
+/// for a model-less row (`col3 & 4 == 0`) or one already in that direction — so a
+/// synthetic NPC (no model) is inert here, while a real modeled creature only writes its
+/// own `col 6`/`col 7` frame counters (no unmodeled model-page table is touched: those
+/// live in the DRAW path, not here). Faithful to `c.m95f` = `p`-guard + `a`/`c`/`b`
+/// column setters (jadx 13286).
+fn set_anim(row: &mut [i32], i2: i32) {
+    if (row[3] & 4) == 0 || anim_frame(row) == i2 {
+        return;
+    }
+    row[6] &= 0xFFFF; // a(iArr, 0): col 6 high = 0
+    row[7] &= MASK_HI; // c(iArr, 0): col 7 low = 0
+                       // b(iArr, i2): col 6 low = i2
+    row[6] = (row[6] & MASK_HI) | ((i2 as i16 as i32) & 0xFFFF);
+}
+
+/// `c.a:(IIIIZZ)Z` — `can_occupy_tile`: may creature `i2` occupy the double-resolution
+/// occupancy tile `(i4, i5)`? A tile is free unless out of the `dim*2` grid or carrying a
+/// wall/blocker occupancy value (`0x8000`/`0x4000` in bits 14-15 of the `c.S` render/
+/// collision grid). With `z2` it also sweeps the creature's def bbox footprint (each cell
+/// via a `z2 = false` recursion). The `z3` blocker-priority tail (comparing the resident
+/// entity's `col 24` order) is faithful but only reached with `z3 = true`; the NPC move
+/// calls it `z3 = false`, so a walkable tile with a clear footprint returns `true`.
 ///
-/// Reached from [`crate::npc::dispatch_entity_behavior`] under the visible immediate
-/// guard `z9 && (col13 & 0x4000)` — the committed-move flag that skips the deferred
-/// target re-evaluation. The aggro/target-acquire arm that SETS that state is a
-/// boundary, so on a fresh real map nothing routes here until it lands.
+/// The Java `a.c(q[i2], a.q)` scratch write (an [`entity_point`] into the shared `a.q`) is
+/// omitted: it is a pure computation whose result is not read on this path (an inert
+/// scratch, D6). R8: `occupancy_index` is the faithful `i5*dim0*2*3 + i4*3 + 2`; the
+/// bbox spans use `>> 11`; the resident-entity byte reads sign-extend (`as i8`).
+fn can_occupy_tile(g: &mut Game, i2: usize, i3: i32, i4: i32, i5: i32, z2: bool, z3: bool) -> bool {
+    let dim0 = g.world.dim0; // a.r
+    let dim1 = g.world.dim1; // a.F
+    if i4 < 0 || i5 < 0 || i5 >= dim1.wrapping_mul(2) || i4 >= dim0.wrapping_mul(2) {
+        return false;
+    }
+    let occ = g.canvas.tile_render[occupancy_index(i5, i4, dim0)] & 49152;
+    if occ == 32768 || occ == 16384 {
+        return false;
+    }
+    if z2 {
+        // a.c(q[i2], a.q): entity_point into the shared scratch — inert here (omitted).
+        let desc = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+            .expect("can_occupy_tile: a def-linked NPC has a descriptor")
+            .clone();
+        let bx = (desc[3] & 0xFFFF) as i16 as i32 - (desc[2] & 0xFFFF) as i16 as i32;
+        let by =
+            ((desc[3] & MASK_HI) >> 16) as i16 as i32 - ((desc[2] & MASK_HI) >> 16) as i16 as i32;
+        let i6 = i4 + (bx >> 11);
+        let i7 = i5 + (by >> 11);
+        let mut i8 = i4;
+        while i8 <= i6 {
+            let mut i9 = i5;
+            while i9 <= i7 {
+                if !can_occupy_tile(g, i2, i3, i8, i9, false, z3) {
+                    return false;
+                }
+                i9 += 1;
+            }
+            i8 += 1;
+        }
+    }
+    let cell = g.canvas.tile_render[occupancy_index(i5, i4, dim0)];
+    if !z3 || (((cell & MASK_HI) >> 16) as i16 as i32) < 0 {
+        return true;
+    }
+    let b2 = ((cell >> 16) & 255) as i8 as i32; // (byte)
+    let i10 =
+        (((cell >> 24) & 255) as i8 as i32).wrapping_sub(g.canvas.npc_entities[b2 as usize][24]);
+    b2 == i2 as i32 || i10 < 0 || i10 < i3 || i10 > i3
+}
+
+/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
+/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported:** the
+/// col-22 target centre (double-resolution tile → fixed point, `<<11`), the [`los_clear`]
+/// path-clearance gate, the speed `entity_descriptor(row)[9]`, and the [`dist_sq`]
+/// near/far split:
+///
+/// * **NEAR** (target within one step): the direct [`move_entity`] to it (which resolves
+///   the tile/occupancy collision) then the `col 22` clear.
+/// * **FAR** (increment 16): a single speed-length step along the [`normalize_step`]
+///   delta — unlink, advance `col4`/`col5`, update `col0`, gate the new tile on
+///   [`can_occupy_tile`] (`c.a(IIIIZZ)`), then, on success, re-[`link_entity`], latch the
+///   [`facing`] (`m87b`) into `col 27`, and [`set_anim`] (`m95f`) the walk frame. The
+///   `col 22` waypoint is kept, so a distant target is pursued over multiple tiles. On a
+///   blocked step it REVERTS, re-[`acquire_target`]s, and diverts to the `c.m80g`
+///   pathfinding boundary (increment 16 batch 3).
+///
+/// **Boundaries:** the `col13 & 64` patrol-path branch (`f123b` waypoint arrays,
+/// unmodeled); the `los_clear != -2` pathfinding divert (`c.m80g`, still a boundary); the
+/// reached-target trigger 14 (`c.a(14,…)`). For a real modeled creature `m95f` writes its
+/// own frame counters (no unmodeled model-page table is touched here). R8: `i12*i12` is an
+/// `int` product (wrap) widened for the `long` compare; the far step is `wrapping_add`/
+/// `wrapping_sub` of the clamped `normalize_step`.
+///
+/// Reached from [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
+/// (col13 & 0x200) == 0`.
 pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     let er = EntityRef {
         src: EntitySource::Npc,
@@ -2532,14 +2694,57 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
     let i12 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
         .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")[9];
-    let cur = [i8, i9];
-    let tgt = [i10, i11];
-    if dist_sq(&cur, &tgt) > i12.wrapping_mul(i12) as i64 {
-        // FAR: the clamped normalize-step, the tile-cross trigger scan, facing, and
-        // walk animation — all reach unported `c` sim; deferred whole.
-        boundary!(
-            "c.m77e far normalize-step (normalize / trigger scan / m87b / m95f) (increment 15)"
-        )
+    // f170v = current pos; f171y = delta to target; f172q = target pos.
+    let f170v = [i8, i9];
+    let f171y = [i10.wrapping_sub(i8), i11.wrapping_sub(i9)];
+    let f172q = [i10, i11];
+    if dist_sq(&f170v, &f172q) > i12.wrapping_mul(i12) as i64 {
+        // FAR: the target is more than one step away — take a single speed-length step
+        // along the (normalized) delta, then face + animate. (Non-patrol path; the
+        // `col13 & 64` patrol branch already diverted to a boundary above.)
+        if (g.canvas.npc_entities[i2][3] & 2) != 0 {
+            unlink_entity(g, er); // a.m34b — unlink before the position moves
+        }
+        let step = normalize_step(g, f171y, i12); // a(f171y, i12, f172q)
+        g.canvas.npc_entities[i2][4] = g.canvas.npc_entities[i2][4].wrapping_add(step[0]);
+        g.canvas.npc_entities[i2][5] = g.canvas.npc_entities[i2][5].wrapping_add(step[1]);
+        let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone()); // b(q[i2])
+        let s2 = (ib & 0xFFFF) as i16 as i32;
+        let s3 = ((ib & MASK_HI) >> 16) as i16 as i32;
+        g.canvas.npc_entities[i2][0] = pack_lo_hi(
+            g.canvas.npc_entities[i2][4] >> 12,
+            g.canvas.npc_entities[i2][5] >> 12,
+        );
+        if (g.canvas.npc_entities[i2][13] & 64) == 0
+            && !can_occupy_tile(g, i2, 0, s2, s3, true, false)
+        {
+            // The stepped-onto tile is blocked — REVERT the position, re-acquire, re-link,
+            // idle-animate, then divert to the m80g pathfinding detour.
+            g.canvas.npc_entities[i2][4] = g.canvas.npc_entities[i2][4].wrapping_sub(step[0]);
+            g.canvas.npc_entities[i2][5] = g.canvas.npc_entities[i2][5].wrapping_sub(step[1]);
+            g.canvas.npc_entities[i2][0] = pack_lo_hi(
+                g.canvas.npc_entities[i2][4] >> 12,
+                g.canvas.npc_entities[i2][5] >> 12,
+            );
+            crate::npc::acquire_target(g, i2, false); // b(q[i2], false)
+            link_entity(g, er); // a.a(q[i2])
+            let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
+            set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
+            boundary!("c.m80g pathfinding divert on a blocked far step (increment 16 batch 3)")
+        }
+        link_entity(g, er); // a.a(q[i2])
+        let iface = facing(f171y[0], f171y[1]); // m87b(f171y[0], f171y[1])
+                                                // The col-27 facing latch: hi := facing always; lo := facing iff the old hi matched.
+        let col27 = g.canvas.npc_entities[i2][27];
+        if ((col27 & MASK_HI) >> 16) as i16 as i32 == iface {
+            g.canvas.npc_entities[i2][27] = (col27 & MASK_HI) | ((iface as i16 as i32) & 0xFFFF);
+        }
+        let col27 = g.canvas.npc_entities[i2][27];
+        g.canvas.npc_entities[i2][27] =
+            (col27 & 0xFFFF) | (((iface as i16 as i32) << 16) & MASK_HI);
+        let dir = 4 + (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
+        set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 4 + lo16(col27))
+        return;
     }
     // NEAR (target within one step): move directly through the collision chain.
     move_entity(g, er, i10, i11, 0);
