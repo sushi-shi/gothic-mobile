@@ -1,0 +1,159 @@
+//! Class initializers (`<clinit>`) and the one-shot instance constructors for
+//! the collapsed singletons, modeled as explicit functions called in JVM-trigger
+//! order.
+//!
+//! Implementation #1: strict transliteration. In Java each `<clinit>` runs when
+//! its class is first touched; the boot sequence touches `HG` (the MIDlet) first,
+//! which constructs `c`, and `a`/`b`/`d` follow. These functions set exactly the
+//! static (and collapsed-instance) fields the recovered code initializes with a
+//! non-default value; everything else is left at Rust's zero/empty default, which
+//! matches Java's default field values.
+
+use crate::game::Game;
+
+/// Run every class initializer in JVM-trigger order (HG, c, a, b, d).
+pub fn class_init_all(g: &mut Game) {
+    class_init_hg(g);
+    class_init_c(g);
+    class_init_a(g);
+    class_init_b(g);
+    class_init_d(g);
+}
+
+/// `HG.<clinit>` — the localization tables, audio tables, the RNG, and the -1
+/// sentinels the shell starts with.
+pub fn class_init_hg(g: &mut Game) {
+    let s = &mut g.shell;
+
+    // static char[] a = {'\n',' ',',','?','-',':',';','/','.','!'};
+    s.text_break_chars = vec![
+        '\n' as u16,
+        ' ' as u16,
+        ',' as u16,
+        '?' as u16,
+        '-' as u16,
+        ':' as u16,
+        ';' as u16,
+        '/' as u16,
+        '.' as u16,
+        '!' as u16,
+    ];
+    // static String[] d = {"MAIN","DIALOGUE_INITRIA","DIALOGUE_KHORINIS","DIALOGUE_MISC","QUESTS"};
+    s.language_table_names = vec![
+        "MAIN".to_string(),
+        "DIALOGUE_INITRIA".to_string(),
+        "DIALOGUE_KHORINIS".to_string(),
+        "DIALOGUE_MISC".to_string(),
+        "QUESTS".to_string(),
+    ];
+    // static byte[] c = {1,2,2,2,2};
+    s.language_table_load_policy = vec![1, 2, 2, 2, 2];
+    // static boolean[] a = new boolean[d.length];
+    s.language_table_wanted = vec![false; s.language_table_names.len()];
+    // static String[][] b = new String[d.length][];
+    s.language_strings = (0..s.language_table_names.len()).map(|_| None).collect();
+    // static byte a = 0; String a = ""; String[][] a = null; String c = "";
+    s.language_mode = 0;
+    s.default_language_code = String::new();
+    s.language_code_map = None;
+    s.current_language_code = String::new();
+    // int i = 0;
+    s.rms_status = 0;
+    // int g = -1;
+    s.color_table_count = -1;
+
+    // static final String[] c = {".mid",".amr",".wav",".mp3",".ott",".mmf",".spf",".wav"};
+    s.audio_extensions = [
+        ".mid", ".amr", ".wav", ".mp3", ".ott", ".mmf", ".spf", ".wav",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    // static final String[] a = {"audio/midi","audio/amr","audio/x-wav","audio/mpeg","","audio/mmf","","audio/x-wav"};
+    s.audio_mime_types = [
+        "audio/midi",
+        "audio/amr",
+        "audio/x-wav",
+        "audio/mpeg",
+        "",
+        "audio/mmf",
+        "",
+        "audio/x-wav",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    // int u = 0;
+    s.sound_channel_count = 0;
+    // int x = -1;
+    s.deferred_sound_id = -1;
+
+    // private byte[7] e — the game-context register.
+    s.context_register = vec![0i8; 7];
+
+    // static final Random a = new Random(); (seedable; production seeds from
+    // wall time — a run seeds this deterministically, R3).
+    s.rng = crate::jrandom::JavaRandom::default();
+}
+
+/// `c.<clinit>`/`c.<init>` — the game canvas starts with all fields at their
+/// Java defaults (0 / null / false); no non-default static init in the named set.
+pub fn class_init_c(_g: &mut Game) {}
+
+/// `a.<clinit>` — the world model starts empty.
+pub fn class_init_a(_g: &mut Game) {}
+
+/// `b.<clinit>` + the one-shot instance constructor. `PROGRESS_PERCENT` is the
+/// static; the map/spawn/op fields are the instance defaults (-1 sentinels).
+pub fn class_init_b(g: &mut Game) {
+    let t = &mut g.level_load_task;
+    t.progress_percent = 0; // static a = 0
+    t.deferred_op = -1; // c = -1
+    t.map_id = -1; // e = -1
+    t.spawn_x = -1; // b = -1
+    t.spawn_y = -1; // d = -1
+    t.use_saved_spawn = false;
+}
+
+/// `d.<clinit>` — the ticker statics: no queue, not running, not aborted, not
+/// idle, zero ticks.
+pub fn class_init_d(g: &mut Game) {
+    let d = &mut g.background_ticker;
+    d.command_queue = None; // Vector a = null (lazily created)
+    d.thread_running = false; // b = false
+    d.queue_aborted = false; // f267a = false
+    d.idle = false; // c = false
+    d.tick_count = 0; // f268a = 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hg_static_tables_match_the_bytecode_constants() {
+        let mut g = Game::default();
+        class_init_hg(&mut g);
+        assert_eq!(g.shell.language_table_names.len(), 5);
+        assert_eq!(g.shell.language_table_load_policy, vec![1, 2, 2, 2, 2]);
+        assert_eq!(g.shell.text_break_chars[0], '\n' as u16);
+        assert_eq!(g.shell.text_break_chars.last(), Some(&('!' as u16)));
+        assert_eq!(g.shell.color_table_count, -1);
+        assert_eq!(g.shell.deferred_sound_id, -1);
+        assert_eq!(g.shell.context_register.len(), 7);
+        assert_eq!(g.shell.audio_extensions.len(), 8);
+        // Every language-strings slot starts unloaded.
+        assert!(g.shell.language_strings.iter().all(|t| t.is_none()));
+    }
+
+    #[test]
+    fn b_and_d_start_at_their_sentinels() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        assert_eq!(g.level_load_task.map_id, -1);
+        assert_eq!(g.level_load_task.deferred_op, -1);
+        assert_eq!(g.level_load_task.progress_percent, 0);
+        assert!(g.background_ticker.command_queue.is_none());
+        assert!(!g.background_ticker.thread_running);
+    }
+}
