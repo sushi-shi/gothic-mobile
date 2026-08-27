@@ -1,0 +1,13 @@
+[package]
+name = "gothic-me"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The Java ME / Nokia UI device runtime the strict transliteration targets,
+# implemented as idiomatic Rust whose observable behavior matches the Java ME
+# contract. 2D only (Graphics2D; no M3G). See docs/DEVICE_RUNTIME.md for the
+# exact API surface the official game uses.
+
+[dependencies]
+gothic-jvm = { path = "../gothic-jvm" }

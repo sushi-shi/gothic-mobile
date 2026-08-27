@@ -1,0 +1,24 @@
+//! `gothic-me` — the Java ME / Nokia UI device runtime the strict
+//! transliteration targets, as idiomatic Rust whose observable behavior matches
+//! the Java ME contract. **2D only** (no M3G). See `docs/DEVICE_RUNTIME.md` for
+//! the full API surface the official game uses and the ownership model.
+//!
+//! Implemented so far (the certain, unambiguous render core):
+//! - [`image::Image`] — the ARGB pixel buffer behind `lcdui.Image`;
+//! - [`graphics::Graphics`] — `lcdui.Graphics` color/clip/translate/fillRect/
+//!   drawLine/drawImage;
+//! - [`direct`] — the Nokia `DirectGraphics` typed vocabulary (formats and
+//!   manipulations reject unknown values; blit semantics pinned against the
+//!   reference before implementation).
+//!
+//! Not yet modeled (pinned against the transliteration reference as it reaches
+//! them): `Font` metrics, MMAPI `Player` (single-channel state, R9), RMS
+//! `RecordStore`, `FullCanvas`/`Display` and the MIDP serialized paint/input
+//! queue (R9), and `DeviceControl` vibration (a host capability).
+
+pub mod direct;
+pub mod graphics;
+pub mod image;
+
+pub use graphics::Graphics;
+pub use image::{Argb, Image};

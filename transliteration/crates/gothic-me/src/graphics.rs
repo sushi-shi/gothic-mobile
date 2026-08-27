@@ -1,0 +1,288 @@
+//! `javax.microedition.lcdui.Graphics` over a mutable [`Image`] target.
+//!
+//! Only the unambiguous MIDP operations are implemented here: current color,
+//! integer translation, a clip rectangle, `fillRect`, `drawLine`, and
+//! `drawImage` with anchor resolution. Transformed/region blits
+//! (`drawRegion`) and the Nokia `DirectGraphics` pixel-format and manipulation
+//! operations are pinned against the transliteration reference before
+//! implementation (they decide sprite flips/rotations and must match the
+//! original exactly, not a guess) — see `direct.rs`.
+
+use crate::image::{source_over, Image};
+
+// MIDP anchor constants (javax.microedition.lcdui.Graphics).
+pub const HCENTER: i32 = 1;
+pub const VCENTER: i32 = 2;
+pub const LEFT: i32 = 4;
+pub const RIGHT: i32 = 8;
+pub const TOP: i32 = 16;
+pub const BOTTOM: i32 = 32;
+/// The MIDP default anchor for `drawImage(img, x, y, 0)` callers that pass
+/// `TOP | LEFT`.
+pub const TOP_LEFT: i32 = TOP | LEFT;
+
+/// A drawing context targeting one mutable image.
+pub struct Graphics<'a> {
+    target: &'a mut Image,
+    color: u32, // 0xFFRRGGBB (opaque)
+    tx: i32,
+    ty: i32,
+    clip: Rect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rect {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl Rect {
+    fn intersect(self, other: Rect) -> Rect {
+        let x0 = self.x.max(other.x);
+        let y0 = self.y.max(other.y);
+        let x1 = (self.x + self.w).min(other.x + other.w);
+        let y1 = (self.y + self.h).min(other.y + other.h);
+        Rect {
+            x: x0,
+            y: y0,
+            w: (x1 - x0).max(0),
+            h: (y1 - y0).max(0),
+        }
+    }
+    fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
+}
+
+impl<'a> Graphics<'a> {
+    /// A fresh context over `target`: opaque black, no translation, clip = full
+    /// image (the MIDP defaults).
+    pub fn new(target: &'a mut Image) -> Self {
+        let clip = Rect {
+            x: 0,
+            y: 0,
+            w: target.width(),
+            h: target.height(),
+        };
+        Self {
+            target,
+            color: 0xFF00_0000,
+            tx: 0,
+            ty: 0,
+            clip,
+        }
+    }
+
+    /// `setColor(int rgb)` — the low 24 bits are RGB; drawing is opaque.
+    pub fn set_color(&mut self, rgb: i32) {
+        self.color = 0xFF00_0000 | (rgb as u32 & 0x00FF_FFFF);
+    }
+
+    /// `setColor(r, g, b)`.
+    pub fn set_color_rgb(&mut self, r: i32, g: i32, b: i32) {
+        self.color = 0xFF00_0000
+            | (((r & 0xFF) as u32) << 16)
+            | (((g & 0xFF) as u32) << 8)
+            | ((b & 0xFF) as u32);
+    }
+
+    pub fn color(&self) -> u32 {
+        self.color
+    }
+
+    /// `translate(dx, dy)` — cumulative, like MIDP.
+    pub fn translate(&mut self, dx: i32, dy: i32) {
+        self.tx += dx;
+        self.ty += dy;
+    }
+
+    pub fn translate_x(&self) -> i32 {
+        self.tx
+    }
+
+    pub fn translate_y(&self) -> i32 {
+        self.ty
+    }
+
+    /// `setClip(x, y, w, h)` — coordinates are in the translated space and the
+    /// new clip replaces the old (MIDP sets, it does not intersect).
+    pub fn set_clip(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        let full = Rect {
+            x: 0,
+            y: 0,
+            w: self.target.width(),
+            h: self.target.height(),
+        };
+        self.clip = Rect {
+            x: x + self.tx,
+            y: y + self.ty,
+            w,
+            h,
+        }
+        .intersect(full);
+    }
+
+    /// `clipRect(x, y, w, h)` — intersect the current clip with the rectangle.
+    pub fn clip_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        self.clip = self.clip.intersect(Rect {
+            x: x + self.tx,
+            y: y + self.ty,
+            w,
+            h,
+        });
+    }
+
+    /// `fillRect(x, y, w, h)` with the current (opaque) color.
+    pub fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        let r = Rect {
+            x: x + self.tx,
+            y: y + self.ty,
+            w,
+            h,
+        }
+        .intersect(self.clip);
+        for py in r.y..r.y + r.h {
+            for px in r.x..r.x + r.w {
+                self.target.set(px, py, self.color);
+            }
+        }
+    }
+
+    /// `drawLine(x1, y1, x2, y2)` (Bresenham), current opaque color, clipped.
+    pub fn draw_line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) {
+        let (mut x, mut y) = (x1 + self.tx, y1 + self.ty);
+        let (ex, ey) = (x2 + self.tx, y2 + self.ty);
+        let dx = (ex - x).abs();
+        let dy = -(ey - y).abs();
+        let sx = if x < ex { 1 } else { -1 };
+        let sy = if y < ey { 1 } else { -1 };
+        let mut err = dx + dy;
+        loop {
+            if self.clip.contains(x, y) {
+                self.target.set(x, y, self.color);
+            }
+            if x == ex && y == ey {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    /// `drawImage(img, x, y, anchor)` — resolves the anchor to a top-left
+    /// position, then source-over blits the image (honoring per-pixel alpha),
+    /// clipped. Anchors combine H{LEFT,CENTER,RIGHT} and V{TOP,CENTER,BOTTOM}.
+    pub fn draw_image(&mut self, img: &Image, x: i32, y: i32, anchor: i32) {
+        let (tlx, tly) = anchor_top_left(x, y, img.width(), img.height(), anchor);
+        let region = Rect {
+            x: 0,
+            y: 0,
+            w: img.width(),
+            h: img.height(),
+        };
+        self.blit(img, tlx + self.tx, tly + self.ty, region);
+    }
+
+    /// Internal source-over blit of a source sub-rectangle to target-space
+    /// (`dx`, `dy`), clipped to the current clip and both images' bounds.
+    fn blit(&mut self, src: &Image, dx: i32, dy: i32, region: Rect) {
+        for row in 0..region.h {
+            let ty = dy + row;
+            if ty < self.clip.y || ty >= self.clip.y + self.clip.h {
+                continue;
+            }
+            for col in 0..region.w {
+                let tx = dx + col;
+                if tx < self.clip.x || tx >= self.clip.x + self.clip.w {
+                    continue;
+                }
+                if let Some(px) = src.get(region.x + col, region.y + row) {
+                    let idx = (ty * self.target.width() + tx) as usize;
+                    let cur = self.target.pixels()[idx];
+                    self.target.pixels_mut()[idx] = source_over(px, cur);
+                }
+            }
+        }
+    }
+}
+
+/// Resolve a MIDP anchor to the image's top-left draw position.
+pub fn anchor_top_left(x: i32, y: i32, w: i32, h: i32, anchor: i32) -> (i32, i32) {
+    let ax = if anchor & RIGHT != 0 {
+        x - w
+    } else if anchor & HCENTER != 0 {
+        x - w / 2
+    } else {
+        x // LEFT (or unspecified defaults to left)
+    };
+    let ay = if anchor & BOTTOM != 0 {
+        y - h
+    } else if anchor & VCENTER != 0 {
+        y - h / 2
+    } else {
+        y // TOP
+    };
+    (ax, ay)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fill_rect_respects_translate_and_clip() {
+        let mut img = Image::create_mutable(6, 6);
+        let mut g = Graphics::new(&mut img);
+        g.set_color(0x00FF_0000); // red
+        g.translate(1, 1);
+        g.set_clip(0, 0, 3, 3); // clip 3x3 at (1,1) in target space
+        g.fill_rect(0, 0, 10, 10); // huge, gets clipped
+        assert_eq!(img.get(1, 1), Some(0xFFFF_0000));
+        assert_eq!(img.get(3, 3), Some(0xFFFF_0000));
+        assert_eq!(img.get(4, 4), Some(0xFFFF_FFFF)); // outside clip stays white
+        assert_eq!(img.get(0, 0), Some(0xFFFF_FFFF)); // before translate origin
+    }
+
+    #[test]
+    fn anchors_resolve_center_and_corners() {
+        assert_eq!(anchor_top_left(10, 10, 4, 4, TOP_LEFT), (10, 10));
+        assert_eq!(anchor_top_left(10, 10, 4, 4, RIGHT | BOTTOM), (6, 6));
+        assert_eq!(anchor_top_left(10, 10, 4, 4, HCENTER | VCENTER), (8, 8));
+    }
+
+    #[test]
+    fn draw_image_blits_with_alpha() {
+        let mut img = Image::create_mutable(4, 4); // opaque white
+                                                   // 2x2 source: opaque blue top-left, transparent elsewhere.
+        let src = Image::from_argb(
+            2,
+            2,
+            vec![0xFF00_00FF, 0x0000_0000, 0x0000_0000, 0x0000_0000],
+        );
+        let mut g = Graphics::new(&mut img);
+        g.draw_image(&src, 1, 1, TOP_LEFT);
+        assert_eq!(img.get(1, 1), Some(0xFF00_00FF)); // opaque blue landed
+        assert_eq!(img.get(2, 1), Some(0xFFFF_FFFF)); // transparent left white
+    }
+
+    #[test]
+    fn draw_line_is_clipped() {
+        let mut img = Image::create_mutable(5, 5);
+        let mut g = Graphics::new(&mut img);
+        g.set_color(0x0000_0000);
+        g.set_clip(0, 0, 3, 5);
+        g.draw_line(0, 0, 4, 0); // horizontal, clipped at x<3
+        assert_eq!(img.get(0, 0), Some(0xFF00_0000));
+        assert_eq!(img.get(2, 0), Some(0xFF00_0000));
+        assert_eq!(img.get(3, 0), Some(0xFFFF_FFFF)); // clipped out
+    }
+}
