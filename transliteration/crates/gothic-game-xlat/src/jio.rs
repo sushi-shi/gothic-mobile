@@ -95,6 +95,30 @@ impl ByteSource {
         n as i32
     }
 
+    /// `DataInputStream.readByte()` — the next byte as a **signed** `i8`; EOF
+    /// throws `EOFException` (unlike `InputStream.read`, which returns -1). The
+    /// caller widens to `i32` before arithmetic (R8).
+    pub fn read_i8(&mut self) -> Result<i8, JavaError> {
+        if self.pos >= self.buf.len() {
+            return Err(eof());
+        }
+        let b = self.buf[self.pos];
+        self.pos += 1;
+        Ok(b)
+    }
+
+    /// `InputStream.skip(long n)` — advance up to `n` bytes, returning the number
+    /// actually skipped (never past the end; a non-positive `n` skips nothing).
+    pub fn skip(&mut self, n: i64) -> i64 {
+        if n <= 0 {
+            return 0;
+        }
+        let avail = (self.buf.len() - self.pos) as i64;
+        let k = n.min(avail);
+        self.pos += k as usize;
+        k
+    }
+
     /// `DataInputStream.readShort()` — big-endian signed 16-bit; EOF throws.
     pub fn read_short(&mut self) -> Result<i16, JavaError> {
         let hi = self.read_byte();

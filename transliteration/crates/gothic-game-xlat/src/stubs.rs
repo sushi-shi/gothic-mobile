@@ -9,8 +9,13 @@
 //!
 //! Increment 2 retired the whole MMAPI sound engine (now in
 //! [`crate::shell_sound`]), so `d.run` runs end-to-end and `b.run`'s music tail
-//! is backed by the real methods; what remains here is the `c` state machine and
-//! the `a` world loader `b.run` still needs, plus the host sleep capability.
+//! is backed by the real methods.
+//!
+//! Increment 3 retired the `a` world-loader stubs: `set_state` is ported in
+//! [`crate::canvas`], and `load_map`/`try_load_map` in [`crate::world`] (their
+//! deep `c`-simulation callees are recorded boundaries there). What remains here
+//! is `boot_engine` (the deferred boot op, reached only by `b.run`'s
+//! `deferred_op` branch) and the host sleep capability.
 
 use crate::game::Game;
 
@@ -24,24 +29,10 @@ macro_rules! not_ported {
     };
 }
 
-/// `c.g:(I)V` — `set_state`.
-pub fn set_state(_g: &mut Game, _state: i32) {
-    not_ported!("c.set_state")
-}
-
-/// `c.i:(I)V` — `boot_engine` (the deferred boot op).
+/// `c.i:(I)V` — `boot_engine` (the deferred boot op). Reached only when
+/// `b.run` runs `deferred_op` > 0; the c engine boot is increment 4+.
 pub fn boot_engine(_g: &mut Game, _op: i32) {
     not_ported!("c.boot_engine")
-}
-
-/// `a.a:(III)Z` — `try_load_map`.
-pub fn try_load_map(_g: &mut Game, _map: i32, _x: i32, _y: i32) -> bool {
-    not_ported!("a.try_load_map")
-}
-
-/// `a.c:(III)V` — `load_map`.
-pub fn load_map(_g: &mut Game, _map: i32, _x: i32, _y: i32) {
-    not_ported!("a.load_map")
 }
 
 /// `Thread.sleep(ms)` — a host capability (the loop cadence). Not modeled this

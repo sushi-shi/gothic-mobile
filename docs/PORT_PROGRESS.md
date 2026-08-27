@@ -67,17 +67,19 @@ Each panics if executed. After increment 2 the sound engine is fully ported, so
 `d.run` runs end-to-end; what remains blocks only a *full* `b.run` (its map-load
 callees). They pull in the big `c` simulation or the `a` world loader.
 
-| Source | Semantic | Pulls in |
-| --- | --- | --- |
-| `c.g:(I)V` | `set_state` | c state machine |
-| `c.i:(I)V` | `boot_engine` | c engine boot |
-| `a.a:(III)Z` | `try_load_map` | a world loader |
-| `a.c:(III)V` | `load_map` | a world loader |
-| `Thread.sleep` | `host_sleep_ms` | host capability |
+| Source | Semantic | Pulls in | Status |
+| --- | --- | --- | --- |
+| `c.g:(I)V` | `set_state` | c state machine | RETIRED inc 3 (`canvas.rs`) |
+| `c.i:(I)V` | `boot_engine` | c engine boot | stubbed (`deferred_op` branch) |
+| `a.a:(III)Z` | `try_load_map` | a procedural generator | RETIRED inc 3 (`world.rs`, boundary) |
+| `a.c:(III)V` | `load_map` | a world loader | RETIRED inc 3 (`world.rs`, guard ported) |
+| `Thread.sleep` | `host_sleep_ms` | host capability | stubbed |
 
 The MMAPI sound stubs (`sound_state`, `stop_all_sounds`, `request_sound`,
 `stop_sound`, `advance_sound_chain`, `play_or_defer_sound`, `pause_all_sounds`,
-`stop_player`) were RETIRED in increment 2 — see the increment-2 ledger below.
+`stop_player`) were RETIRED in increment 2; `set_state`/`try_load_map`/`load_map`
+were RETIRED in increment 3 — see the ledgers below. Only `boot_engine` and
+`host_sleep_ms` remain in `stubs.rs`, both off the tested load path.
 
 ## Increment 2 (Phase 3)
 
@@ -142,6 +144,106 @@ a real `(obf, descriptor)` HG member. Candidates for `symbols.toml` review:
 `audio_ready_retry` (`k:I`, jadx `f23k`), `ticker_thread_started` (the `f20a`
 presence bool; the `d` thread itself is collapsed, D6).
 
+## Increment 3 (Phase 3)
+
+Class **`a` (World)** — the `"d"`-pack loader's parse surface, onto the `Game`
+(new module `world.rs`), plus `c.set_state` (`canvas.rs`). The nine header
+definition parsers + the map-directory walk + the tile-table decoder are ported
+and cross-checked against the INDEPENDENT `gothic_formats::dpack` parser over the
+real `"d"` (the headline oracle). This retires the `load_map`/`try_load_map`
+(and `set_state`) stubs, so a full `b.run` executes the load path end-to-end.
+
+**One truth, two implementations.** The `d`-pack was decoded twice from the same
+consumer: once as the bounded format parser `gothic_formats::dpack` (lane
+`formats-dpack`), once here as the strict transliteration of class `a`. The
+oracle (`tests/dpack_oracle.rs`) runs both over the real 97 550-byte `"d"` and
+asserts they agree on the map count (144), the nine header section counts
+(`[97,17,18,35,14,81,13,7,14]`), and every sampled map's decoded tile grid —
+cell for cell. Because the parsers self-frame (each section reads `count` rows of
+fixed fields, tiling the file to the last byte), that agreement transitively
+proves byte-exact consumption of all nine sections + the directory (R3-proven
+red by a one-byte count perturbation and by a distinct-map mismatch control).
+
+### a — World (`"d"`-pack loader)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `a.o:(DIS)V` | `read_pack_header` | ported | Sequences the nine section parsers. |
+| `a.i:(DIS)V` | `read_entity_defs` | ported | 30-col `c.a`; scaled bbox `/ a.i`. shape has `idiv,i2s,ishl,…`; R8 `scaled_coord`. |
+| `a.q:(DIS)V` | `read_def_r` | ported | 7-col `c.r`. |
+| `a.d:(DIS)V` | `read_def_c` | ported | 5-col `c.c` (two packed ids). |
+| `a.c:(DIS)V` | `read_def_e` | ported | 17-col `c.e`; affix list; `readByte*4096/10` (`imul,idiv`). |
+| `a.l:(DIS)V` | `read_def_p` | ported | 14-col `c.p`; affix list. |
+| `a.p:(DIS)V` | `read_sprite_defs` | ported | 6-col `c.w` graphics; `readInt` scaled coords `/ a.i`. |
+| `a.r:(DIS)V` | `read_def_h` | ported | 12-col `c.h`; affix list. |
+| `a.e:(DIS)V` | `read_def_u` | ported | 11-col `c.u`. |
+| `a.m:(DIS)V` | `read_def_g` | ported | 5-col `c.g`; static-field tallies `c.t`/`c.ab` (`iadd`, not `iinc`). |
+| `a.a:(DIS,Z)[[I` | `read_int_table` | ported | Tile-table header `[dim0][dim1][plane_count]`; sets `a.r`/`a.F`. |
+| `a.a:(DIS,I,[[I,Z)[[I` | `read_packed_int_table` | ported | **The R8 per-operand-widening site.** Cell `(b\|b<<8)<<16*n` & mask `65535<<16*n`; encodings `{0 raw, 1 RLE}` closed (default throws, R10). shape `[iand,i2s,iand,ior,…,imul,ishl,imul,ishl,iand,ior,…]`. |
+| `a.a:(I,DIS)[[I` | `read_map_section` | ported | Walks the directory to map `n`, reads its tile table; the `a.b` placement call is a no-op boundary (D16). |
+| `c.g:(I)V` | `set_state` | ported | `game_state = n; dispatch_state()`. States 3/6 (the load-task transitions) have no dispatch case → pure write. |
+| `c.g:()V` | `dispatch_state` | ported | `switch(I)`; only 1/2/5 have bodies (D17 boundaries); the rest (3/6/…) no-op. |
+
+### a — World (recorded boundaries this increment, D16/D17)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `a.b:(DIS)V` | `read_placement_tables` | no-op (D16) | Sequences ten placement sub-parsers (`a.f/g/a/h/n/k/j`); needs the `c` sim + collapsed `c`-field identities. `read_map_section` returns its tile table immediately after, so the no-op leaves the grid unchanged. |
+| `a.c:(III)V` | `load_map` | guard ported (D17) | `(short)(c.w[12] & 0xFFFF) <= 0` early-return is faithful; the `a.q`/`build_level`/`c.o` tail is the `c` boundary. |
+| `a.a:(III)Z` | `try_load_map` | boundary (D17) | The PROCEDURAL MAP GENERATOR (never opens `"d"`); reached only by `b.run`'s saved-spawn branch. |
+| `a.a:(I)Z` | `map_exists` | boundary (D17) | Preloads maps ≥ 53; calls `a.q()` (resets a dozen `c.*` tables). |
+| `a.o:()V` | `build_entity_table` | boundary (D17) | Assembles `a.d` from the placement tables + combat helpers (`a.b:([I)I`). |
+| `a.c:(II)V` | `build_level` | boundary (D17) | ~20 `c.*` level builders. |
+
+Placement sub-parsers `a.f` (`read_placement_creatures`), `a.g`
+(`read_placement_objects`), `a.a:(DIS)V` (`read_placement_items`), `a.a:(DIS,I)V`
+(`read_placement_category`), `a.h` (`read_placement_exits`), `a.n`
+(`read_placement_markers`), `a.k` (`read_placement_triggers`), `a.j`
+(`read_placement_blobs`) are named in `symbols.toml` (roles inferred, low/medium
+confidence) but not yet transliterated — increment 4.
+
+### New owner fields (R4)
+
+`World` gained the `"d"`-pack geometry statics (`a.r`/`F` = `dim0`/`dim1`,
+`a.i`/`p` = `tile_w`/`tile_h`, `a.N` = `level_origin`) plus the placement tallies
+and the `map_category` selector; the tile-geometry five are now in `symbols.toml`.
+`GameCanvas` gained the eight header definition tables (`def_r/c/e/p/w/h/u/g`,
+reusing `npc_defs` for `c.a`), the two `read_def_g` counters (`c.t`/`c.ab`), and
+the seven per-level bitmask tables (`level_bitmask_n/o/k/t/m/j/p`, reusing
+`enemies_killed_mask` for `c.s`) — each keyed to its `(obf, descriptor)`. Their
+per-column game semantics are a `c`-increment concern; the parsers write them
+faithfully by column index.
+
+### D14 sound statics promoted
+
+The five behavioral sound statics flagged in D14 (`audio_dealloc_mode` `a:Z`,
+`audio_no_restart_playing` `k:Z`, `audio_category_stop_rule` `m:Z`,
+`audio_alloc_retry` `w:I`, `audio_ready_retry` `k:I`) are now in `symbols.toml`
+(`[classes.HG.field]`, medium confidence). `validate_symbols --check` confirms all
+resolve in bytecode (301 named members).
+
+### Increment 3 verification
+
+- **`"d"`-pack loader oracle** (`tests/dpack_oracle.rs`, needs `_originals`):
+  the transliteration's `read_pack_header` + `read_map_section` +
+  `read_int_table`/`read_packed_int_table` agree with `gothic_formats::dpack` on
+  the real `"d"` — map count 144, the nine section counts, and the sampled tile
+  grids (maps 0/1/71/143) cell for cell (> 1000 nonzero cells). Map 143 present,
+  map 144 `None` (pins `map_count = 144` from the transliteration side too).
+  Can-fail: a distinct-map mismatch control and a one-byte header-count
+  perturbation, both proven red.
+- **Full `b.run` end-to-end** (`level_load_task.rs`): with the loader stubs
+  retired, `run` executes `set_state(3)` → `load_map` (guard returns) → the real
+  sound-engine music tail → `set_state(6)`, reaching `progress = 100` and
+  `game_state = 6` without panicking. Can-fail: a positive slot-12 makes
+  `load_map` proceed into the recorded `c` boundary (proves the loader is reached).
+- **Synthetic loader unit tests** (`world.rs`): directory walk to a target tile
+  table, unknown-encoding rejection (R10), and the `load_map` guard (with a
+  should-panic control past the guard).
+- **`set_state` dispatch** (`canvas.rs`): states 3/6 write `game_state`; a
+  should-panic control proves state 1 reaches its boundary (the fall-through is
+  real, not a blanket no-op).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -196,16 +298,35 @@ observable result is unchanged for valid inputs.
   `f20a != null`; the host drives `d.run`'s ticks. `d.run` is split into
   `run_tick` (one faithful pass) + `run` (the infinite `loop`) so a single tick is
   testable — no behavior change (the Java loop body IS one tick).
-- **D14 — unnamed sound statics.** Five HG members the sound engine uses are not
+- **D14 — unnamed sound statics.** Five HG members the sound engine uses were not
   in `symbols.toml`; they got behavioral names on `GameShell`
   (`audio_dealloc_mode` `a:Z`, `audio_no_restart_playing` `k:Z`,
   `audio_category_stop_rule` `m:Z`, `audio_alloc_retry` `w:I`, `audio_ready_retry`
   `k:I`). All are real `(obf, descriptor)` HG members; each defaults to its
-  `<clinit>` value (false/0) so the shipped happy path is unaffected. Flagged for
-  `symbols.toml` review (naming stays the ledger's authority — R10).
+  `<clinit>` value (false/0) so the shipped happy path is unaffected. **Resolved
+  in increment 3: promoted to `symbols.toml` (`[classes.HG.field]`, medium
+  confidence); `validate_symbols --check` confirms all five resolve.**
 - **D15 — `w` never resets.** `allocate_audio_player`'s retry counter `w` is
   incremented on a failed allocation but never reset (a preserved latent quirk);
   transliterated faithfully. Unreached on the shipped bank (files exist).
+- **D16 — placement decode is a no-op boundary.** `read_placement_tables`
+  (`a.b:(DIS)V`) and its ten sub-parsers decode per-map placement into `c.*`
+  runtime tables and depend on the `c` simulation (`c.c(i)`, `c.h`, `HG.e`) and on
+  resolving the collapsed `c`-field identities. `read_map_section` calls `a.b`
+  then `return`s the tile table on the very next line, so `read_placement_tables`
+  is modeled as a NO-OP: the returned tile grid is byte-identical to a full
+  placement decode (verified by the oracle). The placement bytes are left
+  unconsumed — harmless, since the method returns immediately. Deferred to
+  increment 4.
+- **D17 — `c`-simulation / generator boundaries.** `set_state`'s dispatch arms for
+  states 1/2/5, `load_map`'s post-guard tail, `try_load_map` (the procedural
+  generator), `map_exists`, `build_entity_table`, and `build_level` call deep into
+  the `c` simulation. They are transliterated only as far as this increment's
+  parse surface reaches (e.g. `load_map`'s faithful early-return guard,
+  `set_state`'s faithful `game_state` write); the deep callees are recorded
+  boundaries that panic if executed. The tested load path (`use_saved_spawn =
+  false`, slot-12 low short ≤ 0, states 3/6) never reaches them, so a full `b.run`
+  executes. Deferred to increment 4+.
 
 ## Verification (this increment)
 
@@ -242,32 +363,46 @@ observable result is unchanged for valid inputs.
 
 ## Gates to wire (I do not edit the Justfile — R14)
 
-`xlat-test` (from increment 1) now also covers `gothic-game-xlat`'s
-`tests/sound_ticker.rs`; `cargo test --workspace` covers `gothic-me`'s new
-`media` unit tests. No new recipe is required — `xlat-test` and the workspace
-`test`/`check` already run everything. Keep from increment 1:
+`xlat-test` (from increment 1) covers `gothic-game-xlat`'s unit + behavioral
+tests; `cargo test --workspace` covers `gothic-me`'s `media` unit tests. No new
+recipe is required — increment 3 adds only `tests/dpack_oracle.rs`, which
+`cargo test -p gothic-game-xlat` (i.e. `xlat-test`) and the workspace `test`
+already run. A dedicated recipe mirroring the `.lng` oracle would help visibility:
 
 ```make
-# Strict transliteration unit + behavioral tests (now includes the sound ticker).
+# Strict transliteration unit + behavioral tests.
 xlat-test:
     cargo test -p gothic-game-xlat
 
 # The .lng decoder oracle vs the independent format parser (needs _originals).
 xlat-lng-oracle:
     cargo test -p gothic-game-xlat --test lng_oracle
+
+# The "d"-pack loader oracle vs gothic_formats::dpack (needs _originals).
+xlat-dpack-oracle:
+    cargo test -p gothic-game-xlat --test dpack_oracle
 ```
 
-The sound tests need NO `_originals` (they synthesize the resource map), so
-`xlat-test` stays a hermetic gate. Can-fail proofs are the in-test controls plus
-the demonstrated guard-disable perturbation.
+The unit tests need NO `_originals` (synthetic blobs), so `xlat-test`'s hermetic
+core stays hermetic; the two oracle tests fail loudly if `_originals` is absent
+(never skip). Can-fail proofs are the in-test controls plus the demonstrated
+count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-The sound engine is done. Per the Phase-2 order, class **`a`'s `"d"`-pack
-loader**: `read_pack_header`, `read_map_section`, `read_packed_int_table` (the R8
-per-operand-widening site — port straight from the numeric shape),
-`read_entity_defs`, `build_entity_table`, `build_level`, plus `load_map` /
-`try_load_map` / `map_exists`. That retires the `load_map`/`try_load_map` stubs
-and lets a **full `b.run`** execute (its music tail already runs). `set_state` /
-`boot_engine` follow with `c`'s state skeleton. Coordinate the `"d"`-pack section
-shapes with lane `formats-dpack` (FORMATS.md).
+The `"d"`-pack loader's parse surface is done. Increment 4 starts class **`c` in
+evidence-grouped chunks** (NAMING.md order), beginning with the **state + loop
+skeleton** that unblocks the current boundaries:
+
+- `set_state`'s dispatch arms for states 1/2/5 (`c.b()`, `c.l(int)`, `c.A()`,
+  `HG.g`/`HG.m`) and `boot_engine` (`c.i:(I)V`);
+- the `load_map` level-build tail: `a.q()` (reset), `c.o()`, `build_level`
+  (`a.c:(II)V`) and its ~20 `c.*` builders, then `build_entity_table` (`a.o:()V`)
+  with the combat helpers `a.b:([I)I` / `a.a:([I II)V`;
+- the ten placement sub-parsers behind D16's no-op (`a.f/g/a/h/n/k/j`) — retire
+  `read_placement_tables` once the collapsed `c`-field identities they fill
+  (`c.q/i/n/y/l/d/f/x/t/b`) are resolved; the `symbols.toml` names are already
+  reserved at low/medium confidence.
+
+`try_load_map` (the procedural generator) and `map_exists` are their own larger
+subsystems; sequence them after `c`'s core so their `c.*` callees already exist.

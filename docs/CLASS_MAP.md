@@ -19,7 +19,7 @@ shape). That stability is a gift to the transliteration.
 | ---- | ---------- | ---------- | -----: | ------: | ---------------- |
 | `HG` | `MIDlet` | `CommandListener`, `PlayerListener` | 89 | 101 | **Application shell / MIDlet**: lifecycle, `Display`, menus, MMAPI audio (`Manager`/`Player`), and **RMS save** (`RecordStore`). Named in the manifest `MIDlet-1: …,HG`. |
 | `c` | `FullCanvas` (Nokia) | `Runnable` | 249 | 305 | **Main game canvas / renderer + gameplay loop** (the ~151 KB core). Drives `DirectGraphics`/`DirectUtils`, `Font`/`Graphics`/`Image`, and loads `.mdl`/`.png`/`.off` assets. |
-| `a` | `Object` | — | 81 | 99 | **Pure data/model logic** (~48 KB, no J2ME API calls): the world/model/entity layer, likely the `.mdl` and data-pack interpreter. |
+| `a` | `Object` | — | 81 | 99 | **World / level data-pack loader + entity model** (~48 KB, no J2ME API calls). Reviewed (Phase 2/3): `a` parses the extension-less **`"d"` world pack**, NOT `.mdl` — the `.mdl` model reader is `c.load_model` (`c.c:(I)V`). See NAMING.md and FORMATS.md. |
 | `b` | `Object` | `Runnable` | 8 | 5 | **Small worker** (Runnable thread body). Byte-shape identical across every official build. |
 | `d` | `Thread` | — | 5 | 5 | **Background thread** (uses `Vector`); a loader/ticker worker. |
 
