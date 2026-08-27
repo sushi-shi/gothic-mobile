@@ -623,6 +623,88 @@ pub fn read_map_section(
 // over the map body after the tile table. Each fills one `c.*` runtime table.
 // ===========================================================================
 
+/// `c.a:([[I)V` (jadx `m55a`) — `clear_placement_table`. Resets each row's id
+/// columns 0 and 4 to -1 across the whole table (the reserved-tail rows included),
+/// the seed the object/item/marker/category parsers apply before writing rows.
+fn clear_placement_table(table: &mut [Vec<i32>]) {
+    for row in table.iter_mut() {
+        row[4] = -1;
+        row[0] = -1;
+    }
+}
+
+/// `a.g:(Ljava/io/DataInputStream;)V` — `read_placement_objects`. Fills the
+/// 7-column object table `c.f115l`, sized `count + tally_j + 15` (reserved tail).
+/// Per row: an id byte (col 4), two packed byte-pairs (cols 0 and 5), a type byte
+/// (col 6), and the "already-consumed" flag `0x10000` from the per-level bitmask
+/// `c.O`. Reaches only the clear helper — no `c` sim.
+pub fn read_placement_objects(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // byte b2
+    let rows = count.wrapping_add(g.world.tally_j).wrapping_add(15);
+    g.canvas.placement_objects = vec![vec![0i32; 7]; rows.max(0) as usize];
+    clear_placement_table(&mut g.canvas.placement_objects);
+    for i2 in 0..count as usize {
+        g.canvas.placement_objects[i2][4] = dis.read_i8()? as i32;
+        g.canvas.placement_objects[i2][0] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_objects[i2][5] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_objects[i2][6] = dis.read_i8()? as i32;
+        let map = g.canvas.player_state[11];
+        if map >= 0 && (g.canvas.level_bitmask_o[map as usize] & 1i32.wrapping_shl(i2 as u32)) != 0
+        {
+            g.canvas.placement_objects[i2][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.a:(Ljava/io/DataInputStream;)V` — `read_placement_items`. Fills the 6-column
+/// item table `c.f116d`, sized `count + tally_n`, and stamps the item count into
+/// `a.j` (`placement_item_count`). Per row: id byte (col 4), two packed byte-pairs
+/// (cols 0 and 5), and the `0x10000` flag from the per-level bitmask `c.K`.
+pub fn read_placement_items(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // byte b2
+    g.world.placement_item_count = count; // a.j = b2
+    let rows = count.wrapping_add(g.world.tally_n);
+    g.canvas.placement_items = vec![vec![0i32; 6]; rows.max(0) as usize];
+    clear_placement_table(&mut g.canvas.placement_items);
+    for i2 in 0..count as usize {
+        g.canvas.placement_items[i2][4] = dis.read_i8()? as i32;
+        g.canvas.placement_items[i2][0] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_items[i2][5] = pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        let map = g.canvas.player_state[11];
+        if map >= 0 && (g.canvas.level_bitmask_k[map as usize] & 1i32.wrapping_shl(i2 as u32)) != 0
+        {
+            g.canvas.placement_items[i2][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
+/// `a.n:(Ljava/io/DataInputStream;)V` — `read_placement_markers`. Fills the
+/// 6-column marker table `c.f122f`, sized exactly `count`. Per row: id byte
+/// (col 4), two packed byte-pairs (cols 0 and 5), and the `0x10000` flag from the
+/// per-level bitmask `c.f126p`.
+pub fn read_placement_markers(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32; // int i2 = readByte()
+    g.canvas.placement_markers = vec![vec![0i32; 6]; count.max(0) as usize];
+    clear_placement_table(&mut g.canvas.placement_markers);
+    for i3 in 0..count as usize {
+        g.canvas.placement_markers[i3][4] = dis.read_i8()? as i32;
+        g.canvas.placement_markers[i3][0] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        g.canvas.placement_markers[i3][5] =
+            pack_lo_hi(dis.read_i8()? as i32, dis.read_i8()? as i32);
+        let map = g.canvas.player_state[11];
+        if map >= 0 && (g.canvas.level_bitmask_p[map as usize] & 1i32.wrapping_shl(i3 as u32)) != 0
+        {
+            g.canvas.placement_markers[i3][3] |= 0x10000;
+        }
+    }
+    Ok(())
+}
+
 /// `a.k:(Ljava/io/DataInputStream;)V` — `read_placement_triggers`. Fills the
 /// 7-column trigger table `c.f200t`: a `count` byte, then per row an opcode byte
 /// (col 0) whose value selects a variable-width operand read (`switch` over
@@ -910,6 +992,75 @@ mod tests {
         assert_eq!(t[3][0], 99);
         assert_eq!(t[3][2], 0); // untouched by the default arm
         assert_eq!(t[3][6], 63);
+    }
+
+    #[test]
+    fn read_placement_objects_packs_rows_reserves_tail_and_flags_from_bitmask() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 0; // current map id
+        g.canvas.level_bitmask_o = vec![0b0010]; // bit 1 set -> object 1 consumed
+        g.world.tally_j = 3; // reserved-tail sizing
+
+        let mut body: Vec<i8> = Vec::new();
+        body.push(2); // count = 2 objects
+        body.extend_from_slice(&[5, 1, 2, 3, 4, 9]); // obj0: id, pos0(lo,hi), pos5(lo,hi), type
+        body.extend_from_slice(&[6, -1, 0, 0, 0, 1]); // obj1
+        let mut dis = ByteSource::new(body);
+        read_placement_objects(&mut g, &mut dis).unwrap();
+
+        let o = &g.canvas.placement_objects;
+        assert_eq!(o.len(), 2 + 3 + 15); // count + tally_j + 15
+        assert_eq!(o[0][4], 5);
+        assert_eq!(o[0][0], 0x0002_0001); // pack_lo_hi(1, 2)
+        assert_eq!(o[0][5], 0x0004_0003);
+        assert_eq!(o[0][6], 9);
+        assert_eq!(o[0][3], 0); // bitmask bit 0 clear
+        assert_eq!(o[1][4], 6);
+        assert_eq!(o[1][0], 0x0000_FFFF); // pack_lo_hi(-1, 0): low byte sign-extended
+        assert_eq!(o[1][3], 0x10000); // bitmask bit 1 set -> flagged
+                                      // A reserved-tail row was cleared to -1 in cols 0 and 4 (never written).
+        assert_eq!(o[19][0], -1);
+        assert_eq!(o[19][4], -1);
+    }
+
+    #[test]
+    fn read_placement_items_and_markers_pack_and_count() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = -1; // map unset -> no bitmask indexing
+        g.world.tally_n = 2;
+
+        let mut body: Vec<i8> = Vec::new();
+        body.push(1); // 1 item
+        body.extend_from_slice(&[7, 10, 20, 30, 40]); // id, pos0(lo,hi), pos5(lo,hi)
+        let mut dis = ByteSource::new(body);
+        read_placement_items(&mut g, &mut dis).unwrap();
+        assert_eq!(g.world.placement_item_count, 1); // a.j = b2
+        let it = &g.canvas.placement_items;
+        assert_eq!(it.len(), 1 + 2); // count + tally_n
+        assert_eq!(it[0][4], 7);
+        assert_eq!(it[0][0], 0x0014_000A); // pack_lo_hi(10, 20)
+        assert_eq!(it[0][5], 0x0028_001E);
+        assert_eq!(it[2][0], -1); // reserved row cleared
+
+        // Markers: sized exactly count, with a bitmask-driven flag.
+        g.canvas.player_state[11] = 0;
+        g.canvas.level_bitmask_p = vec![0b01]; // bit 0 -> marker 0 flagged
+        let mut mbody: Vec<i8> = Vec::new();
+        mbody.push(2);
+        mbody.extend_from_slice(&[1, 2, 3, 4, 5]); // marker0
+        mbody.extend_from_slice(&[2, 6, 7, 8, 9]); // marker1
+        let mut mdis = ByteSource::new(mbody);
+        read_placement_markers(&mut g, &mut mdis).unwrap();
+        let mk = &g.canvas.placement_markers;
+        assert_eq!(mk.len(), 2);
+        assert_eq!(mk[0][4], 1);
+        assert_eq!(mk[0][0], 0x0003_0002);
+        assert_eq!(mk[0][3], 0x10000); // flagged
+        assert_eq!(mk[1][3], 0); // not flagged
     }
 
     #[test]
