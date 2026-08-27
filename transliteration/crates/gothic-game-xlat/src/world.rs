@@ -2225,6 +2225,284 @@ fn msqrt(g: &Game, i2: i32) -> i32 {
     }
 }
 
+// ===========================================================================
+// The move-toward-target NPC behavior arm (increment 14) — `c.w`'s straight-line
+// movement, `c.m77e`. It reuses the ported collision chain (`move_entity`,
+// `tile_walkable`, `scan_entities`, `entity_bbox`, `entity_descriptor`) plus the
+// path-clearance raycast `los_clear` and the segment-clip `segment_clip` ported
+// here. The NPC iteration + guard skeleton and the predicate block that route to it
+// live in `crate::npc`; this is the arm those route to (`npc::dispatch_entity_behavior`
+// under the visible `z9 && col13 & 0x4000` guard).
+// ===========================================================================
+
+/// `c.a:([I[I)J` — squared distance between two fixed-point points (cols 0/1). The
+/// subtractions are `int` (wrap before widening, R8) then widened to `long` for the
+/// non-overflowing square-sum, exactly as Java's `long j = iArr[0] - iArr2[0]; …`.
+fn dist_sq(a: &[i32], b: &[i32]) -> i64 {
+    let dx = a[0].wrapping_sub(b[0]) as i64;
+    let dy = a[1].wrapping_sub(b[1]) as i64;
+    dx * dx + dy * dy
+}
+
+/// `a.a:(IIII[I[I)Z` — clip the segment `(i2,i3)→(i4,i5)` against the axis-aligned
+/// box `iarr` `[x0,y0,x1,y1]`, writing the entry/clear point into `out` and returning
+/// whether the segment crosses a near edge of the box. A pure geometric primitive
+/// (no game state). R8: each interpolation widens to `i64` before the multiply; the
+/// two divisors (`i4-i2`, `i5-i3`) are non-zero on the guarded branches.
+fn segment_clip(i2: i32, i3: i32, i4in: i32, i5in: i32, iarr: &[i32], out: &mut [i32; 2]) -> bool {
+    let mut i4 = i4in;
+    let mut i5 = i5in;
+    let mut i8 = 0i32;
+    let mut i9 = 0i32;
+    let mut z2 = false;
+    let mut z3 = false;
+    let mut z4 = false;
+    let i10 = i4 - i2;
+    if i10 < 0 && iarr[2] <= i2 && iarr[2] >= i4 {
+        i8 = iarr[2] - i2;
+        z2 = true;
+    }
+    if i10 > 0 && iarr[0] >= i2 && iarr[0] <= i4 {
+        i8 = iarr[0] - i2;
+        z2 = true;
+    }
+    if z2 {
+        let i7 = i3 + ((i5 - i3) as i64 * i8 as i64 / (i4 - i2) as i64) as i32;
+        if i7 >= iarr[1] && i7 <= iarr[3] {
+            i4 = i2 + i8;
+            i5 = i7;
+            z4 = true;
+        }
+    }
+    let i11 = i5 - i3;
+    if i11 < 0 && iarr[3] <= i3 && iarr[3] >= i5 {
+        i9 = iarr[3] - i3;
+        z3 = true;
+    }
+    if i11 > 0 && iarr[1] >= i3 && iarr[1] <= i5 {
+        i9 = iarr[1] - i3;
+        z3 = true;
+    }
+    if z3 {
+        let i6 = i2 + ((i4 - i2) as i64 * i9 as i64 / (i5 - i3) as i64) as i32;
+        if i6 >= iarr[0] && i6 <= iarr[2] {
+            i4 = i6;
+            i5 = i3 + i9;
+            z4 = true;
+        }
+    }
+    out[0] = i4;
+    out[1] = i5;
+    z4
+}
+
+/// `a.a:(IIIII[IZ)I` — the path-clearance raycast from `(i2,i3)` toward `(i4,i5)`
+/// (fixed-point) with entity mask `i6`. Sweeps the four axis directions, clamping the
+/// reach at the first unwalkable tile ([`tile_walkable`]) and setting the wall flag,
+/// then scans the swept box's entities ([`scan_entities`] + [`segment_clip`], skipping
+/// wall-entities `0x8000` and — when `z2` — passable object-defs via `def_w[·][5]`).
+/// Writes the clear point into `out`. Returns -2 on a fully clear line, -1 when a tile
+/// wall clipped it, else the blocking entity's running index. R8: the interpolation
+/// widens to `i64` before the multiply (Java `(long)… * (long)…`); `i·%4096` is the
+/// tile offset of a non-negative in-world coordinate.
+#[allow(clippy::too_many_arguments)]
+fn los_clear(
+    g: &mut Game,
+    i2: i32,
+    i3: i32,
+    i4in: i32,
+    i5in: i32,
+    i6: i32,
+    out: &mut [i32; 2],
+    z2: bool,
+) -> i32 {
+    let mut i4 = i4in;
+    let mut i5 = i5in;
+    let mut z3 = false;
+    let mut z4 = false;
+    let mut i7 = -2i32;
+    if i5 - i3 > 0 {
+        let mut i8 = i3;
+        let mut i9 = 4096 - (i3 % 4096);
+        loop {
+            let i10 = i8 + i9;
+            if i10 >= i5 {
+                break;
+            }
+            let i11 = i2 + ((i4 - i2) as i64 * (i10 - i3) as i64 / (i5 - i3) as i64) as i32;
+            if !tile_walkable(g, i11 >> 12, i10 >> 12) {
+                i4 = i11;
+                i5 = i10;
+                z3 = true;
+                break;
+            }
+            i8 = i10;
+            i9 = 4096;
+        }
+    }
+    if i5 - i3 < 0 {
+        let mut i12 = i3 - (i3 % 4096);
+        let mut i13 = 1;
+        loop {
+            let i14 = i12 - i13;
+            if i14 <= i5 {
+                break;
+            }
+            let i15 = i2 + ((i4 - i2) as i64 * (i14 - i3) as i64 / (i5 - i3) as i64) as i32;
+            if !tile_walkable(g, i15 >> 12, i14 >> 12) {
+                i4 = i15;
+                i5 = i14;
+                z3 = true;
+                break;
+            }
+            i12 = i14;
+            i13 = 4096;
+        }
+    }
+    if i4 - i2 > 0 {
+        let mut i16 = i2;
+        let mut i17 = 4096 - (i2 % 4096);
+        loop {
+            let i18 = i16 + i17;
+            if i18 >= i4 {
+                break;
+            }
+            let i19 = i3 + ((i5 - i3) as i64 * (i18 - i2) as i64 / (i4 - i2) as i64) as i32;
+            if !tile_walkable(g, i18 >> 12, i19 >> 12) {
+                i4 = i18;
+                i5 = i19;
+                z3 = true;
+                break;
+            }
+            i16 = i18;
+            i17 = 4096;
+        }
+    }
+    if i4 - i2 < 0 {
+        let mut i20 = i2 - (i2 % 4096);
+        let mut i21 = 1;
+        loop {
+            let i22 = i20 - i21;
+            if i22 <= i4 {
+                break;
+            }
+            let i23 = i3 + ((i5 - i3) as i64 * (i22 - i2) as i64 / (i4 - i2) as i64) as i32;
+            if !tile_walkable(g, i22 >> 12, i23 >> 12) {
+                i4 = i22;
+                i5 = i23;
+                z3 = true;
+                break;
+            }
+            i20 = i22;
+            i21 = 4096;
+        }
+    }
+    let mut f = [0i32; 4];
+    if i2 < i4 {
+        f[0] = i2;
+        f[2] = i4;
+    } else {
+        f[0] = i4;
+        f[2] = i2;
+    }
+    if i3 < i5 {
+        f[1] = i3;
+        f[3] = i5;
+    } else {
+        f[1] = i5;
+        f[3] = i3;
+    }
+    let mut ia = scan_entities(g, &f, i6);
+    out[0] = i4;
+    out[1] = i5;
+    while ia != -1 {
+        let er = g.world.entities[ia as usize];
+        let row = entity_row(g, er).clone();
+        if (row[3] & 32768) != 0 {
+            ia = ((row[1] & MASK_HI) >> 16) as i16 as i32;
+        } else if !z2 || (row[3] & 4096) == 0 || g.canvas.def_w[row[4] as usize][5] == 0 {
+            let fb = entity_bbox(g, &row);
+            let (ox, oy) = (out[0], out[1]);
+            if segment_clip(i2, i3, ox, oy, &fb, out) {
+                z4 = true;
+                i7 = ia;
+            }
+            ia = ((row[1] & MASK_HI) >> 16) as i16 as i32;
+        } else {
+            ia = ((row[1] & MASK_HI) >> 16) as i16 as i32;
+        }
+    }
+    if !z3 && !z4 {
+        return -2;
+    }
+    if z3 {
+        return -1;
+    }
+    i7
+}
+
+/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
+/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported (the
+/// no-patrol, near-target direct move):** the col-22 target centre (double-resolution
+/// tile → fixed point, `<<11`), the [`los_clear`] path-clearance gate, the speed
+/// `entity_descriptor(row)[9]`, the [`dist_sq`] near/far split, and — when the target
+/// is within one step's reach — the direct [`move_entity`] to it (which resolves the
+/// tile/occupancy collision), then the `col 22` clear. **Boundaries (increment 15):**
+/// the `col13 & 64` patrol-path branch (`f123b` waypoint arrays, unmodeled); the
+/// `los_clear != -2` pathfinding divert (`c.m80g`); the far normalize-step (the
+/// `a(f171y,i12,f172q)` clamp, the tile-cross trigger scan `c.a(IIIIZZ)`, the facing
+/// `m87b`, the walk anim `m95f`); and the reached-target trigger 14 (`c.a(14,…)`).
+/// R8: `i12*i12` is an `int` product (wrap) widened for the `long` compare.
+///
+/// Reached from [`crate::npc::dispatch_entity_behavior`] under the visible immediate
+/// guard `z9 && (col13 & 0x4000)` — the committed-move flag that skips the deferred
+/// target re-evaluation. The aggro/target-acquire arm that SETS that state is a
+/// boundary, so on a fresh real map nothing routes here until it lands.
+pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
+    let er = EntityRef {
+        src: EntitySource::Npc,
+        row: i2,
+    };
+    let row = &g.canvas.npc_entities[i2];
+    let flag64 = (row[13] & 64) != 0;
+    let i3 = (((row[22] & 0xFFFF) as i16 as i32) << 11) + 2048;
+    let i4 = ((((row[22] & MASK_HI) >> 16) as i16 as i32) << 11) + 2048;
+    if flag64 {
+        // The patrol-path target offset reads `f123b[i2][col24]` (waypoint arrays) —
+        // unmodeled; the whole patrol branch is deferred.
+        boundary!("c.m77e patrol path: f123b waypoint arrays (increment 15)")
+    }
+    let i8 = row[4];
+    let i9 = row[5];
+    let i10 = i3;
+    let i11 = i4;
+    // The pathfinding gate: a clipped line to the target diverts to `c.m80g`.
+    let mut f173e = [0i32; 2];
+    if los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2 {
+        boundary!("c.m80g pathfinding divert on a clipped line to target (increment 15)")
+    }
+    // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
+    let i12 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+        .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")[9];
+    let cur = [i8, i9];
+    let tgt = [i10, i11];
+    if dist_sq(&cur, &tgt) > i12.wrapping_mul(i12) as i64 {
+        // FAR: the clamped normalize-step, the tile-cross trigger scan, facing, and
+        // walk animation — all reach unported `c` sim; deferred whole.
+        boundary!(
+            "c.m77e far normalize-step (normalize / trigger scan / m87b / m95f) (increment 15)"
+        )
+    }
+    // NEAR (target within one step): move directly through the collision chain.
+    move_entity(g, er, i10, i11, 0);
+    if (g.canvas.npc_entities[i2][13] & 64) == 0 {
+        g.canvas.npc_entities[i2][22] = -1;
+        if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+            boundary!("c.m77e reached-target trigger 14 (c.a(14,…)) (increment 15)")
+        }
+    }
+}
+
 /// `c.f:(I)I` — the XP threshold for level `i2` (`i2*i2*60`, or -1 past level 30).
 fn level_xp_threshold(i2: i32) -> i32 {
     if i2 >= 30 {

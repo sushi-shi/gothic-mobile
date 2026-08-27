@@ -147,6 +147,18 @@ Port bottom-up so a callee is always already ported; consult
   animation timer). The deep flag-gated behavior tree is a counted boundary; the
   `handle_entity_death` dead-despawn path (which drives `active_enemy_count`) is a
   should-panic boundary — both increment 14.
+  **Increment 14** restored the per-iteration predicate block (D31) and ported the
+  first behavior arm. New names in `symbols.toml`: `entity_def_type_is_hostile`
+  (`c.j:(I)Z`, the counted-enemy def-type test `!j` gates `active_enemy_count`),
+  `move_toward_target` (`c.m77e:(I)V`, the straight-line move-toward-target arm),
+  `los_clear` (`a.a:(IIIII[IZ)I`, the path-clearance raycast), `segment_clip`
+  (`a.a:(IIII[I[I)Z`, the segment-vs-AABB clip), and `dist_sq` (`c.a:([I[I)J`,
+  squared distance). The predicate block itself is `entity_predicates`
+  (`EntityPredicates`, a faithful decomposition of `c.w`'s `zJ`/`z6..z14`). The move
+  arm's far normalize-step, the `col13 & 64` patrol path (`f123b`), the pathfinding
+  divert (`c.m80g`), the facing (`c.m87b`)/walk-anim (`c.m95f`), and the reached-
+  target trigger are increment-15 boundaries; the aggro/target-acquire arm that SETS
+  the committed-move state (which routes to `move_toward_target`) stays deferred.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

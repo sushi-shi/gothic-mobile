@@ -870,3 +870,145 @@ fn live_npc_timers_advance_on_the_real_world() {
         "the second tick did not count the col-26 timer down"
     );
 }
+
+/// Reset the constructed world to a single movable NPC standing at the centre of tile
+/// `(tx, ty)` with a committed move target (`col13 & 0x4000`) toward `(target_tx,
+/// target_ty)` (`col 22`, double-resolution), over the REAL tile map. The entity grid
+/// is cleared (no other creatures to collide with); walkability comes from the real
+/// map. A single overriding creature def gives the NPC a small bbox and a speed large
+/// enough that a one-tile target is a near (direct) move.
+fn place_lone_npc(
+    g: &mut Game,
+    tx: i32,
+    ty: i32,
+    target_tx: i32,
+    target_ty: i32,
+    dim0: i32,
+    dim1: i32,
+) {
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Npc,
+        row: 0,
+    }];
+    let mut def = vec![0i32; 30];
+    def[9] = 5000; // speed: a 1-tile (4096) target is within one step
+    def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16); // bbox x0/y0 = -512
+    def[3] = (512 & 0xFFFF) | (512 << 16); // bbox x1/y1 = +512
+    g.canvas.npc_defs = vec![def];
+    let mut row = vec![0i32; 32];
+    row[3] = 8 | 32; // movable | npc-def-linked
+    row[4] = tx * 4096 + 2048;
+    row[5] = ty * 4096 + 2048;
+    row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
+    row[1] = -1;
+    row[12] = (100 & 0xFFFF) | (100 << 16); // alive (cur = max = 100)
+    row[13] = 0x4000; // committed-move flag
+    row[21] = -1;
+    row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
+    g.canvas.npc_entities = vec![row];
+    g.canvas.frame_counter = 1;
+    g.canvas.game_state = 6;
+}
+
+/// THE INCREMENT-14 HEADLINE — an NPC MOVES toward its target on the REAL constructed
+/// world. Build the real map 71, then place a lone movable NPC with a committed move
+/// target one tile east over the real tile map and run `update_npcs`: the dispatch
+/// routes the ported move-toward-target arm (`z9 && col13 & 0x4000`), which steps the
+/// NPC east onto the real walkable neighbour through the collision chain
+/// (`los_clear` → `move_entity` → `tile_walkable`). With that neighbour walled, the
+/// SAME setup leaves the NPC put — it diverts to the (boundary) pathfinding rather
+/// than walking into the wall. R3: proven red by neutering the move (skip
+/// `move_entity`); the caused-by control is the identical no-tick build. Fails loudly
+/// without `_originals`.
+#[test]
+fn live_npc_moves_toward_its_target_on_the_real_world() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let k: u16 = 71;
+
+    // Full b.run build (like the player-walk headline) so g.world.tile_map + dims are
+    // populated over the real map.
+    let build = |d_i8: &[i8], a_i8: &[i8]| -> Game {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, a_i8);
+        init_audio(&mut g);
+        g.shell.resources.insert("d".to_string(), d_i8.to_vec());
+        g.canvas.player_state[12] = 1;
+        g.canvas.player_state[11] = k as i32;
+        configure_map_load(&mut g, k as i32, 10, 20, false);
+        run(&mut g, &VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.game_state, 6,
+            "the world must build + the load complete"
+        );
+        g
+    };
+
+    let mut g = build(&d_i8, &a_i8);
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+
+    // A walkable tile with a walkable east neighbour, away from the border.
+    let mut spot = None;
+    'scan: for ty in 2..(dim1 - 2) {
+        for tx in 2..(dim0 - 2) {
+            if tile_ok(&g.world.tile_map, tx, ty) && tile_ok(&g.world.tile_map, tx + 1, ty) {
+                spot = Some((tx, ty));
+                break 'scan;
+            }
+        }
+    }
+    let (tx, ty) = spot.expect("map 71 has a walkable tile with a walkable east neighbour");
+
+    // (1) The NPC STEPS east onto the real walkable neighbour.
+    place_lone_npc(&mut g, tx, ty, tx + 1, ty, dim0, dim1);
+    let x0 = g.canvas.npc_entities[0][4];
+    let y0 = g.canvas.npc_entities[0][5];
+
+    // R3 caused-by control: an identically-built world with NO tick does not move.
+    {
+        let mut g2 = build(&d_i8, &a_i8);
+        place_lone_npc(&mut g2, tx, ty, tx + 1, ty, dim0, dim1);
+        assert_eq!(
+            g2.canvas.npc_entities[0][4], x0,
+            "without update_npcs the NPC must not move"
+        );
+    }
+
+    let s = update_npcs(&mut g);
+    assert_eq!(s.active, 1, "the lone NPC was processed");
+    assert_eq!(
+        g.canvas.npc_entities[0][4],
+        x0 + 4096,
+        "the NPC stepped one tile east onto the real walkable neighbour"
+    );
+    assert_eq!(
+        g.canvas.npc_entities[0][5], y0,
+        "the y coordinate is unchanged"
+    );
+    assert_eq!(
+        g.canvas.npc_entities[0][22], -1,
+        "the reached waypoint (col 22) was cleared"
+    );
+
+    // (2) With the east neighbour walled, the SAME setup leaves the NPC put.
+    place_lone_npc(&mut g, tx, ty, tx + 1, ty, dim0, dim1);
+    for row in g.world.tile_map.iter_mut() {
+        row[(tx + 1) as usize] = 0; // clear 0x8000 -> wall the east column
+    }
+    let x1 = g.canvas.npc_entities[0][4];
+
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+    std::panic::set_hook(prev);
+    assert!(
+        res.is_err(),
+        "a walled direct line reaches the m80g pathfinding boundary"
+    );
+    assert_eq!(
+        g.canvas.npc_entities[0][4], x1,
+        "a walled tile blocks the NPC on the real map"
+    );
+}

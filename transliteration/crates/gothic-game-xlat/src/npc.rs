@@ -1,5 +1,6 @@
 //! `c.w:()V` — `update_npcs`, the per-frame AI/NPC simulation (Phase 3, increment
-//! 13: the DISPATCH SKELETON + one behavior slice).
+//! 13: the DISPATCH SKELETON + timer slice; increment 14: the predicate block
+//! [D31 restored] + the straight-line move-toward-target arm).
 //!
 //! `update_npcs` (the single largest `c` method, ~6000 lines) runs every in-world
 //! frame — `update_by_state` case 6 (`world_step`) calls it *before*
@@ -47,11 +48,18 @@
 //! * **Ported (the one behavior arm):** [`update_entity_timers`] — the col-21
 //!   countdown and the col-26 packed animation timer. Self-contained: reads/writes
 //!   only the entity's own row (plus the `z8` gate off col 20). No unported callees.
-//! * **Deferred boundary (skip-with-count):** [`dispatch_entity_behavior`] — the
-//!   whole flag-gated behavior tree. Every alive entity reaches it and is COUNTED
-//!   (`UpdateNpcsStats::deferred`), never silently dropped; increment 14 slices it
-//!   (movement / pathfinding first — it reuses the already-ported collision chain
-//!   `move_entity`/`tile_walkable`).
+//! * **Ported (increment 14):** the per-iteration predicate block (D31 restored):
+//!   the eager creature-def load (`npc_defs[col11]`) and the `zJ`/`z6..z14`
+//!   flag / HP-ratio predicates ([`entity_predicates`]) the flag-gated arms consume,
+//!   plus the straight-line move-toward-target arm (`move_toward_target`, `c.m77e`
+//!   in [`crate::world`]), routed under its fully-visible immediate guard
+//!   (`z9 && col13 & 0x4000`).
+//! * **Deferred boundary (skip-with-count):** [`dispatch_entity_behavior`]'s
+//!   remaining flag-gated arm tree — aggro / target-acquire / LOS / flee / patrol /
+//!   attack / dialogue / despawn. Every alive entity that is not routed to the move
+//!   arm is COUNTED (`UpdateNpcsStats::deferred`), never silently dropped; the
+//!   arm SELECTION reaches unported LOS/attack (`a(i6,·)`, `m78a`, `m(i6)`) and a
+//!   garbled decompiled `z5` loop, so it stays a boundary (R10).
 //! * **Deferred boundary (should-panic):** [`handle_entity_death`]'s dead path — the
 //!   one-time despawn that drives `active_enemy_count` (`c.f129e`), spawns loot, and
 //!   fires triggers. Unreached on a fresh new-game (every spawn is alive), proven by
@@ -96,10 +104,11 @@ pub struct UpdateNpcsStats {
 /// extract/wrap/repack) — a prefix of `c.w`'s full bytecode shape after the
 /// (deferred) z-predicate block. All ops are `int`; no widening past `i32`.
 ///
-/// Deviation (D31): the eager `iArr2 = f112a[iArr[11]]` def-row load and the
-/// `z6..z14`/`zJ` predicate block at the top of each iteration are deferred into the
-/// behavior boundary (their only consumers), so the skeleton never indexes
-/// `npc_defs` — an R10-favorable change (a corrupt def id can't AIOOBE the tick).
+/// D31 (increment 14) restored: the eager `iArr2 = f112a[iArr[11]]` def-row load and
+/// the `z6..z14`/`zJ` predicate block are now computed in [`dispatch_entity_behavior`]
+/// ([`entity_predicates`]), faithful to `c.w` — a corrupt col-11 def id AIOOBEs the
+/// tick exactly as Java does. The loop skeleton itself still touches only the entity's
+/// own row.
 pub fn update_npcs(g: &mut Game) -> UpdateNpcsStats {
     let mut stats = UpdateNpcsStats::default();
     let mut i6 = 0usize;
@@ -188,18 +197,93 @@ fn handle_entity_death(g: &mut Game, i2: usize) -> bool {
     )
 }
 
+/// The per-iteration predicate block (`c.w`, D31 restored) — the eager creature-def
+/// load (`iArr2 = npc_defs[col11]`) and the flag / HP-ratio booleans the flag-gated
+/// behavior arms consume. A faithful decomposition of the block Java computes at the
+/// top of every alive iteration (bytecode lines 5061–5070), returned so the routed
+/// arm and the tests can read it. `z13` is omitted — it is not an input but a working
+/// flag the (deferred) arms set from `z11`/`z12`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EntityPredicates {
+    /// `zJ = j(i6)`: the creature-def type is a counted enemy (def col 27 in {6..9}).
+    pub z_j: bool,
+    /// `z6 = (col13 & 128)`: the entity has an active combat target.
+    pub z6: bool,
+    /// `z7 = (col13 & 8)`.
+    pub z7: bool,
+    /// `z8 = (short)(col20 & 0xFFFF) >= 0`: a valid AI link (the col-26 timer gate).
+    pub z8: bool,
+    /// `z9 = col22 >= 0 || (col13 & 64)`: has a move target / patrol path.
+    pub z9: bool,
+    /// `z10`: any of the def flags 1|2|4 set AND def col 27 == 0.
+    pub z10: bool,
+    /// `z11`: `maxHP > 0` AND current/max HP ratio below 50%.
+    pub z11: bool,
+    /// `z12`: `maxHP > 0` AND current/max HP ratio below 20%.
+    pub z12: bool,
+    /// `z14 = (def col13 & 128)`.
+    pub z14: bool,
+}
+
+/// `c.j:(I)Z` — the counted-enemy def-type test: entity `i2`'s creature-def col 27 in
+/// {6,7,8,9}. `handle_entity_death` runs `!j(i2)` before the `active_enemy_count`
+/// decrement, so `j` marks a hostile that counts toward the map's live-enemy total.
+/// Faithful order: the def col-27 read precedes the col-11 sign guard (a negative col
+/// 11 AIOOBEs the def load, as in Java).
+fn entity_def_type_is_hostile(g: &Game, i2: usize) -> bool {
+    let row = &g.canvas.npc_entities[i2];
+    let i3 = g.canvas.npc_defs[row[11] as usize][27];
+    if row[11] >= 0 {
+        i3 == 6 || i3 == 7 || i3 == 8 || i3 == 9
+    } else {
+        false
+    }
+}
+
+/// Compute the per-iteration predicate block (D31) for alive entity `i6`. Faithful to
+/// `c.w` lines 5061–5070; the eager `npc_defs[col11]` load is restored (a negative /
+/// out-of-range col 11 AIOOBEs, as in Java). R8: the HP-ratio is an `int` multiply by
+/// 100 (wrap) divided by the positive max HP (the `maxHP > 0` guard short-circuits the
+/// division, so `java_div` never divides by zero).
+pub fn entity_predicates(g: &Game, i6: usize) -> EntityPredicates {
+    let row = &g.canvas.npc_entities[i6];
+    // iArr2 = f112a[iArr[11]] — the eager creature-def load (D31 restored).
+    let def = &g.canvas.npc_defs[row[11] as usize];
+    let i7 = row[13]; // col 13 = per-entity flag bits
+    let cur_hp = (row[12] & 0xFFFF) as i16 as i32;
+    let max_hp = ((row[12] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    EntityPredicates {
+        z_j: entity_def_type_is_hostile(g, i6),
+        z6: (i7 & 128) != 0,
+        z7: (i7 & 8) != 0,
+        z8: ((row[20] & 0xFFFF) as i16 as i32) >= 0,
+        z9: row[22] >= 0 || (i7 & 64) != 0,
+        z10: !((def[13] & 1) == 0 && (def[13] & 2) == 0 && (def[13] & 4) == 0) && def[27] == 0,
+        z11: max_hp > 0 && gothic_jvm::java_div(cur_hp.wrapping_mul(100), max_hp).unwrap() < 50,
+        z12: max_hp > 0 && gothic_jvm::java_div(cur_hp.wrapping_mul(100), max_hp).unwrap() < 20,
+        z14: (def[13] & 128) != 0,
+    }
+}
+
 /// `c.w`'s per-entity behavior tree — the ~6000-line flag-gated dispatch that runs
-/// after [`update_entity_timers`]: on the entity flag bits (`col13`, the def flags
-/// `npc_defs[col11][13]`), and the HP-ratio predicates, it selects aggro / target
-/// acquisition (`a(i6, a.d[link])`, `b(.)` combat position, `msqrt` range) /
-/// line-of-sight / flee / patrol / straight-line move-toward-target (reusing the
-/// ported `move_entity` / `tile_walkable` collision chain) / melee attack (`m(i6)`)
-/// / dialogue and scripted triggers / spawn. Deferred as a whole (skip-with-count):
-/// the caller counts every alive entity that reaches it ([`UpdateNpcsStats::deferred`]),
-/// so no entity is silently dropped. Increment 14 slices this — the straight-line
-/// move-toward-target arm first (fewest unported dependencies).
-fn dispatch_entity_behavior(_g: &mut Game, _i6: usize) {
-    // Intentionally the deferred boundary body: counted by the caller, not simulated.
+/// after [`update_entity_timers`]. D31 restored: it first computes the per-iteration
+/// predicate block ([`entity_predicates`] — the eager def load + `zJ`/`z6..z14`).
+/// Increment 14 ports ONE arm: the straight-line move-toward-target
+/// ([`crate::world::move_toward_target`], `c.m77e`), routed under its fully-visible
+/// immediate guard `z9 && (col13 & 0x4000)` (the committed-move flag that skips the
+/// deferred target re-evaluation). Every OTHER arm — aggro / target-acquire (`a(i6,·)`,
+/// `b(.)`, `msqrt` range) / line-of-sight / flee / patrol / attack (`m(i6)`) / dialogue
+/// / despawn — is the deferred boundary (skip-with-count): its SELECTION reaches
+/// unported LOS/attack and a garbled decompiled `z5` loop (R10), so it stays deferred.
+/// The caller counts every alive entity that is not routed to the move arm
+/// ([`UpdateNpcsStats::deferred`]), so none is silently dropped.
+fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
+    let p = entity_predicates(g, i6);
+    // The visible move arm: a committed-move entity with a target steps toward it.
+    if p.z9 && (g.canvas.npc_entities[i6][13] & 0x4000) != 0 {
+        crate::world::move_toward_target(g, i6);
+    }
+    // Every other flag-gated arm is the deferred boundary, counted by the caller.
 }
 
 #[cfg(test)]
@@ -209,10 +293,13 @@ mod tests {
 
     /// A minimal game with `n` freshly-spawned NPC rows (32 cols each), each alive
     /// with the given max HP packed into col 12 (lo|hi), col 21 = -1 (spent), col 20
-    /// = 0 (z8 true), col 26 = 0 (fresh timer), col 3 = 0 (active).
+    /// = 0 (z8 true), col 26 = 0 (fresh timer), col 3 = 0 (active). A single all-zero
+    /// creature-def row (30 cols) backs col 11 = 0 so the D31 predicate block's eager
+    /// `npc_defs[col11]` load resolves.
     fn game_with_npcs(hps: &[i32]) -> Game {
         let mut g = Game::default();
         class_init_all(&mut g);
+        g.canvas.npc_defs = vec![vec![0i32; 30]; 1];
         g.canvas.npc_entities = hps
             .iter()
             .map(|&hp| {
@@ -313,5 +400,152 @@ mod tests {
         let mut g = game_with_npcs(&[100]);
         g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // low half (current HP) = 0
         update_npcs(&mut g);
+    }
+
+    // ---- the predicate block (D31 restored) ----
+
+    #[test]
+    fn predicate_block_reads_flags_and_def_type() {
+        let mut g = game_with_npcs(&[100]);
+        g.canvas.npc_defs[0][13] = 128 | 1; // z14 (bit 128); a set 1|2|4 bit for z10
+        g.canvas.npc_defs[0][27] = 7; // zJ: def col 27 in {6..9}; z10 needs def27 == 0
+        g.canvas.npc_entities[0][13] = 128 | 8 | 64; // z6 (128), z7 (8), z9 (64 patrol)
+        let p = entity_predicates(&g, 0);
+        assert!(p.z6 && p.z7 && p.z9, "col-13 flag predicates");
+        assert!(p.z_j, "def col 27 = 7 is a counted enemy");
+        assert!(p.z14, "def col 13 bit 128");
+        assert!(!p.z10, "z10 requires def col 27 == 0 (it is 7 here)");
+        assert!(!p.z11 && !p.z12, "100/100 HP is above both thresholds");
+    }
+
+    #[test]
+    fn predicate_hp_ratio_thresholds() {
+        // R3 control: the current/max HP ratio flips z11 (<50%) / z12 (<20%).
+        let mut g = game_with_npcs(&[100]);
+        g.canvas.npc_entities[0][12] = (40 & 0xFFFF) | (100 << 16); // 40%
+        let p = entity_predicates(&g, 0);
+        assert!(p.z11 && !p.z12, "40% is below 50% but not 20%");
+        g.canvas.npc_entities[0][12] = (10 & 0xFFFF) | (100 << 16); // 10%
+        let p2 = entity_predicates(&g, 0);
+        assert!(p2.z11 && p2.z12, "10% is below both thresholds");
+        g.canvas.npc_entities[0][12] = (50 & 0xFFFF) | (100 << 16); // exactly 50%
+        assert!(
+            !entity_predicates(&g, 0).z11,
+            "the threshold is strict (< 50), so 50% is not below"
+        );
+    }
+
+    // ---- the move-toward-target arm (hermetic, synthetic tile grid) ----
+
+    /// A movable, def-linked NPC at tile `(tx,ty)` with a committed move target
+    /// (`col13 & 0x4000`) toward `(target_tx,target_ty)` (`col 22`, double-resolution),
+    /// on a fully-walkable `w×h` tile grid with an empty entity grid. The creature-def
+    /// speed (col 9) is large enough that a one-tile target is "near" (a direct move).
+    fn game_with_moving_npc(
+        w: usize,
+        h: usize,
+        tx: i32,
+        ty: i32,
+        target_tx: i32,
+        target_ty: i32,
+    ) -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut def = vec![0i32; 30];
+        def[9] = 5000; // speed: a 1-tile (4096) target is within one step
+        g.canvas.npc_defs = vec![def];
+        let mut row = vec![0i32; 32];
+        row[3] = 8 | 32; // movable | npc-def-linked
+        row[4] = tx * 4096 + 2048;
+        row[5] = ty * 4096 + 2048;
+        row[0] = (tx & 0xFFFF) | ((ty & 0xFFFF) << 16);
+        row[1] = -1;
+        row[12] = (100 & 0xFFFF) | (100 << 16); // alive (cur = max = 100)
+        row[13] = 0x4000; // committed-move flag (skips the deferred target re-eval)
+        row[21] = -1;
+        // col 22: the target as double-resolution tile coords ((short<<11)+2048 ⇒ centre).
+        row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
+        g.canvas.npc_entities = vec![row];
+        g.world.dim0 = w as i32;
+        g.world.dim1 = h as i32;
+        g.world.tile_map = vec![vec![0x8000i32; w]; h]; // every tile walkable
+        g.world.entity_spatial_grid = vec![vec![-1i32; w]; h];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g
+    }
+
+    #[test]
+    fn move_arm_steps_the_npc_toward_its_target() {
+        // NPC at (5,5), target one tile east (6,5). update_npcs routes the committed-
+        // move arm (z9 && col13 & 0x4000) to move_toward_target, which steps it east
+        // through the collision chain.
+        let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
+        let x0 = g.canvas.npc_entities[0][4];
+        let y0 = g.canvas.npc_entities[0][5];
+
+        // Caused-by control (R3): an identical world with NO tick does not move.
+        {
+            let g_notick = game_with_moving_npc(16, 16, 5, 5, 6, 5);
+            assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
+        }
+
+        let s = update_npcs(&mut g);
+        assert_eq!(s.active, 1);
+        assert_eq!(
+            g.canvas.npc_entities[0][4],
+            x0 + 4096,
+            "the NPC stepped one tile east toward its target (via move_entity)"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][5], y0,
+            "the y coordinate is unchanged"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][22], -1,
+            "the reached waypoint (col 22) was cleared"
+        );
+    }
+
+    #[test]
+    fn move_arm_is_blocked_by_a_wall_on_the_direct_line() {
+        // Wall the target tile: the path-clearance raycast clips the line, so the arm
+        // diverts to the c.m80g pathfinding boundary (increment 15) rather than walking
+        // into the wall. Catch the boundary and assert the NPC did NOT move.
+        let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
+        g.world.tile_map[5][6] = 0; // clear 0x8000 ⇒ wall tile (6,5)
+        let x0 = g.canvas.npc_entities[0][4];
+
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        std::panic::set_hook(prev);
+
+        assert!(
+            res.is_err(),
+            "a walled direct line reaches the m80g pathfinding boundary"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x0,
+            "the NPC did not move into the walled tile"
+        );
+    }
+
+    #[test]
+    fn move_arm_not_routed_without_the_committed_move_flag() {
+        // R3 control: clear col13 & 0x4000 — the entity is NOT routed to the move arm
+        // (it stays a counted no-op), so it does not move even with a target set.
+        let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
+        g.canvas.npc_entities[0][13] = 0; // no committed-move flag
+        let x0 = g.canvas.npc_entities[0][4];
+        let s = update_npcs(&mut g);
+        assert_eq!(s.deferred, 1, "still counted at the deferred boundary");
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x0,
+            "no committed-move flag ⇒ the move arm is not routed"
+        );
     }
 }
