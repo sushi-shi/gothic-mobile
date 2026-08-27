@@ -2170,6 +2170,20 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "armed weapon range")]
+    fn armed_npc_reaches_the_ranged_weapon_boundary() {
+        // The ranged/projectile attack (task arm 2) has no fully-visible slice: the moment
+        // a linked NPC carries a weapon (col14 >= 0), the z8 tree reads the unmodeled
+        // `c.i`/`c.k`/`c.l` weapon-def tables for its range. This proves that boundary is
+        // reachable and precise (R10) — the ranged path stays deferred until those tables
+        // are modeled.
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g.canvas.npc_entities[0][20] = 0; // bl5 true (linked to the player) ⇒ the z8 tree
+        g.canvas.npc_entities[0][14] = 0; // armed slot 0 ⇒ the weapon-range boundary
+        update_npcs(&mut g);
+    }
+
+    #[test]
     fn unreachable_npc_disengages_and_flees_toward_home() {
         // HEADLINE (c) — a linked NPC whose target is UNREACHABLE and whose anim is idle
         // takes the z8 give-up arm: it drops the target link (col20 low = 0xFFFF) and points
