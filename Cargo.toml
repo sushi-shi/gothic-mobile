@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/gothic-formats",
+    "crates/gothic-content",
     "transliteration/crates/gothic-jvm",
     "transliteration/crates/gothic-me",
 ]
@@ -19,6 +20,15 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 thiserror = "2"
 anyhow = "1"
+# Phase 4a content-import layer (crates/gothic-content). `zip` reads a build's
+# JAR in-process (no shelling out); `png` decodes the sprite PNGs to ARGB; `sha2`
+# content-addresses a build so its reconciled language can be recorded from
+# builds.toml (identity is the payload hash, never the filename — rulebook R10).
+# `deflate` is the only zip codec the JARs use; the heavy default codecs
+# (bzip2/zstd/lzma/xz/aes) are turned off so the build stays lean and offline.
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+png = "0.17"
+sha2 = "0.10"
 
 [profile.release]
 opt-level = 3
