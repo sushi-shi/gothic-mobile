@@ -2499,11 +2499,98 @@ fn build_table_v(g: &mut Game) {
     }
 }
 
-/// `build_level` tail boundary: everything after `a.o()` — `c.m71f`/`c.m75e`/`a.l`,
-/// the remaining ~12 `c.*` builders, the extra progress steps and the region track.
-fn finish_build_level(_g: &mut Game, _n2: i32, _n3: i32) {
-    boundary!("build_level tail after a.o: c.m71f/m75e/a.l + ~12 c.* builders + region track")
+/// `a.c:(II)V` tail (after `a.o()`) — `finish_build_level`. Steps the loading-bar
+/// percent to 100 through the ~13 deep builders, sets the region-music/camera zone
+/// from the level origin, and clears the pending-teleport + paused flags. With this
+/// the whole `build_level` returns, so a live `b.run` runs on into the music tail and
+/// `set_state(6)` — the load task **completes** instead of stopping at a boundary.
+///
+/// The deep builders are recorded as documented **no-op collapses** (D29): each is
+/// the player-spawn / NPC-AI / render / camera init subsystem, which either targets
+/// unmodeled state or reaches the `c` simulation not yet ported. Collapsing them lets
+/// the load complete without a partial guess (R10); their modeled effects (the
+/// player spawn position, NPC combat state, and — the one observable here —
+/// `active_enemy_count`, which the b.run music tail reads to pick combat-vs-region
+/// music) are deferred to their own increments. The modeled scalars (progress, the
+/// region-music zone, `pending_teleport`, `paused`) are ported.
+fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
+    g.level_load_task.progress_percent = 50; // b.f96a = 50 (twice)
+    build_player_spawn(g, n2, n3); // c.m71f(i2, i3)
+    build_npc_states(g); // c.m75e()
+    build_region_track(g); // a.l()
+    build_render_progress(g); // c.a(true, 50, 75)
+    g.level_load_task.progress_percent = 75; // 75 (twice)
+    g.level_load_task.progress_percent = 77;
+    build_particles(g); // c.m()
+    g.level_load_task.progress_percent = 79;
+    build_projectiles(g); // c.R()
+    g.level_load_task.progress_percent = 81;
+    build_spells(g); // c.v()
+    g.level_load_task.progress_percent = 84;
+    build_scripts(g); // c.q()
+    g.level_load_task.progress_percent = 86;
+    build_hud(g); // c.r()
+    g.level_load_task.progress_percent = 88;
+    center_camera(g); // c.ad()
+    g.level_load_task.progress_percent = 90;
+    build_world_nav(g); // a.m47b()
+    g.level_load_task.progress_percent = 93;
+    build_world_paths(g); // a.p()
+    g.level_load_task.progress_percent = 95;
+    build_render_grid(g); // c.a(0, 0, b[0].length*2, b.length*2, true)
+    g.level_load_task.progress_percent = 97;
+    g.level_load_task.progress_percent = 100; // b.f96a = 100
+                                              // switch ((short)((N & -65536) >> 16)) — the level-origin high word selects the
+                                              // region music / camera zone (c.ad field).
+    let zone = ((g.world.level_origin & MASK_HI) >> 16) as i16 as i32;
+    g.canvas.region_music_track = match zone {
+        3 | 5 => 4,
+        4 | 6 => 5,
+        7 => 6,
+        _ => 3,
+    };
+    g.canvas.pending_teleport = -1; // c.f253Q = -1
+    g.canvas.paused = false; // c.y = false
+                             // System.gc() — a no-op (D7).
 }
+
+// The `finish_build_level` deep builders, collapsed to documented no-ops (D29). Each
+// names its recovered method and the subsystem it initializes; ported when that
+// subsystem lands (the player spawn / NPC-AI / render / world-nav increments).
+
+/// `c.m71f:(II)V` — the **player spawn**: set `w[4]/w[5]` to `(tile<<12)+2048`, the
+/// facing `w[30]`, reset the combat locks, run the per-entity animation/inventory
+/// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
+/// the movement path positions the player explicitly; the setter block is unmodeled.
+fn build_player_spawn(_g: &mut Game, _n2: i32, _n3: i32) {}
+/// `c.m75e:()V` — **NPC/AI init**: initialize every `q` (npc) row's combat/anim
+/// state, apply the killed-spawn mask, and count the live hostiles into
+/// `active_enemy_count`. Collapsed (increment 13, the AI sim); its `active_enemy_count`
+/// consequence steers the b.run music branch (documented D29).
+fn build_npc_states(_g: &mut Game) {}
+/// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
+fn build_region_track(_g: &mut Game) {}
+/// `c.a:(ZII)V` — a progress-driven sprite/render staging pass. Collapsed (render).
+fn build_render_progress(_g: &mut Game) {}
+/// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
+fn build_particles(_g: &mut Game) {}
+/// `c.R:()V` — projectile table init. Collapsed (render/sim).
+fn build_projectiles(_g: &mut Game) {}
+/// `c.v:()V` — active-spell table init. Collapsed (sim).
+fn build_spells(_g: &mut Game) {}
+/// `c.q:()V` — script/action-slot init. Collapsed (script sim).
+fn build_scripts(_g: &mut Game) {}
+/// `c.r:()V` — HUD/overlay build. Collapsed (render).
+fn build_hud(_g: &mut Game) {}
+/// `c.ad:()V` — centre the camera on the player (`f166q/f167c` + `k()`). Collapsed
+/// (unmodeled render camera).
+fn center_camera(_g: &mut Game) {}
+/// `a.m47b:()V` — world nav-graph build. Collapsed (unmodeled nav).
+fn build_world_nav(_g: &mut Game) {}
+/// `a.p:()V` — world path/region build. Collapsed (unmodeled).
+fn build_world_paths(_g: &mut Game) {}
+/// `c.a:(IIIIZ)V` — stage the render grid over the whole tile map. Collapsed (render).
+fn build_render_grid(_g: &mut Game) {}
 
 /// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The guard, the
 /// `w[11] != map` transition, the progress/`w[11]` writes, and the `a.a()`/`a.q()`
@@ -2635,13 +2722,15 @@ fn reset_sprite_caches(g: &mut Game) {
     }
 }
 
-/// `load_map` boundary: the two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
-/// `c.a:(IIIIIZ)Z`, the trigger-fire scan over `f200t` that activates a trigger slot
-/// (`f201k`, unmodeled) and reaches the sim (`c.m101g`). Unreached on the live path
-/// (`build_level`'s `finish_build_level` tail boundary fires first).
-fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {
-    boundary!("load_map: c.a(2,…) + c.a(18,…) post-build canvas ops")
-}
+/// `load_map`'s two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
+/// `c.a:(IIIIIZ)Z`, the trigger-fire scan over the trigger table `f200t` that
+/// activates a map-entry trigger slot (`f201k`, unmodeled) and reaches the script
+/// sim (`c.m101g`). These fire scripted map-entry events (cut-scenes, spawns) and
+/// run **inside `load_map`'s swallow-try** in Java. Collapsed to a documented no-op
+/// (D29): the map-entry scripts are the script/trigger increment; nothing between
+/// here and the load-completing `set_state(6)` reads their effect, so collapsing
+/// them (rather than guessing the sim, R10) lets the load task finish.
+fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {}
 
 /// `a.a:(III)Z` — `try_load_map`. RECORDED BOUNDARY: this is the PROCEDURAL MAP
 /// GENERATOR (`c.l`, `a.a(L,I)`, `a.c()/a.j()/a.d()/a.k()/a.h()/…`); it never
@@ -3145,17 +3234,21 @@ mod tests {
     }
 
     #[test]
-    fn build_level_constructs_world_then_reaches_tail_boundary() {
+    fn build_level_constructs_world_and_completes() {
         // A live build_level runs the terrain builders (c.V + the c.n/c.T/c.j
-        // tables) and the entity table, then reaches the finish_build_level tail
-        // boundary. catch_unwind proves the boundary is the LAST step and the world
-        // is fully constructed before it.
-        use std::panic::{catch_unwind, AssertUnwindSafe};
+        // tables), the entity table, and now the finish_build_level tail (the deep
+        // builders collapsed to no-ops, D29) — so it RETURNS, driving progress to
+        // 100 and setting the region-music zone from the level origin.
         let mut g = setup_small_world();
         g.world.tile_map = vec![vec![0i32; 4]; 4]; // 4x4 floor grid for c.V
         g.world.rebuild_tiles = false; // c.S stays null -> occupancy early-returns
-        let res = catch_unwind(AssertUnwindSafe(|| build_level(&mut g, 10, 20)));
-        assert!(res.is_err(), "build_level must reach the tail boundary");
+        g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5
+        build_level(&mut g, 10, 20);
+        // The load-bar reached 100 and the tail scalars were set.
+        assert_eq!(g.level_load_task.progress_percent, 100);
+        assert_eq!(g.canvas.region_music_track, 5); // zone 4 -> 5
+        assert_eq!(g.canvas.pending_teleport, -1);
+        assert!(!g.canvas.paused);
         // c.V transformed the tile grid (every floor cell capped to the max run).
         assert_eq!(g.world.tile_map[0][0], 0x70000000u32 as i32);
         // The build tables were allocated by c.n/c.T/c.j.
