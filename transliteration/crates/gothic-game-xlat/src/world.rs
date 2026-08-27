@@ -1285,10 +1285,20 @@ pub fn read_placement_tables(g: &mut Game, dis: &mut ByteSource) -> Result<(), J
 // Recorded boundaries into the `c` simulation / procedural generator (D17).
 // ===========================================================================
 
-/// `a.o:()V` — `build_entity_table`. RECORDED BOUNDARY: assembles the master
-/// entity table `a.d` from the placement tables (`c.q/c.i/c.n/…`, filled by the
-/// deferred `a.b` sub-parsers) and stamps derived ids via the combat helpers
-/// `a.b:([I)I` / `a.a:([I II)V`. Deferred to increment 4/5.
+/// `a.o:()V` — `build_entity_table`. RECORDED BOUNDARY (increment 10). Now that
+/// the placement decode is complete, its structure is pinned: it allocates the
+/// master entity table `a.d` sized `1 + Σ table lengths`, puts `player_state`
+/// (`c.w`) at `a.d[0]`, then appends each placement table's rows BY REFERENCE in a
+/// fixed order — `npc_entities`(q), `placement_exits`(f118x), `placement_category_0`(i),
+/// `placement_category_1`(n), `placement_objects`(f115l), `placement_items`(f116d),
+/// `placement_category_2`(f121y), `placement_markers`(f122f), then three tables the
+/// placement decode does NOT fill (`c.j`, `c.o`, `c.f244v` — allocated by the level
+/// build / `a.q` reset, still to be mapped) — stamping each row's col 2 (running
+/// index | source index) and a per-source category flag bit into col 3. The copy
+/// loops are pure and portable; the FINAL loop (`for i14: if (d[i14][3] & 0x10000)
+/// == 0 { a.b(row); a.a(row, …) }`) registers each entity into the `c.b` SPATIAL
+/// GRID — the deep boundary. Reached only from `load_map`'s tail, so porting the
+/// copy prefix before the spatial grid + `c.j/c.o/c.f244v` land would orphan it.
 pub fn build_entity_table(_g: &mut Game) {
     boundary!("a.build_entity_table")
 }
