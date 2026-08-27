@@ -1,0 +1,115 @@
+# Reviewed naming — the baseline's Java (Phase 2)
+
+The user chose **decompile + reviewed naming**: there is no separately buildable
+named-Java app. The authority is the machine-checked ledger
+`java/reconstruction/symbols.toml` (obfuscated `class.member` → semantic name,
+each with evidence + confidence). This doc summarizes it and gives the
+transliteration order. Naming is assigned from **shape and behavior, never the
+obfuscated letter** (rulebook R10); every named member is verified to be a real
+`(obf, descriptor)` pair in the baseline bytecode by
+`tools/java/validate_symbols.py`.
+
+Evidence base: the jadx + cfr decompile in git-ignored
+`_reference/decompiled/handygames_en_v10/` (regenerate with `just decompile`),
+cross-checked against `javap`. The arithmetic each method must reproduce is
+pinned separately from the class bytes in `_reference/numeric-shapes.json`
+(rulebook R8; `tools/java/validate_numeric_shape.py`).
+
+## Class roles
+
+| Obf. | Semantic | Role (evidence) |
+| ---- | -------- | --------------- |
+| `HG` | **GameShell** | MIDlet application shell: lifecycle, RMS save/load, the MMAPI **sound engine**, `.lng` **localization**, and the **HUD/menu/dialogue** presentation layer. (`extends MIDlet`, `CommandListener`+`PlayerListener`; the JAD `MIDlet-1` names it.) It is far more than a shell — the player-facing chrome and audio live here. |
+| `c`  | **GameCanvas** | The engine: `FullCanvas` **game loop** (~110 ms tick), **state machine**, tile/sprite/**model renderer**, key **input**, entity + **AI** + combat sim, and save-payload serialization. The ~151 KB core. (`extends FullCanvas implements Runnable`.) |
+| `a`  | **World** | World/level **data-pack loader** (reads the extension-less `"d"` pack), the **entity + item model**, and combat/interaction math. Owns the master entity table and tile map. (No lcdui/media/rms; pure logic.) |
+| `b`  | **LevelLoadTask** | One-shot `Runnable` worker that loads a map off the paint thread (or runs one deferred canvas op) and reports a 0→100 progress percentage. Byte-shape identical across every official build. |
+| `d`  | **BackgroundTicker** | `Thread` that every ~110 ms fires due sound expiries, drains the queued sound commands, and services the audio pause. |
+
+**Evidence correction to the Phase-1 CLASS_MAP guess:** `a` is *not* the “`.mdl`
+interpreter”. `a` parses the `"d"` world pack; the `.mdl` model reader is
+`c.load_model` (`c.c:(I)V`), consumer of the format lane-b is reversing. The
+CLASS_MAP’s “pure data/model logic, no J2ME API” holds (it reaches resources only
+through the classloader).
+
+## Naming coverage
+
+Verified by `validate_symbols.py` (all resolve to real bytecode members):
+
+| Class | Fields named / total | Methods named / total | Method confidence (high/med/low) |
+| ----- | -------------------: | --------------------: | -------------------------------- |
+| `HG`  | 47 / 89  | 62 / 101 | 48 / 14 / 0 |
+| `c`   | 51 / 249 | 81 / 305 | 59 / 22 / 0 |
+| `a`   | 2 / 81   | 12 / 99  | 7 / 5 / 0   |
+| `b`   | 8 / 8    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
+| `d`   | 5 / 5    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
+| **Σ** | **113 / 432** | **161 / 515** | **120 / 41 / 0** |
+
+Fully named: the whole MIDlet **lifecycle**, **save/load** (RMS + int-array
+serialization), **localization** (`{MAIN, DIALOGUE_INITRIA, DIALOGUE_KHORINIS,
+DIALOGUE_MISC, QUESTS}`, the load policy `{1,2,2,2,2}`, the `.lng` decoder, the
+`TEXT_BREAK_CHARS` glyph array), the **sound engine**, `c`’s **loop / paint /
+input / state / loaders / save**, `a`’s **loader + level-build + model surface**,
+and all of `b`/`d`.
+
+## Recommended transliteration order
+
+Port bottom-up so a callee is always already ported; consult
+`_reference/numeric-shapes.json` (R8) and `symbols.toml` before each method.
+
+1. **HG leaf primitives** — `random_in_range/below/nonnegative`,
+   `open_resource_stream`; then **RMS save/load**
+   (`save_slot_openable`, `read/write_save_record`, `begin/flush/read` buffers,
+   `read_int_array`, `write_int_array`); then **localization**
+   (`load_language_descriptor`, `select_language`, `refresh_language_tables`,
+   `load_language_table`, `decode_lng_string`, `localized_text`). Few cross-class
+   deps; unblocks everything.
+2. **HG sound engine** (`build_sound_bank`, `init_audio`,
+   `allocate_audio_player`, `start_sound`, `stop_player`, `request_sound`,
+   `channel_for_sound`, `sound_state`, `pause/resume_all_sounds`), then the tiny
+   **`b`** and **`d`** (they only call into it and into `a`’s loader).
+3. **`a` — World** — `load_map`, `read_map_section`,
+   `read_packed_int_table` (an R8 per-operand-widening site — port straight from
+   the numeric shape), the `"d"`-pack section parsers, `build_entity_table`,
+   `build_level`, `entity_display_name`, `entity_value`.
+4. **`c` in evidence-grouped chunks:** (a) state + loop skeleton
+   (`set_state`/`enter_state`/`update_by_state`/`main_loop`/`paint`/
+   `render_frame`); (b) input (`keyPressed`/`keyReleased`/`process_key_edges`/
+   `is_action`); (c) loaders (`load_master_data`, `alloc_core_arrays`,
+   `init_sprite_atlas`, `load_sprite_frame`, `load_model`, `load_flagged_sprites`);
+   (d) rendering (`render_world`, `render_tile`, `render_model`,
+   `blit_tile_buffer`, `scroll_tile_cache`, `draw_string_clipped`); (e) world sim
+   (`update_player`, `update_camera`, `update_projectiles`, `update_particles`,
+   `update_spells`, `run_scripts`); (f) **last, the biggest chunks**:
+   `update_npcs` (the ~6k-line AI switch) and `run_script_action` (the script
+   interpreter), plus combat math + entity accessors.
+
+## Open naming questions
+
+- **`a`’s remaining ~87 methods** are combat/interaction sub-helpers and `"d"`-
+  pack section parsers not individually named yet; the section parsers all follow
+  the `X(DataInputStream)` shape and fill `c.*` tables (name during Phase-3
+  porting alongside FORMATS.md).
+- **`c` scratch/layout fields**: the conversation/message state machine, the
+  quick-item wheel layout ints, and several cursor/scroll ints are unnamed
+  (low value until their screens are ported).
+- **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
+- **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
+  `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator
+  capture.
+- **Cross-fork transfer**: names hold **verbatim** for `pl_en_v10` (byte-
+  identical code). For the `ru`/`de` forks the shapes overlap 0.72–1.0 (Phase 1)
+  but bodies are recompiled; a shape-diff pass should confirm each member’s
+  identity before reusing a name there.
+
+## Gates (this phase)
+
+| Gate | Command | Can-fail proof |
+| --- | --- | --- |
+| Numeric-shape authority (R8) | `python3 tools/java/validate_numeric_shape.py --check` | `python3 tools/java/validate_numeric_shape.py --self-test` |
+| Symbols ledger integrity (R10/R14) | `python3 tools/java/validate_symbols.py --check` | `python3 tools/java/validate_symbols.py --self-test` |
+
+Both are also covered by `tools/tests/` (each assertion paired with a negative
+control). Recommended `just` recipes to wire (I do not edit the Justfile):
+`numeric-shape` → `validate_numeric_shape.py && validate_numeric_shape.py --check`;
+`numeric-shape-canfail` → `--self-test`; `symbols` → `validate_symbols.py`;
+`symbols-canfail` → `validate_symbols.py --self-test`; add all four to `check`.

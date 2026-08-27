@@ -41,6 +41,13 @@ house rule from commit 1:
 | Originals provenance | `just originals-verify` | `just originals-verify-canfail` |
 | Java classification | `just classify` | `just classify-canfail` |
 | Resource catalog | `just catalog` | `just catalog-canfail` |
-| Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 15 tests, each paired with a negative control |
+| Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 24 tests, each paired with a negative control |
+| Numeric-shape authority (R8) | `python3 tools/java/validate_numeric_shape.py --check` | `python3 tools/java/validate_numeric_shape.py --self-test` |
+| Symbols ledger integrity (R10/R14) | `python3 tools/java/validate_symbols.py --check` | `python3 tools/java/validate_symbols.py --self-test` |
 
 New gates append a row here and a can-fail proof beside them.
+
+Recommended `just` recipes for the two Phase-2 gates (the Justfile is owned
+elsewhere; wire these into it and into `check`): `numeric-shape` runs the
+generator then `--check`; `numeric-shape-canfail` runs `--self-test`; `symbols`
+runs `--check`; `symbols-canfail` runs `--self-test`.
