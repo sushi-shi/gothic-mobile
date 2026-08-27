@@ -14,6 +14,10 @@
 
 use thiserror::Error;
 
+pub mod lng;
+pub mod mdl;
+pub mod pack;
+
 /// A bounded reader over an in-memory resource blob.
 ///
 /// All reads are checked; running off the end returns [`FormatError::Truncated`]
@@ -72,6 +76,48 @@ impl<'a> Reader<'a> {
     pub fn u16_be(&mut self) -> Result<u16, FormatError> {
         let b = self.take(2)?;
         Ok(u16::from_be_bytes([b[0], b[1]]))
+    }
+
+    /// Little-endian u16. The `.lng` string tables and the packs' width/count
+    /// fields are little-endian, unlike the `.mdl`/image-pack headers which are
+    /// big-endian — so both orders are needed across the corpus.
+    pub fn u16_le(&mut self) -> Result<u16, FormatError> {
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    /// Big-endian u32 (Java `DataInput` order).
+    pub fn u32_be(&mut self) -> Result<u32, FormatError> {
+        let b = self.take(4)?;
+        Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    /// Advance the cursor by `n` bytes, or fail if fewer remain.
+    pub fn skip(&mut self, n: usize) -> Result<(), FormatError> {
+        self.take(n).map(|_| ())
+    }
+
+    /// Seek to an absolute offset, failing if it is past the end of input.
+    pub fn seek(&mut self, at: usize) -> Result<(), FormatError> {
+        if at > self.data.len() {
+            return Err(FormatError::Truncated {
+                at: self.data.len(),
+                needed: at - self.data.len(),
+                have: 0,
+            });
+        }
+        self.pos = at;
+        Ok(())
+    }
+
+    /// Total length of the underlying blob.
+    pub fn len(&self) -> usize {
+        self.data.len()
+    }
+
+    /// Whether the underlying blob is empty.
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
     }
 
     /// Big-endian i32 (Java `DataInput` order).
