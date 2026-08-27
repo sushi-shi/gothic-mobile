@@ -571,6 +571,39 @@ pub fn draw_sprite_frame(g: &Game, gfx: &mut Graphics, x: i32, y: i32, sprite: i
     draw_sprite(g, gfx, x, y, sprite, 0, frame, 0, 0, 0);
 }
 
+/// `c.b:(IIIIIILjavax/microedition/lcdui/Graphics;)V` — the WORLD-space sprite
+/// blit. `x`/`y` are world pixels; the method translates them by the camera
+/// (`- f166q` / `- f167c`) then forwards to [`draw_sprite`] (via the `c.a` 6-int
+/// overload, `i8 = i9 = 0`). The in-world paint (`c.q`/`c.d`) draws the player
+/// and entities through this. `frame` is the frame index (`* 7` stride) and
+/// `transform` the Nokia manipulation (identity only here; a non-zero transform
+/// is reference-gated inside `draw_sprite`, R10/D23). `i5` is the ignored scale
+/// slot. Shape `[isub, isub]` (the two camera subtractions).
+#[allow(clippy::too_many_arguments)]
+pub fn blit_sprite_world(
+    g: &Game,
+    gfx: &mut Graphics,
+    x: i32,
+    y: i32,
+    sprite: i32,
+    i5: i32,
+    frame: i32,
+    transform: i32,
+) {
+    draw_sprite(
+        g,
+        gfx,
+        x.wrapping_sub(g.canvas.camera_x),
+        y.wrapping_sub(g.canvas.camera_y),
+        sprite,
+        i5,
+        frame,
+        transform,
+        0,
+        0,
+    );
+}
+
 /// `c.a:(IIIIIILjavax/microedition/lcdui/Graphics;)V` — the 7-arg entry: `x, y,
 /// sprite, i5, frame, transform`. Used by the menu background for a mirrored
 /// divider (`transform = 2`), which is reference-gated.

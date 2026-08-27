@@ -1459,7 +1459,7 @@ fn combat_position(g: &Game, er: EntityRef) -> i32 {
 /// stored anchor (cols 4/5); the rest project the packed tile position (col 0)
 /// into fixed point, offset by the sprite anchor (cols 5, `0x1000` rows) or the
 /// half-cell centre (2048).
-fn entity_point(row: &[i32]) -> [i32; 2] {
+pub fn entity_point(row: &[i32]) -> [i32; 2] {
     if row[3] & 2048 != 0 {
         return [
             row[4].wrapping_add(row[6]) >> 1,
@@ -3328,13 +3328,33 @@ fn build_vertical_runs(g: &mut Game) {
 }
 
 /// `c.K:()V` — (re)allocate the camera tile-cache Image buffer and its tile dims.
-/// Every target (`X`/`f134s` camera tile extents, `f132a`/`f133a` the mutable
-/// buffer Image + its Graphics, `H`/`af`/`f135a` scroll scratch) is unmodeled
-/// render state, so this collapses to a no-op (D28): a device-Image tile cache
-/// belongs to the render increment (gothic-me has no mutable
-/// `Image.createImage(w, h)` yet), and none of these fields affect the constructed
-/// world the level build produces.
-fn alloc_camera_tile_buffer(_g: &mut Game) {}
+/// Realized in increment 19 (was collapsed under D28): the cache extents `X`/`s`
+/// = `screen/tile + 2` (`java_div`, R8), a mutable `gothic-me` Image sized
+/// `X*tile_w × s*tile_h`, and the scroll scratch reset (`H`/`af` = -1, the
+/// full-redraw flag `f135a` = true). Java also caches `f132a.getGraphics()` in
+/// `f133a`; the port draws through a transient Graphics per refresh instead
+/// (same observable), so no Graphics handle is stored. `System.gc()` is a no-op
+/// (D7). Numeric shape `[idiv, iadd, imul]`.
+pub fn alloc_camera_tile_buffer(g: &mut Game) {
+    // X = aC / a.i + 2;  s = l / a.p + 2;
+    let cols = java_div(g.canvas.screen_width, g.world.tile_w)
+        .unwrap()
+        .wrapping_add(2);
+    let rows = java_div(g.canvas.screen_height, g.world.tile_h)
+        .unwrap()
+        .wrapping_add(2);
+    g.canvas.cache_cols = cols;
+    g.canvas.cache_rows = rows;
+    // f132a = Image.createImage(X * a.i, s * a.p);  f133a = f132a.getGraphics();
+    let w = cols.wrapping_mul(g.world.tile_w);
+    let h = rows.wrapping_mul(g.world.tile_h);
+    g.canvas.tile_buffer = Some(gothic_me::Image::create_mutable(w, h));
+    g.canvas.tile_buffer_gfx = None;
+    // H = -1;  af = -1;  f135a = true;
+    g.canvas.cache_col_origin = -1;
+    g.canvas.cache_row_origin = -1;
+    g.canvas.cache_dirty_full = true;
+}
 
 /// `c.n:()V` — allocate the `table_j` build table (`c.j: new int[1 + npc.len][15]`),
 /// every cell -1 except col 3 = `0x10000` (the flag that makes `build_entity_table`
