@@ -969,6 +969,33 @@ mod tests {
     }
 
     #[test]
+    fn blocked_far_target_diverts_to_m80g_and_gives_up_when_unlinked() {
+        // A waypointed creature with NO acquired link (col20 = -1, acquire suppressed)
+        // toward a distant target whose direct line is walled and whose target tile is
+        // occupancy-blocked: move_toward_target's top los_clear divert enters m80g, which
+        // (col20 < 0) clears the waypoint and returns — the creature stays put, no panic.
+        let mut g = game_with_far_target_npc(20, 20, 5, 5, 7, 5, 4096);
+        g.canvas.npc_entities[0][20] = -1; // no AI link (z8 false)
+        g.canvas.npc_entities[0][13] = 0x20000; // suppress the acquire scan; z9 from col22
+        g.world.tile_map[5][6] = 0; // wall the direct line ⇒ los_clear clips ⇒ m80g
+                                    // Occupancy-block the double-resolution target tile (s2, s3) = (14, 10) in c.S.
+        let idx = (10 * 20 * 2 * 3 + 14 * 3 + 2) as usize; // occupancy_index(10, 14, 20)
+        g.canvas.tile_render[idx] = 0x8000; // bits 14-15 = wall
+
+        let x0 = g.canvas.npc_entities[0][4];
+
+        update_npcs(&mut g); // must not panic
+        assert_eq!(
+            g.canvas.npc_entities[0][4], x0,
+            "the creature did not move into the blocked/walled target"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][22], -1,
+            "m80g gave up (col20 < 0) and cleared the waypoint"
+        );
+    }
+
+    #[test]
     fn move_arm_steps_the_npc_toward_its_target() {
         // NPC at (5,5), target one tile east (6,5). update_npcs routes the committed-
         // move arm (z9 && col13 & 0x4000) to move_toward_target, which steps it east

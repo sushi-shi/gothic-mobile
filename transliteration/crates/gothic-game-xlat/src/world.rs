@@ -2643,6 +2643,78 @@ fn can_occupy_tile(g: &mut Game, i2: usize, i3: i32, i4: i32, i5: i32, z2: bool,
     b2 == i2 as i32 || i10 < 0 || i10 < i3 || i10 > i3
 }
 
+/// `c.m80g:(I)Z` — `pathfind_divert`, the A* detour `move_toward_target` falls back to
+/// when the straight line to the target is clipped (or a far step lands on a blocked
+/// tile). **Ported (the reachable prefix + the `col20 < 0` clean give-up):** the per-node
+/// A* working-state clear over the `c.S` grid (the `+1` slot), the occupancy re-stamp of
+/// the mover ([`register_in_occupancy_grid`]) and — for a player-linked creature — the
+/// player, the mover's combat tile, and the target-tile occupancy gate
+/// ([`can_occupy_tile`]). When the target tile is blocked and the creature has **no AI
+/// link** (`col20` low `< 0`), it gives up: clear the `col 22` waypoint and return `false`
+/// (the mover stays put). **Boundaries (increment 16):** the give-up trigger 14; the
+/// `c.m79f` flee/reposition search taken when a *linked* creature's target is blocked; and
+/// the A* search loop itself (`c.a(IIIIIIII)`/`c.e(III)` node writes, `a.b(II)` parent
+/// follow) plus its SUCCESS path-commit (`m81b` + the `f123b` patrol-path build). Reached
+/// from [`move_toward_target`]'s top `los_clear` divert and its far-step revert.
+///
+/// R8: the grid sweep and `occupancy_index` are the faithful `row*dim0*2*3 + col*3 + n`;
+/// every `(short)` narrow is `as i16 as i32`.
+fn m80g(g: &mut Game, i2: usize) -> bool {
+    let dim0 = g.world.dim0; // a.r
+    let dim1 = g.world.dim1; // a.F
+                             // Clear the per-node A* working state (S[+1] high half) across the double-res grid.
+    let mut i3 = 0i32;
+    while i3 < dim1.wrapping_mul(2) {
+        let mut i4 = 0i32;
+        while i4 < dim0.wrapping_mul(2) {
+            let idx = (i3
+                .wrapping_mul(dim0)
+                .wrapping_mul(2)
+                .wrapping_mul(3)
+                .wrapping_add(i4.wrapping_mul(3))
+                .wrapping_add(1)) as usize;
+            g.canvas.tile_render[idx] &= 0xFFFF; // & 65535 (the `| 0` is a no-op)
+            i4 += 1;
+        }
+        i3 += 1;
+    }
+    register_in_occupancy_grid(
+        g,
+        EntityRef {
+            src: EntitySource::Npc,
+            row: i2,
+        },
+        true,
+    ); // b(q[i2], true)
+    if ((g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32) == 0 {
+        register_in_occupancy_grid(g, PLAYER, true); // b(w, true)
+    }
+    let ib = entity_combat_tile(g, &g.canvas.npc_entities[i2].clone()); // b(q[i2])
+    let s2 = (g.canvas.npc_entities[i2][22] & 0xFFFF) as i16 as i32;
+    let s3 = ((g.canvas.npc_entities[i2][22] & MASK_HI) >> 16) as i16 as i32;
+    if !can_occupy_tile(g, i2, 1, s2, s3, true, false) {
+        if ((g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32) < 0 {
+            // No AI link — give up on the (unreachable) waypoint.
+            if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+                g.canvas.npc_entities[i2][13] &= !0x10000;
+                g.canvas.npc_entities[i2][13] &= !0x20000;
+                boundary!("c.m80g give-up trigger 14 (c.a(14,…)) (increment 16)")
+            }
+            g.canvas.npc_entities[i2][22] = -1;
+            return false;
+        }
+        // A *linked* creature whose target tile is blocked repositions via m79f.
+        boundary!("c.m80g m79f flee/reposition search on a blocked linked target (increment 16)")
+    }
+    // The A* open/closed search over the S node grid — the c.a(IIIIIIII)/c.e(III) node
+    // writes, the a.b(II) parent-follow, and (on success) the m81b patrol-path commit.
+    let _ = ib;
+    boundary!(
+        "c.m80g A* search loop (c.a(IIIIIIII)/c.e(III)/a.b(II) node helpers + m81b commit) \
+         (increment 16)"
+    )
+}
+
 /// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
 /// straight-line move-toward-target arm the flag-gated tree routes to. **Ported:** the
 /// col-22 target centre (double-resolution tile → fixed point, `<<11`), the [`los_clear`]
@@ -2689,7 +2761,8 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     // The pathfinding gate: a clipped line to the target diverts to `c.m80g`.
     let mut f173e = [0i32; 2];
     if los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2 {
-        boundary!("c.m80g pathfinding divert on a clipped line to target (increment 15)")
+        m80g(g, i2);
+        return;
     }
     // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
     let i12 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
@@ -2730,7 +2803,8 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
             link_entity(g, er); // a.a(q[i2])
             let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
             set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
-            boundary!("c.m80g pathfinding divert on a blocked far step (increment 16 batch 3)")
+            m80g(g, i2);
+            return;
         }
         link_entity(g, er); // a.a(q[i2])
         let iface = facing(f171y[0], f171y[1]); // m87b(f171y[0], f171y[1])
