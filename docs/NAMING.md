@@ -89,10 +89,15 @@ Port bottom-up so a callee is always already ported; consult
   header section parsers (`read_entity_defs` + `read_def_r/c/e/p/h/u/g` +
   `read_sprite_defs`) and the ten placement sub-parsers (`read_placement_tables`
   and `read_placement_creatures/objects/items/category/exits/markers/triggers/
-  blobs`). The placement roles are inferred from the target `c.*` table + parse
-  shape (low/medium confidence — pin them when class `c`'s field identities are
-  resolved). `a`’s remaining ~70 methods are the combat/interaction math and the
-  procedural map generator (`try_load_map`'s callees), unnamed until increment 4+.
+  blobs`). **Increment 8:** six placement sub-parsers are ported and their target
+  `c.*` table identities pinned by descriptor (`trigger_table` `c.t:[[I`,
+  `placement_blobs` `c.b:[[B`, `placement_objects` `c.l:[[I`, `placement_items`
+  `c.d:[[I`, `placement_markers` `c.f:[[I`, `creature_aux` `c.b:[[I`; creatures
+  reuse `npc_entities` `c.q`), plus the helper `creature_init` (`c.c:(I)I`) and
+  the clear helper `clear_placement_table` (`c.a:([[I)V`). The category (`c.i`/
+  `c.n`/`c.y`) and exits (`c.x`) tables + `a`’s combat/interaction math and the
+  procedural map generator (`try_load_map`'s callees) stay unnamed/boundary until
+  increment 9+.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

@@ -566,6 +566,81 @@ and `paint_last_drawn_row` (`HG.d:I`) stay behavioral (no nav consumer yet).
   code and a non-nav key leaves the selection put; and the same two ticks with NO
   routed key do not move it — so the "moved" assertion is proven caused by the key.
 
+## Increment 8 (Phase 3)
+
+The **level build — placement decode (D16), ported in part.** `read_placement_tables`
+(`a.b`) sequences ten per-map sub-parsers over the map body after the tile table,
+in the fixed order `f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2), n, k, j`. This
+increment ports the SIX whose reach stops at the parse surface + owned def/bitmask
+tables (no spatial grid, no def-lookup helper); the four interleaved category/exit
+parsers stay precise boundaries.
+
+### a — placement sub-parsers ported (D16 partial retirement)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `a.f:(DIS)V` | `read_placement_creatures` | ported | 32-col `c.q` (`npc_entities`) + jagged `c.f123b` (`creature_aux`). Variable-width record: def idx, spawn tile (`b*4096+{2048,4095}`), packed def size (`pack_lo_hi`), AI/state idxs, flag bits, two opcode-selected 2-slot operands (R10 closed switch {2,3,5,default}), the seeded init stat, a class byte; bumps `a.B/J/l/K/n`/`f57c`; applies `c.f125s` (`enemies_killed_mask`) killed-spawn fixups. Calls `creature_init`. |
+| `c.c:(I)I` | `creature_init` (jadx `m84c`) | ported | col-19 initial stat: 0 without def flag `0x800` else base + six `HG.e` draws scaled by def col 12; bumps `a.J`. Divisors 5/20 constant → plain `/`. shape `[iand,idiv,idiv,ishr,iadd,…]`. |
+| `a.g:(DIS)V` | `read_placement_objects` | ported | 7-col `c.f115l` (`placement_objects`), sized `count + tally_j + 15`; `c.O` (`level_bitmask_o`) flag. |
+| `a.a:(DIS)V` | `read_placement_items` | ported | 6-col `c.f116d` (`placement_items`), sized `count + tally_n`; stamps `a.j` (`placement_item_count`); `c.K` flag. |
+| `a.n:(DIS)V` | `read_placement_markers` | ported | 6-col `c.f122f` (`placement_markers`), sized exactly `count`; `c.f126p` (`level_bitmask_p`) flag. |
+| `a.k:(DIS)V` | `read_placement_triggers` | ported | 7-col `c.f200t` (`trigger_table`); opcode byte selects a closed-set variable-width operand read (R10). Pure. |
+| `a.j:(DIS)V` | `read_placement_blobs` | ported | `c.f199b` (`placement_blobs`), `count` length-prefixed `byte[]` (`Vec<i8>`). Pure. |
+| `c.a:([[I)V` | `clear_placement_table` (jadx `m55a`) | ported | seeds cols 0/4 = -1 across the object/item/marker tables. |
+
+### a — placement sub-parsers still boundary (increment 9)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `a.a:(DIS,I)V` | `read_placement_category` | boundary | thrice (n=0/1/2 → `c.i`/`c.n`/`c.f121y`); the per-record helper `a.a:(IZ[I)V` reaches `c.a:([I)[I` (def lookup) + `c.m49c`. |
+| `a.h:(DIS)V` | `read_placement_exits` | boundary | 11-col `c.f118x`; per-record byte framing is fixed (9 B) but derives values via `HG.e` (RNG), `c.m98a`/`c.m114h`, and the `sprite_meta` (`c.f175b`) / `def_w` lookups. shape has `idiv`/`irem`/`i2b`. |
+
+`read_placement_tables` (`a.b`) stays the **D16 no-op** — its 4th–7th callees
+(category ×2, exits, category) interleave before `n/k/j`, so the ten-parser
+sequence cannot be wired byte-exactly until category + exits land. `read_map_section`
+returns its tile table on the next line, so the grid is unchanged and the oracle
+drives the ported prefix directly from the post-tile cursor.
+
+### New owner fields (R4)
+
+`GameCanvas` gained the six per-map placement tables — `placement_objects` (`c.f115l`),
+`placement_items` (`c.f116d`), `placement_markers` (`c.f122f`), `trigger_table`
+(`c.f200t`), `placement_blobs` (`c.f199b`), `creature_aux` (`c.f123b`) — each keyed
+to its `(obf, descriptor)` and **promoted to `symbols.toml`** (`creatures` reuse
+`npc_entities` = `c.q`). `creature_init` (`c.c:(I)I`) is a new named `c` method.
+`World` gained `placement_item_count` (`a.j:I`, init 0) — a behavioral home like
+the placement tallies (write-here, read by the not-yet-ported HUD), recorded here
+rather than in `symbols.toml`. `validate_symbols --check` = **373** named members.
+
+### Field-home resolutions (R8, one owner each)
+
+The collapsed `c` letters resolve by descriptor: `c.t` is three fields — the def-`g`
+tally (`I` = `def_g_count_type0`), the level bitmask (`[I` = `level_bitmask_t`), and
+the trigger table (`[[I` = `trigger_table`); `c.b` is `placement_blobs` (`[[B`) vs
+`creature_aux` (`[[I`) vs `splash_image` (`Image`); `c.f`/`c.l`/`c.d` likewise split
+the placement table (`[[I`) from the font/map-id/def-`c` homes. The read_map_section
+bitmask allocation order pins `c.f124n/O/f125s/K/t/M/J/f126p` →
+`level_bitmask_n/o` + `enemies_killed_mask` + `level_bitmask_k/t/m/j/p`.
+
+### Increment 8 verification
+
+- **Constructed-world oracle** (`tests/level_build.rs`, needs `_originals`): loads
+  the real `"d"`, runs `read_pack_header` + `read_map_section` (which leaves the
+  cursor at the placement start — `a.b` is the no-op), then drives the ported
+  prefix creatures→objects→items over the REAL placement bytes of four sampled maps
+  (0/1/71/143). Cross-checks vs `gothic_formats::dpack`: the tile grid cell-for-cell
+  and the creature count == dpack's raw first placement byte (map-body boundary
+  agreement). dpack decodes no section, so internal framing is checked structurally
+  — every decoded creature's def index (col 11, the first byte of each variable-width
+  record) is a valid `npc_defs` row across all four maps. **Proven red** by a
+  one-extra-byte-per-record misframe; the negative control perturbs the count byte
+  and asserts the built creature count changes. Fails loudly if `_originals` absent.
+- **Unit tests** (`world.rs`, hermetic synthetic blobs): each sub-parser's field
+  packing + sizing; the trigger opcode-width switch (the default-arm no-operand row
+  is the framing control); signed-byte blob preservation; the bitmask-driven
+  `0x10000` flag (set vs clear bit control); `creature_init` gates on `0x800` and
+  bumps `tally_j` (a control asserts no bump without the flag).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -638,8 +713,13 @@ observable result is unchanged for valid inputs.
   then `return`s the tile table on the very next line, so `read_placement_tables`
   is modeled as a NO-OP: the returned tile grid is byte-identical to a full
   placement decode (verified by the oracle). The placement bytes are left
-  unconsumed — harmless, since the method returns immediately. Deferred to
-  increment 4.
+  unconsumed — harmless, since the method returns immediately. **Increment 8
+  update:** six of the ten sub-parsers are ported (creatures/objects/items/
+  markers/triggers/blobs; see the Increment 8 ledger) and exercised over the real
+  pack by `tests/level_build.rs`. `read_placement_tables` itself stays the no-op
+  because the unported category (`a.a:(DIS,I)V`) and exits (`a.h`) interleave
+  before `n/k/j` in stream order — wiring the full sequence (and asserting
+  whole-body byte-exact consumption) waits on those two, in increment 9.
 - **D17 — `c`-simulation / generator boundaries.** `set_state`'s dispatch arms for
   states 1/2/5, `load_map`'s post-guard tail, `try_load_map` (the procedural
   generator), `map_exists`, `build_entity_table`, and `build_level` call deep into
@@ -794,25 +874,32 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 7 ported the **input path** (`input.rs`, `shell_menu.rs` nav): the
-key-edge machine + the menu navigation make the painted main menu interactive —
-a DOWN key through the `gothic-me` queue moves the selection and repaints
-(`tests/menu_input.rs`). The surviving fronts, **recommended order**:
+Increment 8 ported **six of the ten placement sub-parsers** (`a.f/g/a/n/k/j` +
+`creature_init`), decoding creatures/objects/items/markers/triggers/blobs of a
+real map into the runtime tables and validating them over the real `"d"` pack
+(`tests/level_build.rs`). The surviving fronts, **recommended order**:
 
-- **The menu-action path (`menu_action` / `HG.q:(I)V`) — the recommended next
-  step.** It is the one boundary the input increment created and is directly on
-  the user's path: `select_menu_row` on an action row (101/105/106/109) and the
-  soft keys already route into it. Porting its menu-only arms (close/back:
-  cases 3/6/8/11) and recording the New Game / Continue / settings arms as precise
-  `set_state`/level-load boundaries lets the main menu *do* something (Options
-  submenu, Exit). New Game (`case 1`) and Continue (`case 5`) then join the level
-  build below.
-- **The level build (unblocks `load_map` + `boot_engine`'s `engine_build`, and the
-  New Game action).** `c.S` (`engine_build`) + `c.s`, then `a.q()` (reset),
-  `c.o()`, `build_level` (`a.c:(II)V`) and its ~20 `c.*` builders,
-  `build_entity_table` (`a.o:()V`) with the combat helpers `a.b:([I)I`/`a.a:([III)V`,
-  and the ten placement sub-parsers behind D16's no-op — the biggest chunk, and
-  what a New Game/Continue ultimately reaches.
+- **Finish the placement decode + wire `read_placement_tables` — the recommended
+  next step.** Port the two interleaved boundaries: `read_placement_category`
+  (`a.a:(DIS,I)V`, thrice) with its per-record helper `a.a:(IZ[I)V` →
+  `c.a:([I)[I` + `c.m49c`, and `read_placement_exits` (`a.h`) with `c.m98a`/
+  `c.m114h`/`HG.e` and the `sprite_meta`/`def_w` lookups (fixed 9-byte records).
+  Then wire `a.b` to call all ten in stream order and retire D16 in full — the
+  headline becomes whole-body byte-exact consumption (`prefix_len ==
+  placement_bytes.len()`, the tile-oracle bar) instead of a structural prefix
+  check. This is directly on top of what increment 8 built.
+- **The level-build driver + entity table (unblocks `load_map` + `boot_engine`'s
+  `engine_build`, and New Game).** `build_level` (`a.c:(II)V`) drives ~20 `c.*`
+  builders and `build_entity_table` (`a.o:()V`) assembles `a.d` from the placement
+  tables via the combat/spatial helpers (`a.b:([I)I`, `a.a:([III)V` → `a.a:([I)`
+  register → `c.b:([IZ)V` spatial grid). Both reach deep `c` and need the spatial
+  grid `c.S` (`tile_render`) + `f59a` allocated first — a larger chunk to sequence
+  after the placement decode is complete.
+- **The menu-action path (`menu_action` / `HG.q:(I)V`).** `select_menu_row` on an
+  action row (101/105/106/109) and the soft keys already route into it. Porting its
+  menu-only arms (close/back: cases 3/6/8/11) and recording New Game / Continue /
+  settings as precise `set_state`/level-load boundaries lets the main menu *do*
+  something. New Game (`case 1`) / Continue (`case 5`) then reach the level build.
 - **The bitmap-atlas TEXT (retires D25 + the remaining D22 text-metrics
   boundaries).** The word-wrap `HG.a:(String,Font,I[,I])` and the atlas glyph
   renderer `c.a(String,…)`/`c.r` — paint the menu LABELS (currently deferred),
@@ -821,12 +908,6 @@ a DOWN key through the `gothic-me` queue moves the selection and repaints
 - **The reference-gated sprite blits (retires D23).** Pin the Nokia
   `DirectGraphics` flip/rotate/scale pixel semantics against the reference, then
   paint the mirrored menu-frame dividers and any transformed sprites.
-- **The level build (unblocks `load_map` + `boot_engine`'s `engine_build`).**
-  `c.S` (`engine_build`) + `c.s`, then `a.q()` (reset), `c.o()`, `build_level`
-  (`a.c:(II)V`) and its ~20 `c.*` builders, `build_entity_table` (`a.o:()V`) with
-  the combat helpers `a.b:([I)I`/`a.a:([III)V`, and the ten placement sub-parsers
-  behind D16's no-op (`a.f/g/a/h/n/k/j`) — retire `read_placement_tables` once the
-  collapsed `c`-field identities resolve.
 
 `try_load_map` (the procedural generator) and `map_exists` are their own larger
 subsystems; sequence them after `c`'s core so their `c.*` callees already exist.

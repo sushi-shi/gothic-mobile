@@ -17,18 +17,33 @@
 //! (`tests/dpack_oracle.rs`) proves they agree (map count, section counts, tile
 //! grids).
 //!
-//! ## Recorded boundaries (increment 4+ — the `c` simulation)
+//! ## The placement decode (increment 8 — retiring D16 in part)
 //!
-//! - `read_placement_tables` (`a.b:(DIS)V`) and its ten sub-parsers
-//!   (`a.f/g/a/h/n/k/j`) decode the per-map entity/item/exit/trigger placement.
-//!   They depend on the `c` simulation (e.g. `c.c(i)`, `c.h`, `HG.e`) and on
-//!   resolving the collapsed `c`-field identities; deferred. Modeled here as a
-//!   NO-OP: `read_map_section` returns its decoded tile table on the line right
-//!   after the `a.b` call, so the no-op does not change the returned grid (D16).
+//! `read_placement_tables` (`a.b:(DIS)V`) sequences ten per-map sub-parsers over
+//! the map body after the tile table. Increment 8 ports the six that do not reach
+//! the `c` simulation's spatial/def-lookup layer: `read_placement_creatures`
+//! (`a.f`, with its one helper `creature_init` = `c.c:(I)I`),
+//! `read_placement_objects` (`a.g`), `read_placement_items` (`a.a:(DIS)V`),
+//! `read_placement_markers` (`a.n`), `read_placement_triggers` (`a.k`), and
+//! `read_placement_blobs` (`a.j`). They fill the runtime placement tables and the
+//! tallies that size them. The `level_build` oracle drives the ported prefix over
+//! the real `"d"` pack (`tests/level_build.rs`).
+//!
+//! ## Recorded boundaries (increment 9+ — the `c` simulation)
+//!
+//! - `read_placement_tables` (`a.b:(DIS)V`) is **not yet wired**: its 4th–7th
+//!   callees — `read_placement_category` (`a.a:(DIS,I)V`, needs the per-record
+//!   helper `a.a:(IZ[I)V` → `c.a([I)[I` + `c.m49c`) and `read_placement_exits`
+//!   (`a.h`, needs `c.m98a`/`c.m114h`/`HG.e` + the sprite-meta table) — are
+//!   unported and interleave between the ported ones in stream order, so the full
+//!   sequence cannot run byte-exactly until they land. It stays the D16 no-op, so
+//!   `read_map_section` returns its tile table unchanged; the ported sub-parsers
+//!   are called directly by the oracle. Increment 9 ports category + exits, wires
+//!   `read_placement_tables`, and asserts whole-body byte-exact consumption.
 //! - `build_entity_table` (`a.o:()V`), `build_level` (`a.c:(II)V`), the level-
 //!   build tail of `load_map`, `try_load_map` (the procedural generator, which
-//!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c`; they
-//!   are recorded boundaries that panic if executed (D17).
+//!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c` (the
+//!   spatial grid `c.b:([IZ)V`, ~20 `c.*` builders); recorded boundaries (D17).
 
 use crate::game::Game;
 use crate::jio::ByteSource;
@@ -611,7 +626,7 @@ pub fn read_map_section(
         let s = dis.read_short()? as i32; // section_len
         if i == n {
             let grid = read_int_table(g, dis, true)?;
-            read_placement_tables(g, dis); // a.b — recorded no-op boundary (D16)
+            read_placement_tables(g, dis); // a.b — still the D16 no-op (not yet wired)
             return Ok(Some(grid));
         }
         dis.skip(s as i64);
@@ -943,18 +958,19 @@ pub fn read_placement_blobs(g: &mut Game, dis: &mut ByteSource) -> Result<(), Ja
 }
 
 /// `a.b:(Ljava/io/DataInputStream;)V` — `read_placement_tables`. RECORDED BOUNDARY
-/// (D16). The ten placement sub-parsers (`a.f/g/a/h/n/k/j`) decode per-map
-/// entity/item/exit/trigger placement and depend on the `c` simulation and the
-/// collapsed `c`-field identities; deferred to increment 4. Modeled as a no-op:
-/// [`read_map_section`] returns its tile table on the line immediately after this
-/// call, so the returned grid is identical to a full placement decode.
-///
-/// Increment 8: the pure sub-parsers `read_placement_triggers` (`a.k`) and
-/// `read_placement_blobs` (`a.j`) are ported and unit-tested standalone; the full
-/// sequence is wired here once every predecessor (`a.f/g/a/h/n`) is ported (they
-/// must run in stream order — see the module boundary notes).
+/// (D16), still a NO-OP. It calls its ten sub-parsers in stream order —
+/// `f, g, a(DIS), a(DIS,0), a(DIS,1), h, a(DIS,2), n, k, j`. Increment 8 ported
+/// six of them (`f/g/a(DIS)/n/k/j`, exposed as `read_placement_*`), but the 4th–7th
+/// (`read_placement_category` `a.a:(DIS,I)V`, thrice, and `read_placement_exits`
+/// `a.h`) are unported and interleave BEFORE `n/k/j`, so the full sequence cannot
+/// be wired byte-exactly yet. Left a no-op: [`read_map_section`] returns its tile
+/// table on the line immediately after this call, so the returned grid is
+/// unchanged; the oracle drives the ported prefix directly from that cursor.
+/// Wiring (and whole-body byte-exact consumption) lands with category + exits in
+/// increment 9.
 pub fn read_placement_tables(_g: &mut Game, _dis: &mut ByteSource) {
-    // Intentionally empty — see the doc comment (D16).
+    // Intentionally empty — see the doc comment (D16); category (a.a:(DIS,I)V) and
+    // exits (a.h) must be ported before the ten-parser sequence can be wired.
 }
 
 // ===========================================================================

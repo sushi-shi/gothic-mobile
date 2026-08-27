@@ -1504,6 +1504,45 @@ semantic = "container_contents"
 evidence = "linked-list heads into the world-object table for the open container/shop (barter)."
 confidence = "medium"
 
+# --- fields: per-map runtime placement tables (filled by the a.b sub-parsers
+#     each map load; distinct from the same-letter def tables / bitmasks) -----
+[[classes.c.field]]
+obf = "l"
+descriptor = "[[I"
+semantic = "placement_objects"
+evidence = "7-col object placement table filled by read_placement_objects (a.g), sized count+tally_j+15; distinct from def_p (c.p:[[I) and the map id (c.l:I)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "d"
+descriptor = "[[I"
+semantic = "placement_items"
+evidence = "6-col item placement table filled by read_placement_items (a.a:(DIS)V), sized count+tally_n; distinct from def_c (c.c:[[I)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "f"
+descriptor = "[[I"
+semantic = "placement_markers"
+evidence = "6-col marker placement table filled by read_placement_markers (a.n), sized exactly count; distinct from font_metrics (c.f:[I) and scroll_region_table (c.f:[S)."
+confidence = "low"
+[[classes.c.field]]
+obf = "t"
+descriptor = "[[I"
+semantic = "trigger_table"
+evidence = "7-col trigger table filled by read_placement_triggers (a.k): an opcode byte selects a variable-width operand read; distinct from level_bitmask_t (c.t:[I) and def_g_count_type0 (c.t:I)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "b"
+descriptor = "[[B"
+semantic = "placement_blobs"
+evidence = "raw byte-blob list filled by read_placement_blobs (a.j): count length-prefixed byte arrays read verbatim."
+confidence = "low"
+[[classes.c.field]]
+obf = "b"
+descriptor = "[[I"
+semantic = "creature_aux"
+evidence = "per-creature auxiliary table allocated jagged (new int[count][]) alongside npc_entities by read_placement_creatures (a.f); rows filled by the c sim, not the parser. Distinct from placement_blobs (c.b:[[B) and splash_image (c.b:Image)."
+confidence = "low"
+
 # --- fields: per-level progress bitmasks (all serialized) ------------------
 [[classes.c.field]]
 obf = "D"
@@ -1773,6 +1812,12 @@ descriptor = "(LHG;)V"
 semantic = "construct_canvas"
 evidence = "stores the HG shell reference."
 confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(I)I"
+semantic = "creature_init"
+evidence = "read_placement_creatures calls it per creature to roll the initial derived stat (npc_entities col 19): 0 when the def lacks flag 0x800, else a base plus six HG.e RNG draws scaled from the def magnitude (col 12); bumps tally_j (a.J)."
+confidence = "medium"
 [[classes.c.method]]
 obf = "run"
 descriptor = "()V"
