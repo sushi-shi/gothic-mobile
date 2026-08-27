@@ -1855,12 +1855,45 @@ pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32) {
     reset_level_tables(g); // a.q()
     g.level_load_task.progress_percent = 0; // b.f96a = 0
     g.canvas.player_state[11] = n; // c.w[11] = n
-                                   // try { open "d"; read_pack_header; tile_map = read_map_section; c.o();
-                                   //       build_level; c.a(2,…); c.a(18,…) } catch (Exception) { close }
-    load_map_read_pack(g, n);
-    build_level(g, n2, n3);
-    load_map_enqueue(g, n2, n3);
+    load_map_read_and_build(g, n, n2, n3);
 }
+
+/// `load_map`'s `try { … } catch (Exception) { close }` body — RUNTIME-LIVE. Opens
+/// the `"d"` pack from the resources map (D1: `getResourceAsStream("d")`), runs the
+/// oracle-verified [`read_pack_header`] + [`read_map_section`] into `tile_map`
+/// (`b = a(i2, dis)`), the collapsed blob-event rebuild ([`rebuild_blob_events`],
+/// `c.o`), and [`build_level`]. Any [`JavaError`] (missing `"d"` ⇒ the swallowed
+/// `getResourceAsStream` NPE; a truncated pack ⇒ EOF; map not found ⇒ null grid)
+/// models the Java `catch (Exception)`: the stream is closed (a no-op here) and the
+/// partial state left in place (R10, no panic). The two post-build enqueues stay a
+/// boundary ([`load_map_enqueue`]) but are downstream of `build_level`'s
+/// `finish_build_level` tail boundary, so a live build reaches the tail first.
+fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32) {
+    // new DataInputStream(getResourceAsStream("d")): a missing "d" makes the stream
+    // null and the first read NPEs — swallowed by the enclosing catch (D1).
+    let Some(bytes) = g.shell.resources.get("d").cloned() else {
+        return;
+    };
+    let mut dis = ByteSource::new(bytes);
+    if read_pack_header(g, &mut dis).is_err() {
+        return; // caught (close + leave partial state)
+    }
+    match read_map_section(g, n, &mut dis) {
+        Ok(Some(grid)) => g.world.tile_map = grid, // b = a(i2, dis)
+        Ok(None) => g.world.tile_map = Vec::new(), // map not found -> b = null
+        Err(_) => return,                          // caught
+    }
+    g.level_load_task.progress_percent = 25; // b.f96a = 25
+    rebuild_blob_events(g); // c.o() — collapsed (D28)
+    build_level(g, n2, n3); // c(i3, i4) -> reaches finish_build_level (tail boundary)
+    load_map_enqueue(g, n2, n3); // c.a(2,…); c.a(18,…) — boundary (tail hit first)
+}
+
+/// `c.o:()V` — rebuild the blob-event list `f237a` from `placement_blobs` (`f199b`)
+/// via a bytecode opcode walk. `f237a` is an unmodeled event Vector consumed only by
+/// the unported sim, and [`read_placement_blobs`] already parses the blob bytes
+/// byte-exactly, so this collapses to a no-op (D28).
+fn rebuild_blob_events(_g: &mut Game) {}
 
 /// `load_map` boundary: `c.m133e(3)` enters the loading state (the `c` state machine).
 fn load_map_enter_loading_state(_g: &mut Game) {
@@ -1931,14 +1964,10 @@ fn reset_sprite_caches(g: &mut Game) {
     }
 }
 
-/// `load_map` boundary: open `"d"`, `read_pack_header` + `read_map_section` (both
-/// ported and oracle-verified) into `tile_map`, then `c.o()`. Not runtime-live here
-/// because `load_map_reset` precedes it; wired for the faithful control flow.
-fn load_map_read_pack(_g: &mut Game, _n: i32) {
-    boundary!("load_map: open d + read_pack_header + read_map_section (ported) + c.o()")
-}
-
-/// `load_map` boundary: the two post-build canvas ops `c.a(2,…)` / `c.a(18,…)`.
+/// `load_map` boundary: the two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
+/// `c.a:(IIIIIZ)Z`, the trigger-fire scan over `f200t` that activates a trigger slot
+/// (`f201k`, unmodeled) and reaches the sim (`c.m101g`). Unreached on the live path
+/// (`build_level`'s `finish_build_level` tail boundary fires first).
 fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {
     boundary!("load_map: c.a(2,…) + c.a(18,…) post-build canvas ops")
 }
@@ -2080,12 +2109,39 @@ mod tests {
     #[should_panic(expected = "boundary")]
     fn load_map_past_the_guard_hits_the_c_boundary() {
         // R3 control: a positive slot-12 low short proves the guard has teeth —
-        // execution proceeds into the recorded c-simulation boundary.
+        // with the map slot (w[11]=0) differing from the requested map (3),
+        // execution proceeds into the enter-loading-state (c.m133e) boundary.
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
         load_map(&mut g, 3, 10, 20);
+    }
+
+    #[test]
+    fn load_map_runs_resets_then_swallows_a_missing_pack() {
+        // Past the guard with the map slot already == the requested map (so the
+        // enter-loading-state boundary is skipped), load_map runs the resets and the
+        // w[11] write, then opens "d". With no "d" resource the getResourceAsStream
+        // NPE is swallowed (D1) and load_map returns WITHOUT panicking, leaving the
+        // reset state — proof the reset + read-and-build path is runtime-live.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[12] = 1; // past the guard
+        g.canvas.player_state[11] = 3; // == requested map -> skip enter-loading-state
+                                       // Seed some level state the reset must clear.
+        g.canvas.npc_entities = vec![vec![0i32; 32]];
+        g.world.dim0 = 8;
+        g.canvas.region_music_track = 1;
+        assert!(!g.shell.resources.contains_key("d"));
+
+        load_map(&mut g, 3, 10, 20); // must not panic (missing "d" swallowed)
+
+        // The reset ran: dims cleared, the seeded table cleared, region music = 3.
+        assert_eq!(g.world.dim0, -1);
+        assert!(g.canvas.npc_entities.is_empty());
+        assert_eq!(g.canvas.region_music_track, 3);
     }
 
     /// Build a small world (dim 4x4) from a synthetic player + one creature + one
