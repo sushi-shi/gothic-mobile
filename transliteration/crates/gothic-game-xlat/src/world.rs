@@ -618,12 +618,80 @@ pub fn read_map_section(
     Ok(None)
 }
 
+// ===========================================================================
+// Placement sub-parsers — the ten callees `read_placement_tables` (a.b) drives
+// over the map body after the tile table. Each fills one `c.*` runtime table.
+// ===========================================================================
+
+/// `a.k:(Ljava/io/DataInputStream;)V` — `read_placement_triggers`. Fills the
+/// 7-column trigger table `c.f200t`: a `count` byte, then per row an opcode byte
+/// (col 0) whose value selects a variable-width operand read (`switch` over
+/// {3,11}/{4,9}/{8,13,18}/12/14, R10 closed — other opcodes read no operands),
+/// col 1 stamped 1, and a trailing byte in col 6. Pure — no `c` sim reach.
+pub fn read_placement_triggers(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32;
+    g.canvas.trigger_table = vec![vec![0i32; 7]; count.max(0) as usize];
+    for i3 in 0..count as usize {
+        g.canvas.trigger_table[i3][0] = dis.read_i8()? as i32;
+        g.canvas.trigger_table[i3][1] = 1;
+        match g.canvas.trigger_table[i3][0] {
+            3 | 11 => {
+                g.canvas.trigger_table[i3][2] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_short()? as i32;
+            }
+            4 | 9 => {
+                g.canvas.trigger_table[i3][2] = dis.read_short()? as i32;
+            }
+            8 | 13 | 18 => {
+                g.canvas.trigger_table[i3][2] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][4] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][5] = dis.read_i8()? as i32;
+            }
+            12 => {
+                g.canvas.trigger_table[i3][2] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_short()? as i32;
+                g.canvas.trigger_table[i3][4] = dis.read_i8()? as i32;
+            }
+            14 => {
+                g.canvas.trigger_table[i3][2] = dis.read_short()? as i32;
+                g.canvas.trigger_table[i3][3] = dis.read_i8()? as i32;
+                g.canvas.trigger_table[i3][4] = dis.read_i8()? as i32;
+            }
+            _ => {}
+        }
+        g.canvas.trigger_table[i3][6] = dis.read_i8()? as i32;
+    }
+    Ok(())
+}
+
+/// `a.j:(Ljava/io/DataInputStream;)V` — `read_placement_blobs`. Fills the raw blob
+/// list `c.f199b`: a `count` byte, then per row an `i16` length and that many
+/// bytes read verbatim. Pure — no `c` sim reach.
+pub fn read_placement_blobs(g: &mut Game, dis: &mut ByteSource) -> Result<(), JavaError> {
+    let count = dis.read_i8()? as i32;
+    g.canvas.placement_blobs = vec![Vec::new(); count.max(0) as usize];
+    for i3 in 0..count as usize {
+        let len = dis.read_short()? as i32;
+        let len = len.max(0) as usize;
+        let mut blob = vec![0i8; len];
+        dis.read(&mut blob, 0, len);
+        g.canvas.placement_blobs[i3] = blob;
+    }
+    Ok(())
+}
+
 /// `a.b:(Ljava/io/DataInputStream;)V` — `read_placement_tables`. RECORDED BOUNDARY
 /// (D16). The ten placement sub-parsers (`a.f/g/a/h/n/k/j`) decode per-map
 /// entity/item/exit/trigger placement and depend on the `c` simulation and the
 /// collapsed `c`-field identities; deferred to increment 4. Modeled as a no-op:
 /// [`read_map_section`] returns its tile table on the line immediately after this
 /// call, so the returned grid is identical to a full placement decode.
+///
+/// Increment 8: the pure sub-parsers `read_placement_triggers` (`a.k`) and
+/// `read_placement_blobs` (`a.j`) are ported and unit-tested standalone; the full
+/// sequence is wired here once every predecessor (`a.f/g/a/h/n`) is ported (they
+/// must run in stream order — see the module boundary notes).
 pub fn read_placement_tables(_g: &mut Game, _dis: &mut ByteSource) {
     // Intentionally empty — see the doc comment (D16).
 }
@@ -799,5 +867,68 @@ mod tests {
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
         load_map(&mut g, 3, 10, 20);
+    }
+
+    #[test]
+    fn read_placement_triggers_frames_each_opcode_width() {
+        // The opcode switch (R10 closed) selects each row's operand width; the
+        // trailing col-6 byte only lands correctly if every width is right.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut body: Vec<i8> = Vec::new();
+        body.push(4); // count = 4 triggers
+                      // row 0: opcode 8 -> four operand bytes (cols 2..=5), then trailing byte.
+        body.extend_from_slice(&[8, 10, 11, 12, 13, 60]);
+        // row 1: opcode 4 -> one i16 operand (col 2), then trailing byte.
+        body.push(4);
+        push_u16(&mut body, 0x1234);
+        body.push(61);
+        // row 2: opcode 12 -> byte, i16, byte (cols 2,3,4), then trailing byte.
+        body.push(12);
+        body.push(7);
+        push_u16(&mut body, 0x00AA);
+        body.push(9);
+        body.push(62);
+        // row 3: opcode 99 (default) -> NO operands, then trailing byte.
+        body.extend_from_slice(&[99, 63]);
+
+        let mut dis = ByteSource::new(body);
+        read_placement_triggers(&mut g, &mut dis).unwrap();
+        let t = &g.canvas.trigger_table;
+        assert_eq!(t.len(), 4);
+        assert!(t.iter().all(|r| r[1] == 1)); // col 1 stamped 1 on every row
+        assert_eq!(t[0][0], 8);
+        assert_eq!(&t[0][2..6], &[10, 11, 12, 13][..]);
+        assert_eq!(t[0][6], 60);
+        assert_eq!(t[1][0], 4);
+        assert_eq!(t[1][2], 0x1234); // i16 sign-extended into the int cell
+        assert_eq!(t[1][6], 61);
+        assert_eq!(t[2][0], 12);
+        assert_eq!((t[2][2], t[2][3], t[2][4]), (7, 0x00AA, 9));
+        assert_eq!(t[2][6], 62);
+        // The default opcode reads no operands — the trailing byte still frames.
+        assert_eq!(t[3][0], 99);
+        assert_eq!(t[3][2], 0); // untouched by the default arm
+        assert_eq!(t[3][6], 63);
+    }
+
+    #[test]
+    fn read_placement_blobs_reads_length_prefixed_bytes() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut body: Vec<i8> = Vec::new();
+        body.push(3); // count = 3 blobs
+        push_u16(&mut body, 3); // blob 0 length
+        body.extend_from_slice(&[1, 2, 3]);
+        push_u16(&mut body, 0); // blob 1 empty
+        push_u16(&mut body, 2); // blob 2 length
+        body.extend_from_slice(&[-1, 127]); // signed bytes must survive
+        let mut dis = ByteSource::new(body);
+        read_placement_blobs(&mut g, &mut dis).unwrap();
+        let b = &g.canvas.placement_blobs;
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[0], vec![1i8, 2, 3]);
+        assert_eq!(b[1], Vec::<i8>::new());
+        assert_eq!(b[2], vec![-1i8, 127]); // byte[] -> Vec<i8> keeps negatives
     }
 }

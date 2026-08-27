@@ -471,6 +471,17 @@ pub struct GameCanvas {
     /// `c.Q: [I` — container/shop linked-list heads.
     pub container_contents: Vec<i32>,
 
+    // --- per-map runtime placement tables (filled by the `a.b` placement sub-
+    //     parsers each map load; nulled by `a.q` reset). One owner per c.* target
+    //     (R4). Column widths + the per-column decode come from the parsers. ---
+    /// `c.f200t: [[I` (7 cols) — the trigger table filled by `read_placement_triggers`
+    /// (`a.k`): an opcode byte in col 0 selects a variable-width operand read.
+    /// Distinct from the def-`g` tally `c.t: I` and the level bitmask `c.t: [I`.
+    pub trigger_table: Vec<Vec<i32>>,
+    /// `c.f199b: [[B` — the raw placement blob list filled by `read_placement_blobs`
+    /// (`a.j`): `count` length-prefixed byte arrays read verbatim.
+    pub placement_blobs: Vec<Vec<i8>>,
+
     // --- per-level progress bitmasks (serialized) ---
     /// `c.D: [I` — per-level progress bitmask.
     pub progress_mask_d: Vec<i32>,
