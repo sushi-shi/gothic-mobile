@@ -180,6 +180,19 @@ pub struct GameShell {
     pub media: MediaRuntime,
 
     // --- HUD / menu / dialogue presentation (skeleton) ---
+    /// `HG.l: Z` (jadx `f39l`, init true) — HUD/menu overlay draw flag: `paint`
+    /// draws the overlay (`HG.m26a`) when set. Cleared entering state 2 (menu
+    /// reset), set true once gameplay begins. Behavioral name (medium; not the
+    /// obfuscated letter, R10).
+    pub hud_overlay_active: bool,
+    /// `HG.v: I` (init 0) — menu/HUD state bitfield (`v |= 1`, `v |= 2`, `v & 1`
+    /// gate the overlay draw); reset to 0 entering state 2. Behavioral name (low).
+    pub menu_flags: i32,
+    /// `HG.j: I` (jadx `f41j`, init 0) — highlighted menu-entry index tracked
+    /// during menu layout (set to `entry + 1`, cleared to the `-1` sentinel);
+    /// reset to -1 entering state 2. Behavioral name (medium). Distinct from the
+    /// gameplay-active bool `in_game` (`HG.j: Z`).
+    pub menu_selected_index: i32,
     /// `HG.d: Ljava/lang/String;` — current panel title.
     pub info_title: Option<String>,
     /// `HG.a: Ljava/util/Vector;` — wrapped label lines (left column).

@@ -367,6 +367,26 @@ semantic = "instance"
 evidence = "the MIDlet singleton (this); source of getClass().getResourceAsStream and platformRequest."
 confidence = "high"
 
+# menu/HUD state statics reset by c.enter_state(2) (Phase-3 increment 4).
+[[classes.HG.field]]
+obf = "l"
+descriptor = "Z"
+semantic = "hud_overlay_active"
+evidence = "init true; paint draws the menu/HUD overlay (m26a) when set; cleared by c.enter_state(2) (menu reset) and set true once gameplay begins (c.ag state 1)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "v"
+descriptor = "I"
+semantic = "menu_flags"
+evidence = "int used as a bitfield (v |= 1, v |= 2, tested v & 1) gating the menu/HUD overlay layout; reset to 0 by c.enter_state(2)."
+confidence = "low"
+[[classes.HG.field]]
+obf = "j"
+descriptor = "I"
+semantic = "menu_selected_index"
+evidence = "-1-sentinel highlighted menu-entry index tracked during menu layout (set to entry+1, cleared to -1); reset to -1 by c.enter_state(2). Distinct from the gameplay-active bool in_game (HG.j:Z)."
+confidence = "medium"
+
 # --- methods: MIDlet lifecycle ---------------------------------------------
 [[classes.HG.method]]
 obf = "<init>"

@@ -244,6 +244,65 @@ resolve in bytecode (301 named members).
   should-panic control proves state 1 reaches its boundary (the fall-through is
   real, not a blanket no-op).
 
+## Increment 4 (Phase 3)
+
+Class **`c`'s state machine**: retire the state-enter dispatch boundary arms
+(1/2/5) `set_state` left, and the `boot_engine` stub. This is the state +
+loop-skeleton chunk (NAMING.md order 4a) — deliberately NOT `build_level` or its
+~20 builders (a dedicated later increment).
+
+`set_state`/`enter_state` now thread a `&dyn Clock` (D9): state 2's menu-music
+`request_sound(0)` reaches `System.currentTimeMillis()` through the same injected
+clock `b.run`/`d.run` already use; states 3/6 (the load-task path) still have no
+dispatch case, so `b.run` still runs end-to-end. Both methods have an EMPTY
+numeric shape (R8): pure control flow + array stores.
+
+### c — GameCanvas (state machine)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.g:(I)V` | `set_state` | ported | `game_state = n; enter_state()`. Now takes `&dyn Clock`. shape `[]`. |
+| `c.g:()V` | `enter_state` | ported | `switch(I)`; arm 2 fully ported, arms 1/5 precise boundaries (below). shape `[]`. |
+| `c.A:()V` | `reset_key_release_state` | ported | `for i in 0..20 { key_up_state[i] = 10 }`. shape `[iinc]` (loop counter only). Called by `enter_state(2)` + `keyPressed`. |
+
+**`enter_state` arm 2 (menu reset) — fully transliterated.** `splash_image = null`
+(`c.b`), `hud_overlay_active = false` (`HG.l`), `menu_flags = 0` (`HG.v`),
+`menu_selected_index = -1` (`HG.j`), `reset_key_release_state()` (`c.A`), then
+`request_sound(0)` (the real sound engine since inc 2).
+
+### c — recorded boundaries this increment (D17)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.b:()Z` | `load_master_data` | `enter_state(1)` arm | The `/a` master-data pack loader (fills `sprite_meta`/`menus` + a new int LUT). Self-contained; its own increment (4b). shape `[iinc×4]`. |
+| `HG.m27g` + `c.l:(I)Z` | `set_menu_state` + `load_sprite_frame` | `enter_state(5)` arm | State 5 sets the menu screen — which BUILDS the menu strings via `HG.m24a` (menu localization + `f38a`) — then loads loading-screen sprite frame 159 (the sprite atlas). Both later increments. |
+| `c.i:(I)V` (jadx `m136i`) | `boot_engine` | still stubbed | The `deferred_op > 0` boot op: locale + `.lng` + sound setup, then (switch case 1) the engine build `S()`/`s()`/`load_sprite_frame`. Retire in 4b once its self-contained callees (`HG.g` promo/`c.ac` save-times) + the engine-build boundary are placed. Off the tested load path (`deferred_op = -1`). |
+
+### New owner fields (R4)
+
+`GameShell` gained the three menu/HUD statics `enter_state(2)` resets, each a real
+`(obf, descriptor)` HG member now in `symbols.toml`: `hud_overlay_active`
+(`HG.l:Z`, init true), `menu_flags` (`HG.v:I`), `menu_selected_index` (`HG.j:I`).
+`class_init_hg` sets `hud_overlay_active = true` (the `<clinit>` value); the two
+ints default 0. `class_init_c` now allocates `key_up_state = byte[20]` (the
+`c.c:[B` = jadx `f106c = new byte[20]` `<clinit>` allocation that
+`reset_key_release_state` writes). No new struct field was needed for arm 2 —
+`splash_image` (`c.b:Image`) and the three HG statics cover it.
+
+### Increment 4 verification
+
+- **`enter_state(2)` menu reset** (`canvas.rs`): perturb all five reset targets +
+  the 20 key-release slots, `set_state(2)`, assert every one reset (`splash_image`
+  cleared, `hud_overlay_active` false, `menu_flags` 0, `menu_selected_index` -1,
+  all 20 `key_up_state` == 10). R3: proven red by neutering one reset; a
+  state-6 control proves the reset is the state-2 arm, not a blanket side effect.
+- **Arm boundaries** (`canvas.rs`): `set_state(1)` and `set_state(5)` reach their
+  recorded boundaries (should-panic) — proof the fall-through arms (3/4/6) are
+  genuinely case-less, and the two remaining arms are transliterated to their
+  precise deep callees.
+- **Clock threading** (`level_load_task.rs`): the existing full-`b.run`
+  end-to-end test still passes with `set_state(g, 3/6, clock)`.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -327,6 +386,11 @@ observable result is unchanged for valid inputs.
   boundaries that panic if executed. The tested load path (`use_saved_spawn =
   false`, slot-12 low short ≤ 0, states 3/6) never reaches them, so a full `b.run`
   executes. Deferred to increment 4+.
+- **D18 — clock through `set_state` (increment 4).** `set_state`/`enter_state`
+  gained a `&dyn Clock` parameter. Java's `c.g` takes no clock; the parameter is
+  the D9 injection point for `System.currentTimeMillis()`, which `enter_state(2)`
+  reaches through the menu-music `request_sound`. Same host clock `b.run`/`d.run`
+  already thread; deterministic (`VirtualClock`) in tests. No behavior change.
 
 ## Verification (this increment)
 

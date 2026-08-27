@@ -68,10 +68,10 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
     if g.level_load_task.deferred_op > 0 {
         stubs::boot_engine(g, g.level_load_task.deferred_op); // this.a.i(this.c)
     } else {
-        canvas::set_state(g, 3); // this.a.g(3)
-                                 // Thread.yield();  — single-threaded no-op.
-                                 // synchronized (load_lock) { — single-threaded no-op.
-                                 // System.gc();  — no-op.
+        canvas::set_state(g, 3, clock); // this.a.g(3)
+                                        // Thread.yield();  — single-threaded no-op.
+                                        // synchronized (load_lock) { — single-threaded no-op.
+                                        // System.gc();  — no-op.
         if g.level_load_task.use_saved_spawn {
             // short s  = (short)(c.w[0] & 0xFFFF);
             // short s2 = (short)((c.w[0] & 0xFFFF0000) >> 16);
@@ -107,7 +107,7 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
             }
         }
         // } end synchronized
-        canvas::set_state(g, 6); // this.a.g(6)
+        canvas::set_state(g, 6, clock); // this.a.g(6)
     }
     g.level_load_task.progress_percent = 100; // a = 100
 }

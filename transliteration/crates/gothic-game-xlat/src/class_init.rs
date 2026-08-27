@@ -91,14 +91,24 @@ pub fn class_init_hg(g: &mut Game) {
     // private byte[7] e — the game-context register.
     s.context_register = vec![0i8; 7];
 
+    // static boolean l = true — the HUD/menu overlay starts drawn (f39l).
+    s.hud_overlay_active = true;
+    // static int v = 0; static int j = 0 — left at Rust's default (0), matching
+    // Java. (menu_flags, menu_selected_index.)
+
     // static final Random a = new Random(); (seedable; production seeds from
     // wall time — a run seeds this deterministically, R3).
     s.rng = crate::jrandom::JavaRandom::default();
 }
 
-/// `c.<clinit>`/`c.<init>` — the game canvas starts with all fields at their
-/// Java defaults (0 / null / false); no non-default static init in the named set.
-pub fn class_init_c(_g: &mut Game) {}
+/// `c.<clinit>`/`c.<init>` — the game canvas. Most named fields start at their
+/// Java defaults (0 / null / false); the ones the recovered `<clinit>` gives a
+/// non-default value (an allocated array here) are set explicitly.
+pub fn class_init_c(g: &mut Game) {
+    // static byte[] c = new byte[20]  (jadx f106c) — key_up_state, reset to 10 by
+    // reset_key_release_state (c.A). Allocated at <clinit>; the elements default 0.
+    g.canvas.key_up_state = vec![0i8; 20];
+}
 
 /// `a.<clinit>` — the World loader statics. The `d`-pack geometry starts at its
 /// `<clinit>` sentinels: `r = F = -1`, `i = p = 16`, `N = 0`, `a = true`. The
