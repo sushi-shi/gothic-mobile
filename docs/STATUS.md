@@ -95,6 +95,18 @@ seek, plus per-method opcode authority). 186 workspace tests; `symbols.toml` 355
 members. Reference-gated boundaries: D23 (Nokia flip/rotate sprites), D25
 (bitmap-atlas label glyphs) — computed, not painted, pending the reference.
 
+## 2026-08-27 — MILESTONE: the load completes and THE PLAYER WALKS
+
+Phase 3 increments 7–12 landed: menu input (paint→input→paint loop), the level
+build (placement decode → D16 retired byte-exact → the driver → runtime-live
+construction), and the gameplay tick. A live `b.run` over real map 71 now
+constructs the full world and completes the load to `game_state 6`; feeding a
+movement key steps the player across the tile grid, blocked by the occupancy
+grid (`live_player_walks_on_the_real_world`, proven red). `symbols.toml` 417;
+~200 tests. Remaining transliteration frontier: `update_npcs` (the ~6k-line AI
+switch, in progress, sliced), then combat/dialogue/screens/campaign, then the
+reference-gated pixel bits (sprite flips D23, bitmap text D25).
+
 ## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,
