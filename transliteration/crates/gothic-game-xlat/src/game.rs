@@ -660,10 +660,34 @@ pub struct GameCanvas {
     pub camera_x: i32,
     /// `c.c: I` — camera pixel Y.
     pub camera_y: i32,
-    /// `c.a: Ljavax/microedition/lcdui/Image;` — offscreen tile cache.
-    pub tile_buffer: Option<Unmodeled>,
-    /// `c.a: Ljavax/microedition/lcdui/Graphics;` — the tile buffer's Graphics.
+    /// `c.a: Ljavax/microedition/lcdui/Image;` (jadx `f132a`) — the offscreen tile
+    /// cache. A mutable `gothic-me` Image `alloc_camera_tile_buffer` (`c.K`) sizes
+    /// to `cache_cols*tile_w × cache_rows*tile_h`; `blit_tile_region` (`c.c`) paints
+    /// the visible tile grid into it and `tile_background` (`c.p`) blits it to the
+    /// screen. `None` until allocated (D28 was collapsed; increment 19 realizes it).
+    pub tile_buffer: Option<gothic_me::Image>,
+    /// `c.a: Ljavax/microedition/lcdui/Graphics;` (jadx `f133a`) — in Java the tile
+    /// buffer's retained `getGraphics()`. Here the cache is drawn through a transient
+    /// [`gothic_me::Graphics`] created over [`Self::tile_buffer`] per refresh (the
+    /// same observable), so no persistent Graphics handle is stored; kept for
+    /// provenance, always `None`.
     pub tile_buffer_gfx: Option<Unmodeled>,
+    /// `c.X: I` (jadx `X`) — tile-cache width in tiles (`screen_width/tile_w + 2`),
+    /// set by `alloc_camera_tile_buffer` (`c.K`).
+    pub cache_cols: i32,
+    /// `c.s: I` (jadx `f134s`) — tile-cache height in tiles (`screen_height/tile_h
+    /// + 2`), set by `alloc_camera_tile_buffer` (`c.K`). (Distinct from `game_state`
+    /// `c.I`; the task's `f134s` hint conflated the two.)
+    pub cache_rows: i32,
+    /// `c.H: I` (jadx `H`) — the cache's current top tile column origin; `-1` forces
+    /// a full refresh. Updated by `refresh_tile_cache` (`c.E`).
+    pub cache_col_origin: i32,
+    /// `c.af: I` (jadx `af`) — the cache's current top tile row origin; `-1` forces a
+    /// full refresh. Updated by `refresh_tile_cache` (`c.E`).
+    pub cache_row_origin: i32,
+    /// `c.a: Z` (jadx `f135a`) — the cache "full redraw" flag; `alloc_camera_tile_buffer`
+    /// sets it `true`, `refresh_tile_cache` clears it after the first full paint.
+    pub cache_dirty_full: bool,
     /// `c.b: Ljavax/microedition/lcdui/Image;` — splash/intro image.
     pub splash_image: Option<Unmodeled>,
     /// `c.b: [S` — 11 shorts per sprite.

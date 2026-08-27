@@ -57,6 +57,7 @@ pub mod shell_sound;
 pub mod sprite;
 pub mod stubs;
 pub mod world;
+pub mod world_paint;
 
 pub use class_init::class_init_all;
 pub use game::Game;

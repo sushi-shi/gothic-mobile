@@ -125,8 +125,8 @@ Port bottom-up so a callee is always already ported; consult
   `register_in_occupancy_grid` (`c.b:([IZ)V`) and its helper `occupancy_tile`
   (`c.b:([I)I`, the occupancy anchor tile); the `build_level` terrain builders
   `build_vertical_runs` (`c.V`, the tile vertical-run/occlusion pass over `a.b`),
-  `alloc_camera_tile_buffer` (`c.K`, the render-only camera tile-cache, collapsed
-  D28), `build_table_j` (`c.n`, distinct from the FIELD `c.n`), `build_table_o`
+  `alloc_camera_tile_buffer` (`c.K`, the camera tile-cache — collapsed D28, then
+  REALIZED in increment 19), `build_table_j` (`c.n`, distinct from the FIELD `c.n`), `build_table_o`
   (`c.T`), `build_table_v` (`c.j`, distinct from the FIELD `c.j`). The `load_map`
   resets `a.a`/`a.q` and the sub-clears `c.F`/`c.W`/`c.G`/`c.o`/`a.i`/`a.e` are ported
   (Rust helpers `reset_world_nav_caches`/`reset_level_tables`/`reset_sprite_caches`/
@@ -236,6 +236,24 @@ Port bottom-up so a callee is always already ported; consult
   combat tile the leash and give-up arms return to. Boundaries: the anim-driven approach
   sub-branch (`c.a([IZ)`/`c.f`), the leash-arm `m81b` patrol re-eval, the def-flag-0x200 item
   drop, and the still-deferred ranged/projectile attack (proven reachable, no fully-visible slice).
+- **`c` in-world PAINT transliterated** (increment 19): the state-6 render + the offscreen tile
+  cache. The forward-declared render names are now CONFIRMED to HIGH by the port —
+  `render_frame` (`c.f:(LGraphics)V`, the clear + `game_state` dispatch), `render_world`
+  (`c.d`, the `w[11] != 0` gameplay render), `render_overworld` (`c.q`, the `w[11] == 0`
+  render + the player-marker sprite 134), `blit_tile_buffer` (`c.p`, the toroidal cache blit),
+  `scroll_tile_cache` (`c.E`, the camera-origin refresh), `render_tiles_to_buffer` (`c.c:(IIII)`,
+  the tile-cell blitter), and `alloc_camera_tile_buffer` (`c.K`, **realized** — a mutable
+  `gothic-me` Image, retiring the D28 render-path collapse; a duplicate `alloc_tile_buffer`
+  symbol was removed). New name accepted: `draw_sprite_frame_world` (`c.b:(IIIIIILGraphics)V`,
+  the camera-translating world blit). New fields named: `cache_cols`/`cache_rows` (`c.X`/`c.s`,
+  jadx `f134s`), `cache_col_origin`/`cache_row_origin` (`c.H`/`c.af`), `cache_dirty_full`
+  (`c.a:Z`, jadx `f135a`). `entity_point` (`a.c:([I[I)V`) made `pub` for `c.q`'s player
+  projection. New deviations **D37** (the depth-sorted per-entity render `render_entity`
+  `c.a:([IZ)` + the elevated-tile pass `render_tile` `c.a:(III)` collapsed — need the unmodeled
+  sprite-animation tables) and **D38** (the flip/rotate tile orientations `b3` 1–7 are
+  reference-gated, R10/D23). The animated-tile page selector `a.f56b` is modeled as its dormant
+  init 0. Boundaries: the HUD (`render_world`/`render_overworld` tails) and the loading/pause
+  render arms of `render_frame`.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
