@@ -51,6 +51,7 @@ pub mod shell_random;
 pub mod shell_resource;
 pub mod shell_serialization;
 pub mod shell_sound;
+pub mod sprite;
 pub mod stubs;
 pub mod world;
 

@@ -489,16 +489,37 @@ pub struct GameCanvas {
     pub splash_image: Option<Unmodeled>,
     /// `c.b: [S` — 11 shorts per sprite.
     pub sprite_meta: Vec<i16>,
-    /// `c.c: [[S` — 7 shorts per frame region.
-    pub sprite_regions: Vec<Vec<i16>>,
-    /// `c.a: [[Ljavax/microedition/lcdui/Image;` — decoded frame images.
-    pub sprite_frames: Vec<Vec<Option<Unmodeled>>>,
+    /// `c.c: [[S` (jadx `f176c`) — the per-sprite frame-region table: 7 shorts per
+    /// frame `[srcSprite, x, y, w, h, anchorDx, anchorDy]`. `None` row = Java
+    /// `null` (not yet loaded); filled by `load_sprite_frame` from the `.off`
+    /// resource or a synthesized cols×rows grid.
+    pub sprite_regions: Vec<Option<Vec<i16>>>,
+    /// `c.a: [[Ljavax/microedition/lcdui/Image;` (jadx `f177a`) — decoded frame
+    /// images, one row per sprite id (`[i2][0]` is the page image; extra columns
+    /// hold scaled M3G variants the 2D build never fills). `None` outer = Java
+    /// `null` row (unallocated); `Some(vec![None; n])` once sized. Populated by
+    /// `load_sprite_frame` via `Image.createImage(image_read_buffer, 0,
+    /// image_read_len)`.
+    pub sprite_frames: Vec<Option<Vec<Option<gothic_me::Image>>>>,
     /// `c.j: [I` — per-sprite load-request bitmask.
     pub sprite_load_flags: Vec<i32>,
-    /// `c.a: Ljava/io/DataInputStream;` — open stream over the packed `/i` index.
-    pub sprite_index_stream: Option<Unmodeled>,
-    /// `c.g: [B` — scratch buffer for the current packed image bytes.
+    /// `c.a: Ljava/io/DataInputStream;` (jadx `f182a`) — the forward cursor over
+    /// the packed `/i` index, modeled as a [`ByteSource`] (a resource stream is a
+    /// cursor over its bytes; `read_packed_sprite`'s `u()` re-seek repositions it
+    /// past the directory header, the observable of the mark/reset-or-reopen).
+    pub sprite_index_stream: Option<ByteSource>,
+    /// `c.g: [B` (jadx `f181g`) — scratch buffer for the current packed image
+    /// bytes, sized once by `init_sprite_atlas` from the `/i` header.
     pub image_read_buffer: Vec<i8>,
+    /// `c.E: I` (jadx `f180E`) — the byte length of the PNG currently staged in
+    /// `image_read_buffer` (set by `read_packed_sprite`, consumed by the
+    /// `createImage(buf, 0, len)` decode).
+    pub image_read_len: i32,
+    /// `c.U: I` — the sprite id whose page image last landed in
+    /// `image_read_buffer` (`read_packed_sprite` sets it; `load_sprite_frame`
+    /// skips a re-read when `last_loaded_sprite == i2`). `init_sprite_atlas` sets
+    /// it to -1.
+    pub last_loaded_sprite: i32,
 
     // --- live sim ---
     /// `c.j: [[I` — live projectiles.

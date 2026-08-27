@@ -205,7 +205,7 @@ mod tests {
         let png = rgba_png(1, 1, &[10, 20, 30, 255]);
         let real_len = png.len() as i32;
         let mut padded = png.clone();
-        padded.extend(std::iter::repeat(0i8).take(37)); // trailing garbage
+        padded.extend(std::iter::repeat_n(0i8, 37)); // trailing garbage
         let img = create_image_region(&padded, 0, real_len).unwrap();
         assert_eq!((img.width(), img.height()), (1, 1));
         assert_eq!(img.get(0, 0), Some(0xFF0A_141E));

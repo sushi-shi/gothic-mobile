@@ -1,0 +1,558 @@
+//! `c` (GameCanvas) — the sprite ATLAS subsystem: opening the packed `/i` index
+//! (`init_sprite_atlas`), streaming one sprite's PNG out of it
+//! (`read_packed_sprite`), decoding it into a device `Image` and building its
+//! frame-region table (`load_sprite_frame`), and blitting one frame
+//! (`draw_sprite_frame`).
+//!
+//! Implementation #1: strict transliteration. Provably the same program as the
+//! recovered Java, NOT idiomatic Rust — do not refactor (docs/TRANSLITERATION.md).
+//! Source: class `c` (jadx/cfr `c.java`).
+//!
+//! ## The `/i` packed atlas
+//! `init_sprite_atlas` (`c.S`) opens `/i`, sizes the shared decode buffer
+//! `image_read_buffer` from its header, and flags every sprite whose page id is
+//! present (bit 4 of `sprite_meta[i*11+9]`). `load_sprite_frame` (`c.c:(II)Z`)
+//! then lazily pulls a page: `read_packed_sprite` (`c.b:(II)Z`) forward-seeks the
+//! `/i` cursor to the page's record and copies its PNG into `image_read_buffer`,
+//! and `Image.createImage(image_read_buffer, 0, image_read_len)` decodes it. The
+//! frame-region table comes from a `.off` resource, or is synthesized as a
+//! `cols×rows` grid. The `/i` byte layout is the same one the independent
+//! `gothic_formats::pack::ImagePack` parser reads — that parser is the oracle
+//! this loader is cross-checked against (tests/sprite_oracle.rs).
+
+use gothic_jvm::{ishr, java_div, JavaError};
+
+use crate::game::Game;
+use crate::jio::ByteSource;
+
+/// The number of sprite slots the atlas tables are sized to (`c.S` allocates
+/// `new short[273][]` / `new Image[273][]`). Each slot owns 11 shorts in
+/// `sprite_meta`.
+const SPRITE_SLOTS: usize = 273;
+
+/// `sprite_meta[i*11 + k]` — the widened (`short -> i32`, R8) meta field `k` of
+/// sprite `i`. Field roles: 0 width, 1 height, 2 frame count, 3 page/file id,
+/// 4 model id, 5 cols, 6 rows, 7 anchor-x mode, 8 anchor-y mode, 9 flags, 10
+/// alias.
+#[inline]
+fn meta(g: &Game, i: i32, k: i32) -> i32 {
+    g.canvas.sprite_meta[(i.wrapping_mul(11).wrapping_add(k)) as usize] as i32
+}
+
+/// Store `v as i16` into `sprite_meta[i*11 + k]`.
+#[inline]
+fn set_meta(g: &mut Game, i: i32, k: i32, v: i32) {
+    g.canvas.sprite_meta[(i.wrapping_mul(11).wrapping_add(k)) as usize] = v as i16;
+}
+
+/// `c.S:()V` — `init_sprite_atlas`. Reset the model-id column, allocate the
+/// per-sprite region/image/request tables, open the packed `/i` index and size
+/// the shared decode buffer from its header, then flag (`|= 4`) every sprite
+/// whose page id appears in the index. Finally mark the persistent sprites
+/// (`flags & 2`) for preload and schedule them. `f179b` (the scaled-variant
+/// table) is empty in the 2D build, so a model id resolves to a single frame.
+///
+/// Numeric shape `[imul,iadd,iinc, imul,iadd, imul,iadd,ior,i2s, iinc,iinc,
+/// imul,iadd,iand, imul,iadd,idiv,iadd, iinc,iinc]` (index math + the `|= 4`
+/// narrow; the preload-bound `idiv` is over the empty `f179b`, never reached with
+/// real data).
+pub fn init_sprite_atlas(g: &mut Game) {
+    // for (i2 = 0; i2 < 273; i2++) f175b[(i2*11)+4] = -1;
+    let mut i2 = 0i32;
+    while i2 < SPRITE_SLOTS as i32 {
+        set_meta(g, i2, 4, -1);
+        i2 = i2.wrapping_add(1);
+    }
+    g.canvas.sprite_regions = vec![None; SPRITE_SLOTS]; // f176c = new short[273][]
+    g.canvas.sprite_frames = vec![None; SPRITE_SLOTS]; // f177a = new Image[273][]
+    g.canvas.sprite_load_flags = vec![0i32; SPRITE_SLOTS]; // f178j = new int[273]
+    g.canvas.image_read_buffer = Vec::new(); // f181g = null
+    g.canvas.last_loaded_sprite = -1; // U = -1
+
+    // try { open /i, size the decode buffer, flag present pages } catch { fallback }
+    let opened: Result<(), JavaError> = (|g: &mut Game| {
+        // f182a = new DataInputStream(getResourceAsStream("/i"))
+        let bytes = match g.shell.resources.get("/i") {
+            Some(b) => b.clone(),
+            None => return Err(JavaError::NullPointer), // null stream -> NPE on read
+        };
+        let mut stream = ByteSource::new(bytes);
+        // f181g = new byte[readShort()]
+        let buf_len = stream.read_short()? as i32;
+        g.canvas.image_read_buffer = vec![0i8; buf_len.max(0) as usize];
+        // short s2 = readShort(); for (i3=0; i3<s2; i3++) flag matching sprites
+        let s2 = stream.read_short()? as i32;
+        let mut i3 = 0i32;
+        while i3 < s2 {
+            let s3 = stream.read_short()? as i32; // directory page id
+            let mut i4 = 0i32;
+            while i4 < SPRITE_SLOTS as i32 {
+                if s3 == meta(g, i4, 3) {
+                    // f175b[(i4*11)+9] |= 4
+                    let cur = meta(g, i4, 9);
+                    set_meta(g, i4, 9, cur | 4);
+                }
+                i4 = i4.wrapping_add(1);
+            }
+            i3 = i3.wrapping_add(1);
+        }
+        // The directory is now consumed; leave the cursor at the records for the
+        // lazy loads to seek from (read_packed_sprite re-seeks as needed).
+        g.canvas.sprite_index_stream = Some(stream);
+        Ok(())
+    })(g);
+    if opened.is_err() {
+        // catch (Exception) { f181g = new byte[32767]; }
+        g.canvas.image_read_buffer = vec![0i8; 32767];
+        g.canvas.sprite_index_stream = None;
+    }
+
+    // Preload pass: for each persistent sprite (flags & 2) mark its frames for
+    // the loading-screen scheduler. `f179b` is empty, so the frame bound is 1.
+    let mut i6 = 0i32;
+    while i6 < SPRITE_SLOTS as i32 {
+        if (meta(g, i6, 9) & 2) != 0 {
+            let s4 = meta(g, i6, 4); // model id (short)
+            let bound = frame_bound(s4);
+            let mut i7 = 0i32;
+            while i7 < bound {
+                mark_sprite_request(g, i6, i7); // g(i6, i7)
+                i7 = i7.wrapping_add(1);
+            }
+        }
+        i6 = i6.wrapping_add(1);
+    }
+    schedule_preloads(g); // a(true, 0, 75)
+                          // The DataInputStream close is a no-op here (the cursor persists on Game so
+                          // the lazy loads reuse it); System.gc() is a no-op (single-threaded model).
+}
+
+/// The number of frames a model id resolves to. `f179b` (the scaled-variant
+/// table `c.b:[[[I`) is empty in the 2D build, so any non `-1` model id would
+/// index out of bounds exactly as the original — reached only if the data ever
+/// carries one, which it does not for the flagged sprites.
+#[inline]
+fn frame_bound(model_id: i32) -> i32 {
+    if model_id == -1 {
+        1
+    } else {
+        // 1 + (f179b[s4][1].length / f179b[s4][0].length) — f179b is empty, so
+        // this is the faithful AIOOBE the original would raise.
+        panic!("boundary: scaled-variant model frames (f179b) not modeled in the 2D build")
+    }
+}
+
+/// `c.g:(II)V` — `mark_sprite_request`. Set the load-request bit for sprite `i2`
+/// frame `i3` in `sprite_load_flags` (`f178j`). Bit 0 requests the sprite; bit
+/// `1 + i3` requests frame `i3` (only for `i3 < 15`). The guard `i2 >= 0 || i2 <
+/// 273` is the original's (an always-true `||`, a preserved defect).
+fn mark_sprite_request(g: &mut Game, i2: i32, i3: i32) {
+    if i2 >= 0 || i2 < SPRITE_SLOTS as i32 {
+        let idx = i2 as usize;
+        g.canvas.sprite_load_flags[idx] |= 1;
+        if i3 < 15 {
+            g.canvas.sprite_load_flags[idx] |= 1i32.wrapping_shl((1 + i3) as u32);
+        }
+    }
+}
+
+/// `c.a:(ZII)V` — `schedule_preloads`. Compact the requested sprites
+/// (`sprite_load_flags & 1`) to the front of the table, packing each sprite id
+/// into the high 16 bits, then insertion-sort them by their page id (the
+/// `sprite_meta` field-3 of each) so the loading screen fetches pages in stream
+/// order. Pure bookkeeping — no pixels. The `boolean`/`int,int` arguments select
+/// preload extent and are unused by the compaction/sort themselves.
+fn schedule_preloads(g: &mut Game) {
+    let flags = &mut g.canvas.sprite_load_flags;
+    let mut i4 = 0i32;
+    let mut i6 = 0i32;
+    while i6 < SPRITE_SLOTS as i32 {
+        if (flags[i6 as usize] & 1) != 0 {
+            // f178j[i6] &= 65535; f178j[i6] |= (((short)i6) << 16) & -65536;
+            flags[i6 as usize] &= 65535;
+            flags[i6 as usize] |= (i6.wrapping_shl(16)) & (-65536);
+            // f178j[i4++] = f178j[i6];
+            flags[i4 as usize] = flags[i6 as usize];
+            i4 = i4.wrapping_add(1);
+        }
+        i6 = i6.wrapping_add(1);
+    }
+    // Insertion sort of the compacted [0, i4) run by the page id in the high word.
+    let meta_snapshot = g.canvas.sprite_meta.clone();
+    let page_of = |packed: i32| -> i32 {
+        let id = ishr(packed & (-65536), 16) as i16 as i32; // (short)((v & -65536) >> 16)
+        meta_snapshot[(id.wrapping_mul(11).wrapping_add(3)) as usize] as i32
+    };
+    let flags = &mut g.canvas.sprite_load_flags;
+    let mut i10 = 1i32;
+    while i10 != 0 {
+        if i10 == 0 {
+            i10 = i10.wrapping_add(1);
+        } else {
+            if i10 >= i4 {
+                break;
+            }
+            if page_of(flags[i10 as usize]) < page_of(flags[(i10 - 1) as usize]) {
+                flags.swap(i10 as usize, (i10 - 1) as usize);
+                i10 = i10.wrapping_sub(1);
+            } else {
+                i10 = i10.wrapping_add(1);
+            }
+        }
+    }
+}
+
+/// `c.b:(II)Z` — `read_packed_sprite`. Forward-seek the packed `/i` cursor to the
+/// record whose slot id is `page_id` and copy its PNG into `image_read_buffer`
+/// (`image_read_len` = the PNG byte length). `dest_sprite` (`i2`) is the sprite
+/// the page is being loaded for: `last_loaded_sprite = dest_sprite` records the
+/// occupant of the shared buffer, and — when the record carries an embedded
+/// off-table (`flags != 0`, absent in this corpus) — the region table is read
+/// straight into `sprite_regions[dest_sprite]`. Returns whether the page was
+/// found. The `dest_sprite == -1` preload path (`f183f`/`f184b`) is not reached
+/// by the menu and is a recorded boundary.
+///
+/// Numeric shape `[isub, imul,iadd, i2s, imul,imul, i2s, iinc, i2l, iadd, i2l]`.
+pub fn read_packed_sprite(g: &mut Game, dest_sprite: i32, page_id: i32) -> bool {
+    if g.canvas.image_read_buffer.is_empty() {
+        return false; // f181g == null
+    }
+    let mut z3 = false; // opened locally this call?
+    let found: Result<bool, JavaError> = (|g: &mut Game| {
+        let mut z4 = true; // first-pass / haven't dropped below page_id yet
+        if g.canvas.sprite_index_stream.is_none() {
+            reopen_sprite_index(g); // u()
+            z3 = true;
+            z4 = false;
+        }
+        loop {
+            let (mut s2, mut e, mut s3) = read_record_header(g)?;
+            // if (s2 > page_id && z4) { u(); re-read header } — the cursor started
+            // past the target, so rewind to the first record.
+            if s2 > page_id && z4 {
+                reopen_sprite_index(g);
+                let h = read_record_header(g)?;
+                s2 = h.0;
+                e = h.1;
+                s3 = h.2;
+            }
+            g.canvas.image_read_len = e;
+            if s2 < page_id {
+                z4 = false;
+            }
+            if s2 > page_id || s2 == i16::MAX as i32 {
+                break; // overshot, or the 0x7FFF terminator: not found
+            }
+            if s2 == page_id {
+                if dest_sprite != -1 {
+                    g.canvas.last_loaded_sprite = dest_sprite; // U = i2
+                    let len = g.canvas.image_read_len;
+                    read_into_image_buffer(g, len)?; // f182a.read(f181g, 0, f180E)
+                    if s3 == 0 || g.canvas.sprite_regions[dest_sprite as usize].is_some() {
+                        skip_stream(g, s3 as i64)?; // skip(s3)
+                    } else {
+                        read_embedded_off_table(g, dest_sprite)?;
+                    }
+                    return Ok(true);
+                }
+                // dest_sprite == -1: the preload buffers (f183f/f184b) path.
+                return Err(boundary_err("read_packed_sprite preload (dest == -1)"));
+            }
+            // Not this record: skip its payload (image + off-table) and continue.
+            skip_stream(g, (e.wrapping_add(s3)) as i64)?; // skip(f180E + s3)
+        }
+        Ok(false)
+    })(g);
+    if z3 {
+        // if (z3) { f182a.close(); f182a = null; }
+        g.canvas.sprite_index_stream = None;
+    }
+    found.unwrap_or(false) // catch (Exception) -> return z2 (false)
+}
+
+/// Read one `/i` record header — `[slot_id, png_len, flags]`, all big-endian
+/// shorts — advancing the cursor. Sets `image_read_len` is done by the caller.
+fn read_record_header(g: &mut Game) -> Result<(i32, i32, i32), JavaError> {
+    let s = g
+        .canvas
+        .sprite_index_stream
+        .as_mut()
+        .ok_or(JavaError::NullPointer)?;
+    let slot = s.read_short()? as i32;
+    let png_len = s.read_short()? as i32;
+    let flags = s.read_short()? as i32;
+    Ok((slot, png_len, flags))
+}
+
+/// `f182a.read(f181g, 0, len)` — copy `len` bytes from the `/i` cursor into
+/// `image_read_buffer[0..len]`.
+fn read_into_image_buffer(g: &mut Game, len: i32) -> Result<(), JavaError> {
+    let mut buf = std::mem::take(&mut g.canvas.image_read_buffer);
+    let s = g
+        .canvas
+        .sprite_index_stream
+        .as_mut()
+        .ok_or(JavaError::NullPointer)?;
+    s.read(&mut buf, 0, len.max(0) as usize);
+    g.canvas.image_read_buffer = buf;
+    Ok(())
+}
+
+/// `f182a.skip(n)` on the `/i` cursor.
+fn skip_stream(g: &mut Game, n: i64) -> Result<(), JavaError> {
+    let s = g
+        .canvas
+        .sprite_index_stream
+        .as_mut()
+        .ok_or(JavaError::NullPointer)?;
+    s.skip(n);
+    Ok(())
+}
+
+/// The embedded off-table branch (`flags != 0`): `readByte` frame count then
+/// `count*7` signed bytes into `sprite_regions[dest]`. Absent from this corpus
+/// (`flags` is always 0), but faithful.
+fn read_embedded_off_table(g: &mut Game, dest_sprite: i32) -> Result<(), JavaError> {
+    let s = g
+        .canvas
+        .sprite_index_stream
+        .as_mut()
+        .ok_or(JavaError::NullPointer)?;
+    let b2 = s.read_i8()? as i32; // readByte()
+    set_meta(g, dest_sprite, 2, b2); // f175b[dest*11+2] = b2
+    let mut row = vec![0i16; (b2.wrapping_mul(7)).max(0) as usize];
+    let mut i4 = 0i32;
+    while i4 < b2.wrapping_mul(7) {
+        let s = g
+            .canvas
+            .sprite_index_stream
+            .as_mut()
+            .ok_or(JavaError::NullPointer)?;
+        row[i4 as usize] = s.read_i8()? as i16; // readByte() sign-extended into short
+        i4 = i4.wrapping_add(1);
+    }
+    g.canvas.sprite_regions[dest_sprite as usize] = Some(row);
+    Ok(())
+}
+
+/// `u()` — reposition the `/i` cursor to the first sprite record: (re)open the
+/// resource and skip the `[bufSize][count][count ids]` directory header. Models
+/// both `u()` branches (mark/reset vs reopen) — they leave the cursor at the
+/// same records-start byte, the only observable.
+fn reopen_sprite_index(g: &mut Game) {
+    let bytes = match g.shell.resources.get("/i") {
+        Some(b) => b.clone(),
+        None => {
+            g.canvas.sprite_index_stream = None;
+            return;
+        }
+    };
+    let mut stream = ByteSource::new(bytes);
+    // readShort() (buffer size); short s = readShort() (count); skip count shorts.
+    if stream.read_short().is_err() {
+        g.canvas.sprite_index_stream = None;
+        return;
+    }
+    let count = match stream.read_short() {
+        Ok(c) => c as i32,
+        Err(_) => {
+            g.canvas.sprite_index_stream = None;
+            return;
+        }
+    };
+    let mut i = 0i32;
+    while i < count {
+        if stream.read_short().is_err() {
+            g.canvas.sprite_index_stream = None;
+            return;
+        }
+        i = i.wrapping_add(1);
+    }
+    g.canvas.sprite_index_stream = Some(stream);
+}
+
+/// `c.l:(I)Z` — the thin wrapper: `load_sprite_frame(i2, 0)`.
+pub fn load_sprite_frame_default(g: &mut Game, i2: i32) -> bool {
+    load_sprite_frame(g, i2, 0)
+}
+
+/// `c.c:(II)Z` — `load_sprite_frame`. Ensure sprite `i2`'s page image is decoded
+/// into `sprite_frames[i2][0]` and its frame-region table into
+/// `sprite_regions[i2]`. The image comes from the packed `/i` (via
+/// `read_packed_sprite` + `Image.createImage`); the region table from a `.off`
+/// resource, or a synthesized `cols×rows` grid when none exists. Returns whether
+/// the frame is available. On any decode/read failure the sprite is marked failed
+/// (`flags |= 1`) and the method returns false. `i3` selects a scaled variant
+/// (always 0 for the menu; the alias/variant tail is a recorded boundary).
+///
+/// Numeric shape: the long `[imul,iadd,…,idiv,…,i2s,…]` index/grid arithmetic —
+/// consulted per store below (R8).
+pub fn load_sprite_frame(g: &mut Game, i2: i32, _i3: i32) -> bool {
+    if i2 < 0 || i2 >= g.canvas.sprite_frames.len() as i32 {
+        return false;
+    }
+    let s2 = meta(g, i2, 3); // page/file id (short widened)
+    let s3 = meta(g, i2, 4); // model id
+    let mut s4 = s3;
+    if s3 < -1 || s4 >= 0 {
+        // s4 >= f179b.length (== 0): the empty scaled table clamps any model id.
+        s4 = -1;
+    }
+    let bound = frame_bound(s4); // (s4 == -1) ? 1 : ...
+    if 0 >= bound {
+        return false;
+    }
+    // if (f177a[i2] == null) f177a[i2] = new Image[bound];
+    if g.canvas.sprite_frames[i2 as usize].is_none() {
+        g.canvas.sprite_frames[i2 as usize] = Some(vec![None; bound.max(0) as usize]);
+    }
+    // if (f177a[i2][0] != null) return true;
+    if g.canvas.sprite_frames[i2 as usize]
+        .as_ref()
+        .and_then(|row| row.first())
+        .map(|slot| slot.is_some())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // if ((f175b[i2*11+9] & 1) != 0) return false;  (marked failed before)
+    if (meta(g, i2, 9) & 1) != 0 {
+        return false;
+    }
+    if s2 == -1 {
+        return false;
+    }
+    // string2 = zero-padded 3-digit page path ("/0" + pad + s2), used for ".off".
+    let off_path = sprite_off_path(s2);
+
+    let result: Result<bool, JavaError> = (|g: &mut Game| {
+        // if (flags & 4 && (U == i2 || read_packed_sprite(i2, s2)))
+        //     f177a[i2][0] = createImage(f181g, 0, f180E);
+        if (meta(g, i2, 9) & 4) != 0
+            && (g.canvas.last_loaded_sprite == i2 || read_packed_sprite(g, i2, s2))
+        {
+            let len = g.canvas.image_read_len;
+            let img = gothic_me::create_image_region(&g.canvas.image_read_buffer, 0, len)?;
+            if let Some(row) = g.canvas.sprite_frames[i2 as usize].as_mut() {
+                row[0] = Some(img);
+            }
+        }
+        // if (f177a[i2][0] == null) throw;  -> caught, marks failed.
+        let img_dims = g.canvas.sprite_frames[i2 as usize]
+            .as_ref()
+            .and_then(|row| row.first())
+            .and_then(|slot| slot.as_ref())
+            .map(|img| (img.width(), img.height()));
+        let (w, h) = match img_dims {
+            Some(d) => d,
+            None => return Err(JavaError::NullPointer),
+        };
+        set_meta(g, i2, 0, w); // f175b[i2*11+0] = width
+        set_meta(g, i2, 1, h); // f175b[i2*11+1] = height
+        if g.canvas.sprite_regions[i2 as usize].is_some() {
+            return Ok(true); // off-table already present
+        }
+        // Load the ".off" region table, or synthesize a grid if the resource is absent.
+        match g.shell.resources.get(&off_path).cloned() {
+            None => synthesize_grid_regions(g, i2, w, h),
+            Some(off_bytes) => read_off_resource(g, i2, off_bytes)?,
+        }
+        Ok(true)
+    })(g);
+
+    match result {
+        Ok(v) => v,
+        Err(_) => {
+            // catch (Exception): drop the partial load and mark the sprite failed.
+            if let Some(row) = g.canvas.sprite_frames[i2 as usize].as_mut() {
+                if let Some(slot) = row.first_mut() {
+                    *slot = None;
+                }
+            }
+            g.canvas.sprite_regions[i2 as usize] = None;
+            let cur = meta(g, i2, 9);
+            set_meta(g, i2, 9, cur | 1);
+            false
+        }
+    }
+}
+
+/// Build the `.off` resource path for a page id — `"/" + zero-pad-to-3 + id`
+/// (e.g. 5 -> `/005`, 50 -> `/050`, 150 -> `/150`), then the caller appends
+/// `.off`. Mirrors the `StringBuffer` chain in `load_sprite_frame`.
+fn sprite_off_path(s2: i32) -> String {
+    let mut s = if s2 < 10 {
+        "/0".to_string()
+    } else {
+        "/".to_string()
+    };
+    if s2 < 100 {
+        s.push('0');
+    }
+    s.push_str(&s2.to_string());
+    s.push_str(".off");
+    s
+}
+
+/// Synthesize the frame-region table as a `cols×rows` grid over the page image
+/// (`.off` resource absent). Anchor modes 7/8 in `sprite_meta` offset each frame.
+fn synthesize_grid_regions(g: &mut Game, i2: i32, w: i32, h: i32) {
+    let cols = meta(g, i2, 5);
+    let rows = meta(g, i2, 6);
+    // f175b[i2*11+2] = cols * rows;
+    set_meta(g, i2, 2, cols.wrapping_mul(rows));
+    let count = meta(g, i2, 2);
+    let mut table = vec![0i16; (count.wrapping_mul(7)).max(0) as usize];
+    // int i4 = anchor-x offset by mode; int i5 = anchor-y offset by mode.
+    let i4 = match meta(g, i2, 7) {
+        1 => java_div(-w, cols).unwrap(),
+        2 => -(ishr(java_div(w, cols).unwrap(), 1)),
+        _ => 0,
+    };
+    let i5 = match meta(g, i2, 8) {
+        1 => java_div(-h, rows).unwrap(),
+        2 => -(ishr(java_div(h, rows).unwrap(), 1)),
+        _ => 0,
+    };
+    let mut i6 = 0i32;
+    let mut i7 = 0i32;
+    while i7 < rows {
+        let mut i8 = 0i32;
+        while i8 < cols {
+            table[i6 as usize] = i2 as i16;
+            table[(i6 + 1) as usize] = java_div(w.wrapping_mul(i8), cols).unwrap() as i16;
+            table[(i6 + 2) as usize] = java_div(h.wrapping_mul(i7), rows).unwrap() as i16;
+            table[(i6 + 3) as usize] = java_div(w, cols).unwrap() as i16;
+            table[(i6 + 4) as usize] = java_div(h, rows).unwrap() as i16;
+            table[(i6 + 5) as usize] = i4 as i16;
+            table[(i6 + 6) as usize] = i5 as i16;
+            i6 = i6.wrapping_add(7);
+            i8 = i8.wrapping_add(1);
+        }
+        i7 = i7.wrapping_add(1);
+    }
+    g.canvas.sprite_regions[i2 as usize] = Some(table);
+}
+
+/// Read the `.off` region-table resource: `readByte` frame count then `count*7`
+/// signed bytes (each sign-extended into a `short`). Faithful to the
+/// `DataInputStream.readByte()` loop.
+fn read_off_resource(g: &mut Game, i2: i32, off_bytes: Vec<i8>) -> Result<(), JavaError> {
+    let mut src = ByteSource::new(off_bytes);
+    let b2 = src.read_i8()? as i32; // readByte()
+    set_meta(g, i2, 2, b2); // f175b[i2*11+2] = b2
+    let n = b2.wrapping_mul(7);
+    let mut table = vec![0i16; n.max(0) as usize];
+    let mut i9 = 0i32;
+    while i9 < n {
+        table[i9 as usize] = src.read_i8()? as i16; // readByte() sign-extended
+        i9 = i9.wrapping_add(1);
+    }
+    g.canvas.sprite_regions[i2 as usize] = Some(table);
+    Ok(())
+}
+
+/// A recorded render/preload boundary this increment does not model.
+fn boundary_err(what: &'static str) -> JavaError {
+    JavaError::IllegalArgument(what)
+}

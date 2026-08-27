@@ -1512,6 +1512,18 @@ descriptor = "[B"
 semantic = "image_read_buffer"
 evidence = "scratch byte[] holding the current packed image bytes."
 confidence = "medium"
+[[classes.c.field]]
+obf = "E"
+descriptor = "I"
+semantic = "image_read_len"
+evidence = "byte length of the PNG currently staged in image_read_buffer; set by read_packed_sprite from the /i record header and consumed by createImage(buf, 0, image_read_len)."
+confidence = "high"
+[[classes.c.field]]
+obf = "U"
+descriptor = "I"
+semantic = "last_loaded_sprite"
+evidence = "the sprite id whose page image last landed in image_read_buffer; read_packed_sprite sets it (U = i2) and load_sprite_frame skips a re-read when last_loaded_sprite == i2. init_sprite_atlas resets it to -1."
+confidence = "high"
 
 # --- fields: live sim (projectiles / particles / spells / scripts) ---------
 [[classes.c.field]]
@@ -1910,6 +1922,24 @@ descriptor = "(II)Z"
 semantic = "read_packed_sprite"
 evidence = "seeks the packed \"/i\" to a sprite id and reads its image + off-table."
 confidence = "high"
+[[classes.c.method]]
+obf = "l"
+descriptor = "(I)Z"
+semantic = "load_sprite_frame_default"
+evidence = "thin wrapper l(i2) = load_sprite_frame(i2, 0); the sole entry point the menu paint and init use to demand-load a sprite's default frame."
+confidence = "high"
+[[classes.c.method]]
+obf = "g"
+descriptor = "(II)V"
+semantic = "mark_sprite_request"
+evidence = "sets the load-request bits in sprite_load_flags (f178j) for sprite i2 frame i3 (bit 0 the sprite, bit 1+i3 the frame); called by init_sprite_atlas's persistent-preload pass."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(ZII)V"
+semantic = "schedule_preloads"
+evidence = "compacts the sprite_load_flags-requested sprites, packs each id into the high 16 bits, and insertion-sorts them by page id so the loading screen fetches pages in stream order; called once at the end of init_sprite_atlas."
+confidence = "medium"
 [[classes.c.method]]
 obf = "n"
 descriptor = "(I)Z"
