@@ -1678,13 +1678,15 @@ pub fn alloc_entity_spatial_grid(g: &mut Game) {
 }
 
 /// `a.c:(II)V` — `build_level`. The level-build driver: steps the loading-bar
-/// percent and runs the ~20 `c.*` builders. PORTED PREFIX + boundary: the render
-/// grid `c.S` allocation, the entity-grid allocation ([`alloc_entity_spatial_grid`],
-/// `a.f`) and the master entity table ([`build_entity_table`], `a.o`) are ported;
-/// the terrain/collision builders that precede `a.o` (`c.V/K/n/T/j`) and the tail
-/// after it (`c.m71f`/`c.m75e`/`a.l`/… + region track) are recorded boundaries, so
-/// a live `build_level` reaches the terrain boundary before `a.o` — the entity
-/// table is exercised directly (its own headline test) until those builders land.
+/// percent and runs the `c.*` builders. RUNTIME-LIVE through `build_entity_table`:
+/// the render grid `c.S` allocation, the terrain/collision builders that precede
+/// `a.o` ([`build_vertical_runs`] `c.V`, [`alloc_camera_tile_buffer`] `c.K`,
+/// [`build_table_j`] `c.n`, [`build_table_o`] `c.T`, [`build_table_v`] `c.j`), the
+/// entity-grid allocation ([`alloc_entity_spatial_grid`] `a.f`) and the master
+/// entity table ([`build_entity_table`] `a.o`) are ported. Only the tail after
+/// `a.o` ([`finish_build_level`] — `c.m71f`/`c.m75e`/`a.l`/… + region track) is a
+/// recorded boundary, so a live `build_level` constructs the full world (tiles,
+/// occupancy, entities in the spatial grid) and then reaches that tail.
 pub fn build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 25; // b.f96a = 25
                                              // if (a) { c.S = new int[F*2 * r*2 * 3]; each (i += 3): S[i] = (S[i] & -65536) | 65535 }
@@ -1704,16 +1706,126 @@ pub fn build_level(g: &mut Game, n2: i32, n3: i32) {
         }
         g.canvas.tile_render = s;
     }
-    build_terrain_and_collision(g); // c.V(); c.K(); c.n(); c.T(); c.j();  — boundary
+    build_vertical_runs(g); // c.V()
+    alloc_camera_tile_buffer(g); // c.K() — collapsed (D28)
+    build_table_j(g); // c.n()
+    build_table_o(g); // c.T()
+    build_table_v(g); // c.j()
     alloc_entity_spatial_grid(g); // f();  — a.f()
     build_entity_table(g); // o();  — a.o()
     finish_build_level(g, n2, n3); // b.f96a = 50 … region track — boundary
 }
 
-/// `build_level` prefix boundary: the terrain/collision builders `c.V/K/n/T/j` that
-/// run before `a.f()`/`a.o()`; they fill `c.S`, `c.j`/`c.o`/`c.f244v`, etc.
-fn build_terrain_and_collision(_g: &mut Game) {
-    boundary!("build_level terrain/collision builders c.V/K/n/T/j")
+/// `c.V:()V` — the tile vertical-run / occlusion builder. Three passes over the
+/// level tile grid `a.b` ([`tile_map`](World::tile_map)): pass 1 clears each cell's
+/// top marker bit and its 12–14 run bits; pass 2 walks each column upward (window
+/// 7) accumulating the length of the unobstructed run of matching floor tiles into
+/// bits 12–14 (the near cell) and bits 28–30 (the far cell, top-bit-tagged); pass 3
+/// caps every still-untagged cell at the max run (`0x70000000`) and clears the top
+/// marker bit. Pure `a.b` bit-manipulation — R8 shape all `iand/ior/ishl/ishr/isub`;
+/// `Integer.MIN/MAX_VALUE` = `i32::MIN/MAX`, the `(i8 & 7) << {12,28}` runs never
+/// touch bit 31. An empty `a.b` deref-panics exactly as the Java NPE (never on a
+/// real map, whose grid is non-empty). The loops mirror the Java column/row index
+/// structure (outer over columns) — a faithful transliteration, not iteration.
+#[allow(clippy::needless_range_loop)]
+fn build_vertical_runs(g: &mut Game) {
+    let cols = g.world.tile_map[0].len();
+    let rows = g.world.tile_map.len();
+    let b = &mut g.world.tile_map;
+    // Pass 1: clear the top marker bit and the 12-14 run bits (the Java `| 0` is an
+    // identity no-op, dropped).
+    for i2 in 0..cols {
+        for i3 in 0..rows {
+            b[i3][i2] &= i32::MAX;
+            b[i3][i2] &= -28673;
+        }
+    }
+    // Pass 2: accumulate the upward vertical run per cell.
+    for i5 in 0..cols {
+        for i6 in 0..rows {
+            let mut i7: i32 = -1;
+            let mut i8: i32 = 0;
+            while i8 < 7 && i6 as i32 - i8 >= 0 {
+                let up = (i6 as i32 - i8) as usize;
+                if b[up][i5] & i32::MIN == 0 && (b[up][i5] >> 28) & 7 == i8 {
+                    if i7 == -1 {
+                        b[i6][i5] = (b[i6][i5] & -28673) | ((i8 & 7) << 12);
+                    } else {
+                        let far = (i6 as i32 - i7) as usize;
+                        b[far][i5] = (b[far][i5] & -1879048193) | ((i8 & 7) << 28);
+                        b[far][i5] |= i32::MIN;
+                    }
+                    i7 = i8;
+                }
+                i8 += 1;
+            }
+            if i7 == -1 {
+                b[i6][i5] = (b[i6][i5] & -28673) | 28672;
+            } else {
+                let far = (i6 as i32 - i7) as usize;
+                b[far][i5] = (b[far][i5] & -1879048193) | 1879048192;
+            }
+        }
+    }
+    // Pass 3: cap untagged cells; clear the top marker bit.
+    for i10 in 0..cols {
+        for i11 in 0..rows {
+            if b[i11][i10] & i32::MIN == 0 {
+                b[i11][i10] = (b[i11][i10] & -1879048193) | 1879048192;
+            }
+            b[i11][i10] &= i32::MAX;
+        }
+    }
+}
+
+/// `c.K:()V` — (re)allocate the camera tile-cache Image buffer and its tile dims.
+/// Every target (`X`/`f134s` camera tile extents, `f132a`/`f133a` the mutable
+/// buffer Image + its Graphics, `H`/`af`/`f135a` scroll scratch) is unmodeled
+/// render state, so this collapses to a no-op (D28): a device-Image tile cache
+/// belongs to the render increment (gothic-me has no mutable
+/// `Image.createImage(w, h)` yet), and none of these fields affect the constructed
+/// world the level build produces.
+fn alloc_camera_tile_buffer(_g: &mut Game) {}
+
+/// `c.n:()V` — allocate the `table_j` build table (`c.j: new int[1 + npc.len][15]`),
+/// every cell -1 except col 3 = `0x10000` (the flag that makes `build_entity_table`
+/// skip these rows from the spatial-grid registration). shape `[iadd,iinc,iinc]`.
+fn build_table_j(g: &mut Game) {
+    let n = 1 + g.canvas.npc_entities.len(); // 1 + q.length
+    let mut t = vec![vec![-1i32; 15]; n];
+    for row in t.iter_mut() {
+        // cols 0/4/5 already -1 by the fill; col 3 carries the skip flag.
+        row[3] = 65536;
+    }
+    g.canvas.table_j = t;
+}
+
+/// `c.T:()V` — allocate the `table_o` build table (`c.o: new int[8][13]`), every
+/// cell -1 with col 3 = 0. The companion short table `f127b` (`new short[8][60]`)
+/// and the counter `f250w` are unmodeled and collapse (D28). shape `[iinc,iinc]`.
+fn build_table_o(g: &mut Game) {
+    let mut t = vec![vec![-1i32; 13]; 8];
+    for row in t.iter_mut() {
+        row[3] = 0;
+    }
+    g.canvas.table_o = t;
+}
+
+/// `c.j:()V` — (re)initialize the `table_v` build table. Allocates `c.f244v`
+/// (`new int[10][11]`, all 0) on the first build only (`f244v == null`; the
+/// companion `f245m` is unmodeled, D28), then on every build re-seeds cols 6/0/4/5
+/// = -1 and col 3 = 0 (the other cols stay 0). shape `[iinc]`.
+fn build_table_v(g: &mut Game) {
+    if g.canvas.table_v.is_empty() {
+        g.canvas.table_v = vec![vec![0i32; 11]; 10]; // f244v = new int[10][11]
+    }
+    for row in g.canvas.table_v.iter_mut() {
+        row[6] = -1;
+        row[0] = -1;
+        row[4] = -1;
+        row[5] = -1;
+        row[3] = 0;
+    }
 }
 
 /// `build_level` tail boundary: everything after `a.o()` — `c.m71f`/`c.m75e`/`a.l`,
@@ -2259,6 +2371,73 @@ mod tests {
         assert_eq!(g.canvas.player_state[11], -1);
         assert_eq!(g.canvas.region_music_track, 3);
         assert!(!g.canvas.scripted_input_lock);
+    }
+
+    #[test]
+    fn build_vertical_runs_caps_untagged_cells() {
+        // c.V over an all-floor grid: every cell ends capped at the max run (bits
+        // 28-30 = 7) with the top marker bit cleared -> 0x70000000. R3: a wrong
+        // pass-3 mask breaks the exact value.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.tile_map = vec![vec![0i32; 1]; 3]; // 3 rows, 1 col
+        build_vertical_runs(&mut g);
+        for row in &g.world.tile_map {
+            assert_eq!(row[0], 0x70000000u32 as i32);
+        }
+    }
+
+    #[test]
+    fn build_table_j_o_v_allocate_and_seed() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.npc_entities = vec![vec![0i32; 32]; 3]; // 3 creatures
+        build_table_j(&mut g);
+        build_table_o(&mut g);
+        build_table_v(&mut g);
+        // c.n: 1 + npc.len rows of 15, all -1 except col3 = 0x10000 (skip flag).
+        assert_eq!(g.canvas.table_j.len(), 4);
+        assert!(g.canvas.table_j.iter().all(|r| r.len() == 15));
+        assert_eq!(g.canvas.table_j[0][0], -1);
+        assert_eq!(g.canvas.table_j[0][3], 65536);
+        // c.T: 8 rows of 13, all -1 except col3 = 0.
+        assert_eq!(g.canvas.table_o.len(), 8);
+        assert_eq!(g.canvas.table_o[0][0], -1);
+        assert_eq!(g.canvas.table_o[0][3], 0);
+        // c.j: 10 rows of 11, cols 6/0/4/5 = -1, other cols stay 0.
+        assert_eq!(g.canvas.table_v.len(), 10);
+        assert_eq!(g.canvas.table_v[0][6], -1);
+        assert_eq!(g.canvas.table_v[0][0], -1);
+        assert_eq!(g.canvas.table_v[0][3], 0);
+        assert_eq!(g.canvas.table_v[0][1], 0); // an unseeded col stays 0
+                                               // Rebuild only re-seeds (f244v != null): a non-seeded col is preserved.
+        g.canvas.table_v[0][1] = 99;
+        build_table_v(&mut g);
+        assert_eq!(g.canvas.table_v[0][1], 99);
+        assert_eq!(g.canvas.table_v[0][6], -1);
+    }
+
+    #[test]
+    fn build_level_constructs_world_then_reaches_tail_boundary() {
+        // A live build_level runs the terrain builders (c.V + the c.n/c.T/c.j
+        // tables) and the entity table, then reaches the finish_build_level tail
+        // boundary. catch_unwind proves the boundary is the LAST step and the world
+        // is fully constructed before it.
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let mut g = setup_small_world();
+        g.world.tile_map = vec![vec![0i32; 4]; 4]; // 4x4 floor grid for c.V
+        g.world.rebuild_tiles = false; // c.S stays null -> occupancy early-returns
+        let res = catch_unwind(AssertUnwindSafe(|| build_level(&mut g, 10, 20)));
+        assert!(res.is_err(), "build_level must reach the tail boundary");
+        // c.V transformed the tile grid (every floor cell capped to the max run).
+        assert_eq!(g.world.tile_map[0][0], 0x70000000u32 as i32);
+        // The build tables were allocated by c.n/c.T/c.j.
+        assert_eq!(g.canvas.table_j.len(), 1 + g.canvas.npc_entities.len());
+        assert_eq!(g.canvas.table_o.len(), 8);
+        assert_eq!(g.canvas.table_v.len(), 10);
+        // build_entity_table composed a.d and registered the creature into f59a.
+        assert!(!g.world.entities.is_empty());
+        assert_eq!(g.world.entity_spatial_grid[2][1], 1); // creature at tile (1,2)
     }
 
     #[test]
