@@ -38,15 +38,15 @@ Verified by `validate_symbols.py` (all resolve to real bytecode members):
 | Class | Fields named / total | Methods named / total | Method confidence (high/med/low) |
 | ----- | -------------------: | --------------------: | -------------------------------- |
 | `HG`  | 52 / 89  | 62 / 101 | 48 / 14 / 0 |
-| `c`   | 56 / 249 | 88 / 305 | 59 / 24 / 5 |
-| `a`   | 8 / 81   | 32 / 99  | 7 / 21 / 4  |
+| `c`   | 62 / 249 | 93 / 305 | 63 / 25 / 5 |
+| `a`   | 8 / 81   | 38 / 99  | 13 / 21 / 4 |
 | `b`   | 8 / 8    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
 | `d`   | 5 / 5    | 3 / 5    | 3 / 0 / 0   (only `<init>`/`<clinit>` unnamed) |
-| **Σ** | **129 / 432** | **188 / 515** | **120 / 59 / 9** |
+| **Σ** | **135 / 432** | **199 / 515** | **130 / 60 / 9** |
 
 The per-class breakdown above is a running summary and lags behind the authoritative
-ledger; `validate_symbols.py --check` reports the current total (**400** named
-members through increment 11) and is the source of truth.
+ledger; `validate_symbols.py --check` reports the current total (**417** named
+members through increment 12) and is the source of truth.
 
 Fully named: the whole MIDlet **lifecycle**, **save/load** (RMS + int-array
 serialization), **localization** (`{MAIN, DIALOGUE_INITRIA, DIALOGUE_KHORINIS,
@@ -131,9 +131,15 @@ Port bottom-up so a callee is always already ported; consult
   resets `a.a`/`a.q` and the sub-clears `c.F`/`c.W`/`c.G`/`c.o`/`a.i`/`a.e` are ported
   (Rust helpers `reset_world_nav_caches`/`reset_level_tables`/`reset_sprite_caches`/
   `rebuild_blob_events`/`load_map_read_and_build`; the unmodeled render/nav caches
-  collapse, D28). Surviving boundaries: `finish_build_level` (the `build_level` tail
-  after `a.o`), `load_map_enter_loading_state` (`c.m133e`), the enqueues
-  (`c.a:(IIIIIZ)Z`), `unlink_entity`, and the procedural generator — increment 12+.
+  collapse, D28). Increment 12 ported `unlink_entity` (`a.b:([I)V`) and collapsed
+  `finish_build_level` + `load_map_enqueue` (the enqueues `c.a:(IIIIIZ)Z`) to no-ops
+  (D29) so the load COMPLETES. Surviving boundaries: `load_map_enter_loading_state`
+  (`c.m133e`), the `c.a:(IIIIIZ)Z` trigger-fire sim proper (`f201k`/`c.m101g`), and
+  the procedural generator — increment 13+. Increment 12 also ported the gameplay
+  tick + player movement: `c.Y` case-6 mapping, `player_move_tick` (`c.Z`), and the
+  class-`a` collision move chain (`move_entity`/`axis_move`/`scan_entities`/
+  `edge_slide` + `entity_bbox`/`bbox_center`/`bbox_intersect`, `tile_walkable`), with
+  `update_npcs` (`c.w`), the script/dialogue interpreter, and combat as boundaries.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).
