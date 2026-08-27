@@ -46,6 +46,13 @@ catalog:
 catalog-canfail:
     python3 tools/corpus/catalog_resources.py --self-test
 
+# --- Resource formats (Phase 1) ----------------------------------------------
+
+# Parse every official resource blob from _originals (fails if _originals is
+# absent; never skips). Can-fail proven in tests/corpus_acceptance.rs.
+formats-corpus:
+    cargo test -p gothic-formats --test corpus_acceptance
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.

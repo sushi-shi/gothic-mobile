@@ -46,8 +46,10 @@ localization, extension-less packs (`a c d f ldf mi Name`).
   the host; never rely on a retained framebuffer.
 - **R10** Never infer a semantic fact from a name; newtype every id; reject
   malformed persisted data.
-- **R11** Bitmap fonts are glyph indices, not encodings; a `GlyphPage` that
-  encodes+decodes and refuses unknown glyphs; pin readings with external evidence.
+- **R11** Distrust filenames for language; pin text meaning with external
+  cross-language evidence, reject-unknown encodings. (Correction from Phase 1:
+  `.lng` STORAGE is an encoded-string table, not glyph indices — see FORMATS.md;
+  the glyph-atlas concern applies to render-time text, not storage.)
 - **R12** Differential oracle vs the transliteration is the primary correctness
   gate; oracle in a test-only crate; production never depends on it.
 - **R13** Clean-slate bootstrap is a CI gate; playtest is a first-class gate.

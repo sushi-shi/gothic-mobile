@@ -42,5 +42,7 @@ house rule from commit 1:
 | Java classification | `just classify` | `just classify-canfail` |
 | Resource catalog | `just catalog` | `just catalog-canfail` |
 | Corpus tool tests | `python3 -m unittest discover -s tools/tests` | 15 tests, each paired with a negative control |
+| Resource format parsers | `cargo test -p gothic-formats` | synthetic malformed-input tests, each perturbed to red |
+| Format corpus acceptance | `just formats-corpus` | fails if `_originals` absent; perturbed terminator went red at offset 122103 |
 
 New gates append a row here and a can-fail proof beside them.
