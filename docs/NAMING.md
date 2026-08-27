@@ -104,9 +104,19 @@ Port bottom-up so a callee is always already ported; consult
   (`c.a:([I)[I`, its flag-bit def dispatch resolved), `roll_placement_loot`
   (`a.c:([I)V` = m49c) → `combat_roll` (`a.b:([IIIII)I`, the `def_g` loot roll),
   `apply_placement_category_def` (`a.a:(IZ[I)V`), and `random_door_mask`
-  (`c.h:(I)I` = m114h). `a`’s remaining combat/interaction math and the level-build
-  driver (`build_level`/`build_entity_table`) + procedural generator stay boundary
-  until increment 10+.
+  (`c.h:(I)I` = m114h). **Increment 10:** the level-build driver is ported —
+  `build_entity_table` (`a.o`) assembles the master entity table `entities` (`a.d`,
+  now an `EntityRef` view over the placement tables, R4) and registers each entity
+  into the `entity_spatial_grid` (`a.f59a`) via `combat_position` (`a.b:([I)I`),
+  `entity_point` (`a.c:([I[I)V`), `place_entity` (`a.a:([III)V`) and `link_entity`
+  (`a.a:([I)V`); `alloc_entity_spatial_grid` (`a.f`) allocates the grid; `build_level`
+  (`a.c:(II)V`) and `load_map` (`a.c:(III)V`) drive it. New target tables:
+  `table_j`/`table_o`/`table_v` (`c.j`/`c.o`/`c.f244v`, appended empty on the
+  New-Game path) and `tile_render` (`c.S:[I`, distinct from the method `c.S:()V`).
+  Boundaries remaining: the `c.S` occupancy stamp `register_in_occupancy_grid`
+  (`c.b:([IZ)V`, faithful `S==null` early-return + boundary), `unlink_entity`
+  (`a.b:([I)V` = m34b, re-registration/AI), the ~20 `c.*` `build_level` builders,
+  `load_map`’s `a.a`/`a.q` resets, and the procedural generator — increment 11+.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

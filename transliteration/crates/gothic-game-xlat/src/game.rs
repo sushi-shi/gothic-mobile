@@ -302,11 +302,64 @@ pub struct GameShell {
 // a — World
 // ===========================================================================
 
+/// Which owning table an [`EntityRef`] points into. `build_entity_table` (`a.o`)
+/// assembles the master entity table `a.d` from `c.w` (the player) plus the eight
+/// decoded placement tables and three level-build tables, appending each row **by
+/// reference** — in Java `d[k]` and `c.q[i]` alias the same `int[]`. Under R4 the
+/// placement tables are the single owners; `a.d` is the ordered *reference list*
+/// (a secondary view), so an [`EntityRef`] names the owner + row rather than
+/// copying the row (which would create an unsynchronized mirror).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntitySource {
+    /// `c.w` — the single player record (`a.d[0]`).
+    Player,
+    /// `c.q` — `npc_entities` (creatures).
+    Npc,
+    /// `c.f118x` — `placement_exits`.
+    Exit,
+    /// `c.i` — `placement_category_0`.
+    Cat0,
+    /// `c.n` — `placement_category_1`.
+    Cat1,
+    /// `c.f115l` — `placement_objects`.
+    Object,
+    /// `c.f116d` — `placement_items`.
+    Item,
+    /// `c.f121y` — `placement_category_2`.
+    Cat2,
+    /// `c.f122f` — `placement_markers`.
+    Marker,
+    /// `c.j` — level-build table (not filled by the placement decode).
+    TableJ,
+    /// `c.o` — level-build table (not filled by the placement decode).
+    TableO,
+    /// `c.f244v` — level-build table (not filled by the placement decode).
+    TableV,
+}
+
+/// One entry of the master entity table `a.d`: the owning placement/level table
+/// and the row index within it. Resolving a ref yields the actual owned `int[]`
+/// row, so a stamp through `a.d` mutates the one owner (aliasing preserved, R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntityRef {
+    pub src: EntitySource,
+    pub row: usize,
+}
+
 /// `a` (World): the `"d"`-pack loader, the entity/item model, and combat math.
 #[derive(Debug, Default)]
 pub struct World {
-    /// `a.d: [[I` — the master entity table.
-    pub entities: Vec<Vec<i32>>,
+    /// `a.d: [[I` — the master entity table. In Java an `int[][]` whose rows alias
+    /// the placement tables; modeled as the ordered reference list (R4). Element 0
+    /// is the player (`c.w`), the rest are the placement/level-build rows in build
+    /// order. Assembled by `build_entity_table` (`a.o`).
+    pub entities: Vec<EntityRef>,
+    /// `a.f59a: [[I` — the entity spatial grid (`new int[dim1][dim0]`, init -1).
+    /// `f59a[y][x]` holds the head (a running index into `a.d`) of the linked list
+    /// of entities occupying tile `(x, y)`; the list threads through each entity
+    /// row's col 1 low half. Allocated by `alloc_entity_spatial_grid` (`a.f`),
+    /// populated by `link_entity` (`a.a:([I)V`).
+    pub entity_spatial_grid: Vec<Vec<i32>>,
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
 
@@ -522,6 +575,28 @@ pub struct GameCanvas {
     /// home like the placement tallies); its full read semantics are a `c`-sim
     /// boundary. Low confidence.
     pub world_flag_n: bool,
+    /// `c.j: [[I` (init null) — a level-build entity table appended to the master
+    /// table `a.d` by `build_entity_table` (`a.o`) after the placement tables.
+    /// NOT filled by the placement decode; its builder (one of `build_level`'s
+    /// `c.*` terrain/sim builders) is a recorded boundary this increment, so it is
+    /// empty on the tested New-Game path (contributing zero rows). Distinct from
+    /// the `c.j: Z` input flag ([`quick_menu_open`](Self::quick_menu_open)).
+    pub table_j: Vec<Vec<i32>>,
+    /// `c.o: [[I` (init null) — a level-build entity table appended to `a.d` after
+    /// `table_j`. Not filled by the placement decode (boundary builder); empty on
+    /// the tested path. Its `a.o` rows carry flags `0x40000|8|0x8000|0x10000`.
+    pub table_o: Vec<Vec<i32>>,
+    /// `c.f244v: [[I` (init null) — a level-build entity table appended to `a.d`
+    /// after `table_o`. Not filled by the placement decode (boundary builder);
+    /// empty on the tested path. Its `a.o` rows carry flags `0x4000|8`.
+    pub table_v: Vec<Vec<i32>>,
+    /// `c.S: [I` (init null) — the tile render / occupancy grid, allocated by
+    /// `build_level` as `new int[dim1*2 * dim0*2 * 3]` when `a.rebuild_tiles`. Each
+    /// tile cell owns 3 ints; `+2` holds packed occupancy/collision bits. Empty
+    /// (`null`) until that allocation; `register_in_occupancy_grid` (`c.b:([IZ)V`)
+    /// early-returns while it is empty. Distinct from the method `c.S:()V`
+    /// ([`crate::sprite`]'s `init_sprite_atlas`), same obfuscated letter.
+    pub tile_render: Vec<i32>,
 
     // --- per-level progress bitmasks (serialized) ---
     /// `c.D: [I` — per-level progress bitmask.

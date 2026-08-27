@@ -715,6 +715,101 @@ high). New named `a`/`c` methods: `apply_placement_category_def`,
 `c.b` spatial grid + the ~20 `c.*` builders); recorded D17 boundaries. The
 placement DECODE is done — the level BUILD is increment 10.
 
+## Increment 10 (Phase 3)
+
+**The level-build DRIVER — a loaded map becomes a spatially-indexed world.** With
+the placement decode complete, `build_entity_table` (`a.o`) assembles the master
+entity table `a.d` and registers every entity into the entity spatial grid
+`f59a`, and the driver `build_level` (`a.c:(II)V`) / `load_map` (`a.c:(III)V`) are
+ported to their parse/allocation surface with the deep `c.*` builders recorded as
+precise boundaries. A real map now constructs a full world (entity table + spatial
+grid), verified over `_originals`.
+
+**`a.d` is a reference view, not a copy (R4).** In Java `build_entity_table` sets
+`d[k] = c.q[i]` etc — the master table rows ALIAS the placement tables, so a stamp
+through `d` mutates the one owning row. Modeled faithfully with an `EntityRef`
+(`{source, row}`) view: the placement tables (`c.q`/`c.f118x`/`c.i`/`c.n`/`c.f115l`/
+`c.f116d`/`c.f121y`/`c.f122f`, plus the three level tables and `c.w`) are the single
+owners; `a.d` is the ordered reference list. Copying rows into `a.d` would create
+an unsynchronized mirror (R4 violation) — the ref view keeps one owner.
+
+### a — level-build driver (`world.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `a.o:()V` | `build_entity_table` | ported | Allocates `a.d` = `1 + Σ` (player + 8 placement + 3 level tables), appends each row by reference, stamps col 2 = `pack_lo_hi(run, src_row)`, col 1 = -1, per-source flags into col 3, then registers every non-`0x10000` row into `f59a`. shape `[iand,ior,iand,ior,ishl,iand,…]` (the col-2/3 pack/mask). |
+| `a.f:()V` | `alloc_entity_spatial_grid` | ported | `f59a = new int[dim1][dim0]`, every cell -1. shape `[iinc×2]`. |
+| `a.b:([I)I` | `combat_position` | ported | Non-movable rows use col 0; movable (`0x8`) resolve `entity_point`, floor negatives (`-4096`), `>>12`, pack. shape `[iand,ishr,ishl,iand,ior,isub]`. |
+| `a.c:([I[I)V` | `entity_point` | ported | Blob (`0x800`) bbox midpoint / movable (`0x8`) anchor / else projected packed tile position + sprite/half-cell offset. shape `[iadd,ishr,ishl,iand,…]`. |
+| `a.a:([III)V` | `place_entity` | ported | Unlink if `0x2`, write packed pos to col 0, link if in bounds (`< dim0`/`dim1`). shape `[iand,ishl,iand,ior]`. |
+| `a.a:([I)V` | `link_entity` | ported | Splice into `f59a[y][x]` head (col-1 low = old head, `f59a[y][x]` = run index), mark `0x2`, then `register_in_occupancy_grid`. shape `[iand,ishr,ior,iand]`. |
+| `a.c:(II)V` | `build_level` | ported (prefix) + boundary | `progress=25`, `c.S` allocation (under `rebuild_tiles`), `a.f()`, `a.o()` ported; the terrain builders `c.V/K/n/T/j` before `a.o` and the tail after it are boundaries. shape `[imul×3,iand,ior,iinc]`. |
+| `a.c:(III)V` | `load_map` | ported (prefix) + boundary | Guard + the `w[11] != map` transition (`w[0]=2031633` when map 14, `c.m133e(3)` boundary) + `progress=0`/`w[11]=map` ported; `a.a`/`a.q` resets, the pack read, and the two enqueue ops are boundaries. Wires the `build_level` driver call. shape `[iand,i2s]`. |
+
+### a/c — recorded boundaries this increment
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.b:([IZ)V` | `register_in_occupancy_grid` | guarded prefix + boundary | Faithful `if (S == null) return;` — `c.S` is allocated only under `rebuild_tiles` and filled by the (boundary) terrain builders, so on the tested New-Game path `c.S` is empty and `f59a` registration completes without it. The deep occupancy/collision stamping (reaches `c.b:([I)I`, reads `a.b`/def tables) is the boundary. |
+| `a.b:([I)V` (m34b) | `unlink_entity` | boundary | Unlink-from-`f59a` before re-placing; reached only on re-registration (movement/AI), never in the fresh build (each row placed once, `0x2` set only by `link_entity`). |
+| `c.V/K/n/T/j` | `build_terrain_and_collision` | boundary | `build_level`’s 5 terrain/collision builders that run before `a.f()`/`a.o()`; fill `c.S`/`c.j`/`c.o`/`c.f244v`. |
+| `c.m71f`/`c.m75e`/`a.l`/… | `finish_build_level` | boundary | `build_level`’s tail after `a.o()`: ~12 more `c.*` builders + region track. |
+| `c.m133e`, `a.a`+`a.q`, pack read, `c.a(2/18,…)` | `load_map_*` | boundary | `load_map`’s enter-loading state, the world/table resets (9 `c.*` clears), the `"d"` read + `c.o()`, and the two post-build enqueues. |
+
+### Field-home resolutions (R4)
+
+`a.d` retyped `Vec<Vec<i32>>` → `Vec<EntityRef>` (the reference view). `a.f59a` (jadx;
+bytecode `a.a:[[I`) → `entity_spatial_grid`, resolved by descriptor against the
+`a.a:Z` `rebuild_tiles` flag. The three level tables `c.j`/`c.o`/`c.f244v` resolve by
+descriptor (`[[I`) against the `c.j:Z` input flag; `c.S:[I` (`tile_render`) is the
+field companion of the method `c.S:()V` (`init_sprite_atlas`). `a.o`’s size sum pins
+the append order and the per-source flag bits (`32|8|4` creatures, `4096` exits,
+`64/128/8192` categories, `256` objects, `512` items, `1024` markers, `2048|8|0x10000`
+`c.j`, `0x40000|8|0x8000|0x10000` `c.o`, `0x4000|8` `c.f244v`).
+
+### New owner fields (R4)
+
+`World` gained `entity_spatial_grid` (`a.a:[[I`, jadx `f59a`) and retyped `entities`
+(`a.d`) to `Vec<EntityRef>`. `GameCanvas` gained `table_j` (`c.j:[[I`), `table_o`
+(`c.o:[[I`), `table_v` (`c.v:[[I`, jadx `f244v`), and `tile_render` (`c.S:[I`) — all
+promoted to `symbols.toml` (low/medium confidence; game roles inferred). New named
+`a`/`c` methods: `build_entity_table` reuse + `alloc_entity_spatial_grid`,
+`combat_position`, `entity_point`, `place_entity`, `link_entity`, `unlink_entity`
+(`a`), `register_in_occupancy_grid` (`c`). `validate_symbols --check` = **394** named
+members (+12).
+
+### What the New-Game path now reaches
+
+The driver is wired (`b.run` → … → `load_map` → `build_level` → `a.f()`/`a.o()`), so
+`build_level`/`build_entity_table` have production callers (reachability). A **live**
+`load_map` still reaches its `a.a`/`a.q` reset boundary before the read, and a live
+`build_level` reaches its terrain boundary before `a.o`, so the full New-Game →
+constructed-world path is not yet runtime-live end-to-end — it unblocks in increment
+11 once those `c.*` resets/builders land. The entity build itself is exercised
+DIRECTLY over the real `d` (its headline oracle), the path the plan sanctions.
+
+### Increment 10 verification
+
+- **Constructed-world oracle** (`tests/level_build.rs`, needs `_originals`): over
+  the real `d`, `read_map_section` → `alloc_entity_spatial_grid` → `build_entity_table`
+  for maps 0/1/71/143 constructs `a.d` (player + eight placement tables + three empty
+  level tables, in build order), the creature count cross-checks
+  `gothic_formats::dpack`’s leading placement byte, `f59a` is `[dim1][dim0]`, and the
+  spatial-grid registration is walked: every col-3 link-bit (`0x2`) entity is reached
+  by traversing every `f59a` tile linked list exactly once (no cycles, valid run
+  indices). **Proven red**: a negative control perturbs the creature-count byte (the
+  `a.d` length changes / frame shifts); and neutering the registration guard makes
+  the walk find nothing (demonstrated). Fails loudly if `_originals` absent.
+- **Unit tests** (`world.rs`, hermetic 4×4 world): `a.d` composes in build order and
+  stamps cols 1/2/3; each entity registers as its tile’s `f59a` head; two entities in
+  one cell thread a linked list (second is head, col-1 low → first); an out-of-bounds
+  entity is composed but not linked (no `0x2`, `f59a` untouched); a `c.o` row (flag
+  `0x10000`) is skipped by the registration. R3 proven red by a col-2 stamp
+  perturbation.
+- **`load_map` guard** (`world.rs`): the existing early-return / past-guard boundary
+  controls still hold (the past-guard control now reaches the `load_map` reset
+  boundary).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -802,7 +897,12 @@ observable result is unchanged for valid inputs.
   `set_state`'s faithful `game_state` write); the deep callees are recorded
   boundaries that panic if executed. The tested load path (`use_saved_spawn =
   false`, slot-12 low short ≤ 0, states 3/6) never reaches them, so a full `b.run`
-  executes. Deferred to increment 4+.
+  executes. Deferred to increment 4+. **Increment 10 update:** `build_entity_table`
+  (`a.o`) is fully ported; `build_level` (`a.c:(II)V`) and `load_map` (`a.c:(III)V`)
+  are ported to their allocation/parse surface with a static call to the driver, so
+  the deep `c.*` builders/resets (terrain `c.V/K/n/T/j`, `build_level`'s tail,
+  `load_map`'s `a.a`/`a.q`, `c.b`'s occupancy stamp) are the surviving boundaries.
+  `try_load_map`/`map_exists` remain full boundaries.
 - **D18 — clock through `set_state` (increment 4).** `set_state`/`enter_state`
   gained a `&dyn Clock` parameter. Java's `c.g` takes no clock; the parameter is
   the D9 injection point for `System.currentTimeMillis()`, which `enter_state(2)`
@@ -885,6 +985,18 @@ observable result is unchanged for valid inputs.
   obfuscated letter (R10). The ported `c.Y` reproduces the exact guard nest so the
   order/short-circuits match; each un-ported arm is a precise `input_boundary!`.
   Promote the flags when those screens land and their roles are confirmed.
+- **D27 — `a.d` as an `EntityRef` reference view (increment 10).** Java's
+  `build_entity_table` sets `d[k] = c.q[i]` (and the other placement tables) — the
+  master entity table's rows are the SAME `int[]` objects as the placement tables'
+  rows (aliasing), so a stamp through `d[k]` mutates the one owner and later reads
+  through either handle see it. Rust `Vec<Vec<i32>>` cannot alias, so `a.d`
+  (`entities`) is modeled as `Vec<EntityRef>` where an `EntityRef` names the owning
+  table + row; the placement tables are the single owners (R4) and `a.d` is the
+  ordered reference list. `entity_row`/`entity_row_mut` resolve a ref to its owned
+  row, so every stamp lands on the owner (aliasing preserved) rather than a cloned
+  mirror (which would drift — the R4 hazard). `f59a` and the registration store
+  RUNNING INDICES into `a.d` (as Java does), resolved back through the ref view.
+  No behavior change — the observable stamps and grid links match the aliased Java.
 
 ## Verification (this increment)
 
@@ -948,23 +1060,23 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 9 finished the placement decode: `read_placement_tables` (`a.b`) is
-wired over all ten sub-parsers and consumes the whole map body byte-exactly (D16
-RETIRED, verified against `gothic_formats::dpack`'s section boundary for maps
-0/1/71/143). The surviving fronts, **recommended order**:
+Increment 10 ported the level-build driver: `build_entity_table` (`a.o`) assembles
+`a.d` and registers every entity into `f59a`; `build_level` (`a.c:(II)V`) and
+`load_map` (`a.c:(III)V`) are ported to their allocation/parse surface with the
+deep `c.*` builders/resets recorded as boundaries. A real map now constructs a
+world (entity table + spatial grid), verified over `_originals`. The surviving
+fronts, **recommended order**:
 
-- **The level-build driver + entity table — the recommended next step (increment
-  10).** With the placement tables fully decoded, `build_entity_table` (`a.o:()V`)
-  assembles the master entity table `a.d` from them (`npc_entities`/`placement_exits`/
-  `placement_category_0/1/2`/`placement_objects`/`placement_items`, the `a.d` length
-  composition seen at `c.java` ~1419) via the combat/spatial helpers (`a.b:([I)I`,
-  `a.a:([III)V` → `a.a:([I)` register → `c.b:([IZ)V` spatial grid), and
-  `build_level` (`a.c:(II)V`) drives the ~20 `c.*` builders, stepping the progress
-  percent and selecting the region track. Both need the spatial grid `c.S`
-  (`tile_render`) + `f59a` allocated first. **Recommended batch:** port the tile/
-  terrain builders first, commit, and record `c.b` (spatial grid) + the AI/sim
-  builders as boundaries — don't force all twenty. This unblocks `load_map`'s tail,
-  `boot_engine`'s `engine_build`, and New Game.
+- **The remaining `build_level` builders + the gameplay tick — the recommended next
+  step (increment 11).** Port `build_level`'s terrain/collision builders
+  (`c.V/K/n/T/j`, before `a.o`) and the tail (`c.m71f`/`c.m75e`/`a.l` + ~12 more +
+  region track) so a LIVE `build_level` runs `a.o` end-to-end; port the `c.S`
+  occupancy stamp `register_in_occupancy_grid` (`c.b:([IZ)V`, past its faithful
+  `S==null` guard) + its helper `c.b:([I)I`; and port `load_map`'s `a.a`/`a.q`
+  resets (the 9 `c.*` clear builders) so the FULL New-Game → constructed-world path
+  goes runtime-live. Then the per-tick gameplay update (`c.Y`'s world case-6 arm →
+  the entity sim over `a.d`/`f59a`). **Recommended batch:** the occupancy stamp +
+  resets first (unblock the live path), then the terrain builders, then the tick.
 - **The menu-action path (`menu_action` / `HG.q:(I)V`).** `select_menu_row` on an
   action row (101/105/106/109) and the soft keys already route into it. Porting its
   menu-only arms (close/back: cases 3/6/8/11) and recording New Game / Continue /
