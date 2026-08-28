@@ -33,9 +33,13 @@
 
 use gothic_jvm::ishr;
 
+use gothic_me::create_image;
 use gothic_me::graphics::{Graphics, TOP_LEFT};
 
 use crate::game::{EntityRef, Game, Model};
+use crate::jio::ByteSource;
+use crate::shell_resource::get_resource_stream;
+use crate::sprite::load_sprite_frame_default;
 use crate::world::{entity_row, entity_row_mut};
 
 /// `c.f185d: [S` — the model-slot table: for slot `i`, `[i*2] = the /0NN.mdl file
@@ -277,6 +281,273 @@ pub fn set_anim(row: &mut [i32], i2: i32) {
 /// [`set_anim`] on an entity handle (resolves the mutable row, then writes it).
 pub fn set_anim_entity(g: &mut Game, er: EntityRef, i2: i32) {
     set_anim(entity_row_mut(g, er), i2);
+}
+
+// ===========================================================================
+// load_model (m97c) + set_model (d)
+// ===========================================================================
+
+/// `c.d:([II)V` — `set_model`. Bind entity `row` to model slot `i2` (lazy-loading
+/// the `.mdl` on first use) and stamp `iQ` into `col7` high. A no-op off-model
+/// (`col3 & 4 == 0`) or out of the 8-slot range. Mirrors Java's `d(iArr, i2)`.
+pub fn set_model(g: &mut Game, row_read: EntityRef, i2: i32) {
+    // The model-flag guard reads the row; the lazy load mutates `g.canvas.models`;
+    // the slot stamp mutates the row. Split the borrows accordingly.
+    if (entity_row(g, row_read)[3] & 4) == 0 || !(0..8).contains(&i2) {
+        return;
+    }
+    if g.canvas.models.get(i2 as usize).map(|m| m.is_none()) != Some(false) {
+        load_model(g, i2); // Java: if (f188b[i2] == null) m97c(i2);
+    }
+    let row = entity_row_mut(g, row_read);
+    row[7] &= 0xFFFF;
+    row[7] |= ((i2 as i16 as i32) << 16) & MASK_HI;
+}
+
+/// `c.c:(I)V` (`m97c`) — `load_model`. Decode the `.mdl` for model slot `i2` into
+/// [`Model`] and store it, or leave the slot `None` on a bad magic / truncation /
+/// image-decode failure (Java catches the exception and nulls `f188b[i2]`). A
+/// strict transliteration of `m97c`'s `DataInputStream` read sequence (R10) — it
+/// does NOT use the `gothic_formats::mdl` oracle parser (that is a test-only
+/// cross-check). The eight `.mdl` sections map onto the [`Model`] fields; see the
+/// module docs. The cross-slot image sharing (`e(i2,i24)` and the trailing
+/// "same file id" copy loop) is a memory collapse (R4) and the per-frame bbox
+/// derive into `f191a` is a recorded boundary — both omitted here.
+pub fn load_model(g: &mut Game, i2: i32) {
+    if i2 < 0 || i2 as usize >= g.canvas.models.len() {
+        return;
+    }
+    if g.canvas.models[i2 as usize].is_some() {
+        return; // Java: if (f188b[i2] != null) return;
+    }
+    // s2 = f185d[i2*2] — the /0NN.mdl file id; build the padded resource path.
+    let file_id = F185D[(i2 * 2) as usize] as i32;
+    let mut prefix = if file_id < 10 {
+        "/0".to_string()
+    } else {
+        "/".to_string()
+    };
+    if file_id < 100 {
+        prefix.push('0');
+    }
+    let path = format!("{prefix}{file_id}.mdl");
+
+    let mut dis = match get_resource_stream(g, &path) {
+        Some(s) => s,
+        None => return, // getResourceAsStream(path) == null — the model stays null.
+    };
+    let mut model = match parse_model(&mut dis) {
+        Some(m) => m,
+        None => return, // A decode failure leaves the slot None (Java's catch).
+    };
+
+    // Resolve every atlas-referenced part image (the length-0 sprites): the model
+    // sprite `meta[i*6+0]` is the /i atlas page (Java `n(meta0)` → `m86b` copies the
+    // atlas PNG into `f183f`, then `createImage` decodes it). The sprite loader
+    // decodes the same page into `sprite_frames[id][0]`; own the clone. An atlas
+    // miss leaves that part imageless (it will not paint) — more lenient than
+    // Java's throw-and-null, and identical pixels for a resolvable model (D40).
+    let sprite_count = model.images.len();
+    for i in 0..sprite_count {
+        if model.images[i].first().map(|o| o.is_some()) == Some(true) {
+            continue; // an own-PNG part, already decoded.
+        }
+        let sprite_id = model.meta[i * 6] as i32;
+        if sprite_id >= 0 && load_sprite_frame_default(g, sprite_id) {
+            let page = g
+                .canvas
+                .sprite_frames
+                .get(sprite_id as usize)
+                .and_then(|row| row.as_ref())
+                .and_then(|row| row.first())
+                .and_then(|slot| slot.clone());
+            model.images[i] = vec![page];
+        }
+    }
+
+    // Region clamp (m97c post-pass): pin each 7-byte record's anchor/size inside
+    // the resolved image so a bad clip degrades to a 1-px cell, never past bounds.
+    for i in 0..sprite_count {
+        if let Some(img) = model.images[i].first().and_then(|v| v.as_ref()) {
+            let width = img.width();
+            let height = img.height();
+            let region = &mut model.regions[i];
+            let mut i27 = 0usize;
+            while i27 + 6 < region.len() {
+                if (region[i27 + 1] as i32) < 0 || region[i27 + 1] as i32 >= width {
+                    region[i27 + 1] = 0;
+                }
+                if (region[i27 + 2] as i32) < 0 || region[i27 + 2] as i32 >= height {
+                    region[i27 + 2] = 0;
+                }
+                if region[i27 + 1] as i32 + region[i27 + 3] as i32 > width {
+                    region[i27 + 3] = 1;
+                }
+                if region[i27 + 2] as i32 + region[i27 + 4] as i32 > height {
+                    region[i27 + 4] = 1;
+                }
+                i27 += 7;
+            }
+        }
+    }
+
+    g.canvas.models[i2 as usize] = Some(model);
+}
+
+/// Read one `.mdl` body from `dis` into a [`Model`], reproducing `m97c`'s section
+/// order exactly. Returns `None` on any would-be exception (bad magic, truncation,
+/// a negative array size, or an image-decode failure) — the observable of Java's
+/// enclosing `try/catch` that nulls the model.
+fn parse_model(dis: &mut ByteSource) -> Option<Model> {
+    // Header: readInt() (lead+element_count), 3 magic bytes, the part/frame count.
+    dis.read_int().ok()?;
+    let b2 = dis.read_i8().ok()?;
+    let b3 = dis.read_i8().ok()?;
+    let b4 = dis.read_i8().ok()?;
+    if b2 != 4 || b3 != 17 || b4 != 7 {
+        return None; // Java: sets f188b[i2] = null and returns.
+    }
+    let i3 = dis.read_i8().ok()? as i32; // frame count (sections 1/2 outer dim)
+
+    // Section 1 (streams): i3 frames × 17 parts × [u8 m][m*5 bytes].
+    let mut streams: Vec<Vec<Vec<i8>>> = Vec::with_capacity(i3.max(0) as usize);
+    for _ in 0..i3 {
+        let mut parts = Vec::with_capacity(17);
+        for _ in 0..17 {
+            let m = dis.read_i8().ok()? as i32;
+            let len = m.wrapping_mul(5);
+            parts.push(read_bytes(dis, len)?);
+        }
+        streams.push(parts);
+    }
+
+    // Section 2 (attach): i3 frames × [u8 rows][rows × 68 bytes] (as 17×4).
+    let mut attach: Vec<Vec<Vec<i8>>> = Vec::with_capacity(streams.len());
+    for _ in 0..streams.len() {
+        let rows = dis.read_i8().ok()? as i32;
+        if rows < 0 {
+            return None;
+        }
+        let mut frame_rows = Vec::with_capacity(rows as usize);
+        for _ in 0..rows {
+            let mut row = vec![0i8; 68];
+            for p in 0..17 {
+                for s in 0..4 {
+                    row[(p * 4) + s] = dis.read_i8().ok()?;
+                }
+            }
+            frame_rows.push(row);
+        }
+        attach.push(frame_rows);
+    }
+
+    // Section 3 (frame meta): [u8 sprite_count][sprite_count × 6 i16]; the loader
+    // force-writes each record's slot 1 to -1.
+    let i11 = dis.read_i8().ok()? as i32;
+    if i11 < 0 {
+        return None;
+    }
+    let mut meta = vec![0i16; (i11 * 6) as usize];
+    for i12 in 0..i11 {
+        for i13 in 0..6 {
+            meta[((i12 * 6) + i13) as usize] = dis.read_short().ok()?;
+            meta[((i12 * 6) + 1) as usize] = -1;
+        }
+    }
+
+    // Section 4 (blobs): [i32 count][count × [u8 len][len bytes]].
+    let i14 = dis.read_int().ok()?;
+    if i14 < 0 {
+        return None;
+    }
+    let mut blobs: Vec<Vec<i8>> = Vec::with_capacity(i14.min(1 << 16) as usize);
+    for _ in 0..i14 {
+        let len = dis.read_i8().ok()? as i32;
+        blobs.push(read_bytes(dis, len)?);
+    }
+
+    // Section 5 (int matrices): [u8 count][count × [u8 rows][u8 cols][rows*cols i32]].
+    let i16 = dis.read_i8().ok()? as i32;
+    if i16 < 0 {
+        return None;
+    }
+    let mut matrices: Vec<Vec<Vec<i32>>> = Vec::with_capacity(i16 as usize);
+    for _ in 0..i16 {
+        let rows = dis.read_i8().ok()? as i32;
+        let cols = dis.read_i8().ok()? as i32;
+        if rows < 0 || cols < 0 {
+            return None;
+        }
+        let mut mat = Vec::with_capacity(rows as usize);
+        for _ in 0..rows {
+            let mut r = Vec::with_capacity(cols as usize);
+            for _ in 0..cols {
+                r.push(dis.read_int().ok()?);
+            }
+            mat.push(r);
+        }
+        matrices.push(mat);
+    }
+
+    // Section 6 (trailing): [u8 len][len bytes].
+    let i22 = dis.read_i8().ok()? as i32;
+    let tail = read_bytes(dis, i22)?;
+
+    // Section 7 (payloads + regions): [i32 reserved][sprite_count × entry].
+    dis.read_int().ok()?;
+    let mut images: Vec<Vec<Option<gothic_me::Image>>> = Vec::with_capacity(i11 as usize);
+    let mut regions: Vec<Vec<i8>> = Vec::with_capacity(i11 as usize);
+    for _i24 in 0..i11 {
+        dis.read_int().ok()?; // per-entry reserved
+        let length = dis.read_int().ok()?; // payload_len
+        let region_len = dis.read_int().ok()?; // region_len
+        if length < 0 || region_len < 0 {
+            return None;
+        }
+        // e(i2,i24) (cross-model image share) is false for an independent load; s3
+        // = meta[i24*6+1] is -1 (forced above), so the own-image branch runs. A
+        // non-zero `length` = a PNG embedded in the .mdl → decode it here; a zero
+        // `length` = the sprite is the /i atlas page named by meta[i24*6+0], which
+        // `load_model` resolves after this (Java's `n(meta0)` → `m86b` → `f183f`).
+        let image = if length != 0 {
+            let bytes = read_bytes(dis, length)?;
+            match create_image(&bytes) {
+                Ok(img) => Some(img),
+                Err(_) => return None, // createImage would throw → catch nulls the model.
+            }
+        } else {
+            None
+        };
+        let region = read_bytes(dis, region_len)?;
+        images.push(vec![image]);
+        regions.push(region);
+    }
+
+    Some(Model {
+        streams,
+        attach,
+        meta,
+        blobs,
+        matrices,
+        tail,
+        regions,
+        images,
+    })
+}
+
+/// Read exactly `len` bytes (a Java `new byte[len]; read(buf, 0, len)`), rejecting
+/// a negative size (`NegativeArraySizeException`) or a short read (truncation) as
+/// `None`.
+fn read_bytes(dis: &mut ByteSource, len: i32) -> Option<Vec<i8>> {
+    if len < 0 {
+        return None;
+    }
+    let mut buf = vec![0i8; len as usize];
+    let n = dis.read(&mut buf, 0, len as usize);
+    if n < len {
+        return None; // truncated stream — the read ran off the end.
+    }
+    Some(buf)
 }
 
 // ===========================================================================
