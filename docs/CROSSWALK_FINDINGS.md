@@ -267,6 +267,43 @@ then re-run `just port-method-audit-check`: any body whose node count grows
 contains a previously invisible statement macro and needs its crosswalk
 extended (the counts are ratcheted, so the gate itself lists them).
 
+## G-13 — `c.a` (sprite draw): the guard ladder's crash surface was coalesced into silent no-ops
+
+**Node discrepancy.** The bytecode's guard order is: regions-table null,
+meta-table null, `sprite_meta[sprite*11+3]` page read (**before** the sprite
+bounds check — an out-of-range or negative sprite id is an uncaught AIOOBE),
+bounds, regions-row null, stride bounds, `sprite_frames[sprite][0]` null (a
+missing frames row is an uncaught NPE/AIOOBE). The port had reordered this
+into safe `get()` chains that silently painted nothing for every state
+retail crashes on — and the sprite_flip test harness *exploited* the lenient
+guard (an empty meta table "passed" where retail's null-check returns).
+
+**Fix.** The exact bytecode ladder with faithful panics; the harness now
+models the initialized atlas. Red-first test
+`out_of_range_sprite_id_crashes_like_retail`.
+
+**Lesson.** *Guard ladders are ordered crash surfaces, not interchangeable
+predicate soup.* Translate them in bytecode order and let each read fail the
+way retail fails — a "defensive" reordering silently invents tolerance, and
+test harnesses then grow to depend on it.
+
+## G-14 — `c.a` (sprite draw): the transform switch's default DRAWS; the port painted nothing
+
+**Node discrepancy.** The transform `tableswitch (0..7)`'s default target
+(bytecode offset 571/1099) is the `clipRect` + `drawImage` tail with the
+offsets and manipulation still 0 — an unknown transform paints the ATLAS'S
+TOP-LEFT CORNER through the frame-sized clip at the common destination. The
+Rust `_ => return` painted nothing.
+
+**Fix.** A faithful default arm (zero offsets, manip 0). Red-first test
+`unknown_transform_paints_the_atlas_corner_like_retail` (pixel-verified
+against the coordinate-encoding atlas).
+
+**Lesson.** *A switch default that falls through to shared tail code is
+behavior, not absence* — the same class as G-5, but on the RENDER path where
+the divergence is visible garbage vs. an invisible sprite. When porting a
+switch, trace the default's target offset before writing `_ => return`.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
