@@ -1261,7 +1261,13 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
         acquire_target(g, i6, p.z10);
     }
 
-    // The trailing per-frame animation advance c.a(q[i6], true) is a deferred boundary.
+    // The trailing per-frame model animation advance `c.a(q[i6], true)` (inc-22): every
+    // arm of the AI tree ends with it (jadx 5560/5634/6080/…), so an alive dispatched
+    // creature cycles its walk/idle pose each frame — the `col7` low `iU` that
+    // `render_model` reads. A model-less row is an immediate no-op (the iQ/iP guard). Its
+    // return value (end-of-cycle) is consumed only by the deferred pose-reselect arm, so
+    // it is discarded here (Java ignores it at these trailing sites too).
+    crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.npc_entities[i6], true);
 }
 
 #[cfg(test)]

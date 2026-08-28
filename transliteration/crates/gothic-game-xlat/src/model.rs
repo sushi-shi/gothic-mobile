@@ -68,6 +68,15 @@ fn model_ip(row: &[i32]) -> i32 {
     -1
 }
 
+/// `c.g:([I)I` — the animation-time counter `g` (`col6` high), signed. `-1` off-model.
+/// The per-tick advance ([`advance_model_anim`]) reads and re-stamps this via [`set_g1`].
+fn model_g(row: &[i32]) -> i32 {
+    if (row[3] & 4) == 0 {
+        return -1;
+    }
+    ((row[6] & MASK_HI) >> 16) as i16 as i32
+}
+
 /// `c.u:([I)I` — the stream-entry index `iU` (`col7` low). `-1` off-model.
 fn model_iu(row: &[i32]) -> i32 {
     if (row[3] & 4) == 0 {
@@ -281,6 +290,91 @@ pub fn set_anim(row: &mut [i32], i2: i32) {
 /// [`set_anim`] on an entity handle (resolves the mutable row, then writes it).
 pub fn set_anim_entity(g: &mut Game, er: EntityRef, i2: i32) {
     set_anim(entity_row_mut(g, er), i2);
+}
+
+/// `c.a:([IZ)Z` — `advance_model_anim`. The per-tick WALK-CYCLE stepper: advance the
+/// model animation TIME (`col6` high, `g`) by one and walk the current part's frame
+/// stream (`streams[iE][iP]`, 5 bytes per entry, byte 0 = the entry's duration) until
+/// the accumulated duration passes the new time, re-stamping the stream-entry index
+/// `iU` (`col7` low) — the value [`render_model`] reads to pick this tick's pose frame.
+/// Returns `true` when the animation reached/passed its end this tick (a moving character
+/// then re-selects its pose via [`set_anim`]); with `z2` (loop) the counters wrap to the
+/// start on that end. A no-op — returns `true` immediately — off-model (`col3 & 4 == 0`),
+/// out of the 8 model slots, on an unloaded slot, or with `iP` outside `0..17`, matching
+/// the Java guard.
+///
+/// Takes the model arena and the row by DISJOINT `g.canvas` field borrows (the row lives
+/// in an entity table, the models beside it), so the reachable caller passes
+/// `&g.canvas.models` and `&mut g.canvas.<table>[i]`. Numeric shape `[iadd, iadd, iadd]`
+/// (the `iG+1` time bump, the `i5 += 5` stream stride, the `i6 += byte` duration
+/// accumulate; the byte widens sign-extended, R8).
+///
+/// Java has no `try/catch` here, but a real model's animated part carries a non-empty
+/// stream; an empty/short stream (which would `AIOOBE` in Java) is treated as "end
+/// reached" (`true`) — the same degrade-not-panic leniency [`render_model`] applies (R10).
+pub fn advance_model_anim(models: &[Option<Model>], row: &mut [i32], z2: bool) -> bool {
+    let mut z3 = false;
+    let ig = model_g(row); // g(iArr): col6 high (anim time)
+    let ip = model_ip(row); // p(iArr): col6 low (part)
+                            // iQ = q(iArr): col7 high, bounded by the model-arena length (Java `f188b.length`).
+    let iq = if (row[3] & 4) != 0 {
+        let s2 = ((row[7] & MASK_HI) >> 16) as i16 as i32;
+        if s2 >= 0 && (s2 as usize) < models.len() {
+            s2
+        } else {
+            -1
+        }
+    } else {
+        -1
+    };
+    // Java: if (iQ < 0 || iQ >= 8 || f188b[iQ] == null || iP < 0 || iP >= 17) return true;
+    if !(0..8).contains(&iq) || !(0..17).contains(&ip) {
+        return true;
+    }
+    let model = match models.get(iq as usize).and_then(|m| m.as_ref()) {
+        Some(m) => m,
+        None => return true, // f188b[iQ] == null
+    };
+
+    let ie = model_ie(row); // e(iArr): col8 low (frame)
+    let mut i2 = ie;
+    if ie == -1 || i2 >= model.streams.len() as i32 {
+        i2 = 0;
+    }
+    // The current part's frame stream. A missing frame/part or an empty stream would
+    // AIOOBE in Java (no catch); degrade to "end reached" instead of panicking (R10).
+    if i2 < 0 || (i2 as usize) >= model.streams.len() {
+        return true;
+    }
+    let frame = &model.streams[i2 as usize];
+    if (ip as usize) >= frame.len() {
+        return true;
+    }
+    let part = &frame[ip as usize];
+    if part.is_empty() {
+        return true;
+    }
+
+    let mut i3 = ig.wrapping_add(1);
+    let mut i4 = 0i32;
+    let mut i5 = 0i32;
+    let mut i6 = part[0] as i32; // f188b[iQ][i2][iP][0] — sign-extended byte
+    while i6 < i3 {
+        i5 = i5.wrapping_add(5);
+        if i5 >= part.len() as i32 {
+            if z2 {
+                i3 = 1;
+                i4 = 0;
+            }
+            z3 = true;
+            break;
+        }
+        i6 = i6.wrapping_add(part[i5 as usize] as i32); // += f188b[iQ][i2][iP][i5]
+        i4 += 1;
+    }
+    set_g1(row, i3); // a(iArr, i3): col6 high = new time
+    set_iu(row, i4); // c(iArr, i4): col7 low = new stream-entry index iU
+    z3
 }
 
 // ===========================================================================
@@ -845,6 +939,42 @@ mod tests {
         }
     }
 
+    /// A one-frame, one-state, one-part model whose part 0 slot 0 has a TWO-entry frame
+    /// stream (durations `[1, 1]`) selecting region record 0 (an 8×8 green sub-rect) on
+    /// stream entry `iU = 0` and record 1 (a 4×4 sub-rect) on `iU = 1` — so advancing the
+    /// walk cycle paints a visibly different frame (64 px vs 16 px).
+    fn two_frame_model() -> Model {
+        // part 0: entry0 `[dur=1, b4=0, -1,-1,-1]`, entry1 `[dur=1, b4=1, -1,-1,-1]`.
+        let mut parts: Vec<Vec<i8>> = vec![Vec::new(); 17];
+        parts[0] = vec![1, 0, -1, -1, -1, 1, 1, -1, -1, -1];
+        let streams = vec![parts];
+
+        let mut attach_row = vec![-1i8; 68];
+        attach_row[0] = 0; // (part 0, slot 0) → sprite 0
+        let attach = vec![vec![attach_row]];
+
+        // sprite 0 meta: s5=-1, s2=-1, s3=1, s4=-1 (no live channels).
+        let meta = vec![0, -1, -1, 1, 0, -1];
+
+        // sprite 0 regions: record 0 = 8×8 at (0,0); record 1 = 4×4 at (0,0). Record k
+        // starts at byte k*7; render_model reads [ax, ay, w, h, offx, offy] from k*7+1.
+        let regions = vec![vec![0i8, 0, 0, 8, 8, 0, 0, 0, 0, 0, 4, 4, 0, 0]];
+
+        let img = Image::from_argb(16, 16, vec![GREEN; 16 * 16]);
+        let images = vec![vec![Some(img)]];
+
+        Model {
+            streams,
+            attach,
+            meta,
+            blobs: Vec::new(),
+            matrices: Vec::new(),
+            tail: Vec::new(),
+            regions,
+            images,
+        }
+    }
+
     /// A player-shaped model entity (`col3 = 0x10 | 4`) at fixed-point tile (5, 5),
     /// model slot 0, part 0, frame 0, all channels 0.
     fn model_world(col3: i32, model: Model) -> (Game, EntityRef) {
@@ -965,5 +1095,80 @@ mod tests {
             3,
             "set_anim off-model must not change the part"
         );
+    }
+
+    /// THE HEADLINE (hermetic): a model-bound character advances its WALK CYCLE across
+    /// ticks — [`advance_model_anim`] steps the stream-entry index `iU` (`col7` low) that
+    /// [`render_model`] consumes, so the painted frame changes between poses. R3: the
+    /// no-step control proves the frame change is caused by the stepper (a static pose
+    /// paints the same frame forever), and stepping advances `iU` 0 → 1.
+    #[test]
+    fn walking_character_animates_the_walk_cycle() {
+        // Render helper: paint the entity's current model pose and count green pixels.
+        fn frame_pixels(g: &Game, er: EntityRef) -> usize {
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                render_model(g, &mut gfx, er);
+            }
+            count(&fb, GREEN)
+        }
+
+        // --- control: a character that never steps its anim paints the SAME frame ---
+        {
+            let (g, er) = model_world(0x10 | 4, two_frame_model());
+            let a = frame_pixels(&g, er);
+            let b = frame_pixels(&g, er);
+            assert_eq!(a, 64, "the iU=0 pose paints the 8×8 (64 px) frame");
+            assert_eq!(a, b, "without stepping, the painted frame must not change");
+        }
+
+        // --- the walk: stepping the anim advances iU and changes the painted frame ---
+        let (mut g, er) = model_world(0x10 | 4, two_frame_model());
+        assert_eq!(
+            g.canvas.placement_objects[0][7] & 0xFFFF,
+            0,
+            "starts at iU=0"
+        );
+        let before = frame_pixels(&g, er);
+        assert_eq!(before, 64, "the walk starts on the iU=0 (8×8) pose");
+
+        // Advance the walk cycle each tick until iU leaves 0 (the durations [1,1] flip it
+        // to 1 by the second tick). advance_model_anim is the c.a([IZ)Z sim stepper.
+        let mut ticks = 0;
+        while (g.canvas.placement_objects[0][7] & 0xFFFF) == 0 && ticks < 8 {
+            advance_model_anim(&g.canvas.models, &mut g.canvas.placement_objects[0], true);
+            ticks += 1;
+        }
+        assert_eq!(
+            g.canvas.placement_objects[0][7] & 0xFFFF,
+            1,
+            "the stepper must advance iU to the next walk frame (col7 low = 1)"
+        );
+
+        let after = frame_pixels(&g, er);
+        assert_eq!(after, 16, "the iU=1 pose paints the 4×4 (16 px) frame");
+        assert_ne!(
+            before, after,
+            "the rendered walk frame must CHANGE as the stepper advances the cycle"
+        );
+    }
+
+    #[test]
+    fn advance_model_anim_is_a_noop_off_model() {
+        // A model-less row (col3 & 4 clear): the stepper returns true (end reached) and
+        // must not touch col6/col7 (the iQ/iP guard fires before any write).
+        let mut row = vec![0i32; 12];
+        row[3] = 0x20; // model flag clear
+        row[6] = 3 | (7 << 16);
+        row[7] = 9 | (2 << 16);
+        let saved = row.clone();
+        let models: Vec<Option<Model>> = vec![None];
+        let end = advance_model_anim(&models, &mut row, true);
+        assert!(
+            end,
+            "off-model advance reports end-of-cycle (Java `return true`)"
+        );
+        assert_eq!(row, saved, "off-model advance must not mutate the row");
     }
 }
