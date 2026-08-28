@@ -1287,11 +1287,14 @@ pub(crate) fn give_transfer(g: &mut Game, z2: bool) {
         let er3 = g.world.entities[n3 as usize];
         crate::world::entity_row_mut(g, er3)[1] &= 0xFFFF0000u32 as i32; // a.d[n3][1] &= 0xFFFF0000
         crate::world::entity_row_mut(g, er3)[1] |= (n5 as i16 as i32) & 0xFFFF; // a.d[n3][1] |= (short)n5 & 0xFFFF
-        let count = ((ishr(g.canvas.container_contents[n4 as usize] & (0xFFFF0000u32 as i32), 16)
-            as i16 as i32)
+        let count = ((ishr(
+            g.canvas.container_contents[n4 as usize] & (0xFFFF0000u32 as i32),
+            16,
+        ) as i16 as i32)
             .wrapping_add(1)) as i16 as i32; // (short)((Q[n4] & 0xFFFF0000) >> 16) + 1
         g.canvas.container_contents[n4 as usize] &= 0xFFFF; // Q[n4] &= 0xFFFF
-        g.canvas.container_contents[n4 as usize] |= ishl(count, 16) & (0xFFFF0000u32 as i32); // Q[n4] |= (short)count << 16 & 0xFFFF0000
+        g.canvas.container_contents[n4 as usize] |= ishl(count, 16) & (0xFFFF0000u32 as i32);
+        // Q[n4] |= (short)count << 16 & 0xFFFF0000
     }
     if z2 {
         let item = crate::world::entity_row(g, g.world.entities[n3 as usize]).to_vec();

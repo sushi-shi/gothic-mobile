@@ -1387,6 +1387,12 @@ descriptor = "([I)I"
 semantic = "entity_value"
 evidence = "an entity/item's value: base c.a(rec)[4] plus an affix-scaled markup."
 confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(I[I)I"
+semantic = "resolve_container_slot_base"
+evidence = "resolves the interaction target entity n (master-list a.d index) to the base index of its inventory list in container_contents (c.Q), plus a per-category offset when the item array is given. Reads the entity's source-table row via col-2 high short s ((d[n][2] & 0xFFFF0000) >> 16): a DOOR (d[n][3] & 0x1000) takes its base from placement_exits[s][9] (c.x); a CREATURE/merchant (d[n][3] & 0x20) from npc_entities[s][17] (c.q) bumped by the item category (0x80 -> +1, 0x100 -> +2, 0x2000 -> +3; 0x40 -> +0); any other target -> -1. Reached from give_transfer (the sell/give target resolve) and the boundaried container-view builder / a.a()/a.g() quickslot cycle. Ported inc-39-A. Distinct from the same-letter class-a a.a overloads (entity_display_name ([I)String, entity_value ([I)I) by descriptor (R10)."
+confidence = "high"
 
 # --- `"d"`-pack header definition parsers (the eight siblings of read_entity_defs;
 #     each `[i16 len][i16 count][records]`, fill c.* the first time else skip len-2) ---
@@ -1839,6 +1845,24 @@ evidence = "the first row of a runtime instance table (int[][]) whose key col-4 
 confidence = "high"
 [[classes.c.method]]
 obf = "a"
+descriptor = "(Z)V"
+semantic = "give_transfer"
+evidence = "the TRADE sell/give transfer of the selected inventory item to the interaction target's container list (c.Q): z=true SELLS (pay the player), false GIVES. Count is 1 unless the item is stackable (0x100), then spinner_value (c.O). remove_item_slot materializes that many units as a world entity (bl2=false, NOT at the player), resolve_container_slot_base (a.a:(I[I)I) resolves the target's list base in Q (the item category picks its sub-slot on a sell, a.a(ai, a.d[n3]); a give passes null), then the entity is merged into a matching stack (col 6 += count) or spliced to the FRONT of Q[base] (low = the entity master index, high = incremented count). A sell pays 40% of the value (entity_value * count, rounded up to even) via add_gold. Rebuilds the current menu (HG.a(HG.a)). Reached by menu_action 23/24/25. Ported inc-39-A. Distinct from the many same-letter c.a overloads by descriptor (R10)."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;Ljava/lang/String;IIIII)V"
+semantic = "show_quantity_box"
+evidence = "the QUANTITY-SPINNER variant of the message box: opens the plain box via show_message_box (c.a:(String,String,II)V) with confirm arm i2 / cancel arm i3, then raises the numeric-spinner state — pause_key_armed (f207A), the value range [i4,i5] (ar/K:I) with the current value seeded to the minimum (O:I = ar), the per-unit base value i6 (W:I), and the @1/@x placeholder-line scan (T/ay). The range/base latches and the placeholder scan have no ported reader (the +/- entry in message_box_input and the f207A @x render in paint_message_box stay boundaries) and are collapsed to the one behavioral write of spinner_value, the same way show_message_box already collapses its ay/T resets. Reached by menu_action(13) (stackable-DROP count) and menu_action(22) (TRADE sell/give). Ported inc-39-A. Distinct from show_message_box (…II)V and the other c.a overloads by descriptor."
+confidence = "high"
+[[classes.c.method]]
+obf = "k"
+descriptor = "(I)Z"
+semantic = "add_gold"
+evidence = "adds n gold to the player over the one player_state owner (w[46]), CLAMPING at zero: if w[46]+n would go negative it is rejected (return false, no change), else w[46] += n and return true. Reached from give_transfer's sell arm (positive n). Ported inc-39-A. Distinct from the same-letter c.k homes (update_camera c.k:()V, the c.k:([I…) renders) by descriptor."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
 descriptor = "(Ljavax/microedition/lcdui/Graphics;ZZZI)V"
 semantic = "paint_screen_chrome"
 evidence = "the shared decorative FRAME the inventory/character/settings/container screens render behind their content: border/corner sprites (146/138/147), the bevelled outer panel + inner content well, the scroll arrows/region (149/160), and — for bl — the gold panel (coin icon 148 + \"\"+w[46] via drawString). n is the header sprite id (126 = the character screen). Called by paint_menu for those menu ids."
@@ -2011,6 +2035,12 @@ descriptor = "[I"
 semantic = "level_bitmask_o"
 evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x100-flagged instance on O[w11] & 1<<bit. On the save wire (inc-34-B)."
 confidence = "medium"
+[[classes.c.field]]
+obf = "O"
+descriptor = "I"
+semantic = "spinner_value"
+evidence = "the message-box QUANTITY-SPINNER value (jadx f216O): the count the shop/drop quantity prompt currently shows. Seeded to the spinner minimum (ar) by show_quantity_box (c.a:(String,String,IIIII)V), stepped by the boundaried numeric +/- entry (message_box_input f207A branch), and read by the confirm arms menu_action(26|29) + give_transfer. SAME obf letter as the level_bitmask_o array c.O:[I — resolved by descriptor (I vs [I, R10). Owner gothic_game_xlat::game::GameCanvas::spinner_value (inc-39-A)."
+confidence = "high"
 [[classes.c.field]]
 obf = "K"
 descriptor = "[I"

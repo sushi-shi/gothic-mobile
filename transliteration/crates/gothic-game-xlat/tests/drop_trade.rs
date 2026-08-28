@@ -382,7 +382,11 @@ fn trade_sells_the_weapon_to_the_merchant_over_the_one_owner() {
 
     // The expected 40%-of-value sale (no affix ⇒ value = def_e[weapon][4]).
     let base_val = g.canvas.def_e[weapon as usize][4];
-    let rounded = if base_val % 2 != 0 { base_val + 1 } else { base_val };
+    let rounded = if base_val % 2 != 0 {
+        base_val + 1
+    } else {
+        base_val
+    };
     let expected_sale = rounded * 40 / 100;
 
     let (merchant_ai, q_base) = install_merchant(&mut g, px, py);
@@ -404,7 +408,10 @@ fn trade_sells_the_weapon_to_the_merchant_over_the_one_owner() {
 
     // --- TRADE: open the sell confirm (arm 22 → box arm 23), then confirm (arm 23) --------
     menu_action(&mut g, 22, &clock); // HG.q(22)
-    assert!(g.canvas.in_message_box, "TRADE did not raise the confirm box");
+    assert!(
+        g.canvas.in_message_box,
+        "TRADE did not raise the confirm box"
+    );
     assert_eq!(
         g.canvas.soft_key_left_action, 23,
         "the confirm box does not fire the sell arm (23)"
@@ -510,6 +517,13 @@ fn stackable_drop_spinner_drops_the_chosen_count() {
     // A world object of exactly 3 materialized at the player, LINKED.
     let dropped = &g.canvas.placement_objects[obj_row];
     assert_eq!(dropped[6], 3, "the dropped stack count is not the chosen 3");
-    assert_eq!(dropped[0], player_pos, "the dropped stack is not at the player");
-    assert_ne!(dropped[3] & 2, 0, "the dropped stack is not LINKED into the world");
+    assert_eq!(
+        dropped[0], player_pos,
+        "the dropped stack is not at the player"
+    );
+    assert_ne!(
+        dropped[3] & 2,
+        0,
+        "the dropped stack is not LINKED into the world"
+    );
 }

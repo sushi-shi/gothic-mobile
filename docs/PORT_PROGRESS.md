@@ -3409,6 +3409,75 @@ the now-ported `commit_patrol_path` — retiring the last inc-17 entity-sim boun
 the interaction-marker render `c.o:(Graphics)V` to close the reader of the probe key
 (`pick_object_kind`/`pick_object_style`).
 
+## Increment 39-A (Phase 3)
+
+**THE TRADE ARM + the stackable-DROP quantity spinner.** Increment 38-A ported the DROP
+end of the inventory action set and left `menu_action(13)`'s stackable branch and the whole
+`menu_action(22)` TRADE flow as boundaries (blocked on the interaction target `c.ai`, then
+unported in 38-B by `probe_interaction`). This increment ports TRADE — sell / give to the
+probe-resolved target — plus the stackable-DROP count prompt, over the ONE inventory owner
+(`c.a:[[[I`) and the ONE container list owner (`container_contents`, `c.Q`). Both residual
+`menu_action(13|22)` boundaries are RETIRED.
+
+### `menu_action` (`HG.q:(I)V`) — the TRADE / spinner arms (`shell_menu.rs`)
+
+| Arm | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `q(13)` stackable | STACKABLE DROP prompt | **ported** | The `item[3] & 0x100` branch now opens the quantity spinner ([`show_quantity_box`], confirm arm 26) instead of the sub-boundary. |
+| `q(22)` | TRADE sell / give | **ported** | Branches on the probe target `a.d[c.ai]`: **A** a merchant (`0x20`, `col13 & 2 == 0`) shows the 40%-of-value SALE and confirms into `give_transfer(true)` (arm 23, or the value+quantity spinner for a stackable); **B** a container-drop target (`flags & 0x27C0`) GIVES by dropping AT the target (arm 29 spinner, or `spinner_value = 1; q(29)` for a single); **C** else GIVES into the target's list (`give_transfer(false)`, arm 25 spinner or straight). Shared tail: stay on menu 19/21, else pop back. |
+| `q(23)` / `q(24)` | SELL confirm | **ported** | `give_transfer(true)` (`c.a(true)`). |
+| `q(25)` | GIVE-into-list confirm | **ported** | `give_transfer(false)` (`c.a(false)`). |
+| `q(26)` | DROP-count confirm | **ported** | `remove_item_slot(cat, ref, spinner_value, false, true)` — drop `c.O` units at the player, then rebuild / pop. |
+| `q(29)` | GIVE-at-target confirm | **ported** | Temporarily moves `w[0]` to the target tile, `remove_item_slot(.., bl2 = true)` (places at the "player" = the target), restores `w[0]`, then rebuild / pop. |
+
+### Ported helpers (`canvas.rs` / `world.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.a:(Z)V` | `give_transfer` | **ported** | Materialize `n2` units (1, or `spinner_value` for a stackable) via [`remove_item_slot`] (`bl2 = false`), resolve the target base `n4` in `Q` ([`resolve_container_slot_base`]), merge into a matching stack (`col6 += n2`) or splice to the FRONT of `Q[n4]` (low = master idx, high = count+1), and on a sell pay `entity_value × n2` rounded-up-to-even `× 40 / 100` via [`add_gold`]; rebuild the menu. shape `[imul, iadd, idiv]` + the `(short)` splice masks. |
+| `c.a:(String,String,IIIII)V` | `show_quantity_box` | **ported** | Opens the plain box ([`show_message_box`], R9), raises `pause_key_armed` (`f207A`) and seeds `spinner_value = i4` (the minimum). The range/base latches (`ar`/`K:I`/`W:I`) + `@1`/`@x` placeholder scan (`T`/`ay`) have no ported reader (the `+`/`-` entry + `f207A` `@x` render stay boundaries) and are collapsed to that one write — same treatment `show_message_box` already gives its `ay`/`T` resets. shape `[]`. |
+| `a.a:(I[I)I` | `resolve_container_slot_base` | **ported** | Target `n` → its `Q` base via col-2 high `s`: a door reads `placement_exits[s][9]` (`c.x`), a creature `npc_entities[s][17]` (`c.q`) + the item-category offset (`0x80` +1 / `0x100` +2 / `0x2000` +3). shape `[i2s, ishr, iand, iadd]`. |
+| `c.k:(I)Z` | `add_gold` | **ported** | `w[46] += n` clamped ≥ 0 (reject → false). shape `[iadd]`. |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | **updated** | Now RETURNS the materialized master slot `n7` (was `()`) — `give_transfer` links it; `take_item` / the DROP arms ignore it. |
+
+**One owner / one Q (R4/R5):** the transfer mutates the ONE inventory owner and the ONE
+`container_contents` (`c.Q`) list; the materialized entity reuses the existing instance /
+master tables (`remove_item_slot`, unchanged). `spinner_value` (`c.O:I`) is a NEW owner,
+descriptor-disambiguated from the `c.O:[I` level bitmask (R10). No mirrors.
+
+### Increment 39-A verification
+
+- **THE TRADE HEADLINE** (`tests/drop_trade.rs`, real `_originals`)
+  `trade_sells_the_weapon_to_the_merchant_over_the_one_owner`: a booted New-Game character
+  installs a hostile-typed merchant at the player tile, sets the interaction target **via the
+  ported `probe_interaction`**, then TRADEs a real category-0 weapon (`q(22)` → box arm 23 →
+  `q(23)`). Asserts the item LEAVES the one owner (`inventory[0][0][4] == -1`), materializes
+  carrying the weapon def id, LINKS into the merchant's `Q` list (head = its master index,
+  count 1), and pays 40% of the value (`w[46] == 50 + sale`, sale 392 for the picked weapon).
+- **THE SPINNER** `stackable_drop_spinner_drops_the_chosen_count`: a stackable object's DROP
+  (`q(13)`) opens the spinner (`pause_key_armed`, `spinner_value == 1` minimum, `L == 26`)
+  without touching the stack; picking count 3 and confirming (`q(26)`) drops exactly 3 at the
+  player (LINKED) and keeps the remainder (`inventory[2][0][6] == 7`).
+- **R3 negative controls** (performed, reverted, tree clean): neutering `give_transfer`'s Q
+  splice turns the container-head assertion RED; neutering `add_gold` turns the value
+  assertion RED (`50 != 442`); neutering `show_quantity_box`'s `spinner_value = i4` seed turns
+  the minimum-seed assertion RED (`0 != 1`).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**564** members, +5:
+  `give_transfer`, `show_quantity_box`, `resolve_container_slot_base`, `add_gold`,
+  `spinner_value`), `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
+### Inc-39-B recommendation
+
+The inventory action set is now CLOSED except `menu_action(15)` (the DROP-key `c.f:()V`
+active-quickslot USE, the `a`/`e`/`p`/`r`/`h`/`u` item-model tables) — port that to retire the
+last inventory-action boundary. The quantity spinner's INPUT side is still a boundary: the
+`+`/`-` numeric entry in `message_box_input` (`af`, the `f216O`/`f215K`/`ar`/`f210b` step) and
+the `paint_message_box` `f207A` `@1`/`@x` price/quantity render — port those together to make
+the spinner fully interactive (the confirm arms already read `spinner_value`). Separately, the
+TRADE arm 22 branches B/C reach `menu_action(19)`/the container-VIEW builder
+(`menu_layout` case 19/22) — still a boundary.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
