@@ -327,6 +327,26 @@ Port bottom-up so a callee is always already ported; consult
   category scalar (`HG.a`, shared with the `menus` array + `current_menu_id`) and calls
   the still-boundary `menu_action` (`HG.q`) / `build_menu_strings` id-19 item-row builder —
   needs bytecode field disambiguation; recorded for increment 31.
+- **Increment 31 — the inventory item LIST render + nav + USE (over the ONE owner).**
+  **The R10 disambiguation:** the obfuscation-collided `HG.a` inventory-category scalar is
+  the `I`-descriptor field — `HG.a:I` = `inventory_category` (MEDIUM), DISTINCT from `menus`
+  (`HG.a:[[S`) and `current_menu_id` (`HG.a:S`); `c.Y`'s inventory arm and
+  `build_inventory_menu` (`HG.b:()V`) `getstatic`/`putstatic` it by the `I` descriptor,
+  resolved against the CFR/`javap` bytecode. Also newly named: `selected_item_ref`
+  (`HG.c:I`, MEDIUM — the acted row's ref, `field3 & 0x7FFF`); `paint_item_row`
+  (`HG.a:(Graphics;String;ZII)I`, MEDIUM — the type-105 icon+name+count row);
+  `apply_consumable_effect` (`c.d:([I)V`, HIGH — the consumable stat delta via
+  `apply_stat_delta` + `request_sound(33)`); `item_requirement_met` (`c.a:([I)Z`, MEDIUM —
+  the col-8 attribute-requirement check); `reconcile_category2_stacks` (`c.t:()V`, MEDIUM —
+  the ammo-budget clamp). The pre-mapped `build_inventory_menu` (`HG.b:()V`),
+  `entity_display_name` (`a.a:([I)String`), and `use_inventory_item` (`c.d:(II)V`) are now
+  PORTED (Rust names aligned to the ledger). `validate_symbols --check` = **524** named
+  members. New behavioral home (D-note, not symbols.toml): `screen_header_sprite` (`c.am:I`,
+  the chrome header id `126` = character, set by `build_inventory_menu`). **Boundary
+  retired:** the `c.Y` menu-19 input arm + the item-row build/paint. **Still boundaries:**
+  the EQUIP effect (`c.a:(IIZ)Z`/`c.a:(IIZ)V`, `use_inventory_item` categories 0/1/3/4), the
+  EXAMINE/DROP screens (`menu_action` 27/15 → the info detail / overlay), and the menu-21
+  container/shop + menu-23/25 settings-page arms.
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

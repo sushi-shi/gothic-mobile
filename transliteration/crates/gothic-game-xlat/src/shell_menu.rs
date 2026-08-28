@@ -156,7 +156,7 @@ pub fn reset_font_offsets(g: &mut Game) {
     crate::canvas::set_font_slot(g, 2, -2, 0); // c.f(2, -2, 0)
 }
 
-/// `a.a:([I)Ljava/lang/String;` (jadx `a(int[])`) — `item_name`. The display name
+/// `a.a:([I)Ljava/lang/String;` (jadx `a(int[])`) — `entity_display_name`. The display name
 /// for an inventory slot: `localized_text(entity_descriptor(slot)[0])`, optionally
 /// wrapped with a prefix and/or suffix modifier word
 /// (`localized_text(def_g[(slot[7|6] & -65536) >> 16][0])`, `c.g` = `def_g`) when
@@ -165,7 +165,7 @@ pub fn reset_font_offsets(g: &mut Game) {
 /// empty string (the obfuscated constant), so a modified name is a bare
 /// concatenation. Reached by the item-row painter and the examine action. Shape
 /// `[iand, ishr, i2s]`.
-pub fn item_name(g: &mut Game, slot: &[i32]) -> Option<String> {
+pub fn entity_display_name(g: &mut Game, slot: &[i32]) -> Option<String> {
     // int[] iArr = c.a(slot); if (iArr == null) return null;  (entity_descriptor)
     let def0 = crate::world::entity_descriptor(g, slot)?[0];
     // String str = HG.a(iArr[0]);  (localized_text)
@@ -191,7 +191,7 @@ pub fn item_name(g: &mut Game, slot: &[i32]) -> Option<String> {
 }
 
 /// Column-0 of the per-category item DEFINITION table indexed by `idx` — the row's
-/// field-0 (a packed `localized_text` id). The category → table map `build_inventory_rows`
+/// field-0 (a packed `localized_text` id). The category → table map `build_inventory_menu`
 /// uses (0 `def_e`, 1 `def_p`, 2 `def_r`, 3 `def_h`, 4 `def_u`, 5 `def_c`); an
 /// out-of-range category leaves `iArr2` null in Java (an NPE on an occupied slot),
 /// mirrored here as a panic (the category is always cycled within 0..=5).
@@ -204,11 +204,11 @@ fn inventory_def_field0(g: &Game, category: i32, idx: i32) -> i32 {
         3 => g.canvas.def_h[i][0],
         4 => g.canvas.def_u[i][0],
         5 => g.canvas.def_c[i][0],
-        _ => panic!("build_inventory_rows: category {category} has no def table (Java NPE)"),
+        _ => panic!("build_inventory_menu: category {category} has no def table (Java NPE)"),
     }
 }
 
-/// `HG.b:()V` (jadx `b`) — `build_inventory_rows`. The menu id-19 (inventory /
+/// `HG.b:()V` (jadx `b`) — `build_inventory_menu`. The menu id-19 (inventory /
 /// character) CONTENT builder: rebuild `menus[19]`'s item rows in place from the
 /// ONE inventory owner ([`Game::inventory`] = `c.a:[[[I`, R4/R6) for the current
 /// [`crate::game::GameShell::inventory_category`] (`HG.a:I`, the increment-31 R10
@@ -222,7 +222,7 @@ fn inventory_def_field0(g: &Game, category: i32, idx: i32) -> i32 {
 /// (`reconcile_category2_stacks`, `c.t()`). Also seeds the default selection
 /// (`menu_selected_index`, `HG.j`). Reached only from `menu_layout` case 19 (which
 /// returns keep-selection = true). Shape `[i2s, ior, iadd, iinc]`.
-pub fn build_inventory_rows(g: &mut Game) {
+pub fn build_inventory_menu(g: &mut Game) {
     g.shell.menu_flags |= 2; // v |= 2
     let category = g.shell.inventory_category; // int[][] iArr = c.a[a:I]
                                                // d:String = a(232 + a:I) — the screen title
@@ -413,9 +413,9 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
             g.shell.menu_flags = 0; // v = 0
         }
         19 => {
-            // The inventory / character item list: build_inventory_rows (b()) then
+            // The inventory / character item list: build_inventory_menu (b()) then
             // keep-selection = true (the item list drives its own selection).
-            build_inventory_rows(g); // b()
+            build_inventory_menu(g); // b()
             z2 = true; // istore 4 (the boolean return) = 1
         }
         20 => boundary!("menu_layout case 20: p content builder"),
@@ -904,7 +904,7 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         // effect (category 2 = consumable, ported) and adjusts the stack, then the
         // inventory/container screen rebuilds its list (else pops back).
         14 => {
-            crate::canvas::use_item(
+            crate::canvas::use_inventory_item(
                 g,
                 g.shell.inventory_category,
                 g.shell.selected_item_ref,

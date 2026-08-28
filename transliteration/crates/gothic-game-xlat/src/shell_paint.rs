@@ -147,7 +147,7 @@ pub fn paint_menu_item(
 /// measure) one inventory/character item row (row type 105) at running-y `i3`, for
 /// the item whose packed reference is `i4` (the `0x8000` bit marks a not-yet-usable
 /// item, cleared before use, R8), returning the row height `i6`. The name is
-/// (re)computed from the ONE inventory owner via [`crate::shell_menu::item_name`]
+/// (re)computed from the ONE inventory owner via [`crate::shell_menu::entity_display_name`]
 /// (menu 19: `inventory[category][ref]`); the icon is sprite `150` frame
 /// `entity_descriptor(slot)[2]`; a stackable count (category 2, `col 6 > 1`) is
 /// shown as a leading `"<count>x"`. The equip-highlight colors
@@ -197,7 +197,7 @@ pub fn paint_item_row(
         // int[] slot = c.a[category][i4];
         let slot = g.canvas.inventory[category as usize][i4 as usize].clone();
         // str1 = a.a(slot);
-        str1 = crate::shell_menu::item_name(g, &slot).unwrap_or_default();
+        str1 = crate::shell_menu::entity_display_name(g, &slot).unwrap_or_default();
         // int[] def = c.a(slot); i10 = def[2];   (entity_descriptor, astore 13)
         // Java reads def[2] here but def[10] ONLY inside the category-3 arm — and
         // only the category-3 def table (def_h) is wide enough to hold col 10, so

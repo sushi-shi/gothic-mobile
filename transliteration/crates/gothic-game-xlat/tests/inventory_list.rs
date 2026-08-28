@@ -6,20 +6,20 @@
 //! `_originals`), gives the player real items in the single inventory owner
 //! (`c.a:[[[I` = [`Game::inventory`], R4/R6), opens the inventory screen the way
 //! `c.Y`'s category-nav does (`set_menu_state(19)` → `build_menu_strings` →
-//! `build_inventory_rows`), and paints it via `paint_menu` (`HG.m26a`) → the
+//! `build_inventory_menu`), and paints it via `paint_menu` (`HG.m26a`) → the
 //! type-105 item rows → `paint_item_row`.
 //!
 //! Assertions (R3, proven red on a perturbation):
-//! * the row model — `build_inventory_rows` writes one type-105 item row per
+//! * the row model — `build_inventory_menu` writes one type-105 item row per
 //!   occupied slot, `field0 = def[0]`, over the one owner (perturb: a slot's def
 //!   index changes the row);
-//! * the name — `item_name` resolves through `localized_text` (perturb: blanking
+//! * the name — `entity_display_name` resolves through `localized_text` (perturb: blanking
 //!   the string table slot empties it);
 //! * the paint — the list paints name-colour ink and MORE items paint strictly
 //!   MORE ink (perturb: the empty inventory paints none);
 //! * the nav — `navigate_down`/`navigate_up` move the selection over the item
 //!   rows;
-//! * the USE action — `use_item` (`c.d`, category 2 consumable) decrements the
+//! * the USE action — `use_inventory_item` (`c.d`, category 2 consumable) decrements the
 //!   stack over the ONE owner and the re-render reflects it.
 //!
 //! Reads content from `_originals` via `unzip -p`; FAILS loudly if absent.
@@ -27,10 +27,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gothic_game_xlat::canvas::{alloc_core_arrays, load_master_data, use_item};
+use gothic_game_xlat::canvas::{alloc_core_arrays, load_master_data, use_inventory_item};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::shell_localization::load_language_table;
-use gothic_game_xlat::shell_menu::{item_name, navigate_down, navigate_up, set_menu_state};
+use gothic_game_xlat::shell_menu::{
+    entity_display_name, navigate_down, navigate_up, set_menu_state,
+};
 use gothic_game_xlat::shell_paint::{load_palette, paint_menu};
 use gothic_game_xlat::sprite::init_sprite_atlas;
 use gothic_game_xlat::world::{build_entity_table, read_map_section, read_pack_header};
@@ -226,7 +228,7 @@ fn inventory_list_builds_paints_navigates_and_use_updates_the_one_owner() {
     g.canvas.inventory[0][2][8] = 0;
 
     open_inventory(&mut g, 0);
-    // build_inventory_rows wrote a type-105 row for each occupied slot; row r+1 (a
+    // build_inventory_menu wrote a type-105 row for each occupied slot; row r+1 (a
     // one-based offset past the header) carries slot r. `row(r)` is its short offset.
     let row = |r: usize| r * 4;
     let rows = &g.shell.menus[19];
@@ -253,8 +255,12 @@ fn inventory_list_builds_paints_navigates_and_use_updates_the_one_owner() {
 
     // --- 2. the name resolves through localized_text ------------------------------
     let slot0 = g.canvas.inventory[0][0].clone();
-    let name0 = item_name(&mut g, &slot0).expect("item_name None for a real item");
-    assert_eq!(name0, items[0].1, "item_name != localized_text(def[0])");
+    let name0 =
+        entity_display_name(&mut g, &slot0).expect("entity_display_name None for a real item");
+    assert_eq!(
+        name0, items[0].1,
+        "entity_display_name != localized_text(def[0])"
+    );
 
     // --- 3a. the item ROWS paint and are load-bearing on the inventory (R3) --------
     let row_ink = pal_argb(&g, 9); // color_palette[9] — the per-row background fill
@@ -276,7 +282,7 @@ fn inventory_list_builds_paints_navigates_and_use_updates_the_one_owner() {
 
     // --- 3b. the item NAMES paint via localized_text (R3) --------------------------
     // The name text draws in color_palette[5]; blanking the two items' language-table
-    // slots makes `item_name` resolve to "" (borders/chrome unchanged), so the name
+    // slots makes `entity_display_name` resolve to "" (borders/chrome unchanged), so the name
     // glyphs — and only they — vanish. The delta IS the localized names.
     let text_ink = pal_argb(&g, 5); // color_palette[5] — the name text color (F[5])
     let named_ink = count_color(&paint(&mut g), text_ink);
@@ -328,7 +334,7 @@ fn inventory_list_builds_paints_navigates_and_use_updates_the_one_owner() {
     // c.Y key-110 USE resolves the selected row's ref then dispatches HG.q(14) →
     // c.d(category, ref). Drive c.d directly (the ported use path).
     let clock = VirtualClock::new(0);
-    use_item(&mut g, 2, 0, &clock); // c.d(category=2, ref=0)
+    use_inventory_item(&mut g, 2, 0, &clock); // c.d(category=2, ref=0)
     let after = g.canvas.inventory[2][0][6];
     assert_eq!(
         after,

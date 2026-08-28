@@ -930,7 +930,7 @@ pub(crate) fn item_requirement_met(g: &Game, slot: &[i32]) -> bool {
 /// occupied category-2 slot whose def col-6 is 26 (or 27), the held stack (col 6)
 /// beyond the remaining budget is removed by [`take_item`]; the budget half is
 /// drawn down and, on underflow, clamped and marked touched. Any untouched budget
-/// half is reset to 0 at the end. Called by [`crate::shell_menu::build_inventory_rows`]
+/// half is reset to 0 at the end. Called by [`crate::shell_menu::build_inventory_menu`]
 /// before it reads the category-2 def table. Shape `[i2s, iand, ishr, i2s, isub,
 /// iadd, i2s, iand, ior, ishl, iand, ior]`.
 pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
@@ -994,7 +994,7 @@ pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
 /// item slot's effect over the ONE `player_state` owner: the item's `def_r` row
 /// (`c.r[slot[4]]`) carries the stat column (col 3) and signed magnitude (col 6),
 /// applied by the ported [`crate::world::apply_stat_delta`] (`c.a:(IIZZ[I)V`), then
-/// the use sound `request_sound(33)`. Reached by [`use_item`] case 2. Shape `[]`.
+/// the use sound `request_sound(33)`. Reached by [`use_inventory_item`] case 2. Shape `[]`.
 fn apply_consumable_effect(g: &mut Game, slot: &[i32], clock: &dyn Clock) {
     // int[] iArr = c.r[slot[4]];  (def_r indexed by the slot's def column)
     let def = g.canvas.def_r[slot[4] as usize].clone();
@@ -1004,7 +1004,7 @@ fn apply_consumable_effect(g: &mut Game, slot: &[i32], clock: &dyn Clock) {
     crate::shell_sound::request_sound(g, 33, clock); // HG.m(33)
 }
 
-/// `c.d:(II)V` (jadx `d(int, int)`) — `use_item`. Use the item at slot `i4` of
+/// `c.d:(II)V` (jadx `d(int, int)`) — `use_inventory_item`. Use the item at slot `i4` of
 /// inventory `category` over the ONE owner ([`Game::inventory`], R4/R6). Category 2
 /// (a CONSUMABLE) is fully ported: [`apply_consumable_effect`] applies the effect,
 /// then the stack (col 6) is DECREMENTED in place when `> 1`, else the whole slot
@@ -1014,7 +1014,7 @@ fn apply_consumable_effect(g: &mut Game, slot: &[i32], clock: &dyn Clock) {
 /// equip-effect subsystem (`c.a:(IIZ)Z`/`c.a:(IIZ)V`) and are recorded boundaries.
 /// Reached by the `c.Y` inventory USE action (`HG.q(14)` = `menu_action`). Shape
 /// `[i2s, iand, i2s, ishl, iand, ior, isub, ior]`.
-pub fn use_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Clock) {
+pub fn use_inventory_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Clock) {
     match category {
         2 => {
             // consumable: apply the effect, then adjust the stack.
@@ -1046,7 +1046,7 @@ pub fn use_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Clock) {
             }
         }
         0 | 1 | 3 | 4 => boundary!(
-            "c.d use_item: the weapon/off-hand/spell/ammo EQUIP effect \
+            "c.d use_inventory_item: the weapon/off-hand/spell/ammo EQUIP effect \
              (c.a:(IIZ)Z can-equip + c.a:(IIZ)V apply-equip + HG.m) — the unported equip subsystem"
         ),
         _ => {} // default: no-op

@@ -218,7 +218,7 @@ pub struct GameShell {
     /// **The increment-31 R10 disambiguation:** in the CFR/jadx decompile this
     /// field collides by obfuscated letter with `menus` (`HG.a: [[S`) and
     /// `current_menu_id` (`HG.a: S`); the bytecode of `c.Y`'s inventory arm and
-    /// `build_inventory_rows` (`HG.b:()V`) `getstatic`/`putstatic` it by the `I`
+    /// `build_inventory_menu` (`HG.b:()V`) `getstatic`/`putstatic` it by the `I`
     /// descriptor, so it is the DISTINCT int owner they read. Cycled 0..=5 with
     /// wraparound by the category LEFT/RIGHT keys; selects which `inventory[cat]`
     /// table and which per-category def table the row builder walks. Behavioral
@@ -950,7 +950,7 @@ pub struct GameCanvas {
     pub hud_action_id: i32,
     /// `c.am: I` (`<clinit>` 0) — the current screen's HEADER sprite id: the frame
     /// `paint_menu` hands `paint_screen_chrome` as `n` (`126` = the character
-    /// portrait header). Set to `126` by [`crate::shell_menu::build_inventory_rows`]
+    /// portrait header). Set to `126` by [`crate::shell_menu::build_inventory_menu`]
     /// when the inventory/character list (menu 19) is built. Behavioral home (low);
     /// the full paint_menu chrome arm that reads it is still a boundary. Distinct
     /// from the other `c.am` uses, obf `am`.

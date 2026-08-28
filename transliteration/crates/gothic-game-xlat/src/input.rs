@@ -449,11 +449,11 @@ fn inventory_input_arm(g: &mut Game, clock: &dyn Clock) {
             crate::shell_menu::menu_action(g, i, clock); // HG.q(13|22) — boundary
         }
     }
-    // EXAMINE (112): set info_title = item_name(slot) → HG.q(27).
+    // EXAMINE (112): set info_title = entity_display_name(slot) → HG.q(27).
     if is_action(g, 112) && g.shell.menu_selected_index >= 0 {
         resolve_selected_item(g);
         let slot = g.shell.info_subject_item.clone().unwrap();
-        g.shell.info_title = crate::shell_menu::item_name(g, &slot); // HG.d = a.a(HG.b)
+        g.shell.info_title = crate::shell_menu::entity_display_name(g, &slot); // HG.d = a.a(HG.b)
         crate::shell_menu::menu_action(g, 27, clock); // HG.q(27) — boundary
     }
     // DROP (114): gated (not cat 1/5, not v&1, cat-2 needs def_r[slot[4]][3] != 0).

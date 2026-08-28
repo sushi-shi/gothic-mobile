@@ -1819,6 +1819,43 @@ descriptor = "(Ljavax/microedition/lcdui/Graphics;ZZZI)V"
 semantic = "paint_screen_chrome"
 evidence = "the shared decorative FRAME the inventory/character/settings/container screens render behind their content: border/corner sprites (146/138/147), the bevelled outer panel + inner content well, the scroll arrows/region (149/160), and — for bl — the gold panel (coin icon 148 + \"\"+w[46] via drawString). n is the header sprite id (126 = the character screen). Called by paint_menu for those menu ids."
 confidence = "high"
+# --- the inventory item LIST render + nav (increment 31) ---
+[[classes.HG.field]]
+obf = "a"
+descriptor = "I"
+semantic = "inventory_category"
+evidence = "the inventory CATEGORY scalar (0..=5) the item-list screen (menu 19) shows; getstatic/putstatic by the `I` descriptor in c.Y's inventory arm and build_inventory_menu — the increment-31 disambiguation of the obfuscation-collided HG.a (vs menus HG.a:[[S and current_menu_id HG.a:S). Cycled with wraparound by the category LEFT/RIGHT keys; selects which inventory[cat] table and per-category def table are walked. init 0 (<clinit> iconst_0)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "c"
+descriptor = "I"
+semantic = "selected_item_ref"
+evidence = "the currently-acted item row's REFERENCE — the selected menu row's field-3 short masked & 0x7FFF, an index into inventory[inventory_category]. Set by c.Y's inventory action arms just before resolving info_subject_item (HG.b:[I) and dispatching menu_action (use/equip/examine/drop). init 0 (<clinit> iconst_0)."
+confidence = "medium"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;ZII)I"
+semantic = "paint_item_row"
+evidence = "draws (or measures, with a null graphics/label) one inventory/character item row (type 105): the name (re)computed from the one owner via entity_display_name (menu 19: inventory[category][ref]; menu 21: the a.d master list, a boundary), the icon sprite 150 frame entity_descriptor(slot)[2], a stackable count as a leading \"<n>x\", and the equip-highlight colors (color_palette[11]/[12]) for the equipped weapon/off-hand/ammo/spell slots. Called by paint_menu case 105 and measure_menu_height. Numeric shape [ishr,iand,i2b,iand,ishr,idiv,idiv,iand,ishr,i2s]."
+confidence = "medium"
+[[classes.c.method]]
+obf = "d"
+descriptor = "([I)V"
+semantic = "apply_consumable_effect"
+evidence = "applies a consumable item slot's effect over the one player_state owner: the item's def_r row (c.r[slot[4]]) carries the stat column (col 3) and signed magnitude (col 6), applied by apply_stat_delta (c.a:(IIZZ[I)V), then the use sound request_sound(33). Reached by use_inventory_item case 2."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "([I)Z"
+semantic = "item_requirement_met"
+evidence = "whether the player meets an item slot's use/equip requirement: slot col-8 packs the required attribute KIND in its low short (0 → attribute 4, 1 → attribute 5; any other → no requirement, true) and the required VALUE in its high short; the player's current player_stat must be >= it. The inventory row builder marks a categories-0/1 slot the player cannot yet use with the 0x8000 bit. Numeric shape [i2s,iand,ishr,i2s]."
+confidence = "medium"
+[[classes.c.method]]
+obf = "t"
+descriptor = "()V"
+semantic = "reconcile_category2_stacks"
+evidence = "clamps the category-2 (consumable/ammo) stacks in the one inventory owner against the two-half ammo budget packed in player_state[53] (low short = the type-26 budget, high short = type-27): for each occupied slot whose def col-6 is 26 (or 27) the held stack beyond the remaining budget is removed by take_item; the budget half is drawn down and, on underflow, clamped + marked; any untouched half resets to 0. Called by build_inventory_menu before it reads the category-2 def table. Numeric shape [i2s,iand,ishr,i2s,isub,iadd,i2s,iand,ior,ishl,iand,ior]."
+confidence = "medium"
 # --- the CONVERSATION screen (increment 29) ---
 [[classes.c.method]]
 obf = "a"
