@@ -120,6 +120,25 @@ tests. Reference-gated/boundary remnants: the full NPC entity render + sprite-an
 tables (D37), tile & sprite flip/rotate blits (D38/D23), ranged/projectile
 combat, HUD, player firing, dialogue, the pause/inventory screens, campaign.
 
+## 2026-08-28 — a NATIVE WINDOW plays the transliteration + the world animates
+
+`apps/gothic-linux` (winit + softbuffer, no wgpu): `GameHost` drives the strict
+transliteration — the navigable main menu and a constructed in-game preview render
+to a real window (`cargo run -p gothic-linux -- --jar _originals/<baseline>`;
+headless gate `just native-smoke`). Meanwhile the in-game world renders fully:
+tiles + the composed paper-doll player/creature characters (`render_model`, the
+`.mdl` decoded with a 6th two-implementation oracle) walking their animation
+cycles off a live New Game.
+
+**Runtime-live gap (next priority for full playability):** `main_loop_tick`'s tail
+and the state-6 `world_step` wrappers are still `boundary!()` — so the menu is
+navigable but *activating* an item (New Game / pause / fire) hits an unported
+boundary. Wiring `main_loop_tick → update_by_state → world_step` end-to-end (the
+ported update_npcs + player tick + paint already exist) makes the window fully
+interactive. Then: player firing (in flight), HUD, dialogue, the pause/inventory
+screens, campaign, save/load, endings; and the reference-gated flip blits
+(D23/D38) once the frame oracle is stood up.
+
 ## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,

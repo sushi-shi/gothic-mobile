@@ -101,6 +101,11 @@ first-frame:
 first-ingame-frame:
     cargo test -p gothic-game-xlat --test first_ingame_frame
 
+# The native host headless loop: drive GameHost from real _originals with no
+# display, assert a real non-blank frame + clean exit. Fails on a blank frame (R3).
+native-smoke:
+    cargo test -p gothic-linux --test headless_smoke
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.

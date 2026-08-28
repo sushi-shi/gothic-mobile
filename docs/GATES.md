@@ -53,5 +53,6 @@ house rule from commit 1:
 | Sprite `/i` seek oracle | `cargo test -p gothic-game-xlat --test sprite_oracle` | stateful seek vs `gothic-formats::pack::ImagePack`, byte-identical PNGs; perturbation red |
 | First rendered frame (menu) | `just first-frame` | real pixel assertion (distinct colours, fg vs bg); proven red on a blank framebuffer; fails if `_originals` absent |
 | First in-game frame | `just first-ingame-frame` | New Game → world → paint; 23 distinct colours / ~53% painted; proven red on all-white (skipped) and all-black (clear-only) controls; fails if `_originals` absent |
+| Native host headless loop | `just native-smoke` | drives `GameHost` from real `_originals` (no display) → menu 42 colours / preview 29 colours; proven red on a blank frame; `--exit-after-frames` exits 0; fails if `_originals` absent |
 
 New gates append a row here and a can-fail proof beside them.
