@@ -239,8 +239,8 @@ Port bottom-up so a callee is always already ported; consult
 - **`c` sprite-animation ENTITY render transliterated** (increment 20): the depth-sorted
   per-entity render that inc-19 left as D37. Names accepted (all HIGH): `render_entity`
   (`c.a:([IZLGraphics)V`, the flag-dispatched def-cache descriptor → projected sprite blit, the
-  bool = the behind/main pass), `render_tile` (`c.a:(IIILGraphics)V`, the elevated identity-tile
-  blit; flip orientations reference-gated), `zsort_try_insert` (`c.b:(III)Z`, the depth-list insert
+  bool = the behind/main pass), `render_tile` (`c.a:(IIILGraphics)V`, the elevated tile
+  blit; all 8 flip/rotate orientations ported inc-36-B), `zsort_try_insert` (`c.b:(III)Z`, the depth-list insert
   with a prev-hint), `zsort_link` (`c.d:(II)Z`, the sorted insert keyed by `entity_depth_key`),
   `anim_advance` (`c.g:([I)V`, jadx `m99g`, the packed-`col10` frame stepper), `entity_project`
   (`a.a:([I[I)V`, the `[x,y,z]` render projection = `entity_point` + elevation), and
@@ -265,8 +265,9 @@ Port bottom-up so a callee is always already ported; consult
   (`c.a:Z`, jadx `f135a`). `entity_point` (`a.c:([I[I)V`) made `pub` for `c.q`'s player
   projection. New deviations **D37** (the depth-sorted per-entity render `render_entity`
   `c.a:([IZ)` + the elevated-tile pass `render_tile` `c.a:(III)` collapsed — need the unmodeled
-  sprite-animation tables) and **D38** (the flip/rotate tile orientations `b3` 1–7 are
-  reference-gated, R10/D23). The animated-tile page selector `a.f56b` is modeled as its dormant
+  sprite-animation tables) and **D38** (the flip/rotate tile orientations `b3` 1–7 were
+  reference-gated, R10/D23 — **RETIRED inc-36-B**, all 8 now paint via `blit_tile_oriented`).
+  The animated-tile page selector `a.f56b` is modeled as its dormant
   init 0. Boundaries: the HUD (`render_world`/`render_overworld` tails) and the loading/pause
   render arms of `render_frame`.
 - **Increment 25 — the camera-follow + the in-world HUD.** `update_camera` (`c.k:()V`)

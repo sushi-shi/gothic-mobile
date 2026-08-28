@@ -10,11 +10,11 @@
 //!   character is up to four layered sprite parts drawn from the decoded `.mdl`
 //!   model ([`Model`]): the attach table names each part's sprite, the frame-meta
 //!   table maps it through the per-part animation channels (`m91c`/`m92b`/`g`), and
-//!   the region table gives the sub-rectangle + anchor for the blit. Only the
-//!   **identity** part orientation (`b4 >= 0`) is painted; the mirrored orientation
-//!   (`b4 < 0`, Nokia `DirectGraphics` manipulation `8192` = `FLIP_HORIZONTAL`) is
-//!   the same reference-gated flip family as the tile/sprite blits (R10/D23/D38) —
-//!   omitted, not guessed.
+//!   the region table gives the sub-rectangle + anchor for the blit. BOTH the
+//!   **identity** part orientation (`b4 >= 0`) AND the mirrored orientation
+//!   (`b4 < 0`, Nokia `DirectGraphics` manipulation `8192` = `FLIP_HORIZONTAL`)
+//!   paint — the mirror via the shared `draw_image_flipped`, the same primitive as
+//!   the tile/sprite case-2 flip (retires the D23/D38 model-part boundary).
 //! - **The walk animation (`c.f:([II)V`, `m95f`, [`set_anim`]):** ported. It writes
 //!   the model part index (`col6` low) gated on the MODEL flag (`col3 & 4`),
 //!   consumed by `render_model`, so a moving character animates. This is the
@@ -809,9 +809,9 @@ fn read_bytes(dis: &mut ByteSource, len: i32) -> Option<Vec<i8>> {
 /// mirror that by returning early wherever an index would be out of bounds, so a
 /// malformed/partial model degrades to fewer parts, never a panic (R10).
 ///
-/// Only the identity part orientation (`b4 >= 0`) paints; the mirrored orientation
-/// (`b4 < 0`, Nokia manipulation `8192`/`FLIP_HORIZONTAL`) is reference-gated
-/// (R10/D23/D38) — skipped, not guessed. Numeric shape `[imul, iadd, imul, ishr,
+/// Both part orientations paint: the identity (`b4 >= 0`) and the mirrored one
+/// (`b4 < 0`, Nokia manipulation `8192`/`FLIP_HORIZONTAL`), the mirror via the
+/// shared `draw_image_flipped`. Numeric shape `[imul, iadd, imul, ishr,
 /// isub, imul, imul, iadd, …]` (the `iU*5` stream index, the `b3*6` meta stride,
 /// the `b4*7 + i4*s3*7` region stride, the `(col*a.i)>>12` projection).
 pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
@@ -1005,11 +1005,52 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
                     );
                     gfx.set_clip(cx, cy, cw, ch);
                 } else {
-                    // The mirrored orientation (Nokia manipulation 8192,
-                    // FLIP_HORIZONTAL). The same reference-gated flip family as the
-                    // tile/sprite blits (R10/D23/D38) — the source row order / anchor
-                    // is pinned against the reference before implementation, never
-                    // guessed. Omitted, not painted; the part leaves its cell blank.
+                    // The mirrored orientation (Nokia manipulation 8192 =
+                    // FLIP_HORIZONTAL), ported against the `c.d` `by6 < 0` arm (R8).
+                    // The record index base is `(-b4 - 1)*7` (vs `b4*7` for the
+                    // identity arm); the clip is mirrored about the anchor to
+                    // `i9 - frame_w - off_x` — exactly the sprite `c.a` case-2
+                    // pattern. The pixels reverse through the shared
+                    // `draw_image_flipped` horizontal mirror. Retires the D23/D38
+                    // model-part flip boundary.
+                    let i11 = (-b4)
+                        .wrapping_sub(1)
+                        .wrapping_mul(7)
+                        .wrapping_add(i4.wrapping_mul(s3).wrapping_mul(7));
+                    let mut i12 = i11;
+                    if i11 < 0 || i12 >= rlen {
+                        i12 = 0;
+                    }
+                    // A record needs 7 bytes from i12; a short tail ends the method
+                    // (Java's try/catch → return on the OOB read).
+                    if i12 < 0 || i12.wrapping_add(6) >= rlen {
+                        return;
+                    }
+                    let i12u = i12 as usize;
+                    let b5 = region[i12u + 1] as i32; // src x (n14)
+                    let b6 = region[i12u + 2] as i32; // src y (by4)
+                    let frame_w = region[i12u + 3] as i32; // by2
+                    let frame_h = region[i12u + 4] as i32; // by
+                    let off_x = region[i12u + 5] as i32;
+                    let off_y = region[i12u + 6] as i32;
+                    let img_w = img.width(); // n23
+
+                    // n8 = i9 - frame_w - off_x; n7 = i10 + off_y.
+                    let dest_x = i9.wrapping_sub(frame_w).wrapping_sub(off_x);
+                    let dest_y = i10.wrapping_add(off_y);
+                    let (cx, cy, cw, ch) = (
+                        gfx.clip_x(),
+                        gfx.clip_y(),
+                        gfx.clip_width(),
+                        gfx.clip_height(),
+                    );
+                    gfx.clip_rect(dest_x, dest_y, frame_w, frame_h);
+                    // n9 = -(img_w - src_x - frame_w); by3 = -src_y.
+                    let px = dest_x
+                        .wrapping_add(img_w.wrapping_sub(b5).wrapping_sub(frame_w).wrapping_neg());
+                    let py = dest_y.wrapping_add(b6.wrapping_neg());
+                    gfx.draw_image_flipped(img, px, py, TOP_LEFT, true, false);
+                    gfx.set_clip(cx, cy, cw, ch);
                 }
             }
             // A meta index out of range would throw in Java → end the method.
@@ -1188,21 +1229,98 @@ mod tests {
         );
     }
 
+    /// R3 pixel gate for the ported model-part mirror (`b4 < 0`, Nokia
+    /// FLIP_HORIZONTAL). An ASYMMETRIC page (within the 8×8 region, cols 0–3 green,
+    /// 4–7 blue) makes the horizontal flip observable: the identity part paints
+    /// green|blue at the projected anchor; the mirrored part paints blue|green,
+    /// mirrored about the anchor (a different x). Both located by SCANNING the
+    /// framebuffer — never by trusting the port's placement formula.
     #[test]
-    fn render_model_gates_the_mirrored_part() {
-        // b4 < 0 selects the Nokia FLIP_HORIZONTAL (8192) orientation — reference-
-        // gated (R10/D23/D38). The part must not paint (no guessed flipped pixels).
-        let (g, er) = model_world(0x10 | 4, one_part_model(-1));
-        let mut fb = Image::create_mutable(240, 320);
-        {
-            let mut gfx = Graphics::new(&mut fb);
-            render_model(&g, &mut gfx, er);
+    fn render_model_paints_the_mirrored_part() {
+        const BLUE: u32 = 0xFF00_00FF;
+
+        // An asymmetric 16×16 page; only the 8×8 region (cols/rows 0–7) is drawn.
+        let mut px = vec![0u32; 16 * 16];
+        for (i, p) in px.iter_mut().enumerate() {
+            let (x, y) = (i % 16, i / 16);
+            if x < 8 && y < 8 {
+                *p = if x < 4 { GREEN } else { BLUE };
+            }
         }
+        let page = Image::from_argb(16, 16, px);
+        let make = |b4: i8| {
+            let mut m = one_part_model(b4);
+            m.images = vec![vec![Some(page.clone())]];
+            m
+        };
+
+        // The bounding box of painted (non-background) pixels, found without
+        // trusting the port's destination formula.
+        fn painted_bbox(fb: &Image) -> (i32, i32, i32, i32) {
+            let (mut minx, mut miny, mut maxx, mut maxy) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+            for y in 0..fb.height() {
+                for x in 0..fb.width() {
+                    if fb.get(x, y) != Some(WHITE) {
+                        minx = minx.min(x);
+                        miny = miny.min(y);
+                        maxx = maxx.max(x);
+                        maxy = maxy.max(y);
+                    }
+                }
+            }
+            (minx, miny, maxx - minx + 1, maxy - miny + 1)
+        }
+
+        let render = |b4: i8| -> Image {
+            let (g, er) = model_world(0x10 | 4, make(b4));
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                render_model(&g, &mut gfx, er);
+            }
+            fb
+        };
+
+        // Identity part: 8×8, left half green, right half blue.
+        let id = render(0);
+        let (ix, iy, iw, ih) = painted_bbox(&id);
+        assert_eq!((iw, ih), (8, 8), "identity part is not an 8×8 frame");
+        assert_eq!(id.get(ix, iy), Some(GREEN), "identity col 0 must be green");
         assert_eq!(
-            count(&fb, GREEN),
-            0,
-            "the mirrored part orientation must be reference-gated (no flip pixels)"
+            id.get(ix + 7, iy),
+            Some(BLUE),
+            "identity col 7 must be blue"
         );
+
+        // Mirrored part: 8×8, columns REVERSED (left blue, right green), placed
+        // mirror-about-anchor one frame-width LEFT of the identity frame.
+        let mir = render(-1);
+        let (mx, my, mw, mh) = painted_bbox(&mir);
+        assert_eq!((mw, mh), (8, 8), "mirrored part is not an 8×8 frame");
+        assert_eq!(mir.get(mx, my), Some(BLUE), "mirror col 0 must be blue");
+        assert_eq!(
+            mir.get(mx + 7, my),
+            Some(GREEN),
+            "mirror col 7 must be green"
+        );
+        assert_eq!(
+            mx,
+            ix - 8,
+            "mirror must sit one frame-width left of identity"
+        );
+        assert_eq!(my, iy, "mirror keeps the identity row");
+
+        // Every mirror pixel is the horizontal reverse of the identity frame.
+        for c in 0..8 {
+            for r in 0..8 {
+                assert_eq!(
+                    mir.get(mx + c, my + r),
+                    id.get(ix + (7 - c), iy + r),
+                    "mirror[{c}][{r}] must equal identity[{}][{r}]",
+                    7 - c
+                );
+            }
+        }
     }
 
     #[test]

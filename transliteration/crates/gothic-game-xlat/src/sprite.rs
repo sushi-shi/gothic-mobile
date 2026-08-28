@@ -625,23 +625,27 @@ pub fn draw_sprite_frame_t(
 /// `c.a:(IIIIIIIILjavax/microedition/lcdui/Graphics;)V` — the private draw. Clips
 /// to the frame's destination rectangle, then blits the whole atlas so only the
 /// frame's source sub-rectangle shows — exactly what
-/// `DirectGraphics.drawImage(img, x, y, TOP|LEFT, manip)` does. The MIRROR
-/// transforms are ported against the `c.a` switch (R8): `transform == 0` identity
-/// (manip 0); `2` horizontal flip (manip 8192, with the destination mirrored
-/// about the anchor to `x - frame_w - off_x`); `1` vertical flip (manip 8372 =
-/// `FLIP_HORIZONTAL | ROTATE_180`); `3` both (manip 180). The ROTATION transforms
-/// (`4..7`, manip 90/270/16654/16474, which transpose the frame via an `s`/`s7`
-/// swap) and the scale block (`i8|i9 != 0`) remain **REFERENCE-GATED** (R10, D23):
-/// their exact transpose / anchor handling is pinned against the reference before
-/// implementation, never guessed, so they are omitted rather than painted wrong.
-/// The identity path covers the main menu's item buttons, its non-mirrored frame
-/// corners, and the footer arrows; the horizontal flip covers the mirrored menu
-/// divider and the character-facing entity sprites (D38).
+/// `DirectGraphics.drawImage(img, x, y, TOP|LEFT, manip)` does. All eight
+/// orientations are ported against the `c.a` switch (R8):
+///   - `0` identity (manip 0);
+///   - the MIRROR family: `2` horizontal (manip 8192, destination mirrored about
+///     the anchor to `x - frame_w - off_x`), `1` vertical (8372 =
+///     `FLIP_HORIZONTAL | ROTATE_180`), `3` both (180);
+///   - the ROTATION family (transpose the frame via the `s`/`s7` swap, so the
+///     clip rect becomes `frame_h × frame_w`): `4` (16474), `5` (270), `6` (90),
+///     `7` (16654), each dispatched to [`Graphics::draw_image_transposed`] with
+///     the `(rev_u, rev_v)` pinned from the reference offset math (see the switch
+///     body). Retires the D23/D38 rotation boundary.
+///
+/// The scale/shear block (`i8|i9 != 0`) remains a precise documented BOUNDARY
+/// (see the guard below): it is a facing-indexed per-line shear, not a plain
+/// scale, and no ported call site reaches it.
 ///
 /// Numeric shape (identity path): `[imul, iadd, ... iadd, ineg, iadd]` — the
 /// `i10 = frame*7` stride, the `x + off5` / `y + off6` placement, and the
 /// `- srcX` / `- srcY` atlas offsets, all short-widened. A flip negates an
-/// `img_dim - src - frame` span in place of the plain `- src` (the mirror anchor).
+/// `img_dim - src - frame` span in place of the plain `- src` (the mirror anchor);
+/// a rotation additionally swaps the clip dimensions.
 #[allow(clippy::too_many_arguments)]
 fn draw_sprite(
     g: &Game,
@@ -687,9 +691,16 @@ fn draw_sprite(
         return;
     }
 
-    // The scale block (`i8|i9 != 0`) is reference-gated (R10): its Nokia pixel
-    // semantics are pinned against the reference before implementation. Omitted,
-    // not guessed.
+    // The SCALE/SHEAR block (`i8|i9 != 0`) is a documented boundary (see the
+    // fn-level doc). It is NOT a straightforward integer scale: `i8`/`i9` are a
+    // direction vector routed through `facing` (`c.b(i8,i9)`) — selecting a
+    // rotated FRAME variant (`n9 += facing(i8,i9)*7`) — and then the sprite is
+    // painted with a per-line SHEAR (each column/row offset by `k*i9/i8`), a
+    // sequence of 1px-wide identity blits. Its only caller is the un-ported 7-int
+    // wrapper `c.a:(IIIIIIILGraphics)V` (which forwards `i8=n6, i9=n7`), so no
+    // ported call site reaches it; every ported entry passes `i8==i9==0`. Left as
+    // a precise boundary (R7/R10) rather than a dormant, non-straightforward
+    // branch — see docs/PORT_PROGRESS.md inc-36-B.
     if i8 != 0 || i9 != 0 {
         return;
     }
@@ -717,22 +728,36 @@ fn draw_sprite(
     let img_h = img.height(); // a[n3][0].getHeight() (n22 / n35)
 
     // The `c.a` transform switch (R8). `(dest_x, dest_y)` is the clip rect's
-    // top-left; `(draw_off_x, draw_off_y)` is the whole-atlas drawImage offset
-    // that lands the frame in that rect; `flip_*` selects the Nokia mirror
-    // manipulation. Transform 2 (horizontal flip) MIRRORS the destination about
-    // the anchor (`x - frame_w - off_x`, the n6==2 block); the others keep
-    // `x + off_x` (the common block). Rotations 4..7 (n15 = 90/270/16654/16474)
-    // transpose the frame (an s/s7 swap) and remain a pinned boundary (R10) —
-    // omitted, not guessed.
-    let (dest_x, dest_y, draw_off_x, draw_off_y, flip_h, flip_v) = match transform {
+    // top-left; `(clip_w, clip_h)` its size (SWAPPED to `frame_h × frame_w` for a
+    // rotation); `(draw_off_x, draw_off_y)` is the whole-atlas drawImage offset
+    // that lands the frame in that rect; `xform` selects the Nokia manipulation.
+    //
+    // Transform 2 (horizontal flip) MIRRORS the destination about the anchor
+    // (`x - frame_w - off_x`, the `n6==2` outer block); the others keep
+    // `x + off_x` (the common block). Rotations 4..7 (manip 16474/270/90/16654)
+    // TRANSPOSE the frame (the `s`/`s7` swap): the clip rect is `(x+off_x,
+    // y+off_y, frame_h, frame_w)` and the atlas is drawn transposed at the
+    // case-specific `(n30, n31)` offset. Each rotation's `(rev_u, rev_v)` is the
+    // UNIQUE transposing map that lands the frame inside that clip — derived from
+    // the reference offset math (n30/n31 + swapped clip), never guessed:
+    //   case 4 (16474): n30=-src_y, n31=-src_x                → T[u][v]=A[v][u]
+    //   case 5 (270)  : n30=-(img_h-src_y-frame_h), n31=-src_x→ A[v][H-1-u]
+    //   case 6 (90)   : n30=-src_y, n31=-(img_w-src_x-frame_w)→ A[W-1-v][u]
+    //   case 7 (16654): n30=-(img_h-src_y-frame_h), n31=-(img_w-src_x-frame_w)
+    //                                                         → A[W-1-v][H-1-u]
+    let (dest_x, dest_y, draw_off_x, draw_off_y, clip_w, clip_h, xform) = match transform {
         // case 0: identity — n30 = -src_x, n31 = -src_y, n29 = 0.
         0 => (
             x.wrapping_add(off_x),
             y.wrapping_add(off_y),
             src_x.wrapping_neg(),
             src_y.wrapping_neg(),
-            false,
-            false,
+            frame_w,
+            frame_h,
+            Xform::Flip {
+                flip_h: false,
+                flip_v: false,
+            },
         ),
         // case 1: vertical mirror — n31 = -(img_h - src_y - frame_h), n29 = 8372
         // (FLIP_HORIZONTAL | ROTATE_180).
@@ -744,8 +769,12 @@ fn draw_sprite(
                 .wrapping_sub(src_y)
                 .wrapping_sub(frame_h)
                 .wrapping_neg(),
-            false,
-            true,
+            frame_w,
+            frame_h,
+            Xform::Flip {
+                flip_h: false,
+                flip_v: true,
+            },
         ),
         // case 2: horizontal mirror — n19 = x - frame_w - off_x; n17 = -(img_w -
         // src_x - frame_w), n18 = -src_y; n16 = 8192 (FLIP_HORIZONTAL).
@@ -757,8 +786,12 @@ fn draw_sprite(
                 .wrapping_sub(frame_w)
                 .wrapping_neg(),
             src_y.wrapping_neg(),
-            true,
-            false,
+            frame_w,
+            frame_h,
+            Xform::Flip {
+                flip_h: true,
+                flip_v: false,
+            },
         ),
         // case 3: both — n30 = -(img_w - src_x - frame_w), n31 = -(img_h - src_y
         // - frame_h), n29 = 180 (ROTATE_180).
@@ -773,10 +806,78 @@ fn draw_sprite(
                 .wrapping_sub(src_y)
                 .wrapping_sub(frame_h)
                 .wrapping_neg(),
-            true,
-            true,
+            frame_w,
+            frame_h,
+            Xform::Flip {
+                flip_h: true,
+                flip_v: true,
+            },
         ),
-        // Rotations (4..7): the frame is transposed — a pinned boundary.
+        // case 4 (16474 = FLIP_VERTICAL | ROTATE_90): pure transpose.
+        4 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            src_y.wrapping_neg(),
+            src_x.wrapping_neg(),
+            frame_h,
+            frame_w,
+            Xform::Transpose {
+                rev_u: false,
+                rev_v: false,
+            },
+        ),
+        // case 5 (270 = ROTATE_270).
+        5 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            img_h
+                .wrapping_sub(src_y)
+                .wrapping_sub(frame_h)
+                .wrapping_neg(),
+            src_x.wrapping_neg(),
+            frame_h,
+            frame_w,
+            Xform::Transpose {
+                rev_u: true,
+                rev_v: false,
+            },
+        ),
+        // case 6 (90 = ROTATE_90).
+        6 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            src_y.wrapping_neg(),
+            img_w
+                .wrapping_sub(src_x)
+                .wrapping_sub(frame_w)
+                .wrapping_neg(),
+            frame_h,
+            frame_w,
+            Xform::Transpose {
+                rev_u: false,
+                rev_v: true,
+            },
+        ),
+        // case 7 (16654 = FLIP_VERTICAL | ROTATE_270).
+        7 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            img_h
+                .wrapping_sub(src_y)
+                .wrapping_sub(frame_h)
+                .wrapping_neg(),
+            img_w
+                .wrapping_sub(src_x)
+                .wrapping_sub(frame_w)
+                .wrapping_neg(),
+            frame_h,
+            frame_w,
+            Xform::Transpose {
+                rev_u: true,
+                rev_v: true,
+            },
+        ),
+        // The Java switch has no other cases; an unknown transform paints nothing.
         _ => return,
     };
 
@@ -789,23 +890,29 @@ fn draw_sprite(
         gfx.clip_width(),
         gfx.clip_height(),
     );
-    gfx.clip_rect(dest_x, dest_y, frame_w, frame_h);
-    if flip_h || flip_v {
-        gfx.draw_image_flipped(
-            img,
-            dest_x.wrapping_add(draw_off_x),
-            dest_y.wrapping_add(draw_off_y),
-            TOP_LEFT,
-            flip_h,
-            flip_v,
-        );
-    } else {
-        gfx.draw_image(
-            img,
-            dest_x.wrapping_add(draw_off_x),
-            dest_y.wrapping_add(draw_off_y),
-            TOP_LEFT,
-        );
+    gfx.clip_rect(dest_x, dest_y, clip_w, clip_h);
+    let px = dest_x.wrapping_add(draw_off_x);
+    let py = dest_y.wrapping_add(draw_off_y);
+    match xform {
+        Xform::Flip { flip_h, flip_v } => {
+            if flip_h || flip_v {
+                gfx.draw_image_flipped(img, px, py, TOP_LEFT, flip_h, flip_v);
+            } else {
+                gfx.draw_image(img, px, py, TOP_LEFT);
+            }
+        }
+        Xform::Transpose { rev_u, rev_v } => {
+            gfx.draw_image_transposed(img, px, py, TOP_LEFT, rev_u, rev_v);
+        }
     }
     gfx.set_clip(cx, cy, cw, ch);
+}
+
+/// The `c.a` transform-switch outcome: either a MIRROR manipulation (identity is
+/// the `flip_h == flip_v == false` case) or a TRANSPOSING rotation. Keeps the
+/// clip/offset arithmetic (which is identical in shape across all cases) separate
+/// from the final blit dispatch.
+enum Xform {
+    Flip { flip_h: bool, flip_v: bool },
+    Transpose { rev_u: bool, rev_v: bool },
 }

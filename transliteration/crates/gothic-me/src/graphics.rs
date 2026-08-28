@@ -6,11 +6,14 @@
 //! positioning plus glyph painting from the built-in substitute face
 //! ([`crate::font_glyphs`]; the device ROM font is unrecoverable, so this is a
 //! deterministic 5×7 bitmap, the same placeholder discipline as the `Font`
-//! metrics). Transformed/region blits (`drawRegion`) and the Nokia
-//! `DirectGraphics` pixel-format and manipulation operations are pinned against
-//! the transliteration reference before implementation (they decide sprite
-//! flips/rotations and must match the original exactly, not a guess) — see
-//! `direct.rs`.
+//! metrics). The Nokia `DirectGraphics` manipulation blits — the MIRROR family
+//! ([`Graphics::draw_image_flipped`], `FLIP_HORIZONTAL`/`FLIP_VERTICAL`/
+//! `ROTATE_180`) and the TRANSPOSING rotations ([`Graphics::draw_image_transposed`],
+//! `ROTATE_90`/`ROTATE_270` and their `FLIP_VERTICAL` composites) — are pinned
+//! against the `c.a`/`c.c`/`c.d` bytecode transform switches (the destination
+//! anchor and source read order are resolved from the reference offset math, never
+//! guessed; see the sprite/tile/model callers). The remaining `DirectGraphics`
+//! pixel-format operations and `drawRegion` stay reference-gated — see `direct.rs`.
 
 use crate::font::Font;
 use gothic_canvas::{source_over, Image};
@@ -261,8 +264,8 @@ impl<'a> Graphics<'a> {
     /// box `w×h` unchanged, so the anchor resolves exactly as
     /// [`Graphics::draw_image`]; only the source read order reverses (R8: the
     /// mirror reads the source columns/rows from the far end). The transposing
-    /// manipulations (`ROTATE_90` / `ROTATE_270`, which swap `w↔h`) are NOT
-    /// handled here — they remain a pinned boundary (see [`crate::direct`]).
+    /// manipulations (`ROTATE_90` / `ROTATE_270`, which swap `w↔h`) go through
+    /// [`Graphics::draw_image_transposed`] instead.
     pub fn draw_image_flipped(
         &mut self,
         img: &Image,
@@ -280,6 +283,45 @@ impl<'a> Graphics<'a> {
             h: img.height(),
         };
         self.blit_transformed(img, tlx + self.tx, tly + self.ty, region, flip_h, flip_v);
+    }
+
+    /// `DirectGraphics.drawImage(img, x, y, anchor, manipulation)` for the four
+    /// TRANSPOSING manipulations — the two rotations `ROTATE_90` (90) /
+    /// `ROTATE_270` (270) and their `FLIP_VERTICAL` composites `16474`
+    /// (`FLIP_VERTICAL | ROTATE_90`) / `16654` (`FLIP_VERTICAL | ROTATE_270`). A
+    /// transpose swaps the source axes, so the transformed image's bounding box is
+    /// `h×w` (width = the source height, height = the source width); the anchor
+    /// therefore resolves against the SWAPPED dimensions. `rev_u` reverses the
+    /// transposed COLUMN axis (which reads from the source rows) and `rev_v` the
+    /// transposed ROW axis (which reads from the source columns) — the pair
+    /// selects which of the four transposing symmetries this is. Every caller
+    /// passes `TOP | LEFT` (anchor 20), so the swap is transparent for them, but
+    /// the resolution is done against the true transformed box for correctness.
+    ///
+    /// The `(rev_u, rev_v)` encoding is PINNED from the `c.a`/`c.c`/`c.a(III)`
+    /// bytecode: for each rotation case the reference computes a `drawImage`
+    /// destination offset (`n30`/`n31`, etc.) and a swapped clip rectangle; the
+    /// only source→destination map that lands the frame inside that clip is the
+    /// one selected here (derived, not guessed — see the `draw_sprite` switch).
+    pub fn draw_image_transposed(
+        &mut self,
+        img: &Image,
+        x: i32,
+        y: i32,
+        anchor: i32,
+        rev_u: bool,
+        rev_v: bool,
+    ) {
+        // The transposed bounding box is (source-height) wide by (source-width)
+        // tall; resolve the anchor against it (TOP|LEFT lands at (x, y)).
+        let (tlx, tly) = anchor_top_left(x, y, img.height(), img.width(), anchor);
+        let region = Rect {
+            x: 0,
+            y: 0,
+            w: img.width(),
+            h: img.height(),
+        };
+        self.blit_transposed(img, tlx + self.tx, tly + self.ty, region, rev_u, rev_v);
     }
 
     /// `drawString(str, x, y, anchor)` — resolve the pen origin from the current
@@ -371,6 +413,50 @@ impl<'a> Graphics<'a> {
                 // A horizontal mirror reads the source column from the far end.
                 let src_col = if flip_h { region.w - 1 - col } else { col };
                 if let Some(px) = src.get(region.x + src_col, region.y + src_row) {
+                    let idx = (ty * self.target.width() + tx) as usize;
+                    let cur = self.target.pixels()[idx];
+                    self.target.pixels_mut()[idx] = source_over(px, cur);
+                }
+            }
+        }
+    }
+
+    /// The shared 2D TRANSPOSE blit primitive: source-over the source region to
+    /// target-space (`dx`, `dy`) with the axes SWAPPED, so a `w×h` source paints
+    /// an `h×w` region. The transformed column index `u` (target x offset) reads
+    /// the source ROW `rev_u ? h-1-u : u`, and the transformed row index `v`
+    /// (target y offset) reads the source COLUMN `rev_v ? w-1-v : v` — i.e.
+    /// `T[u][v] = src[a_x][a_y]` with `a_x = (rev_v ? w-1-v : v)` and
+    /// `a_y = (rev_u ? h-1-u : u)`. The `(rev_u, rev_v)` flags pick the rotation:
+    /// `(f,f)` = pure transpose (`16474`), `(t,f)` = `ROTATE_270`, `(f,t)` =
+    /// `ROTATE_90`, `(t,t)` = `16654`. Clipped to the current clip and both
+    /// images' bounds. One owner reused by [`Graphics::draw_image_transposed`], so
+    /// native and WASM share it (R14). The far-end reads mirror the discipline of
+    /// [`Graphics::blit_transformed`] (R8: the reversal is over the full source
+    /// extent, exactly as the reference's `w-1-` / `h-1-` offset math).
+    fn blit_transposed(
+        &mut self,
+        src: &Image,
+        dx: i32,
+        dy: i32,
+        region: Rect,
+        rev_u: bool,
+        rev_v: bool,
+    ) {
+        // T is region.h wide (source rows) and region.w tall (source columns).
+        for u in 0..region.h {
+            let tx = dx + u;
+            if tx < self.clip.x || tx >= self.clip.x + self.clip.w {
+                continue;
+            }
+            let a_y = if rev_u { region.h - 1 - u } else { u };
+            for v in 0..region.w {
+                let ty = dy + v;
+                if ty < self.clip.y || ty >= self.clip.y + self.clip.h {
+                    continue;
+                }
+                let a_x = if rev_v { region.w - 1 - v } else { v };
+                if let Some(px) = src.get(region.x + a_x, region.y + a_y) {
                     let idx = (ty * self.target.width() + tx) as usize;
                     let cur = self.target.pixels()[idx];
                     self.target.pixels_mut()[idx] = source_over(px, cur);
