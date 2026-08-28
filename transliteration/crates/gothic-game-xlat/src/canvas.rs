@@ -25,8 +25,9 @@
 //! array stores; `load_master_data` is `[iinc×4]` (loop counters only).
 
 use gothic_jvm::{ishr, Clock, JavaError};
+use gothic_me::graphics::Graphics;
 
-use crate::game::Game;
+use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 
 macro_rules! boundary {
@@ -361,32 +362,56 @@ pub fn menu_header_height(g: &Game, z2: bool) -> i32 {
     i2.wrapping_add(6) // return i2 + 6
 }
 
-/// `c.run:()V` (one iteration) — the main-loop tick body. Each frame the `c` thread
-/// runs `process_input_actions` (`Y`, the input controller — which sets the
-/// movement-intent flags in its world case-6 arm), then, when not paused,
-/// `update_by_state` (`ag`, the state update — whose case 6 consumes those flags via
-/// the player-movement sim). The `c.run` loop's tail (`HG.f22b` deferred-sound flush,
-/// `repaint`/`serviceRepaints`, and the 110 ms frame pacing) is a host/render
-/// concern — a recorded boundary, exactly the `d.run` sleep-is-a-host-capability
-/// pattern. Split into a single tick (like `d.run` ⇒ `run_tick`) so the frame is
-/// testable; the infinite `while (k)` loop wrapper is a later increment.
+/// `c.run:()V` (one iteration) — the main-loop tick body, and the single frame-drive
+/// entry the native host runs each frame. In order: service the input controller
+/// `process_input_actions` (`c.Y`, which sets the movement-intent flags in its world
+/// case-6 arm), then, when not paused, `update_by_state` (`c.ag`, whose case 6 consumes
+/// those flags via `world_step`), then the tail: the deferred-sound flush
+/// (`if (HG.f22b) HG.a()`) and the owed paint (`repaint(); serviceRepaints()` ⇒ the
+/// composed canvas [`crate::world_paint::paint`], serviced synchronously under the
+/// single-threaded serial model, R9). The 110 ms frame pacing and the `frame_counter`
+/// wrap are host concerns with no game-state dependency (the `d.run`
+/// sleep-is-a-host-capability pattern) — host no-ops here, not a boundary.
 ///
-/// This is the frame that connects the input producer (`process_input_actions`)
-/// to the movement consumer (`update_by_state` → `world_step` → `player_move_tick`).
-pub fn main_loop_tick(g: &mut Game) {
-    crate::input::process_input_actions(g); // Y()
-    if !g.canvas.paused {
-        update_by_state(g); // ag()
+/// **Load-thread pump (D6).** Java spawns the level load off-thread
+/// (`new Thread(c.a).start()` in the New-Game / map-change [`crate::shell_menu::menu_action`]
+/// arms and the boot slide-show); while it runs the paint loop shows the loading
+/// frames. The single-threaded transliteration collapses that thread: when a spawn
+/// armed [`crate::game::Canvas::load_task_active`], the tick runs the whole task
+/// ([`crate::level_load_task::run`]) to completion **before** the frame body, so the
+/// world is constructed and `game_state` reaches 6 in one pump — the intervening
+/// state-3 loading frames are not separately painted (a recorded consequence of the
+/// thread collapse, the same collapse as `d.run`).
+///
+/// Split into a single tick (like `d.run` ⇒ `run_tick`) so the frame is testable; the
+/// infinite `while (c.k)` loop wrapper is a host concern. This is the frame that
+/// connects the input producer (`process_input_actions`) to the movement consumer
+/// (`update_by_state` → `world_step` → `player_move_tick`) and the paint.
+///
+/// **Signature (D40).** The native host adopts `main_loop_tick(game, gfx, clock)`: it
+/// feeds key events through `key_pressed`/`key_released` before the tick (as it does
+/// today), then calls this once per frame with its framebuffer `Graphics` and a
+/// [`Clock`]. The clock threads `System.currentTimeMillis()` into the deferred-sound
+/// flush and the load task's music tail (D9); the paint reuses the host's `Graphics`.
+pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
+    // The host pump of the spawned level-load thread (D6). Run once, at frame top.
+    if g.canvas.load_task_active {
+        crate::level_load_task::run(g, clock); // new Thread(c.a).start() → run()
+        g.canvas.load_task_active = false;
     }
-    main_loop_tick_tail(g); // HG.f22b flush + repaint + timing — host/render boundary
-}
 
-/// The `c.run` tick tail: the deferred-sound flush + repaint + frame pacing. Host /
-/// render concerns (`repaint` is a host capability like `d.run`'s `sleep`).
-fn main_loop_tick_tail(_g: &mut Game) {
-    boundary!(
-        "c.run tick tail: HG.f22b deferred-sound flush + repaint/serviceRepaints + 110ms pacing (host)"
-    )
+    crate::input::process_input_actions(g); // c.Y()
+    if !g.canvas.paused {
+        update_by_state(g); // this.ag()
+    }
+    // if (HG.b) { HG.a(); } — flush a deferred sound (the id-route mode `f22b`).
+    if g.shell.audio_defer_mode {
+        crate::shell_sound::flush_deferred_sound(g, clock); // HG.a()
+    }
+    // this.repaint(); this.serviceRepaints(); — the owed paint, serviced synchronously
+    // (R9). The 110 ms pacing (`Thread.sleep`) + the `frame_counter` wrap are host
+    // no-ops (the d.run host-capability pattern); no game state reads them here.
+    crate::world_paint::paint(g, gfx);
 }
 
 /// `c.ag:()V` — `update_by_state`. The run-loop state-update step. Dispatches on
@@ -405,46 +430,237 @@ pub fn update_by_state(g: &mut Game) {
 }
 
 /// `c.ag` case 6 — the in-world per-frame step, under the HUD/menu guard
-/// (`!hud_overlay_active || current_menu_id > 17`). Runs, in order: `L()` (a
-/// boundary), the AI sim `w()` (`update_npcs`, the ~6k-line switch — a boundary,
-/// gated by no active message box / conversation), **`Z()` =
-/// [`crate::world::player_move_tick`]** (ported), then `k()/x()/i()/p()` (render/hud
-/// builders — a boundary). The pre-`Z` `L`/`w` boundaries mean the full case-6 frame
-/// is wired but not yet runtime-live (the headline test drives `player_move_tick`
-/// directly, as inc-10/11 drove the world build); the call here is the movement
-/// consumer's production caller.
+/// (`!hud_overlay_active || current_menu_id > 17`). Runs, in order: `L()`
+/// ([`run_active_triggers`], the active-trigger script driver), the AI sim `w()`
+/// ([`crate::npc::update_npcs`], gated by no active message box / conversation),
+/// **`Z()` = [`crate::world::player_move_tick`]**, then the per-frame world builders
+/// `k()`/`x()`/`i()`/`p()` ([`build_camera`], [`update_projectiles`],
+/// [`update_temp_effects`], [`update_status_effects`]). On the common walk/fight path
+/// none of these reach a boundary — the trigger/projectile/status drivers no-op over a
+/// fresh world's inactive tables, and the camera + the temp-effect expiry run their
+/// ported bodies — so a running game advances a full frame through here.
 fn world_step(g: &mut Game) {
     if !g.shell.hud_overlay_active || g.shell.current_menu_id > 17 {
-        world_step_pre_update(g); // L()
+        run_active_triggers(g); // c.L()
         if !g.canvas.in_message_box && !g.canvas.in_conversation {
-            world_step_update_npcs(g); // w()
+            // Java `void`; the returned per-tick stats are a test-only decomposition.
+            let _ = crate::npc::update_npcs(g); // c.w()
         }
-        crate::world::player_move_tick(g); // Z()
-        world_step_render_builders(g); // k(); x(); i(); p();
+        crate::world::player_move_tick(g); // c.Z()
+        build_camera(g); // c.k()
+        update_projectiles(g); // c.x()
+        update_temp_effects(g); // c.i()
+        update_status_effects(g); // c.p()
     }
 }
 
-/// `c.L:()V` — the pre-step world update run before the movement sim in case 6.
-/// Deep `c` sim — a recorded boundary. (A `()` return, not `-> !`, so the following
-/// `player_move_tick` call stays statically reachable.)
-fn world_step_pre_update(_g: &mut Game) {
-    boundary!("ag case 6: L() pre-step world update (deep c sim)")
+/// `c.L:()V` — `run_active_triggers`. When the loaded map has triggers
+/// (`triggers`/`c.t` non-empty), walk the four active script slots (`active_scripts`/
+/// `c.k`) top-down (`for n = 4; --n >= 0`) and run the trigger byte-script
+/// ([`run_trigger_script`], `c.g([I,I)`) for every armed slot (`col0 != 0`). A fresh
+/// world arms no slot, so nothing runs. Shape `[]` (the driver; the interpreter's
+/// arithmetic is behind the boundary).
+fn run_active_triggers(g: &mut Game) {
+    if !g.canvas.triggers.is_empty() {
+        for n in (0..4usize).rev() {
+            if g.canvas.active_scripts[n][0] != 0 {
+                run_trigger_script(g, n as i32); // c.g(k[n], n)
+            }
+        }
+    }
 }
 
-/// `c.w:()V` — `update_npcs`, the per-frame AI/NPC simulation. Increment 13 ported
-/// its iteration + guard skeleton and one behavior slice (the per-entity AI timer
-/// advance); the deep flag-gated behavior tree is a counted boundary. See
-/// [`crate::npc::update_npcs`]. This is the AI sim's production caller (the run-loop
-/// frame), so the ported slice is statically reachable from `world_step`.
-fn world_step_update_npcs(g: &mut Game) {
-    // Java `void`; the returned per-tick stats are a test-only decomposition.
-    let _ = crate::npc::update_npcs(g);
+/// `c.g:([II)V` — the per-trigger script interpreter: a large opcode switch over the
+/// trigger's byte-script (`b[k[n][2]]`) that drives dialogue, spawns, world edits, and
+/// the rest of the deep `c` sim. Reached only once a trigger has fired (an armed
+/// `active_scripts` slot) — a recorded boundary for the scripting increment.
+fn run_trigger_script(_g: &mut Game, _n: i32) -> ! {
+    boundary!(
+        "c.g([I,I) trigger script interpreter: the opcode switch over the c.b byte-script (deep c sim)"
+    )
 }
 
-/// `c.k()/x()/i()/p()` — the post-step render/hud builders. Deep `c` sim / render —
-/// a recorded boundary.
-fn world_step_render_builders(_g: &mut Game) {
-    boundary!("ag case 6 tail: k()/x()/i()/p() render+hud builders (deep c sim)")
+/// `c.x:()V` — `update_projectiles`. Advance every active homing/projectile row of
+/// `table_j` (`c.j`), skipping the spent (`col3 & 0x10000`) rows. A fresh world builds
+/// `table_j` with every row spent, so nothing advances; the per-projectile body — the
+/// homing move (`a.a` move_entity), the hit/despawn handler (`c.h`), and the
+/// range/geometry reads — is a recorded boundary reached only for a live projectile.
+/// Shape `[]` (the driver).
+fn update_projectiles(g: &mut Game) {
+    for i in 0..g.canvas.table_j.len() {
+        if g.canvas.table_j[i][3] & 0x10000 != 0 {
+            continue;
+        }
+        update_projectile_row(g, i);
+    }
+}
+
+fn update_projectile_row(_g: &mut Game, _i: usize) -> ! {
+    boundary!(
+        "c.x projectile body: the homing move + c.h hit/despawn over the unmodeled projectile tables (a later increment)"
+    )
+}
+
+/// `c.i:()V` — `update_temp_effects`. Tick every temporary-effect row of `table_o`
+/// (`c.o`), skipping the spent (`col3 & 0x10000`) rows: decrement the dwell timer
+/// (`col10`) and, when it expires (`<= 0`), flag the row spent (`|= 0x10000`) and
+/// unplace it ([`crate::world::place_entity`] `(row, -1, -1)` — unlink if linked, pack
+/// `(-1,-1)` into `col0`, no relink out of bounds). A fresh world builds `table_o` with
+/// an expired (-1) timer per row, so the first frame flags and unplaces them all. The
+/// per-kind effect switch (`col11`, the active `c.f`/`c.a` bodies) is a recorded
+/// boundary reached only while a timer is still positive. Shape `[isub]`.
+fn update_temp_effects(g: &mut Game) {
+    for i in 0..g.canvas.table_o.len() {
+        if g.canvas.table_o[i][3] & 0x10000 != 0 {
+            continue;
+        }
+        g.canvas.table_o[i][10] = g.canvas.table_o[i][10].wrapping_sub(1);
+        if g.canvas.table_o[i][10] <= 0 {
+            g.canvas.table_o[i][3] |= 0x10000;
+            crate::world::place_entity(
+                g,
+                EntityRef {
+                    src: EntitySource::TableO,
+                    row: i,
+                },
+                -1,
+                -1,
+            ); // a.a(o[i], -1, -1)
+            continue;
+        }
+        update_temp_effect_row(g, i);
+    }
+}
+
+fn update_temp_effect_row(_g: &mut Game, _i: usize) -> ! {
+    boundary!(
+        "c.i temp-effect body: the col-11 effect switch (c.f/c.a) reaches the deep c sim (a later increment)"
+    )
+}
+
+/// `c.p:()V` — `update_status_effects`. Advance every active spell/status row of
+/// `table_v` (`c.f244v`), skipping the inactive rows (`col6 == -1`). A fresh world
+/// builds `table_v` with every row inactive, so nothing advances; the per-status body —
+/// the damage/heal application (`c.a`), the range check (`a.a`), and the reads over
+/// `def_u`/`player_state[13]` — is a recorded boundary reached only for a live status
+/// effect. Shape `[]` (the driver). (`table_v` is the `c.f244v` build table `build_table_v`
+/// seeds `col6 == -1`; distinct from the `c.v` active-spell table, same obfuscated letter.)
+fn update_status_effects(g: &mut Game) {
+    for i in 0..g.canvas.table_v.len() {
+        if g.canvas.table_v[i][6] == -1 {
+            continue;
+        }
+        update_status_effect_row(g, i);
+    }
+}
+
+fn update_status_effect_row(_g: &mut Game, _i: usize) -> ! {
+    boundary!(
+        "c.p status body: the damage/heal application (c.a) over the unmodeled status tables (a later increment)"
+    )
+}
+
+/// `c.k:()V` — `build_camera` (collapsed no-op, D40). Recompute the smoothed camera
+/// (`camera_x`/`camera_y`) toward the player, or toward the midpoint with the locked
+/// combat target (`combat_target`), clamped to the map bounds — 78 lines of fixed-point
+/// smoothing plus the overworld top margin. This is pure render-camera state: nothing
+/// in the ported sim, and nothing in `render_world`'s correctness, depends on the camera
+/// following the player — the tile/entity paint reads `camera_x`/`camera_y` and renders
+/// the world from wherever they stand, so the frame is non-blank either way. Collapsed
+/// to a no-op this increment (the D28/D29 render-state-collapse pattern, as
+/// `alloc_camera_tile_buffer`), leaving the camera at its build-time origin. It is a
+/// recorded deviation, **not** a boundary — the frame runs; the faithful camera-follow
+/// (and its `c.F`/`c.f` target pair + the `c.a` abs helper) is increment 25's.
+fn build_camera(_g: &mut Game) {
+    // c.k() camera-follow smoothing — collapsed no-op (D40); see the doc above.
+}
+
+/// `c.z:()V` — `reset_player_and_inventory`. The New-Game character reset (the first
+/// half of [`crate::shell_menu::menu_action`] case 1): reallocate the player record
+/// (`w = new int[55]`), the six-category inventory (`a = new int[6][15][]`, per-category
+/// slot widths `[9, 9, 7, 8, 6, 6]`), and the progress bitmask (`D = new int[23]`), then
+/// null the eight per-level bitmask tables (`c.f124n/O/f125s/K/t/M/J/f126p` →
+/// `level_bitmask_n/o`, `enemies_killed_mask`, `level_bitmask_k/t/m/j/p`) so the map load
+/// reallocates them fresh. The `s = new int[19][4]` quest/dialogue-state table (`c.s:[[I`,
+/// distinct from `enemies_killed_mask` `c.s:[I`) is unmodeled — collapsed (D28: nothing
+/// ported reads it on the walk path). Shape `[]`.
+pub fn reset_player_and_inventory(g: &mut Game) {
+    g.canvas.player_state = vec![0i32; 55]; // w = new int[55]
+    let widths = [9usize, 9, 7, 8, 6, 6];
+    g.canvas.inventory = widths.iter().map(|&wd| vec![vec![0i32; wd]; 15]).collect();
+    g.canvas.progress_mask_d = vec![0i32; 23]; // D = new int[23]
+                                               // s = new int[19][4] — c.s:[[I quest/dialogue-state, unmodeled (D28), not allocated.
+                                               // n = O = s = K = t = M = J = p = null — the per-level bitmask tables.
+    g.canvas.level_bitmask_n = Vec::new();
+    g.canvas.level_bitmask_o = Vec::new();
+    g.canvas.enemies_killed_mask = Vec::new();
+    g.canvas.level_bitmask_k = Vec::new();
+    g.canvas.level_bitmask_t = Vec::new();
+    g.canvas.level_bitmask_m = Vec::new();
+    g.canvas.level_bitmask_j = Vec::new();
+    g.canvas.level_bitmask_p = Vec::new();
+}
+
+/// `c.l:()V` — `init_new_game_player`. The second half of the New-Game reset: fill the
+/// player record `w` with `-1`, then stamp the starting-character values — position
+/// `(w[4], w[5]) = (2048, 2048)`; HP `w[12] = 0x0032_0032` (50/50) and the mirrored
+/// stat packs; base speed `w[16] = 1024`; facing `w[30] = 2`; gold `w[46] = 50`; level
+/// `w[18] = 1`; the equipment slots `w[41..=45] = -1`; **the start map `w[11] = 13`** —
+/// and clear the six-category inventory (`a[n][i][j] = -1`). The HP low short (50 > 0)
+/// is what lets `load_map`'s guard proceed to build the world. Shape `[iinc×N]` (the
+/// clear loops; the stat stores are constants).
+pub fn init_new_game_player(g: &mut Game) {
+    {
+        let w = &mut g.canvas.player_state;
+        for slot in w.iter_mut() {
+            *slot = -1; // for (n) w[n] = -1
+        }
+        w[4] = 2048;
+        w[5] = 2048;
+        w[12] = 0x0032_0032;
+        w[13] = 0x0014_0014;
+        w[16] = 1024;
+        w[30] = 2;
+        w[14] = 0x0014_0014;
+        w[15] = 983055;
+        w[27] = 0;
+        w[28] = 0;
+        w[27] = 0;
+        w[17] = 0;
+        w[19] = 0;
+        w[20] = 327685;
+        w[21] = 327685;
+        w[22] = 327685;
+        w[23] = 327685;
+        w[24] = 0;
+        w[25] = 327685;
+        w[26] = 327685;
+        w[46] = 50;
+        w[40] = 0;
+        w[47] = 0;
+        w[48] = 0;
+        w[49] = 0;
+        w[50] = 0;
+        w[51] = 0;
+        w[53] = 0;
+        w[54] = 1310770;
+        w[41] = -1;
+        w[42] = -1;
+        w[43] = -1;
+        w[44] = -1;
+        w[45] = -1;
+        w[18] = 1;
+        w[11] = 13;
+        w[39] = 0;
+    }
+    // for (a) for (i) for (j) a[n][i][j] = -1 — clear the inventory slots.
+    for cat in g.canvas.inventory.iter_mut() {
+        for row in cat.iter_mut() {
+            for slot in row.iter_mut() {
+                *slot = -1;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -665,5 +881,157 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         boot_engine(&mut g, 1);
+    }
+
+    // ---- world_step per-frame builders (increment 24) ----
+
+    #[test]
+    fn update_temp_effects_expires_fresh_rows() {
+        // build_table_o shape: new int[8][13], all -1, col3 = 0 (active). A fresh
+        // world's rows have an expired (-1) timer, so the first frame decrements
+        // (-1 → -2), flags them spent (0x10000), and unplaces them (col0 = -1).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.canvas.table_o = (0..8)
+            .map(|_| {
+                let mut r = vec![-1i32; 13];
+                r[3] = 0;
+                r
+            })
+            .collect();
+        update_temp_effects(&mut g);
+        for row in &g.canvas.table_o {
+            assert_ne!(row[3] & 0x10000, 0, "the expired row is flagged spent");
+            assert_eq!(row[0], -1, "unplaced: col0 = pack(-1, -1) = -1");
+        }
+        // A second frame: every row is now skipped (0x10000) — no panic, no change.
+        update_temp_effects(&mut g);
+        assert!(g.canvas.table_o.iter().all(|r| r[10] == -2));
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn update_temp_effects_reaches_the_body_for_a_live_timer() {
+        // R3 control: a row whose timer is still positive falls through to the
+        // per-kind effect switch — the recorded boundary.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        let mut r = vec![0i32; 13];
+        r[10] = 5; // a live dwell timer (> 0 after the decrement)
+        g.canvas.table_o = vec![r];
+        update_temp_effects(&mut g);
+    }
+
+    #[test]
+    fn update_projectiles_skips_spent_rows() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut r = vec![0i32; 15];
+        r[3] = 0x10000; // spent
+        g.canvas.table_j = vec![r];
+        update_projectiles(&mut g); // no panic
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn update_projectiles_reaches_the_body_for_a_live_projectile() {
+        // R3 control: an active (`col3 & 0x10000 == 0`) row reaches the boundary.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.table_j = vec![vec![0i32; 15]];
+        update_projectiles(&mut g);
+    }
+
+    #[test]
+    fn update_status_effects_skips_inactive_rows() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.table_v = vec![vec![-1i32; 11]]; // col6 = -1 (inactive)
+        update_status_effects(&mut g); // no panic
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn update_status_effects_reaches_the_body_for_a_live_status() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        let mut r = vec![-1i32; 11];
+        r[6] = 5; // col6 != -1 (active)
+        g.canvas.table_v = vec![r];
+        update_status_effects(&mut g);
+    }
+
+    #[test]
+    fn run_active_triggers_noop_without_triggers() {
+        // Even with an armed script slot, an empty trigger table means the driver
+        // does nothing (the `t.length > 0` guard).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.active_scripts[0][0] = 1; // armed
+        run_active_triggers(&mut g); // triggers empty → no panic
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn run_active_triggers_runs_an_armed_slot() {
+        // R3 control: with a non-empty trigger table and an armed active-script slot,
+        // the driver reaches the script-interpreter boundary.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.triggers = vec![vec![0i32; 7]]; // non-empty
+        g.canvas.active_scripts[0][0] = 1; // armed
+        run_active_triggers(&mut g);
+    }
+
+    #[test]
+    fn build_camera_is_a_collapsed_noop() {
+        // The camera-follow is collapsed this increment (D40); the frame runs.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.camera_x = 123;
+        g.canvas.camera_y = 456;
+        build_camera(&mut g);
+        assert_eq!(g.canvas.camera_x, 123);
+        assert_eq!(g.canvas.camera_y, 456);
+    }
+
+    // ---- the New-Game character reset (c.z / c.l), increment 24 ----
+
+    #[test]
+    fn new_game_reset_builds_the_start_character() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        reset_player_and_inventory(&mut g); // c.z()
+        init_new_game_player(&mut g); // c.l()
+
+        assert_eq!(g.canvas.player_state.len(), 55);
+        assert_eq!(g.canvas.player_state[11], 13, "start map 13");
+        assert_eq!(g.canvas.player_state[12], 0x0032_0032, "starting HP");
+        assert!(
+            (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0,
+            "the HP low short is positive, so load_map's guard proceeds"
+        );
+        assert_eq!(g.canvas.player_state[4], 2048, "start x");
+        assert_eq!(g.canvas.player_state[5], 2048, "start y");
+        assert_eq!(g.canvas.player_state[18], 1, "level 1");
+        assert_eq!(g.canvas.player_state[41], -1, "empty equipment slot");
+
+        // Six inventory categories, per-category slot widths [9,9,7,8,6,6], all -1.
+        assert_eq!(g.canvas.inventory.len(), 6);
+        let widths: Vec<usize> = g.canvas.inventory.iter().map(|c| c[0].len()).collect();
+        assert_eq!(widths, vec![9, 9, 7, 8, 6, 6]);
+        assert!(g
+            .canvas
+            .inventory
+            .iter()
+            .all(|c| c.iter().all(|r| r.iter().all(|&s| s == -1))));
+
+        // The per-level bitmask tables are nulled (reallocated on map load).
+        assert!(g.canvas.enemies_killed_mask.is_empty());
+        assert!(g.canvas.level_bitmask_k.is_empty());
     }
 }

@@ -185,6 +185,11 @@ pub struct GameShell {
     /// reset), set true once gameplay begins. Behavioral name (medium; not the
     /// obfuscated letter, R10).
     pub hud_overlay_active: bool,
+    /// `HG.e: Z` (jadx `e`, init false) — a game is in progress. Set true when the
+    /// New-Game / map-change [`crate::shell_menu::menu_action`] arms spawn the load
+    /// task; cleared on the return-to-main-menu arm. Gates menu-nav / boot arms
+    /// (`else if (e)`). Behavioral name (medium; not the obfuscated letter, R10).
+    pub game_in_progress: bool,
     /// `HG.v: I` (init 0) — menu/HUD state bitfield (`v |= 1`, `v |= 2`, `v & 1`
     /// gate the overlay draw); reset to 0 entering state 2. Behavioral name (low).
     pub menu_flags: i32,
@@ -525,6 +530,13 @@ pub struct GameCanvas {
     pub frame_counter: i32,
     /// `c.I: I` — current state/screen id.
     pub game_state: i32,
+    /// Host model of the level-load `Thread` (`b`) being alive. Java spawns the load
+    /// off-thread (`new Thread(c.a).start()`, `menu_action` New Game / map-change and
+    /// the boot slide-show); the single-threaded transliteration collapses that thread
+    /// into a host pump: [`crate::canvas::main_loop_tick`] runs the spawned task to
+    /// completion at the top of the tick and clears this flag (the `d.run`
+    /// host-capability pattern, D6). Not a Java static — a behavioral host field.
+    pub load_task_active: bool,
 
     // --- player / entities / inventory / defs ---
     /// `c.w: [I` — the ~55-int player entity record.

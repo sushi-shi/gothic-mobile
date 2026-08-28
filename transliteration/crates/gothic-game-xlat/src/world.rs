@@ -1531,7 +1531,7 @@ pub(crate) fn entity_combat_tile(g: &Game, row: &[i32]) -> i32 {
 /// `a.a:([III)V` — place an entity at tile `(i2, i3)`. Unlinks it first if already
 /// linked (`0x2`, only on re-placement — a boundary), writes the packed position
 /// to col 0, then links it into the spatial grids if the tile is in bounds.
-fn place_entity(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
+pub(crate) fn place_entity(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
     if entity_row(g, er)[3] & 2 != 0 {
         unlink_entity(g, er);
     }

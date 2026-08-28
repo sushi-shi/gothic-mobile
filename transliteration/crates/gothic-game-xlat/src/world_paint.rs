@@ -106,6 +106,34 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
     }
 }
 
+/// `c.paint:(Ljavax/microedition/lcdui/Graphics;)V` — the MIDlet canvas paint, the
+/// owed-paint the run loop services each frame ([`crate::canvas::main_loop_tick`]).
+/// Composes the two paint entries the way the device does: the world/state frame
+/// [`render_frame`] (`c.f`, which clears the screen and, in-world, paints the tile
+/// world + entities), then — when the HUD/menu overlay is up (`hud_overlay_active`,
+/// `HG.l`) — the menu overlay [`crate::shell_paint::paint_menu`] (`HG.a`) on top, and
+/// (when not paused) the quick-menu / message-box overlays. So one call paints the
+/// main menu (state 5, a black frame under the menu) and the in-world HUD frame
+/// (state 6, the world under any overlay) uniformly. The overlay sub-paints
+/// (`c.u`/`c.l`) reach unported screens — recorded boundaries, unreached on the
+/// common walk/menu path.
+pub fn paint(g: &mut Game, gfx: &mut Graphics) {
+    render_frame(g, gfx); // c.f(graphics)
+    if g.shell.hud_overlay_active {
+        // if (HG.l)
+        crate::shell_paint::paint_menu(g, gfx); // HG.a(graphics)
+        if !g.canvas.paused {
+            // if (!y)
+            if g.canvas.quick_menu_open {
+                paint_boundary!("c.paint: quick-menu overlay c.u(graphics)");
+            }
+            if g.canvas.in_message_box {
+                paint_boundary!("c.paint: message-box overlay c.l(graphics)");
+            }
+        }
+    }
+}
+
 /// `c.d:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world`, the
 /// depth-sorted world render taken for a real gameplay map (`w[11]` = the map id
 /// ≠ 0). Increment 20 ports its viewport cull, the shared base tile background
