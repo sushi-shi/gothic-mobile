@@ -1143,8 +1143,9 @@ pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool,
 /// A STACKABLE category (`2`) with more held than taken (`count > amount`) decrements the
 /// stack count (col 6) IN PLACE — the fully-ported path, one owner, no mirror. An exact
 /// take (`count == amount`) drops the whole slot via the deep [`remove_item_slot`]
-/// (`c.a:(IIIZZ)`, a boundary). A non-stackable category removes each matching row via the
-/// same deep path. Shape `[i2s,iand,ishr,isub]`.
+/// (`c.a:(IIIZZ)`) on its pure-removal path (`bl = true`: unequip + quickslot-clear +
+/// slot-vacate, no world materialize). A non-stackable category removes each matching row via
+/// the same deep path. Shape `[i2s,iand,ishr,isub]`.
 pub(crate) fn take_item(g: &mut Game, n: i32, amount: i32) {
     let s = ishr(n & (0xFFFF0000u32 as i32), 16) as i16 as i32; // (short)((n & 0xFFFF0000) >> 16)
     let s2 = (n & 0xFFFF) as i16 as i32; // (short)(n & 0xFFFF)
@@ -1613,8 +1614,9 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// inventory owner ([`Game::inventory`] = `c.a:[[[I`, R4/R6) — 68 (count ≥ threshold via
 /// [`item_count`]), 72 (player stat via [`player_stat`]), 70/71 (weapon/off-hand equip
 /// checks over `player_state`) — and the TAKE 69 ([`take_item`]): a stackable partial take
-/// decrements the count in place; the full-stack / non-stackable drop is the deep
-/// [`remove_item_slot`] boundary. The GIVE/reward opcodes 64/65 (reward table, D42) and 66/67
+/// decrements the count in place; the full-stack / non-stackable drop runs the deep
+/// [`remove_item_slot`] (ported inc-38-A, the pure-removal `bl = true` path). The GIVE/reward
+/// opcodes 64/65 (reward table, D42) and 66/67
 /// (give / has-item via the per-category runtime instance tables + the `a.d` world link)
 /// stay precise [`script_opcode_boundary`]s.
 ///
@@ -3320,16 +3322,25 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn script_take_full_stack_reaches_the_deep_drop_boundary() {
-        // R3 discipline: the partial-take decrement is genuinely ported, but an EXACT
-        // take (count == amount) drops the whole slot via the deep remove_item_slot
-        // (`c.a:(IIIZZ)`) — a real world-entity boundary, not a blanket no-op.
+    fn script_take_full_stack_vacates_the_slot_over_the_one_owner() {
+        // The partial-take decrement is ported; an EXACT take (count == amount) drops the
+        // whole slot through the deep `remove_item_slot` (`c.a:(IIIZZ)`) on its PURE-removal
+        // path (`bl = true` from `take_item`: no world materialize/spawn — only the
+        // unequip + quickslot-clear + slot-vacate run). The slot leaves the one owner.
         let mut g = Game::default();
         new_game_char(&mut g);
         g.canvas.inventory[2][0][4] = 7;
         g.canvas.inventory[2][0][6] = 2;
-        run_one_script(&mut g, &[69, 2, 7, 2]); // count 2 == amount 2 -> deep drop boundary
+        run_one_script(&mut g, &[69, 2, 7, 2]); // count 2 == amount 2 -> exact take
+        assert_eq!(
+            g.canvas.inventory[2][0][4], -1,
+            "the exact take did not vacate the slot (col-4) over the one owner"
+        );
+        assert_eq!(
+            item_count(&g, 2, 7),
+            0,
+            "the one-owner count still reports the vacated item"
+        );
     }
 
     #[test]
