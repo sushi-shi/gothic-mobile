@@ -1280,6 +1280,88 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     // -----------------------------------------------------------------------
+    // Level-build surface (driven by World.build_level) — bodies pending.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.y:Z} — the simulation pause flag the level build clears. */
+    public static boolean paused;
+
+    /** {@code c.V:()V} — {@code build_vertical_runs}: the tile occlusion-run builder. */
+    public static void build_vertical_runs() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.V:()V");
+    }
+
+    /** {@code c.K:()V} — {@code alloc_camera_tile_buffer}. */
+    public static void alloc_camera_tile_buffer() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.K:()V");
+    }
+
+    /** {@code c.n:()V} — {@code build_table_j}. */
+    public static void build_table_j() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.n:()V");
+    }
+
+    /** {@code c.T:()V} — {@code build_table_o}. */
+    public static void build_table_o() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.T:()V");
+    }
+
+    /** {@code c.j:()V} — {@code build_table_v}. */
+    public static void build_table_v() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:()V");
+    }
+
+    /** {@code c.f:(II)V} — {@code teleport_player} to the spawn tile. */
+    public static void teleport_player(int spawn_x, int spawn_y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)V");
+    }
+
+    /** {@code c.e:()V} — {@code init_entities_after_load}: the NPC/AI init pass. */
+    public static void init_entities_after_load() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()V");
+    }
+
+    /** {@code c.a:(ZII)V} — {@code load_flagged_sprites}: the staged sprite load. */
+    public static void load_flagged_sprites(boolean flagged, int from_percent, int to_percent) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(ZII)V");
+    }
+
+    /** {@code c.m:()V} — particle-FX table init (behavioral name, low). */
+    public static void build_particles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
+    }
+
+    /** {@code c.R:()V} — projectile table init (behavioral name, low). */
+    public static void build_projectiles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.R:()V");
+    }
+
+    /** {@code c.v:()V} — active-spell table init (behavioral name, low). */
+    public static void build_spells() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.v:()V");
+    }
+
+    /** {@code c.q:()V} — script/action-slot init (behavioral name, low). */
+    public static void build_scripts() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.q:()V");
+    }
+
+    /** {@code c.r:()V} — {@code compute_conversation_region} (see crosswalk G-7). */
+    public static void compute_conversation_region() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:()V");
+    }
+
+    /** {@code c.ad:()V} — {@code snap_camera_to_player}. */
+    public static void snap_camera_to_player() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ad:()V");
+    }
+
+    /** {@code c.a:(IIIIZ)V} — {@code rebuild_occupancy_region} over a cell rectangle. */
+    public static void rebuild_occupancy_region(int x, int y, int w, int h, boolean full) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIZ)V");
+    }
+
+    // -----------------------------------------------------------------------
     // FullCanvas / Runnable surface — NOT YET RECOVERED.
     // -----------------------------------------------------------------------
 

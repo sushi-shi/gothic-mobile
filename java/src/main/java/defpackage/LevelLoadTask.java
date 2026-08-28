@@ -11,6 +11,9 @@ package defpackage;
  */
 public final class LevelLoadTask implements Runnable {
 
+    /** {@code b.a:I} — {@code PROGRESS_PERCENT}: the loading-bar percent 0..100. */
+    public static int PROGRESS_PERCENT;
+
     /** {@code b.a:(Lc;IIIZ)V} — {@code configure_map_load}: set map/spawn, clear progress. */
     public static void configure_map_load(
             GameCanvas canvas, int map, int spawn_x, int spawn_y, boolean deferred) {
