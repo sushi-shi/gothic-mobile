@@ -943,6 +943,23 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 menu_action(g, 1, clock); // HG.q(1) — New Game
             }
         }
+        // cases 103/104/105 — the message-box dialogue RESUME (opcode 2). The box that
+        // blocked script slot `M` (dialog_resume_slot) is dismissed: push the player's
+        // yes(103→1)/no(104→0) answer onto that slot's eval stack (at the stack pointer
+        // k[M][9], bumped), then re-arm the slot (k[M][0] = 1) so the interpreter runs
+        // the next opcode — which pops the answer (18/19) to branch. 105 acknowledges
+        // with no answer pushed.
+        103 | 104 => {
+            let m = g.canvas.dialog_resume_slot as usize; // c.M
+            let sp = g.canvas.active_scripts[m][9] as usize; // var1 = k[M][9]
+            g.canvas.active_scripts[m][sp] = if i2 == 103 { 1 } else { 0 }; // k[M][var1++] = 1/0
+            g.canvas.active_scripts[m][9] = (sp as i32).wrapping_add(1); // k[M][9] = var1
+            g.canvas.active_scripts[m][0] = 1; // k[M][0] = 1 (re-arm)
+        }
+        105 => {
+            let m = g.canvas.dialog_resume_slot as usize; // c.M
+            g.canvas.active_scripts[m][0] = 1; // k[M][0] = 1 (re-arm)
+        }
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
         // case 11 — close the menu overlay (clear + reset keys).

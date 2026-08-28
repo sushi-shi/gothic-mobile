@@ -443,3 +443,120 @@ fn a_branching_conversation_paints_choices_navigates_and_takes_the_branch() {
         "the two choices produced the same effect — the branch is not choice-driven"
     );
 }
+
+/// Build a script that pops a yes/no message box (opcode 2, `n6==1`) then pops+branches
+/// on the answer, and arm a fresh slot on a real in-world game. The interpreter runs
+/// opcode 2, which OPENS the box and blocks the slot. The script:
+/// ```text
+///   [0]  2  body header yesno    ; open the yes/no box (soft keys 103 yes / 104 no)
+///   [8]  18 -> 17                 ; pop the answer; if nonzero (yes) jump to the yes branch
+///   [11] 34 global[0] = 33        ; (no)  set the global to 33
+///   [14] 17 -> 20                 ; jump to END
+///   [17] 34 global[0] = 77        ; (yes) set the global to 77
+///   [20] END
+/// ```
+fn setup_message_box_script(jar: &Path, clock: &VirtualClock) -> Game {
+    let mut g = ingame_world(jar);
+    let table = load_dialogue_misc(&mut g, jar);
+    let (body, header, _) = pick_short_slots(&g, table);
+    let id_body = (table << 16) | body;
+    let id_header = (table << 16) | header;
+
+    let mut script: Vec<i8> = Vec::new();
+    script.push(2);
+    script.extend_from_slice(&i24(id_body));
+    script.extend_from_slice(&i24(id_header));
+    script.push(1); // n6 == 1 -> a yes/no box (soft keys 103/104)
+    script.push(18); // pop; jump-if-nonzero (yes)
+    script.extend_from_slice(&short_bytes(17));
+    script.push(34); // set global[0] = 33 (no)
+    script.push(0);
+    script.push(33);
+    script.push(17); // goto END
+    script.extend_from_slice(&short_bytes(20));
+    script.push(34); // set global[0] = 77 (yes)
+    script.push(0);
+    script.push(77);
+    assert_eq!(script.len(), 20, "message-box script layout drifted");
+
+    if g.canvas.trigger_table.is_empty() {
+        g.canvas.trigger_table = vec![vec![0i32; 7]];
+    }
+    let script_id = g.canvas.placement_blobs.len() as i32;
+    g.canvas.placement_blobs.push(script);
+    g.canvas.active_scripts[0] = vec![0i32; 20];
+    g.canvas.active_scripts[0][0] = 1;
+    g.canvas.active_scripts[0][2] = script_id;
+    g.canvas.active_scripts[0][9] = 16; // eval-stack base
+
+    run_scripts(&mut g, clock);
+    assert!(
+        g.canvas.in_message_box,
+        "opcode 2 did not open the message box"
+    );
+    assert_eq!(
+        g.canvas.active_scripts[0][0], 2,
+        "opcode 2 did not block its script slot"
+    );
+    assert_eq!(
+        g.canvas.dialog_resume_slot, 0,
+        "opcode 2 did not stash the resume slot (M)"
+    );
+    // The yes/no soft keys were armed on the box.
+    assert_eq!(
+        g.canvas.soft_key_left_action, 103,
+        "left soft key != 103 (yes)"
+    );
+    assert_eq!(
+        g.canvas.soft_key_right_action, 104,
+        "right soft key != 104 (no)"
+    );
+    g
+}
+
+/// THE MESSAGE-BOX DIALOGUE (opcode 2) — a scripted yes/no box blocks the slot; the
+/// soft-key `menu_action` resume (103/104) pushes the answer and re-arms the slot, and
+/// the interpreter branches on it.
+#[test]
+fn a_scripted_message_box_resumes_the_slot_with_the_players_answer() {
+    require_unzip();
+    let jar = en_jar();
+    let clock = VirtualClock::new(0);
+
+    // YES — dismiss via the LEFT soft key (a(80) -> menu_action(103) -> push 1).
+    let mut yes = setup_message_box_script(&jar, &clock);
+    fire_action(&mut yes, 80); // soft-left = a(80)
+    process_input_actions(&mut yes, &clock); // message_box_input -> menu_action(103)
+    assert!(!yes.canvas.in_message_box, "the box did not dismiss");
+    assert_eq!(
+        yes.canvas.active_scripts[0][0], 1,
+        "menu_action(103) did not re-arm the slot"
+    );
+    run_scripts(&mut yes, &clock); // opcode 18 pops the answer (1) -> the yes branch
+    assert_eq!(
+        yes.canvas.script_global_h, 77,
+        "the YES answer did not take the nonzero branch (global {} != 77)",
+        yes.canvas.script_global_h
+    );
+
+    // NO (R3 control) — dismiss via the RIGHT soft key (a(85) -> menu_action(104) ->
+    // push 0). The SAME script now takes the other branch.
+    let mut no = setup_message_box_script(&jar, &clock);
+    fire_action(&mut no, 85); // soft-right = a(85)
+    process_input_actions(&mut no, &clock); // message_box_input -> menu_action(104)
+    assert!(
+        !no.canvas.in_message_box,
+        "control: the box did not dismiss"
+    );
+    run_scripts(&mut no, &clock);
+    assert_eq!(
+        no.canvas.script_global_h, 33,
+        "control: the NO answer did not take the zero branch (global {} != 33)",
+        no.canvas.script_global_h
+    );
+
+    assert_ne!(
+        yes.canvas.script_global_h, no.canvas.script_global_h,
+        "yes and no produced the same effect — the answer is not carried through the resume"
+    );
+}

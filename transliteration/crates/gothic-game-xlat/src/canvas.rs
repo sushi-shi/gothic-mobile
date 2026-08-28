@@ -612,6 +612,17 @@ pub fn show_message_box_localized(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i
     show_message_box(g, &body, &header, i4, i5);
 }
 
+/// `c.c:(III)V` — `set_dialog_context`. Stash the message-box dialogue RESUME context
+/// (`dialog_resume_slot` = `M`, `dialog_resume_r` = `R`, `dialog_resume_ag` = `ag`) for
+/// the soft-key `menu_action` arms to pick up after the box is dismissed. Opcode 2
+/// passes the blocked script slot as `n` (and 0/0), so the 103/104/105 resume can push
+/// the player's answer onto that slot and re-arm it. Shape `[]`.
+pub fn set_dialog_context(g: &mut Game, n: i32, n2: i32, n3: i32) {
+    g.canvas.dialog_resume_slot = n; // M = n
+    g.canvas.dialog_resume_r = n2; // R = n2
+    g.canvas.dialog_resume_ag = n3; // ag = n3
+}
+
 /// `c.I:()V` — `enter_pause`. Enter the paused state: while in a real screen
 /// (`game_state > 3` — the menu/world states), latch `paused` (the `Y` toggle has
 /// already flipped it; `hideNotify` reaches here too), then quiet the audio —
@@ -1347,7 +1358,21 @@ fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             4 => g.canvas.trigger_table[n4 as usize][1] = 0, // disable trigger n4
             5 => g.canvas.trigger_table[n4 as usize][1] = 1, // enable trigger n4
             53 => g.canvas.conversation_name_id = n4,        // set the speaker name text id
-            49 => choice_append(g, n4),                      // append a dialogue choice option
+            2 => {
+                // pop a message-box dialogue line: stash the resume slot (M = this
+                // slot), block the slot ([0]=2), and open the box by id — a yes/no box
+                // (soft keys 103/104) when n6==1, else a plain acknowledge (105/105).
+                // The soft-key arms of `menu_action` re-arm the slot on dismissal.
+                set_dialog_context(g, n, 0, 0); // c.c(n, 0, 0)
+                g.canvas.active_scripts[slot][0] = 2; // nArray[0] = 2 (block)
+                if n6 == 1 {
+                    show_message_box_localized(g, n4, n5, 103, 104); // c.b(n4, n5, 103, 104)
+                } else {
+                    show_message_box_localized(g, n4, n5, 105, 105); // c.b(n4, n5, 105, 105)
+                }
+                bl2 = true;
+            }
+            49 => choice_append(g, n4), // append a dialogue choice option
             51 => {
                 // choice branch: if the selected choice (az) == n4, jump to PC n5.
                 // `conversation_choice_index` (`az`) is the ONE owner the choice nav
