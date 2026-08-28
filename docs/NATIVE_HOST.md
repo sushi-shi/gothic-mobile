@@ -3,9 +3,9 @@
 A native desktop window that plays the strict transliteration. It is deliberately
 thin: **all** game behaviour lives in `gothic-game-xlat` (the transliteration)
 driven through the `gothic-me` device runtime; this crate only constructs the game
-from a real `_originals` JAR, runs its frame loop, routes keyboard input through the
-`gothic-me` serial paint/input queue (R9), and presents the resulting ARGB
-framebuffer.
+from a real `_originals` JAR, drives its frame loop through the single entry
+`main_loop_tick`, routes keyboard input through the `gothic-me` serial paint/input
+queue (R9), and presents the resulting ARGB framebuffer.
 
 ## Structure
 
@@ -26,27 +26,56 @@ apps/gothic-linux/
 `GameHost` (in `host.rs`) carries **no** window, so it can be driven headless. The
 `shell` module is the only code that touches `winit`/`softbuffer`.
 
-## What actually runs (the port's current reach)
+## What actually runs — the loop is now LIVE
 
-The strict transliteration is **not yet runtime-live end to end**: `c.run`'s
-`main_loop_tick` tail and the state-6 `world_step` wrappers are `unimplemented!()`
-boundaries (the deep `c` simulation is a later increment). So the host does **not**
-call `main_loop_tick`. It drives the *ported* pieces the crate's own integration
-tests drive — `paint_menu` / `render_frame` (the real paint entries),
-`key_pressed`/`key_released`, and `process_input_actions` (`c.Y`) — exactly the
-harness pattern of `tests/menu_input.rs` and `tests/first_ingame_frame.rs`.
+The strict transliteration's game loop is runtime-live end to end. The host drives
+the game through **one** entry each frame:
+
+```rust
+main_loop_tick(game, gfx, clock)   // c.run, one iteration
+```
+
+which runs a full frame: it pumps the spawned level-load task, services the input
+controller (`c.Y` `process_input_actions`), steps the in-world sim (`c.ag` →
+`world_step`: the trigger scripts, the creature AI `c.w`, the player move `c.Z`, and
+the camera/projectile/particle/spell drivers), flushes a deferred sound, and paints
+the composed canvas frame (`c.paint` → `world_paint::paint`, the world under any
+HUD/menu overlay). The host adds only the loop-wrapper concerns the transliteration
+leaves to it (canvas.rs, D40): the per-tick `frame_counter` advance (`c.y`, the
+animation clock — `y = (y + 1) % 100000`) and the R9 serial key delivery, plus an
+injected `Clock` (a `WallClock` for the window, a `VirtualClock` for the smoke) that
+threads `System.currentTimeMillis()` into the sound flush and the load task's music
+tail.
 
 Two scenes:
 
-- **`menu`** (default) — the real main menu, live and **interactive**: the arrows
-  move the highlight bar. Activating an item, or the pause key, reaches an unported
-  subsystem (`engine_build`, `enter_pause`, …) and will panic on that boundary — a
-  known limit of the current *port*, not of the host.
-- **`ingame`** — a constructed-map **preview**: a real gameplay map (map 71) built
-  from the packs and painted through the true state-6 entry (`c.f` / `render_frame`).
-  The real "New Game" path (`engine_build`) is itself a boundary, so this scene
-  stands in for it: the tile world renders, but the movement sim is not wired, so the
-  preview takes no input.
+- **`menu`** (default) — the real main menu (state 5), booted with the overlay flag
+  and driven by the loop: the arrows move the highlight bar and every frame paints
+  through the same `c.paint`. Activating a *non-New-Game* item (settings, a save
+  slot, pause) reaches an unported subsystem and hits a recorded boundary — a limit
+  of the current *port*, not of the host.
+- **`ingame`** — a **live New Game**. The host boots to the menu, then drives the
+  real New Game selection through the input controller (FIRE on the default Play row
+  → `menu_action` 31 → 1), pumps the level-load over the real `d` map pack, and
+  enters the playable start map (13). From there every `GameHost::tick` runs
+  `main_loop_tick`, so a **held movement key WALKS the player** and the world
+  advances and repaints live.
+
+### Boundaries the host avoids
+
+The common walk/fight path is fully live. These still reach a deep-`c` increment and
+are **not** on the host's path:
+
+- the **pause** overlay (`c.n`), the **quick-menu** / **inventory** / **container**
+  / **dialogue** screens, and the **save/load** slots — activating them (the pause
+  key, a menu item beyond New Game) hits a recorded `menu_action` / paint boundary;
+- the **trigger-script interpreter** (`c.g`) — reached only once a map trigger fires
+  (an armed active-script slot). The New Game start map arms none on the common path.
+
+So the host keeps the in-game scene on the walk/fight path. The old caveat — "the
+loop tail is `unimplemented!()`, so the host drives the ported pieces piecemeal and
+activating New Game panics" — is **resolved** for the common path: New Game, walking,
+and the creature sim all run live through `main_loop_tick`.
 
 ## Running it
 
@@ -54,7 +83,7 @@ Windowed (needs a display):
 
 ```sh
 cargo run -p gothic-linux -- --jar _originals/Gothic-3-The-Beginning_J2ME_EN_v10.jar
-cargo run -p gothic-linux -- --scene ingame          # the map preview
+cargo run -p gothic-linux -- --scene ingame          # a live New Game — walk with the arrows
 cargo run -p gothic-linux -- --scale 4               # integer window scale (default 3)
 ```
 
@@ -75,44 +104,60 @@ host **fails loudly** if the JAR is absent (R1/R2); nothing binary is committed.
 | Escape                                | quit the window | —      |
 
 Codes outside this vocabulary are rejected by the device queue (R10); an unmapped
-key is simply dropped. Input is delivered to `GameHost`, which services the owed
+key is dropped. The shell delivers one `keyPressed` on the physical press and one
+`keyReleased` on the physical release (OS auto-repeat is filtered), so a **held**
+direction key stays "down" in the game across frames and the per-frame
+`main_loop_tick` walks the player until it is released — in-world, an arrow key held
+down walks the character. Input is delivered to `GameHost`, which services any owed
 paint **before** routing the key (R9).
 
-## The gate — headless loop smoke (R3)
+## The gate — headless LIVE-loop smoke (R3)
 
-`cargo test -p gothic-linux` runs `tests/headless_smoke.rs`, which constructs
-`GameHost` from the real `_originals` game, runs N frames with **no display**, and
-asserts the framebuffer is a real non-blank frame — several distinct colours, no
-leftover unpainted white, not one flat fill — proven **red** against a blank
-framebuffer, which fails the very same predicate. A separate check runs the
-`--exit-after-frames` binary and asserts it exits cleanly (0).
+`cargo test -p gothic-linux` (also `just native-smoke`) runs
+`tests/headless_smoke.rs`, which drives the windowless `GameHost` through
+`main_loop_tick` with **no display** and asserts the loop is genuinely live:
+
+- the **menu** boots to a real, interactive, non-blank frame and stays real while
+  DOWN/UP route through the R9 serial queue;
+- a **New Game** reaches the in-world state through the loop, paints a real world,
+  and — with a movement key HELD — the world **advances across frames** (the painted
+  frame changes AND the player's world-X moves) with no panic;
+- the `--exit-after-frames` binary runs the headless loop for both `--scene menu`
+  and `--scene ingame` and exits **0**.
+
+Proven **red**:
+
+- a *frozen* in-game host (constructed, never driven) neither repaints nor walks —
+  the exact predicate the live test asserts is false without the loop (R3 caused-by
+  control), and neutering the drive turns the live gate red;
+- a blank all-white framebuffer fails the same `is_real_frame` predicate the live
+  frame passes.
 
 The gate deliberately does **not** open a window (a `winit` window needs a display
 the CI/agent lacks): it drives the windowless `GameHost` directly. The same headless
 loop is available on the command line:
 
 ```sh
-cargo run -p gothic-linux -- --exit-after-frames 8              # menu, exit 0/1
-cargo run -p gothic-linux -- --scene ingame --exit-after-frames 4
+cargo run -p gothic-linux -- --exit-after-frames 12              # menu, exit 0/1
+cargo run -p gothic-linux -- --scene ingame --exit-after-frames 12   # live New Game walk
 ```
 
-Observed (baseline EN v10): the menu frame carries **42 distinct colours**, 0 white,
-dominant fill 43416/76800 px; the map-71 preview carries **29 distinct colours**,
-0 white (a small 6×6-tile room over the black clear). The red proof: skipping the
-paint leaves the initial all-white framebuffer, which fails the predicate (verified
-during development by temporarily neutering `GameHost::paint`).
+Observed (baseline EN v10, 12 frames): the menu frame carries **42 distinct
+colours**, 0 white, dominant fill 43416/76800 px; the live New Game map-13 frame
+carries **155 distinct colours**, 0 white, dominant 70499/76800 px, and the painted
+frame changes across frames while the player's world-X advances by ~9000 fixed-point
+over a held-right walk. The red proof: freezing the loop (no `main_loop_tick`) leaves
+New Game unable to reach the world and turns the gate red.
 
-### Wiring a `just` recipe (owned by the Justfile lane)
-
-Add to the `Justfile` (kept out of this lane's edits):
+### The `just` recipe (owned by the Justfile lane)
 
 ```make
-# Native host headless loop smoke (R3): drive GameHost from real _originals with
-# no display, assert a real non-blank frame, exit 0.
+# The native host headless loop: drive GameHost from real _originals with no
+# display, assert a real non-blank frame + clean exit. Fails on a blank frame (R3).
 native-smoke:
     cargo test -p gothic-linux --test headless_smoke
 ```
 
-and a GATES.md row:
+and the GATES.md row:
 
-| Native host headless loop (R3) | `just native-smoke` | real pixel assertion (≥5 distinct colours, no unpainted white, not one flat fill); proven red on a blank framebuffer; `--exit-after-frames` binary exits 0; fails if `_originals` absent |
+| Native host headless loop (R3) | `just native-smoke` | live-loop pixel assertion (New Game reaches in-world, the frame is real and CHANGES across frames, the player walks); proven red on a frozen loop and a blank framebuffer; `--exit-after-frames` binary exits 0 (menu + ingame); fails if `_originals` absent |

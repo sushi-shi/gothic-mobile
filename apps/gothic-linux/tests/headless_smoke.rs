@@ -1,24 +1,31 @@
-//! The R3 headless loop smoke — the native host's gate.
+//! The R3 headless LIVE-loop smoke — the native host's gate.
 //!
-//! Construct [`GameHost`] from the real `_originals` game, run N frames with NO
-//! display, and assert the framebuffer is a REAL non-blank frame (several distinct
-//! colours, no leftover unpainted white, not one flat fill) — proven RED against a
-//! blank framebuffer, which fails the very same predicate. A separate check runs the
-//! `--exit-after-frames` binary and asserts it exits cleanly (0).
+//! Construct [`GameHost`] from the real `_originals` game and drive it through the
+//! transliteration's single frame-drive entry (`main_loop_tick`, `c.run` one tick)
+//! with NO display, asserting the loop is genuinely LIVE:
 //!
-//! This gate needs no window (a `winit` window needs a display the CI/agent lacks):
-//! it drives the windowless `GameHost` directly. The actual windowed run is
-//! `cargo run -p gothic-linux` on a machine with a display.
+//!   * the menu boots to a real, interactive, non-blank frame;
+//!   * a **New Game** reaches the in-world state through the loop, paints a real
+//!     world, and — with a movement key HELD — the world ADVANCES across frames (the
+//!     painted frame changes; the player walks) with no panic;
+//!   * proven RED by a *frozen* host (constructed, never driven): its frame never
+//!     changes and its player never moves — exactly the predicate the live test
+//!     asserts — and by a blank framebuffer, which fails the non-blank predicate.
+//!
+//! A separate check runs the `--exit-after-frames` binary (menu and in-game) and
+//! asserts it exits cleanly (0). No window is opened (a `winit` window needs a
+//! display the CI/agent lacks): the windowless [`GameHost`] is driven directly.
 //!
 //! Reads content from `_originals`; FAILS loudly if absent (R1/R2).
 
 use std::path::PathBuf;
 use std::process::Command;
 
+use gothic_jvm::VirtualClock;
 use gothic_linux::frame::analyze;
 use gothic_linux::host::{GameHost, InputEvent, Scene, H, W};
 
-use gothic_me::canvas::{KEY_DOWN, KEY_UP};
+use gothic_me::canvas::{KEY_DOWN, KEY_RIGHT, KEY_UP};
 use gothic_me::Image;
 
 /// Walk up from this crate to `_originals/` and return the baseline EN v10 JAR.
@@ -46,13 +53,113 @@ fn baseline_jar() -> PathBuf {
     }
 }
 
-/// THE HEADLINE — the host drives the transliterated MENU to a real, interactive
-/// frame, headless. Feeding DOWN/UP through the serial queue must not panic and must
-/// leave a real frame painted.
+/// Count of pixels that differ between two same-length frames.
+fn pixel_diff(a: &[u32], b: &[u32]) -> usize {
+    a.iter().zip(b).filter(|(x, y)| x != y).count()
+}
+
+/// An in-game host booted through the real New Game path with a deterministic clock.
+fn ingame_host() -> GameHost {
+    let jar = baseline_jar();
+    GameHost::with_clock(&jar, Scene::Ingame, Box::new(VirtualClock::new(0)))
+        .expect("construct the in-game host (New Game reaches the world)")
+}
+
+/// THE HEADLINE — a New Game runs LIVE through `main_loop_tick`: the loop enters the
+/// in-world state, paints a real world, and with a movement key HELD the world
+/// advances across frames (the painted frame changes AND the player walks), no panic.
+#[test]
+fn new_game_walks_live_and_the_world_advances() {
+    let mut host = ingame_host();
+
+    // The loop constructed the world and entered the in-world state (state 6).
+    assert_eq!(
+        host.game_state(),
+        6,
+        "the New Game drive did not reach the in-world state through the loop"
+    );
+
+    // The initial in-world frame is a real, non-blank world.
+    let s0 = analyze(host.frame());
+    assert!(
+        s0.is_real_frame(),
+        "the initial in-world frame is blank/degenerate: {s0:?}"
+    );
+    let initial = host.frame().pixels().to_vec();
+    let player_x0 = host.player_x();
+
+    // Drive live gameplay frames with RIGHT HELD: the player walks and the world
+    // repaints each frame (the animated tile clock advances). Track the largest
+    // change from the initial frame and assert no frame goes unpainted.
+    let mut max_frame_diff = 0usize;
+    host.tick(&[InputEvent::Press(KEY_RIGHT)]);
+    for f in 0..14u32 {
+        host.tick(&[]);
+        assert_eq!(
+            host.game_state(),
+            6,
+            "left the in-world state on walk frame {f} (a boundary on the common path)"
+        );
+        assert_eq!(
+            analyze(host.frame()).white,
+            0,
+            "walk frame {f} left unpainted white"
+        );
+        max_frame_diff = max_frame_diff.max(pixel_diff(&initial, host.frame().pixels()));
+    }
+    host.tick(&[InputEvent::Release(KEY_RIGHT)]);
+
+    // The world ADVANCED — the painted frame changed across the loop (not frozen)...
+    assert!(
+        max_frame_diff > 0,
+        "the painted frame never changed across the live loop — the world is frozen"
+    );
+    // ...and the player WALKED (the sim consumed the held movement key).
+    assert_ne!(
+        host.player_x(),
+        player_x0,
+        "the player did not move across the held-key frames"
+    );
+
+    // A final real frame after the walk.
+    assert!(
+        analyze(host.frame()).is_real_frame(),
+        "the final walk frame is blank/degenerate"
+    );
+}
+
+/// R3 caused-by control: a *frozen* in-game host (constructed, never driven) neither
+/// repaints nor walks — so the very assertions the live test makes (the frame
+/// changes; the player moves) are RED without the loop. The change is caused by
+/// driving `main_loop_tick`, not by construction.
+#[test]
+fn a_frozen_ingame_host_neither_repaints_nor_walks() {
+    let host = ingame_host();
+    let frozen = host.frame().pixels().to_vec();
+    let x0 = host.player_x();
+
+    // Wall time passes, but nothing is driven: the frame is fixed and the player is
+    // fixed. `pixel_diff > 0` and `player_x != x0` — the live predicate — are false.
+    assert_eq!(
+        pixel_diff(&frozen, host.frame().pixels()),
+        0,
+        "an un-driven frame changed on its own"
+    );
+    assert_eq!(
+        host.player_x(),
+        x0,
+        "an un-driven player moved on its own — the world advanced without the loop"
+    );
+}
+
+/// The menu boots and is driven by the loop to a real, interactive frame, headless.
+/// Feeding DOWN/UP through the R9 serial queue must not panic and must leave a real
+/// frame painted each tick.
 #[test]
 fn menu_scene_drives_a_real_nonblank_frame() {
     let jar = baseline_jar();
-    let mut host = GameHost::new(&jar, Scene::Menu).expect("construct the menu host");
+    let mut host = GameHost::with_clock(&jar, Scene::Menu, Box::new(VirtualClock::new(0)))
+        .expect("construct the menu host");
     assert_eq!(host.scene(), Scene::Menu);
 
     // Frame 0 (painted at construction) is already real.
@@ -61,7 +168,7 @@ fn menu_scene_drives_a_real_nonblank_frame() {
         "the initial menu frame is blank"
     );
 
-    // Run several frames, routing a DOWN then an UP through the R9 serial queue.
+    // Run several frames through the loop, routing a DOWN then an UP (R9 serial queue).
     for f in 0..8u64 {
         let inputs: Vec<InputEvent> = match f {
             1 => vec![InputEvent::Press(KEY_DOWN), InputEvent::Release(KEY_DOWN)],
@@ -98,56 +205,31 @@ fn a_blank_framebuffer_is_rejected() {
         "blank must be all white"
     );
 
-    // Contrast: the live frame the gate accepts.
-    let jar = baseline_jar();
-    let host = GameHost::new(&jar, Scene::Menu).expect("construct the menu host");
+    // Contrast: the live in-world frame the gate accepts.
+    let host = ingame_host();
     assert!(
         analyze(host.frame()).is_real_frame(),
-        "the live menu frame must pass the predicate the blank one fails"
-    );
-}
-
-/// The in-world MAP PREVIEW: the host builds a real gameplay map and paints it
-/// through the true state-6 entry (`c.f`/`render_frame`). The tile world renders as
-/// a real non-blank frame.
-#[test]
-fn ingame_scene_renders_the_tile_world() {
-    let jar = baseline_jar();
-    let mut host = GameHost::new(&jar, Scene::Ingame).expect("construct the in-game host");
-    assert_eq!(host.scene(), Scene::Ingame);
-
-    for _ in 0..4 {
-        host.tick(&[]); // the preview takes no input
-    }
-    let stats = analyze(host.frame());
-    // The preview builds a real gameplay map and paints it through the true state-6
-    // entry. Since inc-25's camera-follow centres the viewport on the player, this
-    // tiny 6x6-tile room (map 71) paints in a corner with the rest as the clear —
-    // a real but clear-dominated frame — so assert real atlas content (distinct
-    // colours, not near-all-white) rather than the general is_real_frame() dominant
-    // bound, which suits a screen-filling map. (The live-loop preview asserts the
-    // stronger property.)
-    assert!(
-        stats.distinct >= 8 && stats.white < 1000,
-        "the in-world tile frame did not render real atlas pixels: {stats:?}"
+        "the live in-world frame must pass the predicate the blank one fails"
     );
 }
 
 /// The process-exit half of the gate: the `--exit-after-frames` binary runs the
-/// headless loop and exits 0 (proving the host drives the game to completion and
-/// tears down cleanly without a display).
+/// headless loop and exits 0 for BOTH the menu and a live New Game (proving the host
+/// drives the game to completion and tears down cleanly without a display).
 #[test]
 fn the_headless_binary_exits_cleanly() {
     let jar = baseline_jar();
     let exe = env!("CARGO_BIN_EXE_gothic-linux");
-    let status = Command::new(exe)
-        .args(["--jar"])
-        .arg(&jar)
-        .args(["--scene", "menu", "--exit-after-frames", "8"])
-        .status()
-        .expect("run the gothic-linux binary");
-    assert!(
-        status.success(),
-        "the headless binary exited with {status} (expected 0)"
-    );
+    for scene in ["menu", "ingame"] {
+        let status = Command::new(exe)
+            .args(["--jar"])
+            .arg(&jar)
+            .args(["--scene", scene, "--exit-after-frames", "12"])
+            .status()
+            .expect("run the gothic-linux binary");
+        assert!(
+            status.success(),
+            "the headless binary (scene={scene}) exited with {status} (expected 0)"
+        );
+    }
 }

@@ -612,6 +612,7 @@ name = "gothic-linux"
 version = "0.1.0"
 dependencies = [
  "gothic-game-xlat",
+ "gothic-jvm",
  "gothic-me",
  "softbuffer",
  "winit",

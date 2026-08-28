@@ -18,7 +18,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use gothic_me::canvas::KEY_DOWN;
+use gothic_me::canvas::{KEY_DOWN, KEY_RIGHT};
 
 use gothic_linux::frame::analyze;
 use gothic_linux::host::{GameHost, InputEvent, Scene};
@@ -68,12 +68,12 @@ fn run_headless(jar: &std::path::Path, scene: Scene, frames: u64) -> ExitCode {
 
     for f in 0..frames {
         // On the interactive menu, press+release DOWN once (nav action 60, boundary-
-        // free) to drive input through the serial queue too. The map preview is a
-        // static render, so it takes no input.
-        let inputs: Vec<InputEvent> = if scene == Scene::Menu && f == 1 {
-            vec![InputEvent::Press(KEY_DOWN), InputEvent::Release(KEY_DOWN)]
-        } else {
-            Vec::new()
+        // free) to drive input through the serial queue. In-world, PRESS RIGHT on the
+        // first frame and hold it for the run so the player walks live.
+        let inputs: Vec<InputEvent> = match (scene, f) {
+            (Scene::Menu, 1) => vec![InputEvent::Press(KEY_DOWN), InputEvent::Release(KEY_DOWN)],
+            (Scene::Ingame, 0) => vec![InputEvent::Press(KEY_RIGHT)],
+            _ => Vec::new(),
         };
         host.tick(&inputs);
     }
