@@ -1134,6 +1134,28 @@ pub struct GameCanvas {
     /// an interaction target derives the speaker name). `0` on the script path.
     /// Behavioral home (low). Distinct from the other `c.b` members.
     pub interaction_mode_b: i32,
+
+    /// `c.g: I` (init -1) — the TRAVEL-CONFIRM RESUME slot: the active-script slot
+    /// that the travel-confirm box (opcode 41) blocked while the player decides. The
+    /// OK arm (`menu_action` 100) re-arms this slot (`[0]=1`) and resumes it
+    /// ([`crate::canvas::run_script_action`], Java `c.g(c.z, c.g)`); the Cancel arm
+    /// (`menu_action` 101) frees it (`[0]=0`) with no resume. `-1` = no pending
+    /// confirm.
+    ///
+    /// **R4 — one owner covering both `c.z:[I` and `c.g:I`.** Java carries the pending
+    /// resume as two statics: `c.z:[I`, a reference to the blocked slot's register
+    /// array, and `c.g:I`, the slot index. They are always set together
+    /// (`z = nArray; g = n;`, where `nArray == active_scripts[n]`) and cleared together
+    /// (`z = null; g = -1;`), so `z` is a pure alias of `active_scripts[g]` — never
+    /// independent state. This single `i32` is that one datum: `>= 0` is the slot
+    /// (with `z` derived as `active_scripts[travel_resume_slot]`), `-1` encodes both
+    /// `z == null` and the cleared `g` (Java's `c.g` default 0 is never read while
+    /// `z == null`, so -1 is a safe "no pending" sentinel, like `door_facing`).
+    /// TRANSIENT session/UI state — NOT save-wire (a pending confirm dies with the
+    /// session). Behavioral home (low). Distinct from the many other `c.g`/`c.z`
+    /// members (the `c.g:([II)V` interpreter, `c.g:[S` font slots, `c.z:()V`
+    /// alloc_core_arrays, `c.z:I` conversation region height), same obf letters.
+    pub travel_resume_slot: i32,
 }
 
 // ===========================================================================
