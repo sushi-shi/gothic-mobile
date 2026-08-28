@@ -1106,10 +1106,7 @@ mod tests {
             g.shell.sound_channels[0][1], -1,
             "the row BEFORE i2 with the shared file is cleared"
         );
-        assert_eq!(
-            g.shell.sound_channels[1][1], -1,
-            "row i2 itself is cleared"
-        );
+        assert_eq!(g.shell.sound_channels[1][1], -1, "row i2 itself is cleared");
         assert_eq!(
             g.shell.sound_channels[2][1], 7,
             "the row AFTER i2 keeps its mapping — the re-read comparand is -1 by then"

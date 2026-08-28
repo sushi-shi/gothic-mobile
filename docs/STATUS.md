@@ -183,6 +183,24 @@ Java it crosswalks against:
   the bug (G-4), the unknown-opcode retail no-op (G-5), the split `c.Q` owner
   (G-6, R4), and the orphaned `compute_conversation_region` (G-7).
 
+## 2026-08-28 — crosswalk batch 2: HG surface + input/paint + b/d whole + declaration groups (ast-crosswalk-2)
+
+- 61/515 bodies exhaustively crosswalked (was 17): the whole .lng localization
+  system, all 20 MMAPI sound bodies, the ticker class `d` and loader class `b`
+  recovered WHOLE, the complete input machine (`c.Y` with every arm,
+  keyPressed/keyReleased/P/b/a(I)Z/C), and the paint entry + message box.
+- 142/163 canonical field declarations crosswalked via five inventory-locked
+  declaration groups (the class-static owners), with every type conversion
+  enumerated and every Rust-only field ratcheted.
+- FIVE new findings, all fixed + logged in docs/CROSSWALK_FINDINGS.md:
+  G-8 (the .lng table publishes BEFORE the decode loop — partial tables
+  survive a malformed file), G-9 (mode-3 select_language's uncaught NPE was
+  silently clamped), G-10 (the sound-alloc failure sweep's re-read comparand
+  self-limits — the port hoisted it), G-12 (the audit emitter itself:
+  statement-position macros were invisible nodes), N-1 (five naming
+  misalignments locked as group renames). Plus a CFR-wrong/port-right i2b
+  note and the retire-able input boundaries observation.
+
 ## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,
