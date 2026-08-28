@@ -1562,6 +1562,18 @@ semantic = "last_tick_ms"
 evidence = "System.currentTimeMillis() of the previous tick; used to hold the ~110ms cadence."
 confidence = "high"
 [[classes.c.field]]
+obf = "g"
+descriptor = "I"
+semantic = "travel_resume_slot"
+evidence = "the travel-confirm pending-resume slot index. Trigger-script opcode 41 (run_script_action) opens the travel-confirm message box and sets g = n (the blocked slot) alongside z = nArray. menu_action (HG.q) case 100 (OK) resumes it via g(z, g) then clears g = -1; case 101 (Cancel) clears g = -1 with no resume. Transient UI state, NOT save-wire. The transliteration folds z:[I and this g:I into one owner (z aliases active_scripts[g]; -1 = no pending). Distinct descriptor from the g:J last_tick_ms, g:[S font_slots, g:[[I def_g, g:Ljava/lang/String; boot_about_text, g:(I)I msqrt, and g:([II)V run_script_action — same obf letter."
+confidence = "high"
+[[classes.c.field]]
+obf = "z"
+descriptor = "[I"
+semantic = "travel_resume_regs"
+evidence = "the travel-confirm pending-resume register array: a reference to the blocked active-script slot's register row (k[g]). Opcode 41 sets z = nArray; menu_action case 100 (OK) writes z[0] = 1 (re-arm) and passes z to g(z, g), then z = null; case 101 (Cancel) writes z[0] = 0 and z = null (the z != null guard). Always equals active_scripts[travel_resume_slot], so the transliteration derives it from that one owner rather than storing a mirror (R4). Distinct descriptor from z:()V alloc_core_arrays, z:I conversation_region_h, and the boolean z locals — same obf letter."
+confidence = "high"
+[[classes.c.field]]
 obf = "y"
 descriptor = "I"
 semantic = "frame_counter"

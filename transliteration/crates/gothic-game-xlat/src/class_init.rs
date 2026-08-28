@@ -196,6 +196,7 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.hud_action_id = -1; // c.<clinit>: Q = -1 (no HUD action prompt yet)
     g.canvas.soft_key_left_action = -1; // c.<clinit>: L = -1 (message-box soft keys)
     g.canvas.soft_key_right_action = -1; // c.<clinit>: aB = -1
+
     // The travel-confirm resume slot (c.g:I / c.z:[I one owner): -1 = no pending
     // confirm (Java `c.z` null / `c.g` cleared). Set to a slot by opcode 41, cleared
     // by menu_action 100/101.

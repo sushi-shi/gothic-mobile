@@ -1010,10 +1010,12 @@ pub struct GameCanvas {
     /// flags read by the boundaried entity-spawn opcode 39), same obf letter — verified
     /// two fields by `javap` descriptor. Behavioral home (low).
     pub dialog_resume_slot: i32,
-    /// `c.R: I` / `c.ag: I` — the message-box RESUME context the travel/equip-confirm
-    /// box (opcode 41) hands its OK arm (`menu_action` 100/102, the map-teleport
-    /// boundary). Opcode 2 sets both to 0. Distinct from `c.R: [I`, same obf letter.
-    /// Behavioral homes (low).
+    /// `c.R: I` / `c.ag: I` — the message-box RESUME context. For the travel-confirm
+    /// box (opcode 41) these are the teleport SPAWN `(x, y)` (with `dialog_resume_slot`
+    /// = `M` the dest map): its OK arm (`menu_action` 100) hands them to
+    /// `configure_map_load(M, R, ag, false)` — the same map-teleport as opcode 45.
+    /// Opcode 2 sets both to 0. Distinct from `c.R: [I`, same obf letter. Behavioral
+    /// homes (low).
     pub dialog_resume_r: i32,
     pub dialog_resume_ag: i32,
     /// `c.e: J` (jadx `e`, init 0) — the paused cheat-code accumulator
