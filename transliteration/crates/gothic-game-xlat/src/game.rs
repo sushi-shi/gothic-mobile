@@ -1084,8 +1084,10 @@ pub struct GameCanvas {
     /// choice). Distinct from `c.B: I` (script global 1), same obf letter.
     pub conversation_choice_mode: bool,
     /// `c.az: I` — the selected choice / scroll line index. `0` for a narration line.
-    /// Distinct from the script-compare static `c.az` read by opcodes 51/55 (same
-    /// obf letter — those opcodes are boundaries this increment).
+    /// A SINGLE `int` field (verified by `javap`): the ONE owner the choice nav (`c.U`)
+    /// writes, the choice paint (`c.s`) highlights, and opcode 51 (`if az==n4 goto n5`,
+    /// the choice branch) reads — R4, no mirror. Opcode 55 (LP-training) shares it too
+    /// (a boundary).
     pub conversation_choice_index: i32,
     /// `c.i: I` — the vertical sub-pixel scroll offset of the text window. Distinct
     /// from `c.i: Ljava/lang/String;`/`c.i:(…)` methods, same obf letter.

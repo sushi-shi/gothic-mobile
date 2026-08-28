@@ -1138,8 +1138,17 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// decrements the count in place; the full-stack / non-stackable drop is the deep
 /// [`remove_item_slot`] boundary. The GIVE/reward opcodes 64/65 (reward table, D42) and 66/67
 /// (give / has-item via the per-category runtime instance tables + the `a.d` world link)
-/// stay precise [`script_opcode_boundary`]s. Every other opcode (the entity spawn/despawn
-/// sim, teleport/facing, the quest table, the menu/HUD screens) is a precise boundary (R10).
+/// stay precise [`script_opcode_boundary`]s.
+///
+/// **Dialogue-choice + message-box opcodes ported (increment 32):** 49 appends a choice
+/// option ([`choice_append`]); 51 branches on the selection (`if az == n4 goto n5`, over
+/// the one [`Game::conversation_choice_index`] owner); 2 pops a message-box dialogue line
+/// and blocks the slot ([`set_dialog_context`] + [`show_message_box_localized`]) — the
+/// `menu_action` soft-key arms (103/104/105) resume it. Opcode 41 (the travel-confirm box,
+/// its OK arm the map-teleport) and 55 (LP-training) stay boundaries.
+///
+/// Every other opcode (the entity spawn/despawn sim, teleport/facing, the quest table, the
+/// reward tables) is a precise boundary (R10).
 fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
