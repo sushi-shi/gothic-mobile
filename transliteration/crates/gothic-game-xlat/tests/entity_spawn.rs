@@ -311,3 +311,127 @@ fn a_trigger_script_moves_an_entity_over_the_one_owner() {
         "opcode 74's case-42 fall-through did not write the col-22 target tile"
     );
 }
+
+/// CULL — opcode 47 consumes a type-5 "door" entity over the REAL world: it flags the
+/// instance consumed (`col3 |= 0x8000`), records the door + its neighbour bit in the
+/// area door-consumed mask (`a.b`/`a.a` over `level_bitmask_n[w11]`), marks the entity
+/// anim-dirty (`c.a([IZ)V`), raises the world redraw flag (`c.n`), and recomputes the
+/// region under the player tile (`c.c(II)` → the ported `pick_object_at_tile` sweep,
+/// which finds nothing in the empty neighbourhood and returns cleanly). Retires the
+/// last entity-opcode boundary (increment 38-B).
+#[test]
+fn a_trigger_script_culls_a_consumable_door_over_the_real_world() {
+    require_unzip();
+    let jar = en_jar();
+
+    let mut g = character_on_map71(&jar);
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+    assert!(dim0 >= 4 && dim1 >= 4, "map 71 is large enough for a tile");
+
+    // An EMPTY spatial grid so `recompute_region`'s 3×3 sweep around the player finds
+    // nothing (every `pick_object_at_tile` returns None ⇒ the region clears and c.c
+    // returns without reaching any def-table branch).
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Npc,
+        row: 0,
+    }];
+    g.canvas.tile_render = Vec::new(); // c.S == null ⇒ register_in_occupancy_grid no-op
+
+    // The player stands on a mid-map tile (its 3×3 neighbourhood is in bounds).
+    let ptx = dim0 / 2;
+    let pty = dim1 / 2;
+    g.canvas.player_state[0] = (ptx & 0xFFFF) | ((pty & 0xFFFF) << 16); // w[0]
+    g.canvas.player_state[30] = 0; // facing (any)
+
+    // The culled instance (category 6, id 0): the door flag `0x1000` set, col-8 low
+    // byte == 5 (the type-5 guard), and the door-mask index (col-8 byte 1) == 2.
+    let mut row = vec![0i32; 32];
+    row[3] = 0x1000; // door flag
+    row[8] = 5 | (2 << 8); // low byte 5 (guard), mask index by = 2
+    g.canvas.npc_entities = vec![row];
+
+    // Precondition: not consumed; the area door-mask bits are clear.
+    assert_eq!(
+        g.canvas.npc_entities[0][3] & 0x8000,
+        0,
+        "the door starts un-consumed"
+    );
+    assert_eq!(
+        g.canvas.level_bitmask_n[71] & 0xF,
+        0,
+        "the area door-mask bits start clear"
+    );
+    assert!(!g.canvas.world_flag_n, "the redraw flag starts clear");
+
+    // CULL — opcode 47 (category 6, id 0), through the TRUE dispatch.
+    run_one(&mut g, vec![47, 6, 0]);
+
+    assert_ne!(
+        g.canvas.npc_entities[0][3] & 0x8000,
+        0,
+        "opcode 47 did not FLAG the entity consumed (col3 0x8000)"
+    );
+    assert_ne!(
+        g.canvas.npc_entities[0][10] & 0x10000,
+        0,
+        "opcode 47 did not mark the entity anim-dirty (col10 0x10000)"
+    );
+    assert_eq!(
+        g.canvas.level_bitmask_n[71] & 0xF,
+        0xC,
+        "opcode 47 did not record door bits 2 AND 3 in the area door-consumed mask"
+    );
+    assert!(
+        g.canvas.world_flag_n,
+        "opcode 47 did not raise the world redraw flag (c.n)"
+    );
+
+    eprintln!(
+        "entity cull: type-5 door consumed (col3 0x8000), door-mask bits 2/3 set over \
+         the one owner, anim-dirty + redraw flagged; the region recompute swept clean"
+    );
+}
+
+/// The opcode-47 GUARD is load-bearing: an instance that is NOT a type-5 door
+/// (col-8 low byte != 5, or the `0x1000` flag clear) is left untouched — opcode 47
+/// does nothing. Proves the consume is gated, not unconditional.
+#[test]
+fn opcode_47_leaves_a_non_type5_entity_untouched() {
+    require_unzip();
+    let jar = en_jar();
+    let mut g = character_on_map71(&jar);
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Npc,
+        row: 0,
+    }];
+    g.canvas.tile_render = Vec::new();
+    g.canvas.player_state[0] = ((dim0 / 2) & 0xFFFF) | (((dim1 / 2) & 0xFFFF) << 16);
+
+    // Door flag set but col-8 low byte == 4 (NOT 5) ⇒ the guard fails.
+    let mut row = vec![0i32; 32];
+    row[3] = 0x1000;
+    row[8] = 4 | (2 << 8);
+    g.canvas.npc_entities = vec![row];
+
+    run_one(&mut g, vec![47, 6, 0]);
+
+    assert_eq!(
+        g.canvas.npc_entities[0][3] & 0x8000,
+        0,
+        "opcode 47 must NOT consume an entity whose col-8 low byte != 5"
+    );
+    assert_eq!(
+        g.canvas.level_bitmask_n[71] & 0xF,
+        0,
+        "opcode 47 must NOT touch the door mask when the guard fails"
+    );
+    assert!(
+        !g.canvas.world_flag_n,
+        "opcode 47 must NOT raise the redraw flag when the guard fails"
+    );
+}

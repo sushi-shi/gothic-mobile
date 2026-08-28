@@ -3197,6 +3197,91 @@ D50), a pre-existing boundary. Recommended inc-38: port that header render so th
 panel title paints, then any remaining `menu_layout` content-builder boundary (cases 1/14/
 20/21/22/23/25/26).
 
+## Increment 38-B (Phase 3)
+
+**THE ENTITY CULL/CONSUME SCRIPT OPCODE (47) — retiring the LAST entity-opcode
+boundary.** Increment 37-B ported the spawn/despawn/move family (39/40/42/43/44/74)
+and left opcode 47 (the entity CULL/consume) a precise `script_opcode_boundary`.
+This increment ports opcode 47's arm in full, over the ONE owning instance table +
+the interaction-probe state.
+
+### `run_script_action` — opcode 47 (`canvas.rs`)
+
+The arm resolves the instance (`c.b:(II)[I` = `resolve_instance`) and, **guarded to a
+type-5 consumable "door"** (`col3 & 0x1000` set AND `(byte)(col8 & 0xFF) == 5`),
+consumes it: read the area door mask (`a.b():I`), OR in the door's bit `by =
+(byte)((col8>>8)&0xFF)` and its neighbour `by+1`, mark the entity anim-dirty
+(`c.a:([IZ)V`, `z=false`) **before** flagging it consumed (`col3 |= 0x8000`),
+re-stamp its occupancy (`c.b:([IZ)V` = `register_in_occupancy_grid`, `z=true`), raise
+the world redraw flag (`c.n:Z` = `world_flag_n`), write the two-bit mask back
+(`a.a:(I)V`), and re-run the interaction probe at the player tile `w[0]`
+(`c.c:(II)V`). **R10 catch:** the two `[IZ` calls are DIFFERENT overloads — the CFR/jadx
+decompile renders both as `c.a(row, …)`, but the bytecode (`c.g` offsets 2444/2460)
+shows `#440 = c.a:([IZ)V` (the void anim-dirty setter) then `#493 = c.b:([IZ)V`
+(register); resolved by descriptor.
+
+### The interaction probe + object picker (`world.rs`)
+
+`c.c:(II)V` was **already named `probe_interaction`** in `symbols.toml` (the inc-38
+recommendation's "region recompute" is the interaction probe). It sweeps the 3×3 tile
+block around `(n1, n2)`, ranks each cell by a facing-relative priority (front 2,
+facing-axis sides 1, else 0), and picks the top object via **`pick_object_at_tile`**
+(`c.a:(II)[I`, also pre-named). `pick_object_at_tile` walks the spatial-grid list at the
+tile (skipping culled `0x100000` rows) and, per the first region/object-flagged entity,
+stamps the probe key `ai/b/V` (`interaction_target_id` / `pick_object_kind` /
+`pick_object_style`) and returns the entity's **def row** — `entity_descriptor` for
+`0x80000`; `def_r/e/p/h/u/c[col4]` for `0x100/0x40/0x80/0x2000/0x400/0x200`; `npc_defs`
+for the `0x20` hostile creature and the `col13 & 2` non-empty container; `def_w` for the
+`0x1000` door (whose type-4/5 branch reads the `a.b()` door mask and type-8 the
+`container_contents`). Every table is an EXISTING one-owner (R4). On an `(ai, b)` change
+the probe rebuilds `tooltip_text` (optional `"Nx"` count prefix + `HG.a(obj[0])`) and
+re-latches `set_font_slot(6, -2, 0)`.
+
+### R4/R10 — owners, no mirrors
+
+- `a.d:I` (the area-less `w[11]==-1` door-mask fallback) is the SAME static as the
+  existing `departed_level` owner — reused, not duplicated. **Finding:** the
+  `departed_level` name looks like a misnomer (the level-build reset `a.h()` zeroes it
+  and `a.b()`/`a.a()` use it as the door-consumed mask); left un-renamed to avoid churn.
+- Three NEW field owners (`symbols.toml`, resolved by descriptor apart from the
+  same-letter method/table siblings): `pick_object_kind` (`c.b:I`), `pick_object_style`
+  (`c.V:I`), `probe_scan_priority` (`c.o:I`). `world_flag_n` (`c.n:Z`, previously D36
+  "constant false") gains its opcode-47 writer and stays the one owner.
+- Three NEW methods: `door_mask_read` (`a.b:()I`), `door_mask_write` (`a.a:(I)V`),
+  `mark_entity_anim_dirty` (`c.a:([IZ)V`). `pick_object_at_tile`/`probe_interaction`
+  were pre-named; now ported. `validate_symbols --check` = **557** members.
+
+### Increment 38-B verification
+
+- **THE CULL HEADLINE (real `_originals`)** `tests/entity_spawn.rs`
+  `a_trigger_script_culls_a_consumable_door_over_the_real_world`: a real New-Game
+  character on map 71 runs `[47 6 0]` through the TRUE `run_scripts → run_script_action`
+  dispatch over a controlled type-5 door instance. Asserts the entity is CONSUMED
+  (`col3 & 0x8000`), the door mask records bits 2 AND 3 in `level_bitmask_n[71]`, the
+  entity is anim-dirtied (`col10 & 0x10000`), and the redraw flag rises — while the empty
+  neighbourhood makes the probe sweep clean. `opcode_47_leaves_a_non_type5_entity_untouched`
+  proves the type-5 guard is load-bearing.
+- **R3 negative control** (performed, reverted, tree clean): neutering the
+  `col3 |= 0x8000` consume turns the CULL assertion RED (`did not FLAG the entity
+  consumed`, `entity_spawn.rs:371`).
+- **Hermetic units** (`world.rs`): `pick_object_at_tile_resolves_a_def_r_object_and_sets_the_probe_key`
+  (positive pick sets `ai/b/V` + returns `def_r[0]`; empty/out-of-bounds tiles pick
+  nothing) and `probe_interaction_targets_the_object_in_the_neighbourhood` (the 3×3 sweep
+  targets the object and rebuilds the tooltip only on a key change). The interpreter
+  boundary unit test now targets opcode 66 (still-unmodeled: 54/55/66/67/73/75 remain).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets
+  -D warnings`, `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**557**),
+  `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
+### Inc-39 recommendation
+
+The entity-opcode family is now CLOSED (39/40/42/43/44/47/74 all ported). The
+`pick_object_at_tile`/`probe_interaction` probe writes `pick_object_kind`/`_style`
+(`c.b`/`c.V`) that only the unported interaction-marker render `c.o:(Graphics)V` reads —
+port `c.o` to close that reader. Separately, the `m81b` patrol-path commit over `f123b`
+(opcode 43's live-creature reposition tail, shared with the `c.m80g` pathfinding success)
+remains the entity-sim boundary; see increment 38-C.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated

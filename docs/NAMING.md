@@ -507,6 +507,29 @@ Port bottom-up so a callee is always already ported; consult
   equipped block's min/max-damage offence middle arg reuses THIS weapon's class `iL` (local
   slot 4), not the equipped `l2` — the min/max lines use `c.a(iL,w)`, hit/crit use
   `c.a(l2,w)`. **Sub-boundary retired.**
+- **Increment 38-B — the entity CULL/consume script opcode (47) + the interaction
+  probe.** Opcode 47 (`run_script_action`, `c.g:([II)V` case 47) consumes a type-5
+  "door" instance and re-runs the interaction probe. Three NEW methods resolved by
+  **descriptor** (R10): `door_mask_read` (`a.b:()I`, HIGH — `c.n[w[11]]`
+  (`level_bitmask_n`) or the area-less `a.d:I` fallback) and `door_mask_write`
+  (`a.a:(I)V`, HIGH), the area door-consumed-mask accessors; and `mark_entity_anim_dirty`
+  (`c.a:([IZ)V`, HIGH — sets col-10 `0x10000`/`0x20000`), **DISTINCT from
+  `advance_model_anim` (`c.a:([IZ)Z`)** — CFR/jadx mis-render the opcode-47 `#440` call as
+  the `Z` overload; the bytecode descriptor is `V`. `probe_interaction` (`c.c:(II)V`) and
+  `pick_object_at_tile` (`c.a:(II)[I`) were **already named** (the inc-38 recommendation's
+  "region recompute" is the interaction probe) — now PORTED: the 3×3 facing-ranked sweep
+  picks the top object, stamping the probe key `ai`/`b`/`V` and rebuilding `tooltip_text`
+  on a change. Three NEW field owners for the probe key: `pick_object_kind` (`c.b:I`),
+  `pick_object_style` (`c.V:I`), `probe_scan_priority` (`c.o:I`, MEDIUM) — pinned by
+  descriptor apart from the same-letter `c.b`/`c.o` methods and `c.b:[[I`/`c.o:[[I` tables.
+  `world_flag_n` (`c.n:Z`, ex-D36 "constant false") gains its opcode-47 writer.
+  **Finding:** `a.d:I` (the `w[11]==-1` door-mask fallback) is the SAME static as the
+  existing `departed_level` owner — reused (R4), un-renamed, though `departed_level` reads
+  as a misnomer (the level-build reset `a.h()` zeroes it; `a.b()`/`a.a()` treat it as the
+  door mask). `validate_symbols --check` = **557** named members. **Boundary retired:** the
+  entity-sim opcode 47 (the whole 39/40/42/43/44/47/74 family is now closed). **Still a
+  boundary:** the `m81b` patrol-path commit over `f123b` (opcode 43's live-creature
+  reposition tail, shared with the `c.m80g` pathfinding success).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
