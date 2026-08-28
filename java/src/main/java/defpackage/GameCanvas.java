@@ -724,7 +724,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     // MAP TELEPORT: fire the type-10 leave triggers inline, configure
                     // the destination load, start the load task, end this script.
                     dispatch_trigger(10, 0, 0, 0, 0, true);
-                    LevelLoadTask.configure_map_load(GameShell.canvas, op1, op2, op3, false);
+                    load_task.configure_map_load(GameShell.canvas, op1, op2, op3, false);
                     new Thread(load_task).start();
                     ended = true;
                     break;
@@ -1426,12 +1426,1056 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     // -----------------------------------------------------------------------
+    // The key-edge input machine + the per-tick input controller (c.Y).
+    // -----------------------------------------------------------------------
+
+    /** {@code c.I:I} — the top-level game state (1 boot / 2 intro / 3 map load / 6 world). */
+    public static int game_state;
+
+    /** {@code c.f:J} — the splash/intro attract timer (behavioral name, mirrored from Rust). */
+    public static long attract_timer_ms;
+
+    /** {@code c.d:[B} — per-button press state {0,10,20,30}: 20 fresh, 30 held. */
+    public static byte[] key_down_state = new byte[20];
+
+    /** {@code c.c:[B} — per-button release state {0,10,40}. */
+    public static byte[] key_up_state = new byte[20];
+
+    /** {@code c.d:[[B} — the action→buttons map: row = {actionId, repeatFlag, buttons...}. */
+    public static byte[][] action_key_map;
+
+    /** {@code c.al:I} — the populated {@code action_key_map} row count (behavioral name). */
+    public static int action_row_count_al;
+
+    /** {@code c.e:[I} — per-action edge state {0,5,10} (behavioral name, mirrored). */
+    public static int[] action_state;
+
+    /** {@code c.A:Z} — the pause-key arming guard (behavioral name, mirrored). */
+    public static boolean pause_key_armed;
+
+    /** {@code c.t:Z} — a message box is open. */
+    public static boolean in_message_box;
+
+    /** {@code c.q:Z} — a conversation is open. */
+    public static boolean in_conversation;
+
+    /** {@code c.j:Z} — a quick-item modal is open (behavioral name, mirrored). */
+    public static boolean quick_menu_open;
+
+    /** {@code c.r:Z} — the info/stats overlay is open (behavioral name, mirrored). */
+    public static boolean info_overlay_open;
+
+    /** {@code c.h:Z} — the map/quest overlay is open (behavioral name, mirrored). */
+    public static boolean map_overlay_open;
+
+    /** {@code c.f:Z} — movement intent: walk modifier. */
+    public static boolean move_intent_walk;
+
+    /** {@code c.d:Z} — movement intent: up. */
+    public static boolean move_intent_up;
+
+    /** {@code c.u:Z} — movement intent: down. */
+    public static boolean move_intent_down;
+
+    /** {@code c.l:Z} — movement intent: left. */
+    public static boolean move_intent_left;
+
+    /** {@code c.b:Z} — movement intent: right. */
+    public static boolean move_intent_right;
+
+    /** {@code c.c:Z} — movement intent: action/attack. */
+    public static boolean move_intent_action;
+
+    /** {@code c.e:J} — the paused cheat-code accumulator (behavioral name, mirrored). */
+    public static long cheat_code_accum;
+
+    /** {@code c.b:I} — the kind of object under the interaction cursor (-1 none). */
+    public static int pick_object_kind;
+
+    /** {@code c.ae:I} — the current combat target (-1 none). */
+    public static int combat_target;
+
+    /** {@code c.ai:I} — the entity index under the interaction cursor. */
+    public static int interaction_target_id;
+
+    /** {@code c.e:Z} — set when a conversation opens from a world interaction (low). */
+    public static boolean dialogue_from_world_e;
+
+    /** {@code c.J:I} — the last interact/consume result count (behavioral name, low). */
+    public static int interact_result_j;
+
+    /** {@code c.c:[[I} — the 5-column {@code def_c} item-def table ({@code a.d} fills it). */
+    public static int[][] def_c;
+
+    /**
+     * {@code c.keyPressed:(I)V} — device key down. Reconcile the prior edges
+     * ({@code A(); P();}), map the Nokia code to a logical button 0..18, and —
+     * outside the boot/intro/map-load states — stamp a fresh press. In the boot
+     * (1) / intro (2) states a keypress only resets the attract timer; the
+     * map-load state (3) ignores it. An unmapped code leaves -1 and is dropped.
+     */
+    public final void keyPressed(int code) {
+        boolean unused = false; // dead local — present in the original bytecode
+        reset_key_release_state();
+        process_key_edges();
+        int button = -1;
+        switch (code) {
+            case -1: {
+                button = 0;
+                break;
+            }
+            case -3: {
+                button = 1;
+                break;
+            }
+            case -4: {
+                button = 2;
+                break;
+            }
+            case -2: {
+                button = 3;
+                break;
+            }
+            case -5: {
+                button = 4;
+                break;
+            }
+            case 48: {
+                button = 5;
+                break;
+            }
+            case 49: {
+                button = 6;
+                break;
+            }
+            case 50: {
+                button = 7;
+                break;
+            }
+            case 51: {
+                button = 8;
+                break;
+            }
+            case 52: {
+                button = 9;
+                break;
+            }
+            case 53: {
+                button = 10;
+                break;
+            }
+            case 54: {
+                button = 11;
+                break;
+            }
+            case 55: {
+                button = 12;
+                break;
+            }
+            case 56: {
+                button = 13;
+                break;
+            }
+            case 57: {
+                button = 14;
+                break;
+            }
+            case 35: {
+                button = 15;
+                break;
+            }
+            case 42: {
+                button = 16;
+                break;
+            }
+            case -7: {
+                button = 17;
+                break;
+            }
+            case -6: {
+                button = 18;
+            }
+        }
+        if (button >= 0) {
+            if (game_state == 2 || game_state == 1) {
+                attract_timer_ms = 0L;
+                return;
+            }
+            if (game_state != 3) {
+                key_down_state[button] = 20;
+                key_up_state[button] = 0;
+            }
+        }
+    }
+
+    /** {@code c.keyRepeated:(I)V} — empty (repeat is synthesized by the edge machine). */
+    public final void keyRepeated(int code) {}
+
+    /** {@code c.keyReleased:(I)V} — device key up: stamp the release edge (10). */
+    public final void keyReleased(int code) {
+        switch (code) {
+            case -1: {
+                key_up_state[0] = 10;
+                return;
+            }
+            case -3: {
+                key_up_state[1] = 10;
+                return;
+            }
+            case -4: {
+                key_up_state[2] = 10;
+                return;
+            }
+            case -2: {
+                key_up_state[3] = 10;
+                return;
+            }
+            case -5: {
+                key_up_state[4] = 10;
+                return;
+            }
+            case 48: {
+                key_up_state[5] = 10;
+                return;
+            }
+            case 49: {
+                key_up_state[6] = 10;
+                return;
+            }
+            case 50: {
+                key_up_state[7] = 10;
+                return;
+            }
+            case 51: {
+                key_up_state[8] = 10;
+                return;
+            }
+            case 52: {
+                key_up_state[9] = 10;
+                return;
+            }
+            case 53: {
+                key_up_state[10] = 10;
+                return;
+            }
+            case 54: {
+                key_up_state[11] = 10;
+                return;
+            }
+            case 55: {
+                key_up_state[12] = 10;
+                return;
+            }
+            case 56: {
+                key_up_state[13] = 10;
+                return;
+            }
+            case 57: {
+                key_up_state[14] = 10;
+                return;
+            }
+            case 35: {
+                key_up_state[15] = 10;
+                return;
+            }
+            case 42: {
+                key_up_state[16] = 10;
+                return;
+            }
+            case -7: {
+                key_up_state[17] = 10;
+                return;
+            }
+            case -6: {
+                key_up_state[18] = 10;
+            }
+        }
+    }
+
+    /** {@code c.A:()V} — {@code reset_key_release_state}: mark every button released. */
+    public static void reset_key_release_state() {
+        for (int i = 0; i < 20; ++i) {
+            key_up_state[i] = 10;
+        }
+    }
+
+    /**
+     * {@code c.P:()V} — {@code process_key_edges}. Reconcile the 20 button edges
+     * into {@code action_state} via {@code action_key_map}: retire consumed
+     * press→release pairs, fold each action row (any fresh press → 5, any held →
+     * 10, else 0), and promote fresh presses to held.
+     */
+    public static void process_key_edges() {
+        for (int i = 0; i < 20; ++i) {
+            if (key_down_state[i] != 30 || key_up_state[i] != 10 && key_up_state[i] != 40) {
+                continue;
+            }
+            key_down_state[i] = 10;
+            key_up_state[i] = 0;
+        }
+        for (int row = 0; row < action_row_count_al; ++row) {
+            byte[] map_row = action_key_map[row];
+            byte action_id = map_row[0];
+            int index = action_row_index(action_id);
+            boolean unused = false; // dead local — present in the original bytecode
+            int length = map_row.length;
+            boolean unused2 = false; // dead local
+            boolean any_held = false;
+            boolean any_fresh = false;
+            for (int i = 2; i < length; ++i) {
+                byte button = map_row[i];
+                if (key_down_state[button] == 20) {
+                    any_fresh = true;
+                    continue;
+                }
+                if (key_down_state[button] != 30) continue;
+                any_held = true;
+            }
+            action_state[index] = any_fresh ? 5 : (any_held ? 10 : 0);
+        }
+        for (int i = 0; i < 20; ++i) {
+            if (key_down_state[i] != 20) continue;
+            key_down_state[i] = 30;
+        }
+    }
+
+    /**
+     * {@code c.b:(I)I} — {@code action_row_index}: the LAST row whose field-0
+     * action id matches (a later duplicate wins), else -1.
+     */
+    public static int action_row_index(int action_id) {
+        int found = -1;
+        for (int i = action_row_count_al - 1; i >= 0; --i) {
+            byte[] map_row = action_key_map[i];
+            if (action_id != map_row[0]) continue;
+            found = i;
+            break;
+        }
+        return found;
+    }
+
+    /**
+     * {@code c.a:(I)Z} — {@code is_action}: a fresh edge (5), or — for a row
+     * whose field 1 marks auto-repeat (15) — while held (10).
+     */
+    public static boolean is_action(int action_id) {
+        int index = 0;
+        boolean fired = false;
+        index = action_row_index(action_id);
+        if (index >= 0 && !(fired = action_state[index] == 5)) {
+            boolean held = false;
+            byte[] map_row = action_key_map[index];
+            held = action_state[index] == 10;
+            if (held) {
+                boolean repeat = false;
+                repeat = map_row[1] == 15;
+                fired = repeat;
+            }
+        }
+        return fired;
+    }
+
+    /** {@code c.C:()V} — {@code clear_action_state}: drop every pending action edge. */
+    public static void clear_action_state() {
+        int length = action_state.length;
+        for (int i = 0; i < length; ++i) {
+            action_state[i] = 0;
+        }
+    }
+
+    /**
+     * {@code c.Y:()V} — {@code process_input_actions}: the per-tick input
+     * controller. A pause-toggle probe, then a nest of modal locks selecting
+     * exactly one input arm (paused cheat entry / message box / conversation /
+     * quick menu / info overlay / map overlay / the HUD menu / the world), and
+     * {@code process_key_edges} at the end.
+     */
+    public static void process_input_actions() {
+        if (is_action(90) && (!pause_key_armed || pause_key_armed && paused)) {
+            boolean now_paused = paused = !paused;
+            if (paused) {
+                enter_pause();
+            } else {
+                resume_from_pause();
+            }
+        }
+        if (paused) {
+            // Accumulate a cheat code from fresh presses; a match resets it.
+            for (int i = 0; i < 20; ++i) {
+                if (key_down_state[i] != 20) continue;
+                cheat_code_accum = (cheat_code_accum << 4) + (long) i;
+                if (!check_cheat_code()) continue;
+                cheat_code_accum = 0L;
+            }
+        } else if (in_message_box) {
+            message_box_input();
+        } else if (in_conversation) {
+            conversation_input();
+        } else if (quick_menu_open && !scripted_input_lock) {
+            quick_menu_input();
+        } else if (info_overlay_open && !scripted_input_lock) {
+            info_overlay_input();
+        } else if (map_overlay_open && !scripted_input_lock) {
+            map_overlay_input();
+        } else if (GameShell.hud_overlay_active) {
+            int entry_kind;
+            if (GameShell.current_menu_id >= 0 && GameShell.menu_selected_index >= 0) {
+                entry_kind = GameShell.menus[GameShell.current_menu_id]
+                        [(GameShell.menu_selected_index << 2) + 2];
+                if (entry_kind == 107 || entry_kind == 106) {
+                    if (is_action(61)) {
+                        GameShell.navigate_up();
+                    }
+                    if (is_action(62)) {
+                        GameShell.navigate_down();
+                    }
+                } else {
+                    if (is_action(60)) {
+                        GameShell.navigate_down();
+                    }
+                    if (is_action(55)) {
+                        GameShell.navigate_up();
+                    }
+                }
+            }
+            if (GameShell.current_menu_id == 19) {
+                // The INVENTORY screen: category cycling + the four soft actions.
+                if (is_action(61)) {
+                    if (--GameShell.inventory_category < 0) {
+                        GameShell.inventory_category = 5;
+                    }
+                    GameShell.menu_selected_index = -1;
+                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                }
+                if (is_action(62)) {
+                    if (++GameShell.inventory_category >= 6) {
+                        GameShell.inventory_category = 0;
+                    }
+                    GameShell.menu_selected_index = -1;
+                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                }
+                if (GameShell.test_context(6)) {
+                    if (is_action(110) && GameShell.menu_selected_index >= 0) {
+                        GameShell.selected_item_ref = GameShell.menus[GameShell.current_menu_id]
+                                        [GameShell.menu_selected_index * 4 + 3]
+                                & Short.MAX_VALUE;
+                        GameShell.info_subject_item =
+                                inventory[GameShell.inventory_category][GameShell.selected_item_ref];
+                        entry_kind = 1;
+                        if (GameShell.inventory_category == 2
+                                && def_r[GameShell.info_subject_item[4]][3] == 0) {
+                            entry_kind = 0;
+                        }
+                        if (entry_kind != 0) {
+                            GameShell.menu_action(14);
+                        }
+                    }
+                    if (is_action(111)) {
+                        entry_kind = GameShell.inventory_category == 5
+                                        || GameShell.inventory_category == 4
+                                        || player_state[11] == 0
+                                ? -1
+                                : ((GameShell.menu_flags & 1) != 0 ? 22 : 13);
+                        if (GameShell.menu_selected_index >= 0 && entry_kind >= 0) {
+                            GameShell.selected_item_ref =
+                                    GameShell.menus[GameShell.current_menu_id]
+                                                    [GameShell.menu_selected_index * 4 + 3]
+                                            & Short.MAX_VALUE;
+                            GameShell.info_subject_item = inventory[GameShell.inventory_category]
+                                    [GameShell.selected_item_ref];
+                            GameShell.menu_action(entry_kind);
+                        }
+                    }
+                    if (is_action(112) && GameShell.menu_selected_index >= 0) {
+                        GameShell.selected_item_ref = GameShell.menus[GameShell.current_menu_id]
+                                        [GameShell.menu_selected_index * 4 + 3]
+                                & Short.MAX_VALUE;
+                        GameShell.info_subject_item =
+                                inventory[GameShell.inventory_category][GameShell.selected_item_ref];
+                        GameShell.info_title = World.entity_display_name(GameShell.info_subject_item);
+                        GameShell.menu_action(27);
+                    }
+                    if (is_action(114) && GameShell.menu_selected_index >= 0) {
+                        GameShell.selected_item_ref = GameShell.menus[GameShell.current_menu_id]
+                                        [GameShell.menu_selected_index * 4 + 3]
+                                & Short.MAX_VALUE;
+                        GameShell.info_subject_item =
+                                inventory[GameShell.inventory_category][GameShell.selected_item_ref];
+                        if (GameShell.inventory_category != 1
+                                && GameShell.inventory_category != 5
+                                && (GameShell.menu_flags & 1) == 0
+                                && (GameShell.inventory_category != 2
+                                        || def_r[GameShell.info_subject_item[4]][3] != 0)) {
+                            GameShell.menu_action(15);
+                        }
+                    }
+                }
+            } else if (GameShell.current_menu_id == 21) {
+                // The CONTAINER/SHOP screen: examine/take rows + the tab cycle.
+                if (GameShell.test_context(6)) {
+                    if (is_action(112) && GameShell.menu_selected_index >= 0) {
+                        entry_kind = GameShell.menus[GameShell.current_menu_id]
+                                        [GameShell.menu_selected_index * 4 + 3]
+                                & Short.MAX_VALUE;
+                        GameShell.info_subject_item = World.entities[entry_kind];
+                        GameShell.shop_row_B = GameShell.menu_selected_index - 1;
+                        GameShell.menu_action(27);
+                    }
+                    if (is_action(113) && GameShell.menu_selected_index >= 0) {
+                        entry_kind = GameShell.menus[GameShell.current_menu_id]
+                                        [GameShell.menu_selected_index * 4 + 3]
+                                & Short.MAX_VALUE;
+                        GameShell.info_subject_item = World.entities[entry_kind];
+                        GameShell.shop_row_B = GameShell.menu_selected_index - 1;
+                        GameShell.menu_action(19);
+                    }
+                }
+                if (GameShell.screen_tabs_visible) {
+                    if (is_action(61)) {
+                        World.cycle_menu_slot_back();
+                        GameShell.menu_selected_index = -1;
+                        GameShell.rebuild_menu(GameShell.current_menu_id);
+                    }
+                    if (is_action(62)) {
+                        World.cycle_menu_slot_forward();
+                        GameShell.menu_selected_index = -1;
+                        GameShell.rebuild_menu(GameShell.current_menu_id);
+                    }
+                }
+            } else if (GameShell.current_menu_id == 24) {
+                if (GameShell.test_context(6) && is_action(112)) {
+                    GameShell.menu_action(6);
+                    if (GameShell.current_menu_id == 20) {
+                        GameShell.menu_action(6);
+                    }
+                }
+            } else if (GameShell.current_menu_id == 23) {
+                if (is_action(61)) {
+                    if (--GameShell.stats_page < 0) {
+                        GameShell.stats_page = 3;
+                    }
+                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                }
+                if (is_action(62)) {
+                    if (++GameShell.stats_page >= 4) {
+                        GameShell.stats_page = 0;
+                    }
+                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                }
+            } else if (GameShell.current_menu_id == 25) {
+                if (is_action(61)) {
+                    if (--GameShell.settings_page_h < 1) {
+                        GameShell.settings_page_h = 2;
+                    }
+                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                }
+                if (is_action(62)) {
+                    if (++GameShell.settings_page_h >= 3) {
+                        GameShell.settings_page_h = 1;
+                    }
+                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                }
+            }
+            if (is_action(80)) {
+                if (GameShell.menu_row3_f1 >= 0) {
+                    GameShell.menu_action(GameShell.menu_row3_f1);
+                } else {
+                    GameShell.select_menu_row();
+                }
+            }
+            if (is_action(65)) {
+                GameShell.select_menu_row();
+            }
+            if (is_action(85)) {
+                if (GameShell.menu_row2_f1 >= 0) {
+                    GameShell.menu_action(GameShell.menu_row2_f1);
+                } else {
+                    GameShell.menu_back();
+                }
+            }
+            if (is_action(109)
+                    && ((GameShell.menu_flags & 2) != 0 || (GameShell.menu_flags & 1) != 0)) {
+                if (GameShell.current_menu_id == 21) {
+                    GameShell.set_menu_state(19);
+                } else if ((GameShell.menu_flags & 1) != 0) {
+                    GameShell.set_menu_state(21);
+                }
+            }
+        } else if (is_action(50)) {
+            GameShell.info_lines.removeAllElements();
+            GameShell.set_menu_state(14);
+            GameShell.hud_overlay_active = true;
+        } else if (!scripted_input_lock) {
+            switch (game_state) {
+                case 6: {
+                    if (is_action(45)) {
+                        if (hud_action_id >= 0) {
+                            dispatch_trigger(10, 0, 0, 0, 0, true);
+                            load_task.configure_map_load(
+                                    GameShell.canvas,
+                                    hud_action_id,
+                                    quest_marker_spawn_x,
+                                    quest_marker_spawn_y,
+                                    false);
+                            new Thread(load_task).start();
+                            break;
+                        }
+                        if ((short) (player_state[12] & 0xFFFF) <= 0) break;
+                        GameShell.info_lines.removeAllElements();
+                        GameShell.set_menu_state(18);
+                        GameShell.hud_overlay_active = true;
+                        break;
+                    }
+                    if (is_action(65)) {
+                        if (hud_action_id >= 0) {
+                            dispatch_trigger(10, 0, 0, 0, 0, true);
+                            load_task.configure_map_load(
+                                    GameShell.canvas,
+                                    hud_action_id,
+                                    quest_marker_spawn_x,
+                                    quest_marker_spawn_y,
+                                    false);
+                            new Thread(load_task).start();
+                            break;
+                        }
+                        if (pick_object_kind >= 0 && combat_target == -1) {
+                            switch (pick_object_kind) {
+                                case 0: {
+                                    // PICK UP the object under the cursor.
+                                    pick_up_object(interaction_target_id);
+                                    pick_object_kind = -1;
+                                    interaction_target_id = -1;
+                                    probe_interaction(
+                                            (short) (player_state[0] & 0xFFFF),
+                                            (short) ((player_state[0] & 0xFFFF0000) >> 16));
+                                    break;
+                                }
+                                case 1: {
+                                    // TALK: face the NPC toward the player, run its
+                                    // type-9 trigger, else open its stock dialogue.
+                                    short npc = (short) ((World.entities[interaction_target_id][2]
+                                                    & 0xFFFF0000)
+                                            >> 16);
+                                    short px = (short) (player_state[0] & 0xFFFF);
+                                    short py = (short) ((player_state[0] & 0xFFFF0000) >> 16);
+                                    short nx = (short) (npc_entities[npc][0] & 0xFFFF);
+                                    short ny = (short) ((npc_entities[npc][0] & 0xFFFF0000) >> 16);
+                                    if (py > ny) {
+                                        npc_entities[npc][27] = npc_entities[npc][27] & 0xFFFF0000;
+                                        npc_entities[npc][27] = npc_entities[npc][27] | 2;
+                                    } else if (py < ny) {
+                                        npc_entities[npc][27] = npc_entities[npc][27] & 0xFFFF0000;
+                                        npc_entities[npc][27] = npc_entities[npc][27] | 0;
+                                    } else if (px < nx) {
+                                        npc_entities[npc][27] = npc_entities[npc][27] & 0xFFFF0000;
+                                        npc_entities[npc][27] = npc_entities[npc][27] | 3;
+                                    } else {
+                                        npc_entities[npc][27] = npc_entities[npc][27] & 0xFFFF0000;
+                                        npc_entities[npc][27] = npc_entities[npc][27] | 1;
+                                    }
+                                    if (dispatch_trigger(9, npc, 0, 0, 0, false)) break;
+                                    int def_flags = entity_descriptor(
+                                            World.entities[interaction_target_id])[13];
+                                    int line = 0;
+                                    int speaker = 114;
+                                    conversation_name_id = -1;
+                                    if ((def_flags & 8) != 0) {
+                                        line = GameShell.random_in_range(114, 116);
+                                        speaker = 125;
+                                    } else if ((def_flags & 4) != 0) {
+                                        line = GameShell.random_in_range(111, 113);
+                                        speaker = 114;
+                                    } else if ((def_flags & 2) != 0) {
+                                        line = GameShell.random_in_range(108, 110);
+                                        speaker = 116;
+                                    } else if ((def_flags & 1) != 0) {
+                                        line = GameShell.random_in_range(104, 107);
+                                        speaker = 116;
+                                    }
+                                    if (entity_descriptor(npc_entities[npc])[0] == 149) {
+                                        speaker = 123;
+                                    }
+                                    dialogue_from_world_e = true;
+                                    start_conversation(speaker, line, null);
+                                    break;
+                                }
+                                case 3:
+                                case 4:
+                                case 5:
+                                case 6: {
+                                    // DOOR/LOCK: try the key item, else report locked.
+                                    int mask = World.door_mask_read();
+                                    byte bit = (byte) (World.entities[interaction_target_id][8] >> 8
+                                            & 0xFF);
+                                    if ((mask & 1 << bit) == 0) {
+                                        byte key_item = (byte) (World.entities[interaction_target_id][8]
+                                                        >> 16
+                                                & 0xFF);
+                                        byte pick_item =
+                                                (byte) (World.entities[interaction_target_id][8] >> 24
+                                                        & 0xFF);
+                                        if ((mask & 1 << bit + 1) != 0) {
+                                            if (key_item > 0) {
+                                                for (int i = 0; i < inventory[5].length; ++i) {
+                                                    int slot_ref = inventory[5][i][4];
+                                                    if (slot_ref < 0
+                                                            || def_c[slot_ref][4] != key_item) {
+                                                        continue;
+                                                    }
+                                                    mask |= 1 << bit;
+                                                    dispatch_trigger(
+                                                            12,
+                                                            7,
+                                                            (short) ((World.entities
+                                                                                    [interaction_target_id][2]
+                                                                            & 0xFFFF0000)
+                                                                    >> 16),
+                                                            (byte) (World.entities
+                                                                            [interaction_target_id][8]
+                                                                    & 0xFF),
+                                                            0,
+                                                            false);
+                                                    mark_entity_anim_dirty(
+                                                            World.entities[interaction_target_id],
+                                                            false);
+                                                    if ((byte) (World.entities[interaction_target_id][8]
+                                                                    & 0xFF)
+                                                            == 5) {
+                                                        World.entities[interaction_target_id][3] =
+                                                                World.entities[interaction_target_id][3]
+                                                                        | 0x8000;
+                                                        register_in_occupancy_grid(
+                                                                World.entities[interaction_target_id],
+                                                                true);
+                                                        world_flag_n = true;
+                                                    }
+                                                    GameShell.request_sound(9);
+                                                    pick_item = 0;
+                                                    World.door_mask_write(mask);
+                                                    break;
+                                                }
+                                                if ((mask & 1 << bit) == 0) {
+                                                    GameShell.request_sound(31);
+                                                    dispatch_trigger(
+                                                            12,
+                                                            7,
+                                                            (short) ((World.entities
+                                                                                    [interaction_target_id][2]
+                                                                            & 0xFFFF0000)
+                                                                    >> 16),
+                                                            1,
+                                                            0,
+                                                            false);
+                                                }
+                                            }
+                                            if (pick_item > 0) {
+                                                interact_target_h(interaction_target_id);
+                                                if (interact_result_j == 0) {
+                                                    GameShell.request_sound(31);
+                                                }
+                                            }
+                                        } else if (key_item > 0 || pick_item > 0) {
+                                            mask |= 1 << bit + 1;
+                                            dispatch_trigger(
+                                                    12,
+                                                    7,
+                                                    (short) ((World.entities[interaction_target_id][2]
+                                                                    & 0xFFFF0000)
+                                                            >> 16),
+                                                    1,
+                                                    0,
+                                                    false);
+                                            GameShell.request_sound(31);
+                                        } else {
+                                            mask |= 1 << bit;
+                                            dispatch_trigger(
+                                                    12,
+                                                    7,
+                                                    (short) ((World.entities[interaction_target_id][2]
+                                                                    & 0xFFFF0000)
+                                                            >> 16),
+                                                    (byte) (World.entities[interaction_target_id][8]
+                                                            & 0xFF),
+                                                    0,
+                                                    false);
+                                            mark_entity_anim_dirty(
+                                                    World.entities[interaction_target_id], false);
+                                            if ((byte) (World.entities[interaction_target_id][8] & 0xFF)
+                                                    == 5) {
+                                                World.entities[interaction_target_id][3] =
+                                                        World.entities[interaction_target_id][3]
+                                                                | 0x8000;
+                                                register_in_occupancy_grid(
+                                                        World.entities[interaction_target_id], true);
+                                                world_flag_n = true;
+                                            }
+                                            GameShell.request_sound(9);
+                                        }
+                                    }
+                                    World.door_mask_write(mask);
+                                    probe_interaction(
+                                            (short) (player_state[0] & 0xFFFF),
+                                            (short) ((player_state[0] & 0xFFFF0000) >> 16));
+                                    break;
+                                }
+                                case 7: {
+                                    // SHOP/TRADE partner under the cursor.
+                                    if (dispatch_trigger(
+                                            12,
+                                            7,
+                                            (short) ((World.entities[interaction_target_id][2]
+                                                            & 0xFFFF0000)
+                                                    >> 16),
+                                            8,
+                                            0,
+                                            false)) break;
+                                    GameShell.menu_slot_G =
+                                            (World.entities[interaction_target_id][3] & 0x20) != 0
+                                                            && (World.entities[interaction_target_id][13]
+                                                                            & 2)
+                                                                    == 0
+                                                    ? World.first_occupied_q_slot()
+                                                    : 0;
+                                    GameShell.info_lines.removeAllElements();
+                                    GameShell.set_menu_state(21);
+                                    GameShell.hud_overlay_active = true;
+                                }
+                            }
+                            reset_key_release_state();
+                            clear_action_state();
+                        }
+                    }
+                    if (is_action(35)) {
+                        move_intent_walk = true;
+                    }
+                    if (is_action(15)) {
+                        move_intent_up = true;
+                    }
+                    if (is_action(20)) {
+                        move_intent_down = true;
+                    }
+                    if (is_action(25)) {
+                        move_intent_left = true;
+                    }
+                    if (is_action(30)) {
+                        move_intent_right = true;
+                    }
+                    if (is_action(33)) {
+                        move_intent_left = true;
+                        move_intent_up = true;
+                    }
+                    if (is_action(34)) {
+                        move_intent_left = true;
+                        move_intent_down = true;
+                    }
+                    if (is_action(31)) {
+                        move_intent_right = true;
+                        move_intent_up = true;
+                    }
+                    if (is_action(32)) {
+                        move_intent_right = true;
+                        move_intent_down = true;
+                    }
+                    if (is_action(100)) {
+                        move_intent_action = true;
+                    }
+                    if (is_action(95) && (short) (player_state[12] & 0xFFFF) > 0) {
+                        map_overlay_open = true;
+                        build_quickslot_name();
+                    }
+                    break;
+                }
+            }
+        }
+        process_key_edges();
+    }
+
+    // The Y() modal handlers — separate original bodies, pending recovery.
+
+    /** {@code c.f:()V} — {@code build_quickslot_name}. NOT YET RECOVERED. */
+    public static void build_quickslot_name() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:()V");
+    }
+
+    /** {@code c.d:()Z} — {@code check_cheat_code}. NOT YET RECOVERED. */
+    public static boolean check_cheat_code() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:()Z");
+    }
+
+    /** {@code c.I:()V} — {@code enter_pause}. NOT YET RECOVERED. */
+    public static void enter_pause() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.I:()V");
+    }
+
+    /** {@code c.a:()V} — {@code resume_from_pause}. NOT YET RECOVERED. */
+    public static void resume_from_pause() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()V");
+    }
+
+    /** {@code c.U:()V} — {@code conversation_input}. NOT YET RECOVERED. */
+    public static void conversation_input() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.U:()V");
+    }
+
+    /** {@code c.B:()V} — the quick-item menu input (behavioral name). NOT YET RECOVERED. */
+    public static void quick_menu_input() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.B:()V");
+    }
+
+    /** {@code c.y:()V} — the info/stats overlay input (behavioral name). NOT YET RECOVERED. */
+    public static void info_overlay_input() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.y:()V");
+    }
+
+    /** {@code c.ae:()V} — the map/quest overlay input (behavioral name). NOT YET RECOVERED. */
+    public static void map_overlay_input() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ae:()V");
+    }
+
+    /** {@code c.af:()V} — {@code message_box_input}. NOT YET RECOVERED. */
+    public static void message_box_input() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.af:()V");
+    }
+
+    /** {@code c.i:(I)Z} — {@code pick_up_object}. NOT YET RECOVERED. */
+    public static boolean pick_up_object(int entity_index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)Z");
+    }
+
+    /** {@code c.h:(I)V} — the lockpick/consume interact helper (behavioral name). NOT YET RECOVERED. */
+    public static void interact_target_h(int entity_index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)V");
+    }
+
+    // -----------------------------------------------------------------------
     // FullCanvas / Runnable surface — NOT YET RECOVERED.
     // -----------------------------------------------------------------------
 
-    /** {@code c.paint:(Ljavax/microedition/lcdui/Graphics;)V} — NOT YET RECOVERED. */
-    protected void paint(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.paint");
+    /** {@code c.h:Ljava/lang/String;} — the message box's header line (behavioral name). */
+    public static String message_box_header;
+
+    /** {@code c.c:[Ljava/lang/String;} — the message box's word-wrapped body rows (behavioral name). */
+    public static String[] message_box_body;
+
+    /** {@code c.T:I} — the body row carrying the {@code @1} price placeholder (-1 none). */
+    public static int spinner_price_line;
+
+    /** {@code c.ay:I} — the body row carrying the {@code @x} count placeholder (-1 none). */
+    public static int spinner_count_line;
+
+    /** {@code c.W:I} — the spinner's per-unit base value (the price multiplicand). */
+    public static int spinner_base_value;
+
+    /** {@code c.O:I} — the spinner's current quantity. */
+    public static int spinner_value;
+
+    /**
+     * {@code c.paint:(Ljavax/microedition/lcdui/Graphics;)V} — the MIDlet canvas
+     * paint: the world/state frame, then — under the HUD overlay and not paused —
+     * the menu overlay with the conversation and message-box overlays on top.
+     */
+    protected final void paint(Graphics graphics) {
+        render_frame(graphics);
+        if (GameShell.hud_overlay_active) {
+            GameShell.paint_menu(graphics);
+            if (!paused) {
+                if (in_conversation) {
+                    paint_conversation(graphics);
+                }
+                if (in_message_box) {
+                    paint_message_box(graphics);
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code c.l:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_message_box}.
+     * Full-screen clip, the bevelled dialog frame, the header line (region 8,
+     * font 2), then the body (region 7): a plain box draws it as-is; the
+     * quantity-spinner box ({@code pause_key_armed}) substitutes the running
+     * price ({@code spinner_base_value * spinner_value}) into the {@code @1}
+     * row and the count into the {@code @x} row — mutating the rows in place,
+     * drawing, and restoring them in reverse order.
+     */
+    public static void paint_message_box(Graphics graphics) {
+        graphics.setClip(0, 0, screen_width, screen_height);
+        paint_dialog_frame(graphics);
+        draw_text_line(message_box_header, 8, 2, graphics);
+        if (pause_key_armed) {
+            String substituted;
+            int span_end;
+            int marker;
+            String price_row = "";
+            String count_row = "";
+            if (spinner_price_line >= 0) {
+                price_row = message_box_body[spinner_price_line];
+                marker = price_row.indexOf("@1");
+                span_end = price_row.lastIndexOf(64);
+                if (span_end <= marker) {
+                    span_end = marker + 1;
+                }
+                message_box_body[spinner_price_line] = substituted = price_row.substring(0, marker)
+                        + spinner_base_value * spinner_value
+                        + price_row.substring(span_end + 1);
+            }
+            if (spinner_count_line >= 0) {
+                count_row = message_box_body[spinner_count_line];
+                marker = count_row.indexOf("@x");
+                span_end = count_row.lastIndexOf(64);
+                if (span_end <= marker) {
+                    span_end = marker + 1;
+                }
+                message_box_body[spinner_count_line] = substituted = count_row.substring(0, marker)
+                        + spinner_value
+                        + count_row.substring(span_end + 1);
+            }
+            draw_text_lines(message_box_body, 7, 2, graphics);
+            if (spinner_count_line >= 0) {
+                message_box_body[spinner_count_line] = count_row;
+            }
+            if (spinner_price_line >= 0) {
+                message_box_body[spinner_price_line] = price_row;
+                return;
+            }
+        } else {
+            draw_text_lines(message_box_body, 7, 2, graphics);
+        }
+    }
+
+    /** {@code c.f:(Ljavax/microedition/lcdui/Graphics;)V} — {@code render_frame}. NOT YET RECOVERED. */
+    public static void render_frame(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(Graphics)V");
+    }
+
+    /** {@code c.u:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_conversation}. NOT YET RECOVERED. */
+    public static void paint_conversation(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:(Graphics)V");
+    }
+
+    /** {@code c.g:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_dialog_frame}. NOT YET RECOVERED. */
+    public static void paint_dialog_frame(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(Graphics)V");
+    }
+
+    /** {@code c.a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_line}. NOT YET RECOVERED. */
+    public static void draw_text_line(String text, int region, int font, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(String,II,Graphics)V");
+    }
+
+    /** {@code c.a:([Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_lines}. NOT YET RECOVERED. */
+    public static void draw_text_lines(String[] rows, int region, int font, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([String,II,Graphics)V");
+    }
+
+    /** {@code c.i:(I)V} — {@code boot_engine} (instance). NOT YET RECOVERED. */
+    public final void boot_engine(int op) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)V");
+    }
+
+    /** {@code c.g:(I)V} — {@code set_state} (instance): drive the state machine. NOT YET RECOVERED. */
+    public final void set_state(int state) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)V");
     }
 
     /** {@code c.run:()V} — NOT YET RECOVERED. */

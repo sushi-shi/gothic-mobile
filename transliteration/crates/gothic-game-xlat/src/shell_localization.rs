@@ -149,11 +149,18 @@ fn load_language_table_inner(g: &mut Game, i2: i32) -> Result<i32, JavaError> {
     // i4 = count = ((bArr2[2]&255)<<8) | (bArr2[1]&255)
     let i4 = ishl(u8b(&b_arr2, 2)?, 8) | u8b(&b_arr2, 1)?;
     g.shell.lng_decode_buffer = Some(b_arr2);
-    let mut table: Vec<Option<String>> = vec![None; i4 as usize];
+    // b[n] = new String[i4]; for (i) b[n][i] = c(i); — the bytecode PUBLISHES the
+    // table before the loop and aastores each decoded string in place, so a
+    // mid-loop decode throw leaves the partially decoded table behind (nulls at
+    // the tail) for the outer catch to keep (crosswalk finding G-8; the port
+    // previously built the table locally and published only on success).
+    g.shell.language_strings[i2 as usize] = Some(vec![None; i4 as usize]);
     for i5 in 0..i4 {
-        table[i5 as usize] = Some(decode_lng_string(g, i5)?);
+        let s = decode_lng_string(g, i5)?;
+        g.shell.language_strings[i2 as usize]
+            .as_mut()
+            .expect("just published")[i5 as usize] = Some(s);
     }
-    g.shell.language_strings[i2 as usize] = Some(table);
     // close; f7d = null; return 0
     g.shell.lng_decode_buffer = None;
     Ok(0)
@@ -201,16 +208,26 @@ pub fn select_language(g: &mut Game, str_arg: &str) -> i32 {
         3 => {
             let mut z2 = true;
             let mut chosen: Option<Option<String>> = None;
-            if let Some(map) = g.shell.language_code_map.as_ref() {
-                let mut i2 = 0usize;
-                while i2 < map.len() && z2 {
-                    // f10a[i2][0].compareTo(str) == 0
-                    if map[i2][0].as_deref() == Some(str_arg) {
-                        chosen = Some(map[i2][1].clone());
-                        z2 = false;
-                    }
-                    i2 += 1;
+            // `for (i = 0; i < a.length && bl; ...)` — a null map (a malformed /ldf
+            // whose mode-3 map read failed) is Java's UNCAUGHT NPE here, i.e. a
+            // crash, not a silent skip (crosswalk finding G-9): model it faithfully.
+            let map = g
+                .shell
+                .language_code_map
+                .as_ref()
+                .expect("Java NPE: /ldf mode 3 with a null language_code_map");
+            let mut i2 = 0usize;
+            while i2 < map.len() && z2 {
+                // f10a[i2][0].compareTo(str) — a null entry (partial /ldf map read)
+                // is likewise Java's uncaught NPE.
+                let entry = map[i2][0]
+                    .as_deref()
+                    .expect("Java NPE: null language_code_map entry");
+                if entry == str_arg {
+                    chosen = Some(map[i2][1].clone());
+                    z2 = false;
                 }
+                i2 += 1;
             }
             if let Some(code) = chosen {
                 // f11c = f10a[i2][1] (may be null -> modeled as "")
@@ -393,6 +410,35 @@ mod tests {
         let table = g.shell.language_strings[0].as_ref().unwrap();
         assert_eq!(table[0].as_deref(), Some("Дух"));
         assert_eq!(table[1].as_deref(), Some("Копье"));
+    }
+
+    #[test]
+    fn a_malformed_lng_keeps_the_partially_decoded_table() {
+        // G-8 (docs/CROSSWALK_FINDINGS.md): the bytecode publishes
+        // `b[n] = new String[count]` BEFORE the decode loop and aastores each
+        // string in place, so a mid-loop decode throw leaves the decoded prefix
+        // behind (nulls at the tail) and the outer catch returns 0 — never a
+        // clean "no table".
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.shell.language_mode = 2;
+        g.shell.current_language_code = "EN".to_string();
+        let mut blob = build_lng(0, &[b"A", b"B"]);
+        // Corrupt the end pointer the LAST slot's decode reads (the pool marker
+        // u16 at file offset 5 + 2*count): i4 = 0xFFFF -> the copy overruns ->
+        // the AIOOBE mid-loop, exactly at slot 1.
+        blob[9] = 0xFF;
+        blob[10] = 0xFF;
+        g.shell
+            .resources
+            .insert("/EN.MAIN.lng".to_string(), as_i8(&blob));
+        assert_eq!(load_language_table(&mut g, 0), 0); // the outer catch returns 0
+        let table = g.shell.language_strings[0]
+            .as_ref()
+            .expect("the partially decoded table must survive the caught throw");
+        assert_eq!(table[0].as_deref(), Some("A")); // the decoded prefix survives
+        assert!(table[1].is_none()); // the throw point stays null
+        assert!(g.shell.lng_decode_buffer.is_none()); // the catch also nulls f7d
     }
 
     #[test]

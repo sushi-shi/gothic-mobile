@@ -163,6 +163,107 @@ red build.
 
 ---
 
+## G-8 — `HG.a:(I)I` `load_language_table`: retail publishes the table BEFORE the decode loop; the port published only on success
+
+**Node discrepancy.** Bytecode offsets 229-238: `language_strings[table] =
+new String[count]` is aastored before the decode loop, and each
+`decode_lng_string(i)` result is stored directly into the published table
+(offsets 249-261). A mid-loop decode throw (a corrupt `.lng` offset entry)
+therefore leaves the decoded prefix behind — nulls at the tail — and the
+outer catch returns 0. The Rust built a local `Vec` and published only after
+the loop: a malformed table left `None`.
+
+**Why it matters.** `localized_text` renders retail's partial table as real
+strings (null tail entries → `""`), and `refresh_language_tables` sees the
+table as loaded. With `None`, a policy-1 table would be re-loaded (and re-fail
+with -1) on the next refresh — a different boot outcome on the same bytes.
+
+**Fix.** Incremental publication over the one owner; regression test
+`a_malformed_lng_keeps_the_partially_decoded_table` proven red on the pre-fix
+code.
+
+**Lesson.** *Assignment order into globals is behavior.* When Java fills a
+just-published array in place, a port that builds locally and publishes late
+has changed every partial-failure outcome. Translate the store order, not the
+end state.
+
+## G-9 — `HG.a:(Ljava/lang/String;)I` `select_language`: a mode-3 null map is retail's uncaught NPE, not a skip
+
+**Node discrepancy.** `for (i = 0; i < language_code_map.length && ...)` —
+with a null map (reachable: `/ldf` declares mode 3, then its map read throws;
+`load_language_descriptor` catches and returns -1 leaving the mode set and the
+map null) retail throws an UNCAUGHT NPE out of `select_language`. The Rust
+`if let Some(map)` skipped silently — a clamp (R10).
+
+**Fix.** The map (and each entry) access is now `expect`-modeled as the crash
+it is.
+
+**Lesson.** *A silent `if let` over a value Java dereferences unconditionally
+is a semantic change, not a nicety.* Model uncaught JVM exceptions as what
+they are (a crash) — or you invent a recovery path retail never had, and later
+layers get built on it.
+
+## G-10 — `HG.r:(I)V` `allocate_audio_player`: the failure sweep's re-read comparand self-limits; the port hoisted it
+
+**Node discrepancy.** On a failed allocation the sweep clears every channel
+row whose file id matches — but the bytecode (offsets 382-388) RE-READS
+`sound_channels[channel][1]` each iteration. Clearing the channel's own row
+flips the comparand to -1, so rows AFTER it with the original file id are
+left mapped (and the already-cleared -1 rows "match" harmlessly). The Rust
+hoisted the comparand into a local and cleared every matching row.
+
+**Why it matters.** With shared-file channels on both sides of the failing
+one, retail leaves the later channels allocated (they keep playing through
+their player); the port unmapped them — different channel state feeding every
+later arbitration.
+
+**Fix.** The comparison now re-reads the owner cell per iteration; regression
+test `failed_alloc_clear_is_self_limiting_like_the_bytecode` proven red on
+the pre-fix code.
+
+**Lesson.** *A loop that mutates the table it scans is defined by its exact
+read schedule.* Hoisting a "loop-invariant" global read is only safe when the
+loop provably never writes it — in obfuscated code, check the bytecode's
+getstatic/aaload placement before lifting anything out of a loop.
+
+Bytecode-over-decompiler note (no G number — the PORT was right): the `/ldf`
+mode-3 map count IS `(byte)`-cast (`i2b` at offset 80). CFR prints a bare
+`int` read, which would accept 128..255 — trusting it would have introduced a
+bug. The crosswalk's bytecode anchor cuts both ways.
+
+## G-12 — the crosswalk's own emitter: statement-position macros were invisible to the node inventory
+
+**Discrepancy (in the gate, not the game).** `gothic-ast-audit` visited only
+`Expr::Macro`; a macro in STATEMENT position (`input_boundary!(...)`,
+`unimplemented!`, `panic!`) produced ZERO semantic nodes. The AST hash still
+locked any drift, but the exhaustiveness denominator had a hole: a boundary
+panic could sit inside a "fully crosswalked" body without ever demanding a
+pairing decision.
+
+**Fix.** `visit_stmt` now records `Stmt::Macro` with its full token payload.
+No previously crosswalked body contained one (the gate stayed green
+unchanged); the input arms' eleven boundary macros became visible nodes and
+are now explicitly classified in the `c.Y` crosswalk.
+
+**Lesson.** *Audit the auditor's node taxonomy against the language's actual
+AST surface* — every syntactic position that can carry behavior (statement
+macros, const blocks, attribute-gated items) must map to at least one node,
+or exhaustiveness quietly excludes it. The sibling project's emitter shares
+this hole.
+
+## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
+
+The inventory-locked groups compare canonical-Java names (from
+`symbols.toml`, the naming authority) with the pre-existing Rust field names
+and surfaced five mismatches, each now a locked `rename` in its group:
+`progress_mask_D`→`progress_mask_d`, `triggers`→`trigger_table`,
+`level_origin_id`→`level_origin`, `tile_grid_height`→`dim1`,
+`tile_grid_width`→`dim0`. Not behavioral — but every future port should run
+this comparison mechanically, because two names for one member is how R4
+splits (G-6) start.
+
+---
+
 ## Verified clean (crosswalked, no divergence — recorded so the review is durable)
 
 * `c.o:(I)Z` `save_slot_exists`, the nine `HG` RMS/stream primitives
@@ -171,6 +272,17 @@ red build.
 * `c.a:(II)I` `item_count`, `c.b:(I[I)Z` `inventory_has_room`,
   `c.a:(II)V` `take_item` — the inventory query/take trio matches, including
   category 2's first-match stack semantics and the silent under-count return.
+* The MMAPI sound engine — all 20 `HG` sound bodies and the whole ticker
+  class `d` — matches node for node except G-10; the priority arbitration,
+  context gating, group draws (self-in for `request_sound`, self-out with
+  reroll for `advance_sound_chain`), and the stop family's quirks (`> 0`
+  channel guard, the channel-indexed player null) are all verified.
+* The localization system (7 bodies) matches except G-8/G-9.
+* The input machine — `c.Y` whole (2228 nodes), the key-edge bodies, and the
+  paint entry + message box (spinner span substitution included) — matches;
+  classes `b` and `d` are recovered WHOLE and match.
+* Observation: the `a(45)`/`a(50)`/`a(65)` teleport/menu-open arms' callees
+  are now all ported — those input boundaries are retire-able one-liners.
 * `a.c:(II)V` `build_level` — the driver's order, progress ladder (with its
   doubled stores), grid preset, occupancy staging over the array dims, and the
   region-music switch all match (G-6/G-7 were found in its tail's callees).

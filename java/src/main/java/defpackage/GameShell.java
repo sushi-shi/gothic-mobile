@@ -8,6 +8,7 @@ import java.io.IOException;
 import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.CommandListener;
 import javax.microedition.lcdui.Displayable;
+import javax.microedition.media.Manager;
 import javax.microedition.media.Player;
 import javax.microedition.media.PlayerListener;
 import javax.microedition.midlet.MIDlet;
@@ -79,24 +80,1204 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      */
     public static int menu_slot_G;
 
-    /** {@code HG.a:(I)Ljava/lang/String;} — {@code localized_text} by text id. */
-    public static String localized_text(int text_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)Ljava/lang/String;");
+    // -----------------------------------------------------------------------
+    // Localization — the `.lng` string-table system.
+    // -----------------------------------------------------------------------
+
+    /** {@code HG.a:LHG;} — the MIDlet singleton (resource loading goes through it). */
+    public static GameShell instance;
+
+    /**
+     * {@code HG.d:[Ljava/lang/String;} — {@code LANGUAGE_TABLE_NAMES}: the five
+     * table names composed into {@code "/<lang>.<NAME>.lng"} resource paths.
+     */
+    public static String[] LANGUAGE_TABLE_NAMES = {
+        "MAIN", "DIALOGUE_INITRIA", "DIALOGUE_KHORINIS", "DIALOGUE_MISC", "QUESTS"
+    };
+
+    /**
+     * {@code HG.c:[B} — {@code LANGUAGE_TABLE_LOAD_POLICY}: 1 = always resident,
+     * 2 = load only when wanted, 4 = lazy-reload inside {@link #localized_text}.
+     */
+    public static byte[] LANGUAGE_TABLE_LOAD_POLICY = {1, 2, 2, 2, 2};
+
+    /** {@code HG.a:[Z} — per-table wanted flag {@link #refresh_language_tables} consults. */
+    public static boolean[] language_table_wanted = new boolean[LANGUAGE_TABLE_NAMES.length];
+
+    /** {@code HG.b:[[Ljava/lang/String;} — the decoded string tables, by table index. */
+    public static String[][] language_strings = new String[LANGUAGE_TABLE_NAMES.length][];
+
+    /** {@code HG.d:[B} — the raw {@code .lng} bytes while a table decodes; null after. */
+    public static byte[] lng_decode_buffer;
+
+    /** {@code HG.a:B} — the {@code /ldf} language mode (0 none / 1 fixed / 2 pass / 3 map). */
+    public static byte language_mode = 0;
+
+    /** {@code HG.a:Ljava/lang/String;} (String) — the {@code /ldf} default language code. */
+    public static String default_language_code = "";
+
+    /** {@code HG.a:[[Ljava/lang/String;} — the mode-3 locale→code map from {@code /ldf}. */
+    public static String[][] language_code_map = null;
+
+    /** {@code HG.c:Ljava/lang/String;} — the active language code the paths use. */
+    public static String current_language_code = "";
+
+    /** {@code HG.a:[[S} — the menu tables ({@code c} fills them). */
+    public static short[][] menus;
+
+    /**
+     * {@code HG.b:()I} — {@code load_language_descriptor}. Read {@code /ldf}:
+     * a skipped byte, the {@link #language_mode}, the length-prefixed
+     * {@link #default_language_code}, and — mode 3 only — the length-prefixed
+     * locale→code map. Every failure (missing resource, a short read's negative
+     * length, a close failure) returns -1.
+     *
+     * <p>Bytecode note: the mode-3 map count IS {@code (byte)} cast
+     * ({@code i2b} at offset 80) — CFR prints a bare {@code int} read there,
+     * which would accept 128..255; the original does not.
+     */
+    public static int load_language_descriptor() {
+        java.io.InputStream in = null;
+        try {
+            in = instance.getClass().getResourceAsStream("/ldf");
+        } catch (Exception exception) {
+            return -1;
+        }
+        if (in == null) {
+            return -1;
+        }
+        try {
+            in.read();
+            language_mode = (byte) in.read();
+            byte name_length = (byte) in.read();
+            byte[] name = new byte[name_length];
+            in.read(name);
+            default_language_code = new String(name);
+            if (language_mode == 3) {
+                byte count = (byte) in.read();
+                language_code_map = new String[count][2];
+                for (int i = 0; i < count; ++i) {
+                    byte locale_length = (byte) in.read();
+                    byte[] locale = new byte[locale_length];
+                    in.read(locale);
+                    language_code_map[i][0] = new String(locale);
+                    byte code_length = (byte) in.read();
+                    byte[] code = new byte[code_length];
+                    in.read(code);
+                    language_code_map[i][1] = new String(code);
+                }
+            }
+            in.close();
+        } catch (Exception exception) {
+            try {
+                in.close();
+            } catch (Exception close_failure) {
+                return -1;
+            }
+            return -1;
+        }
+        return 0;
     }
 
-    /** {@code HG.b:(I)I} — {@code sound_state} of sound {@code id}. */
-    public static int sound_state(int id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)I");
+    /**
+     * {@code HG.a:(Ljava/lang/String;)I} — {@code select_language}. Set
+     * {@link #current_language_code} per the mode (fixed / passed through /
+     * mapped through the {@code /ldf} table), then refresh the tables. Mode 0
+     * returns -1 without refreshing. A mode-3 call with a null map (a malformed
+     * {@code /ldf}) throws the NPE to the caller, exactly as retail does.
+     */
+    public static int select_language(String requested) {
+        int result = 0;
+        switch (language_mode) {
+            case 0: {
+                result = -1;
+                break;
+            }
+            case 1: {
+                current_language_code = default_language_code;
+                break;
+            }
+            case 2: {
+                current_language_code = requested;
+                break;
+            }
+            case 3: {
+                boolean searching = true;
+                for (int i = 0; i < language_code_map.length && searching; ++i) {
+                    if (language_code_map[i][0].compareTo(requested) != 0) continue;
+                    current_language_code = language_code_map[i][1];
+                    searching = false;
+                }
+                break;
+            }
+        }
+        if (result != -1) {
+            result = refresh_language_tables();
+        }
+        return result;
     }
 
-    /** {@code HG.k:()V} — {@code stop_all_sounds}. */
+    /**
+     * {@code HG.a:()I} — {@code refresh_language_tables}. For every absent table
+     * whose policy demands it (1 = always; wanted and not policy-0), load it —
+     * a -1 load fails the whole refresh. Every loaded table that is neither
+     * policy-1 nor wanted is dropped.
+     */
+    public static int refresh_language_tables() {
+        int result = 0;
+        for (int i = 0; i < LANGUAGE_TABLE_NAMES.length; ++i) {
+            if (language_strings[i] == null) {
+                // load when policy == 1, or (policy != 0 && wanted); -1 fails all.
+                if (LANGUAGE_TABLE_LOAD_POLICY[i] != 1
+                                && (LANGUAGE_TABLE_LOAD_POLICY[i] == 0
+                                        || !language_table_wanted[i])
+                        || load_language_table(i) != -1) continue;
+                result = -1;
+                break;
+            }
+            if (LANGUAGE_TABLE_LOAD_POLICY[i] == 1 || language_table_wanted[i]) continue;
+            language_strings[i] = null;
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.a:(I)I} — {@code load_language_table}. Open
+     * {@code "/<lang>.<TABLE>.lng"}, read the little-endian size header and the
+     * body, PUBLISH {@code language_strings[table] = new String[count]} and then
+     * decode every string in place — so a mid-loop decode throw leaves the
+     * decoded prefix behind for the outer catch (which returns 0; see crosswalk
+     * finding G-8). The explicit missing/short-read paths return -1; the decode
+     * buffer is nulled on every exit.
+     */
+    public static int load_language_table(int table) {
+        java.io.InputStream in = null;
+        try {
+            if (current_language_code == null) {
+                current_language_code = default_language_code;
+            }
+            String path =
+                    "/" + current_language_code + "." + LANGUAGE_TABLE_NAMES[table] + "." + "lng";
+            in = instance.getClass().getResourceAsStream(path);
+            if (in == null) {
+                // The original "closes" the null stream: the NPE lands in this
+                // swallow-catch, then the -1 path proceeds.
+                try {
+                    in.close();
+                } catch (Exception exception) {
+                }
+                lng_decode_buffer = null;
+                return -1;
+            }
+            byte[] header = new byte[2];
+            in.read(header, 0, 2);
+            int size = (((header[1] & 0xFF) << 8) | (header[0] & 0xFF)) - 2;
+            if (size < 0) {
+                try {
+                    in.close();
+                } catch (Exception exception) {
+                }
+                lng_decode_buffer = null;
+                return -1;
+            }
+            byte[] body = new byte[size];
+            if (in.read(body, 0, size) != size) {
+                language_strings[table] = new String[0];
+                try {
+                    in.close();
+                } catch (Exception exception) {
+                }
+                lng_decode_buffer = null;
+                return -1;
+            }
+            int count = ((body[2] & 0xFF) << 8) | (body[1] & 0xFF);
+            lng_decode_buffer = body;
+            language_strings[table] = new String[count];
+            for (int i = 0; i < count; ++i) {
+                language_strings[table][i] = decode_lng_string(i);
+            }
+            try {
+                in.close();
+            } catch (Exception exception) {
+            }
+            lng_decode_buffer = null;
+        } catch (Exception exception) {
+            try {
+                in.close();
+            } catch (Exception close_failure) {
+            }
+            lng_decode_buffer = null;
+        }
+        return 0;
+    }
+
+    /**
+     * {@code HG.c:(I)Ljava/lang/String;} — {@code decode_lng_string}. Decode one
+     * string out of {@link #lng_decode_buffer}: the per-string range comes from
+     * the little-endian offset table, the encoding from byte 0 (0 = device
+     * default charset, 1 = UTF-16LE, 2 = length-framed modified UTF-8), and
+     * every {@code '\r'} becomes {@code '\n'}. Mode 0 returns the sentinel
+     * {@code "null_3"}; a range past the buffer returns {@code ""}; a corrupt
+     * range throws to the caller (whose catch keeps the partial table, G-8).
+     */
+    public static String decode_lng_string(int index) {
+        String decoded = "";
+        boolean unused = false; // dead local — present in the original bytecode
+        if (language_mode == 0) {
+            return "null_3";
+        }
+        ++index;
+        if ((index *= 2) < 0 || index >= lng_decode_buffer.length) {
+            return "";
+        }
+        int end = (lng_decode_buffer[index + 4] & 0xFF) << 8 | lng_decode_buffer[index + 3] & 0xFF;
+        int start = (lng_decode_buffer[index + 2] & 0xFF) << 8 | lng_decode_buffer[index + 1] & 0xFF;
+        if (start >= lng_decode_buffer.length) {
+            return "";
+        }
+        byte[] raw = new byte[end - start];
+        System.arraycopy(lng_decode_buffer, start, raw, 0, raw.length);
+        switch (lng_decode_buffer[0]) {
+            case 0: {
+                decoded = new String(raw, 0, raw.length).replace('\r', '\n');
+                break;
+            }
+            case 1: {
+                StringBuffer chars = new StringBuffer(raw.length / 2);
+                for (int i = 0; i < raw.length - 1; i += 2) {
+                    chars.append((char) ((raw[i + 1] & 0xFF) << 8 | raw[i] & 0xFF));
+                }
+                decoded = chars.toString().replace('\r', '\n');
+                break;
+            }
+            case 2: {
+                byte[] framed = new byte[raw.length + 2];
+                framed[0] = (byte) (raw.length >>> 8);
+                framed[1] = (byte) raw.length;
+                System.arraycopy(raw, 0, framed, 2, raw.length);
+                try {
+                    decoded = new DataInputStream(new ByteArrayInputStream(framed))
+                            .readUTF()
+                            .replace('\r', '\n');
+                } catch (Exception exception) {
+                }
+            }
+        }
+        return decoded;
+    }
+
+    /**
+     * {@code HG.a:(I)Ljava/lang/String;} — {@code localized_text}. A packed id:
+     * low 16 bits the string index, bits 16-23 the table. A policy-4 table that
+     * is not resident is lazily loaded and the lookup retried once; a null slot
+     * or an out-of-range index yields {@code ""}.
+     */
+    public static String localized_text(int packed_id) {
+        String text = "";
+        int index = packed_id & 0xFFFF;
+        int table = (packed_id & 0xFF0000) >> 16;
+        if (language_strings != null && table >= 0 && table < language_strings.length) {
+            if (language_strings[table] == null) {
+                if (LANGUAGE_TABLE_LOAD_POLICY[table] == 4) {
+                    load_language_table(table);
+                    if (language_strings[table] != null) {
+                        text = localized_text(packed_id);
+                    }
+                }
+            } else if (index >= 0
+                    && index < language_strings[table].length
+                    && language_strings[table][index] != null) {
+                text = language_strings[table][index];
+            }
+        }
+        return text;
+    }
+
+    /**
+     * {@code HG.a:(SS)Ljava/lang/String;} — {@code localized_text_by_parts}.
+     * Resolve menu entry {@code menus[table][row*4]} to a packed text id (the
+     * dialogue table 25 ORs in bit 18) and look it up; a negative entry yields
+     * {@code ""}.
+     */
+    public static String localized_text_by_parts(short table, short row) {
+        String text = "";
+        short[] entries = menus[table];
+        int packed = entries[(row << 2) + 0];
+        if (packed >= 0) {
+            if (table == 25) {
+                packed |= 0x40000;
+            }
+            text = localized_text(packed);
+        }
+        return text;
+    }
+
+    // -----------------------------------------------------------------------
+    // The MMAPI sound engine — priority-arbitrated single-channel audio.
+    // The sound bank's 8 columns are:
+    //   {logicalId, fileNumber, category, priority, flags, group, chainNext, durationMs}
+    // and flags bits: 0 preload, 1 keep-on-stop, 2 async-via-ticker, 3 music-
+    // context, 4 context-matched-stop.
+    // -----------------------------------------------------------------------
+
+    /** {@code HG.b:[[I} — the sound bank: one row per available sound. */
+    public static int[][] sound_bank;
+
+    /** {@code HG.a:[[I} — per-channel {logicalId, fileNumber, playerIndex, -} table. */
+    public static int[][] sound_channels;
+
+    /** {@code HG.a:[Ljava/lang/Object;} — the per-channel MMAPI {@code Player}s. */
+    public static Object[] sound_players;
+
+    /** {@code HG.b:[B} — channel state: -1 idle / 0 playing / 1 stopped / 2 ended / 3 paused / 4 pending. */
+    public static byte[] sound_channel_state;
+
+    /** {@code HG.a:[I} — the id each paused channel resumes with. */
+    public static int[] sound_resume_id;
+
+    /** {@code HG.a:[J} — per-channel expiry wall-clock (ms); -1 none. */
+    public static long[] sound_expiry_ms;
+
+    /** {@code HG.u:I} — the channel count ({@code sound_bank.length}). */
+    public static int sound_channel_count;
+
+    /** {@code HG.w:I} — the allocate-retry counter (at most two retries). */
+    public static int audio_alloc_retry;
+
+    /** {@code HG.k:I} — the start-ready retry counter (at most three passes). */
+    public static int audio_ready_retry;
+
+    /** {@code HG.j:Z} — the in-game flag (audio runs through the ticker, expiries armed). */
+    public static boolean in_game;
+
+    /** {@code HG.a:Z} (boolean) — deallocate-on-stop device mode. */
+    public static boolean audio_dealloc_mode;
+
+    /** {@code HG.h:Z} — priority ties win (>= instead of >). */
+    public static boolean sound_priority_ties_win;
+
+    /** {@code HG.o:Z} — rewind ({@code setMediaTime(0)}) before {@code start()}. */
+    public static boolean rewind_before_start;
+
+    /** {@code HG.p:Z} — rewind after {@code start()}. */
+    public static boolean rewind_after_start;
+
+    /** {@code HG.b:Z} (boolean) — defer mode: a play request parks in {@link #deferred_sound_id}. */
+    public static boolean audio_defer_mode;
+
+    /** {@code HG.k:Z} (boolean) — never restart an already-playing/pending id. */
+    public static boolean audio_no_restart_playing;
+
+    /** {@code HG.m:Z} (boolean) — the category-0-vs-7 stop exemption. */
+    public static boolean audio_category_stop_rule;
+
+    /** {@code HG.c:Z} (boolean) — the audio pause flag. */
+    public static boolean audio_paused;
+
+    /** {@code HG.x:I} — the deferred sound id (-1 none). */
+    public static int deferred_sound_id;
+
+    /** {@code HG.a:J} (long) — when the audio pause started (wall clock ms). */
+    public static long audio_pause_started_ms;
+
+    /** {@code HG.f:Z} — the audio system is initialized. */
+    public static boolean audio_ready;
+
+    /** {@code HG.a:Ld;} — the background ticker thread instance (null until started). */
+    public static BackgroundTicker ticker_thread;
+
+    /** {@code HG.e:[B} — the game-context register the music gating reads. */
+    public static byte[] context_register = new byte[7];
+
+    /** {@code HG.c:[Ljava/lang/String;} — {@code AUDIO_EXTENSIONS} by category. */
+    public static String[] AUDIO_EXTENSIONS = {
+        ".mid", ".amr", ".wav", ".mp3", ".ott", ".mmf", ".spf", ".wav"
+    };
+
+    /** {@code HG.a:[Ljava/lang/String;} — {@code AUDIO_MIME_TYPES} by category. */
+    public static String[] AUDIO_MIME_TYPES = {
+        "audio/midi", "audio/amr", "audio/x-wav", "audio/mpeg", "", "audio/mmf", "", "audio/x-wav"
+    };
+
+    /**
+     * {@code HG.h:()V} — {@code build_sound_bank}. Hard-code the 34-row sound
+     * table, probe each row's audio resource, and keep only the rows whose file
+     * exists.
+     */
+    private static void build_sound_bank() {
+        int[][] table = new int[][] {
+            {0, 0, 0, 0, 4, -1, 1, 19814}, {1, 1, 0, 0, 8, -1, -1, 48410},
+            {2, 2, 0, 0, 8, -1, -1, 66431}, {3, 3, 0, 0, 8, -1, -1, 145382},
+            {4, 4, 0, 0, 8, -1, -1, 99005}, {5, 5, 0, 0, 8, -1, -1, 37399},
+            {6, 6, 0, 0, 8, -1, -1, 58859}, {7, 10, 0, 6, 4, -1, -1, 2116},
+            {8, 11, 0, 6, 4, -1, -1, 3749}, {9, 20, 0, 0, 4, -1, -1, 906},
+            {10, 21, 0, 0, 4, -1, -1, 699}, {11, 22, 0, 0, 4, -1, -1, 1247},
+            {12, 23, 0, 0, 4, -1, -1, 1247}, {13, 24, 0, 0, 4, -1, -1, 1871},
+            {14, 25, 0, 0, 4, -1, -1, 1410}, {15, 26, 0, 0, 4, -1, -1, 2139},
+            {16, 27, 0, 0, 4, -1, -1, 1410}, {17, 28, 0, 0, 4, -1, -1, 2139},
+            {18, 30, 0, 0, 4, -1, -1, 1087}, {19, 31, 0, 0, 4, -1, -1, 518},
+            {20, 32, 0, 0, 4, -1, -1, 1087}, {21, 33, 0, 0, 4, -1, -1, 647},
+            {22, 34, 0, 1, 4, -1, -1, 831}, {23, 35, 0, 5, 4, -1, -1, 1088},
+            {24, 35, 0, 5, 4, -1, -1, 1088}, {25, 35, 0, 5, 4, -1, -1, 1088},
+            {26, 35, 0, 5, 4, -1, -1, 1088}, {27, 35, 0, 5, 4, -1, -1, 1088},
+            {28, 35, 0, 5, 4, -1, -1, 1088}, {29, 35, 0, 5, 4, -1, -1, 1088},
+            {30, 43, 0, 9, 4, -1, -1, 4747}, {31, 50, 0, 0, 4, -1, -1, 704},
+            {32, 51, 0, 0, 4, -1, -1, 862}, {33, 52, 0, 0, 4, -1, -1, 702}
+        };
+        int kept = 0;
+        int[] exists = new int[table.length];
+        String path = null;
+        java.io.InputStream probe = null;
+        for (int i = 0; i < table.length; ++i) {
+            path = table[i][1] < 10
+                    ? "/0" + table[i][1] + AUDIO_EXTENSIONS[table[i][2]]
+                    : "/" + table[i][1] + AUDIO_EXTENSIONS[table[i][2]];
+            probe = "".getClass().getResourceAsStream(path);
+            if (probe == null) {
+                exists[i] = 0;
+            } else {
+                exists[i] = 1;
+                ++kept;
+                try {
+                    probe.close();
+                } catch (Exception exception) {
+                }
+            }
+        }
+        sound_bank = new int[kept][8];
+        int out = 0;
+        for (int i = 0; i < table.length; ++i) {
+            if (exists[i] != 1) continue;
+            System.arraycopy(table[i], 0, sound_bank[out], 0, 8);
+            ++out;
+        }
+    }
+
+    /**
+     * {@code HG.l:()V} — {@code init_audio}. Build the bank, allocate the
+     * per-channel arrays (once), clear every channel, preload the flagged
+     * players, start the ticker when any row (or in-game) wants it, and mark
+     * the audio ready. Steps the load bar across 75..100.
+     */
+    public static void init_audio() {
+        build_sound_bank();
+        sound_channel_count = sound_bank.length;
+        if (sound_players == null) {
+            sound_players = new Object[sound_channel_count];
+            sound_channels = new int[sound_channel_count][4];
+            sound_channel_state = new byte[sound_channel_count];
+            sound_resume_id = new int[sound_channel_count];
+            sound_expiry_ms = new long[sound_channel_count];
+        }
+        for (int i = 0; i < sound_channel_count; ++i) {
+            sound_channels[i][0] = -1;
+            sound_channels[i][1] = -1;
+            sound_channels[i][2] = -1;
+            sound_channel_state[i] = -1;
+            sound_resume_id[i] = -1;
+            sound_expiry_ms[i] = -1L;
+            sound_players[i] = null;
+        }
+        System.gc();
+        int wants_ticker = 0;
+        for (int i = 0; i < sound_channel_count; ++i) {
+            int flags = sound_bank[i][4];
+            boolean async = (flags >> 2 & 1) == 1;
+            boolean preload = (flags >> 0 & 1) == 1;
+            if (preload && sound_players[i] == null) {
+                allocate_audio_player(i);
+            }
+            if (async || in_game) {
+                wants_ticker = 1;
+            }
+            LevelLoadTask.PROGRESS_PERCENT = 25 * i / sound_channel_count + 75;
+        }
+        if (wants_ticker != 0 && ticker_thread == null) {
+            ticker_thread = new BackgroundTicker();
+            ticker_thread.start();
+        }
+        audio_ready = true;
+    }
+
+    /**
+     * {@code HG.r:(I)V} — {@code allocate_audio_player}. Reuse an existing
+     * channel's player for the same file when one is allocated, else read the
+     * audio resource, {@code Manager.createPlayer} it, realize/prefetch, and
+     * (outside the game) attach the listener. On failure, clear the matching
+     * channels — the comparand {@code sound_channels[channel][1]} is RE-READ
+     * each iteration, so clearing the channel's own row stops the sweep (the
+     * self-limiting quirk, crosswalk finding G-10) — and retry at most twice.
+     */
+    public static void allocate_audio_player(int channel) {
+        if (channel >= 0) {
+            int logical_id = sound_bank[channel][0];
+            int file_number = sound_bank[channel][1];
+            int category = sound_bank[channel][2];
+            boolean fresh = true;
+            if (sound_channels[channel][1] != -1) {
+                fresh = false;
+            }
+            if (fresh) {
+                for (int i = 0; i < sound_channel_count; ++i) {
+                    if (sound_channels[i][1] != file_number) continue;
+                    fresh = false;
+                    sound_channels[channel][0] = logical_id;
+                    sound_channels[channel][1] = sound_channels[i][1];
+                    sound_channels[channel][2] = i;
+                    break;
+                }
+            }
+            if (fresh) {
+                String zero = "";
+                if (file_number < 10) {
+                    zero = "0";
+                }
+                String path = "/" + zero + file_number + AUDIO_EXTENSIONS[category];
+                String mime = AUDIO_MIME_TYPES[category];
+                ByteArrayInputStream bytes = null;
+                try {
+                    java.io.InputStream in = instance.getClass().getResourceAsStream(path);
+                    byte[] raw = new byte[in.available()];
+                    in.read(raw);
+                    in.close();
+                    bytes = new ByteArrayInputStream(raw);
+                } catch (Exception exception) {
+                }
+                try {
+                    bytes.available();
+                    sound_players[channel] = Manager.createPlayer(bytes, mime);
+                } catch (Exception exception) {
+                }
+                Player player = (Player) sound_players[channel];
+                try {
+                    player.realize();
+                } catch (Exception exception) {
+                }
+                try {
+                    player.prefetch();
+                } catch (Exception exception) {
+                }
+                if (!in_game) {
+                    try {
+                        player.addPlayerListener(instance);
+                    } catch (Exception exception) {
+                    }
+                }
+                sound_players[channel] = player;
+                sound_channels[channel][0] = logical_id;
+                sound_channels[channel][2] = channel;
+                sound_channels[channel][1] = file_number;
+                try {
+                    bytes.close();
+                } catch (Exception exception) {
+                }
+            }
+            if (sound_players[sound_channels[channel][2]] == null) {
+                for (int i = 0; i < sound_channel_count; ++i) {
+                    if (sound_channels[i][1] != sound_channels[channel][1]) continue;
+                    sound_channels[i][2] = -1;
+                    sound_channels[i][1] = -1;
+                    sound_channels[i][0] = -1;
+                }
+                if (++audio_alloc_retry <= 2) {
+                    allocate_audio_player(channel);
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code HG.l:(I)V} — {@code start_sound}. Priority-arbitrated start: the
+     * request must beat the highest priority among the PLAYING channels
+     * ({@code >=} when ties win, else {@code >}); it then stops the lower
+     * priorities, (re)allocates until the player is prefetched (at most three
+     * passes, stopping everything on a non-ready pass), rewinds per the device
+     * flags, starts, and — in game — arms the expiry clock.
+     */
+    public static void start_sound(int id) {
+        Player player = null;
+        int channel = channel_for_sound(id);
+        int incumbent = Integer.MIN_VALUE;
+        if (channel >= 0) {
+            int priority;
+            for (int i = 0; i < sound_channel_count; ++i) {
+                if (sound_channel_state[i] != 0 || incumbent >= (priority = sound_bank[i][3])) {
+                    continue;
+                }
+                incumbent = priority;
+            }
+            int wins = 0;
+            if (channel >= 0) {
+                priority = sound_bank[channel][3];
+                if (sound_priority_ties_win) {
+                    wins = priority >= incumbent ? 1 : 0;
+                } else {
+                    wins = priority > incumbent ? 1 : 0;
+                }
+            }
+            if (wins != 0) {
+                int state;
+                stop_lower_priority_sounds(id);
+                int player_index = sound_channels[channel][2];
+                boolean ready = false;
+                while (!ready && audio_ready_retry < 3) {
+                    if (player_index < 0) {
+                        allocate_audio_player(channel);
+                        player_index = sound_channels[channel][2];
+                    }
+                    if (player_index >= 0 && sound_players[player_index] != null) {
+                        player = (Player) sound_players[player_index];
+                        if (audio_dealloc_mode) {
+                            ready = player.getState() == 200 || player.getState() == 300;
+                        } else {
+                            ready = player.getState() == 300;
+                        }
+                        if (!ready) {
+                            stop_all_sounds();
+                        }
+                    }
+                    ++audio_ready_retry;
+                }
+                audio_ready_retry = 0;
+                if (ready) {
+                    try {
+                        state = player.getState();
+                        if (state != 300 && state != 0) {
+                            player.prefetch();
+                        }
+                    } catch (Exception exception) {
+                        return;
+                    }
+                    try {
+                        if (rewind_before_start) {
+                            player.setMediaTime(0L);
+                        }
+                    } catch (Exception exception) {
+                    }
+                    try {
+                        player.setLoopCount(1);
+                        player.start();
+                        sound_channel_state[channel] = 0;
+                    } catch (Exception exception) {
+                    }
+                    try {
+                        if (rewind_after_start) {
+                            player.setMediaTime(0L);
+                        }
+                    } catch (Exception exception) {
+                    }
+                    if (in_game) {
+                        state = sound_bank[channel][7];
+                        if (state > 0) {
+                            sound_expiry_ms[channel] = System.currentTimeMillis() + (long) state;
+                            return;
+                        }
+                        sound_expiry_ms[channel] =
+                                System.currentTimeMillis() + player.getDuration() / 1000L;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code HG.t:(I)V} — {@code stop_player}. Stop the channel's player, mark
+     * the channel stopped, deallocate per the device mode, and — unless the
+     * keep flag (bit 1) is set — deallocate/close and clear the channel. The
+     * player-slot null goes to the CHANNEL index, not the (possibly shared)
+     * player index — faithful.
+     */
+    public static void stop_player(int id) {
+        int channel;
+        int player_index;
+        Player player = null;
+        if (id >= 0 && (player_index = sound_channels[channel = channel_for_sound(id)][2]) >= 0) {
+            player = (Player) sound_players[player_index];
+            try {
+                if (player.getState() != 0) {
+                    player.stop();
+                }
+            } catch (Exception exception) {
+            }
+            sound_channel_state[channel] = 1;
+            if (audio_dealloc_mode) {
+                try {
+                    if (player.getState() != 0) {
+                        player.deallocate();
+                    }
+                } catch (Exception exception) {
+                }
+            }
+            if ((sound_bank[channel][4] >> 1 & 1) != 1) {
+                try {
+                    if (player.getState() == 300) {
+                        player.deallocate();
+                    }
+                    if (player.getState() == 200 || player.getState() == 100) {
+                        player.close();
+                    }
+                } catch (Exception exception) {
+                }
+                sound_players[channel] = null;
+                sound_channels[channel][0] = -1;
+                sound_channels[channel][1] = -1;
+                sound_channels[channel][2] = -1;
+                sound_channel_state[channel] = -1;
+            }
+        }
+    }
+
+    /**
+     * {@code HG.s:(I)V} — {@code stop_sound}. Route through the ticker (async
+     * flag bit 2, or in game) or stop directly.
+     */
+    public static void stop_sound(int id) {
+        if (id >= 0) {
+            int channel = channel_for_sound(id);
+            int flags = sound_bank[channel][4];
+            boolean async = (flags >> 2 & 1) == 1;
+            if (async || in_game) {
+                BackgroundTicker.stop_track(id);
+                return;
+            }
+            stop_player(id);
+        }
+    }
+
+    /** {@code HG.k:()V} — {@code stop_all_sounds}: stop every channel's logical id. */
     public static void stop_all_sounds() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.k:()V");
+        for (int i = 0; i < sound_channel_count; ++i) {
+            int id = sound_channels[i][0];
+            stop_sound(id);
+        }
     }
 
-    /** {@code HG.m:(I)V} — {@code request_sound}: enqueue/play sound {@code id}. */
+    /**
+     * {@code HG.c:(I)V} — {@code stop_lower_priority_sounds}. Stop each channel
+     * below the requested priority (per the tie flag) that is playing/pending
+     * (ended channels always match), subject to the music-context matching rule
+     * (flags bits 3/4).
+     */
+    public static void stop_lower_priority_sounds(int id) {
+        int channel = channel_for_sound(id);
+        if (channel >= 0) {
+            int priority = sound_bank[channel][3];
+            int flags = sound_bank[channel][4];
+            boolean requested_music = (flags >> 3 & 1) == 1;
+            for (int i = 0; i < sound_channel_count; ++i) {
+                boolean below;
+                if (sound_priority_ties_win) {
+                    below = sound_bank[i][3] <= priority;
+                } else {
+                    below = sound_bank[i][3] < priority;
+                }
+                if (sound_channel_state[i] != 0 && sound_channel_state[i] != 4) {
+                    below = false;
+                }
+                if (sound_channel_state[i] == 2) {
+                    below = true;
+                }
+                if (!below) continue;
+                int victim = sound_channels[i][0];
+                int victim_flags = sound_bank[i][4];
+                boolean victim_music = (victim_flags >> 3 & 1) == 1;
+                boolean context_matched = (victim_flags >> 4 & 1) == 1;
+                boolean stop = false;
+                if (context_matched) {
+                    if (victim_music && requested_music || !victim_music && !requested_music) {
+                        stop = true;
+                    }
+                } else {
+                    stop = true;
+                }
+                if (!stop) continue;
+                stop_sound_for(victim, id);
+            }
+        }
+    }
+
+    /**
+     * {@code HG.b:(II)V} — {@code stop_sound_for}. Conditionally stop one id on
+     * behalf of another: never restart-stop the same playing id (device rule),
+     * never stop category 0 for category 7 (device rule), defer mode stops
+     * everything. Preserved quirk: the channel guard is {@code > 0} — channel 0
+     * is never stopped this way.
+     */
+    public static void stop_sound_for(int victim, int requested) {
+        boolean stop = true;
+        int channel = channel_for_sound(victim);
+        if (channel > 0) {
+            if (audio_no_restart_playing
+                    && victim == requested
+                    && (sound_channel_state[channel] == 0 || sound_channel_state[channel] == 4)) {
+                stop = false;
+            }
+            if (audio_category_stop_rule) {
+                int victim_category = sound_bank[channel][2];
+                int requested_category = sound_bank[channel_for_sound(requested)][2];
+                if (victim_category == 0 && requested_category == 7) {
+                    stop = false;
+                }
+            }
+            if (stop) {
+                if (audio_defer_mode) {
+                    stop_all_sounds();
+                    return;
+                }
+                sound_channel_state[channel] = 1;
+                stop_sound(victim);
+            }
+        }
+    }
+
+    /**
+     * {@code HG.a:(I)Z} — {@code advance_sound_chain}. On channel {@code channel}:
+     * play its chainNext (bank column 6) when set; else, for an ended
+     * music-context channel, re-request its id — or a random OTHER member of its
+     * group (rerolled until different). Returns whether it chained. Quirk kept:
+     * the channel row is read before the negative guard, so a negative index
+     * crashes exactly as retail's array access does.
+     */
+    public static boolean advance_sound_chain(int channel) {
+        boolean chained = false;
+        int logical_id = sound_channels[channel][0];
+        if (channel >= 0) {
+            int flags = sound_bank[channel][4];
+            boolean music = (flags >> 3 & 1) == 1;
+            boolean ended = sound_channel_state[channel] == 2;
+            if (sound_bank[channel][6] > 0) {
+                sound_channel_state[channel] = 2;
+                request_sound(sound_bank[channel][6]);
+                return true;
+            }
+            if (music && ended) {
+                int chosen = logical_id;
+                if (sound_bank[channel][5] >= 0) {
+                    int group = sound_bank[channel][5];
+                    java.util.Vector members = new java.util.Vector(1, 1);
+                    for (int i = 0; i < sound_channel_count; ++i) {
+                        if (sound_bank[channel][5] < 0
+                                || sound_bank[i][5] != group
+                                || logical_id == sound_bank[i][0]) continue;
+                        members.addElement(new Integer(sound_bank[i][0]));
+                    }
+                    int size = members.size();
+                    if (size > 1) {
+                        while (chosen == logical_id) {
+                            chosen = ((Integer) members.elementAt(random_below(size))).intValue();
+                        }
+                    }
+                }
+                if (chosen < 0) {
+                    chosen = sound_bank[channel][0];
+                }
+                sound_channel_state[channel] = 2;
+                request_sound(chosen);
+                chained = true;
+            }
+        }
+        return chained;
+    }
+
+    /**
+     * {@code HG.m:(I)V} — {@code request_sound}. Gate the play by the game
+     * context (music-context sounds need context 1/5; others need context 2, a
+     * file-0 row, or context 5; context 0 blocks everything), optionally pick a
+     * random member of the sound's group (self included, one draw), then route
+     * through the ticker (async/in-game — starting it on demand) or play
+     * directly; a non-playing channel is marked pending (4).
+     */
     public static void request_sound(int id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.m:(I)V");
+        int channel;
+        if (id >= 0 && (channel = channel_for_sound(id)) >= 0) {
+            int flags = sound_bank[channel][4];
+            if ((flags >> 3 & 1) == 1 && !test_context(1) && !test_context(5)
+                    || (flags >> 3 & 1) != 1
+                            && !test_context(2)
+                            && sound_bank[channel][1] != 0
+                            && !test_context(5)
+                    || test_context(0)) {
+                return;
+            }
+            boolean async = (flags >> 2 & 1) == 1 || in_game;
+            int chosen = id;
+            if (sound_bank[channel][5] >= 0) {
+                java.util.Vector members = new java.util.Vector(1, 1);
+                int group = sound_bank[channel][5];
+                for (int i = 0; i < sound_channel_count; ++i) {
+                    if (sound_bank[channel][5] < 0 || sound_bank[i][5] != group) continue;
+                    members.addElement(new Integer(sound_bank[i][0]));
+                }
+                int size = members.size();
+                if (size > 1) {
+                    chosen = ((Integer) members.elementAt(random_below(size))).intValue();
+                }
+            }
+            id = chosen;
+            boolean play = true;
+            if (audio_no_restart_playing && sound_channel_state[channel] == 0) {
+                play = false;
+            }
+            if (play) {
+                if (async) {
+                    if (!BackgroundTicker.thread_running) {
+                        ticker_thread = new BackgroundTicker();
+                        ticker_thread.start();
+                    }
+                    BackgroundTicker.enqueue_command(id);
+                } else {
+                    play_or_defer_sound(id);
+                }
+                if (sound_channel_state[channel] != 0) {
+                    sound_channel_state[channel] = 4;
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code HG.u:(I)V} — {@code play_or_defer_sound}. Paused: drop. Defer mode:
+     * park the id in {@link #deferred_sound_id} unless a higher-priority id is
+     * already parked. Otherwise start it now.
+     */
+    public static void play_or_defer_sound(int id) {
+        if (!audio_paused) {
+            if (audio_defer_mode) {
+                boolean park = true;
+                if (deferred_sound_id >= 0) {
+                    int parked_channel = channel_for_sound(deferred_sound_id);
+                    int new_channel = channel_for_sound(id);
+                    int parked_priority = sound_bank[parked_channel][3];
+                    int new_priority = sound_bank[new_channel][3];
+                    boolean loses;
+                    if (sound_priority_ties_win) {
+                        loses = new_priority < parked_priority;
+                    } else {
+                        loses = new_priority <= parked_priority;
+                    }
+                    if (loses) {
+                        park = false;
+                    }
+                }
+                if (park) {
+                    deferred_sound_id = id;
+                    return;
+                }
+            } else {
+                start_sound(id);
+            }
+        }
+    }
+
+    /** {@code HG.a:()V} — {@code flush_deferred_sound}: start and clear the parked id. */
+    public static void flush_deferred_sound() {
+        if (deferred_sound_id >= 0) {
+            boolean unused = false; // dead local — present in the original bytecode
+            start_sound(deferred_sound_id);
+            deferred_sound_id = -1;
+        }
+    }
+
+    /**
+     * {@code HG.p:()V} — {@code pause_all_sounds}. Record the pause start (once),
+     * then stop every playing/pending channel, remembering its id and marking it
+     * paused (3).
+     */
+    public static void pause_all_sounds() {
+        if (!audio_paused) {
+            audio_pause_started_ms = System.currentTimeMillis();
+        }
+        audio_paused = true;
+        for (int i = 0; i < sound_channel_count; ++i) {
+            int id;
+            if (sound_channel_state[i] != 0 && sound_channel_state[i] != 4) continue;
+            sound_resume_id[i] = id = sound_channels[i][0];
+            stop_sound(id);
+            sound_channel_state[i] = 3;
+        }
+    }
+
+    /**
+     * {@code HG.f:()V} — {@code resume_all_sounds}. For each paused channel,
+     * shift its armed expiry by the elapsed pause (in game) and re-request it.
+     */
+    public static void resume_all_sounds() {
+        audio_paused = false;
+        for (int i = 0; i < sound_channel_count; ++i) {
+            if (sound_channel_state[i] != 3) continue;
+            int id = sound_resume_id[i];
+            if (in_game) {
+                long now = System.currentTimeMillis();
+                long gap = now - audio_pause_started_ms;
+                if (sound_expiry_ms[i] > 0L) {
+                    sound_expiry_ms[i] = sound_expiry_ms[i] + gap;
+                }
+            }
+            request_sound(id);
+        }
+    }
+
+    /**
+     * {@code HG.h:(I)I} — {@code channel_for_sound}. The channel whose
+     * allocation (column 0) matches the id, else the bank row whose logical id
+     * matches, else -1.
+     */
+    public static int channel_for_sound(int id) {
+        int found = -1;
+        for (int i = 0; i < sound_channel_count; ++i) {
+            if (sound_channels[i][0] != id) continue;
+            found = i;
+            break;
+        }
+        if (found == -1) {
+            for (int i = 0; i < sound_channel_count; ++i) {
+                if (sound_bank[i][0] != id) continue;
+                found = i;
+                break;
+            }
+        }
+        return found;
+    }
+
+    /** {@code HG.b:(I)I} — {@code sound_state}: the channel-state byte for an id, -1 if none. */
+    public static int sound_state(int id) {
+        int channel = channel_for_sound(id);
+        byte state = -1;
+        if (channel >= 0) {
+            state = sound_channel_state[channel];
+        }
+        return state;
+    }
+
+    /**
+     * {@code HG.a:(II)V} — {@code set_context}. Write the context register with
+     * mutual exclusion among slots 1/2/5 (slot 0 clears them all); values other
+     * than 0/1 are ignored.
+     */
+    public static void set_context(int slot, int value) {
+        if (slot < -1 || slot >= context_register.length || value != 0 && value != 1) {
+            return;
+        }
+        if (slot == 1 && value == 1) {
+            context_register[1] = 1;
+            context_register[2] = 0;
+            context_register[5] = 0;
+            return;
+        }
+        if (slot == 2 && value == 1) {
+            context_register[1] = 0;
+            context_register[2] = 1;
+            context_register[5] = 0;
+            return;
+        }
+        if (slot == 0 && value == 1) {
+            context_register[1] = 0;
+            context_register[2] = 0;
+            context_register[5] = 0;
+            return;
+        }
+        if (slot == 5 && value == 1) {
+            context_register[1] = 0;
+            context_register[2] = 0;
+            context_register[5] = 1;
+            return;
+        }
+        context_register[slot] = (byte) value;
+    }
+
+    /** {@code HG.b:(I)Z} — {@code test_context}: slot 0 means none of 1/2/5 set. */
+    public static boolean test_context(int slot) {
+        if (slot < -1 || slot >= context_register.length) {
+            return false;
+        }
+        if (slot == 0) {
+            return context_register[1] == 0
+                    && context_register[2] == 0
+                    && context_register[5] == 0;
+        }
+        return context_register[slot] == 1;
+    }
+
+    /** {@code HG.e:(I)I} — {@code random_below}: a shell RNG draw below n. */
+    public static int random_below(int n) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:(I)I");
+    }
+
+    // -----------------------------------------------------------------------
+    // Menu surface the input controller (c.Y) drives — bodies pending.
+    // -----------------------------------------------------------------------
+
+    /** {@code HG.a:S} — the current menu/screen id (-1 none). */
+    public static short current_menu_id = -1;
+
+    /** {@code HG.a:I} (int) — the inventory screen's active category 0..5. */
+    public static int inventory_category;
+
+    /** {@code HG.c:I} — the selected row's resolved item slot index. */
+    public static int selected_item_ref;
+
+    /** {@code HG.b:[I} — the item/entity row the info/detail screen shows. */
+    public static int[] info_subject_item;
+
+    /** {@code HG.d:Ljava/lang/String;} — the info/detail screen's title text. */
+    public static String info_title;
+
+    /** {@code HG.B:I} — the shop/container row index handed to the take/buy action (low). */
+    public static int shop_row_B;
+
+    /** {@code HG.m:I} (int) — the stats screen's page 0..3. */
+    public static int stats_page;
+
+    /** {@code HG.h:I} (int) — the settings screen's page 1..2 (behavioral name, low). */
+    public static int settings_page_h;
+
+    /** {@code HG.s:I} — field 1 of the FIRST menu row when it is an action override (-1 none). */
+    public static int menu_row2_f1 = -1;
+
+    /** {@code HG.E:I} — field 1 of the FIRST row-3 action override (-1 none). */
+    public static int menu_row3_f1 = -1;
+
+    /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
+    public static boolean screen_tabs_visible;
+
+    /** {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}. NOT YET RECOVERED. */
+    public static void paint_menu(javax.microedition.lcdui.Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(Graphics)V");
+    }
+
+    /** {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher. NOT YET RECOVERED. */
+    public static void menu_action(int action) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.q:(I)V");
+    }
+
+    /** {@code HG.i:()V} — {@code select_menu_row}. NOT YET RECOVERED. */
+    public static void select_menu_row() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:()V");
+    }
+
+    /** {@code HG.n:()V} — {@code menu_back}. NOT YET RECOVERED. */
+    public static void menu_back() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:()V");
+    }
+
+    /** {@code HG.o:()V} — {@code navigate_up}. NOT YET RECOVERED. */
+    public static void navigate_up() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:()V");
+    }
+
+    /** {@code HG.e:()V} — {@code navigate_down}. NOT YET RECOVERED. */
+    public static void navigate_down() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:()V");
+    }
+
+    /** {@code HG.a:(I)V} — rebuild the given menu's rows (behavioral name). NOT YET RECOVERED. */
+    public static void rebuild_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)V");
+    }
+
+    /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
+    public static int random_in_range(int lo, int hi) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(II)I");
     }
 
     /** {@code HG.g:(I)V} — {@code set_menu_state}. */
@@ -318,8 +1499,44 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.commandAction");
     }
 
-    /** {@code HG.playerUpdate:(...)V} — NOT YET RECOVERED. */
-    public void playerUpdate(Player player, String event, Object eventData) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.playerUpdate");
+    /**
+     * {@code HG.playerUpdate} — the {@code PlayerListener} callback. Outside the
+     * game and unpaused: find the reporting player's channel (it must be
+     * PLAYING) and, on {@code "stopped"} / {@code "endOfMedia"}, stop it — the
+     * end of media also marks the channel ended and advances its chain. The
+     * event comparison is REFERENCE equality against the interned constant,
+     * exactly as the original compares the MMAPI constant object.
+     */
+    public final void playerUpdate(Player player, String event, Object eventData) {
+        if (!in_game && !audio_paused) {
+            int id;
+            int player_index = -1;
+            for (id = 0; id < sound_channel_count; ++id) {
+                Player candidate = (Player) sound_players[id];
+                if (player != candidate) continue;
+                player_index = id;
+                break;
+            }
+            id = -1;
+            int channel = -1;
+            for (int i = 0; i < sound_channel_count; ++i) {
+                int pi = sound_channels[i][2];
+                if (player_index != pi || sound_channel_state[i] != 0) continue;
+                id = sound_channels[i][0];
+                channel = channel_for_sound(id);
+                break;
+            }
+            if (channel >= 0) {
+                if (event == "stopped") {
+                    stop_sound(id);
+                    return;
+                }
+                if (event == "endOfMedia") {
+                    stop_sound(id);
+                    sound_channel_state[channel] = 2;
+                    advance_sound_chain(channel);
+                }
+            }
+        }
     }
 }

@@ -61,6 +61,18 @@ impl<'ast> Visit<'ast> for BodyNodes {
         visit::visit_block(self, node);
     }
 
+    // A STATEMENT-position macro (`input_boundary!(...)`, `unimplemented!`,
+    // `panic!`) is not an `Expr::Macro`, so without this arm it produced ZERO
+    // semantic nodes and could sit inside a "fully crosswalked" body without
+    // demanding a pairing decision (crosswalk finding G-12). Retain the full
+    // token payload, exactly as expression macros do.
+    fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+        if let syn::Stmt::Macro(statement) = node {
+            self.push("MACRO", statement.mac.to_token_stream());
+        }
+        visit::visit_stmt(self, node);
+    }
+
     fn visit_local(&mut self, node: &'ast syn::Local) {
         self.push("LOCAL", node.pat.to_token_stream());
         visit::visit_local(self, node);
