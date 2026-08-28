@@ -471,6 +471,25 @@ Port bottom-up so a callee is always already ported; consult
   `build_item_compare_lines` (`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/
   `a(IIII)`) — the armour half is ported; weapon deferred to inc-37. The `f26d` title
   chrome render rides the inc-30 collapsed header sub-chrome (D50).
+- **Increment 37-B — the entity SPAWN/DESPAWN/MOVE script opcodes (39/40/42/43/44/74).**
+  Three new `c.b` overloads resolved by **`javap` descriptor** (R10, the `c.b` letter
+  collides across many descriptors): `resolve_instance` (`c.b:(II)[I`, jadx `m54b`, HIGH —
+  the per-category instance-table switch `0..7 → c.i/n/f115l/f121y/f122f/f116d/q/f118x`,
+  distinct from `pick_object_at_tile` `c.a:(II)[I`), `reposition_npc` (`c.b:(III)V`, jadx
+  `m100b`, HIGH — unlink/move/relink NPC `i2` + the `0x20` patrol tail), and
+  `commit_patrol_path` (`c.b:(I)V`, jadx `m81b`, MEDIUM — the `f123b` patrol-path build, a
+  BOUNDARY shared with the `c.m80g` pathfinding success). Six 1-D `[I` **story masks** the
+  spawn opcode reads are pinned by descriptor apart from their same-letter 2-D `[[I`
+  instance tables + scalar/boolean siblings: `level_bitmask_m/t/o/k/p/j` (`c.M/t/O/K/p/J:[I`,
+  MEDIUM), joining the existing `enemies_killed_mask` (`c.s:[I`). The opcode-39 suppression
+  **polarity was taken from the `javap -c` bytecode** (`c.g:([II)V` offsets 3000–3153) — the
+  jadx decompile's inverted empty-body form is wrong. Reused ported helpers over the ONE
+  owner (R4): `link_entity`/`unlink_entity`/`place_entity`/`register_in_occupancy_grid`/
+  `entity_descriptor`/`entity_def_type_is_hostile` (`c.j`). `link_entity` (`a.a:([I)V`) and
+  `entity_def_type_is_hostile` promoted to `pub(crate)`. `validate_symbols --check` = **546**
+  named members. **Boundaries retired:** the `script_opcode_boundary` for 39/40/42/43/44/74.
+  **Still boundaries:** opcode 47 (the entity CULL/consume — `a.b():I`/`a.a(I):V`/`c.c(II):V`)
+  and the `m81b` patrol-path commit (opcode 43's live-creature reposition tail).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
