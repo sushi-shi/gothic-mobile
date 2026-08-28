@@ -143,6 +143,24 @@ the pause/inventory/message screens, campaign/quests, full save/load, endings,
 ranged combat; and the reference-gated flip blits (D23/D38) once a frame oracle
 is stood up. Then Phase 4 (the modern idiomatic engine) and Phase 5 (packaging).
 
+## 2026-08-28 — PLAYABLE: the native window walks a live New Game
+
+`apps/gothic-linux`'s `GameHost` drives `main_loop_tick` per frame: boot → real menu
+→ New Game → enter map 13 → **hold a movement key and the character walks** through a
+real, animated, camera-following, HUD'd world (`just native-smoke` proves the world
+advances across frames + the player's world-X moves; proven red by a frozen host).
+Run it: `cargo run -p gothic-linux -- --jar _originals/<baseline>`. The common
+walk/fight path is fully live; pause/inventory/dialogue/save-load still hit
+boundaries. Two cross-seam bugs from the camera+host merge were caught by the seam
+gates and fixed (HUD reticle/marker now skip like D38 instead of panicking on
+target-lock; `is_real_frame` keys on distinct-colour richness, not `white==0`).
+
+Next: the bitmap-atlas TEXT layer (D25) — the game's own font-atlas string rendering
+— which makes all text appear (menu labels, HUD numbers, tooltips, dialogue), then
+the pause/message/inventory screens + `run_script_action` (dialogue/quests), ranged
+combat, save/load, endings; then the reference-gated flip blits (D23/D38), Phase 4
+(modern engine), Phase 5 (packaging).
+
 ## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,
