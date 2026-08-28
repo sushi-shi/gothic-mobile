@@ -153,9 +153,9 @@ pub fn paint(g: &mut Game, gfx: &mut Graphics) {
         // if (HG.l)
         crate::shell_paint::paint_menu(g, gfx); // HG.a(graphics)
         if !g.canvas.paused {
-            // if (!y)
-            if g.canvas.quick_menu_open {
-                paint_boundary!("c.paint: quick-menu overlay c.u(graphics)");
+            // if (!y): `if (q) c.u; if (t) c.l;` (q = in_conversation, t = message box).
+            if g.canvas.in_conversation {
+                paint_conversation(g, gfx); // c.u(graphics)
             }
             if g.canvas.in_message_box {
                 paint_message_box(g, gfx); // c.l(graphics)
@@ -470,23 +470,180 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
         }
     }
     // The HUD tail (jadx-exact): `if (!HG.f39l) { if (ae==-1) o(g); e(g); c(g);
-    // if (f221q) u(g) else if (f242j) b(g); if (f206t) l(g); }` then setClip.
+    // if (q) u(g) else if (j) b(g); if (t) l(g); }` then setClip. (`q` =
+    // in_conversation, `j` = quick_menu_open, `t` = in_message_box.)
     if !g.shell.hud_overlay_active {
         if g.canvas.combat_target == -1 {
             hud_target_marker(g, gfx); // c.o(graphics)
         }
         hud_target_reticle(g, gfx); // c.e(graphics)
         paint_gameplay_hud(g, gfx); // c.c(graphics)
-                                    // The quick-menu (`c.u`) / quick-item (`c.b(graphics)`) / message-box (`c.l`)
-                                    // OVERLAY screens — unported and dormant on the common in-world frame.
-        if g.canvas.quick_menu_open {
-            paint_boundary!("render_world tail: quick-menu/quick-item overlay c.u/c.b(graphics)");
+        if g.canvas.in_conversation {
+            paint_conversation(g, gfx); // c.u(graphics)
+        } else if g.canvas.quick_menu_open {
+            // The quick-ITEM overlay (`c.b(graphics)`) — unported, dormant on the
+            // common in-world frame.
+            paint_boundary!("render_world tail: quick-item overlay c.b(graphics)");
         }
         if g.canvas.in_message_box {
             paint_message_box(g, gfx); // c.l(graphics)
         }
     }
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+}
+
+/// The conversation backdrop `c.a:(Graphics,ZZZI)V` — a full-screen decorative frame
+/// (an `F[3]` screen fill, the border sprites 146/138/147, the bevel rects, and the
+/// speaker portrait `portrait`). Collapsed to a documented no-op (the D6/D28
+/// subsystem-collapse pattern): it is a large unmodeled HUD-chrome paint whose pixels
+/// nothing ported reads, and its portrait/`c.m`/`c.a(Z)` reaches are unmodeled. The
+/// conversation TEXT + the speaker name bar still paint over the world frame beneath,
+/// so the dialogue line renders.
+fn paint_conversation_backdrop(_g: &mut Game, _gfx: &mut Graphics, _portrait: i32) {
+    // c.a(graphics, false, false, false, portrait) — collapsed (D-note).
+}
+
+/// `c.t:(Graphics)V` — `paint_conversation_reading`. Paint the current dialogue line:
+/// set the text region (9) view bounds, draw the word-wrapped `conversation_text`
+/// there (font 2), then the "more text" continuation chevron (sprite 154, identity +
+/// its transform-2 mirror). Shape (R8): the `by * len + 10` line advance.
+fn paint_conversation_reading(g: &mut Game, gfx: &mut Graphics) {
+    let (aj, au, r, z) = (
+        g.canvas.conversation_region_x,
+        g.canvas.conversation_region_y,
+        g.canvas.conversation_region_w,
+        g.canvas.conversation_region_h,
+    );
+    crate::canvas::set_scroll_region_view(g, 9, aj, au, r, z); // c.a(9, aj, au, r, z)
+    let lines = g.canvas.conversation_text.clone();
+    crate::text::draw_text_lines(g, gfx, &lines, 9, 2); // c.a(b, 9, 2, graphics)
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    // int n = au + by * b.length + 10 + g[29];   (g[29] = font_offset_table[29])
+    let n = au
+        .wrapping_add(by.wrapping_mul(lines.len() as i32))
+        .wrapping_add(10)
+        .wrapping_add(g.canvas.font_offset_table[29] as i32);
+    gfx.set_clip(aj, au, r, z.wrapping_sub(1));
+    draw_sprite_frame(g, gfx, ishr(g.canvas.screen_width, 1), n, 154, 0);
+    draw_sprite_frame_t(g, gfx, ishr(g.canvas.screen_width, 1), n, 154, 0, 0, 2);
+}
+
+/// `c.a:(Graphics,ILjava/lang/String;)V` — `paint_conversation_header`, the speaker
+/// name bar: an `F[8]` fill + `F[6]`/`F[5]` bevel rects across the bottom, the two
+/// corner sprites (152, one transform-2 mirrored → D23 no-op), then the name `string`
+/// centred in scroll region 10 (font 2). Numeric shape (R8): the `b[1518]+b[1386]-1`
+/// width, the `(b[1387]+b[1607]-n4) >> 1` vertical inset.
+fn paint_conversation_header(g: &mut Game, gfx: &mut Graphics, _portrait: i32, string: &str) {
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    let n2 = (g.canvas.sprite_meta[1518] as i32)
+        .wrapping_add(g.canvas.sprite_meta[1386] as i32)
+        .wrapping_sub(1);
+    let n3 = ac.wrapping_sub(n2).wrapping_sub(1);
+    let n4 = by.wrapping_add(5).wrapping_add(5);
+    // n5 = l - n4 - ((b[1387] + b[1607] - n4) >> 1);
+    let inner = (g.canvas.sprite_meta[1387] as i32)
+        .wrapping_add(g.canvas.sprite_meta[1607] as i32)
+        .wrapping_sub(n4);
+    let n5 = l.wrapping_sub(n4).wrapping_sub(ishr(inner, 1));
+    gfx.set_color(g.canvas.color_palette[8]); // F[8]
+    gfx.fill_rect(n2, n5, n3, n4);
+    gfx.set_color(g.canvas.color_palette[6]); // F[6]
+    gfx.draw_rect(
+        n2,
+        n5.wrapping_add(1),
+        n3.wrapping_sub(1),
+        n4.wrapping_sub(1),
+    );
+    gfx.set_color(g.canvas.color_palette[5]); // F[5]
+    gfx.draw_rect(n2, n5, n3.wrapping_sub(1), n4.wrapping_sub(1));
+    draw_sprite_frame(g, gfx, n2, n5, 152, 0);
+    draw_sprite_frame_t(g, gfx, ac.wrapping_sub(1), n5, 152, 0, 0, 2);
+    crate::canvas::set_scroll_region_bounds(
+        g,
+        10,
+        n2.wrapping_add(4),
+        n5.wrapping_add(4),
+        n3.wrapping_sub(8),
+        n4.wrapping_sub(8),
+        156,
+    );
+    crate::text::draw_text_line(g, gfx, string, 10, 2); // c.a(string, 10, 2, graphics)
+}
+
+/// `c.u:(Graphics)V` — `paint_conversation`, the scrolling-dialogue overlay. In the
+/// reading mode (`!conversation_choice_mode`) it paints the wrapped dialogue line
+/// ([`paint_conversation_reading`], `c.t`), the speaker name bar
+/// ([`paint_conversation_header`], `c.a(G,int,String)` with the name
+/// `localized_text(conversation_name_id)`), and the scroll indicators (sprites
+/// 160/136/149). The choice-list mode (`conversation_choice_mode`, `B`) paints the
+/// selectable choices (`c.s`) — a recorded boundary until the choice subsystem lands
+/// (a narration line never enters it). The decorative backdrop (`c.a(Graphics,ZZZI)`)
+/// is collapsed. Shape (R8): the `(n - s) >> 1` chevron y, the two `idiv` sprite gaps.
+fn paint_conversation(g: &mut Game, gfx: &mut Graphics) {
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_clip(0, 0, ac, l);
+    let mut bl = false;
+    let mut bl2 = false;
+    let portrait = if g.canvas.conversation_choice_mode {
+        126
+    } else {
+        g.canvas.conversation_speaker
+    };
+    paint_conversation_backdrop(g, gfx, portrait);
+    let (aj, au, r, z) = (
+        g.canvas.conversation_region_x,
+        g.canvas.conversation_region_y,
+        g.canvas.conversation_region_w,
+        g.canvas.conversation_region_h,
+    );
+    gfx.set_clip(aj, au, r, z.wrapping_sub(1));
+    gfx.set_color(g.canvas.color_palette[5]); // F[5]
+    let n = java_div(
+        g.canvas.sprite_meta[1639] as i32,
+        g.canvas.sprite_meta[1644] as i32,
+    )
+    .unwrap(); // b[1639]/b[1644]
+    let s = g.canvas.sprite_meta[1640] as i32; // b[1640]
+    let mut n2 = au.wrapping_add(z).wrapping_add(3);
+    if g.canvas.conversation_choice_mode {
+        paint_boundary!("c.u B-mode: the choice list c.s(graphics) + its header/arrows");
+    }
+    paint_conversation_reading(g, gfx); // c.t(graphics)
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    // int n3 = b.length * by + f[109];  (f[109] = scroll_region_table[9*11+10])
+    let n3 = (g.canvas.conversation_text.len() as i32)
+        .wrapping_mul(by)
+        .wrapping_add(g.canvas.scroll_region_table[109] as i32);
+    let s2 = g.canvas.font_offset_table[29] as i32; // g[29]
+    if s2 > z.wrapping_sub(n3) {
+        bl = true;
+    }
+    if s2 < 0 {
+        bl2 = true;
+    }
+    gfx.set_clip(0, 0, ac, l);
+    if !g.canvas.conversation_choices.is_empty() {
+        draw_sprite_frame(g, gfx, aj.wrapping_add(r).wrapping_sub(s), n2, 160, 0);
+    }
+    draw_sprite_frame(
+        g,
+        gfx,
+        ishr(g.canvas.sprite_meta[1606] as i32, 1),
+        l,
+        136,
+        3,
+    );
+    let name = crate::shell_localization::localized_text(g, g.canvas.conversation_name_id);
+    paint_conversation_header(g, gfx, g.canvas.conversation_speaker, &name); // c.a(graphics, an, HG.a(c.n))
+    gfx.set_clip(0, 0, ac, l);
+    n2 = n2.wrapping_add(ishr(n.wrapping_sub(s), 1)); // n2 += (n - s) >> 1
+    if bl2 {
+        draw_sprite_frame(g, gfx, ishr(ac, 1).wrapping_sub(n), n2, 149, 0);
+    }
+    if bl {
+        draw_sprite_frame(g, gfx, ishr(ac, 1), n2, 149, 1);
+    }
 }
 
 /// Read the z-sort **next** link of entity `n` — the signed short in the high 16

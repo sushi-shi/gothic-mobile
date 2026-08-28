@@ -1014,6 +1014,61 @@ pub struct GameCanvas {
     /// Both 54 and 55 are recorded boundaries; the decode write is ported for
     /// faithful PC bookkeeping. Behavioral home (low).
     pub script_scratch_ah: i32,
+
+    // --- the CONVERSATION screen (the scrolling dialogue: c.a(II[I) start /
+    //     c.u/c.t paint / the c.Y `U` handler / c.H advance, increment 29). The
+    //     conversation shows a speaker portrait + word-wrapped dialogue line and,
+    //     when the script has offered choices, a selectable list. Opcode 50 opens it
+    //     (blocking its script slot); advancing re-arms the slot so the script runs
+    //     the next line. New owner homes (behavioral, D-note, NOT symbols.toml). ---
+    /// `c.b: [Ljava/lang/String;` — the current dialogue line, `word_wrap`ped to the
+    /// region width. Distinct from `c.b: [[B` (the script pool / placement_blobs),
+    /// `c.b: [[I`, `c.b: I`, `c.b: J`, same obf letter.
+    pub conversation_text: Vec<String>,
+    /// The `String[]` elements of the Java Object-Vector `HG.a`/`c.a` — the dialogue
+    /// CHOICES (each a word-wrapped line block). Java stores heterogeneous objects in
+    /// one `Vector` (a `String` per menu label, a `String[]` per dialogue choice);
+    /// Rust cannot, so this typed view holds the `String[]` elements and
+    /// [`Self::info_lines`](GameShell::info_lines) the `String` ones. The two are
+    /// never live at once (a conversation vs a menu screen). Empty for a choiceless
+    /// narration line — the increment-29 headline path.
+    pub conversation_choices: Vec<Vec<String>>,
+    /// `c.B: Z` — the choice-list mode (`false` = read the line, `true` = pick a
+    /// choice). Distinct from `c.B: I` (script global 1), same obf letter.
+    pub conversation_choice_mode: bool,
+    /// `c.az: I` — the selected choice / scroll line index. `0` for a narration line.
+    /// Distinct from the script-compare static `c.az` read by opcodes 51/55 (same
+    /// obf letter — those opcodes are boundaries this increment).
+    pub conversation_choice_index: i32,
+    /// `c.i: I` — the vertical sub-pixel scroll offset of the text window. Distinct
+    /// from `c.i: Ljava/lang/String;`/`c.i:(…)` methods, same obf letter.
+    pub conversation_scroll_i: i32,
+    /// `c.G: I` — the total pixel height of the scrolled content. Distinct from
+    /// `c.G:()V` (`reset_sprite_caches`), same obf letter.
+    pub conversation_content_height: i32,
+    /// `c.an: I` — the speaker portrait sprite id (opcode 50's first operand).
+    pub conversation_speaker: i32,
+    /// `c.aj: I` / `c.au: I` — the text region's top-left (`compute_conversation_region`,
+    /// `c.r`). `au` distinct from `c.au`(?)/methods.
+    pub conversation_region_x: i32,
+    pub conversation_region_y: i32,
+    /// `c.r: I` — the text region width. Distinct from `c.r: Z` (`info_overlay_open`)
+    /// and `c.r: [[I` (`def_r`), same obf letter.
+    pub conversation_region_w: i32,
+    /// `c.z: I` — the text region (window) height. Distinct from `c.z: [I` (the
+    /// message-box resume slot) and `c.z:()V`, same obf letter.
+    pub conversation_region_h: i32,
+    /// `c.c: [I` — a reference to the owning active-script slot (Java `c = nArray`),
+    /// modeled as the slot index (the row lives in [`Self::active_scripts`], one
+    /// owner, R4). `None` = no conversation. Distinct from the many other `c.c`.
+    pub conversation_slot: Option<usize>,
+    /// `c.b: J` — the earliest wall-clock ms at which a fire press may advance
+    /// (`now + 500`, or `-1` for no delay). Distinct from the other `c.b` members.
+    pub conversation_advance_after: i64,
+    /// `c.b: I` — the interaction mode the conversation setup consults (`== 1` +
+    /// an interaction target derives the speaker name). `0` on the script path.
+    /// Behavioral home (low). Distinct from the other `c.b` members.
+    pub interaction_mode_b: i32,
 }
 
 // ===========================================================================

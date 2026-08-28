@@ -25,7 +25,7 @@
 //! plus `(e<<4)+i` in the paused cheat arm (a recorded boundary here);
 //! `action_row_index` is `[iinc]`; `is_action` is `[]`.
 
-use gothic_jvm::Clock;
+use gothic_jvm::{ishr, Clock};
 
 use crate::game::Game;
 
@@ -291,7 +291,7 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                     input_boundary!("Y quick-item menu handler (B)");
                 }
             } else {
-                input_boundary!("Y conversation handler (U)");
+                conversation_input(g, clock); // U()
             }
         } else {
             message_box_input(g); // af()
@@ -464,6 +464,61 @@ fn world_case6_input(g: &mut Game) {
 /// unmodeled shop-quantity state — is a recorded boundary (R10); a plain box never
 /// sets it. Always ends with `reset_key_release_state` (`A()`). Numeric shape (R8):
 /// `[iadd, isub]` — the boundary's `f216O++`/`--`; the dismiss path is arithmetic-free.
+/// `c.U:()V` — `conversation_input`, the `Y` conversation arm. Reading-mode controls
+/// (a choiceless narration line — the increment-29 headline): FIRE / soft
+/// (`a(80)`/`a(65)`) advances the line ([`conversation_advance`](crate::canvas::conversation_advance),
+/// `c.H`) once the grace timer (`conversation_advance_after`) has elapsed; UP
+/// (`a(55)`) / DOWN (`a(60)`) scroll the text (`font_offset_table[29]` = `g[29]`, ±
+/// the font-2 line height); LEFT (`a(61)`) / RIGHT (`a(62)`) leave / enter the choice
+/// list when the script offered choices. The choice-list-mode scroll/select arms
+/// (`conversation_choice_mode`, `B`) reach the unported choice subsystem and are
+/// recorded boundaries (a narration line never sets `B`). Ends with
+/// `reset_key_release_state` (`c.A`).
+fn conversation_input(g: &mut Game, clock: &dyn Clock) {
+    // if (a(80) || a(65)) { if (B || a.isEmpty()) { if (b<0 || now>=b) H(); } else B=true; }
+    if is_action(g, 80) || is_action(g, 65) {
+        if g.canvas.conversation_choice_mode || g.canvas.conversation_choices.is_empty() {
+            if g.canvas.conversation_advance_after < 0
+                || clock.current_time_millis() >= g.canvas.conversation_advance_after
+            {
+                crate::canvas::conversation_advance(g); // c.H()
+            }
+        } else {
+            g.canvas.conversation_choice_mode = true; // B = true (enter the choice list)
+        }
+    }
+    // if (a(55)) { if (B) {choice scroll} else { g[29] += lineH; } }
+    if is_action(g, 55) {
+        if g.canvas.conversation_choice_mode {
+            input_boundary!("U choice-mode scroll-up (c.a(55) B branch)");
+        }
+        let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+        g.canvas.font_offset_table[29] =
+            (g.canvas.font_offset_table[29] as i32).wrapping_add(by) as i16;
+    }
+    // if (a(60)) { if (B) {choice scroll} else { g[29] -= lineH; } }
+    if is_action(g, 60) {
+        if g.canvas.conversation_choice_mode {
+            input_boundary!("U choice-mode scroll-down (c.a(60) B branch)");
+        }
+        let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+        g.canvas.font_offset_table[29] =
+            (g.canvas.font_offset_table[29] as i32).wrapping_sub(by) as i16;
+    }
+    // if (B && a(61)) B = false;
+    if g.canvas.conversation_choice_mode && is_action(g, 61) {
+        g.canvas.conversation_choice_mode = false;
+    }
+    // if (!B && a(62) && !a.isEmpty()) B = true;
+    if !g.canvas.conversation_choice_mode
+        && is_action(g, 62)
+        && !g.canvas.conversation_choices.is_empty()
+    {
+        g.canvas.conversation_choice_mode = true;
+    }
+    crate::canvas::reset_key_release_state(g); // A()
+}
+
 fn message_box_input(g: &mut Game) {
     // if (a(80) && L != 106) { f206t = false; f207A = false; HG.q(L); }
     if is_action(g, 80) && g.canvas.soft_key_left_action != 106 {

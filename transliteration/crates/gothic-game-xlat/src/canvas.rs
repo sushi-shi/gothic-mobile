@@ -345,6 +345,159 @@ pub fn set_font_slot(g: &mut Game, i2: i32, i3: i32, i4: i32) {
     t[(i2.wrapping_mul(3).wrapping_add(2)) as usize] = 0;
 }
 
+/// `c.a:(IIIII)V` — set scroll region `n`'s current *view* bounds (cols 6..=9 of its
+/// 11-short record: x, y, w, h). The conversation paint (`c.t`/`c.s`) sets the text
+/// region (9) / choice region (10) this way each frame. Shape `[imul,iadd,i2s]×4`.
+pub fn set_scroll_region_view(g: &mut Game, n: i32, x: i32, y: i32, w: i32, h: i32) {
+    let t = &mut g.canvas.scroll_region_table;
+    t[(n.wrapping_mul(11).wrapping_add(6)) as usize] = x as i16;
+    t[(n.wrapping_mul(11).wrapping_add(7)) as usize] = y as i16;
+    t[(n.wrapping_mul(11).wrapping_add(8)) as usize] = w as i16;
+    t[(n.wrapping_mul(11).wrapping_add(9)) as usize] = h as i16;
+}
+
+/// `c.b:(II)V` — set scroll region `n`'s col-10 short (the region's scroll-limit /
+/// pad). Shape `[imul,iadd,i2s]`.
+pub fn set_scroll_region_pad(g: &mut Game, n: i32, v: i32) {
+    let t = &mut g.canvas.scroll_region_table;
+    t[(n.wrapping_mul(11).wrapping_add(10)) as usize] = v as i16;
+}
+
+/// `c.r:()V` — `compute_conversation_region`. Derive the dialogue text region from
+/// the portrait-frame corner sprites (`sprite_meta[1617/1622/1618/1623]`) and the
+/// frame margins (`[1607]`/`[1387]`) inside the screen (`aC`×`l`): the origin
+/// (`aj`,`au`) inset by 8/5 and the window (`r`×`z`) inside the margins; the speaker
+/// name id `n` resets to -1. Numeric shape (R8): the two `idiv`s, the `>>1`, the
+/// `2*aj+16` / `…+2*au+9` insets. The `r`/`z` use the pre-inset `aj`/`au`.
+pub fn compute_conversation_region(g: &mut Game) {
+    let b = &g.canvas.sprite_meta;
+    let aj = ishr(java_div(b[1617] as i32, b[1622] as i32).unwrap(), 1); // b[1617]/b[1622] >> 1
+    let au = java_div(b[1618] as i32, b[1623] as i32).unwrap(); // b[1618]/b[1623]
+    let m1607 = b[1607] as i32;
+    let m1387 = b[1387] as i32;
+    // r = aC - (2*aj + 8 + 8);  z = l - (b[1607]+b[1387]+2*au+5+4);
+    g.canvas.conversation_region_w = g
+        .canvas
+        .screen_width
+        .wrapping_sub(aj.wrapping_mul(2).wrapping_add(8).wrapping_add(8));
+    g.canvas.conversation_region_h = g.canvas.screen_height.wrapping_sub(
+        m1607
+            .wrapping_add(m1387)
+            .wrapping_add(au.wrapping_mul(2))
+            .wrapping_add(5)
+            .wrapping_add(4),
+    );
+    g.canvas.conversation_region_x = aj.wrapping_add(8); // aj += 8
+    g.canvas.conversation_region_y = au.wrapping_add(5); // au += 5
+    g.canvas.conversation_name_id = -1; // n = -1
+}
+
+/// `c.a:(I)Ljava/lang/String;` — `dialogue_text`, the DIALOGUE-table text lookup. For
+/// a dialogue-table id (table selector `((n>>16)&0xFF)-1` ∈ {0,1,2}) the original
+/// decodes the raw `.lng` bytes from a lazy per-id byte cache; otherwise it falls
+/// back to [`localized_text`](crate::shell_localization::localized_text) (`HG.a`).
+/// The decoded dialogue string equals the pre-decoded `language_strings[table][index]`
+/// that `localized_text` already returns, so this is modeled as `localized_text` with
+/// the dialogue path's `"lol :D"` missing-slot sentinel (D-note: the lazy byte cache
+/// is the eager pre-decoded table; observable string identical for a present slot).
+pub fn dialogue_text(g: &mut Game, n: i32) -> String {
+    let n2 = ishr(n & 0xFF_0000, 16).wrapping_sub(1); // ((n & 0xFF0000) >> 16) - 1
+    if (0..3).contains(&n2) {
+        let s = crate::shell_localization::localized_text(g, n);
+        if s.is_empty() {
+            "lol :D".to_string()
+        } else {
+            s
+        }
+    } else {
+        crate::shell_localization::localized_text(g, n)
+    }
+}
+
+/// The interaction-initiated conversation derives its speaker name from the object
+/// under the interaction cursor (`c.a(a.d[ai])[0]`, the entity descriptor's name id).
+/// Reached only when the setup runs with the interaction mode armed
+/// (`interaction_mode_b == 1` + a target) AND no speaker name preset — never on the
+/// script path (opcode 53 presets `conversation_name_id`, opcode 50 leaves the
+/// interaction mode 0). A precise recorded boundary until the interaction subsystem
+/// lands.
+fn conversation_interaction_speaker_boundary() -> ! {
+    unimplemented!(
+        "boundary: interaction-initiated conversation speaker name (c.a(a.d[ai])[0], the interaction subsystem)"
+    )
+}
+
+/// `c.a:(II[I)V` — `start_conversation`. Open (or advance to) a scrolling dialogue
+/// line: word-wrap `dialogue_text(n2)` to the region width into `conversation_text`,
+/// configure the text scroll region (9), tally the choice content height (`G`), open
+/// the conversation (`in_conversation`/`q`), block the owning script slot
+/// (`active_scripts[slot][0] = 2` so `run_scripts` returns until the player advances),
+/// set the speaker (`an = n`), and arm the auto-advance grace timer. Reused by every
+/// dialogue line; the choice list (`conversation_choices`) is empty for a narration
+/// line (the increment-29 headline). Shape (R8): the `by * len + 10` height tally +
+/// the `15 + [1695]` / `10 + [1695]` pads.
+pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: usize, clock: &dyn Clock) {
+    set_font_slot(g, 10, -2, 0); // c.f(10, -2, 0)
+    if g.canvas.conversation_name_id < 0 {
+        if g.canvas.interaction_mode_b == 1 && g.canvas.interaction_target_id >= 0 {
+            conversation_interaction_speaker_boundary();
+        }
+        if g.canvas.conversation_name_id < 0 {
+            g.canvas.conversation_name_id = 0;
+        }
+    }
+    let font2 = g.canvas.fonts[2].expect("fonts[2] populated (HG.m2a / injected)");
+    let text = dialogue_text(g, n2);
+    let width = g.canvas.conversation_region_w; // r
+    g.canvas.conversation_text = crate::shell_text::word_wrap(&text, font2, width, 0);
+    let (aj, au, r, z) = (
+        g.canvas.conversation_region_x,
+        g.canvas.conversation_region_y,
+        g.canvas.conversation_region_w,
+        g.canvas.conversation_region_h,
+    );
+    set_scroll_region_bounds(g, 9, aj, au, r, z, 113); // c.c(9, aj, au, r, z, 113)
+    set_font_slot(g, 9, 0, -2); // c.f(9, 0, -2)
+    let m1695 = g.canvas.sprite_meta[1695] as i32;
+    set_scroll_region_pad(g, 9, 15i32.wrapping_add(m1695)); // c.b(9, 15 + b[1695])
+                                                            // G = 0; for each choice: G += by * choice.length + 10;
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    let mut content = 0i32;
+    for choice in &g.canvas.conversation_choices {
+        content = content.wrapping_add(by.wrapping_mul(choice.len() as i32).wrapping_add(10));
+    }
+    g.canvas.conversation_choice_index = 0; // az = 0
+    g.canvas.in_conversation = true; // q = true
+    g.canvas.conversation_slot = Some(slot); // c = nArray
+    g.canvas.conversation_scroll_i = 0; // i = 0
+    g.canvas.conversation_speaker = n; // an = n
+    g.canvas.active_scripts[slot][0] = 2; // c.c[0] = 2 (block the slot)
+    content = content.wrapping_add(10i32.wrapping_add(m1695)); // G += 10 + b[1695]
+    g.canvas.conversation_content_height = content;
+    g.canvas.conversation_choice_mode = false; // B = false
+                                               // if (c != null && o) b = now + 500 else b = -1;  (the fire-press grace timer)
+    if g.canvas.script_gate_o {
+        g.canvas.conversation_advance_after = clock.current_time_millis().wrapping_add(500);
+    } else {
+        g.canvas.conversation_advance_after = -1;
+    }
+}
+
+/// `c.H:()V` — `conversation_advance`. Dismiss the current dialogue line: re-arm the
+/// owning script slot (`active_scripts[slot][0] = 1`, so `run_scripts` runs the next
+/// opcode next frame — the script decides the next line / a choice / the end), close
+/// the conversation (`in_conversation`/`q` off), and clear the choices. The
+/// `if (e) n = -1; e = false;` interaction-quest tail is dormant on the script path
+/// (`e` modeled as the constant false, the D36 pattern), so it is omitted.
+pub fn conversation_advance(g: &mut Game) {
+    if let Some(slot) = g.canvas.conversation_slot {
+        g.canvas.active_scripts[slot][0] = 1; // c.c[0] = 1 (re-arm)
+    }
+    g.canvas.in_conversation = false; // q = false
+    g.canvas.conversation_choices.clear(); // a.removeAllElements()
+    g.canvas.conversation_slot = None; // c = null
+}
+
 /// `c.a:(Z)I` (jadx `m70a`) — `menu_header_height`. Derive the menu title-bar /
 /// content-top height from the sprite metric `sprite_meta[1629]` and the font-2
 /// glyph height (`(byte)((font_metrics[2] >> 16) & 255)`), optionally adding a
@@ -504,7 +657,7 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
 
     crate::input::process_input_actions(g, clock); // c.Y()
     if !g.canvas.paused {
-        update_by_state(g); // this.ag()
+        update_by_state(g, clock); // this.ag()
     }
     // if (HG.b) { HG.a(); } — flush a deferred sound (the id-route mode `f22b`).
     if g.shell.audio_defer_mode {
@@ -521,12 +674,12 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
 /// default: return`); the boot/intro slide-shows (1/2) and app-exit (4) reach deep
 /// host/boot sim and are recorded boundaries; **state 6 is the in-world step**
 /// ([`world_step`]).
-pub fn update_by_state(g: &mut Game) {
+pub fn update_by_state(g: &mut Game, clock: &dyn Clock) {
     match g.canvas.game_state {
         1 => boundary!("ag case 1: boot slide-show (createImage /s0N.png; spawn the b.run thread)"),
         2 => boundary!("ag case 2: intro slide-show (createImage /sNN.png)"),
         4 => boundary!("ag case 4: destroyApp (app exit)"),
-        6 => world_step(g),
+        6 => world_step(g, clock),
         _ => {} // cases 3/5/default: return (no-op)
     }
 }
@@ -541,9 +694,9 @@ pub fn update_by_state(g: &mut Game) {
 /// none of these reach a boundary — the trigger/projectile/status drivers no-op over a
 /// fresh world's inactive tables, and the camera + the particle-timer expiry run their
 /// ported bodies — so a running game advances a full frame through here.
-fn world_step(g: &mut Game) {
+fn world_step(g: &mut Game, clock: &dyn Clock) {
     if !g.shell.hud_overlay_active || g.shell.current_menu_id > 17 {
-        run_scripts(g); // c.L()
+        run_scripts(g, clock); // c.L()
         if !g.canvas.in_message_box && !g.canvas.in_conversation {
             // Java `void`; the returned per-tick stats are a test-only decomposition.
             let _ = crate::npc::update_npcs(g); // c.w()
@@ -561,12 +714,13 @@ fn world_step(g: &mut Game) {
 /// `c.k`) top-down (`for n = 4; --n >= 0`) and run the trigger byte-script
 /// ([`run_script_action`], `c.g([I,I)`) for every armed slot (`col0 != 0`). A fresh
 /// world arms no slot, so nothing runs. Shape `[]` (the driver; the interpreter's
-/// arithmetic is behind the boundary).
-fn run_scripts(g: &mut Game) {
+/// arithmetic is behind the boundary). `pub` so the conversation/script headline gate
+/// can drive the true dispatch (`c.L`) directly, the way `world_step` (`c.ag`) does.
+pub fn run_scripts(g: &mut Game, clock: &dyn Clock) {
     if !g.canvas.trigger_table.is_empty() {
         for n in (0..4usize).rev() {
             if g.canvas.active_scripts[n][0] != 0 {
-                run_script_action(g, n as i32); // c.g(k[n], n)
+                run_script_action(g, n as i32, clock); // c.g(k[n], n)
             }
         }
     }
@@ -627,7 +781,7 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// reaches an unmodeled subsystem (inventory/reward, the entity spawn/despawn sim, the
 /// quest table, the menu/HUD screens) and is a precise [`script_opcode_boundary`] (R10);
 /// the dialogue/conversation opcodes (2/41/50) land in increment 29's batch 2.
-fn run_script_action(g: &mut Game, n: i32) {
+fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
     let trigger_idx = g.canvas.active_scripts[slot][1] as usize;
@@ -844,6 +998,13 @@ fn run_script_action(g: &mut Game, n: i32) {
             3 => g.canvas.trigger_table[trigger_idx][1] = 0, // disarm this trigger
             4 => g.canvas.trigger_table[n4 as usize][1] = 0, // disable trigger n4
             5 => g.canvas.trigger_table[n4 as usize][1] = 1, // enable trigger n4
+            53 => g.canvas.conversation_name_id = n4,        // set the speaker name text id
+            50 => {
+                // start (or advance to) a scrolling conversation line; block the slot.
+                start_conversation(g, n4, n5, slot, clock); // c.a(n4, n5, nArray)
+                g.canvas.script_gate_o = false; // o = false
+                bl2 = true;
+            }
             _ => script_opcode_boundary(n3),
         }
         if bl3 {
@@ -947,7 +1108,14 @@ pub(crate) fn dispatch_trigger(
         g.canvas.active_scripts[slot][4] = 0;
         g.canvas.active_scripts[slot][9] = 16;
         if bl {
-            run_script_action(g, n7); // c.g(nArray2, n7) — the interpreter (boundary)
+            // The immediate-run of a just-armed trigger (only the menu/script-driven
+            // callers pass `bl = true`). It runs the interpreter inline, which needs
+            // the injected clock (the conversation grace timer). No `bl = true` caller
+            // is wired yet — the movement post-move scan passes `bl = false` and arms
+            // the slot for the next `run_scripts` frame — so this is a recorded
+            // boundary until such a caller (a menu-driven trigger) lands and threads a
+            // clock through `dispatch_trigger`.
+            boundary!("dispatch_trigger bl=true: the immediate inline run_script_action (needs the clock; no caller yet)");
         }
         bl2 = true;
     }
@@ -1598,7 +1766,7 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.active_scripts[0][0] = 1; // armed
-        run_scripts(&mut g); // trigger_table empty → no panic
+        run_scripts(&mut g, &VirtualClock::new(0)); // trigger_table empty → no panic
     }
 
     /// Arm an active-script slot whose byte-script is `[opcode, operands…]` and run
@@ -1612,7 +1780,7 @@ mod tests {
         g.canvas.active_scripts[0][1] = 0; // trigger row 0
         g.canvas.active_scripts[0][2] = 0; // script id 0
         g.canvas.active_scripts[0][9] = 16; // stack base (as dispatch_trigger arms it)
-        run_scripts(g);
+        run_scripts(g, &VirtualClock::new(0));
     }
 
     #[test]
@@ -1705,7 +1873,7 @@ mod tests {
         g.canvas.active_scripts[0] = vec![0i32; 20];
         g.canvas.active_scripts[0][0] = 1;
         g.canvas.active_scripts[0][9] = 16;
-        run_scripts(g);
+        run_scripts(g, &VirtualClock::new(0));
     }
 
     #[test]
