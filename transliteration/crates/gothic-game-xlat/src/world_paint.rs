@@ -685,12 +685,12 @@ fn hud_render(_g: &mut Game, _gfx: &mut Graphics) {}
 /// body reaches the unmodeled probe state (`ai`/`a(int[])`/`m96a`) — recorded as a
 /// boundary, unreached until the interaction probe lands.
 fn hud_target_marker(g: &mut Game, _gfx: &mut Graphics) {
-    if g.canvas.interact_substate >= 0 {
-        paint_boundary!(
-            "c.o HUD marker (f148b >= 0): the sprite-137 pointer over the probed object ai \
-             — the interaction-probe state is unmodeled (a later increment)"
-        );
-    }
+    // The sprite-137 interaction pointer over the probed object (`ai`) is an
+    // unmodeled VISUAL overlay. Like the D38 sprite/tile flips it is SKIPPED, not
+    // panicked: `interact_substate >= 0` is a normal in-game state, so drawing
+    // nothing (only the pointer decoration is missing) is observably safe — a later
+    // increment lands the interaction probe and draws it. See D38.
+    let _ = g.canvas.interact_substate;
 }
 
 /// `c.e:(Ljavax/microedition/lcdui/Graphics;)V` — the combat-target RETICLE: the four
@@ -699,12 +699,12 @@ fn hud_target_marker(g: &mut Game, _gfx: &mut Graphics) {
 /// common frame); the drawn body needs the target bbox (`m96a`) and the reference-gated
 /// corner flips — recorded as a boundary, reached only with a live lock.
 fn hud_target_reticle(g: &mut Game, _gfx: &mut Graphics) {
-    if g.canvas.combat_target != -1 {
-        paint_boundary!(
-            "c.e HUD reticle (ae != -1): the four sprite-151 corner brackets (m96a bbox + \
-             the Nokia orientation flips, D38) around the locked combat target"
-        );
-    }
+    // The four sprite-151 corner brackets around the locked target are an unmodeled
+    // VISUAL overlay whose body needs the target bbox (`m96a`) and the reference-gated
+    // corner flips (D38). Locking a target (`combat_target != -1`) is a NORMAL
+    // gameplay state, so this is SKIPPED, not panicked (matching D38): drawing no
+    // reticle is observably safe — a later increment lands the bbox + flip blits.
+    let _ = g.canvas.combat_target;
 }
 
 /// `c.c:(Ljavax/microedition/lcdui/Graphics;)V` — the GAMEPLAY HUD chrome: the

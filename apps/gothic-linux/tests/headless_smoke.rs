@@ -120,14 +120,16 @@ fn ingame_scene_renders_the_tile_world() {
         host.tick(&[]); // the preview takes no input
     }
     let stats = analyze(host.frame());
+    // The preview builds a real gameplay map and paints it through the true state-6
+    // entry. Since inc-25's camera-follow centres the viewport on the player, this
+    // tiny 6x6-tile room (map 71) paints in a corner with the rest as the clear —
+    // a real but clear-dominated frame — so assert real atlas content (distinct
+    // colours, not near-all-white) rather than the general is_real_frame() dominant
+    // bound, which suits a screen-filling map. (The live-loop preview asserts the
+    // stronger property.)
     assert!(
-        stats.is_real_frame(),
-        "the in-world tile frame is blank/degenerate: {stats:?}"
-    );
-    assert!(
-        stats.distinct >= 8,
-        "only {} distinct colours — the tile world did not render real atlas pixels",
-        stats.distinct
+        stats.distinct >= 8 && stats.white < 1000,
+        "the in-world tile frame did not render real atlas pixels: {stats:?}"
     );
 }
 
