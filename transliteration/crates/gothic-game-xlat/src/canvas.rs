@@ -737,6 +737,172 @@ fn script_opcode_boundary(opcode: i32) -> ! {
     )
 }
 
+/// `c.a:(II)I` — `item_count`. Count how many of item `item_id` the player holds in
+/// inventory `category`, over the ONE inventory owner ([`Game::inventory`] = `c.a:[[[I`,
+/// R4/R6). The stackable category `2` sums the per-row stack count (col 6) of the first
+/// matching row and stops; every other category counts matching rows. The match key is
+/// column 4 (the item id). A pure read (no mirror, no shadow count-map). Shape `[iadd]`
+/// (the stack sum) or `[iinc]` (the row count).
+pub(crate) fn item_count(g: &Game, category: i32, item_id: i32) -> i32 {
+    let mut n3 = 0i32;
+    let cat = &g.canvas.inventory[category as usize];
+    for row in cat.iter() {
+        if row[4] != item_id {
+            continue;
+        }
+        if category == 2 {
+            n3 = n3.wrapping_add(row[6]);
+            break;
+        }
+        n3 = n3.wrapping_add(1);
+    }
+    n3
+}
+
+/// `c.a:(IZ)I` — `player_stat`. Read a player attribute from the packed player record
+/// ([`Game::player_state`] = `c.w:[I`, the ONE owner) selected by `selector` (0..=25). The
+/// `hi` flag picks the high short of a two-value pack (the four stat pairs, current-vs-max);
+/// the HP/mana selectors 2/3 return the same short in both Java branches (kept faithfully).
+/// Unknown selectors return 0 (the faithful default). A pure read; all `i2s`/`iand`/`ishr`.
+pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
+    let w = &g.canvas.player_state;
+    // (short)((w[i] & 0xFFFF0000) >> 16) — high short (arithmetic shift, then i2s).
+    let high = |i: usize| ishr(w[i] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+    // (short)(w[i] & 0xFFFF) — low short.
+    let low = |i: usize| (w[i] & 0xFFFF) as i16 as i32;
+    match selector {
+        0 => low(12),
+        1 => low(13),
+        2 => low(54),
+        3 => high(54),
+        4 => {
+            if hi {
+                high(14)
+            } else {
+                low(14)
+            }
+        }
+        5 => {
+            if hi {
+                high(15)
+            } else {
+                low(15)
+            }
+        }
+        22 => w[16],
+        24 => w[19],
+        6 => w[47],
+        23 => w[48],
+        7 => w[49],
+        8 => w[50],
+        9 => low(26),
+        16 => w[51],
+        12 => {
+            if hi {
+                high(20)
+            } else {
+                low(20)
+            }
+        }
+        13 => {
+            if hi {
+                high(21)
+            } else {
+                low(21)
+            }
+        }
+        14 => {
+            if hi {
+                high(22)
+            } else {
+                low(22)
+            }
+        }
+        15 => {
+            if hi {
+                high(23)
+            } else {
+                low(23)
+            }
+        }
+        18 => low(24),
+        17 => {
+            if hi {
+                high(25)
+            } else {
+                low(25)
+            }
+        }
+        10 => w[27],
+        11 => w[28],
+        19 => w[29],
+        21 => w[46],
+        25 => w[17],
+        _ => 0,
+    }
+}
+
+/// `c.a:(IIIZZ)I` — `remove_item_slot` (the deep item-drop / unequip method; returns an
+/// int that `take_item` ignores). Removes an
+/// inventory slot by MATERIALIZING it as a world entity in the master list `a.d` (via the
+/// per-category runtime instance tables `c.i/n/l/y/x/d/f` + the `c.e` slot allocator),
+/// adjusts the stack count, spawns a dropped-item entity (`a.a`), and — when the item was
+/// equipped — clears the equip slot `w[41]`/`w[42]`. It reaches the unported world-entity
+/// sim + the dropped-entity spawn, so it is a precise boundary (R10). The stackable-category
+/// PARTIAL take never reaches it ([`take_item`] decrements col 6 in place instead).
+fn remove_item_slot(_g: &mut Game, category: i32, slot: i32, count: i32, _bl: bool, _bl2: bool) {
+    unimplemented!(
+        "boundary: c.a(IIIZZ) remove_item_slot (cat {}, slot {}, count {}) materializes a \
+         world entity (a.d + the c.i/n/l/y/x/d/f instance tables + the a.a drop spawn) — the \
+         unported world-entity sim (a later increment)",
+        category,
+        slot,
+        count
+    )
+}
+
+/// `c.a:(II)V` — `take_item`. Remove `amount` units of the packed item `n`
+/// (`(category << 16) | item_id`) from the inventory owner ([`Game::inventory`], R4/R6).
+/// A STACKABLE category (`2`) with more held than taken (`count > amount`) decrements the
+/// stack count (col 6) IN PLACE — the fully-ported path, one owner, no mirror. An exact
+/// take (`count == amount`) drops the whole slot via the deep [`remove_item_slot`]
+/// (`c.a:(IIIZZ)`, a boundary). A non-stackable category removes each matching row via the
+/// same deep path. Shape `[i2s,iand,ishr,isub]`.
+pub(crate) fn take_item(g: &mut Game, n: i32, amount: i32) {
+    let s = ishr(n & (0xFFFF0000u32 as i32), 16) as i16 as i32; // (short)((n & 0xFFFF0000) >> 16)
+    let s2 = (n & 0xFFFF) as i16 as i32; // (short)(n & 0xFFFF)
+    let mut n3 = item_count(g, s, s2); // c.a((int)s, (int)s2)
+    let cat_len = g.canvas.inventory[s as usize].len();
+    if s == 2 {
+        for i in 0..cat_len {
+            if g.canvas.inventory[s as usize][i][4] != s2 {
+                continue;
+            }
+            if n3 > amount {
+                // Partial take: decrement the stack in place over the one owner.
+                let c6 = &mut g.canvas.inventory[s as usize][i][6];
+                *c6 = c6.wrapping_sub(amount);
+                return;
+            }
+            if n3 == amount {
+                remove_item_slot(g, s, i as i32, n3, true, false);
+            }
+            return;
+        }
+    } else {
+        for i in 0..cat_len {
+            if g.canvas.inventory[s as usize][i][4] != s2 {
+                continue;
+            }
+            remove_item_slot(g, s, i as i32, 1, true, false);
+            n3 = n3.wrapping_sub(1);
+            if n3 == 0 {
+                return;
+            }
+        }
+    }
+}
+
 // --- the trigger-script byte reader (baload sign-extends to int, then the shifts).
 #[inline]
 fn script_rd_byte(b: &[i8], pc: &mut i32) -> i32 {
@@ -773,14 +939,22 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// the slot is blocked on a modal the player must dismiss (the dialogue re-arms it),
 /// so the interpreter returns immediately.
 ///
-/// **Opcodes ported this increment (increment 29):** the control flow (1 wait, 17–23
-/// jumps, 26/27 compare), the five script globals (33 read / 34 set / 35 add, over
+/// **Opcodes ported (increment 29):** the control flow (1 wait, 17–23 jumps, 26/27
+/// compare), the five script globals (33 read / 34 set / 35 add, over
 /// [`Game::script_global_h`] …), the story/quest FLAGS (36 test / 37 set / 38 clear,
-/// over [`Game::progress_mask_d`] = `c.D`), and the trigger enable/disable (3 disarm
-/// self, 4 disable, 5 enable, over [`Game::trigger_table`] = `c.t`). Every other opcode
-/// reaches an unmodeled subsystem (inventory/reward, the entity spawn/despawn sim, the
-/// quest table, the menu/HUD screens) and is a precise [`script_opcode_boundary`] (R10);
-/// the dialogue/conversation opcodes (2/41/50) land in increment 29's batch 2.
+/// over [`Game::progress_mask_d`] = `c.D`), the trigger enable/disable (3 disarm self, 4
+/// disable, 5 enable, over [`Game::trigger_table`] = `c.t`), and the dialogue start (53
+/// speaker name, 50 conversation line).
+///
+/// **Inventory opcodes ported (increment 30):** the pure item-table QUERIES over the one
+/// inventory owner ([`Game::inventory`] = `c.a:[[[I`, R4/R6) — 68 (count ≥ threshold via
+/// [`item_count`]), 72 (player stat via [`player_stat`]), 70/71 (weapon/off-hand equip
+/// checks over `player_state`) — and the TAKE 69 ([`take_item`]): a stackable partial take
+/// decrements the count in place; the full-stack / non-stackable drop is the deep
+/// [`remove_item_slot`] boundary. The GIVE/reward opcodes 64/65 (reward table, D42) and 66/67
+/// (give / has-item via the per-category runtime instance tables + the `a.d` world link)
+/// stay precise [`script_opcode_boundary`]s. Every other opcode (the entity spawn/despawn
+/// sim, teleport/facing, the quest table, the menu/HUD screens) is a precise boundary (R10).
 fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
@@ -1004,6 +1178,36 @@ fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 start_conversation(g, n4, n5, slot, clock); // c.a(n4, n5, nArray)
                 g.canvas.script_gate_o = false; // o = false
                 bl2 = true;
+            }
+            68 => {
+                // push whether the held count of item n5 (category n4) meets threshold n6.
+                let n17 = item_count(g, n4, n5); // c.a(n4, n5)
+                g.canvas.active_scripts[slot][n8 as usize] = if n17 >= n6 { 1 } else { 0 };
+                n8 = n8.wrapping_add(1);
+            }
+            69 => {
+                // take n6 of the packed item (category n4 high short, id n5 low short).
+                let packed = ((n5 as i16 as i32) & 0xFFFF)
+                    | (ishl(n4 as i16 as i32, 16) & (0xFFFF0000u32 as i32));
+                take_item(g, packed, n6); // c.a((short)n5&0xFFFF | (short)n4<<16&0xFFFF0000, n6)
+            }
+            70 => {
+                // push whether a weapon is equipped (w[42] >= 0).
+                g.canvas.active_scripts[slot][n8 as usize] =
+                    if g.canvas.player_state[42] >= 0 { 1 } else { 0 };
+                n8 = n8.wrapping_add(1);
+            }
+            71 => {
+                // push whether the off-hand slot is equipped (w[41] >= 0).
+                g.canvas.active_scripts[slot][n8 as usize] =
+                    if g.canvas.player_state[41] >= 0 { 1 } else { 0 };
+                n8 = n8.wrapping_add(1);
+            }
+            72 => {
+                // push the player stat selected by n4 (the low-short reading).
+                let v = player_stat(g, n4, false); // c.a(n4, false)
+                g.canvas.active_scripts[slot][n8 as usize] = v;
+                n8 = n8.wrapping_add(1);
             }
             _ => script_opcode_boundary(n3),
         }
@@ -1884,6 +2088,102 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         run_one_script(&mut g, &[64, 25, 0, 5]); // c.a(25, 5, true, false, w) → boundary
+    }
+
+    /// A fresh new-game character (`alloc_core_arrays` + `init_new_game_player`): the
+    /// player record and the -1-cleared six-category inventory over the one owner.
+    fn new_game_char(g: &mut Game) {
+        class_init_all(g);
+        alloc_core_arrays(g); // c.z()
+        init_new_game_player(g); // c.l()
+    }
+
+    #[test]
+    fn script_item_query_and_take_over_the_one_inventory_owner() {
+        // Batch A (inc-30): the inventory-query/take opcodes read and WRITE the single
+        // inventory owner (`c.a:[[[I`), no mirror. Give a stackable item (category 2)
+        // directly into the item table, then query and take it via the ported opcodes.
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        // A stack of 5 of item id 7 in category 2, slot 0 (col 4 = id, col 6 = count).
+        g.canvas.inventory[2][0][4] = 7;
+        g.canvas.inventory[2][0][6] = 5;
+
+        // Opcode 68: push whether item_count(cat 2, id 7) >= threshold. 5 >= 3 -> 1.
+        run_one_script(&mut g, &[68, 2, 7, 3]);
+        assert_eq!(
+            g.canvas.active_scripts[0][16], 1,
+            "opcode 68 pushed 1 (held 5 >= 3)"
+        );
+        // R3 control: 5 >= 9 is false -> push 0. The threshold is load-bearing.
+        run_one_script(&mut g, &[68, 2, 7, 9]);
+        assert_eq!(
+            g.canvas.active_scripts[0][16], 0,
+            "opcode 68 pushed 0 (held 5 < 9)"
+        );
+
+        // Opcode 69: take 2 of item 7 (category 2). A partial take of a stack decrements
+        // the count IN PLACE over the one owner: 5 -> 3.
+        run_one_script(&mut g, &[69, 2, 7, 2]);
+        assert_eq!(
+            g.canvas.inventory[2][0][6], 3,
+            "opcode 69 decremented the stack over the one owner (5 - 2 = 3)"
+        );
+        // The HUD/screen would read the SAME owner: item_count now reports 3.
+        assert_eq!(
+            item_count(&g, 2, 7),
+            3,
+            "the one-owner count reflects the take"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn script_take_full_stack_reaches_the_deep_drop_boundary() {
+        // R3 discipline: the partial-take decrement is genuinely ported, but an EXACT
+        // take (count == amount) drops the whole slot via the deep remove_item_slot
+        // (`c.a:(IIIZZ)`) — a real world-entity boundary, not a blanket no-op.
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        g.canvas.inventory[2][0][4] = 7;
+        g.canvas.inventory[2][0][6] = 2;
+        run_one_script(&mut g, &[69, 2, 7, 2]); // count 2 == amount 2 -> deep drop boundary
+    }
+
+    #[test]
+    fn script_equip_checks_and_player_stat_read_player_state() {
+        // Opcodes 70/71 push whether the weapon (w[42]) / off-hand (w[41]) slot is
+        // equipped; opcode 72 reads a player stat (selector 21 = gold, w[46]). All over
+        // the single player-record owner.
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        // init_new_game_player left w[41] = w[42] = -1 (unequipped) and w[46] = 50 (gold).
+        run_one_script(&mut g, &[70]);
+        assert_eq!(
+            g.canvas.active_scripts[0][16], 0,
+            "opcode 70: no weapon -> 0"
+        );
+        run_one_script(&mut g, &[71]);
+        assert_eq!(
+            g.canvas.active_scripts[0][16], 0,
+            "opcode 71: no off-hand -> 0"
+        );
+        run_one_script(&mut g, &[72, 21]); // player_stat(21) = w[46]
+        assert_eq!(
+            g.canvas.active_scripts[0][16], 50,
+            "opcode 72: gold stat = w[46] = 50"
+        );
+
+        // Equip a weapon and change the gold; the reads follow the one owner.
+        g.canvas.player_state[42] = 5;
+        g.canvas.player_state[46] = 99;
+        run_one_script(&mut g, &[70]);
+        assert_eq!(
+            g.canvas.active_scripts[0][16], 1,
+            "opcode 70: weapon equipped -> 1"
+        );
+        run_one_script(&mut g, &[72, 21]);
+        assert_eq!(g.canvas.active_scripts[0][16], 99, "opcode 72: gold now 99");
     }
 
     #[test]

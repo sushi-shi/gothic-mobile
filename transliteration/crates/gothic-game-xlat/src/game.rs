@@ -281,6 +281,15 @@ pub struct GameShell {
     /// `HG.D: I` (init -1) — the list row that triggered an up-scroll marker.
     /// Paint-only; behavioral home (D24).
     pub paint_scroll_marker_row: i32,
+    /// `HG.d: Z` — whether the current SCREEN shows a category-tab strip (the
+    /// inventory/character/settings chrome `paint_screen_chrome` reads it: it draws
+    /// the tab dividers `160` and offsets the scroll region by the tab width). A
+    /// DISTINCT field from the `HG.d: I` paint cursor `paint_last_drawn_row` above
+    /// (same obfuscated letter — Java `if (HG.d)` forces the boolean identity, D49).
+    /// Written by the unported screen-setup (`build_menu_strings` for the tabbed
+    /// screens); `false` at `<clinit>`, so the base chrome renders untabbed.
+    /// Behavioral home (D49), not yet `symbols.toml`.
+    pub screen_tabs_visible: bool,
 
     // --- platform + context register + singletons ---
     /// `HG.a: Ljava/util/Random;` — the single RNG behind `random_*`.

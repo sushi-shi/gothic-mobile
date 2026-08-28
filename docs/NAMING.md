@@ -308,6 +308,25 @@ Port bottom-up so a callee is always already ported; consult
   heavily shared; promote them once a broader field review pins them. **R4 fix:** the
   trigger table `c.t:[[I` had been split into an unpopulated `triggers` mirror + the
   map-load-filled `trigger_table`; consolidated onto the one owner.
+- **Increment 30 — the inventory opcodes + the character-screen chrome.** Five new
+  `c` methods accepted to `symbols.toml`, keyed by descriptor: the inventory read/take
+  over the ONE owner `c.a:[[[I` — `item_count` (`c.a:(II)I`, HIGH), `player_stat`
+  (`c.a:(IZ)I`, HIGH, the `player_state` attribute getter), `take_item` (`c.a:(II)V`, HIGH),
+  and the deep drop boundary `remove_item_slot` (`c.a:(IIIZZ)I`, MEDIUM — returns an int
+  `take_item` ignores; materializes a world entity); plus the screen chrome
+  `paint_screen_chrome` (`c.a:(Graphics;ZZZI)V`, HIGH — the inventory/character/settings
+  frame + the `w[46]` gold panel, retiring the inc-27 boundary). The pre-mapped inventory
+  opcodes 68/69/70/71/72 of `run_script_action` are wired over these. `validate_symbols
+  --check` = **518** named members. New behavioral home (D-note, not symbols.toml):
+  `screen_tabs_visible` (`HG.d:Z`, **D49** — a DISTINCT boolean field from the `HG.d:I`
+  paint cursor `paint_last_drawn_row`; Java `if (HG.d)` forces the boolean identity). The
+  collapsed decorative sub-chrome (**D50**): the portrait `c.m`, the scroll-tab header
+  `c.a:(Z,I,I,Graphics)V`, and the character-screen item-slot indicator (the slot rect +
+  the mana bar `c.a:(Graphics,I)V`). **Boundary (R10 ambiguity):** the `c.Y` inventory
+  category-nav arm (`current_menu_id` 19/21/23/24/25) mutates an obfuscation-collided
+  category scalar (`HG.a`, shared with the `menus` array + `current_menu_id`) and calls
+  the still-boundary `menu_action` (`HG.q`) / `build_menu_strings` id-19 item-row builder —
+  needs bytecode field disambiguation; recorded for increment 31.
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
