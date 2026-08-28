@@ -1,45 +1,51 @@
 //! [`GameHost`] — the game-driving core, with NO windowing.
 //!
 //! It owns the transliterated [`Game`], the `gothic-me` device [`Canvas`] (the MIDP
-//! serial paint/input queue, R9), and an ARGB framebuffer [`Image`]. [`GameHost::tick`]
-//! advances one frame — deliver host keys into the serial queue, service the owed
-//! paint *before* routing those keys (R9), then run the input controller — and
+//! serial paint/input queue, R9), an ARGB framebuffer [`Image`], and an injected
+//! [`Clock`]. [`GameHost::tick`] advances one frame through the transliteration's
+//! single frame-drive entry [`main_loop_tick`] (`c.run`, one iteration), and
 //! [`GameHost::frame`] hands back the painted framebuffer. Because it carries no
 //! window, the R3 smoke drives it directly with no display.
 //!
-//! ## What actually runs (the port's current reach)
-//! The strict transliteration is not yet runtime-live end to end: `c.run`'s
-//! `main_loop_tick` tail and the state-6 `world_step` wrappers are `unimplemented!()`
-//! boundaries (the deep `c` simulation is a later increment). So the host does NOT
-//! call `main_loop_tick`; it drives the *ported* pieces the crate's own integration
-//! tests drive — `paint_menu` / `render_frame` (the real paint entries),
-//! `key_pressed`/`key_released`, and `process_input_actions` (`c.Y`). This is exactly
-//! the harness pattern of `tests/menu_input.rs` and `tests/first_ingame_frame.rs`.
+//! ## What actually runs — the loop is now LIVE
+//! `main_loop_tick(game, gfx, clock)` runs a full frame end to end: it pumps the
+//! spawned level-load task, services the input controller (`c.Y`
+//! `process_input_actions`), steps the in-world sim (`c.ag` → `world_step`:
+//! scripts, the creature AI, the player move, and the camera/projectile/particle/
+//! spell drivers), flushes a deferred sound, and paints the composed canvas frame
+//! (`c.paint` → [`world_paint::paint`], the world under any HUD/menu overlay). The
+//! host adds only the loop-wrapper concerns the transliteration leaves to it: the
+//! per-tick `frame_counter` advance (`c.y`, the animation clock) and the R9 serial
+//! key delivery.
 //!
-//! - [`Scene::Menu`] is the live, interactive surface: the real main menu, navigable
-//!   with the arrows (the highlight bar moves). Activating an item, or the pause key,
-//!   reaches an unported subsystem and will panic on that boundary — a known limit of
-//!   the current port, not of the host.
-//! - [`Scene::Ingame`] is a constructed-map PREVIEW: a real gameplay map built from
-//!   the packs and painted through the true state-6 entry (`c.f`/`render_frame`). The
-//!   real "New Game" path (`engine_build`) is itself a boundary, so this scene stands
-//!   in for it — the tile world renders, but the movement sim is not yet wired.
+//! - [`Scene::Menu`] boots to the real main menu (state 5) and lets the loop drive
+//!   it: the arrows move the highlight bar, and every frame paints through the same
+//!   `c.paint`. Activating a *non-New-Game* item (settings, a save slot, pause)
+//!   still reaches an unported subsystem and will hit a recorded boundary — a limit
+//!   of the current port, not of the host.
+//! - [`Scene::Ingame`] boots to the menu and then drives the **real New Game** path
+//!   through the input controller (FIRE on the default Play row → `menu_action`
+//!   31 → 1), pumps the level-load over the real `d` pack, and enters the playable
+//!   start map (13). From there every [`GameHost::tick`] runs `main_loop_tick`, so a
+//!   held movement key WALKS the player and the world advances and repaints live.
+//!
+//! Boundaries the common path avoids (documented in `docs/NATIVE_HOST.md`): the
+//! pause / inventory / dialogue / save screens, and the trigger-script interpreter —
+//! each reaches a deep-`c` increment. The host keeps to the walk/fight path.
 
+use gothic_jvm::{Clock, WallClock};
+
+use gothic_me::canvas::KEY_FIRE;
 use gothic_me::graphics::Graphics;
 use gothic_me::{Canvas, CanvasEvent, Display, Font, Image};
 
-use gothic_game_xlat::canvas::load_master_data;
+use gothic_game_xlat::canvas::{load_master_data, main_loop_tick};
 use gothic_game_xlat::class_init_all;
-use gothic_game_xlat::input::{key_pressed, key_released, process_input_actions};
-use gothic_game_xlat::jio::ByteSource;
+use gothic_game_xlat::input::{key_pressed, key_released};
 use gothic_game_xlat::shell_menu::set_menu_state;
-use gothic_game_xlat::shell_paint::{load_palette, paint_menu};
-use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame, load_sprite_frame_default};
-use gothic_game_xlat::world::{
-    alloc_camera_tile_buffer, alloc_entity_spatial_grid, build_entity_table, read_map_section,
-    read_pack_header,
-};
-use gothic_game_xlat::world_paint::render_frame;
+use gothic_game_xlat::shell_paint::load_palette;
+use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame};
+use gothic_game_xlat::world_paint;
 use gothic_game_xlat::Game;
 
 use crate::jar::{Jar, JarError};
@@ -50,21 +56,25 @@ pub const W: i32 = 240;
 pub const H: i32 = 320;
 
 /// The baseline main menu runs in `game_state` 5 (the loading state with the menu
-/// overlaid) — the same state `tests/menu_input.rs` drives so `keyPressed` records
-/// button presses and the menu arm of `process_input_actions` runs.
+/// overlaid) — the same state `tests/game_loop_live.rs` boots and drives.
 const MENU_STATE: i32 = 5;
-/// The in-world state (`c.f` paints the tile world).
+/// The in-world state (`c.f` paints the tile world; `c.ag` steps it).
 const INGAME_STATE: i32 = 6;
 
 /// Sprite-atlas slot count the loading screen walks (mirrors the crate tests).
 const SPRITE_SLOTS: usize = 273;
+
+/// `c.y` wraps mod 100000 each tick (`frame_counter`, the animation clock). The
+/// original `c.run` advances it once per loop iteration; the transliteration leaves
+/// that loop-wrapper counter to the host (a documented host concern, canvas.rs).
+const FRAME_COUNTER_WRAP: i32 = 100000;
 
 /// Which surface the host constructs and presents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
     /// The live, navigable main menu (default).
     Menu,
-    /// A constructed-map preview of the in-world frame.
+    /// A live New Game: the real world, walked through the loop.
     Ingame,
 }
 
@@ -86,8 +96,8 @@ pub enum HostError {
     MasterData,
     /// The MAIN localization table failed to load (menu labels).
     LanguageTable(i32),
-    /// The map preview's directory has no such map id.
-    MissingMap(i32),
+    /// The New Game drive did not reach the in-world state through the loop.
+    NewGameFailed,
 }
 
 impl std::fmt::Display for HostError {
@@ -98,7 +108,10 @@ impl std::fmt::Display for HostError {
             HostError::LanguageTable(rc) => {
                 write!(f, "load_language_table(MAIN) returned {rc} (expected 0)")
             }
-            HostError::MissingMap(id) => write!(f, "map {id} is not present in the /d directory"),
+            HostError::NewGameFailed => write!(
+                f,
+                "the New Game drive did not reach the in-world state (game_state 6) through main_loop_tick"
+            ),
         }
     }
 }
@@ -117,20 +130,29 @@ pub struct GameHost {
     device: Canvas,
     fb: Image,
     scene: Scene,
+    clock: Box<dyn Clock>,
 }
 
 impl GameHost {
-    /// Construct the game from a real `_originals` JAR and boot it to `scene`,
-    /// painting the initial frame so [`GameHost::frame`] is valid before the first
-    /// [`GameHost::tick`].
+    /// Construct the game from a real `_originals` JAR and boot it to `scene`, using
+    /// the production wall clock. See [`GameHost::with_clock`].
     pub fn new(jar_path: &std::path::Path, scene: Scene) -> Result<GameHost, HostError> {
+        GameHost::with_clock(jar_path, scene, Box::new(WallClock))
+    }
+
+    /// Construct the game with an explicit [`Clock`] (a `WallClock` for the window; a
+    /// controllable `VirtualClock` for the deterministic smoke). Boots to the main
+    /// menu, paints the initial frame so [`GameHost::frame`] is valid before the first
+    /// [`GameHost::tick`], then — for [`Scene::Ingame`] — drives the real New Game
+    /// through the input controller until the loop enters the in-world state.
+    pub fn with_clock(
+        jar_path: &std::path::Path,
+        scene: Scene,
+        clock: Box<dyn Clock>,
+    ) -> Result<GameHost, HostError> {
         let mut jar = Jar::open(jar_path)?;
         let mut game = boot_shared(&mut jar)?;
-
-        match scene {
-            Scene::Menu => boot_menu(&mut game, &mut jar)?,
-            Scene::Ingame => boot_ingame(&mut game, &mut jar)?,
-        }
+        boot_menu(&mut game, &mut jar)?;
 
         // Show the canvas: becoming current owes the first paint (R9), which the
         // construction-time pump services into the framebuffer.
@@ -143,15 +165,21 @@ impl GameHost {
             device,
             fb: Image::create_mutable(W, H),
             scene,
+            clock,
         };
-        host.pump(); // service the initial owed paint -> frame 0
+        host.pump(); // service the initial owed paint -> the menu frame 0
+
+        if scene == Scene::Ingame {
+            host.start_new_game()?; // drive the real New Game to the in-world state
+        }
         Ok(host)
     }
 
-    /// Advance one frame. Deliver `inputs` into the serial queue, then drain it —
-    /// the owed paint is serviced BEFORE the queued keys are routed (R9) — then run
-    /// the input controller (`c.Y`). The paint reflects the state entering the frame;
-    /// an input's effect appears on a following frame, exactly the MIDP model.
+    /// Advance one frame. Deliver `inputs` into the R9 serial queue and drain it —
+    /// the owed paint (if any) is serviced BEFORE the queued keys are routed into the
+    /// game — advance the per-tick animation counter (`c.y`, a host concern), then run
+    /// the single frame-drive entry [`main_loop_tick`] once: it services the input
+    /// controller, steps the world, and paints the composed frame synchronously (R9).
     pub fn tick(&mut self, inputs: &[InputEvent]) {
         for ev in inputs {
             // A code outside the game's vocabulary is rejected by the queue (R10),
@@ -161,9 +189,19 @@ impl GameHost {
                 InputEvent::Release(code) => self.device.key_released(*code),
             };
         }
-        self.device.request_repaint(); // owe this frame's paint
-        self.pump(); // R9: paint owed first, then route the keys
-        process_input_actions(&mut self.game); // c.Y — reconcile the input edges
+        // R9: any owed paint is dispatched before the queued keys route into the game.
+        // In steady state the loop's own synchronous `serviceRepaints` (inside
+        // `main_loop_tick`) has already consumed the owe, so this just routes the keys.
+        self.pump();
+
+        // The loop-wrapper counter the original `c.run` advances each iteration and the
+        // transliteration leaves to the host: `y = (y + 1) % 100000` (the animation
+        // clock the tile/sprite render and the periodic sim ticks read).
+        self.game.canvas.frame_counter =
+            (self.game.canvas.frame_counter + 1).rem_euclid(FRAME_COUNTER_WRAP);
+
+        // One full frame through the single drive entry (input → world step → paint).
+        self.drive();
     }
 
     /// The most recently painted framebuffer (ARGB `0xAARRGGBB`).
@@ -176,8 +214,29 @@ impl GameHost {
         self.scene
     }
 
-    /// Drain the device queue against `(game, fb)`: an owed paint repaints the frame,
-    /// a key routes into the transliterated handler. This is the host event pump.
+    /// The game's current state id (`c.I`): 5 = the menu, 6 = in-world.
+    pub fn game_state(&self) -> i32 {
+        self.game.canvas.game_state
+    }
+
+    /// The player's world X (`player_state[4]`, fixed-point) — moves as the player
+    /// walks, so the smoke can prove the sim advanced.
+    pub fn player_x(&self) -> i32 {
+        self.game.canvas.player_state.get(4).copied().unwrap_or(0)
+    }
+
+    /// Run the single frame-drive entry against `(game, fb, clock)`.
+    fn drive(&mut self) {
+        let GameHost {
+            game, fb, clock, ..
+        } = self;
+        let mut gfx = Graphics::new(fb);
+        main_loop_tick(game, &mut gfx, clock.as_ref());
+    }
+
+    /// Drain the device queue against the game: an owed paint repaints the frame
+    /// (the composed `c.paint`), a key routes into the transliterated handler. This is
+    /// the R9 serial pump.
     fn pump(&mut self) {
         while let Some(ev) = self.device.poll_event() {
             match ev {
@@ -188,21 +247,50 @@ impl GameHost {
         }
     }
 
-    /// Fully redraw the framebuffer through the real paint entry for the current
-    /// state (nothing is retained between paints — the MIDP contract).
+    /// Redraw the framebuffer through the composed canvas paint (`c.paint`) — the same
+    /// entry `main_loop_tick` uses — so an owed paint and a loop paint are identical.
     fn paint(&mut self) {
         let GameHost { game, fb, .. } = self;
         let mut gfx = Graphics::new(fb);
-        if game.canvas.game_state == INGAME_STATE {
-            render_frame(game, &mut gfx); // c.f — the in-world frame
-        } else {
-            paint_menu(game, &mut gfx); // HG.m26a — the menu frame
+        world_paint::paint(game, &mut gfx); // c.paint — the world under any overlay
+    }
+
+    /// Drive the real New Game selection through the input controller until the loop
+    /// enters the in-world state (mirrors `tests/game_loop_live.rs`'s boot). Holds
+    /// FIRE on the default-selected Play row across the edge-forming ticks so
+    /// `is_action(65)` fires (`menu_action` 31 → 1, New Game), releases it before the
+    /// world frames, then pumps the level-load through the loop to `game_state` 6.
+    fn start_new_game(&mut self) -> Result<(), HostError> {
+        // Hold FIRE and tick until the New-Game action has run (bounded).
+        self.tick(&[InputEvent::Press(KEY_FIRE)]);
+        for _ in 0..6 {
+            if self.game.shell.game_in_progress {
+                break;
+            }
+            self.tick(&[]);
         }
+        self.tick(&[InputEvent::Release(KEY_FIRE)]);
+        if !self.game.shell.game_in_progress {
+            return Err(HostError::NewGameFailed);
+        }
+
+        // Pump the level-load + world entry through the loop until in-world (bounded).
+        for _ in 0..12 {
+            if self.game.canvas.game_state == INGAME_STATE {
+                break;
+            }
+            self.tick(&[]);
+        }
+        if self.game.canvas.game_state != INGAME_STATE {
+            return Err(HostError::NewGameFailed);
+        }
+        Ok(())
     }
 }
 
-/// The boot every scene shares: class inits, the `/a`,`/i`,`/c` packs, master data,
-/// the sprite atlas, the palette, and the device metrics the paint code reads.
+/// The boot every scene shares: class inits, the `/a`,`/i`,`/c` packs, the `d` map
+/// pack the New-Game load reads, master data, the sprite atlas, the palette, and the
+/// device metrics the paint code reads.
 fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
     let mut game = Game::default();
     class_init_all(&mut game);
@@ -211,6 +299,10 @@ fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
         let bytes = jar.member_i8(member)?;
         game.shell.resources.insert(format!("/{member}"), bytes);
     }
+    // The `d` map/level pack the load task reads — under the bare key `"d"`
+    // (`getResourceAsStream("d")`, no leading slash, unlike the others).
+    let d_pack = jar.member_i8("d")?;
+    game.shell.resources.insert("d".to_string(), d_pack);
 
     // c.b — a `true` return is failure (every exception swallowed, tables partial).
     if load_master_data(&mut game) {
@@ -230,7 +322,8 @@ fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
 }
 
 /// Finish booting the interactive main menu: the MAIN string table, the menu model,
-/// the preloaded sprite frames, and the menu game-state.
+/// the preloaded sprite frames, the menu game-state, and the overlay flag so the
+/// composed `c.paint` draws the menu on top of the cleared frame.
 fn boot_menu(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
     game.shell
         .resources
@@ -254,46 +347,6 @@ fn boot_menu(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
     }
 
     game.canvas.game_state = MENU_STATE; // 5: keyPressed records presses; menu arm runs
-    Ok(())
-}
-
-/// Finish booting the in-world map preview (map 71): build the tile grid + entity
-/// table from the real `/d` pack, preload the tile/player sprites, allocate the
-/// camera buffer, and enter the world state — mirrors `tests/first_ingame_frame.rs`.
-fn boot_ingame(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
-    const MAP: i32 = 71;
-
-    // The collapsed player spawn (D29) leaves a representative zero record whose
-    // w[11] carries the map id `load_map` sets (selecting the c.d tile-world path).
-    game.canvas.player_state = vec![0i32; 55];
-    game.canvas.player_state[11] = MAP;
-
-    let d_pack = jar.member_i8("d")?;
-    let mut dis = ByteSource::new(d_pack);
-    // The pack header + directory decode surface Results; a truncated pack is a loud
-    // error, never a panic (R parser-safety).
-    read_pack_header(game, &mut dis).map_err(|_| HostError::MissingMap(MAP))?;
-    let grid = read_map_section(game, MAP, &mut dis)
-        .map_err(|_| HostError::MissingMap(MAP))?
-        .ok_or(HostError::MissingMap(MAP))?;
-    game.world.tile_map = grid;
-    alloc_entity_spatial_grid(game); // a.f()
-    build_entity_table(game); // a.o()
-
-    // Load the tile-layer sprite pages the collapsed terrain builder would have.
-    let tile0 = (game.world.level_origin & 0xFFFF) as i16 as i32;
-    let tile1 = ((game.world.level_origin & (-65536)) >> 16) as i16 as i32;
-    load_sprite_frame_default(game, tile0);
-    load_sprite_frame_default(game, tile1);
-    load_sprite_frame_default(game, 134); // the player sprite
-
-    alloc_camera_tile_buffer(game); // c.K()
-
-    // State 6, world-render branch: force the unmodeled in-world HUD overlay off so
-    // `!HG.l` selects the world render (matches the crate's in-game frame test).
-    game.canvas.game_state = INGAME_STATE;
-    game.shell.hud_overlay_active = false;
-    game.canvas.quick_menu_open = false;
-    game.shell.menu_flags = 0;
+    game.shell.hud_overlay_active = true; // HG.l — the composed paint draws the menu
     Ok(())
 }
