@@ -1797,6 +1797,123 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                         n5.wrapping_sub(g.canvas.quest_table[n4 as usize][1]); // s[n4][2] = n5 - s[n4][1]
                 }
             }
+            39 => {
+                // ENTITY SPAWN — resolve the instance (`c.b(n4,n5)`), then un-hide
+                // and link it into the world (`a.a(nArray8)`) UNLESS a story-progress
+                // mask says it was already consumed. The seven flag→mask pairs are
+                // resolved by descriptor against the 1-D `int[]` statics (R10): 0x80→M
+                // (`level_bitmask_m`), 0x40→t (`level_bitmask_t`), 0x20→s
+                // (`enemies_killed_mask`), 0x100→O (`level_bitmask_o`), 0x200→K
+                // (`level_bitmask_k`), 0x400→p (`level_bitmask_p`), 0x2000→J
+                // (`level_bitmask_j`). Polarity from the bytecode (jadx's empty-body
+                // decode is wrong): suppress iff any `(flags & bit) != 0 && (mask[w11]
+                // & 1<<n11) != 0`. The sound tail (`e++` + region sound) fires only for
+                // a counted, non-hostile `0x20` actor.
+                let er = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 39 spawn: category 0..7 resolves");
+                // c.a(nArray8): the def descriptor; null ⇒ skip the story-mask gate.
+                let has_desc =
+                    crate::world::entity_descriptor(g, crate::world::entity_row(g, er)).is_some();
+                let mut n14 = 1; // z3 — spawn unless a mask suppresses it
+                if has_desc && g.canvas.player_state[11] >= 0 {
+                    let row = crate::world::entity_row(g, er);
+                    let n13 = row[3]; // flags
+                    let bit = ishl(1, ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32); // 1<<n11
+                    let n12 = g.canvas.player_state[11] as usize; // area = w[11]
+                    let suppressed = ((n13 & 0x80) != 0
+                        && (g.canvas.level_bitmask_m[n12] & bit) != 0)
+                        || ((n13 & 0x40) != 0 && (g.canvas.level_bitmask_t[n12] & bit) != 0)
+                        || ((n13 & 0x20) != 0 && (g.canvas.enemies_killed_mask[n12] & bit) != 0)
+                        || ((n13 & 0x100) != 0 && (g.canvas.level_bitmask_o[n12] & bit) != 0)
+                        || ((n13 & 0x200) != 0 && (g.canvas.level_bitmask_k[n12] & bit) != 0)
+                        || ((n13 & 0x400) != 0 && (g.canvas.level_bitmask_p[n12] & bit) != 0)
+                        || ((n13 & 0x2000) != 0 && (g.canvas.level_bitmask_j[n12] & bit) != 0);
+                    if suppressed {
+                        n14 = 0;
+                    }
+                }
+                if n14 != 0 {
+                    crate::world::entity_row_mut(g, er)[3] &= 0xFFFE_FFFFu32 as i32; // clear hidden 0x10000
+                    if crate::world::entity_row(g, er)[3] & 2 == 0 {
+                        crate::world::link_entity(g, er); // a.a(nArray8)
+                    }
+                }
+                let (f3, hi) = {
+                    let row = crate::world::entity_row(g, er);
+                    (row[3], ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32)
+                };
+                if f3 & 0x20 != 0 && !crate::npc::entity_def_type_is_hostile(g, hi as usize) {
+                    g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_add(1); // ++e
+                    if crate::shell_sound::sound_state(g, 2) != 0 {
+                        crate::shell_sound::stop_all_sounds(g); // HG.k()
+                        crate::shell_sound::request_sound(g, 2, clock); // HG.m(2)
+                    }
+                }
+            }
+            40 => {
+                // ENTITY DESPAWN — set the hidden bit (`0x10000`) and, if the instance
+                // is linked (`0x2`), unlink it from the world (`a.b(nArray7)`). The
+                // sound tail decrements the live-enemy tally for a counted non-hostile
+                // `0x20` actor and, when it hits zero, restarts the region music.
+                let er = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 40 despawn: category 0..7 resolves");
+                crate::world::entity_row_mut(g, er)[3] |= 0x10000;
+                if crate::world::entity_row(g, er)[3] & 2 != 0 {
+                    crate::world::unlink_entity(g, er); // a.b(nArray7)
+                }
+                let (f3, hi) = {
+                    let row = crate::world::entity_row(g, er);
+                    (row[3], ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32)
+                };
+                if f3 & 0x20 != 0 && !crate::npc::entity_def_type_is_hostile(g, hi as usize) {
+                    g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_sub(1); // --e
+                    let ad = g.canvas.region_music_track;
+                    if g.canvas.active_enemy_count <= 0 && crate::shell_sound::sound_state(g, ad) != 0
+                    {
+                        crate::shell_sound::stop_all_sounds(g); // HG.k()
+                        crate::shell_sound::request_sound(g, ad, clock); // HG.m(ad)
+                    }
+                }
+            }
+            42 => script_move_entity(g, n4, n5, n6, clock),
+            43 => crate::world::reposition_npc(g, n4, n5, n6), // c.b(n4,n5,n6)
+            74 => {
+                // The Java `case 74:` runs its own block then FALLS THROUGH into
+                // `case 42:` (no `break` — confirmed in the bytecode: the `S != null`
+                // block `goto`s to the start of case 42's body at offset 3349, and the
+                // `S == null` block drops straight into it). With the occupancy grid
+                // allocated it sets the col-13 `0x20000` order bit + clears the col-20
+                // low short to -1; off-map it is the reposition + type-14 trigger scan.
+                if !g.canvas.tile_render.is_empty() {
+                    let r = &mut g.canvas.npc_entities[n4 as usize];
+                    r[13] |= 0x20000;
+                    r[20] &= 0xFFFF_0000u32 as i32;
+                    r[20] |= 0xFFFF;
+                } else {
+                    crate::world::reposition_npc(g, n4, n5, n6);
+                    let _ = dispatch_trigger(g, 14, n4, n5, n6, 0, false, clock);
+                }
+                script_move_entity(g, n4, n5, n6, clock); // the case-42 fall-through
+            }
+            44 => {
+                // MOVE entity `(n4,n5)` to the packed position (col 0) of the target
+                // entity `(n6,n7)`. A linked mover (`0x2`) is re-placed through the
+                // world (`a.a(nArray15, x, y)` = [`crate::world::place_entity`]); an
+                // unlinked mover just copies the `(short)`-narrowed packed tile.
+                let target = crate::world::resolve_instance(n6, n7)
+                    .expect("opcode 44 target: category 0..7 resolves");
+                let mover = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 44 mover: category 0..7 resolves");
+                let tpos = crate::world::entity_row(g, target)[0];
+                let px = (tpos & 0xFFFF) as i16 as i32;
+                let py = ((tpos & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32;
+                if crate::world::entity_row(g, mover)[3] & 2 != 0 {
+                    crate::world::place_entity(g, mover, px, py); // a.a(nArray15, x, y)
+                } else {
+                    crate::world::entity_row_mut(g, mover)[0] =
+                        (px & 0xFFFF) | (ishl(py, 16) & (0xFFFF_0000u32 as i32));
+                }
+            }
             _ => script_opcode_boundary(n3),
         }
         if bl3 {
@@ -1822,6 +1939,26 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     // n6/n7/n8 are not persisted (Java saves only [3..6]); the stack rebalances
     // within a frame and n8 re-reads from [9] on the next entry.
     let _ = (n6, n7, n8);
+}
+
+/// The body of trigger-script opcode 42 (`c.g:([II)V` case 42), shared with opcode 74
+/// (whose Java `case 74:` has no `break` and falls through into `case 42:`). With the
+/// occupancy grid allocated (`c.S != null` — [`Game`]'s `tile_render`) the move is a
+/// pending waypoint ORDER over `npc_entities[n4]` (`q[n4]`): the col-22
+/// double-resolution target tile (`(short)(n5*2) | (short)(n6*2)<<16`) plus the col-13
+/// `0x10000` move-order bit. Off-map (`S == null`) it is the immediate
+/// [`crate::world::reposition_npc`] (`c.b(III)`) plus a type-14 [`dispatch_trigger`]
+/// scan (Java `c.a(14,…,false)`). Increment 37-B.
+fn script_move_entity(g: &mut Game, n4: i32, n5: i32, n6: i32, clock: &dyn Clock) {
+    if !g.canvas.tile_render.is_empty() {
+        let r = &mut g.canvas.npc_entities[n4 as usize];
+        r[22] = ((n5.wrapping_mul(2) as i16 as i32) & 0xFFFF)
+            | (ishl(n6.wrapping_mul(2) as i16 as i32, 16) & (0xFFFF_0000u32 as i32));
+        r[13] |= 0x10000;
+    } else {
+        crate::world::reposition_npc(g, n4, n5, n6); // c.b(n4,n5,n6)
+        let _ = dispatch_trigger(g, 14, n4, n5, n6, 0, false, clock); // c.a(14,…,false)
+    }
 }
 
 /// `c.a:(IIIIIZ)Z` — `dispatch_trigger`. Scan the trigger table (`triggers`, `c.t`) for a
@@ -2676,13 +2813,15 @@ mod tests {
     #[test]
     #[should_panic(expected = "boundary")]
     fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 39 (the entity SPAWN) reaches the unmodeled per-category instance
-        // tables + the 1-D story-progress masks — a precise recorded boundary (R10).
-        // (Reward opcode 64 was ported in increment 33; this proves an UNSEEN opcode
-        // still panics precisely rather than being silently dropped.)
+        // Opcode 47 (the entity CULL/consume) reaches the unmodeled deep helpers
+        // `a.b():I` / `a.a(I):V` / `c.c(II):V` (the area door-mask + region recompute)
+        // — the last precise recorded boundary of the spawn/despawn/move family (R10).
+        // (The SPAWN/DESPAWN/MOVE opcodes 39/40/42/43/44/74 were ported in increment
+        // 37-B; this proves an UNSEEN opcode still panics precisely rather than being
+        // silently dropped.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        run_one_script(&mut g, &[39, 0, 0]); // c.b(n4,n5) resolve → boundary
+        run_one_script(&mut g, &[47, 0, 0]); // decode n4/n5 → catch-all boundary(47)
     }
 
     #[test]
