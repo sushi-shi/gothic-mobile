@@ -584,23 +584,25 @@ fn conversation_input(g: &mut Game, clock: &dyn Clock) {
             g.canvas.conversation_choice_mode = true; // B = true (enter the choice list)
         }
     }
-    // if (a(55)) { if (B) {choice scroll} else { g[29] += lineH; } }
+    // if (a(55)) { if (B) {choice-up} else { g[29] += lineH; } }
     if is_action(g, 55) {
         if g.canvas.conversation_choice_mode {
-            input_boundary!("U choice-mode scroll-up (c.a(55) B branch)");
+            conversation_choice_up(g);
+        } else {
+            let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+            g.canvas.font_offset_table[29] =
+                (g.canvas.font_offset_table[29] as i32).wrapping_add(by) as i16;
         }
-        let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
-        g.canvas.font_offset_table[29] =
-            (g.canvas.font_offset_table[29] as i32).wrapping_add(by) as i16;
     }
-    // if (a(60)) { if (B) {choice scroll} else { g[29] -= lineH; } }
+    // if (a(60)) { if (B) {choice-down} else { g[29] -= lineH; } }
     if is_action(g, 60) {
         if g.canvas.conversation_choice_mode {
-            input_boundary!("U choice-mode scroll-down (c.a(60) B branch)");
+            conversation_choice_down(g);
+        } else {
+            let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+            g.canvas.font_offset_table[29] =
+                (g.canvas.font_offset_table[29] as i32).wrapping_sub(by) as i16;
         }
-        let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
-        g.canvas.font_offset_table[29] =
-            (g.canvas.font_offset_table[29] as i32).wrapping_sub(by) as i16;
     }
     // if (B && a(61)) B = false;
     if g.canvas.conversation_choice_mode && is_action(g, 61) {
@@ -614,6 +616,119 @@ fn conversation_input(g: &mut Game, clock: &dyn Clock) {
         g.canvas.conversation_choice_mode = true;
     }
     crate::canvas::reset_key_release_state(g); // A()
+}
+
+/// The `c.U` UP arm (`a(55)`) while in choice mode (`B`): move the choice selection
+/// (`conversation_choice_index`, `az`) toward the top of the list, scrolling the
+/// window (`conversation_scroll_i`, `i`) when the content overflows the region
+/// (`conversation_content_height > conversation_region_h`, `G > z`). When the content
+/// fits, it is a plain `--az`. Wraps to the last choice at the top. A faithful
+/// transliteration of `c.U`'s `a(55)` `B` branch; `az` is the one owner opcode 51
+/// reads to take the chosen branch (R4).
+fn conversation_choice_up(g: &mut Game) {
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32; // (byte)(f[2]>>16&0xFF)
+    let z = g.canvas.conversation_region_h; // z
+    let scroll = g.canvas.conversation_content_height > z; // bl2 = G > z
+    if scroll {
+        let mut n4 = g
+            .canvas
+            .conversation_region_y
+            .wrapping_add(g.canvas.conversation_scroll_i); // au + i
+        let mut bl = false;
+        let az = g.canvas.conversation_choice_index;
+        if az - 1 < 0 {
+            for n in 0..az {
+                n4 = n4.wrapping_add(choice_lines(g, n).wrapping_mul(by).wrapping_add(10));
+            }
+            if n4 >= g.canvas.conversation_region_y {
+                g.canvas.conversation_choice_index -= 1;
+            }
+            bl = true;
+        } else {
+            for n in 0..az {
+                n4 = n4.wrapping_add(choice_lines(g, n).wrapping_mul(by).wrapping_add(10));
+            }
+            if n4 > z / 2 {
+                g.canvas.conversation_choice_index -= 1;
+                bl = true;
+            }
+        }
+        g.canvas.conversation_scroll_i = g.canvas.conversation_scroll_i.wrapping_add(by); // i += by
+        if g.canvas.conversation_scroll_i > 0 {
+            g.canvas.conversation_scroll_i = 0;
+            if !bl {
+                g.canvas.conversation_choice_index -= 1;
+            }
+        }
+    } else {
+        g.canvas.conversation_choice_index -= 1; // --az
+    }
+    if g.canvas.conversation_choice_index < 0 {
+        g.canvas.conversation_choice_index = g.canvas.conversation_choices.len() as i32 - 1;
+        if scroll {
+            g.canvas.conversation_scroll_i = z.wrapping_sub(g.canvas.conversation_content_height);
+            // i = z - G
+        }
+    }
+}
+
+/// The `c.U` DOWN arm (`a(60)`) while in choice mode (`B`): move the selection down,
+/// scrolling the window when the content overflows the region. When the content fits,
+/// a plain `++az`. Wraps to the first choice at the bottom. The DOWN twin of
+/// [`conversation_choice_up`].
+fn conversation_choice_down(g: &mut Game) {
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    let z = g.canvas.conversation_region_h;
+    let scroll = g.canvas.conversation_content_height > z; // bl2 = G > z
+    if scroll {
+        let mut n4 = g
+            .canvas
+            .conversation_region_y
+            .wrapping_add(g.canvas.conversation_scroll_i); // au + i
+        let mut bl = false;
+        let az = g.canvas.conversation_choice_index;
+        let n2 = az + 1;
+        if n2 >= g.canvas.conversation_choices.len() as i32 {
+            for n in 0..az {
+                n4 = n4.wrapping_add(choice_lines(g, n).wrapping_mul(by).wrapping_add(10));
+            }
+            // n3 = n4 + a[az].length*by + 20 + b[1695]
+            let n3 = n4
+                .wrapping_add(choice_lines(g, az).wrapping_mul(by))
+                .wrapping_add(20)
+                .wrapping_add(g.canvas.sprite_meta[1695] as i32);
+            if n3 <= g.canvas.conversation_region_y.wrapping_add(z) {
+                g.canvas.conversation_choice_index += 1;
+            }
+            bl = true;
+        } else {
+            for n in 0..n2 {
+                n4 = n4.wrapping_add(choice_lines(g, n).wrapping_mul(by));
+            }
+            if n4 < g.canvas.conversation_region_y.wrapping_add(z / 2) {
+                g.canvas.conversation_choice_index += 1;
+                bl = true;
+            }
+        }
+        g.canvas.conversation_scroll_i = g.canvas.conversation_scroll_i.wrapping_sub(by); // i -= by
+        if g.canvas.conversation_scroll_i < z.wrapping_sub(g.canvas.conversation_content_height) {
+            g.canvas.conversation_scroll_i = z.wrapping_sub(g.canvas.conversation_content_height);
+            if !bl {
+                g.canvas.conversation_choice_index += 1;
+            }
+        }
+    } else {
+        g.canvas.conversation_choice_index += 1; // ++az
+    }
+    if g.canvas.conversation_choice_index >= g.canvas.conversation_choices.len() as i32 {
+        g.canvas.conversation_choice_index = 0;
+        g.canvas.conversation_scroll_i = 0;
+    }
+}
+
+/// The number of word-wrapped lines in choice `n` (`((String[])a.elementAt(n)).length`).
+fn choice_lines(g: &Game, n: i32) -> i32 {
+    g.canvas.conversation_choices[n as usize].len() as i32
 }
 
 fn message_box_input(g: &mut Game, clock: &dyn Clock) {

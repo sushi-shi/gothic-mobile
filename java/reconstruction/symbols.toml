@@ -1917,6 +1917,31 @@ descriptor = "(Ljavax/microedition/lcdui/Graphics;ILjava/lang/String;)V"
 semantic = "paint_conversation_header"
 evidence = "the speaker name bar: an F[8] fill + F[6]/F[5] bevel rects across the bottom, the two corner sprites (152, one transform-2 mirrored), then the name string centred in scroll region 10 (font 2). Numeric shape: the b[1518]+b[1386]-1 width, the (b[1387]+b[1607]-n4)>>1 vertical inset."
 confidence = "high"
+# --- the dialogue CHOICE list + the message-box dialogue resume (increment 32) ---
+[[classes.c.method]]
+obf = "f"
+descriptor = "(I)V"
+semantic = "choice_append"
+evidence = "the trigger-script opcode-49 action: resolves the dialogue string for id n (dialogue_text, c.a(I)String) and appends it as a selectable choice option via choice_append_string (c.a(String)). The choices accrue before the opcode-50 line that opens the conversation."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(Ljava/lang/String;)V"
+semantic = "choice_append_string"
+evidence = "word-wraps string (font 2, HG.a(string, a[2], r - (b[1683]+16), 0)) into a String[] line block and appends it to the choice Vector (a.addElement) — the conversation_choices typed view (String[] per dialogue choice; a String per menu label stays info_lines). Reached from choice_append (opcode 49)."
+confidence = "high"
+[[classes.c.method]]
+obf = "s"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+semantic = "paint_conversation_choices"
+evidence = "the selectable choice list: for each choice block (String[]), paints the bullet sprite (153) + its text lines (scroll region 10, font 2) advancing y by by*len+10, with an F[13] highlight bar behind the selected block (i==az); a trailing 154 chevron pair closes it. Uses the conversation_scroll_i (i) window offset. Reached from paint_conversation (c.u) B branch. Shape: the ((by-b[1684])>>1)+5 bullet-centre y, the by*len+10 block advance."
+confidence = "high"
+[[classes.c.method]]
+obf = "c"
+descriptor = "(III)V"
+semantic = "set_dialog_context"
+evidence = "stashes the message-box dialogue RESUME context (M=n the blocked script slot, R=n2, ag=n3) for the soft-key menu_action arms (103/104/105 push the answer onto slot M and re-arm it; 100/102 the boundaried travel-confirm). Reached from run_script_action opcode 2 (c.c(n,0,0)) and opcode 41 (c.c(n4,n5,n6))."
+confidence = "high"
 [[classes.c.field]]
 obf = "n"
 descriptor = "Z"

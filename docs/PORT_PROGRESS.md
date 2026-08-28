@@ -2425,6 +2425,84 @@ pre-mapped `build_inventory_menu`/`entity_display_name`/`use_inventory_item` are
   `fmt --check`, `numeric-shape`, `symbols` (524), `originals-verify`, `native-smoke`,
   `first-ingame-frame` all green.
 
+## Increment 32 (Phase 3)
+
+**THE DIALOGUE CHOICE LIST + the message-box dialogue opcode 2 — the branching
+conversation.** Increment 29 landed the conversation display + advance but left the
+CHOICE list a boundary (D48). This increment retires it: a script appends choice
+options (opcode 49), the choice list PAINTS (`c.s`) over the conversation, the player
+navigates it (`c.U` choice-mode arms), and FIRE selects → the interpreter takes the
+chosen branch (opcode 51). The message-box dialogue opcode 2 pops a box mid-dialogue
+and the `menu_action` soft-key arms resume the blocked slot with the player's answer.
+
+### `run_script_action` — the choice + message-box opcodes (`canvas.rs`)
+
+| Opcodes | Action | Status |
+| --- | --- | --- |
+| 49 | append a dialogue choice option (`choice_append` / `c.f`) | **ported** |
+| 51 | choice branch: `if az == n4 goto n5` (`conversation_choice_index`) | **ported** |
+| 2 | pop a message-box dialogue line (yes/no 103/104 or ack 105) + block the slot | **ported** |
+| 41 | the equip/travel-confirm box → `menu_action` 100/102 map-teleport | boundary |
+| 55 | the LP-training reposition (also reads `az`) | boundary |
+
+The whole operand-DECODE switch was already ported (inc-29), so a boundaried opcode
+still decodes correctly before the panic.
+
+### The CHOICE list — model, paint, input
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.f:(I)V` | `choice_append` | **ported** | opcode 49: `choice_append_string(dialogue_text(n))`. |
+| `c.a:(String)V` | `choice_append_string` | **ported** | word-wrap (font 2, `r - (b[1683]+16)`) into a `String[]` block, `addElement` to `conversation_choices` (D45). |
+| `c.s:(Graphics)V` | `paint_conversation_choices` | **ported** | each block's bullet (153) + text (region 10, font 2), the `F[13]` highlight on `az`, the trailing 154 chevrons. Wired into `paint_conversation` (`c.u`) B branch (portrait 126 header + `localized_text(174)` + scroll indicators). |
+| `c.U:()V` choice arms | `conversation_choice_up`/`_down` | **ported** | the `a(55)`/`a(60)` B-mode arms: move `az` with the faithful scroll bookkeeping (`i`, `G`, `z`, `au`), wrap at the ends. Retires the two `c.U` choice-scroll boundaries. |
+
+### The message-box dialogue resume (`canvas.rs`, `shell_menu.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.c:(III)V` | `set_dialog_context` | **ported** | stash the resume `M`/`R`/`ag`. |
+| opcode 2 | message-box dialogue line | **ported** | `set_dialog_context(n,0,0)` + block `[0]=2` + `show_message_box_localized(n4,n5, 103/104 or 105/105)`, yield. |
+| `HG.q:(I)V` 103/104/105 | `menu_action` dialogue resume | **ported** | push the yes(1)/no(0) answer onto slot `M`'s eval stack (`k[M][k[M][9]++]`), re-arm `k[M][0]=1`; 105 = re-arm only. |
+| `HG.q:(I)V` 100/102 | `menu_action` travel-confirm | boundary | opcode 41's OK arm — `c.g(z,g)` resume + `a.a(...)` map-teleport (same subsystem as opcode 45). |
+
+### R4 — the one `az` owner (D45/D48 findings)
+
+`c.az:I` is a SINGLE `int` field (verified by `javap` — the inc-29 "distinct static"
+hedge in the `conversation_choice_index` doc was over-conservative). It is the ONE
+owner the choice nav (`c.U`) writes, the choice paint (`c.s`) highlights, and opcode 51
+reads to take the branch — no mirror (R4). Opcode 51 (choice compare) is ported, SPLIT
+from opcode 55 (LP-training) which shares `az` but reaches the reward/item tables.
+
+### New owner fields (R4) + symbols
+
+`GameCanvas` gained the message-box RESUME homes (behavioral, D-note, not
+`symbols.toml`): `dialog_resume_slot` (`c.M:I`, DISTINCT by `javap` descriptor from
+`c.M:[I` the story flags), `dialog_resume_r` (`c.R:I`), `dialog_resume_ag` (`c.ag:I`).
+Newly in `symbols.toml` (**528** members): `choice_append`, `choice_append_string`,
+`paint_conversation_choices`, `set_dialog_context`.
+
+### Increment 32 verification
+
+- **THE BRANCHING-CONVERSATION HEADLINE (real `_originals`)** `tests/dialogue_choice.rs`
+  `a_branching_conversation_paints_choices_navigates_and_takes_the_branch`: a script
+  `[49 choiceA, 49 choiceB, 50 prompt, 51 az==1→branch, 34/17/34]` opens a conversation
+  with two real `.lng` choices; RIGHT (`c.Y`→`c.U`) enters choice mode; the choice list
+  PAINTS through the true `c.f → c.d → c.u → c.s` entry (F[5] ink **1325 vs 1079**
+  blanked, **R3**); DOWN through `c.U` moves the selection 0→1; FIRE → `c.H` re-arms the
+  slot and the interpreter runs opcode 51 → the az==1 branch (global **77**), while the
+  control selecting az=0 takes the other branch (global **33**). Each assertion proven
+  red by a perturbation (the text draw, opcode 51, the DOWN nav).
+- **THE MESSAGE-BOX DIALOGUE (real `_originals`)** same file
+  `a_scripted_message_box_resumes_the_slot_with_the_players_answer`: a script
+  `[2 yes/no, 18 pop-jump-nonzero, 34/17/34]` pops a box that blocks the slot; the LEFT
+  soft key (`a(80)`→`menu_action(103)`) pushes YES→the nonzero branch (global **77**),
+  the RIGHT soft key (`a(85)`→`menu_action(104)`) pushes NO→the zero branch (global
+  **33**). **R3** proven red by neutering the pushed answer.
+- **Regression** — `cargo test --workspace`, `clippy --workspace -D warnings`,
+  `fmt --check`, `numeric-shape`, `symbols` (528), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2813,11 +2891,15 @@ observable result is unchanged for valid inputs.
   the `7×34` slot rect + the mana bar `c.a:(Graphics,I)V`, which needs the four sprite-load guards
   + `sprite_regions`). The frame + gold panel + scroll region paint; the sub-chrome lands with the
   item-list menu path (increment 31).
-- **D48 — the dialogue CHOICE subsystem is a boundary (increment 29).** The choice-list mode
+- **D48 — the dialogue CHOICE subsystem (RETIRED increment 32).** The choice-list mode
   (`conversation_choice_mode`/`c.B`) — the choice paint `c.s`, the choice-mode scroll/select arms
-  of `c.U`, and the choice-append opcode 49 (`c.f`) — reaches the unported choice-selection
-  subsystem and is a recorded boundary. A choiceless narration line never sets `B` (the headline
-  path), so the reading-mode conversation runs fully. Increment 30 lands the choice list.
+  of `c.U`, and the choice-append opcode 49 (`c.f`) — was a recorded boundary through increments
+  29–31. **Increment 32 ports it in full:** `choice_append`/`choice_append_string` (opcode 49),
+  `paint_conversation_choices` (`c.s`), the `c.U` `a(55)`/`a(60)` choice-mode arms, and opcode 51
+  (`if az==n4 goto n5`, the choice branch). `az` (`c.az:I`, verified a single `int`) is the one
+  owner the nav writes, the paint highlights, and opcode 51 reads (R4). A branching conversation
+  now runs end to end (`tests/dialogue_choice.rs`). Opcode 55 (LP-training, which also reads `az`)
+  stays a boundary.
 
 ## Verification (this increment)
 
@@ -2898,7 +2980,20 @@ inventory/character/settings frame + the `"" + w[46]` gold count, retiring the i
 boundary AND (R4) the inc-29 conversation-backdrop collapse (both are the one method). The
 give/reward opcodes 64/65/66/67 and the deep `remove_item_slot` drop stay precise boundaries.
 
-**Increment 31 = the item LIST render/nav + the dialogue CHOICE list**, in order:
+**Increment 31 landed the INVENTORY item LIST render/nav/USE** (step 1 below) and
+**increment 32 landed the dialogue CHOICE list + the message-box dialogue opcode 2**
+(step 2 below — D48 retired; opcode 41's travel-confirm and opcode 55 stay boundaries).
+
+**Increment 33** should tackle **step 3 (the remaining campaign-trigger script opcodes)** —
+the entity spawn/despawn/move (39/40/42/43/44/47/48/74), the map-teleport 45 + the
+facing 46, the reward 54/64/65 + give/has-item 66/67, and the quest table 75/80/81 —
+each retiring a `script_opcode_boundary` as its subsystem lands; this also unblocks
+opcode 41 (its OK arm is the same map-teleport as 45). Alternatively, **the EQUIP/EXAMINE
+item actions** (`menu_action` 13/22/27/15 → `c.a:(IIZ)Z`/`c.a:(IIZ)V` equip + the
+item-detail/info screens, the inc-31 boundaries) or **save/load** (the RMS payload
+round-trip through a real slot).
+
+The earlier plan, for reference (step 1 = inc-31, step 2 = inc-32):
 
 1. **The INVENTORY item list + navigation** — the `menu_layout`/`build_menu_strings` id-19/20
    item-ROW builder (icons + names via `localized_text` + counts) over the one owner, the

@@ -987,6 +987,19 @@ pub struct GameCanvas {
     /// `c.aB: I` (init -1) — the RIGHT soft-key `menu_action` id (`106` = none).
     /// Behavioral home (low).
     pub soft_key_right_action: i32,
+    /// `c.M: I` — the message-box dialogue RESUME slot: the active-script slot that a
+    /// dialogue message box (opcode 2/41) blocked, so its `menu_action` soft-key arms
+    /// (103/104/105) can push the answer onto that slot's eval stack and re-arm it.
+    /// Set by `set_dialog_context` (`c.c:(III)V`). Distinct from `c.M: [I` (the story
+    /// flags read by the boundaried entity-spawn opcode 39), same obf letter — verified
+    /// two fields by `javap` descriptor. Behavioral home (low).
+    pub dialog_resume_slot: i32,
+    /// `c.R: I` / `c.ag: I` — the message-box RESUME context the travel/equip-confirm
+    /// box (opcode 41) hands its OK arm (`menu_action` 100/102, the map-teleport
+    /// boundary). Opcode 2 sets both to 0. Distinct from `c.R: [I`, same obf letter.
+    /// Behavioral homes (low).
+    pub dialog_resume_r: i32,
+    pub dialog_resume_ag: i32,
     /// `c.e: J` (jadx `e`, init 0) — the paused cheat-code accumulator
     /// (`e = (e << 4) + button` in the paused input arm, a boundary). `resume`
     /// (`m135a`) resets it to 0. Behavioral home (low). Distinct from the other
@@ -1071,8 +1084,10 @@ pub struct GameCanvas {
     /// choice). Distinct from `c.B: I` (script global 1), same obf letter.
     pub conversation_choice_mode: bool,
     /// `c.az: I` — the selected choice / scroll line index. `0` for a narration line.
-    /// Distinct from the script-compare static `c.az` read by opcodes 51/55 (same
-    /// obf letter — those opcodes are boundaries this increment).
+    /// A SINGLE `int` field (verified by `javap`): the ONE owner the choice nav (`c.U`)
+    /// writes, the choice paint (`c.s`) highlights, and opcode 51 (`if az==n4 goto n5`,
+    /// the choice branch) reads — R4, no mirror. Opcode 55 (LP-training) shares it too
+    /// (a boundary).
     pub conversation_choice_index: i32,
     /// `c.i: I` — the vertical sub-pixel scroll offset of the text window. Distinct
     /// from `c.i: Ljava/lang/String;`/`c.i:(…)` methods, same obf letter.

@@ -498,6 +498,30 @@ pub fn conversation_advance(g: &mut Game) {
     g.canvas.conversation_slot = None; // c = null
 }
 
+/// `c.f:(I)V` — `choice_append`. The trigger-script opcode-49 action: resolve the
+/// dialogue string for id `n` ([`dialogue_text`], `c.a(n)`) and append it as a
+/// selectable choice option ([`choice_append_string`], `c.a(String)`). The choices
+/// accrue BEFORE the opcode-50 line that opens the conversation, so the prompt line
+/// paints in reading mode with the list already built (`conversation_choices`).
+pub fn choice_append(g: &mut Game, n: i32) {
+    let text = dialogue_text(g, n); // c.a(n)
+    choice_append_string(g, &text); // c.a(c.a(n))
+}
+
+/// `c.a:(Ljava/lang/String;)V` — `choice_append_string`. Word-wrap `string` (font 2)
+/// to the choice column width `conversation_region_w - (sprite_meta[1683] + 16)` (`r`
+/// less the bullet inset) into a `String[]` line block and append it to the choice
+/// list ([`Game::conversation_choices`], the typed view of the Java Object-Vector
+/// `c.a`/`HG.a` — D45; the `String[]` elements, one per dialogue choice). Shape (R8):
+/// the `b[1683] + 16` inset.
+fn choice_append_string(g: &mut Game, string: &str) {
+    let font = g.canvas.fonts[2].expect("fonts[2] populated (HG.m2a / injected)"); // a[2]
+    let n = (g.canvas.sprite_meta[1683] as i32).wrapping_add(16); // b[1683] + 16
+    let width = g.canvas.conversation_region_w.wrapping_sub(n); // r - n
+    let wrapped = crate::shell_text::word_wrap(string, font, width, 0); // HG.a(string, a[2], r - n, 0)
+    g.canvas.conversation_choices.push(wrapped); // a.addElement(...)
+}
+
 /// `c.a:(Z)I` (jadx `m70a`) — `menu_header_height`. Derive the menu title-bar /
 /// content-top height from the sprite metric `sprite_meta[1629]` and the font-2
 /// glyph height (`(byte)((font_metrics[2] >> 16) & 255)`), optionally adding a
@@ -586,6 +610,17 @@ pub fn show_message_box_localized(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i
     let body = crate::shell_localization::localized_text(g, i2); // HG.m9a(i2)
     let header = crate::shell_localization::localized_text(g, i3); // HG.m9a(i3)
     show_message_box(g, &body, &header, i4, i5);
+}
+
+/// `c.c:(III)V` — `set_dialog_context`. Stash the message-box dialogue RESUME context
+/// (`dialog_resume_slot` = `M`, `dialog_resume_r` = `R`, `dialog_resume_ag` = `ag`) for
+/// the soft-key `menu_action` arms to pick up after the box is dismissed. Opcode 2
+/// passes the blocked script slot as `n` (and 0/0), so the 103/104/105 resume can push
+/// the player's answer onto that slot and re-arm it. Shape `[]`.
+pub fn set_dialog_context(g: &mut Game, n: i32, n2: i32, n3: i32) {
+    g.canvas.dialog_resume_slot = n; // M = n
+    g.canvas.dialog_resume_r = n2; // R = n2
+    g.canvas.dialog_resume_ag = n3; // ag = n3
 }
 
 /// `c.I:()V` — `enter_pause`. Enter the paused state: while in a real screen
@@ -1103,8 +1138,17 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// decrements the count in place; the full-stack / non-stackable drop is the deep
 /// [`remove_item_slot`] boundary. The GIVE/reward opcodes 64/65 (reward table, D42) and 66/67
 /// (give / has-item via the per-category runtime instance tables + the `a.d` world link)
-/// stay precise [`script_opcode_boundary`]s. Every other opcode (the entity spawn/despawn
-/// sim, teleport/facing, the quest table, the menu/HUD screens) is a precise boundary (R10).
+/// stay precise [`script_opcode_boundary`]s.
+///
+/// **Dialogue-choice + message-box opcodes ported (increment 32):** 49 appends a choice
+/// option ([`choice_append`]); 51 branches on the selection (`if az == n4 goto n5`, over
+/// the one [`Game::conversation_choice_index`] owner); 2 pops a message-box dialogue line
+/// and blocks the slot ([`set_dialog_context`] + [`show_message_box_localized`]) — the
+/// `menu_action` soft-key arms (103/104/105) resume it. Opcode 41 (the travel-confirm box,
+/// its OK arm the map-teleport) and 55 (LP-training) stay boundaries.
+///
+/// Every other opcode (the entity spawn/despawn sim, teleport/facing, the quest table, the
+/// reward tables) is a precise boundary (R10).
 fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
@@ -1323,6 +1367,31 @@ fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             4 => g.canvas.trigger_table[n4 as usize][1] = 0, // disable trigger n4
             5 => g.canvas.trigger_table[n4 as usize][1] = 1, // enable trigger n4
             53 => g.canvas.conversation_name_id = n4,        // set the speaker name text id
+            2 => {
+                // pop a message-box dialogue line: stash the resume slot (M = this
+                // slot), block the slot ([0]=2), and open the box by id — a yes/no box
+                // (soft keys 103/104) when n6==1, else a plain acknowledge (105/105).
+                // The soft-key arms of `menu_action` re-arm the slot on dismissal.
+                set_dialog_context(g, n, 0, 0); // c.c(n, 0, 0)
+                g.canvas.active_scripts[slot][0] = 2; // nArray[0] = 2 (block)
+                if n6 == 1 {
+                    show_message_box_localized(g, n4, n5, 103, 104); // c.b(n4, n5, 103, 104)
+                } else {
+                    show_message_box_localized(g, n4, n5, 105, 105); // c.b(n4, n5, 105, 105)
+                }
+                bl2 = true;
+            }
+            49 => choice_append(g, n4), // append a dialogue choice option
+            51 => {
+                // choice branch: if the selected choice (az) == n4, jump to PC n5.
+                // `conversation_choice_index` (`az`) is the ONE owner the choice nav
+                // (c.U) writes, the choice paint (c.s) highlights, and this compare
+                // reads — R4. (Opcode 55, the LP-training reposition that also reads
+                // `az`, stays a boundary.)
+                if g.canvas.conversation_choice_index == n4 {
+                    n2 = n5;
+                }
+            }
             50 => {
                 // start (or advance to) a scrolling conversation line; block the slot.
                 start_conversation(g, n4, n5, slot, clock); // c.a(n4, n5, nArray)

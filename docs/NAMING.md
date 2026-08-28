@@ -347,6 +347,24 @@ Port bottom-up so a callee is always already ported; consult
   the EQUIP effect (`c.a:(IIZ)Z`/`c.a:(IIZ)V`, `use_inventory_item` categories 0/1/3/4), the
   EXAMINE/DROP screens (`menu_action` 27/15 → the info detail / overlay), and the menu-21
   container/shop + menu-23/25 settings-page arms.
+- **Increment 32 — the dialogue CHOICE list + the message-box dialogue opcode 2.**
+  Four new HIGH-confidence `c` methods: `choice_append` (`c.f:(I)V`, opcode 49 —
+  resolve + append a choice), `choice_append_string` (`c.a:(Ljava/lang/String;)V` —
+  word-wrap into the choice `String[]` and `addElement`), `paint_conversation_choices`
+  (`c.s:(Graphics)V` — the bullet+text+`F[13]`-highlight choice list), and
+  `set_dialog_context` (`c.c:(III)V` — stash the message-box RESUME `M`/`R`/`ag`).
+  **The R4/`javap` disambiguation:** `c.az:I` (`conversation_choice_index`) is a SINGLE
+  `int` field — the ONE owner the choice nav (`c.U`) writes, the choice paint (`c.s`)
+  highlights, and opcode 51 (`if az==n4 goto n5`, the choice branch) reads; the inc-29
+  "distinct static" hedge is retired. Opcode 51 (choice compare) is now ported, SPLIT
+  from the still-boundary opcode 55 (LP-training reposition, which also reads `az`).
+  New behavioral homes (D-note, not symbols.toml): `dialog_resume_slot` (`c.M:I`,
+  DISTINCT by `javap` descriptor from `c.M:[I` the story flags) + `dialog_resume_r`
+  (`c.R:I`) + `dialog_resume_ag` (`c.ag:I`). `validate_symbols --check` = **528** named
+  members. **Boundaries retired:** the `c.s` choice paint, the `c.U` choice-mode
+  scroll/select arms, the opcode-49 choice-append (D48), and the opcode-2 message box.
+  **Still boundaries:** opcode 41 (the equip/travel-confirm box → the `menu_action`
+  100/102 map-teleport, same subsystem as opcode 45), and opcode 55.
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
