@@ -638,6 +638,27 @@ Port bottom-up so a callee is always already ported; consult
   **Boundary retired:** the whole inventory-action set (`menu_action` 13/15/22/…) + the
   spinner INPUT side are now closed. **Still a boundary:** the `c.i` info-overlay painter
   (the sole `quickslot_info_text` reader) and the affix/quick-item wheel screens.
+- **Increment 41-A — the sound / has-item / quest-marker script opcodes (73/67/75).**
+  Three `run_script_action` (`c.g:([II)V`) boundaries retired over their ONE owners. **73**
+  `HG.m(n4)` = `request_sound` (already named) plays a sound with no `HG.k()` stop-all.
+  **67** the HAS-ITEM query resolves the item instance (`resolve_instance`, `c.b:(II)[I`)
+  and pushes room via `inventory_has_room` (**NEW method, `c.b:(I[I)Z`, HIGH**) — a PURE
+  has-room read over the one inventory owner `c.a:[[[I` (a free col-4 == -1 slot, or a
+  category-2 stack match); the inc-33/37 notes' "add over the instance tables" guess is
+  corrected — the bytecode only reads. **75** the QUEST-OBJECTIVE MARKER writes the
+  destination area (`Q` = `hud_action_id`, the obf-collided scalar `c.Q:I` — NOT `c.Q:[[I`
+  `container_contents` — that the `Q >= 0` action bar and `HG.a(315 + Q)` label render
+  also read), the marker icon (`ax`), and the objective teleport spawn (`Y`/`aw`), and
+  resets text-region 10's scroll (`c.f(10,-2,0)` = `set_font_slot`) when the destination
+  area changes. THREE NEW field owners (HIGH), each resolved by **descriptor** (R10) and
+  reset to `-1` in `c.<clinit>`: `quest_marker_icon` (`c.ax:I`), `quest_marker_spawn_x`
+  (`c.Y:I`, the scalar field — distinct from the `c.Y` input-handler methods), and
+  `quest_marker_spawn_y` (`c.aw:I`). **Still boundaries (deep unported subsystems, not
+  forced):** the LP-TRAINING pair **54/55** (the training-menu interaction — `c.a(an,
+  471/472, nArray)` open, `c.f(83)`, the `w`/`at`/`av`/`v`/`aq`/`ac`/`m`/`ah`/`an`
+  training statics) and the GIVE-ITEM commit **66** (its collect path needs the unported
+  marker-direction `c.c:(I[I)V`; the inventory-full path drops the entity into the world
+  via the ported `a.a`).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

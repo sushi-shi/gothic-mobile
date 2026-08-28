@@ -400,7 +400,10 @@ fn a_trigger_script_plays_a_sound_gates_an_item_and_sets_the_quest_marker() {
         "opcode 75 did not reset region 10's scroll on a destination change"
     );
     assert_eq!(g.canvas.font_offset_table[31], 0, "region 10 scroll y");
-    assert_eq!(g.canvas.font_offset_table[32], 0, "region 10 scroll counter");
+    assert_eq!(
+        g.canvas.font_offset_table[32], 0,
+        "region 10 scroll counter"
+    );
 
     eprintln!(
         "inc41 trigger: has_item push {}, marker Q/ax/Y/aw = {}/{}/{}/{}, region10 x {}",
@@ -431,7 +434,10 @@ fn a_trigger_script_plays_a_sound_gates_an_item_and_sets_the_quest_marker() {
     let mut c = real_character(&jar);
     seed_category0_instance(&mut c);
     run_campaign(&mut c, inc41_script(true, true, false));
-    assert_eq!(c.canvas.hud_action_id, -1, "R3: no opcode 75 must leave Q at -1");
+    assert_eq!(
+        c.canvas.hud_action_id, -1,
+        "R3: no opcode 75 must leave Q at -1"
+    );
     assert_eq!(
         c.canvas.quest_marker_icon, -1,
         "R3: no opcode 75 must leave ax at -1"

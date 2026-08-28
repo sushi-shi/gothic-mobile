@@ -3683,6 +3683,59 @@ residual around this surface is the `c.i` info-overlay PAINTER — the sole read
 `f242j` quick-menu). Porting `c.i` would retire the last write-only field here; the
 quick-item wheel is a larger self-contained screen for a later increment.
 
+### Increment 41-A verification
+
+Three `run_script_action` (`c.g:([II)V`) opcode arms landed over their ONE owners,
+retiring three of the six `script_opcode_boundary` cases the inc-33/37 notes named:
+
+- **73 — PLAY SOUND.** `HG.m(n4)` = [`request_sound`] over the one sound owner (no
+  `HG.k()` stop-all, unlike the spawn/despawn music tails). Already-ported callee.
+- **67 — HAS-ITEM.** Resolve the item instance (`c.b(n4,n5)` = `resolve_instance`) and
+  push whether inventory category `n4` has room — a free slot (col-4 == -1) or, for the
+  stackable category 2, an existing stack — over the ONE inventory owner. New callee
+  `inventory_has_room` (`c.b:(I[I)Z`) is a PURE has-room read (contra the inc-33/37
+  guess of an "add over the instance tables"; the actual bytecode reads only).
+- **75 — QUEST-OBJECTIVE MARKER.** Set the destination area (`Q` = `hud_action_id`, the
+  obf-collided scalar `c.Q:I` the `Q >= 0` action bar and `HG.a(315 + Q)` label also
+  read), the marker icon (`ax`), and the objective teleport spawn (`Y`/`aw`) over their
+  one owners; when the destination area CHANGES, `c.f(10,-2,0)` = `set_font_slot` resets
+  text-region 10's scroll.
+
+- **THE HEADLINE** (`tests/campaign_trigger.rs`, real `_originals`)
+  `a_trigger_script_plays_a_sound_gates_an_item_and_sets_the_quest_marker`: a real
+  New-Game character runs `[73, 67, 75]` through the TRUE `run_scripts`/
+  `run_script_action` dispatch — the sound arm dispatches (script completes, no
+  boundary), has-item pushes **1** for a free category and **0** for a filled one over
+  the one inventory owner, and the marker lands on all four owners (Q/ax/Y/aw) and resets
+  region 10's scroll on the `-1 -> 7` destination change.
+- **R3 negative control** (in-test + performed, RED, reverted, tree clean): the in-test
+  control omits opcode 75 (sound + has-item only) and proves every marker owner stays at
+  its `-1` sentinel and region 10's scroll is untouched. The performed RED: neutering
+  `inventory_has_room` to always return `true` turns the no-room `push 0` assertion RED,
+  then reverted (tree clean).
+- **Left as PRECISE documented boundaries** (deep unported subsystems; not forced):
+  - **54/55 — LP (learning-point) TRAINING:** the training-menu interaction — the
+    `c.a(an, 471/472, nArray)` menu open, `c.f(83)`, and the `w`/`at`/`av`/`v`/`aq`/`ac`/
+    `m`/`ah`/`an` training statics (the reward/item-cost menu and its result handler).
+  - **66 — GIVE-ITEM commit:** the COLLECTED path needs the unported marker-direction
+    `c.c:(I[I)V` (writes the entity's col-0/1 aim vector from `m`/`v`/`d`/`b` + `c.r`);
+    the inventory-FULL path drops the entity into the world (`a.a`, ported) after the
+    `HG.a(227/230)` box. The `_` catch-all still names the opcode at runtime.
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets
+  -D warnings`, `fmt --all --check`, `numeric-shape` (+`--check`), `symbols`,
+  `originals-verify`, `native-smoke`, `first-ingame-frame` all green. New symbols (+4):
+  `quest_marker_icon` (`c.ax:I`), `quest_marker_spawn_x` (`c.Y:I`),
+  `quest_marker_spawn_y` (`c.aw:I`), `inventory_has_room` (`c.b:(I[I)Z`).
+
+### Inc-41-A recommendation
+
+The reachable script opcodes are now ported end to end; only **54/55** (LP-training) and
+**66** (give-item commit) remain as `run_script_action` boundaries. Sequence them
+together in a later increment: they share the deferred item/marker subsystem — 66's
+collect path and the training menu both reach the `c.c`/`c.a(an, …)` HUD-marker and
+training-menu machinery. Port the marker-direction `c.c:(I[I)V` and the training-menu
+open (`c.a(an, 471/472, nArray)`) first, then both arms land over the existing owners.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
