@@ -242,7 +242,32 @@ pub fn init_entities_after_load(g: &mut Game) {
             g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_add(1);
         }
 
-        // ---- the per-creature MODEL / EQUIPMENT / ANIMATION init — COLLAPSED (D29). ----
+        // ---- the per-creature MODEL / EQUIPMENT / ANIMATION init (inc-22) ----
+        // The model flag (col3 & 4) was stamped by build_entity_table; the def is
+        // f112a[col11]. init_model_entity binds the model slot + seeds the frame/state +
+        // writes the variant channels (retires the D29 model-tail collapse for the visible
+        // part). The equipment roll (a.b(i3)) and the armed-weapon range/`m76b` override
+        // stay collapsed (D29 — the unmodeled f113e/c.i weapon+item tables); then the
+        // final walk/idle pose m95f(q, 0 + lo16(col27)) = set_anim (visible) runs.
+        let er = EntityRef {
+            src: EntitySource::Npc,
+            row: i3,
+        };
+        let def = g.canvas.npc_defs[def_id].clone();
+        crate::model::init_model_entity(g, er, &def);
+
+        // EQUIPMENT ROLL (collapsed, D29): if def[27] not in {7,8}, a.b(i3) draws the
+        // creature's worn equipment over the unmodeled f113e/c.i tables (RNG-affecting).
+        // ARMED (collapsed, D29): if col14 >= 0, col29 = k(c.i[col14]) and
+        // m76b(i3, a(c.i[col14])) set the weapon range + weapon-derived model frame over
+        // the unmodeled weapon instances. Both are no-ops here; documented consequences:
+        // col16 stays -1, col29 keeps its def[29] base range, the equipment RNG draws are
+        // skipped, and an armed creature's m76b iE/iS override is skipped.
+
+        // m95f(q[i3], 0 + ((short)(q[i3][27] & 0xFFFF))) — the final walk/idle pose.
+        let dir = (g.canvas.npc_entities[i3][27] & 0xFFFF) as i16 as i32;
+        crate::model::set_anim_entity(g, er, dir);
+
         i3 += 1;
     }
 }
