@@ -3222,11 +3222,53 @@ pub fn player_move_tick(g: &mut Game) {
             g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
         }
     }
-    // 4797 onward: combat targeting (m72a/m74b/m73b), the walk animation (m95f),
-    // X(), and the camera c(int,int) — all deep `c` sim.
-    boundary!(
-        "Z tail after the move: m72a combat/target + m95f animation + X + camera (deep c sim)"
-    )
+    // 4588 `if (c.a())` — the auto-target acquisition/validation arm. COLLAPSED
+    // (D41): the block maintains `combat_target` (ae) / `has_combat_target` (g) /
+    // `auto_target_suppressed` (m) through the unseen combat-target sub-methods
+    // `c.b()` (acquire), `c.Q()`, `c.b(ae)`/`c.p(ae)` (validate the link), `c.l()`
+    // (weapon type) — none of which are cleanly decompiled. The acquisition is
+    // deferred (no self-driven auto-target), so a moving/idle player animates but
+    // does not lock a target on its own; the fire path (below) attacks whatever
+    // `combat_target` already holds. Recorded boundary (m72a/m73b/m74b).
+
+    // 4618: `--attack_cooldown` (`d`). Fully visible scalar.
+    g.canvas.attack_cooldown = g.canvas.attack_cooldown.wrapping_sub(1);
+    // 4619-4621: `if (w[45] == -1) s = false;` — no equipped spell clears the sim lock.
+    if g.canvas.player_state[45] == -1 {
+        g.canvas.sim_frozen = false;
+    }
+    // 4622-4643: the fire/attack initiation (`if (f && d < 0)`). BOUNDARY this batch
+    // (player firing is increment-23 batch 2). Gated on the fire flag `f`
+    // (`move_intent_walk`, input action 35) and an elapsed cooldown, so a pure
+    // directional walk (fire clear) never reaches it.
+    if g.canvas.move_intent_walk && g.canvas.attack_cooldown < 0 {
+        boundary!(
+            "Z fire/attack initiation (f && d<0): set_anim(8/12+facing) + C/i/d lock \
+             (player firing — increment-23 batch 2)"
+        )
+    }
+    // 4644-4652: the walk/idle ANIMATION slice + the per-tick model advance. PORTED —
+    // the player counterpart of the NPC trailing `advance_model_anim`. `bl2` (the
+    // melee-contact + attack-init skip flag) is false on this path, so the slice
+    // always runs: pick the walk (`4 + facing`) or idle (`0 + facing`) part, then
+    // step the model's animation stream one tick.
+    if !g.canvas.sim_frozen {
+        let facing = g.canvas.player_state[30];
+        let part = if z2 { 4 + facing } else { facing };
+        crate::model::set_anim(&mut g.canvas.player_state, part);
+    }
+    crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.player_state, true);
+    // 4654: `c.X()` — the equipment/anim-page selector over the `a[0]` item-model
+    // table — COLLAPSED (unmodeled equipment/item-model tables; extends D29/D40).
+    // 4655: `c.c(x, y)` — the 3×3 interaction-probe scan that sets the HUD object
+    // under the cursor — COLLAPSED (the HUD/interaction target is a later increment).
+    // 4656-4661: clear the movement-intent flags for the next frame.
+    g.canvas.move_intent_up = false;
+    g.canvas.move_intent_down = false;
+    g.canvas.move_intent_left = false;
+    g.canvas.move_intent_right = false;
+    g.canvas.move_intent_walk = false;
+    g.canvas.move_intent_action = false;
 }
 
 /// `a.f:()V` — allocate the entity spatial grid `f59a = new int[dim1][dim0]`, every
@@ -4598,17 +4640,12 @@ mod tests {
         g
     }
 
-    /// Run one player-movement tick, catching the deep-sim tail boundary the tick
-    /// reaches after the move (so the position update is observable). Panics if the
-    /// tick reaches a boundary OTHER than the tail (e.g. a pre-move branch), by
-    /// re-raising — the tests set state so only the tail is hit.
+    /// Run one player-movement tick. Since increment 23 the tick RUNS TO COMPLETION
+    /// on a plain walk (the movement slice + the ported walk-anim tail); the pre-move
+    /// branches and the fire/attack path stay off for the walk state the tests set,
+    /// so the call must not panic.
     fn run_move_tick(g: &mut Game) {
-        use std::panic::{catch_unwind, AssertUnwindSafe};
-        let res = catch_unwind(AssertUnwindSafe(|| player_move_tick(g)));
-        assert!(
-            res.is_err(),
-            "player_move_tick must reach its deep-sim tail boundary"
-        );
+        player_move_tick(g);
     }
 
     #[test]
@@ -4689,6 +4726,75 @@ mod tests {
             g.canvas.player_state[4],
             x0 + 1500,
             "the key walked the player"
+        );
+    }
+
+    /// A one-slot model whose walk part (`4 + facing`) carries a two-entry stream —
+    /// enough for [`crate::model::advance_model_anim`] to step the pose index. `part`
+    /// is the part id the walk selects. The first entry's duration is 0 so the pose
+    /// index flips to the second entry in a single in-tile tick (keeps the walk test
+    /// off the tile-cross trigger boundary).
+    fn walk_anim_model(part: usize) -> crate::game::Model {
+        let mut parts: Vec<Vec<i8>> = vec![Vec::new(); 17];
+        // two 5-byte entries; entry 0 duration 0 (flips at tick 1), entry 1 duration 5.
+        parts[part] = vec![0, 0, -1, -1, -1, 5, 1, -1, -1, -1];
+        crate::game::Model {
+            streams: vec![parts],
+            attach: Vec::new(),
+            meta: Vec::new(),
+            blobs: Vec::new(),
+            matrices: Vec::new(),
+            tail: Vec::new(),
+            regions: Vec::new(),
+            images: Vec::new(),
+        }
+    }
+
+    /// THE PLAYER WALK-ANIM (hermetic): walking the player through `player_move_tick`
+    /// drives its own model animation. The tick selects the walk part (`4 + facing`)
+    /// via `set_anim` and steps the animation stream (`advance_model_anim`), so the
+    /// pose index `iU` (`col7` low) — the value the renderer reads — advances across
+    /// ticks. R3: clearing the model flag (`col3 & 4`) makes `set_anim`/advance no-ops
+    /// and the pose never changes, proving the animation is caused by the walk wiring.
+    #[test]
+    fn player_model_animates_across_a_walk() {
+        // Walk UP one in-tile step (facing 0 ⇒ walk part 4); return the pose index
+        // `iU` (col7 low) the model reached.
+        fn max_iu_over_a_walk(model_flag: bool) -> i32 {
+            let mut g = setup_walk_world();
+            if !model_flag {
+                g.canvas.player_state[3] &= !4; // R3 perturbation: strip the MODEL flag
+            }
+            // Bind model slot 0 (col7 high = 0) and load a model whose UP-walk part
+            // (part 4) carries a two-entry stream.
+            g.canvas.models = vec![Some(walk_anim_model(4))];
+            g.canvas.player_state[6] = 0; // iP = 0 (idle), g = 0
+            g.canvas.player_state[7] = 0; // iU = 0, iQ = 0 (slot 0)
+            g.canvas.player_state[8] = 0; // iE = 0, iS = 0
+            assert_eq!(g.canvas.player_state[7] & 0xFFFF, 0, "starts at iU = 0");
+            // A single UP step stays inside tile (2, 2) (1500 < the 2048 half-tile),
+            // so the tick runs to completion; the walk part's stream flips iU to 1.
+            g.canvas.move_intent_up = true;
+            player_move_tick(&mut g);
+            assert_eq!(
+                g.canvas.player_state[0],
+                pack_lo_hi(2, 2),
+                "the anim walk stays in tile (2,2) — no tile-cross trigger"
+            );
+            g.canvas.player_state[7] & 0xFFFF
+        }
+
+        // The walking player animates: the pose index reaches the second stream entry.
+        assert_eq!(
+            max_iu_over_a_walk(true),
+            1,
+            "the walking player's model must advance its pose index (col7 low)"
+        );
+        // R3: with the model flag cleared set_anim/advance are no-ops — no animation.
+        assert_eq!(
+            max_iu_over_a_walk(false),
+            0,
+            "an off-model player must not animate (R3 perturbation)"
         );
     }
 }
