@@ -1095,7 +1095,11 @@ fn apply_item_stat_effect(g: &mut Game, slot: &[i32], z2: bool) {
         for (k, col) in (11..=13usize).enumerate() {
             let d = def[col];
             let w = &mut g.canvas.player_state[27 + k];
-            *w = if z2 { w.wrapping_add(d) } else { w.wrapping_sub(d) };
+            *w = if z2 {
+                w.wrapping_add(d)
+            } else {
+                w.wrapping_sub(d)
+            };
         }
     }
     // the effect scratch (the `c` static int[7], cleared before use).
@@ -1263,8 +1267,10 @@ pub fn use_inventory_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Cloc
                     apply_equip_effect(g, 3, v, true);
                 } else if hi == -1 {
                     g.canvas.player_state[43] &= 0xFFFF;
-                    g.canvas.player_state[43] |= ishl(i4 as i16 as i32, 16) & (0xFFFF_0000u32 as i32);
-                    let v = ishr(g.canvas.player_state[43] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+                    g.canvas.player_state[43] |=
+                        ishl(i4 as i16 as i32, 16) & (0xFFFF_0000u32 as i32);
+                    let v =
+                        ishr(g.canvas.player_state[43] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
                     apply_equip_effect(g, 3, v, true);
                 }
             }

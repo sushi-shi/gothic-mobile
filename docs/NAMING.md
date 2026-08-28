@@ -419,6 +419,24 @@ Port bottom-up so a callee is always already ported; consult
   table the opcode 80/81 writer fills), NOT the dead `persistent_state` field the old
   evidence named. `validate_symbols --check` = **532** named members (this increment
   adds no new identities; the total reflects inc-34's two travel fields).
+- **Increment 35-A — the EQUIP (wear/wield) item action.** Three new HIGH-confidence
+  `c` methods complete `use_inventory_item` (`c.d:(II)V`, promoted MEDIUM→HIGH) for the
+  equip categories: `can_equip` (`c.a:(IIZ)Z` — the col-8 attribute-requirement check with
+  the R9 message box on failure), `apply_equip_effect` (`c.a:(IIZ)V`, jadx `m69a` — the
+  apply/remove wrapper), and `apply_item_stat_effect` (`c.c:([IZ)V` — the flat armour bonus
+  `w[27..=29]` + the socketed-rune/inherent effects via the ported `apply_stat_delta`). The
+  **two `c.a:(IIZ)` methods are kept apart by RETURN descriptor** (`Z` query vs `V` effect) —
+  jadx renames one to `m69a`, CFR preserves both as `a`; `validate_symbols --check` confirms
+  both resolve to real `(obf, descriptor)` pairs, so the return-type split is real bytecode,
+  not a decompiler artifact. Equip slots `c.w[41..=45]` and stats `c.w[27..=29]` are the ONE
+  owner (`player_state`); no struct field added. New behavioral home (D-note, not
+  symbols.toml): the effect scratch is the `c` static `int[7]` (jadx `f151h`), modelled
+  call-local (D51). `validate_symbols --check` = **535** named members. **Boundary retired:**
+  the `use_inventory_item` weapon/off-hand/spell/ammo EQUIP effect. **Still boundaries:**
+  EXAMINE (`menu_action` 27 → the menu-24 item-DETAIL screen `HG.f` + `append_info_lines`
+  stat-delta comparison; blocked on two `game.rs` fields `f31b`/`f27d` + the list-content
+  word-wrap), and the soft EQUIP-key/DROP arms (`menu_action` 13|22|15 → `c.a:(IIIZZ)I`
+  drop/materialize + trade).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

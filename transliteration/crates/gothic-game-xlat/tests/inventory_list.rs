@@ -462,7 +462,10 @@ fn equipping_armour_through_the_c_y_controller_mutates_the_one_owner_and_stats()
     g.shell.context_register[6] = 1; // test_context(6) -> the item actions are enabled
 
     let before = g.canvas.player_state.clone();
-    assert_eq!(before[41], -1, "precondition: nothing worn (the R3 baseline)");
+    assert_eq!(
+        before[41], -1,
+        "precondition: nothing worn (the R3 baseline)"
+    );
 
     // --- EQUIP: USE (110) through the real c.Y controller -> c.d wears the armour ------
     open_inventory(&mut g, 1);

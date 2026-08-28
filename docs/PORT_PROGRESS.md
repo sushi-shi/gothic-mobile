@@ -2730,6 +2730,96 @@ its declaration exists — no reader/writer) and its descriptor DUPLICATES
 of a wire owner) that should be removed. Left untouched here to keep the `Game`
 struct off lane-a's merge path.
 
+## Increment 35-A (Phase 3)
+
+**THE EQUIP (wear/wield) ITEM ACTION — completing `use_inventory_item`.** Increment 31
+ported the inventory item LIST and the USE action's CONSUMABLE arm (`c.d:(II)V` case 2),
+leaving the weapon/off-hand/spell/ammo EQUIP effect a recorded boundary. This increment
+ports that boundary end to end over the ONE inventory/`player_state` owner: pressing USE
+(device action 110) on an equippable item WEARS/wields it.
+
+### `canvas.rs` — the equip subsystem (`c`)
+
+| Method | Obf | jadx | Ported fn | Shape (R8) |
+| --- | --- | --- | --- | --- |
+| use/equip an item by category | `c.d:(II)V` | `m65d` | `use_inventory_item` (completed) | `[i2s,iand,i2s,ishl,iand,ior,isub,ior]` |
+| meets the equip requirement? | `c.a:(IIZ)Z` | `a` | `can_equip` | `[i2s,iand,i2s,ishr]` |
+| apply/remove the equip effect | `c.a:(IIZ)V` | `m69a` | `apply_equip_effect` | `[]` |
+| the item's stat contributions | `c.c:([IZ)V` | `c` | `apply_item_stat_effect` | `[iand,i2s,ishr,i2s,ishl,iand,ior]` |
+
+**The equip toggles (all over the one `c.w` = `player_state` owner):** category 0 wields a
+weapon into `w[42]` (clearing the ammo slot `w[45]`), 1 wears an off-hand into `w[41]`, 3
+binds a spell into the two-half `w[43]` pack or the toggle `w[44]` (chosen by
+`def_h[slot[4]][10]`), 4 loads ammo into `w[45]` (first unequipping any weapon). An
+already-equipped ref clears its slot; otherwise the equip is GATED by `can_equip`
+(`c.a:(IIZ)Z` — the col-8 attribute-kind/value requirement vs `player_stat`, with the R9
+requirement message box on failure), the previous item's effect is removed, and the new
+item is worn with `apply_equip_effect` applying its stat effect. Weapon/off-hand play the
+equip sound (`request_sound(12)`/`(11)`). After the switch — for EVERY category — a
+re-validation loop drops any worn weapon/off-hand the stat change left below its
+requirement and warns once through the R9 message box (`show_message_box`).
+
+**The stat effect (`apply_item_stat_effect`, `c.c:([IZ)V`):** the flat armour bonus
+(`entity_descriptor` cols 11..=13 → `w[27..=29]` when flag `0x80`) and the item's
+socketed-rune (slot cols 6/7 via `def_g`) + inherent (def cols 5..=9) stat effects, each
+through the ported `apply_stat_delta` (`c.a:(IIZZ[I)V`) with the magnitude negated on
+removal — so taking an item off exactly reverses wearing it.
+
+**R4 (one owner, no new mirror):** every mutation is on an EXISTING owner — the equip
+slots and stats live in `player_state` (`c.w`), the worn ref indexes the one `inventory`
+(`c.a:[[[I`). **No struct field was added** (kept `game.rs` off lane-a's merge path). The
+effect scratch (the `c` static `int[7]`, cleared before every use and read only within
+`apply_item_stat_effect`) carries no cross-call state and is modelled call-local — a
+faithful representation of a reused scratch buffer, not a split of a semantic global.
+
+**R8 (faithful arithmetic):** the two-half `w[43]` spell pack and the col-8 requirement
+unpack use `i16`-narrowing (`as i16 as i32`) + `ishl`/`ishr` (arithmetic) + explicit
+`0xFFFF`/`0xFFFF_0000` masks; the armour add/subtract and the negated magnitude use
+`wrapping_*`. Verified against the CFR `d(int,int)`/`a(int,int,boolean)`/`c(int[],boolean)`
+bytecode (the jadx `m65d`/`m69a` renames are collision artifacts; CFR preserves the real
+`a`/`c` names — the two `c.a:(IIZ)` methods are kept apart by return descriptor `Z` vs `V`).
+
+### Increment 35-A verification
+
+- **THE EQUIP HEADLINE (real `_originals`)** `tests/inventory_list.rs`
+  `equipping_armour_through_the_c_y_controller_mutates_the_one_owner_and_stats`: a real
+  New-Game character is given a real armour item (a `def_p` row with an observable
+  cols-11..=13 bonus and empty effect cols 5..=9). Pressing USE (device action 110) drives
+  the true `c.Y` controller → `process_input_actions` → `menu_action(14)` →
+  `use_inventory_item`, which wears it: `w[41]` takes the ref AND `w[27..=29]` gains exactly
+  the armour bonus, over the one owner. Pressing USE again takes it off, reverting the whole
+  `player_state` **exactly**. **R3** negative control proven RED by neutering the case-1
+  mutation (`w[41]` unchanged) — the `w[41] == 0` assert fires — then reverted, tree clean.
+- **The weapon arm** `equipping_a_weapon_toggles_the_weapon_slot_over_the_one_owner`: USE on
+  a category-0 weapon wields it into `w[42]` and clears a stray ammo ref in `w[45]`, then
+  un-wields it — through `use_inventory_item` directly.
+- **No regression** to the inc-31 list/nav/consumable-USE gates (the post-equip loop is a
+  safe no-op when the equip slots are empty/valid, as after the New-Game reset).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --check`, `numeric-shape` (+`--check`), `symbols` (all 535 members resolve to real
+  `(obf, descriptor)` pairs, incl. the three new ones), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
+### Left as a boundary (EXAMINE) — recommended inc-36
+
+EXAMINE (device action 112 → `menu_action(27)`) is NOT a message box: the bytecode pushes
+the screen stack and opens **menu 24, the item-DETAIL screen** (`set_menu_state(24)` →
+`build_menu_strings` → the `HG.f` content builder). Porting it faithfully needs three
+things this increment cannot land: (1) two new `GameShell` fields — `f31b` (the detail
+value-line cursor) and `f27d` (the detail/container nav flag) — which live in `game.rs`,
+lane-b's file this cycle; (2) the item-detail line builders `append_info_line`
+(`HG.a:(String,String,Z)V`, which reaches the still-boundaried list-content word-wrap
+`HG.a:(String,Font,II)[String`) and `append_info_lines` (`HG.a:([I[I)V` — the deep
+weapon/armour stat-delta-vs-equipped comparison, pulling in the unported combat-stat
+cluster `m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`); and (3) the menu-24 paint. Each
+is a proper standalone piece. **Inc-36 recommendation:** once `game.rs` is free, port the
+menu-24 EXAMINE detail screen — `menu_action(27)` (push + `set_menu_state(24)`), the
+`HG.f` builder, `append_info_line`, and enough of `append_info_lines` for the tested item
+— asserting the detail screen opens with the item's localized name (`a.m50a`) and lines,
+with the stat-delta comparison and word-wrap as sub-boundaries if still deep. (The soft
+EQUIP-key `menu_action(13|22)` and DROP `menu_action(15)` remain the world-entity
+drop/materialize + trade boundaries, `c.a:(IIIZZ)I` and friends — separate future work.)
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -3118,6 +3208,14 @@ observable result is unchanged for valid inputs.
   the `7×34` slot rect + the mana bar `c.a:(Graphics,I)V`, which needs the four sprite-load guards
   + `sprite_regions`). The frame + gold panel + scroll region paint; the sub-chrome lands with the
   item-list menu path (increment 31).
+- **D51 — the equip-effect scratch is call-local (increment 35-A).** `apply_item_stat_effect`
+  (`c.c:([IZ)V`) fills the item's stat contributions into a seven-entry scratch buffer — the
+  `c` static `int[7]` (jadx `f151h`) — which the bytecode CLEARS to `-1` at the top of every
+  call before any read and never touches from anywhere else. It carries no cross-call state
+  (it is a reused allocation, not a semantic global), so it is modelled as a local `[i32; 7]`
+  rather than a `GameCanvas` field. This is not an R4 split of a live static (no reader is
+  desynchronized — there is none), and it keeps `game.rs` off lane-a's merge path. The
+  observable result (the `apply_stat_delta` calls) is byte-identical.
 - **D48 — the dialogue CHOICE subsystem (RETIRED increment 32).** The choice-list mode
   (`conversation_choice_mode`/`c.B`) — the choice paint `c.s`, the choice-mode scroll/select arms
   of `c.U`, and the choice-append opcode 49 (`c.f`) — was a recorded boundary through increments
