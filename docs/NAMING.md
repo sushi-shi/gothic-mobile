@@ -403,6 +403,22 @@ Port bottom-up so a callee is always already ported; consult
   `run_script_action`, and the `menu_action` 100/101 arms. **Still a boundary:** the
   `menu_action` case 102 sibling-confirm OK arm (a different, unported box arms it —
   opcode 41's box arms 100/101, NOT 102).
+- **Increment 34-B — the save-game round trip (`c.e`/`c.d`/`c.o`).** No NEW obf
+  identities — the three orchestration methods were already named HIGH in
+  `symbols.toml` (`c.e:(I)Z` `save_game`, `c.d:(I)Z` `load_game`, `c.o:(I)Z`
+  `save_slot_exists`); this increment ported them (Rust fns match those names) and
+  CORRECTED the `c.e`/`c.d` evidence to the wire order resolved from the bytecode
+  (`javap -c c`, reading each `getstatic`/`putstatic` descriptor — the CFR/jadx
+  single letters collide per descriptor and were re-verified, NOT trusted). The wire:
+  an 8-byte `writeLong` timestamp (`c.d:J` slot 3 / `c.a:J` else), then `HG.a:([I)V`
+  over `c.w:[I` `player_state`, `c.D:[I` `progress_mask_d`, `c.n:[I`/`c.O:[I`/`c.K:[I`
+  `level_bitmask_{n,o,k}`, `c.s:[I` `enemies_killed_mask`,
+  `c.t:[I`/`c.M:[I`/`c.J:[I`/`c.p:[I` `level_bitmask_{t,m,j,p}`, then `c.a:[[[I`
+  `inventory[6][15]` and `c.s:[[I` `quest_table[19]`; the `w[11]==-1` fix-up reads
+  `c.b:[[B` `placement_blobs`. The `s:[[I` wire owner is `quest_table` (the 19-row
+  table the opcode 80/81 writer fills), NOT the dead `persistent_state` field the old
+  evidence named. `validate_symbols --check` = **532** named members (this increment
+  adds no new identities; the total reflects inc-34's two travel fields).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

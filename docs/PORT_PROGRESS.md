@@ -2645,6 +2645,91 @@ resume — one owner, dual purpose, R4).
   `fmt --check`, `numeric-shape` (incl. `--check`), `symbols`, `originals-verify`,
   `native-smoke`, `first-ingame-frame` all green.
 
+## Increment 34-B (Phase 3)
+
+**THE SAVE-GAME ROUND TRIP — a whole campaign persists to, and restores from, one
+MIDP RMS slot.** Increment 2 ported the `HG` RMS transport (the record layer +
+the `DataOutput`/`DataInput`-over-`ByteArray` primitives) and `c.ac`
+(`load_save_times`). This increment ports the `c` methods that DRIVE that
+transport with the campaign's real owner tables, closing the save/load loop.
+
+Note: the task framing named a `RMSBackup` class and `c` save/restore methods.
+Per `CLASS_MAP.md`, `RMSBackup.class` exists in no official build — save/load
+lives in `HG` (the RMS transport, already ported) plus these three `c` methods.
+
+### `campaign_save.rs` — the save/load orchestration (`c`)
+
+| Method | Obf | jadx | Ported fn | Shape (R8) |
+| --- | --- | --- | --- | --- |
+| serialize campaign → slot | `c.e:(I)Z` | `m133e` | `save_game` | `[i2s,iand,i2s,ishl,iand,ior,iinc,iinc,iinc]` |
+| restore campaign ← slot | `c.d:(I)Z` | `m134d` | `load_game` | `[iinc,iinc,iinc]` |
+| slot store exists? | `c.o:(I)Z` | — | `save_slot_exists` | `[]` |
+
+The exact save wire, resolved from the `c.e`/`c.d` **bytecode** (`javap -c c`,
+reading each `getstatic`/`putstatic` descriptor — the CFR/jadx single letters
+collide heavily per descriptor and are NOT trusted): an 8-byte `writeLong`
+timestamp (`c.d:J` for the autosave slot 3 / `c.a:J` otherwise), then ten
+`int[]` tables via `HG.write_int_array` — `w`=`player_state`, `D`=`progress_mask_d`,
+`n`/`O`/`K`=`level_bitmask_{n,o,k}`, `s`=`enemies_killed_mask`,
+`t`/`M`/`J`/`p`=`level_bitmask_{t,m,j,p}` — then the `a:[[[I` `inventory[6][15]`
+rows and the `s:[[I` `quest_table[19]` rows. `load_game` reads them back in the
+same order (reallocating `inventory` = `new int[6][15][]` and `quest_table` =
+`new int[19][]`) after discarding the leading `readLong` timestamp; the timestamp
+is write-only from the restore's view (only `c.ac` reads it, for the load menu).
+
+**R5 (one owner rides the wire whole):** every field on the wire is an EXISTING
+`Game` owner — no new struct fields were added. The wire carries the full
+persistent surface (player record, per-level progress/kill bitmasks, six-category
+inventory, quest table) and nothing transient (message-box resume, camera, input
+flags are reconstructed on load, never written — the original does not write
+them).
+
+**R10 (reject malformed persisted data):** `load_game` reads through the
+`Result`-returning `HG.read_int_array`; a truncated/corrupt record (EOF mid-array,
+or a negative/oversized length short) or a null load stream fails cleanly to
+`false` (the caught Java `Exception`) — never a clamp, never a panic. Faithful to
+the original, a partial record leaves the already-read owners overwritten before
+the `false` (the reads assign as they go); this is the Java behavior, not a
+coercion.
+
+The `w[11] == -1` spawn fix-up (`w[0]` packed from `placement_blobs[0][3..4]`) is
+ported with checked access so its (guarded, `try/catch`-caught) array-index
+exception maps to `false` rather than a Rust panic; it is dormant on the New-Game
+path (`w[11] != -1`). `clear_serialization_streams` (the four-handle null shared
+with `c.ac`) is now `pub(crate)` and reused by both save and load arms.
+
+### Increment 34-B verification
+
+- **THE SAVE/LOAD HEADLINE (real `_originals`)** `tests/save_load.rs`
+  `a_real_campaign_round_trips_through_an_rms_slot`: a real New-Game character on
+  the real map-71 build is mutated through THREE true paths — a WALK
+  (`player_move_tick`, from a walkable interior tile: pos **12288→18935** east),
+  a REWARD (opcode 64: gold **50→75**), and a QUEST start (opcode 80: quest 3
+  status **0→1**) — then SAVED to slot 2, and LOADED into a FRESHLY constructed
+  game (the device RMS carried across, as real storage persists across a
+  quit/relaunch). EVERY save-wire owner matches the saved game **byte-for-byte**
+  (an 8170-byte record). Two extra proofs on the same record: a
+  **reference-layout** check (two-implementation flavor) asserts the saved bytes
+  equal an INDEPENDENT big-endian re-serialization of the owners; the **R3**
+  negative control perturbs each owner family and confirms the comparator goes
+  RED — verified live that dropping a single writer field also turns the gate red
+  (the reference-layout assert fires), then reverted.
+- **MALFORMED REJECTION (R10)** `a_truncated_record_is_rejected_without_panicking`:
+  a truncated record, a corrupt length short (32767 elements), and a never-written
+  (missing) slot each make `load_game` return `false` without panicking.
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets
+  -D warnings`, `fmt --check`, `numeric-shape` (+`--check`), `symbols`,
+  `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
+### Finding for a follow-up (not this increment)
+
+`GameCanvas::persistent_state` (`game.rs`, annotated `c.s:[[I`) is **dead** (only
+its declaration exists — no reader/writer) and its descriptor DUPLICATES
+`quest_table`'s real `c.s:[[I`. The save wire correctly uses the live
+`quest_table`; `persistent_state` is a latent R4/R14 hazard (a mislabeled mirror
+of a wire owner) that should be removed. Left untouched here to keep the `Game`
+struct off lane-a's merge path.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -3156,6 +3241,20 @@ confirm's OK arm and stays a boundary.
    several real maps (teleport → arrive → reward → quest → next map) and assert the
    campaign reaches an end state, once the load task can pump a real map to completion
    (currently `finish_build_level`'s terrain builders are a boundary).
+
+**Increment 34-B LANDED save/load** (option 3's first half): the whole-campaign RMS
+round trip — `save_game` (`c.e`), `load_game` (`c.d`), `save_slot_exists` (`c.o`) over
+the already-ported `HG` transport, with the wire field order resolved from the
+bytecode. A real New-Game campaign now saves to a slot and restores byte-for-byte
+into a fresh game (`tests/save_load.rs`), and a malformed record is rejected cleanly.
+
+**Increment 35** should tackle one of: the **menu wiring** that reaches these methods
+from the player (the load-menu row that calls `load_game`/`read_save_timestamps`, the
+save-on-pause / autosave slot-3 call site — `HG.q`/`c` menu actions, so the human can
+actually save and load); the still-open options **1** (travel-confirm box 41), **2**
+(the entity spawn sim), or the EQUIP/EXAMINE half of option **3**. A cheap adjacent
+cleanup: remove the dead, mislabeled `persistent_state` field (see the inc-34-B
+finding above) so no future reader mistakes it for a save-wire owner.
 
 The earlier plan, for reference (step 1 = inc-31, step 2 = inc-32):
 
