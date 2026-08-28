@@ -1399,19 +1399,25 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             set_menu_state(g, 24); // m27g(24)
         }
         // case 13 — the soft EQUIP-key DROP: MATERIALIZE the selected item into the world at
-        // the player over the ONE inventory owner. The stackable (`0x100`) branch opens a
-        // quantity-spinner confirm box (arm 26 — the 7-arg opener is unported, a precise
-        // boundary); the non-stackable branch drops directly via `remove_item_slot`
-        // (`c.a:(IIIZZ)I`, `bl2 = true` ⇒ placed at `w[0]`), then rebuilds the inventory /
-        // container list (menu 19/21) or pops back. The subject is the row's item, already
-        // resolved into `inventory_category` (`HG.a`) + `selected_item_ref` (`HG.c`) by the
-        // `c.Y` EQUIP arm (`resolve_selected_item`) before this dispatch.
+        // the player over the ONE inventory owner. The stackable (`0x100`) branch opens the
+        // quantity-spinner prompt ([`crate::canvas::show_quantity_box`], confirm arm 26); the
+        // non-stackable branch drops directly via `remove_item_slot` (`c.a:(IIIZZ)I`,
+        // `bl2 = true` ⇒ placed at `w[0]`), then rebuilds the inventory / container list (menu
+        // 19/21) or pops back. The subject is the row's item, already resolved into
+        // `inventory_category` (`HG.a`) + `selected_item_ref` (`HG.c`) by the `c.Y` EQUIP arm
+        // (`resolve_selected_item`) before this dispatch.
         13 => {
             let cat = g.shell.inventory_category; // HG.a
             let iref = g.shell.selected_item_ref; // HG.c
-            let flags3 = g.canvas.inventory[cat as usize][iref as usize][3]; // c.a[HG.a][HG.c][3]
-            if (flags3 & 0x100) != 0 {
-                drop_quantity_spinner_boundary();
+            let item = g.canvas.inventory[cat as usize][iref as usize].clone(); // c.a[HG.a][HG.c]
+            if (item[3] & 0x100) != 0 {
+                // STACKABLE DROP: open the quantity-spinner prompt (confirm arm 26).
+                // body = HG.a(224) + "\n" + HG.a(242) + ": @x@@"; subtitle = the item name.
+                let l224 = crate::shell_localization::localized_text(g, 224);
+                let l242 = crate::shell_localization::localized_text(g, 242);
+                let body = format!("{l224}\n{l242}: @x@@");
+                let name = entity_display_name(g, &item).unwrap_or_default(); // a.a(var1_5)
+                crate::canvas::show_quantity_box(g, &body, &name, 26, 101, 1, item[6], 0);
             } else {
                 crate::canvas::remove_item_slot(g, cat, iref, 1, false, true); // c.a(HG.a, HG.c, 1, false, true)
                 if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
@@ -1425,11 +1431,119 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         // (`c.f()` + `c.r = true`). A precise boundary: `c.f:()V` is the unported
         // quickslot-USE subsystem (the `a`/`e`/`p`/`r`/`h`/`u` item-model tables).
         15 => quickslot_use_boundary(),
-        // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): sell/give the selected
-        // item. A precise boundary: it branches on the interaction target `a.d[c.ai]` (the
-        // unported 3×3 interaction probe `c.c:(II)V`) and reaches the give-transfer
-        // `c.a:(Z)V` + the value/quantity confirm boxes (arms 23/25/29).
-        22 => trade_boundary(),
+        // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): SELL / GIVE the selected
+        // item to the interaction target `a.d[c.ai]` (set by the ported 3×3 probe
+        // `probe_interaction`, `c.c:(II)V`). Three branches on the target flags:
+        //   A) a MERCHANT (creature `0x20`, non-full-container `col13 & 2 == 0`): show the
+        //      40%-of-value SALE (`entity_value` rounded up to even, `× 40 / 100`) and confirm
+        //      into `give_transfer(true)` — a stackable opens the value+quantity spinner (arm
+        //      23), a single item a plain confirm box (arm 23);
+        //   B) a CONTAINER-drop target (`flags & 0x27C0`): GIVE by dropping AT the target — a
+        //      stackable opens the quantity spinner (arm 29), a single item gives 1 straight
+        //      away (`spinner_value = 1; menu_action(29)`);
+        //   C) otherwise GIVE into the target's list (`give_transfer(false)`) — a stackable
+        //      opens the quantity spinner (arm 25), a single item transfers straight away.
+        // The stackable box-opening paths fall to the shared tail (stay on menu 19/21, else
+        // pop back); the single-item paths return early. Subject item + category are already
+        // resolved into `HG.a`/`HG.c` by the `c.Y` TRADE arm.
+        22 => {
+            let cat = g.shell.inventory_category; // HG.a
+            let iref = g.shell.selected_item_ref; // HG.c
+            let item = g.canvas.inventory[cat as usize][iref as usize].clone(); // c.a[HG.a][HG.c]
+            let ai = g.canvas.interaction_target_id as usize; // c.ai
+            let tflags = crate::world::entity_row(g, g.world.entities[ai])[3]; // a.d[c.ai][3]
+            let t13 = crate::world::entity_row(g, g.world.entities[ai])[13]; // a.d[c.ai][13]
+            if (tflags & 0x20) != 0 && (t13 & 2) == 0 {
+                // Branch A — SELL to a merchant.
+                let l249 = crate::shell_localization::localized_text(g, 249);
+                let l252 = crate::shell_localization::localized_text(g, 252);
+                let name = entity_display_name(g, &item).unwrap_or_default(); // a.a(var2_13)
+                let mut val = crate::world::entity_value(g, &item); // a.a(var2_13)
+                if val % 2 != 0 {
+                    val += 1; // round up to even
+                }
+                val = val.wrapping_mul(40) / 100; // 40% sale value
+                if (item[3] & 0x100) != 0 {
+                    let l242 = crate::shell_localization::localized_text(g, 242);
+                    let body = format!("{l249}\n{l252}: @1@@\n{l242}: @x@@");
+                    crate::canvas::show_quantity_box(g, &body, &name, 23, 101, 1, item[6], val);
+                } else {
+                    let body = format!("{l249}\n{l252}: {val}");
+                    crate::canvas::show_message_box(g, &body, &name, 23, 101);
+                }
+            } else if (10176 & tflags) > 0 {
+                // Branch B — GIVE by dropping at the container target.
+                if (item[3] & 0x100) != 0 {
+                    let l224 = crate::shell_localization::localized_text(g, 224);
+                    let l242 = crate::shell_localization::localized_text(g, 242);
+                    let body = format!("{l224}\n{l242}: @x@@");
+                    let name = entity_display_name(g, &item).unwrap_or_default();
+                    crate::canvas::show_quantity_box(g, &body, &name, 29, 101, 1, item[6], 0);
+                } else {
+                    g.canvas.spinner_value = 1; // c.O = 1
+                    menu_action(g, 29, clock); // HG.q(29)
+                    return;
+                }
+            } else {
+                // Branch C — GIVE into the target's inventory list.
+                if (item[3] & 0x100) != 0 {
+                    let l224 = crate::shell_localization::localized_text(g, 224);
+                    let l242 = crate::shell_localization::localized_text(g, 242);
+                    let body = format!("{l224}\n{l242}: @x@@");
+                    let name = entity_display_name(g, &item).unwrap_or_default();
+                    let base = crate::world::entity_value(g, &item); // a.a(var2_13)
+                    crate::canvas::show_quantity_box(g, &body, &name, 25, 101, 1, item[6], base);
+                } else {
+                    if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                        menu_back(g); // HG.n()
+                    }
+                    crate::canvas::give_transfer(g, false); // c.a(false)
+                    return;
+                }
+            }
+            // lbl150 — the shared tail after opening a box: stay on 19/21, else pop back.
+            if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                menu_back(g); // HG.n()
+            }
+        }
+        // cases 23/24 — the SELL confirm (the merchant value/quantity box OK): transfer the
+        // item and pay the player (`give_transfer(true)`, `c.a(true)`).
+        23 | 24 => crate::canvas::give_transfer(g, true), // c.a(true)
+        // case 25 — the GIVE-into-list confirm (`give_transfer(false)`, `c.a(false)`).
+        25 => crate::canvas::give_transfer(g, false), // c.a(false)
+        // case 26 — the stackable-DROP quantity confirm: DROP `spinner_value` (`c.O`) units at
+        // the player (`remove_item_slot(.., bl2 = true)`), then rebuild the list or pop back.
+        26 => {
+            let cat = g.shell.inventory_category; // HG.a
+            let iref = g.shell.selected_item_ref; // HG.c
+            crate::canvas::remove_item_slot(g, cat, iref, g.canvas.spinner_value, false, true); // c.a(HG.a, HG.c, c.O, false, true)
+            if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                menu_back(g); // HG.n()
+            } else {
+                build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
+            }
+        }
+        // case 29 — the GIVE-at-target quantity confirm: temporarily move the player tile
+        // (`w[0]`) TO the target's tile, DROP `spinner_value` units there
+        // (`remove_item_slot(.., bl2 = true)` places at the "player" = the target), restore
+        // `w[0]`, then rebuild the list or pop back.
+        29 => {
+            let ai = g.canvas.interaction_target_id as usize; // c.ai
+            let saved = g.canvas.player_state[0]; // c.w[0]
+            let tpos = crate::world::entity_row(g, g.world.entities[ai])[0]; // a.d[c.ai][0]
+            let tx = (tpos & 0xFFFF) as i16 as i32; // (short)(a.d[c.ai][0] & 0xFFFF)
+            let ty = ((tpos & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32; // (short)((a.d[c.ai][0] & 0xFFFF0000) >> 16)
+            g.canvas.player_state[0] = (tx & 0xFFFF) | ((ty << 16) & (0xFFFF0000u32 as i32)); // w[0] = target tile
+            let cat = g.shell.inventory_category; // HG.a
+            let iref = g.shell.selected_item_ref; // HG.c
+            crate::canvas::remove_item_slot(g, cat, iref, g.canvas.spinner_value, false, true); // c.a(HG.a, HG.c, c.O, false, true)
+            g.canvas.player_state[0] = saved; // w[0] restored
+            if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                menu_back(g); // HG.n()
+            } else {
+                build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
+            }
+        }
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
         // case 11 — close the menu overlay (clear + reset keys).
@@ -1453,17 +1567,6 @@ fn menu_action_boundary(_i2: i32) -> ! {
     )
 }
 
-/// `menu_action(13)`'s stackable DROP branch: the bytecode opens the quantity-spinner
-/// confirm box (`c.a:(String,String,IIIII)V`) that arms `menu_action(26)` with the chosen
-/// count in `c.O`. That 7-arg spinner message-box opener — and the `26`/`29` resume arms it
-/// feeds — are unported. A precise boundary carrying the descriptor.
-fn drop_quantity_spinner_boundary() -> ! {
-    unimplemented!(
-        "boundary: menu_action(13) stackable DROP — the quantity-spinner confirm box \
-         (c.a:(String,String,IIIII)V → arm 26/29) is unported (a later increment)"
-    )
-}
-
 /// `menu_action(15)` (`HG.q(15)`): `c.f:()V` uses the ACTIVE quickslot item (`w[40]`/`w[39]`)
 /// over the `a`/`e`/`p`/`r`/`h`/`u` item-model tables — an unported subsystem. A precise
 /// boundary carrying the descriptor.
@@ -1471,17 +1574,6 @@ fn quickslot_use_boundary() -> ! {
     unimplemented!(
         "boundary: menu_action(15) DROP-key — c.f:()V active-quickslot USE (the item-model \
          tables a/e/p/r/h/u) is unported (a later increment)"
-    )
-}
-
-/// `menu_action(22)` (`HG.q(22)`): the TRADE/sell/give flow. It branches on the interaction
-/// target `a.d[c.ai]` (set by the unported 3×3 interaction probe `c.c:(II)V`), computes the
-/// 40% sell value, and reaches the give-transfer `c.a:(Z)V` plus the value/quantity confirm
-/// boxes (arms 23/24/25/29). A precise boundary carrying the descriptors.
-fn trade_boundary() -> ! {
-    unimplemented!(
-        "boundary: menu_action(22) TRADE — needs the interaction target c.ai (the unported \
-         interaction probe c.c:(II)V), the give-transfer c.a:(Z)V, and the value confirm boxes"
     )
 }
 

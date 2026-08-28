@@ -1032,6 +1032,14 @@ pub struct GameCanvas {
     /// `c.aB: I` (init -1) — the RIGHT soft-key `menu_action` id (`106` = none).
     /// Behavioral home (low).
     pub soft_key_right_action: i32,
+    /// `c.O: I` (jadx `f216O`, init 0) — the message-box QUANTITY-SPINNER value: the
+    /// count the shop/drop quantity prompt currently shows. Seeded to the spinner
+    /// minimum (`ar`) by [`crate::canvas::show_quantity_box`], stepped by the
+    /// (boundaried) numeric `+`/`-` entry, and read by the confirm arms
+    /// `menu_action(26|29)` + the give-transfer ([`crate::canvas::give_transfer`]).
+    /// Distinct from `c.O: [I` (the per-level `level_bitmask`) — SAME obf letter,
+    /// resolved by descriptor (`I` vs `[I`, R10).
+    pub spinner_value: i32,
     /// `c.M: I` — the message-box dialogue RESUME slot: the active-script slot that a
     /// dialogue message box (opcode 2/41) blocked, so its `menu_action` soft-key arms
     /// (103/104/105) can push the answer onto that slot's eval stack and re-arm it.

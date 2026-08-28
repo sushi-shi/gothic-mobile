@@ -21,10 +21,13 @@
 //! def id → assertion 1 fires RED; neutering the `place_at_player` call leaves the world
 //! row's position at the copied `-1` (not the player) and unlinked → assertion 2 fires RED.
 //!
-//! TRADE (`menu_action(22)`) and the DROP-key `c.f()` quickslot use (`menu_action(15)`) stay
-//! precise boundaries — they reach the unported interaction probe (`c.ai`, `c.c:(II)V`) and
-//! the unported quickslot subsystem (`c.f:()V`) respectively — so this gate does not exercise
-//! them.
+//! TRADE (`menu_action(22)`) is now ported (increment 39-A) and exercised below:
+//! `trade_sells_the_weapon_to_the_merchant_over_the_one_owner` sets the interaction target via
+//! the ported probe (`probe_interaction`, `c.c:(II)V`) and sells over the one owner + the one
+//! `container_contents` (`c.Q`) owner; `stackable_drop_spinner_drops_the_chosen_count` opens
+//! the quantity spinner (`show_quantity_box`, `c.a:(String,String,IIIII)V`) and drops the
+//! chosen count. The DROP-key `c.f()` quickslot use (`menu_action(15)`) stays a precise
+//! boundary (the unported quickslot subsystem `c.f:()V`).
 //!
 //! Reads content from `_originals` via `unzip -p`; FAILS loudly if absent.
 
@@ -33,12 +36,15 @@ use std::process::Command;
 
 use gothic_game_xlat::canvas::{alloc_core_arrays, load_master_data};
 use gothic_game_xlat::class_init_all;
+use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::input::process_input_actions;
 use gothic_game_xlat::shell_localization::{load_language_table, localized_text};
-use gothic_game_xlat::shell_menu::set_menu_state;
+use gothic_game_xlat::shell_menu::{menu_action, set_menu_state};
 use gothic_game_xlat::shell_paint::load_palette;
 use gothic_game_xlat::sprite::init_sprite_atlas;
-use gothic_game_xlat::world::{build_entity_table, read_map_section, read_pack_header};
+use gothic_game_xlat::world::{
+    build_entity_table, probe_interaction, read_map_section, read_pack_header,
+};
 use gothic_game_xlat::Game;
 
 use gothic_jvm::VirtualClock;
@@ -285,5 +291,239 @@ fn drop_materializes_the_item_into_the_world_at_the_player() {
     assert_eq!(
         g.world.entity_spatial_grid[py as usize][px as usize], running,
         "the dropped entity does not head the player tile's spatial-grid list"
+    );
+}
+
+/// Install a controlled MERCHANT — a hostile-typed creature the probe can pick — appended to
+/// the real master list at the player's tile, with its own 4-slot inventory base carved out of
+/// `container_contents` (`c.Q`, each sub-slot EMPTY: head `-1`, count `0`). The 3×3 grid
+/// neighbourhood around the player is cleared first so the merchant is the ONLY pickable
+/// object. Returns `(ai, q_base)` — the merchant's master index (what the probe stamps into
+/// `interaction_target_id`) and its container base.
+fn install_merchant(g: &mut Game, px: i32, py: i32) -> (i32, usize) {
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (x, y) = (px + dx, py + dy);
+            if x >= 0 && x < dim0 && y >= 0 && y < dim1 {
+                g.world.entity_spatial_grid[y as usize][x as usize] = -1;
+            }
+        }
+    }
+    // A fresh hostile def (col 27 in {6..9}) so the probe's creature branch picks it.
+    let di = g.canvas.npc_defs.len();
+    let mut def = vec![0i32; 30];
+    def[27] = 6;
+    g.canvas.npc_defs.push(def);
+
+    // Carve four EMPTY container sub-slots (one per inventory category) off the end of Q.
+    let q_base = g.canvas.container_contents.len();
+    g.canvas.container_contents.extend([0xFFFFi32; 4]); // head -1, count 0
+
+    // Append the merchant instance row + its master-list entity, linked into the grid.
+    let mi = g.canvas.npc_entities.len();
+    let ei = g.world.entities.len();
+    let mut row = vec![0i32; 32];
+    row[3] = 0x20 | 0x2; // creature + LINKED (not hidden 0x10000, not culled 0x100000)
+    row[13] = 0; // container-full bit (& 2) clear ⇒ TRADE branch A (sell)
+    row[11] = di as i32; // npc_defs[di] (hostile)
+    row[17] = q_base as i32; // its container base in Q
+    row[2] = ((ei as i32) & 0xFFFF) | (((mi as i32) & 0xFFFF) << 16); // col2 low = running idx, high = the instance row (both the resolver's `s` and the pick's `ty`)
+    row[0] = (px & 0xFFFF) | (py << 16); // at the player's tile
+    row[1] = -1; // list next
+    g.canvas.npc_entities.push(row);
+    g.world.entities.push(EntityRef {
+        src: EntitySource::Npc,
+        row: mi,
+    });
+    g.world.entity_spatial_grid[py as usize][px as usize] = ei as i32;
+    (ei as i32, q_base)
+}
+
+/// THE TRADE HEADLINE — a real booted character with an interaction target set BY THE PORTED
+/// PROBE sells a weapon to a merchant: the item leaves the ONE inventory owner, links into the
+/// merchant's container list over the ONE `container_contents` owner, and the player is paid
+/// 40% of its value.
+///
+/// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): neutering `give_transfer`'s
+/// container splice (`z3` link — the `Q[n4] |= (short)n3` write) leaves `Q[q_base]` at its
+/// empty `-1` head → the "linked into the merchant" assertion fires RED; neutering the sell
+/// payment (`add_gold`) leaves gold at 50 → the value assertion fires RED (`left 50 != right
+/// 50 + sale`).
+#[test]
+fn trade_sells_the_weapon_to_the_merchant_over_the_one_owner() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+    g.canvas.player_state[11] = MAP;
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+    assert!(g.world.dim0 > 4 && g.world.dim1 > 4, "map too small");
+    let (px, py) = (2i32, 2i32);
+    g.canvas.player_state[0] = (px & 0xFFFF) | (py << 16); // w[0]
+    g.canvas.player_state[30] = 2; // facing (any; the merchant sits on the centre tile)
+    g.canvas.player_state[46] = 50; // starting gold (new-game w[46])
+
+    // A real, valued category-0 weapon in slot 0 (non-stackable ⇒ TRADE opens the plain
+    // confirm box, arm 23).
+    let def_e = g.canvas.def_e.clone();
+    let weapon = named_items(&mut g, &def_e, 1)
+        .first()
+        .copied()
+        .expect("need one named category-0 weapon");
+    g.canvas.inventory[0][0][4] = weapon;
+    g.canvas.inventory[0][0][3] = 0x40; // the Cat0 flag (NOT stackable 0x100)
+    g.canvas.inventory[0][0][8] = 0;
+    g.shell.inventory_category = 0; // HG.a
+    g.shell.selected_item_ref = 0; // HG.c
+
+    // The expected 40%-of-value sale (no affix ⇒ value = def_e[weapon][4]).
+    let base_val = g.canvas.def_e[weapon as usize][4];
+    let rounded = if base_val % 2 != 0 {
+        base_val + 1
+    } else {
+        base_val
+    };
+    let expected_sale = rounded * 40 / 100;
+
+    let (merchant_ai, q_base) = install_merchant(&mut g, px, py);
+
+    // --- set the interaction target VIA THE PORTED PROBE ---------------------------------
+    probe_interaction(&mut g, px, py);
+    assert_eq!(
+        g.canvas.interaction_target_id, merchant_ai,
+        "the probe did not target the merchant"
+    );
+
+    // Open the inventory (menu 19) so the TRADE tail stays on the list.
+    open_inventory(&mut g, 0);
+    g.shell.selected_item_ref = 0;
+
+    // The row the sold weapon will materialize into.
+    let cat0_row = first_free_row(&g.canvas.placement_category_0);
+    let gold0 = g.canvas.player_state[46];
+
+    // --- TRADE: open the sell confirm (arm 22 → box arm 23), then confirm (arm 23) --------
+    menu_action(&mut g, 22, &clock); // HG.q(22)
+    assert!(
+        g.canvas.in_message_box,
+        "TRADE did not raise the confirm box"
+    );
+    assert_eq!(
+        g.canvas.soft_key_left_action, 23,
+        "the confirm box does not fire the sell arm (23)"
+    );
+    menu_action(&mut g, 23, &clock); // HG.q(23) → give_transfer(true)
+
+    // 1. the weapon LEFT the one inventory owner.
+    assert_eq!(
+        g.canvas.inventory[0][0][4], -1,
+        "TRADE did not vacate the inventory slot over the one owner"
+    );
+
+    // 2. it materialized into the Cat0 instance row carrying the weapon's def id.
+    let world = &g.canvas.placement_category_0[cat0_row];
+    assert_eq!(world[4], weapon, "the sold item did not materialize");
+    let master = (world[2] & 0xFFFF) as i16 as i32; // its a.d master index
+
+    // 3. it is LINKED into the MERCHANT's container list (one Q owner): Q[q_base] heads that
+    //    master index, count 1.
+    let q = g.canvas.container_contents[q_base];
+    assert_eq!(
+        (q & 0xFFFF) as i16 as i32,
+        master,
+        "the sold item is not the head of the merchant's container list"
+    );
+    assert_eq!(
+        ((q >> 16) & 0xFFFF) as i16 as i32,
+        1,
+        "the merchant's container count is not 1"
+    );
+
+    // 4. the player was PAID 40% of the value.
+    assert_eq!(
+        g.canvas.player_state[46],
+        gold0 + expected_sale,
+        "the sell did not pay 40% of the value"
+    );
+}
+
+/// THE STACKABLE-DROP SPINNER — a stackable item's DROP opens the quantity prompt (arm 26),
+/// seeded to the minimum; picking a count and confirming drops exactly that many at the player
+/// and keeps the remainder in the one owner.
+///
+/// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): neutering
+/// `show_quantity_box`'s `spinner_value = i4` seed makes the "spinner starts at the minimum"
+/// assertion fire RED (`left 0 != right 1`); neutering the stackable-remainder write in
+/// `remove_item_slot` makes the "remainder kept" assertion fire RED.
+#[test]
+fn stackable_drop_spinner_drops_the_chosen_count() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+    g.canvas.player_state[11] = MAP;
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+    let (px, py) = (2i32, 2i32);
+    g.canvas.player_state[0] = (px & 0xFFFF) | (py << 16); // w[0]
+    let player_pos = g.canvas.player_state[0];
+
+    // A stackable category-2 object: flag 0x100 (stackable), a stack of 10, a real def_r id.
+    g.canvas.inventory[2][0][4] = 0; // def_r[0]
+    g.canvas.inventory[2][0][3] = 0x100; // stackable
+    g.canvas.inventory[2][0][6] = 10; // stack count
+    g.shell.inventory_category = 2; // HG.a
+    g.shell.selected_item_ref = 0; // HG.c
+    open_inventory(&mut g, 2);
+    g.shell.selected_item_ref = 0;
+
+    let obj_row = first_free_row(&g.canvas.placement_objects);
+
+    // --- DROP the stackable item: opens the quantity spinner (arm 26) ---------------------
+    menu_action(&mut g, 13, &clock); // HG.q(13)
+    assert!(
+        g.canvas.pause_key_armed,
+        "the stackable DROP did not arm the quantity spinner"
+    );
+    assert_eq!(
+        g.canvas.spinner_value, 1,
+        "the spinner did not seed to its minimum (1)"
+    );
+    assert_eq!(
+        g.canvas.soft_key_left_action, 26,
+        "the spinner does not fire the DROP-count arm (26)"
+    );
+    assert_eq!(
+        g.canvas.inventory[2][0][6], 10,
+        "opening the prompt must not touch the stack yet"
+    );
+
+    // The player picks a count of 3 (what the boundaried +/- entry would leave in c.O).
+    g.canvas.spinner_value = 3;
+    menu_action(&mut g, 26, &clock); // HG.q(26) → remove_item_slot(2, 0, 3, false, true)
+
+    // The remainder stays in the one owner; 3 were dropped.
+    assert_eq!(
+        g.canvas.inventory[2][0][6], 7,
+        "the stackable DROP did not keep the remainder (10 - 3) in the one owner"
+    );
+
+    // A world object of exactly 3 materialized at the player, LINKED.
+    let dropped = &g.canvas.placement_objects[obj_row];
+    assert_eq!(dropped[6], 3, "the dropped stack count is not the chosen 3");
+    assert_eq!(
+        dropped[0], player_pos,
+        "the dropped stack is not at the player"
+    );
+    assert_ne!(
+        dropped[3] & 2,
+        0,
+        "the dropped stack is not LINKED into the world"
     );
 }

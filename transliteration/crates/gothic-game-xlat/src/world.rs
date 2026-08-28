@@ -2123,7 +2123,7 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
 /// prefix for a `0x100` stack, then the object's localized name) and re-latches marker
 /// font slot 6 via [`crate::canvas::set_font_slot`]. Reached by opcode 47 after a CULL.
 /// Increment 38-B.
-pub(crate) fn probe_interaction(g: &mut Game, n1: i32, n2: i32) {
+pub fn probe_interaction(g: &mut Game, n1: i32, n2: i32) {
     let mut n1 = n1;
     let mut n2 = n2;
     let mut i2 = false; // found a top-priority object this sweep

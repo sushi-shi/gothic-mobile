@@ -612,6 +612,43 @@ pub fn show_message_box_localized(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i
     show_message_box(g, &body, &header, i4, i5);
 }
 
+/// `c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V` — `show_quantity_box`, the
+/// QUANTITY-SPINNER variant of the message box. Opens the plain box via
+/// [`show_message_box`] (`body`/`header`, confirm arm `i2`, cancel arm `i3`), then arms the
+/// numeric-spinner state on top: raise `pause_key_armed` (`f207A`, the `Y`/`af` numeric-
+/// entry + `paint_message_box` `@1`/`@x`-substitution guard), latch the value range
+/// `[i4, i5]` (`ar`/`f215K`) with the current value seeded to the MINIMUM (`f216O = ar`), and
+/// stash the per-unit base value `i6` (`f217W`). The Java also scans `f208c` for the
+/// `@1`/`@x` placeholder line indices (`T`/`ay`); those, the `+`/`-` entry step, and the
+/// `@x` price render live ONLY in the boundaried numeric-entry (`af`) + `paint_message_box`
+/// `f207A` branch, so they are COLLAPSED here exactly as [`show_message_box`] already
+/// collapses the `ay`/`T` resets — the confirm arms read only `spinner_value` (`f216O`). The
+/// two range/base latches (`ar`/`f215K`/`f217W`) have no ported reader either and are folded
+/// into this one behavioral write of `spinner_value`. Numeric shape `[]` (assignments only).
+///
+/// Reached by `menu_action(13)` (the stackable-DROP count prompt → confirm arm 26) and
+/// `menu_action(22)` (the TRADE sell/give value+quantity prompts → arms 23/25/29).
+#[allow(clippy::too_many_arguments)] // mirrors the 7-parameter Java `c.a:(String,String,IIIII)V`
+pub fn show_quantity_box(
+    g: &mut Game,
+    body: &str,
+    header: &str,
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    _i5: i32,
+    _i6: i32,
+) {
+    show_message_box(g, body, header, i2, i3); // c.a(str, str2, i2, i3)
+    g.canvas.pause_key_armed = true; // f207A = true
+                                     // ar = i4; f215K = i5; f217W = i6; f210b = ""; — the spinner range / base /
+                                     // input buffer, read only by the boundaried `af` +/- entry and the
+                                     // `paint_message_box` f207A @x render (collapsed, same as show_message_box's
+                                     // ay/T resets). The `f208c` @1/@x placeholder-index scan is likewise the
+                                     // render boundary's state.
+    g.canvas.spinner_value = i4; // f216O = ar (the spinner starts at the minimum)
+}
+
 /// `c.c:(III)V` — `set_dialog_context`. Stash the message-box dialogue RESUME context
 /// (`dialog_resume_slot` = `M`, `dialog_resume_r` = `R`, `dialog_resume_ag` = `ag`) for
 /// the soft-key `menu_action` arms to pick up after the box is dismissed. Opcode 2
@@ -1011,9 +1048,11 @@ fn place_at_player(g: &mut Game, er: EntityRef) {
 /// unlanded subsystem (same treatment as the player-sim tail in `world.rs`).
 ///
 /// `bl = true` (from [`take_item`]) is the pure-removal path: the whole materialize block is
-/// skipped, only the unequip + quickslot-clear + slot-vacate run. The Java int return (`n7`,
-/// the master slot) is unused by every caller, so this returns `()`.
-pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool, bl2: bool) {
+/// skipped, only the unequip + quickslot-clear + slot-vacate run. Returns the Java int (`n7`,
+/// the materialized entity's master-list (`a.d`) slot, or `-1` on the pure-removal / no-free-
+/// slot paths): [`give_transfer`] (`c.a:(Z)V`) links that slot into the target's container
+/// list; [`take_item`] and the `menu_action` DROP arms ignore it.
+pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool, bl2: bool) -> i32 {
     let mut n7 = -1i32; // the allocated master-list (a.d) slot
     let mut n8 = -1i32; // stackable: remaining count sentinel (<= 0 ⇒ vacate the slot)
     match n {
@@ -1136,6 +1175,137 @@ pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool,
         // interaction target is an unlanded subsystem; the same treatment the ported
         // player-sim tail gives this call in `world.rs`).
     }
+    n7 // the materialized master-list slot (give_transfer links it; take_item/DROP ignore it)
+}
+
+/// `c.k:(I)Z` — `add_gold`. Add `n` gold to the player over the ONE `player_state` owner
+/// (`w[46]`), CLAMPING at zero: if the result would go negative it is REJECTED (return
+/// `false`, no change); otherwise `w[46] += n` and return `true`. Reached from the sell arm
+/// of [`give_transfer`] (positive `n`, always accepted). Shape `[iadd]`.
+pub(crate) fn add_gold(g: &mut Game, n: i32) -> bool {
+    if g.canvas.player_state[46].wrapping_add(n) < 0 {
+        return false; // w[46] + n < 0
+    }
+    g.canvas.player_state[46] = g.canvas.player_state[46].wrapping_add(n); // w[46] += n
+    true
+}
+
+/// `a.a:(I[I)I` — `resolve_container_slot_base`. Resolve the interaction target entity `n`
+/// (index into the master list `a.d`) to the base index of its inventory list in the shared
+/// `container_contents` table (`c.Q`), plus a per-category offset when `item` is given. Reads
+/// the entity's source-table row via its col-2 high short `s` (`(d[n][2] & 0xFFFF0000) >> 16`
+/// — the placement/instance row the entity aliases, R4 one owner): a DOOR (`d[n][3] & 0x1000`)
+/// takes its base from `placement_exits[s][9]` (`c.x`); a CREATURE/merchant (`d[n][3] & 0x20`)
+/// from `npc_entities[s][17]` (`c.q`) and, when `item != None`, bumps it by the item's
+/// category (`0x80` → +1, `0x100` → +2, `0x2000` → +3; category `0x40` → +0), so each of the
+/// four inventory categories occupies its own container sub-slot. Any other target ⇒ `-1`. The
+/// `s`-indexed table deref is unguarded exactly as the Java `c.x[s]` / `c.q[s]` (AIOOBE on a
+/// stale index). Reached by [`give_transfer`] (the sell/give target resolve). Numeric shape
+/// `[i2s, ishr, iand, iadd]`.
+pub(crate) fn resolve_container_slot_base(g: &Game, n: i32, item: Option<&[i32]>) -> i32 {
+    let dn = crate::world::entity_row(g, g.world.entities[n as usize]);
+    let s = ishr(dn[2] & (0xFFFF0000u32 as i32), 16) as i16 as i32; // (short)((d[n][2] & 0xFFFF0000) >> 16)
+    if (dn[3] & 0x1000) != 0 {
+        // door: base = (short)(c.x[s][9] & 0xFFFF)
+        return (g.canvas.placement_exits[s as usize][9] & 0xFFFF) as i16 as i32;
+    }
+    if (dn[3] & 0x20) != 0 {
+        // creature/merchant: base = c.q[s][17] & 0xFFFF, then the item-category offset.
+        let mut n2 = g.canvas.npc_entities[s as usize][17] & 0xFFFF;
+        if let Some(arr) = item {
+            if (arr[3] & 0x80) != 0 {
+                n2 += 1;
+            } else if (arr[3] & 0x100) != 0 {
+                n2 += 2;
+            } else if (arr[3] & 0x2000) != 0 {
+                n2 += 3;
+            }
+        }
+        return n2;
+    }
+    -1
+}
+
+/// `c.a:(Z)V` — `give_transfer`. TRANSFER the currently-selected inventory item to the
+/// interaction target's container list (`c.Q`), over the ONE inventory owner and the ONE
+/// `container_contents` owner (R4/R5). `z2 = true` SELLS (pay the player), `false` GIVES (no
+/// payment).
+///
+/// The count is `1` unless the item is a STACKABLE (`0x100`), in which case it is the spinner
+/// value (`spinner_value`, `c.O`). [`remove_item_slot`] materializes that many units as a
+/// world entity `n3` (`bl2 = false`: NOT placed at the player — it is linked into the
+/// container instead), and [`resolve_container_slot_base`] resolves the target's list base
+/// `n4` into `container_contents` (`a.a(ai, a.d[n3])` for a sell so the item category picks
+/// its sub-slot; `a.a(ai, null)` for a give). A stackable whose def id already heads the
+/// container list is MERGED (its stack col 6 += count); otherwise the entity is spliced to the
+/// FRONT of the list at `Q[n4]` (low = the entity's master index, high = the incremented item
+/// count) and its own next link (`a.d[n3][1]` low) points at the old head. On a sell, the
+/// player is paid 40% of the item value ([`crate::world::entity_value`] × count, rounded UP to
+/// even) via [`add_gold`]. Finally the current menu list is rebuilt
+/// ([`crate::shell_menu::build_menu_strings`], `HG.a(HG.a)`).
+///
+/// R8: the `× 40 / 100` sale uses [`java_div`]; the pack-splice uses the exact
+/// clear-low/set-low / clear-high/set-high `(short)` masks. Reached by the TRADE confirm arms
+/// `menu_action(23|24|25)`.
+pub(crate) fn give_transfer(g: &mut Game, z2: bool) {
+    let cat = g.shell.inventory_category as usize; // HG.a
+    let iref = g.shell.selected_item_ref as usize; // HG.c
+    let mut n2 = 1;
+    if (g.canvas.inventory[cat][iref][3] & 0x100) != 0 {
+        n2 = g.canvas.spinner_value; // stackable: the spinner count (c.O)
+    }
+    // Materialize n2 units as a world entity, NOT at the player (bl2 = false).
+    let n3 = remove_item_slot(g, cat as i32, iref as i32, n2, false, false);
+    let ai = g.canvas.interaction_target_id; // c.ai
+    let n4 = if z2 {
+        let item = crate::world::entity_row(g, g.world.entities[n3 as usize]).to_vec();
+        resolve_container_slot_base(g, ai, Some(item.as_slice())) // a.a(ai, a.d[n3])
+    } else {
+        resolve_container_slot_base(g, ai, None) // a.a(ai, null)
+    };
+    let n5 = (g.canvas.container_contents[n4 as usize] & 0xFFFF) as i16 as i32; // (short)(Q[n4] & 0xFFFF) — old list head
+    let mut z3 = true;
+    if (crate::world::entity_row(g, g.world.entities[n3 as usize])[3] & 0x100) != 0 {
+        // stackable: walk the list, merge into a matching def-id stack.
+        let mut n = n5;
+        let key = crate::world::entity_row(g, g.world.entities[n3 as usize])[4];
+        while n != -1 {
+            let er = g.world.entities[n as usize];
+            if crate::world::entity_row(g, er)[4] == key {
+                crate::world::entity_row_mut(g, er)[6] =
+                    crate::world::entity_row(g, er)[6].wrapping_add(n2); // stack += n2
+                z3 = false;
+                break;
+            }
+            n = (crate::world::entity_row(g, er)[1] & 0xFFFF) as i16 as i32; // next
+        }
+    }
+    if z3 {
+        // Splice the new entity to the front of the container list at Q[n4].
+        g.canvas.container_contents[n4 as usize] &= 0xFFFF0000u32 as i32; // Q[n4] &= 0xFFFF0000
+        g.canvas.container_contents[n4 as usize] |= (n3 as i16 as i32) & 0xFFFF; // Q[n4] |= (short)n3 & 0xFFFF
+        let er3 = g.world.entities[n3 as usize];
+        crate::world::entity_row_mut(g, er3)[1] &= 0xFFFF0000u32 as i32; // a.d[n3][1] &= 0xFFFF0000
+        crate::world::entity_row_mut(g, er3)[1] |= (n5 as i16 as i32) & 0xFFFF; // a.d[n3][1] |= (short)n5 & 0xFFFF
+        let count = ((ishr(
+            g.canvas.container_contents[n4 as usize] & (0xFFFF0000u32 as i32),
+            16,
+        ) as i16 as i32)
+            .wrapping_add(1)) as i16 as i32; // (short)((Q[n4] & 0xFFFF0000) >> 16) + 1
+        g.canvas.container_contents[n4 as usize] &= 0xFFFF; // Q[n4] &= 0xFFFF
+        g.canvas.container_contents[n4 as usize] |= ishl(count, 16) & (0xFFFF0000u32 as i32);
+        // Q[n4] |= (short)count << 16 & 0xFFFF0000
+    }
+    if z2 {
+        let item = crate::world::entity_row(g, g.world.entities[n3 as usize]).to_vec();
+        let mut v = crate::world::entity_value(g, &item).wrapping_mul(n2); // a.a(a.d[n3]) * n2
+        if v % 2 != 0 {
+            v = v.wrapping_add(1); // round UP to even
+        }
+        v = java_div(v.wrapping_mul(40), 100).unwrap(); // v * 40 / 100
+        add_gold(g, v); // c.k(v)
+    }
+    crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
 }
 
 /// `c.a:(II)V` — `take_item`. Remove `amount` units of the packed item `n`

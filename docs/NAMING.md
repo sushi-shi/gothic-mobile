@@ -560,6 +560,27 @@ Port bottom-up so a callee is always already ported; consult
   the `col13 & 64` patrol flag, then `m81b`); porting `m81b` supplies the final stamp and
   fully closes `reposition_npc`, but the surrounding `f123b` BUILD remains a (now narrower,
   message-updated) boundary — see the inc-39 recommendation.
+- **Increment 39-A — the TRADE arm + the stackable-DROP quantity spinner.** The
+  `menu_action(22)` TRADE flow (sell / give to the probe-resolved target `a.d[c.ai]`) and the
+  `menu_action(13)` stackable-DROP count prompt are now PORTED over the ONE inventory owner and
+  the ONE container list (`container_contents`, `c.Q`) — both residual `menu_action(13|22)`
+  boundaries RETIRED. Five NEW `symbols.toml` members (HIGH), each resolved by **descriptor**
+  (R10) against heavily-overloaded obf letters: `give_transfer` (`c.a:(Z)V` — the sell/give
+  transfer: materialize, resolve the container base, merge/splice into `Q`, and on a sell pay
+  40% of value); `show_quantity_box` (`c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V` — the
+  R9 message-box SPINNER opener, distinct from the `(…II)V` `show_message_box`);
+  `resolve_container_slot_base` (`a.a:(I[I)I` — target → `Q` base via `placement_exits`/
+  `npc_entities` + the item-category offset, distinct from the `([I)…` `entity_display_name`/
+  `entity_value`); `add_gold` (`c.k:(I)Z` — `w[46] += n` clamped ≥ 0); and the field
+  `spinner_value` (`c.O:I` — the spinner count, **SAME obf letter as the `c.O:[I` level
+  bitmask, split by descriptor**). `remove_item_slot` (`c.a:(IIIZZ)I`) now RETURNS its
+  materialized master slot (was discarded) so `give_transfer` can link it. The spinner's
+  range/base state (`ar`/`c.K:I`/`c.W:I`) + `@1`/`@x` placeholder scan (`c.T:I`/`c.ay:I`) have
+  no ported reader (the `+`/`-` entry + `f207A` render stay boundaries) and are collapsed to
+  the one `spinner_value` write. `validate_symbols --check` = **564** named members (559 after
+  inc-38-B, +5 here). **Still boundaries:** `menu_action(15)` (`c.f:()V` active-quickslot use)
+  and the spinner INPUT side (`message_box_input` `af` `+`/`-` entry + `paint_message_box`
+  `f207A` render).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
