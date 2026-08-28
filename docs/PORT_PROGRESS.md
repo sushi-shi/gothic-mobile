@@ -854,7 +854,7 @@ this increment retires all three, so the constructed world is now proven from a 
 
 | Source | Semantic | Boundary | Notes |
 | --- | --- | --- | --- |
-| `c.m71f`/`c.m75e`/`a.l`/… | `finish_build_level` | boundary | `build_level`'s tail after `a.o` — ~15 deep-sim builders + the region track. The ONE boundary a live world build now reaches (after the world is fully constructed). |
+| `c.m71f`/`c.m75e`/`a.l`/… | `finish_build_level` | boundary | `build_level`'s tail after `a.o` — ~15 deep-sim builders + the region track. The ONE boundary a live world build now reaches (after the world is fully constructed). (Ported as the modeled scalar tail + D29 collapses in increment 12; the terrain staging `c.a:(IIIIZ)V` ported in increment 40-B.) |
 | `c.m133e` | `load_map_enter_loading_state` | boundary | `load_map`'s `w[11] != map` enter-loading state transition (a `c` state-machine step orthogonal to world construction). |
 | `c.a:(IIIIIZ)Z` | `load_map_enqueue` | boundary | The two post-build trigger-fire scans (`c.a(2,…)`/`c.a(18,…)`); reach `f201k`/`c.m101g` (sim). Downstream of `finish_build_level`, so unreached on the live path. |
 | `a.b:([I)V` (m34b) | `unlink_entity` | boundary | Unlink-from-`f59a` on re-registration (movement/AI); never in the fresh build. |
@@ -1544,7 +1544,7 @@ tiles. **D37 is retired for the sprite path.**
 | --- | --- | --- | --- |
 | `c.d:([I,Graphics)V` | `render_model` (composed character) | **D39** | The player (`0x10`) + creatures/NPCs (`0x20`) render through the composed M3G/Mascot paper-doll character; unmodeled — collapsed to a no-op in `render_entity`. So on a `c.d` map the model characters do not paint yet (every SPRITE-path entity does). The `n5==-1` dev name-label (`drawString(HG.a(desc[0]))`) shares this boundary. **The walk animation `set_anim` (`c.f:([II)V`, `m95f`) belongs here:** it writes the model frame counters (`col6/col7`) gated on the MODEL flag (`col3 & 4`) and is consumed by `render_model`, so it stays deferred with D39. The SPRITE-path animation is a SEPARATE state (`col10` + `anim_advance`/`c.g`), which IS wired this increment — `render_entity` reads `col10` and advances it per render for a `0x1000` row. |
 | `c.a:(III)` `by2` 1–7 | the DirectGraphics flip/rotate tile blit | **D38** | Unchanged from inc-19: the seven Nokia manipulations, reference-gated (R10/D23). `render_tile` paints only identity. |
-| raised-terrain elevation (tile bits 12–14/28–30) | the elevated-tile chain input | boundary | Written by the collapsed terrain builder (`rebuild_tiles`/`c.S`, D17/D28); unbuilt on the New-Game path, so the chain can loop. The headline neutralizes it to the terminator (7) — the elevated pass is inert. `render_tile` itself is proven hermetically. |
+| raised-terrain elevation (tile bits 12–14/28–30) | the elevated-tile chain input | boundary | Written by `build_vertical_runs` (`c.V`), which these headlines BYPASS (they build via `read_map_section` + `a.f`/`a.o`, not `build_level`); unbuilt here, so the chain can loop and the headline neutralizes it to the terminator (7) — the elevated pass is inert. `render_tile` itself is proven hermetically. **Increment 40-B renders the live-built world with NO neutralization** (`live_b_run_builds_real_terrain_and_the_game_enters` — the true `build_level` path runs `c.V`, real terminated chains). |
 
 ### Deviations this increment
 
@@ -3551,6 +3551,69 @@ inc-38-B); `validate_symbols --check` = **559**.
   `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**564**), `originals-verify`,
   `native-smoke`, `first-ingame-frame` all green.
 
+## Increment 40-B (Phase 3)
+
+**THE `finish_build_level` TERRAIN STAGING — the live-built world carries REAL
+terrain-collision data, and the game ENTERS it.** `build_level`'s tail had ONE
+terrain-shaped collapse left from D29: the progress-95 pass
+`c.a(0, 0, b[0].length*2, b.length*2, true)` (`c.a:(IIIIZ)V`, the `build_render_grid`
+no-op placeholder). It is now ported as **`rebuild_occupancy_region`** (`world.rs`),
+so a live `b.run` builds a `c.S` whose occupancy bits hold the TERRAIN — the data
+`can_occupy_tile` (`c.a:(IIIIZZ)Z`, the NPC move/A* gate) reads. Until now the NPC
+gates hand-stamped walls into `c.S` themselves (`npc.rs` tests) because the live
+build never wrote them.
+
+### Ported this increment — `world.rs`, `game.rs`
+
+| Source | Semantic (Rust) | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.a:(IIIIZ)V` | `rebuild_occupancy_region` | **ported (RUNTIME-LIVE)** | Per half-tile cell of the window: clear occupancy bits 14–15 (`&= -49153`; the trailing `\|= 0` identity dropped as in `build_vertical_runs`); when `z2` reset the resident world-object short to −1 (`&= 65535; \|= -65536`); stamp the terrain wall `0x8000` where the base tile `a.b[i7>>1][i6>>1]` is unwalkable (bit `0x8000` clear OR low byte `0xFF` — the `tile_walkable` rule); else fill the `a.e:[I` cell bbox (`<<11`, `+2048`) and `scan_entities(mask 4144 = 0x1000\|0x20\|0x10)`: a `0x1000` row without the passable `0x8000` blocks the cell directly, a `0x20`/`0x10` row re-stamps via `register_in_occupancy_grid(row, false)` unless the cell is already fully blocked. Loop structure (outer columns, inner rows; the temp-list walk over col-1 HIGH) and the shape `[imul×8, iadd×2, iand, …, ishl×4, iadd×2, …, ishr, i2s, iinc, iinc]` pinned by `javap` (the jadx body renders the walk as a `while(true)` missing its exit — bytecode-checked, R10/R8). ONE caller in the five classes: `build_level`'s tail at progress 95 (bytecode-verified). |
+| `a.e:[I` | `scratch_e` (`World`) | new owner (R4) | jadx `f58e`, `new int[4]` — the cell bbox handed to `scan_entities`. Its only writer/reader pair; never read stale. Obf-collision-distinct from the `a.e:I` `door_facing` and the `a.e:[[I` def table (all three coexist as JVM fields; resolved by descriptor). |
+
+### Boundary status after this increment
+
+- **`c.a:(ZII)V` at progress 50→75 (`build_render_progress`) stays a documented
+  collapse** — it is the sprite-page BATCH preloader over `sprite_load_flags`
+  (`f178j`): its compaction/sort half is already ported as `sprite.rs::
+  schedule_preloads` (the boot call site), and the per-sprite `m85c` load loop is
+  substituted by the port's lazy `load_sprite_frame` pulls (the D28 pattern). Its
+  one un-modeled residual: Java zeroes `f178j` after the batch; the collapse leaves
+  the boot-marked bits in place (nothing ported reads them after boot). Port the
+  load loop when the loading-screen render lands.
+- The remaining D29 collapses in `finish_build_level` are UNCHANGED (player-spawn
+  model init tail, `a.l`, `c.m/R/v/q/r`, `c.ad`, `a.m47b`/`a.p`) — none is
+  terrain; each is its subsystem's increment.
+- The `npc.rs` hermetic worlds that hand-stamp `c.S` walls are now REDUNDANT with
+  the live path (kept — they isolate the AI under test); the live path itself now
+  produces those stamps.
+
+### Increment 40-B verification
+
+- **Live terrain pin** (`tests/level_build.rs`, real `_originals`, fails loud):
+  `live_b_run_constructs_the_world_and_completes_the_load` extended — after the
+  live `b.run` to 100%/state 6, EVERY unwalkable base tile's four `c.S` sub-cells
+  carry `0x8000` in bits 14–15, the map is proven to HAVE walls (count > 0), and
+  clear open ground exists (count > 0 — an always-stamp cheat dies here).
+- **THE ENTER HEADLINE** (`tests/level_build.rs`):
+  `live_b_run_builds_real_terrain_and_the_game_enters` — full render boot
+  (`/a`,`/i`,`/c` + atlas + palette), the real `b.run` drives map 71 from 0→100%
+  through the TRUE build path, then the state-6 in-world frame paints through the
+  true `c.f` → `c.d` entry with **NO elevation neutralization** (the live
+  `build_level` ran `build_vertical_runs`, so the elevated-tile chains are real and
+  terminated — the first-ingame gates must still neutralize because they bypass
+  `build_level`): 29 colours, 0 white, ~4.9k painted px on the 6×6-tile map
+  (floor 3 000). Two-sided: the guard-closed control frame (menu id ≤ 17) is blank.
+- **Hermetic proofs** (`world.rs`): the `S == null` guard; both unwalkability
+  rules stamp walls while every open cell is CLEARED and `z2` resets the resident
+  short; the `0x20` re-registration (z2 = false preserves the resident short); the
+  `0x1000` blocker stamps each touched cell and the passable flag disarms it.
+- **R3 proven RED then reverted (tree clean):** with the terrain fill temporarily
+  skipped (an early return in `rebuild_occupancy_region`), the live gate fails on
+  the wall assertion (`unwalkable tile (0,0) sub-cell (0,0) carries no terrain
+  wall`) and the hermetic wall test fails likewise.
+- `validate_symbols --check` = **566** named members (+2: `rebuild_occupancy_region`,
+  `scratch_e`).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -3785,7 +3848,9 @@ observable result is unchanged for valid inputs.
   steps to 100, the level-origin→region-music/camera zone `c.ad`, `pending_teleport`,
   `paused`) and collapse the ~13 deep builders to documented no-ops — the player
   spawn (`c.m71f`), the NPC/AI init (`c.m75e`), the render/HUD builders (`c.m/R/v/q/r`
-  + `c.a(ZII)`/`c.a(IIIIZ)`), the camera (`c.ad()`), the world nav (`a.l/m47b/p`), and
+  + `c.a(ZII)`/`c.a(IIIIZ)` — the latter RETIRED in increment 40-B as
+  `rebuild_occupancy_region`, the terrain staging), the camera (`c.ad()`), the
+  world nav (`a.l/m47b/p`), and
   the two post-build map-entry trigger scans (`c.a(2/18,…)`, which run inside
   `load_map`'s swallow-try). Same D6/D28 subsystem-collapse pattern: each targets
   unmodeled state or reaches the `c` sim not yet ported; nothing between the tail and
@@ -4095,7 +4160,9 @@ confirm's OK arm and stays a boundary.
 3. **Endings + a full-campaign acceptance test** — chain the ported opcodes across
    several real maps (teleport → arrive → reward → quest → next map) and assert the
    campaign reaches an end state, once the load task can pump a real map to completion
-   (currently `finish_build_level`'s terrain builders are a boundary).
+   (currently `finish_build_level`'s terrain builders are a boundary — **RESOLVED in
+   increment 40-B**: the terrain staging `c.a:(IIIIZ)V` is ported; a real map builds
+   to 100% with real terrain-collision data and the state-6 frame paints).
 
 **Increment 34-B LANDED save/load** (option 3's first half): the whole-campaign RMS
 round trip — `save_game` (`c.e`), `load_game` (`c.d`), `save_slot_exists` (`c.o`) over
@@ -4166,6 +4233,9 @@ increment 19 landed the tile world + player; increments 13–18 built the AI/NPC
   Closes the last of the D29 model/equipment tail.
 - **The raised-terrain elevation builder** so the elevated-tile pass (`render_tile`) renders real
   raised terrain instead of the neutralized stub (both in-world headlines force the terminator).
+  **Landed via increment 40-B for the LIVE path:** the `b.run` enter-headline paints the real
+  `build_vertical_runs` chains un-neutralized; only the two first-ingame gates (which bypass
+  `build_level`) still force the terminator.
 - **The flip/rotate blits — DONE except the sprite scale/shear (D38/D23 rotation half retired,
   inc-36-B).** The SPRITE mirror family (inc-35-B) and the sprite ROTATIONS 4..7, the oriented
   TILES (`render_tile` / `render_tiles_to_buffer` `by2`/`b3` 1–7, D38), and the model-part flip
