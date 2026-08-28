@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gothic_game_xlat::canvas::{load_master_data, show_message_box};
+use gothic_game_xlat::canvas::{load_master_data, show_message_box, show_quantity_box};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::shell_paint::load_palette;
@@ -282,5 +282,59 @@ fn message_box_paints_the_panel_and_wrapped_text() {
     assert!(
         glyph_ink >= printable / 2,
         "body glyph ink {glyph_ink} too small for {printable} printable glyphs"
+    );
+}
+
+/// THE QUANTITY SPINNER RENDERS — `paint_message_box`'s f207A branch substitutes the
+/// running count into the `@x` placeholder before drawing, so the SAME box painted at
+/// two different `spinner_value`s produces different body pixels (the count glyph).
+///
+/// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): neutering the `@x`
+/// substitution in `paint_message_box` (drawing the untouched body) makes both counts
+/// paint identically and this "the count rendered" assertion fire RED (`changed 0`).
+#[test]
+fn quantity_box_paints_the_running_count() {
+    require_unzip();
+    let jar = en_jar();
+
+    // Two IDENTICAL quantity boxes (body carries the @x count placeholder) differing
+    // ONLY in the shown count — same geometry, so any painted difference is the count.
+    let body = "Quantity: @x@@";
+    let open = |g: &mut Game, count: i32| {
+        // range [1, 9], per-unit base 0; confirm arm 26.
+        show_quantity_box(g, body, "Drop", 26, 101, 1, 9, 0);
+        assert!(
+            g.canvas.in_message_box && g.canvas.pause_key_armed,
+            "the quantity box did not arm the spinner"
+        );
+        assert!(
+            g.canvas.spinner_count_line >= 0,
+            "show_quantity_box did not scan the @x placeholder line"
+        );
+        g.canvas.spinner_value = count;
+    };
+
+    let mut g1 = ingame_world(&jar);
+    open(&mut g1, 1);
+    let top = g1.canvas.message_box_top;
+    let ph = g1.canvas.message_box_height;
+    let a = paint(&mut g1);
+
+    let mut g8 = ingame_world(&jar);
+    open(&mut g8, 8);
+    let b = paint(&mut g8);
+
+    let mut changed = 0usize;
+    for y in top.max(0)..(top + ph).min(H) {
+        for x in 0..W {
+            if a.get(x, y) != b.get(x, y) {
+                changed += 1;
+            }
+        }
+    }
+    eprintln!("quantity box: {changed} panel pixels differ between count 1 and count 8");
+    assert!(
+        changed > 0,
+        "the @x count did not render: count 1 and count 8 painted identically"
     );
 }

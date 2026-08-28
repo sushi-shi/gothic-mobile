@@ -25,9 +25,13 @@
 //! `trade_sells_the_weapon_to_the_merchant_over_the_one_owner` sets the interaction target via
 //! the ported probe (`probe_interaction`, `c.c:(II)V`) and sells over the one owner + the one
 //! `container_contents` (`c.Q`) owner; `stackable_drop_spinner_drops_the_chosen_count` opens
-//! the quantity spinner (`show_quantity_box`, `c.a:(String,String,IIIII)V`) and drops the
-//! chosen count. The DROP-key `c.f()` quickslot use (`menu_action(15)`) stays a precise
-//! boundary (the unported quickslot subsystem `c.f:()V`).
+//! the quantity spinner (`show_quantity_box`, `c.a:(String,String,IIIII)V`) and drives its
+//! count through the REAL `+` input (`message_box_input`, `af`) before the DROP confirm.
+//! `spinner_plus_minus_steps_and_wraps_within_the_ported_range` exercises the ported
+//! `+`/`-` numeric entry (step + both range wraps), and
+//! `menu_action_15_builds_the_active_quickslot_name_over_the_one_owner` exercises the now-
+//! ported DROP-key quickslot USE (`menu_action(15)` → `build_quickslot_name`, `c.f:()V`) —
+//! the last inventory-action boundary, now retired (increment 40-A).
 //!
 //! Reads content from `_originals` via `unzip -p`; FAILS loudly if absent.
 
@@ -181,6 +185,14 @@ fn fire_action(g: &mut Game, action_id: i32) {
     let row = gothic_game_xlat::input::action_row_index(g, action_id);
     assert!(row >= 0, "action {action_id} is not mapped");
     g.canvas.action_state[row as usize] = 5;
+}
+
+/// Fire `action_id` as a fresh edge and run ONE input tick through the real controller
+/// `process_input_actions` — with a modal box up (`in_message_box`) this reaches
+/// `message_box_input` (`af`), so the spinner `+`/`-`/digit entry runs the ported path.
+fn tick_action(g: &mut Game, action_id: i32, clock: &VirtualClock) {
+    fire_action(g, action_id);
+    process_input_actions(g, clock); // Y() — dispatches to af() while in_message_box
 }
 
 /// The first `count` def indices in `def_table` whose col-0 resolves to a non-empty
@@ -504,8 +516,22 @@ fn stackable_drop_spinner_drops_the_chosen_count() {
         "opening the prompt must not touch the stack yet"
     );
 
-    // The player picks a count of 3 (what the boundaried +/- entry would leave in c.O).
-    g.canvas.spinner_value = 3;
+    // The player picks a count of 3 by pressing "+" twice through the REAL input path
+    // (`process_input_actions` → `message_box_input`'s f207A entry): 1 -> 2 -> 3.
+    assert!(
+        !g.canvas.paused,
+        "the quantity box must not be paused for the +/- entry"
+    );
+    tick_action(&mut g, 116, &clock); // "+"
+    assert_eq!(
+        g.canvas.spinner_value, 2,
+        "the first + did not step the spinner"
+    );
+    tick_action(&mut g, 116, &clock); // "+"
+    assert_eq!(
+        g.canvas.spinner_value, 3,
+        "the second + did not step the spinner"
+    );
     menu_action(&mut g, 26, &clock); // HG.q(26) → remove_item_slot(2, 0, 3, false, true)
 
     // The remainder stays in the one owner; 3 were dropped.
@@ -525,5 +551,142 @@ fn stackable_drop_spinner_drops_the_chosen_count() {
         dropped[3] & 2,
         0,
         "the dropped stack is not LINKED into the world"
+    );
+}
+
+/// THE SPINNER INPUT SIDE — the `+`/`-` numeric entry (`message_box_input`'s f207A
+/// branch) steps `spinner_value` through the ported range, WRAPPING at both ends, all
+/// over the one owner and through the real input controller.
+///
+/// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): neutering the `+`
+/// step (`spinner_value = spinner_value.wrapping_add(1)`) in `message_box_input` makes
+/// the first "+ steps up" assertion fire RED (`left 1 != right 2`); neutering the `+`
+/// max-wrap (`spinner_value = spinner_min`) makes the "wrap to the min" assertion RED.
+#[test]
+fn spinner_plus_minus_steps_and_wraps_within_the_ported_range() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+    g.canvas.player_state[11] = MAP;
+
+    // A stackable category-2 object with a stack of 4 → spinner range [1, 4].
+    g.canvas.inventory[2][0][4] = 0; // def_r[0]
+    g.canvas.inventory[2][0][3] = 0x100; // stackable
+    g.canvas.inventory[2][0][6] = 4; // stack count → spinner max
+    g.shell.inventory_category = 2;
+    g.shell.selected_item_ref = 0;
+    open_inventory(&mut g, 2);
+    g.shell.selected_item_ref = 0;
+
+    menu_action(&mut g, 13, &clock); // open the spinner
+    assert_eq!(g.canvas.spinner_min, 1, "the spinner min was not latched");
+    assert_eq!(
+        g.canvas.spinner_max, 4,
+        "the spinner max was not latched from the stack"
+    );
+    assert_eq!(
+        g.canvas.spinner_value, 1,
+        "the spinner did not seed to the minimum"
+    );
+
+    // "+" climbs 1 -> 2 -> 3 -> 4.
+    tick_action(&mut g, 116, &clock);
+    assert_eq!(g.canvas.spinner_value, 2, "the + did not step up");
+    tick_action(&mut g, 116, &clock);
+    tick_action(&mut g, 116, &clock);
+    assert_eq!(g.canvas.spinner_value, 4, "the + did not climb to the max");
+
+    // "+" at the max WRAPS back to the min.
+    tick_action(&mut g, 116, &clock);
+    assert_eq!(
+        g.canvas.spinner_value, 1,
+        "the + at the max did not wrap to the min"
+    );
+
+    // "-" at the min WRAPS to the max.
+    tick_action(&mut g, 117, &clock);
+    assert_eq!(
+        g.canvas.spinner_value, 4,
+        "the - at the min did not wrap to the max"
+    );
+
+    // "-" steps down 4 -> 3.
+    tick_action(&mut g, 117, &clock);
+    assert_eq!(g.canvas.spinner_value, 3, "the - did not step down");
+
+    // The prompt is still up and never touched the stack (the confirm arm does that).
+    assert!(
+        g.canvas.pause_key_armed,
+        "the +/- entry dismissed the spinner"
+    );
+    assert_eq!(
+        g.canvas.inventory[2][0][6], 4,
+        "the +/- entry must not touch the stack"
+    );
+}
+
+/// THE LAST INVENTORY-ACTION BOUNDARY — `menu_action(15)` (`c.f:()V`,
+/// `build_quickslot_name`) builds the ACTIVE-quickslot info text from the binding over
+/// the one inventory owner, and raises the info overlay.
+///
+/// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): neutering
+/// `build_quickslot_name`'s name write (leaving `quickslot_info_text` untouched) makes
+/// the "builds the item name" assertion fire RED (`None != Some(..)`); neutering the
+/// `info_overlay_open = true` write in `menu_action(15)` makes the overlay assertion RED.
+#[test]
+fn menu_action_15_builds_the_active_quickslot_name_over_the_one_owner() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+
+    // A named category-0 weapon def, no affixes.
+    let def_e = g.canvas.def_e.clone();
+    let named = named_items(&mut g, &def_e, 1);
+    assert!(!named.is_empty(), "no named weapon def in def_e");
+    let def_idx = named[0];
+
+    let iref = 1usize; // a non-zero ref so the packed binding is non-trivial
+    g.canvas.inventory[0][iref][4] = def_idx; // col4 → def_e[def_idx]
+    g.canvas.inventory[0][iref][6] = 0; // no suffix affix (col 6 <= 0)
+    g.canvas.inventory[0][iref][7] = 0; // no prefix affix (col 7 <= 0)
+
+    // Bind it to active quickslot 0: w[40] = slot, w[39] bit set, w[31+slot] = cat|ref<<16.
+    let slot = 0i32;
+    let category = 0i32; // category 0 (weapon)
+    g.canvas.player_state[40] = slot; // w[40] — active slot
+    g.canvas.player_state[39] = 1 << slot; // w[39] — occupancy mask
+    g.canvas.player_state[(31 + slot) as usize] = (category & 0xFFFF) | ((iref as i32) << 16); // ref iref
+
+    g.shell.hud_overlay_active = true;
+    menu_action(&mut g, 15, &clock); // HG.q(15) → c.f() + f137r = true
+
+    let name_id = g.canvas.def_e[def_idx as usize][0];
+    let expected = localized_text(&mut g, name_id);
+    assert_eq!(
+        g.canvas.quickslot_info_text.as_deref(),
+        Some(expected.as_str()),
+        "menu_action(15) did not build the active-quickslot item name over the one owner"
+    );
+    assert!(
+        g.canvas.info_overlay_open,
+        "menu_action(15) did not raise the info overlay (f137r)"
+    );
+    assert!(
+        !g.shell.hud_overlay_active,
+        "menu_action(15) did not close the menu overlay"
+    );
+
+    // The UNBOUND slot: clear the occupancy bit → the localized 429 "empty" line.
+    g.canvas.player_state[39] = 0;
+    menu_action(&mut g, 15, &clock);
+    let empty = localized_text(&mut g, 429);
+    assert_eq!(
+        g.canvas.quickslot_info_text.as_deref(),
+        Some(empty.as_str()),
+        "an unbound active quickslot did not yield the localized empty line (429)"
     );
 }
