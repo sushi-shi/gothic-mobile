@@ -286,7 +286,7 @@ pub fn process_input_actions(g: &mut Game) {
                 input_boundary!("Y conversation handler (U)");
             }
         } else {
-            input_boundary!("Y message-box handler (af)");
+            message_box_input(g); // af()
         }
     } else {
         input_boundary!("Y paused cheat-code entry ((e<<4)+button)");
@@ -430,6 +430,37 @@ fn world_case6_input(g: &mut Game) {
         // `c` sim; then (unconditionally) the movement mapping repeats. All deep.
         input_boundary!("Y case6 a(65) fire: use/interact (f148b switch) + move mapping");
     }
+}
+
+/// `c.af:()V` — `message_box_input`. The `Y` arm taken while a modal message box is
+/// up (`in_message_box`). The two soft keys dismiss the box: pressing LEFT (`a(80)`)
+/// with a real left action (`soft_key_left_action != 106`) clears the box
+/// (`in_message_box`/`pause_key_armed`) and runs that action via
+/// [`crate::shell_menu::menu_action`]; RIGHT (`a(85)`) is the mirror with
+/// `soft_key_right_action`. The `pause_key_armed` (jadx `f207A`) branch — the
+/// numeric-quantity entry (digit accumulation, +/- step, clear) that reaches the
+/// unmodeled shop-quantity state — is a recorded boundary (R10); a plain box never
+/// sets it. Always ends with `reset_key_release_state` (`A()`). Numeric shape (R8):
+/// `[iadd, isub]` — the boundary's `f216O++`/`--`; the dismiss path is arithmetic-free.
+fn message_box_input(g: &mut Game) {
+    // if (a(80) && L != 106) { f206t = false; f207A = false; HG.q(L); }
+    if is_action(g, 80) && g.canvas.soft_key_left_action != 106 {
+        g.canvas.in_message_box = false;
+        g.canvas.pause_key_armed = false;
+        crate::shell_menu::menu_action(g, g.canvas.soft_key_left_action);
+    }
+    // if (a(85) && aB != 106) { f206t = false; f207A = false; HG.q(aB); }
+    if is_action(g, 85) && g.canvas.soft_key_right_action != 106 {
+        g.canvas.in_message_box = false;
+        g.canvas.pause_key_armed = false;
+        crate::shell_menu::menu_action(g, g.canvas.soft_key_right_action);
+    }
+    if g.canvas.pause_key_armed {
+        // f207A: the numeric-quantity entry (digits 0..9, +/-, clear) that writes
+        // the shop-quantity state (`f216O`/`f215K`/`ar`/`f210b`) — unmodeled (R10).
+        input_boundary!("af f207A numeric-quantity entry (shop quantity)");
+    }
+    crate::canvas::reset_key_release_state(g); // A()
 }
 
 #[cfg(test)]
@@ -598,6 +629,45 @@ mod tests {
         assert!(!g.canvas.move_intent_left);
         assert!(!g.canvas.move_intent_right);
         assert!(!g.canvas.move_intent_walk);
+    }
+
+    #[test]
+    fn a_soft_key_dismisses_the_message_box() {
+        // A message box is up (in-world, not paused): the LEFT soft key (device -6
+        // -> button 18 -> action 80) dismisses it and runs its close action.
+        let mut g = world_state6();
+        g.canvas.in_message_box = true; // f206t
+        g.canvas.soft_key_left_action = 11; // L = 11 (close the overlay)
+        g.canvas.soft_key_right_action = 106; // aB = none
+
+        key_pressed(&mut g, -6); // left soft key down
+        process_input_actions(&mut g); // arms the edge (no dismiss yet)
+        assert!(g.canvas.in_message_box, "dismissed before the edge armed");
+        process_input_actions(&mut g); // is_action(80) fires -> dismiss
+
+        assert!(
+            !g.canvas.in_message_box,
+            "the left soft key did not dismiss the message box"
+        );
+    }
+
+    #[test]
+    fn a_no_action_soft_key_leaves_the_message_box_open() {
+        // R3 control: with L == 106 (no action) the soft key does NOT dismiss —
+        // proving the dismiss is gated on a real action id.
+        let mut g = world_state6();
+        g.canvas.in_message_box = true;
+        g.canvas.soft_key_left_action = 106; // no action
+        g.canvas.soft_key_right_action = 106;
+
+        key_pressed(&mut g, -6);
+        process_input_actions(&mut g);
+        process_input_actions(&mut g);
+
+        assert!(
+            g.canvas.in_message_box,
+            "a no-action soft key must leave the box open"
+        );
     }
 
     #[test]
