@@ -44,6 +44,7 @@ use gothic_jvm::{ishr, java_div, java_rem};
 
 use gothic_me::graphics::{Graphics, TOP_LEFT};
 
+use crate::canvas::{menu_header_height, set_scroll_region_bounds};
 use crate::game::{EntityRef, Game};
 use crate::sprite::{
     draw_sprite_frame, draw_sprite_frame_t, draw_sprite_frame_world, load_sprite_frame_default,
@@ -1554,6 +1555,221 @@ fn paint_tile_cell(
     cgfx.set_clip(cx, cy, cw, ch);
 }
 
+/// `c.a:(Graphics,ZZZI)V` — `paint_screen_chrome`. The shared decorative FRAME the
+/// INVENTORY / character / settings / container screens render behind their content
+/// (called by `paint_menu` for those menu ids). It clears to `F[3]`, draws the top/side
+/// border sprites (`146`/`138`/`147`), the header sprite `n`, the bevelled outer panel
+/// (`F[5]`/`F[6]`/`F[7]` lines + rects), the corner sprites, the inner content well, and
+/// — for `bl` — the **gold panel**: the coin icon (`148`) and the decimal `"" + w[46]`
+/// count (`player_state[46]`, the gold). This **retires the increment-27 `w[46]`
+/// boundary**: the gold count now renders through the real `drawString` path over the
+/// substitute face. For `bl2` (a scrollable content list) it draws the up/down scroll
+/// arrows (`149`), the optional tab dividers (`160`, under `screen_tabs_visible` = `HG.d`),
+/// and activates scroll region 2 ([`set_scroll_region_bounds`]).
+///
+/// - `bl`  — show the gold panel.
+/// - `bl2` — the content well is a scrollable list (draw the scroll region + arrows).
+/// - `bl3` — mirror the right-edge border sprite.
+/// - `n`   — the header sprite id (`126` = the character screen).
+///
+/// **Collapsed decorative sub-chrome (D50, the D47 pattern — fully-visible but reached
+/// only through deep unmodeled state; nothing ported reads their pixels):** the portrait
+/// `c.m(graphics)` (n == 126), the scroll-tab header `c.a(HG.d,2,2,graphics)`, and the
+/// character-screen item-slot indicator (`if n==126 && … (HG.a==19||20)` → the `7×34` slot
+/// rect + the mana bar `c.a(graphics,30)` — it needs the four sprite-load guards +
+/// `sprite_regions`, an inventory-screen sub-view). The FRAME + gold + scroll region paint.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_screen_chrome(
+    g: &mut Game,
+    gfx: &mut Graphics,
+    bl: bool,
+    bl2: bool,
+    bl3: bool,
+    n: i32,
+) {
+    let ac = g.canvas.screen_width; // aC
+    let l = g.canvas.screen_height; // l
+    let b = |g: &Game, i: usize| g.canvas.sprite_meta[i] as i32; // b[i]
+    let pal = |g: &Game, i: usize| g.canvas.color_palette[i]; // F[i]
+
+    gfx.set_clip(0, 0, ac, l);
+    let mut n6;
+    let mut n7 = l;
+    gfx.set_color(pal(g, 3)); // F[3]
+    gfx.fill_rect(0, 0, ac, l);
+    draw_sprite_frame(g, gfx, 0, n7, 146, 0); // c.a(0, n7, 146, 0)
+    n6 = ac;
+    draw_sprite_frame_t(g, gfx, n6, n7, 146, 0, 0, 2); // c.a(n6, n7, 146, 0, 0, 2)
+    n7 = n7.wrapping_sub(b(g, 1607)); // n7 -= b[1607]
+    draw_sprite_frame(g, gfx, 0, n7, 138, 0);
+    n6 = b(g, 1518); // 0 + b[1518]
+    draw_sprite_frame(g, gfx, n6, n7, n, 0); // header sprite `n`
+    if n == 126 {
+        paint_character_portrait(g, gfx); // c.m(graphics) — collapsed (D50)
+    }
+    gfx.set_color(pal(g, 8)); // F[8]
+    n6 = n6.wrapping_add(b(g, 1386)); // n6 += b[1386]
+    n7 = n7.wrapping_sub(b(g, 1387)); // n7 -= b[1387]
+    gfx.fill_rect(n6, n7, ac.wrapping_sub(n6), l.wrapping_sub(n7));
+    gfx.set_color(pal(g, 5)); // F[5]
+    gfx.draw_line(n6, n7, ac, n7);
+    gfx.set_color(pal(g, 6)); // F[6]
+    gfx.draw_line(n6, n7 + 1, ac - 1, n7 + 1);
+    gfx.draw_line(ac - 1, n7 + 1, ac - 1, l - 1);
+    gfx.set_color(pal(g, 7)); // F[7]
+    gfx.draw_line(n6, l - 1, ac - 2, l - 1);
+    gfx.draw_line(ac - 2, n7 + 2, ac - 2, l - 1);
+    if bl3 {
+        n6 = ac;
+        n7 = l;
+        draw_sprite_frame_t(g, gfx, n6, n7, 146, 0, 0, 2);
+    }
+    n7 = l.wrapping_sub(b(g, 1607).wrapping_add(b(g, 1387))); // l - (b[1607] + b[1387])
+    gfx.set_color(pal(g, 5)); // F[5]
+    gfx.draw_rect(0, 0, ac - 2, n7 - 2);
+    gfx.set_color(pal(g, 6)); // F[6]
+    gfx.draw_rect(1, 1, ac - 2, n7 - 2);
+    let mut n8 = java_div(b(g, 1617), b(g, 1622)).unwrap(); // b[1617] / b[1622]
+    let mut n9 = java_div(b(g, 1618), b(g, 1623)).unwrap(); // b[1618] / b[1623]
+    draw_sprite_frame(g, gfx, 0, 0, 147, 0);
+    draw_sprite_frame(g, gfx, ac - n8, 0, 147, 1);
+    draw_sprite_frame(g, gfx, 0, n7 - n9, 147, 2);
+    draw_sprite_frame(g, gfx, ac - n8, n7 - n9, 147, 3);
+    n6 = ishr(n8, 1); // n8 >> 1
+    n7 = if bl { menu_header_height(g, false) } else { n9 }; // bl ? c.a(false) : n9
+    n8 = ac.wrapping_sub(2 * n6);
+    n9 = l.wrapping_sub(
+        b(g, 1607)
+            .wrapping_add(b(g, 1387))
+            .wrapping_add(n9)
+            .wrapping_add(n7),
+    );
+    if !bl2 {
+        n9 -= 4;
+    }
+    gfx.set_color(pal(g, 8)); // F[8]
+    gfx.fill_rect(n6, n7, n8, n9);
+    if bl2 {
+        gfx.set_color(pal(g, 3)); // F[3]
+        gfx.fill_rect(
+            g.shell.menu_layout_x,
+            g.shell.menu_layout_y,
+            g.shell.menu_layout_w - 1,
+            g.shell.menu_layout_h,
+        );
+    }
+    gfx.set_color(pal(g, 6)); // F[6]
+    gfx.draw_rect(n6, n7, n8, n9);
+    gfx.draw_rect(n6 + 1, n7 + 1, n8 - 1, n9 - 1);
+    gfx.set_color(pal(g, 5)); // F[5]
+    gfx.draw_rect(n6, n7, n8 - 1, n9 - 1);
+    if bl2 {
+        gfx.draw_rect(
+            g.shell.menu_layout_x,
+            g.shell.menu_layout_y,
+            g.shell.menu_layout_w - 1,
+            g.shell.menu_layout_h,
+        );
+    }
+    let font = g.canvas.fonts[2].expect("fonts[2] loaded"); // a[2]
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 0xFF) as i8) as i32; // (byte)(f[2]>>16 & 0xFF)
+    if bl {
+        gfx.set_font(font);
+        let gold = format!("{}", g.canvas.player_state[46]); // "" + w[46]
+        let n5 = font.string_width(&gold);
+        n6 = ishr(ac - n5, 1) - 4 - b(g, 1628); // (aC - n5 >> 1) - 4 - b[1628]
+        let s = b(g, 1629); // b[1629]
+        let mut n4 = 4;
+        let mut n3 = 3;
+        if s > by {
+            n3 = 3 + ishr(s - by, 1); // 3 + (s - by >> 1)
+        } else {
+            n4 = 4 + ishr(by - s, 1); // 4 + (by - s >> 1)
+        }
+        draw_sprite_frame(g, gfx, n6, n4, 148, 0); // the coin icon
+        let dx = ((g.canvas.font_metrics[2] & 0xFF) as i8) as i32; // (byte)(f[2] & 0xFF)
+        let dy = ((ishr(g.canvas.font_metrics[2], 8) & 0xFF) as i8) as i32; // (byte)(f[2]>>8 & 0xFF)
+        gfx.draw_string(&gold, n6 + b(g, 1628) + 4 + dx, n3 + dy, 20);
+    }
+    let n5 = java_div(b(g, 1639), b(g, 1644)).unwrap(); // b[1639] / b[1644]
+    let s = b(g, 1640); // b[1640]
+    let n4 = ishr(g.shell.menu_layout_y - n7 - n5, 1) + 1; // (HG.A - n7 - n5 >> 1) + 1
+    if bl2 {
+        let n3 = g.shell.menu_scroll_baseline - g.shell.menu_layout_y; // HG.l - HG.A
+        if n3 < 0 {
+            draw_sprite_frame(
+                g,
+                gfx,
+                ishr(ac, 1) - n5,
+                g.shell.menu_layout_y + g.shell.menu_layout_h + 2,
+                149,
+                0,
+            );
+        }
+        if n3 > g.shell.menu_layout_h - g.shell.menu_total_height {
+            draw_sprite_frame(
+                g,
+                gfx,
+                ishr(ac, 1),
+                g.shell.menu_layout_y + g.shell.menu_layout_h + 2,
+                149,
+                1,
+            );
+        }
+        if g.shell.screen_tabs_visible {
+            // HG.d
+            draw_sprite_frame(g, gfx, g.shell.menu_layout_x, n7 + n4, 160, 1);
+            draw_sprite_frame(
+                g,
+                gfx,
+                g.shell.menu_layout_x + g.shell.menu_layout_w - s,
+                n7 + n4,
+                160,
+                0,
+            );
+        }
+        let n2 = if g.shell.screen_tabs_visible {
+            g.shell.menu_layout_x + n5 + 2
+        } else {
+            g.shell.menu_layout_x + 2
+        };
+        set_scroll_region_bounds(g, 2, n2, n7 + 1, ac.wrapping_sub(2 * n2), by + 6, 540);
+        paint_scroll_tab_header(g, gfx); // c.a(HG.d, 2, 2, graphics) — collapsed (D50)
+    }
+    if n == 126
+        && g.shell.hud_overlay_active
+        && !g.canvas.in_conversation
+        && (g.shell.current_menu_id == 19 || g.shell.current_menu_id == 20)
+    {
+        // The character-screen item-slot indicator (slot rect + the mana bar
+        // c.a(graphics,30)) — collapsed (D50): reached only inside the inventory
+        // sub-view, needs the four sprite-load guards + sprite_regions.
+        paint_character_item_slot(g, gfx);
+    }
+}
+
+/// `c.m:(Graphics)V` — the character-screen PORTRAIT. Collapsed to a documented no-op
+/// (D50): the composed-character portrait render is unmodeled HUD chrome whose pixels
+/// nothing ported reads (the D47 pattern). The frame + gold + content well still paint.
+fn paint_character_portrait(_g: &mut Game, _gfx: &mut Graphics) {
+    // boundary (collapsed): the portrait render, a later increment.
+}
+
+/// `c.a:(ZIILGraphics)V` — the scroll-tab header strip. Collapsed to a documented no-op
+/// (D50): the tab-strip decoration is unmodeled screen chrome; the scroll region it sits
+/// above is still activated by [`paint_screen_chrome`].
+fn paint_scroll_tab_header(_g: &mut Game, _gfx: &mut Graphics) {
+    // boundary (collapsed): the tab-strip paint, a later increment.
+}
+
+/// The character-screen item-slot indicator (the `7×34` slot rect + the mana bar
+/// `c.a:(Graphics,I)V`). Collapsed to a documented no-op (D50): it is reached only inside
+/// the inventory sub-view (`current_menu_id` 19/20) and needs the four sprite-load guards
+/// (`load_sprite_frame_default(138/126/146/139)`) + `sprite_regions` geometry.
+fn paint_character_item_slot(_g: &mut Game, _gfx: &mut Graphics) {
+    // boundary (collapsed): the item-slot indicator, a later increment.
+}
+
 #[cfg(test)]
 mod tests {
     //! Hermetic proofs (R3) for the increment-20 render port: the z-sort orders
@@ -1771,6 +1987,65 @@ mod tests {
             count(&fb2, GREEN),
             0,
             "a flipped elevated tile must be reference-gated (no guessed pixels)"
+        );
+    }
+
+    /// The inventory/character screen CHROME paints its frame and — retiring the
+    /// increment-27 `w[46]` boundary — the gold count. R3: more gold digits paint
+    /// strictly more ink (the count is load-bearing on `player_state[46]`), and the
+    /// frame is non-blank. Hermetic (a substitute face + synthetic sprite metrics).
+    #[test]
+    fn screen_chrome_paints_the_frame_and_the_gold_count() {
+        use gothic_me::Image;
+        // The F[5] gold-digit / frame colour, stored opaque.
+        const GOLD_INK: u32 = 0xFF00_FF00;
+        const BG: u32 = 0xFF11_1111; // the F[3] fill
+
+        fn paint_gold(gold: i32) -> (usize, usize) {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.canvas.screen_width = 176;
+            g.canvas.screen_height = 208;
+            g.canvas.color_palette = (0..24).map(|i| 0x10 * (i + 1)).collect();
+            g.canvas.color_palette[3] = 0x11_1111; // background fill
+            g.canvas.color_palette[5] = 0x00FF00; // frame + gold digits
+            g.canvas.sprite_meta = vec![0i16; 1700];
+            g.canvas.sprite_meta[1622] = 1; // nonzero division denominators
+            g.canvas.sprite_meta[1623] = 1;
+            g.canvas.sprite_meta[1644] = 1;
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g.canvas.player_state = vec![0i32; 55];
+            g.canvas.player_state[46] = gold;
+            let mut img = Image::create_mutable(176, 208);
+            {
+                let mut gfx = Graphics::new(&mut img);
+                // bl = gold panel; bl2 = false (no scroll region); n = 0 (no portrait).
+                paint_screen_chrome(&mut g, &mut gfx, true, false, false, 0);
+            }
+            let (mut ink, mut nonbg) = (0usize, 0usize);
+            for y in 0..208 {
+                for x in 0..176 {
+                    if let Some(p) = img.get(x, y) {
+                        if p == GOLD_INK {
+                            ink += 1;
+                        }
+                        if p != BG {
+                            nonbg += 1;
+                        }
+                    }
+                }
+            }
+            (ink, nonbg)
+        }
+
+        let (few, nonbg) = paint_gold(8); // one digit
+        let (many, _) = paint_gold(88_888_888); // eight digits
+        assert!(nonbg > 0, "the chrome frame painted a non-blank screen");
+        assert!(few > 0, "the frame + one gold digit painted F[5] ink");
+        assert!(
+            many > few,
+            "more gold digits paint strictly more ink (w[46] renders) — R3: {many} !> {few}"
         );
     }
 }
