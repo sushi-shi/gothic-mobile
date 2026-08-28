@@ -807,8 +807,11 @@ pub struct GameCanvas {
     pub active_spells: Vec<Vec<i32>>,
     /// `c.k: [[I` — active script-action slots.
     pub active_scripts: Vec<Vec<i32>>,
-    /// `c.t: [[I` — the trigger/event table.
-    pub triggers: Vec<Vec<i32>>,
+    // NOTE (increment 29, R4): the trigger/event table `c.t: [[I` is owned solely by
+    // [`Self::trigger_table`] (`c.f200t`, filled by `read_placement_triggers`/`a.k`).
+    // A former `triggers` mirror here was never populated by the map load, so
+    // real-map triggers never reached `run_scripts`/`dispatch_trigger`; it is
+    // removed and those consumers now read `trigger_table` — the single Java `c.t`.
 
     // --- input ---
     /// `c.d: [[B` — action→keys table (41 actions).
@@ -978,6 +981,39 @@ pub struct GameCanvas {
     /// Behavioral name (low). Distinct from the `c.g:[[I` def table and the
     /// `c.g:(…)` methods.
     pub boot_about_text: Option<String>,
+
+    // --- trigger-script interpreter (run_script_action / c.g:([II)V) ---
+    // The five script-accessible global variables the interpreter's read/set/add
+    // opcodes (33/34/35) select by index 0..4, plus the `o` gate. Each is a real,
+    // distinct `c` int/bool static (`<clinit>` default 0/false); their exact roles
+    // are unresolved (they are read/written only by the byte-scripts + the paint /
+    // conversation layer), so — per the D21/D24/D26 precedent — they get behavioral
+    // homes here (low confidence, NOT symbols.toml) until a broader review pins them.
+    /// `c.h: I` — script global variable 0. Distinct from `c.h: Z` (map_overlay_open)
+    /// and the boot text `c.g`, same obf letter family.
+    pub script_global_h: i32,
+    /// `c.B: I` — script global variable 1. Distinct from `c.B: Z`.
+    pub script_global_b: i32,
+    /// `c.N: I` — script global variable 2.
+    pub script_global_n: i32,
+    /// `c.ak: I` — script global variable 3.
+    pub script_global_ak: i32,
+    /// `c.A: I` — script global variable 4. Distinct from `c.A: Z`
+    /// ([`Self::pause_key_armed`], jadx `f207A`), same obf letter.
+    pub script_global_a: i32,
+    /// `c.o: Z` — a script gate the interpreter raises on a wait (opcode 1) and at
+    /// script end, and the conversation setup (opcode 50) consults / lowers. Behavioral
+    /// home (low). Distinct from `c.o: I`/`c.o: [I`/`c.o:()V`, same obf letter.
+    pub script_gate_o: bool,
+    /// `c.n: I` — the current conversation speaker's name text id (`localized_text`
+    /// argument), reset to -1 at script end. Distinct from the D36 boolean `c.n`
+    /// (force-flee, modeled as the constant false) and `c.n: [[I`, same obf letter.
+    pub conversation_name_id: i32,
+    /// `c.ah: I` — a script scratch the interpreter's operand-decode writes for the
+    /// LP-training opcode 54 (`ah = pc - 1`, the restart address opcode 55 jumps to).
+    /// Both 54 and 55 are recorded boundaries; the decode write is ported for
+    /// faithful PC bookkeeping. Behavioral home (low).
+    pub script_scratch_ah: i32,
 }
 
 // ===========================================================================

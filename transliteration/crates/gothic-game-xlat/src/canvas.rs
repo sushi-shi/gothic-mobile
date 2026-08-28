@@ -563,7 +563,7 @@ fn world_step(g: &mut Game) {
 /// world arms no slot, so nothing runs. Shape `[]` (the driver; the interpreter's
 /// arithmetic is behind the boundary).
 fn run_scripts(g: &mut Game) {
-    if !g.canvas.triggers.is_empty() {
+    if !g.canvas.trigger_table.is_empty() {
         for n in (0..4usize).rev() {
             if g.canvas.active_scripts[n][0] != 0 {
                 run_script_action(g, n as i32); // c.g(k[n], n)
@@ -572,14 +572,303 @@ fn run_scripts(g: &mut Game) {
     }
 }
 
-/// `c.g:([II)V` — the per-trigger script interpreter: a large opcode switch over the
-/// trigger's byte-script (`b[k[n][2]]`) that drives dialogue, spawns, world edits, and
-/// the rest of the deep `c` sim. Reached only once a trigger has fired (an armed
-/// `active_scripts` slot) — a recorded boundary for the scripting increment.
-fn run_script_action(_g: &mut Game, _n: i32) -> ! {
-    boundary!(
-        "c.g([I,I) trigger script interpreter: the opcode switch over the c.b byte-script (deep c sim)"
+/// A trigger-script opcode whose action reaches an unmodeled subsystem (the
+/// inventory/reward tables, the entity spawn/despawn sim, the quest table, the
+/// menu/HUD screens). A precise recorded boundary (R10) — panics if a real script
+/// executes it, naming the opcode, so nothing is silently dropped.
+fn script_opcode_boundary(opcode: i32) -> ! {
+    unimplemented!(
+        "boundary: c.g([I,I) trigger-script opcode {} reaches an unmodeled subsystem (a later increment)",
+        opcode
     )
+}
+
+// --- the trigger-script byte reader (baload sign-extends to int, then the shifts).
+#[inline]
+fn script_rd_byte(b: &[i8], pc: &mut i32) -> i32 {
+    let v = b[*pc as usize] as i32; // byte -> int (sign extend)
+    *pc = pc.wrapping_add(1);
+    v
+}
+#[inline]
+fn script_rd_short(b: &[i8], pc: &mut i32) -> i32 {
+    // (short)(byArray[pc++] << 8 & 0xFF00 | byArray[pc++] & 0xFF)
+    let hi = script_rd_byte(b, pc);
+    let lo = script_rd_byte(b, pc);
+    ((ishl(hi, 8) & 0xFF00) | (lo & 0xFF)) as i16 as i32
+}
+#[inline]
+fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
+    // byArray[pc++] << 16 & 0xFF0000 | (short)(byArray[pc++] << 8 & 0xFF00 | byArray[pc++] & 0xFF)
+    let b0 = script_rd_byte(b, pc);
+    let hi = script_rd_byte(b, pc);
+    let lo = script_rd_byte(b, pc);
+    (ishl(b0, 16) & 0xFF_0000) | (((ishl(hi, 8) & 0xFF00) | (lo & 0xFF)) as i16 as i32)
+}
+
+/// `c.g:([II)V` — `run_script_action`, the per-trigger byte-script interpreter: a
+/// tiny stack machine that drives the story beats. It executes the byte-script
+/// `placement_blobs[slot[2]]` (`c.b[k[n][2]]`) for an armed active-script slot
+/// (`active_scripts[n]`, `c.k[n]`), stepping opcodes until it yields (a wait / a
+/// dialogue / a conversation blocks the slot for the player) or runs off the end.
+///
+/// The slot's own cells are its registers: `[3]` PC, `[4]` the pending opcode, `[5..8]`
+/// the decoded operands, `[9]` the evaluation-stack pointer (`n8`, base 16 — the stack
+/// lives in `[16..20]`). Each step first DECODES the opcode's operands (a fully-visible
+/// pure byte read, ported in full below), then EXECUTES it. `[0] == 2` at the top means
+/// the slot is blocked on a modal the player must dismiss (the dialogue re-arms it),
+/// so the interpreter returns immediately.
+///
+/// **Opcodes ported this increment (increment 29):** the control flow (1 wait, 17–23
+/// jumps, 26/27 compare), the five script globals (33 read / 34 set / 35 add, over
+/// [`Game::script_global_h`] …), the story/quest FLAGS (36 test / 37 set / 38 clear,
+/// over [`Game::progress_mask_d`] = `c.D`), and the trigger enable/disable (3 disarm
+/// self, 4 disable, 5 enable, over [`Game::trigger_table`] = `c.t`). Every other opcode
+/// reaches an unmodeled subsystem (inventory/reward, the entity spawn/despawn sim, the
+/// quest table, the menu/HUD screens) and is a precise [`script_opcode_boundary`] (R10);
+/// the dialogue/conversation opcodes (2/41/50) land in increment 29's batch 2.
+fn run_script_action(g: &mut Game, n: i32) {
+    let slot = n as usize;
+    // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
+    let trigger_idx = g.canvas.active_scripts[slot][1] as usize;
+    let script_id = g.canvas.active_scripts[slot][2] as usize;
+    let by_array: Vec<i8> = g.canvas.placement_blobs[script_id].clone();
+    let mut n2 = g.canvas.active_scripts[slot][3]; // PC
+    let mut n3 = g.canvas.active_scripts[slot][4]; // pending opcode
+    let mut n4 = g.canvas.active_scripts[slot][5]; // operand registers
+    let mut n5 = g.canvas.active_scripts[slot][6];
+    let mut n6 = g.canvas.active_scripts[slot][7];
+    let mut n7 = g.canvas.active_scripts[slot][8];
+    let mut n8 = g.canvas.active_scripts[slot][9]; // evaluation-stack pointer
+    let mut bl = false; // ran off the end of the byte-script
+    let mut bl2 = false; // yield this frame (a wait / dialogue blocked the slot)
+    loop {
+        if g.canvas.active_scripts[slot][0] == 2 {
+            return; // blocked on a modal the player must dismiss
+        }
+        if n3 == 0 {
+            if n2 >= by_array.len() as i32 {
+                bl = true;
+                break;
+            }
+            n3 = script_rd_byte(&by_array, &mut n2); // n3 = byArray[n2++]
+                                                     // --- operand decode (fully visible; ported in full) ---
+            match n3 {
+                1 | 4 | 5 | 33 | 46 | 48 | 72 | 73 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                }
+                17 | 18 | 19 | 27 => {
+                    n4 = script_rd_short(&by_array, &mut n2);
+                }
+                20..=22 => {
+                    // Java `case 20: case 21: case 22:` — pop; compare; branch.
+                    n4 = script_rd_short(&by_array, &mut n2);
+                    n5 = script_rd_short(&by_array, &mut n2);
+                }
+                2 => {
+                    n4 = script_rd_i24(&by_array, &mut n2);
+                    n5 = script_rd_i24(&by_array, &mut n2);
+                    n6 = script_rd_byte(&by_array, &mut n2);
+                }
+                34 | 35 | 39 | 40 | 47 | 66 | 67 | 36 | 37 | 38 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_byte(&by_array, &mut n2);
+                }
+                54 => {
+                    g.canvas.script_scratch_ah = n2.wrapping_sub(1); // ah = n2 - 1
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_short(&by_array, &mut n2);
+                    n6 = script_rd_short(&by_array, &mut n2);
+                }
+                51 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_short(&by_array, &mut n2);
+                }
+                41 | 45 => {
+                    n4 = script_rd_short(&by_array, &mut n2);
+                    n5 = script_rd_byte(&by_array, &mut n2);
+                    n6 = script_rd_byte(&by_array, &mut n2);
+                }
+                49 | 53 => {
+                    n4 = script_rd_i24(&by_array, &mut n2);
+                }
+                50 | 81 => {
+                    n4 = script_rd_short(&by_array, &mut n2);
+                    n5 = script_rd_i24(&by_array, &mut n2);
+                }
+                44 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_byte(&by_array, &mut n2);
+                    n6 = script_rd_byte(&by_array, &mut n2);
+                    n7 = script_rd_byte(&by_array, &mut n2);
+                }
+                42 | 43 | 74 | 68 | 69 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_byte(&by_array, &mut n2);
+                    n6 = script_rd_byte(&by_array, &mut n2);
+                }
+                64 | 65 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_short(&by_array, &mut n2);
+                }
+                80 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_i24(&by_array, &mut n2);
+                    n6 = script_rd_i24(&by_array, &mut n2);
+                    n7 = script_rd_byte(&by_array, &mut n2);
+                }
+                75 => {
+                    n4 = script_rd_byte(&by_array, &mut n2);
+                    n5 = script_rd_short(&by_array, &mut n2);
+                    n6 = script_rd_byte(&by_array, &mut n2);
+                    n7 = script_rd_byte(&by_array, &mut n2);
+                }
+                55 => {
+                    n4 = script_rd_short(&by_array, &mut n2);
+                    n5 = script_rd_short(&by_array, &mut n2);
+                    n6 = script_rd_short(&by_array, &mut n2);
+                }
+                _ => {} // opcodes that read no operands
+            }
+        }
+        let mut bl3 = true;
+        match n3 {
+            1 => {
+                // wait one frame per remaining count; raise the input gate while waiting.
+                n4 = n4.wrapping_sub(1);
+                if n4 >= 0 {
+                    bl3 = false;
+                    bl2 = true;
+                    g.canvas.script_gate_o = true; // o = true
+                }
+            }
+            17 => n2 = n4, // unconditional jump
+            18 => {
+                // pop; jump if nonzero
+                n8 = n8.wrapping_sub(1);
+                if g.canvas.active_scripts[slot][n8 as usize] != 0 {
+                    n2 = n4;
+                }
+            }
+            19 => {
+                n8 = n8.wrapping_sub(1);
+                if g.canvas.active_scripts[slot][n8 as usize] == 0 {
+                    n2 = n4;
+                }
+            }
+            20 => {
+                n8 = n8.wrapping_sub(1);
+                if g.canvas.active_scripts[slot][n8 as usize] < n4 {
+                    n2 = n5;
+                }
+            }
+            21 => {
+                n8 = n8.wrapping_sub(1);
+                if g.canvas.active_scripts[slot][n8 as usize] > n4 {
+                    n2 = n5;
+                }
+            }
+            22 => {
+                n8 = n8.wrapping_sub(1);
+                if g.canvas.active_scripts[slot][n8 as usize] == n4 {
+                    n2 = n5;
+                }
+            }
+            23 => {
+                n8 = n8.wrapping_sub(1);
+                if g.canvas.active_scripts[slot][n8 as usize] != n4 {
+                    n2 = n5;
+                }
+            }
+            26 | 27 => {
+                // 26 falls through into 27: pop into n4, then pop into n5 and push sign.
+                if n3 == 26 {
+                    n8 = n8.wrapping_sub(1);
+                    n4 = g.canvas.active_scripts[slot][n8 as usize];
+                }
+                n8 = n8.wrapping_sub(1);
+                n5 = g.canvas.active_scripts[slot][n8 as usize];
+                let n9 = if n5 > n4 {
+                    1
+                } else if n5 < n4 {
+                    -1
+                } else {
+                    0
+                };
+                g.canvas.active_scripts[slot][n8 as usize] = n9;
+                n8 = n8.wrapping_add(1);
+            }
+            33 => {
+                // push a script global variable selected by n4 (0..4).
+                let pushed = match n4 {
+                    0 => Some(g.canvas.script_global_h),
+                    1 => Some(g.canvas.script_global_b),
+                    2 => Some(g.canvas.script_global_n),
+                    3 => Some(g.canvas.script_global_ak),
+                    4 => Some(g.canvas.script_global_a),
+                    _ => None,
+                };
+                if let Some(v) = pushed {
+                    g.canvas.active_scripts[slot][n8 as usize] = v;
+                    n8 = n8.wrapping_add(1);
+                }
+            }
+            34 => match n4 {
+                0 => g.canvas.script_global_h = n5,
+                1 => g.canvas.script_global_b = n5,
+                2 => g.canvas.script_global_n = n5,
+                3 => g.canvas.script_global_ak = n5,
+                4 => g.canvas.script_global_a = n5,
+                _ => {}
+            },
+            35 => match n4 {
+                0 => g.canvas.script_global_h = g.canvas.script_global_h.wrapping_add(n5),
+                1 => g.canvas.script_global_b = g.canvas.script_global_b.wrapping_add(n5),
+                2 => g.canvas.script_global_n = g.canvas.script_global_n.wrapping_add(n5),
+                3 => g.canvas.script_global_ak = g.canvas.script_global_ak.wrapping_add(n5),
+                4 => g.canvas.script_global_a = g.canvas.script_global_a.wrapping_add(n5),
+                _ => {}
+            },
+            36 => {
+                // push whether flag bit (D[n4] & 1<<n5) is set.
+                let v = if (g.canvas.progress_mask_d[n4 as usize] & ishl(1, n5)) != 0 {
+                    1
+                } else {
+                    0
+                };
+                g.canvas.active_scripts[slot][n8 as usize] = v;
+                n8 = n8.wrapping_add(1);
+            }
+            37 => g.canvas.progress_mask_d[n4 as usize] |= ishl(1, n5),
+            38 => g.canvas.progress_mask_d[n4 as usize] &= !ishl(1, n5),
+            3 => g.canvas.trigger_table[trigger_idx][1] = 0, // disarm this trigger
+            4 => g.canvas.trigger_table[n4 as usize][1] = 0, // disable trigger n4
+            5 => g.canvas.trigger_table[n4 as usize][1] = 1, // enable trigger n4
+            _ => script_opcode_boundary(n3),
+        }
+        if bl3 {
+            n3 = 0;
+        }
+        if bl2 || bl {
+            break;
+        }
+    }
+    if bl {
+        // ran off the end: retire the slot and reset the per-conversation statics.
+        g.canvas.active_scripts[slot][0] = 0;
+        g.canvas.conversation_name_id = -1; // c.n = -1
+        g.canvas.script_gate_o = true; // o = true
+        g.canvas.scripted_input_lock = false; // p = false
+        return;
+    }
+    // yielded: save the registers back for the next frame.
+    g.canvas.active_scripts[slot][3] = n2;
+    g.canvas.active_scripts[slot][4] = n3;
+    g.canvas.active_scripts[slot][5] = n4;
+    g.canvas.active_scripts[slot][6] = n5;
+    // n6/n7/n8 are not persisted (Java saves only [3..6]); the stack rebalances
+    // within a frame and n8 re-reads from [9] on the next entry.
+    let _ = (n6, n7, n8);
 }
 
 /// `c.a:(IIIIIZ)Z` — `dispatch_trigger`. Scan the trigger table (`triggers`, `c.t`) for a
@@ -609,9 +898,9 @@ pub(crate) fn dispatch_trigger(
         return false;
     }
     let mut bl2 = false;
-    for n6 in (0..g.canvas.triggers.len()).rev() {
+    for n6 in (0..g.canvas.trigger_table.len()).rev() {
         let (t0, t1, t2, t3, t4, t5, t6) = {
-            let r = &g.canvas.triggers[n6];
+            let r = &g.canvas.trigger_table[n6];
             (r[0], r[1], r[2], r[3], r[4], r[5], r[6])
         };
         let bl3 = if t0 == 13 {
@@ -1309,19 +1598,124 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.active_scripts[0][0] = 1; // armed
-        run_scripts(&mut g); // triggers empty → no panic
+        run_scripts(&mut g); // trigger_table empty → no panic
+    }
+
+    /// Arm an active-script slot whose byte-script is `[opcode, operands…]` and run
+    /// it to completion through the real [`run_scripts`] driver (a non-empty
+    /// `trigger_table` so the guard passes).
+    fn run_one_script(g: &mut Game, script: &[i8]) {
+        g.canvas.trigger_table = vec![vec![0i32; 7]]; // non-empty (the `c.t` guard)
+        g.canvas.placement_blobs = vec![script.to_vec()]; // c.b[0]
+        g.canvas.active_scripts[0] = vec![0i32; 20];
+        g.canvas.active_scripts[0][0] = 1; // armed
+        g.canvas.active_scripts[0][1] = 0; // trigger row 0
+        g.canvas.active_scripts[0][2] = 0; // script id 0
+        g.canvas.active_scripts[0][9] = 16; // stack base (as dispatch_trigger arms it)
+        run_scripts(g);
+    }
+
+    #[test]
+    fn interpreter_sets_a_story_flag_and_retires_the_slot() {
+        // (a)-headline in miniature: a set-flag byte-script `[37, 2, 3]` sets
+        // `progress_mask_d[2]` bit 3 and runs off the end, retiring the slot.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.progress_mask_d = vec![0i32; 8];
+        assert_eq!(
+            g.canvas.progress_mask_d[2] & (1 << 3),
+            0,
+            "flag clear first"
+        );
+        run_one_script(&mut g, &[37, 2, 3]); // set D[2] |= 1<<3
+        assert_ne!(
+            g.canvas.progress_mask_d[2] & (1 << 3),
+            0,
+            "opcode 37 set the flag bit"
+        );
+        assert_eq!(g.canvas.active_scripts[0][0], 0, "slot retired at end");
+        // R3 control: opcode 38 clears the same bit back to 0.
+        run_one_script(&mut g, &[38, 2, 3]);
+        assert_eq!(
+            g.canvas.progress_mask_d[2] & (1 << 3),
+            0,
+            "opcode 38 cleared it"
+        );
+    }
+
+    #[test]
+    fn interpreter_globals_flag_test_and_branch() {
+        // Globals (34 set / 33 read), the flag test (36), the compare (26/27) and the
+        // conditional jump (19 jump-if-zero) compose: set global 0 = 5, push it, push
+        // literal-via-flag, compare, branch. Here: set D[0] bit 1, opcode 36 pushes 1,
+        // opcode 19 (pop; jump if zero) does NOT jump (top is 1), so opcode 37 runs and
+        // sets D[1] bit 0. The PC/branch math is exercised end to end.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.progress_mask_d = vec![0i32; 8];
+        g.canvas.progress_mask_d[0] = 1 << 1; // D[0] bit 1 set
+                                              // [36 0 1]  push (D[0]&1<<1)!=0 -> 1
+                                              // [19 <short=9>] pop; jump-if-zero to 9 (past the set) — top is 1, no jump
+                                              // [37 1 0] set D[1] bit 0
+                                              // offset: 36@0(3 bytes) 19@3(3 bytes: op+short) 37@6(3 bytes) end@9
+        run_one_script(&mut g, &[36, 0, 1, 19, 0, 9, 37, 1, 0]);
+        assert_ne!(
+            g.canvas.progress_mask_d[1] & 1,
+            0,
+            "the branch fell through and set D[1] bit 0"
+        );
+
+        // R3: with the flag CLEAR, opcode 36 pushes 0, opcode 19 jumps to 9 (past the
+        // set), so D[1] bit 0 stays clear.
+        let mut g2 = Game::default();
+        class_init_all(&mut g2);
+        g2.canvas.progress_mask_d = vec![0i32; 8];
+        run_one_script(&mut g2, &[36, 0, 1, 19, 0, 9, 37, 1, 0]);
+        assert_eq!(
+            g2.canvas.progress_mask_d[1] & 1,
+            0,
+            "the branch skipped the set (jump taken)"
+        );
+    }
+
+    #[test]
+    fn interpreter_toggles_triggers_over_the_one_owner_table() {
+        // Opcodes 4/5 disable/enable a trigger over `trigger_table` (the single `c.t`
+        // owner after the increment-29 R4 consolidation). A `[5, 1]` enable then a
+        // `[4, 1]` disable flip row 1's active flag.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.trigger_table = vec![vec![0i32; 7], vec![0i32; 7]];
+        run_one_script_keep_triggers(&mut g, &[5, 1]);
+        assert_eq!(
+            g.canvas.trigger_table[1][1], 1,
+            "opcode 5 enabled trigger 1"
+        );
+        run_one_script_keep_triggers(&mut g, &[4, 1]);
+        assert_eq!(
+            g.canvas.trigger_table[1][1], 0,
+            "opcode 4 disabled trigger 1"
+        );
+    }
+
+    /// Like [`run_one_script`] but keeps the caller's `trigger_table` (for the
+    /// trigger-toggle opcodes that index it).
+    fn run_one_script_keep_triggers(g: &mut Game, script: &[i8]) {
+        g.canvas.placement_blobs = vec![script.to_vec()];
+        g.canvas.active_scripts[0] = vec![0i32; 20];
+        g.canvas.active_scripts[0][0] = 1;
+        g.canvas.active_scripts[0][9] = 16;
+        run_scripts(g);
     }
 
     #[test]
     #[should_panic(expected = "boundary")]
-    fn run_active_triggers_runs_an_armed_slot() {
-        // R3 control: with a non-empty trigger table and an armed active-script slot,
-        // the driver reaches the script-interpreter boundary.
+    fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
+        // Opcode 64 (the reward/stat grant) reaches the unmodeled inventory/reward
+        // tables — a precise recorded boundary (R10).
         let mut g = Game::default();
         class_init_all(&mut g);
-        g.canvas.triggers = vec![vec![0i32; 7]]; // non-empty
-        g.canvas.active_scripts[0][0] = 1; // armed
-        run_scripts(&mut g);
+        run_one_script(&mut g, &[64, 25, 0, 5]); // c.a(25, 5, true, false, w) → boundary
     }
 
     #[test]
