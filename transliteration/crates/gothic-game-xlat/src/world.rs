@@ -2609,33 +2609,11 @@ fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
     [n[0].wrapping_mul(mag) >> 8, n[1].wrapping_mul(mag) >> 8]
 }
 
-/// `c.p:([I)I` — the entity's current animation frame index (`col 6` low short) when it
-/// carries a model (`col3 & 4`) and the frame is in `[0, 17]`; else -1.
-fn anim_frame(row: &[i32]) -> i32 {
-    if (row[3] & 4) != 0 {
-        let s2 = (row[6] & 0xFFFF) as i16 as i32;
-        if (0..=17).contains(&s2) {
-            return s2;
-        }
-    }
-    -1
-}
-
-/// `c.m95f:([II)V` — `set_anim`: set the entity's animation direction to `i2`. A no-op
-/// for a model-less row (`col3 & 4 == 0`) or one already in that direction — so a
-/// synthetic NPC (no model) is inert here, while a real modeled creature only writes its
-/// own `col 6`/`col 7` frame counters (no unmodeled model-page table is touched: those
-/// live in the DRAW path, not here). Faithful to `c.m95f` = `p`-guard + `a`/`c`/`b`
-/// column setters (jadx 13286).
-fn set_anim(row: &mut [i32], i2: i32) {
-    if (row[3] & 4) == 0 || anim_frame(row) == i2 {
-        return;
-    }
-    row[6] &= 0xFFFF; // a(iArr, 0): col 6 high = 0
-    row[7] &= MASK_HI; // c(iArr, 0): col 7 low = 0
-                       // b(iArr, i2): col 6 low = i2
-    row[6] = (row[6] & MASK_HI) | ((i2 as i16 as i32) & 0xFFFF);
-}
+// `c.p:([I)I` (`anim_frame`/`model_ip`) and `c.m95f`/`c.f:([II)V` (`set_anim`) have their
+// single owner in [`crate::model`] (increment 21/22) — the composed-model animation state.
+// The NPC pursue path ([`move_toward_target`]) calls [`crate::model::set_anim`] directly
+// (R4: one owner, not an unsynchronized world.rs mirror). The earlier world.rs placeholders
+// were retired here when the real model set_anim landed.
 
 /// `c.a:(IIIIZZ)Z` — `can_occupy_tile`: may creature `i2` occupy the double-resolution
 /// occupancy tile `(i4, i5)`? A tile is free unless out of the `dim*2` grid or carrying a
@@ -3108,7 +3086,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
             crate::npc::acquire_target(g, i2, false); // b(q[i2], false)
             link_entity(g, er); // a.a(q[i2])
             let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
-            set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
+            crate::model::set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
             m80g(g, i2);
             return;
         }
@@ -3123,7 +3101,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
         g.canvas.npc_entities[i2][27] =
             (col27 & 0xFFFF) | (((iface as i16 as i32) << 16) & MASK_HI);
         let dir = 4 + (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
-        set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 4 + lo16(col27))
+        crate::model::set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 4 + lo16(col27))
         return;
     }
     // NEAR (target within one step): move directly through the collision chain.
