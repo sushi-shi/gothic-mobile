@@ -2270,6 +2270,79 @@ METHODS (high confidence) are in `symbols.toml` (**513** members).
   `fmt --check`, `numeric-shape`, `symbols` (513), `originals-verify`, `native-smoke`,
   `first-ingame-frame` all green.
 
+## Increment 30 (Phase 3)
+
+**THE INVENTORY — the item-table opcodes over the ONE owner + the character-screen
+chrome.** Two self-contained slices of the inventory subsystem land: (1) the pure
+item-table QUERY/TAKE **script opcodes** over the single inventory owner
+([`Game::inventory`] = `c.a:[[[I`, R4/R6), and (2) `paint_screen_chrome`
+(`c.a:(Graphics,ZZZI)V`), the shared inventory/character/settings frame — **retiring the
+increment-27 `w[46]` gold-count boundary**. The item LIST render + navigation (routed
+through the still-boundary menu subsystem) is recorded as a precise boundary for
+increment 31.
+
+### `run_script_action` — the inventory opcodes (`canvas.rs`)
+
+| Opcodes | Action | Status |
+| --- | --- | --- |
+| 68 | push whether `item_count(cat,id) >= threshold` (`c.a:(II)I`) | **ported** |
+| 69 | take N of a packed item (`take_item`, `c.a:(II)V`) | **ported** (partial-stack path) |
+| 70/71 | push whether the weapon (`w[42]`) / off-hand (`w[41]`) slot is equipped | **ported** |
+| 72 | push a player stat (`player_stat`, `c.a:(IZ)I`) | **ported** |
+| 64/65 | reward / stat grant (`c.a:(IIZZ[I)`, the unmodeled reward table, D42) | boundary |
+| 66/67 | give / has-item (`c.b:(II)[I` resolve + `c.b:(I[I)Z` add over the per-category runtime instance tables + the `a.d` world link) | boundary |
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.a:(II)I` | `item_count` | ported | Held count over the one owner: stackable category `2` sums the stack col (6), else counts matching rows (key col 4). shape `[iadd]`/`[iinc]`. |
+| `c.a:(IZ)I` | `player_stat` | ported | The `player_state` attribute getter (0..=25); the boolean picks the high short of a two-value pack. Default 0. shape `[i2s,iand,ishr]`. |
+| `c.a:(II)V` | `take_item` | ported (+deep boundary) | Removes N of a packed item over the one owner. The stackable PARTIAL take (`count > N`) decrements the stack col in place; the exact / non-stackable take drops via the deep [`remove_item_slot`]. shape `[i2s,iand,ishr,isub]`. |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | boundary | The deep item-drop / unequip — materializes the slot as a world entity in `a.d` (the per-category instance tables `c.i/n/l/y/x/d/f` + `c.e` alloc + the `a.a` drop spawn). Reached only by a full-stack / non-stackable take. |
+
+### c — the SCREEN chrome (`world_paint.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.a:(Graphics,ZZZI)V` | `paint_screen_chrome` | ported (+3 collapses) | The shared inventory/character/settings/container FRAME: border/corner sprites (146/138/147), the bevelled outer panel + inner content well, the scroll arrows/region (149/160), and — for `bl` — the **gold panel** (coin icon 148 + `"" + w[46]` via `drawString`). `n` = header sprite id (126 = character). **Retires the inc-27 `w[46]` boundary.** |
+
+**Collapsed decorative sub-chrome (D50, the D47 pattern — reached only through deep
+unmodeled state; nothing ported reads their pixels):** the portrait `c.m(Graphics)`
+(n == 126), the scroll-tab header `c.a:(Z,I,I,Graphics)V`, and the character-screen
+item-slot indicator (the `7×34` slot rect + the mana bar `c.a:(Graphics,I)V` — needs the
+four sprite-load guards + `sprite_regions`). The frame + gold + content well paint.
+
+### Recorded boundaries (the item LIST render + nav — increment 31)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.Y:()V` menu arm | `process_input_actions` inventory nav | R10 ambiguity | The `current_menu_id` 19/21/23/24/25 arms mutate an obfuscation-COLLIDED category scalar (`HG.a`, shared in CFR with the `menus:[[S` array + `current_menu_id:S`) and call the boundary `menu_action` (`HG.q`) use/drop/examine/equip dispatch (14/15/27/13/22). Needs bytecode field disambiguation. |
+| `HG.a:(S)Z` id 19/20 | `menu_layout` item-row builder | menu subsystem | The inventory item-ROW model (icons + names via `localized_text` + counts) is built by `build_menu_strings`/`menu_layout` for menu id 19/20 — a boundary since inc-5. The item list PAINTS through `paint_menu`'s measured/icon arms (boundaries since inc-6). |
+| `HG.q:(I)V` inventory arms | `menu_action` | `c` sim | The New-Game/open-inventory/container/use/drop/equip dispatch — deferred since inc-7. |
+
+### New owner field (R4) + symbols
+
+`GameShell` gained `screen_tabs_visible` (`HG.d:Z`, **D49** — a DISTINCT boolean field
+from the `HG.d:I` paint cursor `paint_last_drawn_row`; Java `if (HG.d)` forces the boolean
+identity). Behavioral home (not `symbols.toml`); `false` at `<clinit>`, so the base chrome
+renders untabbed. Newly in `symbols.toml` (**518** members): `item_count`, `player_stat`,
+`take_item`, `remove_item_slot`, `paint_screen_chrome`.
+
+### Increment 30 verification
+
+- **Inventory opcodes over the one owner** (`canvas.rs`, hermetic): give a stackable item
+  into the single `inventory` table; opcode 68 queries `count >= threshold` (R3 threshold
+  control); opcode 69 takes N — the stack count DECREMENTS over the one owner and
+  `item_count` reflects it (HUD/screen read the same owner, no mirror); the full-stack take
+  reaches the deep `remove_item_slot` boundary (should-panic, proving the partial path is
+  genuinely ported); opcodes 70/71/72 read `player_state`.
+- **The gold-count chrome** (`world_paint.rs`, hermetic): `paint_screen_chrome` paints a
+  non-blank frame and the `"" + w[46]` gold count through the substitute face; **R3** — more
+  gold digits paint strictly more F[5] ink (the render is load-bearing on `player_state[46]`,
+  retiring the inc-27 boundary).
+- **Regression** — `cargo test --workspace`, `clippy --workspace -D warnings`,
+  `fmt --check`, `numeric-shape`, `symbols` (518), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2637,12 +2710,27 @@ observable result is unchanged for valid inputs.
   `.lng` bytes the eager `language_strings` table already holds decoded, so `dialogue_text(n)`
   returns `localized_text(g, n)` (with the dialogue path's `"lol :D"` missing-slot sentinel).
   Observable string identical for a present slot; the lazy Hashtable cache is the eager table.
-- **D47 — the conversation backdrop is collapsed (increment 29).** `c.a:(Graphics,ZZZI)V` — the
-  full-screen decorative frame (an `F[3]` fill, the border sprites 146/138/147, the bevel rects,
-  the speaker portrait, and its `c.m`/`c.a(Z)` reaches) — is collapsed to a documented no-op
-  (`paint_conversation_backdrop`, the D6/D28 subsystem-collapse pattern). Unmodeled HUD chrome
-  whose pixels nothing ported reads; the conversation TEXT + name bar still paint over the world
-  frame beneath, so the dialogue line renders (the headline asserts the line glyphs).
+- **D47 — the conversation backdrop (RETIRED increment 30).** `c.a:(Graphics,ZZZI)V` — the
+  full-screen decorative frame the conversation paints behind its text (`c.u` calls
+  `c.a(graphics,false,false,false,portrait)`) — was a documented no-op in increment 29
+  (`paint_conversation_backdrop`). Increment 30 ported the method as `paint_screen_chrome`, so the
+  R4 collapse is RETIRED: the conversation backdrop now renders through the ONE owner (the same
+  method the inventory/character/settings screens use). `bl=false` (no gold panel); the dialogue
+  text still paints on top, so the headline (the line glyphs) is unchanged (still green).
+- **D49 — `screen_tabs_visible` is a behavioral home (increment 30).** `HG.d:Z` — whether the
+  current screen shows a category-tab strip (read by `paint_screen_chrome` to draw the `160`
+  dividers and offset the scroll region). A DISTINCT boolean field from the `HG.d:I` paint cursor
+  `paint_last_drawn_row` (same obfuscated letter; Java `if (HG.d)` forces the boolean identity).
+  Written by the unported tabbed-screen setup; `false` at `<clinit>`, so the base chrome renders
+  untabbed. Behavioral home, not yet `symbols.toml` (the obf letter is shared).
+- **D50 — the character-screen decorative sub-chrome is collapsed (increment 30).** Inside
+  `paint_screen_chrome`, three deep sub-paints are documented no-ops (the D47 pattern — reached
+  only through unmodeled state, nothing ported reads their pixels): the portrait `c.m(Graphics)`
+  (n == 126), the scroll-tab header `c.a:(Z,I,I,Graphics)V`, and the character-screen item-slot
+  indicator (`if n==126 && hud_overlay_active && !in_conversation && current_menu_id∈{19,20}` →
+  the `7×34` slot rect + the mana bar `c.a:(Graphics,I)V`, which needs the four sprite-load guards
+  + `sprite_regions`). The frame + gold panel + scroll region paint; the sub-chrome lands with the
+  item-list menu path (increment 31).
 - **D48 — the dialogue CHOICE subsystem is a boundary (increment 29).** The choice-list mode
   (`conversation_choice_mode`/`c.B`) — the choice paint `c.s`, the choice-mode scroll/select arms
   of `c.U`, and the choice-append opcode 49 (`c.f`) — reaches the unported choice-selection
@@ -2719,20 +2807,35 @@ name + 50 start-conversation). The scrolling conversation (`c.u`/`c.t` paint, th
 handler → `c.H` advance) shows a real `.lng` line and advances to the next. The remaining
 opcodes (entity spawn/despawn, reward, inventory, quest, teleport, choices) are precise
 `script_opcode_boundary`s. An R4 fix consolidated the split `triggers`/`trigger_table` onto
-the one `c.t` owner. **Increment 30 = the SCREENS + the remaining opcodes**, in order:
+the one `c.t` owner.
 
-1. **The dialogue CHOICE list (D48)** — the choice paint `c.s`, the `c.U` choice-mode
+**Increment 30 landed the inventory OPCODES + the character-screen CHROME.** The pure
+item-table QUERY/TAKE opcodes (68 count-≥, 69 take, 70/71 equip checks, 72 stat) now read/write
+the ONE inventory owner (`c.a:[[[I`); `paint_screen_chrome` (`c.a:(Graphics,ZZZI)V`) paints the
+inventory/character/settings frame + the `"" + w[46]` gold count, retiring the inc-27 `w[46]`
+boundary AND (R4) the inc-29 conversation-backdrop collapse (both are the one method). The
+give/reward opcodes 64/65/66/67 and the deep `remove_item_slot` drop stay precise boundaries.
+
+**Increment 31 = the item LIST render/nav + the dialogue CHOICE list**, in order:
+
+1. **The INVENTORY item list + navigation** — the `menu_layout`/`build_menu_strings` id-19/20
+   item-ROW builder (icons + names via `localized_text` + counts) over the one owner, the
+   `paint_menu` measured/icon arms that render it, the `c.Y` category-nav arm
+   (`current_menu_id` 19/21/23/24/25 — **first disambiguate the obfuscation-COLLIDED `HG.a`
+   category scalar vs the `menus:[[S`/`current_menu_id:S` fields against the bytecode**, an R10
+   blocker), and `menu_action`'s (`HG.q`) use/drop/examine/equip dispatch (14/15/27/13/22). This
+   completes the "give items → open the inventory → the list paints → nav moves the selection →
+   use/drop updates the one owner" headline through the real paint/input path. The `D50` character
+   sub-chrome (portrait, mana bar, tab header) lands here too.
+2. **The dialogue CHOICE list (D48)** — the choice paint `c.s`, the `c.U` choice-mode
    scroll/select arms, the choice-append opcode 49 (`c.f`, `c.a(String)`), and the message-box
    dialogue opcodes 2/41 (with the `menu_action` 103/104/105 resume that re-arms a blocked
    slot). Completes the conversation UI.
-2. **The INVENTORY / character screens** — the `c.Y` per-screen menu arms
-   (`current_menu_id` 19/21/23/24/25) + `menu_action`'s inventory/container/settings arms, the
-   deep item panel `c.a:(Graphics,ZZZI)V` (the `"" + w[46]` count, an inc-27 boundary), and the
-   script inventory opcodes 64/65/66/67/68/69/70/71/72 (give/take/query over the item table).
 3. **The remaining script opcodes / campaign triggers** — the entity spawn/despawn/move
    (39/40/42/43/44/47/48/74 over the `q`/`a.d` sim), the map-teleport 45 (thread the clock
    through `dispatch_trigger` for the immediate inline run), the facing 46 (`a.e`), the reward
-   54/64/65 (shared with the D42 stat-grant front), and the quest table 75/80/81. Each retires a
+   54/64/65 (shared with the D42 stat-grant front), the give/has-item 66/67 (the per-category
+   instance tables + `a.d` link), and the quest table 75/80/81. Each retires a
    `script_opcode_boundary` as its subsystem lands.
 4. **The info-plate LAYOUT builder `c.m:()V`** (`build_info_plate`, an inc-27 boundary), and
    **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** +

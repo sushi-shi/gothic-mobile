@@ -493,17 +493,6 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
 }
 
-/// The conversation backdrop `c.a:(Graphics,ZZZI)V` — a full-screen decorative frame
-/// (an `F[3]` screen fill, the border sprites 146/138/147, the bevel rects, and the
-/// speaker portrait `portrait`). Collapsed to a documented no-op (the D6/D28
-/// subsystem-collapse pattern): it is a large unmodeled HUD-chrome paint whose pixels
-/// nothing ported reads, and its portrait/`c.m`/`c.a(Z)` reaches are unmodeled. The
-/// conversation TEXT + the speaker name bar still paint over the world frame beneath,
-/// so the dialogue line renders.
-fn paint_conversation_backdrop(_g: &mut Game, _gfx: &mut Graphics, _portrait: i32) {
-    // c.a(graphics, false, false, false, portrait) — collapsed (D-note).
-}
-
 /// `c.t:(Graphics)V` — `paint_conversation_reading`. Paint the current dialogue line:
 /// set the text region (9) view bounds, draw the word-wrapped `conversation_text`
 /// there (font 2), then the "more text" continuation chevron (sprite 154, identity +
@@ -591,7 +580,10 @@ fn paint_conversation(g: &mut Game, gfx: &mut Graphics) {
     } else {
         g.canvas.conversation_speaker
     };
-    paint_conversation_backdrop(g, gfx, portrait);
+    // c.a(graphics, false, false, false, portrait) — the shared screen chrome, ONE owner
+    // (R4): the conversation backdrop and the inventory/character chrome are the same
+    // `c.a:(Graphics,ZZZI)V`. bl=false → no gold panel; the text paints on top (below).
+    paint_screen_chrome(g, gfx, false, false, false, portrait);
     let (aj, au, r, z) = (
         g.canvas.conversation_region_x,
         g.canvas.conversation_region_y,

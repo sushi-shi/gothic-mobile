@@ -842,7 +842,8 @@ pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
     }
 }
 
-/// `c.a:(IIIZZ)V` — `remove_item_slot` (the deep item-drop / unequip method). Removes an
+/// `c.a:(IIIZZ)I` — `remove_item_slot` (the deep item-drop / unequip method; returns an
+/// int that `take_item` ignores). Removes an
 /// inventory slot by MATERIALIZING it as a world entity in the master list `a.d` (via the
 /// per-category runtime instance tables `c.i/n/l/y/x/d/f` + the `c.e` slot allocator),
 /// adjusts the stack count, spawns a dropped-item entity (`a.a`), and — when the item was

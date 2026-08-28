@@ -1788,6 +1788,37 @@ descriptor = "()Z"
 semantic = "check_cheat_code"
 evidence = "the paused cheat-code matcher: compares the accumulated code (e) against magic constants (2579220938L god-mode toggle v, 2578033336L HP zero, 41284439224L / 659427265720L stat grants via apply_stat_delta, …) plus a Nokia DeviceControl.startVibra buzz, returning true on a match so Y resets e. Boundary shape [lcmp*N, iand, ior]."
 confidence = "medium"
+# --- the INVENTORY / character screen (increment 30) ---
+[[classes.c.method]]
+obf = "a"
+descriptor = "(II)I"
+semantic = "item_count"
+evidence = "counts how many of item id n2 the player holds in inventory category n (over the one owner c.a:[[[I): the stackable category 2 sums the per-row stack count (col 6) of the first matching row, every other category counts matching rows (match key col 4). Reached from run_script_action opcode 68 and take_item."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IZ)I"
+semantic = "player_stat"
+evidence = "the player-attribute getter over the packed player record c.w:[I selected by 0..=25 (HP/mana/stats/gold w[46]/level/…); the boolean picks the high short of a two-value pack. Reached from run_script_action opcode 72."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(II)V"
+semantic = "take_item"
+evidence = "removes n2 units of the packed item n ((category<<16)|id) from the inventory owner c.a:[[[I: a stackable category (2) partial take decrements the stack col in place, an exact/non-stackable take drops via remove_item_slot. Reached from run_script_action opcode 69."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IIIZZ)I"
+semantic = "remove_item_slot"
+evidence = "the deep item-drop / unequip (returns int, ignored by take_item): materializes an inventory slot (category n, slot n2, count n3) as a world entity in a.d via the per-category runtime instance tables (c.i/n/l/y/x/d/f) + the c.e slot allocator, spawns a dropped-item entity (a.a), and clears the equip slot w[41]/w[42] when equipped. A recorded boundary (world-entity sim)."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;ZZZI)V"
+semantic = "paint_screen_chrome"
+evidence = "the shared decorative FRAME the inventory/character/settings/container screens render behind their content: border/corner sprites (146/138/147), the bevelled outer panel + inner content well, the scroll arrows/region (149/160), and — for bl — the gold panel (coin icon 148 + \"\"+w[46] via drawString). n is the header sprite id (126 = the character screen). Called by paint_menu for those menu ids."
+confidence = "high"
 # --- the CONVERSATION screen (increment 29) ---
 [[classes.c.method]]
 obf = "a"
