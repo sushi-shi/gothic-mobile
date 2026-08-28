@@ -5,8 +5,8 @@
 //! recovered Java, NOT idiomatic Rust — do not refactor (docs/TRANSLITERATION.md).
 //!
 //! Source: class `c` (the game canvas), three methods —
-//!   * `save_campaign`      (`c.e:(I)Z`, jadx `m133e`) — serialize to slot `n`.
-//!   * `load_campaign`      (`c.d:(I)Z`, jadx `m134d`) — restore from slot `n`.
+//!   * `save_game`      (`c.e:(I)Z`, jadx `m133e`) — serialize to slot `n`.
+//!   * `load_game`      (`c.d:(I)Z`, jadx `m134d`) — restore from slot `n`.
 //!   * `save_slot_exists`   (`c.o:(I)Z`) — a bare delegate to `HG.c:(I)Z`.
 //!
 //! (`c.ac:()V`, the two-slot timestamp PEEK, is [`crate::canvas::load_save_times`].)
@@ -69,7 +69,7 @@ pub fn save_slot_exists(g: &mut Game, slot: i32) -> bool {
     save_slot_openable(g, slot) // return HG.c(n)
 }
 
-/// `c.e:(I)Z` — `save_campaign`. Serialize the whole campaign into save slot
+/// `c.e:(I)Z` — `save_game`. Serialize the whole campaign into save slot
 /// `slot`'s RMS record and return whether it committed. Slot 3 is the autosave
 /// (its timestamp is `c.d:J`); every other slot uses `c.a:J`.
 ///
@@ -79,14 +79,14 @@ pub fn save_slot_exists(g: &mut Game, slot: i32) -> bool {
 /// throw is the spawn fix-up's `b[0][3]`/`b[0][4]` access (a short/empty
 /// `placement_blobs` → the caught array-index exception → `false`); the
 /// `ByteArrayOutputStream` writes cannot raise `IOException`.
-pub fn save_campaign(g: &mut Game, slot: i32, clock: &dyn Clock) -> bool {
-    let result = save_campaign_inner(g, slot, clock);
+pub fn save_game(g: &mut Game, slot: i32, clock: &dyn Clock) -> bool {
+    let result = save_game_inner(g, slot, clock);
     // try tail AND catch: HG.f1a = f2a = f3a = f4a = null.
     clear_serialization_streams(g);
     result.is_ok()
 }
 
-fn save_campaign_inner(g: &mut Game, slot: i32, clock: &dyn Clock) -> Result<(), JavaError> {
+fn save_game_inner(g: &mut Game, slot: i32, clock: &dyn Clock) -> Result<(), JavaError> {
     begin_save_buffer(g); // HG.m()
 
     // if (n == 3) { d = now; f2a.writeLong(d); } else { a = now; f2a.writeLong(a); }
@@ -158,8 +158,8 @@ fn save_campaign_inner(g: &mut Game, slot: i32, clock: &dyn Clock) -> Result<(),
     Ok(())
 }
 
-/// `c.d:(I)Z` — `load_campaign`. Restore the campaign from save slot `slot`'s RMS
-/// record over the same owners, in the same order, `save_campaign` wrote them.
+/// `c.d:(I)Z` — `load_game`. Restore the campaign from save slot `slot`'s RMS
+/// record over the same owners, in the same order, `save_game` wrote them.
 /// Returns whether the restore completed.
 ///
 /// Faithful to the Java: it early-returns `false` when the slot store does not
@@ -168,17 +168,17 @@ fn save_campaign_inner(g: &mut Game, slot: i32, clock: &dyn Clock) -> Result<(),
 /// (a short read → `read_int_array` EOF, or a null load stream) leaves the
 /// already-read owners overwritten and returns `false` — the original's behavior,
 /// NOT a clamp (R10). It never panics on bad persisted bytes.
-pub fn load_campaign(g: &mut Game, slot: i32) -> bool {
+pub fn load_game(g: &mut Game, slot: i32) -> bool {
     if !save_slot_exists(g, slot) {
         return false; // if (!o(n)) return false;
     }
-    let result = load_campaign_inner(g, slot);
+    let result = load_game_inner(g, slot);
     // try tail AND catch: HG.f1a = f2a = f3a = f4a = null.
     clear_serialization_streams(g);
     result.is_ok()
 }
 
-fn load_campaign_inner(g: &mut Game, slot: i32) -> Result<(), JavaError> {
+fn load_game_inner(g: &mut Game, slot: i32) -> Result<(), JavaError> {
     begin_load_buffer(g, slot); // HG.h(n)
 
     // HG.f4a.readLong(); (discarded) — a null load stream (missing record) NPEs.
