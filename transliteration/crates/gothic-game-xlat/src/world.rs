@@ -3149,8 +3149,8 @@ fn p_field(row: &[i32]) -> i32 {
 /// targeting `m72a`/`m73b`, the walk animation `m95f`, the camera) are boundaries.
 /// The move itself (position update + tile/entity collision) is fully ported.
 pub fn player_move_tick(g: &mut Game) {
-    let mut z2 = false;
-    let z3 = false;
+    let mut z2 = false; // bl — the player moved this tick
+    let mut z3 = false; // bl2 — a melee contact/swing is underway (skip the move + walk anim)
     if g.canvas.player_state[11] == 0 {
         g.canvas.move_intent_walk = false; // f156f
     }
@@ -3166,8 +3166,41 @@ pub fn player_move_tick(g: &mut Game) {
     if i_f >= 0 && i_f <= g.canvas.player_state[17] {
         boundary!("Z level-up (f(w[18]) <= w[17]): HG.m(7)/g(..)/a(24,..)/a(2,..)")
     }
+    // 4522-4532: the melee CONTACT. `p(w)` is the player's current animation part
+    // (`col6` low, valid because the player is a model entity, `col3 & 4`); parts 8..11
+    // are the four-facing ATTACK animations. While that swing plays, step it; when it
+    // completes, the hit lands on the locked target `q[C]`.
     if matches!(p_field(&g.canvas.player_state), 8..=11) {
-        boundary!("Z world-object interaction (p(w) in 8..=11): a(w,true)/a()/a(w,q[C],..)/m63d")
+        let anim_ended =
+            crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.player_state, true);
+        if !anim_ended {
+            z3 = true; // bl2: the swing is still animating — skip the move + walk anim
+        } else if g.canvas.player_state[45] == -1 {
+            // c.a() weapon descriptor: `null` when unarmed (`w[42] == -1`). Armed is a
+            // boundary (the item-model/weapon table `a[0]` is unmodeled).
+            if g.canvas.player_state[42] != -1 {
+                boundary!(
+                    "Z player armed melee (w[42] != -1): c.a() weapon descriptor a[0][w[42]] \
+                     — the weapon/item-model table is unmodeled (ranged/armed, increment 24)"
+                )
+            }
+            // d = (C != -1 && i) ? c.a(w, q[C], weapon) : 10;  — apply the swing to the
+            // locked target and store its cooldown, else a bare 10-frame cooldown.
+            if g.canvas.melee_lock_target != -1 && g.canvas.melee_in_progress {
+                let attacker = g.canvas.player_state.clone();
+                let target_ref = EntityRef {
+                    src: EntitySource::Npc,
+                    row: g.canvas.melee_lock_target as usize,
+                };
+                g.canvas.attack_cooldown =
+                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1);
+            } else {
+                g.canvas.attack_cooldown = 10;
+            }
+            g.canvas.melee_lock_target = -1;
+            g.canvas.melee_in_progress = false;
+            // c.d(ae) — the post-swing model reset (unmodeled) — collapsed.
+        }
     }
     if !z3 && !g.canvas.sim_frozen {
         let d = g.canvas.move_intent_up || g.canvas.move_intent_down;
@@ -3222,11 +3255,76 @@ pub fn player_move_tick(g: &mut Game) {
             g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
         }
     }
-    // 4797 onward: combat targeting (m72a/m74b/m73b), the walk animation (m95f),
-    // X(), and the camera c(int,int) — all deep `c` sim.
-    boundary!(
-        "Z tail after the move: m72a combat/target + m95f animation + X + camera (deep c sim)"
-    )
+    // 4588 `if (c.a())` — the auto-target acquisition/validation arm. COLLAPSED
+    // (D41): the block maintains `combat_target` (ae) / `has_combat_target` (g) /
+    // `auto_target_suppressed` (m) through the unseen combat-target sub-methods
+    // `c.b()` (acquire), `c.Q()`, `c.b(ae)`/`c.p(ae)` (validate the link), `c.l()`
+    // (weapon type) — none of which are cleanly decompiled. The acquisition is
+    // deferred (no self-driven auto-target), so a moving/idle player animates but
+    // does not lock a target on its own; the fire path (below) attacks whatever
+    // `combat_target` already holds. Recorded boundary (m72a/m73b/m74b).
+
+    // 4618: `--attack_cooldown` (`d`). Fully visible scalar.
+    g.canvas.attack_cooldown = g.canvas.attack_cooldown.wrapping_sub(1);
+    // 4619-4621: `if (w[45] == -1) s = false;` — no equipped spell clears the sim lock.
+    if g.canvas.player_state[45] == -1 {
+        g.canvas.sim_frozen = false;
+    }
+    // 4622-4643: the fire/attack INITIATION (`if (f && d < 0)`). The fire flag `f`
+    // (`move_intent_walk`, input action 35) with an elapsed cooldown starts a swing:
+    // face the auto-acquired target, set the attack animation (part 8 + facing), lock
+    // the target, and hold the cooldown at MAX for the swing (the contact above resets
+    // it when the hit lands). The spell/ranged cast (`w[45] >= 0`) is a boundary.
+    if g.canvas.move_intent_walk && g.canvas.attack_cooldown < 0 {
+        if g.canvas.player_state[45] >= 0 {
+            boundary!(
+                "Z player spell/ranged cast (w[45] >= 0): c.j(w[45]) spell dispatch + \
+                 set_anim(12+facing) — the spell/weapon tables are unmodeled (increment 24)"
+            )
+        } else if g.canvas.combat_target != -1 {
+            if g.canvas.has_combat_target {
+                let ae = g.canvas.combat_target as usize;
+                let n11 = g.canvas.npc_entities[ae][4] - g.canvas.player_state[4];
+                let n = g.canvas.npc_entities[ae][5] - g.canvas.player_state[5];
+                let facing = crate::npc::direction_from_delta(n11, n);
+                g.canvas.player_state[30] = facing;
+                crate::model::set_anim(&mut g.canvas.player_state, 8 + facing);
+                g.canvas.melee_lock_target = g.canvas.combat_target;
+                g.canvas.melee_in_progress = g.canvas.has_combat_target;
+                g.canvas.attack_cooldown = i32::MAX;
+            }
+        } else {
+            let facing = g.canvas.player_state[30];
+            crate::model::set_anim(&mut g.canvas.player_state, 8 + facing);
+            g.canvas.melee_lock_target = -1;
+            g.canvas.melee_in_progress = false;
+            g.canvas.attack_cooldown = i32::MAX;
+        }
+        z3 = true; // bl2
+    }
+    // 4644-4652: the walk/idle ANIMATION slice + the per-tick model advance (guarded by
+    // `!bl2`, so a swing tick keeps its attack pose). PORTED — the player counterpart of
+    // the NPC trailing `advance_model_anim`: pick the walk (`4 + facing`) or idle
+    // (`0 + facing`) part, then step the model's animation stream one tick.
+    if !z3 {
+        if !g.canvas.sim_frozen {
+            let facing = g.canvas.player_state[30];
+            let part = if z2 { 4 + facing } else { facing };
+            crate::model::set_anim(&mut g.canvas.player_state, part);
+        }
+        crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.player_state, true);
+    }
+    // 4654: `c.X()` — the equipment/anim-page selector over the `a[0]` item-model
+    // table — COLLAPSED (unmodeled equipment/item-model tables; extends D29/D40).
+    // 4655: `c.c(x, y)` — the 3×3 interaction-probe scan that sets the HUD object
+    // under the cursor — COLLAPSED (the HUD/interaction target is a later increment).
+    // 4656-4661: clear the movement-intent flags for the next frame.
+    g.canvas.move_intent_up = false;
+    g.canvas.move_intent_down = false;
+    g.canvas.move_intent_left = false;
+    g.canvas.move_intent_right = false;
+    g.canvas.move_intent_walk = false;
+    g.canvas.move_intent_action = false;
 }
 
 /// `a.f:()V` — allocate the entity spatial grid `f59a = new int[dim1][dim0]`, every
@@ -4598,17 +4696,12 @@ mod tests {
         g
     }
 
-    /// Run one player-movement tick, catching the deep-sim tail boundary the tick
-    /// reaches after the move (so the position update is observable). Panics if the
-    /// tick reaches a boundary OTHER than the tail (e.g. a pre-move branch), by
-    /// re-raising — the tests set state so only the tail is hit.
+    /// Run one player-movement tick. Since increment 23 the tick RUNS TO COMPLETION
+    /// on a plain walk (the movement slice + the ported walk-anim tail); the pre-move
+    /// branches and the fire/attack path stay off for the walk state the tests set,
+    /// so the call must not panic.
     fn run_move_tick(g: &mut Game) {
-        use std::panic::{catch_unwind, AssertUnwindSafe};
-        let res = catch_unwind(AssertUnwindSafe(|| player_move_tick(g)));
-        assert!(
-            res.is_err(),
-            "player_move_tick must reach its deep-sim tail boundary"
-        );
+        player_move_tick(g);
     }
 
     #[test]
@@ -4689,6 +4782,236 @@ mod tests {
             g.canvas.player_state[4],
             x0 + 1500,
             "the key walked the player"
+        );
+    }
+
+    /// A one-slot model whose walk part (`4 + facing`) carries a two-entry stream —
+    /// enough for [`crate::model::advance_model_anim`] to step the pose index. `part`
+    /// is the part id the walk selects. The first entry's duration is 0 so the pose
+    /// index flips to the second entry in a single in-tile tick (keeps the walk test
+    /// off the tile-cross trigger boundary).
+    fn walk_anim_model(part: usize) -> crate::game::Model {
+        let mut parts: Vec<Vec<i8>> = vec![Vec::new(); 17];
+        // two 5-byte entries; entry 0 duration 0 (flips at tick 1), entry 1 duration 5.
+        parts[part] = vec![0, 0, -1, -1, -1, 5, 1, -1, -1, -1];
+        crate::game::Model {
+            streams: vec![parts],
+            attach: Vec::new(),
+            meta: Vec::new(),
+            blobs: Vec::new(),
+            matrices: Vec::new(),
+            tail: Vec::new(),
+            regions: Vec::new(),
+            images: Vec::new(),
+        }
+    }
+
+    /// THE PLAYER WALK-ANIM (hermetic): walking the player through `player_move_tick`
+    /// drives its own model animation. The tick selects the walk part (`4 + facing`)
+    /// via `set_anim` and steps the animation stream (`advance_model_anim`), so the
+    /// pose index `iU` (`col7` low) — the value the renderer reads — advances across
+    /// ticks. R3: clearing the model flag (`col3 & 4`) makes `set_anim`/advance no-ops
+    /// and the pose never changes, proving the animation is caused by the walk wiring.
+    #[test]
+    fn player_model_animates_across_a_walk() {
+        // Walk UP one in-tile step (facing 0 ⇒ walk part 4); return the pose index
+        // `iU` (col7 low) the model reached.
+        fn max_iu_over_a_walk(model_flag: bool) -> i32 {
+            let mut g = setup_walk_world();
+            if !model_flag {
+                g.canvas.player_state[3] &= !4; // R3 perturbation: strip the MODEL flag
+            }
+            // Bind model slot 0 (col7 high = 0) and load a model whose UP-walk part
+            // (part 4) carries a two-entry stream.
+            g.canvas.models = vec![Some(walk_anim_model(4))];
+            g.canvas.player_state[6] = 0; // iP = 0 (idle), g = 0
+            g.canvas.player_state[7] = 0; // iU = 0, iQ = 0 (slot 0)
+            g.canvas.player_state[8] = 0; // iE = 0, iS = 0
+            assert_eq!(g.canvas.player_state[7] & 0xFFFF, 0, "starts at iU = 0");
+            // A single UP step stays inside tile (2, 2) (1500 < the 2048 half-tile),
+            // so the tick runs to completion; the walk part's stream flips iU to 1.
+            g.canvas.move_intent_up = true;
+            player_move_tick(&mut g);
+            assert_eq!(
+                g.canvas.player_state[0],
+                pack_lo_hi(2, 2),
+                "the anim walk stays in tile (2,2) — no tile-cross trigger"
+            );
+            g.canvas.player_state[7] & 0xFFFF
+        }
+
+        // The walking player animates: the pose index reaches the second stream entry.
+        assert_eq!(
+            max_iu_over_a_walk(true),
+            1,
+            "the walking player's model must advance its pose index (col7 low)"
+        );
+        // R3: with the model flag cleared set_anim/advance are no-ops — no animation.
+        assert_eq!(
+            max_iu_over_a_walk(false),
+            0,
+            "an off-model player must not animate (R3 perturbation)"
+        );
+    }
+
+    /// A player at tile (5, 5) with an adjacent low-HP target creature (npc 0), the
+    /// combat target pre-acquired (`combat_target`/`has_combat_target`) — the auto-target
+    /// arm is a boundary, so the test injects the acquisition the fire path consumes. The
+    /// player is unarmed (`w[42] = -1`), has no spell (`w[45] = -1`), and on a live map
+    /// (`w[11] = 1`, so the fire flag survives the top-of-`Z` clear). `w[15]` is large so
+    /// the hit always lands and the player cooldown floors at 10; `w[14] = 6` gives the
+    /// same [8, 10] curve as the inc-17 NPC headline.
+    fn game_player_attacks_target() -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(0x1234_5678);
+
+        let mut def = vec![0i32; 30];
+        def[14] = 0; // target armour (type 5) — bare
+        def[27] = 0; // non-hostile ⇒ counted toward active_enemy_count
+        g.canvas.npc_defs = vec![def];
+
+        // The player (a.d[0]) — model entity, unarmed, alive, on map 1.
+        let mut w = vec![0i32; 56];
+        w[2] = 0;
+        w[3] = 0x10 | 4; // player | MODEL (so p(w) returns the anim part)
+        w[4] = 5 * 4096 + 2048;
+        w[5] = 5 * 4096 + 2048;
+        w[0] = pack_lo_hi(5, 5);
+        w[1] = -1;
+        w[11] = 1; // live map ⇒ fire not cleared; kill-bit → enemies_killed_mask[1]
+        w[12] = (100 & 0xFFFF) | (100 << 16);
+        w[14] = 6; // stat_f ⇒ damage curve
+        w[15] = 4701; // stat_m ⇒ always-hit + the min (10) player cooldown
+        w[16] = 3000; // base speed
+        w[18] = 1; // level 1 (threshold 60 > 0 XP ⇒ no level-up)
+        w[42] = -1; // unarmed (c.a() weapon == null)
+        w[45] = -1; // no equipped spell
+        g.canvas.player_state = w;
+
+        // The target creature (npc 0 = a.d[1]) at the same tile, ~700 units east
+        // (well inside the player's 1024 unarmed reach), 20 HP.
+        let mut tgt = vec![0i32; 32];
+        tgt[2] = 1;
+        tgt[3] = 0x20; // creature ⇒ can be damaged + counted
+        tgt[4] = 5 * 4096 + 2048 + 700;
+        tgt[5] = 5 * 4096 + 2048;
+        tgt[0] = pack_lo_hi(5, 5);
+        tgt[11] = 0; // def index
+        tgt[12] = (20 & 0xFFFF) | (20 << 16);
+        tgt[14] = -1;
+        tgt[15] = -1;
+        tgt[16] = -1;
+        tgt[20] = -1;
+        tgt[21] = -1;
+        tgt[22] = -1;
+        g.canvas.npc_entities = vec![tgt];
+        g.canvas.active_enemy_count = 1;
+        g.canvas.enemies_killed_mask = vec![0i32; 2];
+
+        // Pre-acquired combat target (the auto-target arm is a boundary).
+        g.canvas.combat_target = 0;
+        g.canvas.has_combat_target = true;
+        g.canvas.melee_lock_target = -1;
+        g.canvas.melee_in_progress = false;
+        g.canvas.attack_cooldown = -1; // < 0 ⇒ the first fire arms immediately
+
+        g.world.dim0 = 20;
+        g.world.dim1 = 20;
+        g.world.tile_map = vec![vec![0x8000i32; 20]; 20];
+        g.world.entity_spatial_grid = vec![vec![-1i32; 20]; 20];
+        g.world.entities = vec![
+            PLAYER,
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+        ];
+        g.canvas.tile_render = vec![0i32; (20 * 2) * (20 * 2) * 3];
+        g.canvas.game_state = 6;
+        g.canvas.frame_counter = 1; // off the % 20 HP-regen tick
+        g
+    }
+
+    /// THE INCREMENT-23 HEADLINE (hermetic): the PLAYER attacks an NPC and it can die.
+    /// Holding fire (`move_intent_walk`, input action 35) through `player_move_tick`
+    /// arms a melee swing on the pre-acquired target (attack anim part `8 + facing`),
+    /// and on the swing's contact tick the ported damage method lowers the target's
+    /// `col12` HP; driven lethal, the next `update_npcs` despawns it (marks it dead,
+    /// decrements `active_enemy_count`, sets the persistent kill-bit). R3: the same run
+    /// with fire never pressed leaves the target at full HP and alive.
+    #[test]
+    fn player_attacks_an_npc_and_it_dies() {
+        // Fire held: the target takes damage and, driven lethal, despawns.
+        let mut g = game_player_attacks_target();
+        let hp0 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        assert_eq!(hp0, 20, "the target starts at 20 HP");
+
+        // A bounded number of fire ticks lands at least one hit (HP strictly drops).
+        let mut hp_mid = hp0;
+        for _ in 0..30 {
+            g.canvas.move_intent_walk = true; // hold the fire key
+            player_move_tick(&mut g);
+            hp_mid = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+            if hp_mid < hp0 {
+                break;
+            }
+        }
+        assert!(
+            hp_mid < hp0,
+            "the player's melee hit lowered the target HP: {hp0} -> {hp_mid}"
+        );
+
+        // Keep firing until the target is lethal.
+        for _ in 0..120 {
+            if ((g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32) <= 0 {
+                break;
+            }
+            g.canvas.move_intent_walk = true;
+            player_move_tick(&mut g);
+        }
+        assert!(
+            ((g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32) <= 0,
+            "the player drove the target's HP lethal"
+        );
+
+        // The next AI tick despawns the dead target (the inc-17 D32 dead path).
+        crate::npc::update_npcs(&mut g);
+        assert_ne!(
+            g.canvas.npc_entities[0][13] & 2,
+            0,
+            "the killed target is marked passive (col13 & 2)"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][3] & 0x8000,
+            0,
+            "the killed target is hidden from the AI (col3 & 0x8000)"
+        );
+        assert_eq!(
+            g.canvas.active_enemy_count, 0,
+            "active_enemy_count decremented on despawn"
+        );
+        assert_ne!(
+            g.canvas.enemies_killed_mask[1] & (1 << 0),
+            0,
+            "the persistent kill-bit for npc 0 on map 1 is set"
+        );
+
+        // R3 caused-by control: never firing leaves the target untouched and alive.
+        let mut g2 = game_player_attacks_target();
+        for _ in 0..150 {
+            // move_intent_walk left false — no fire.
+            player_move_tick(&mut g2);
+        }
+        assert_eq!(
+            (g2.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32,
+            20,
+            "without firing the target keeps full HP (R3)"
+        );
+        assert_eq!(
+            g2.canvas.npc_entities[0][13] & 2,
+            0,
+            "without firing the target never despawns (R3)"
         );
     }
 }

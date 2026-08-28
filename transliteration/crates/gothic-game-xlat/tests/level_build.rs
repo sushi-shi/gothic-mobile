@@ -626,17 +626,10 @@ fn place_lone_player(g: &mut Game, tx: i32, ty: i32, dim0: i32, dim1: i32) {
     g.shell.hud_overlay_active = false;
 }
 
-/// Run one movement tick, catching the deep-sim tail boundary (so the position is
-/// observable) and silencing its panic message.
+/// Run one movement tick. Since increment 23 the player-sim tail (walk anim, combat,
+/// intent reset) is ported, so a plain directional walk runs to completion.
 fn move_tick_catching(g: &mut Game) {
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| player_move_tick(g)));
-    std::panic::set_hook(prev);
-    assert!(
-        res.is_err(),
-        "the tick must reach its deep-sim tail boundary"
-    );
+    player_move_tick(g);
 }
 
 /// THE INCREMENT-12 HEADLINE — the player WALKS on the REAL constructed world. Build
@@ -1600,5 +1593,186 @@ fn live_creature_is_a_model_entity_and_walks_on_the_real_world() {
     assert_ne!(
         before, after,
         "the rendered walk frame did not change as the stepper advanced the cycle"
+    );
+}
+
+/// Configure a PLAYER melee attack on the constructed world: a model-flagged, unarmed
+/// player at tile `(px, py)` with a low-HP creature target ~700 units away (inside the
+/// 1024 unarmed reach), the combat target pre-acquired (the auto-target arm is a
+/// boundary). Mirrors the hermetic `game_player_attacks_target` but reuses the REAL
+/// tile map / dims the build produced. `w[11] = 1` (a live map ⇒ the fire flag is not
+/// cleared; the kill-bit lands in `enemies_killed_mask[1]`).
+fn place_target_and_attacking_player(g: &mut Game, px: i32, py: i32, dim0: i32, dim1: i32) {
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![
+        EntityRef {
+            src: EntitySource::Player,
+            row: 0,
+        },
+        EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        },
+    ];
+
+    let mut def = vec![0i32; 30];
+    def[14] = 0; // target armour (type 5) — bare
+    def[27] = 0; // non-hostile ⇒ counted toward active_enemy_count
+    def[2] = (-512i16 as i32 & 0xFFFF) | ((-512i16 as i32) << 16); // bbox x0/y0
+    def[3] = (512 & 0xFFFF) | (512 << 16); // bbox x1/y1
+    g.canvas.npc_defs = vec![def];
+
+    // The player — model entity, unarmed, no spell, alive, on a live map.
+    g.canvas.player_state[2] = 0; // a.d[0]
+    g.canvas.player_state[3] |= 0x10 | 4 | 8; // player | MODEL | movable
+    g.canvas.player_state[4] = px * 4096 + 2048;
+    g.canvas.player_state[5] = py * 4096 + 2048;
+    g.canvas.player_state[0] = (px & 0xFFFF) | ((py & 0xFFFF) << 16);
+    g.canvas.player_state[11] = 1; // live map ⇒ fire not cleared; kill-bit → mask[1]
+    g.canvas.player_state[12] = (100 & 0xFFFF) | (100 << 16); // alive
+    g.canvas.player_state[14] = 6; // stat_f ⇒ [8,10] damage curve
+    g.canvas.player_state[15] = 4701; // stat_m ⇒ always-hit + min (10) player cooldown
+    g.canvas.player_state[18] = 1; // level 1 ⇒ no level-up
+    g.canvas.player_state[42] = -1; // unarmed
+    g.canvas.player_state[45] = -1; // no equipped spell
+
+    // The target creature at the same tile, ~700 units east (inside the 1024 reach).
+    let mut row = vec![0i32; 32];
+    row[2] = 1;
+    row[3] = 0x20; // creature ⇒ damageable + counted
+    row[4] = px * 4096 + 2048 + 700;
+    row[5] = py * 4096 + 2048;
+    row[0] = (px & 0xFFFF) | ((py & 0xFFFF) << 16);
+    row[1] = -1;
+    row[11] = 0; // def index
+    row[12] = (20 & 0xFFFF) | (20 << 16); // 20 HP
+    row[14] = -1;
+    row[15] = -1;
+    row[16] = -1;
+    row[20] = -1;
+    row[21] = -1;
+    row[22] = -1;
+    g.canvas.npc_entities = vec![row];
+    g.canvas.active_enemy_count = 1;
+    g.canvas.enemies_killed_mask = vec![0i32; 2];
+
+    g.canvas.combat_target = 0;
+    g.canvas.has_combat_target = true;
+    g.canvas.melee_lock_target = -1;
+    g.canvas.melee_in_progress = false;
+    g.canvas.attack_cooldown = -1;
+    g.canvas.frame_counter = 1;
+    g.canvas.game_state = 6;
+}
+
+/// THE INCREMENT-23 REAL-MAP HEADLINE — the PLAYER attacks an NPC and it can die on the
+/// REAL constructed world. Build the real map 71, stand an unarmed model player next to
+/// a low-HP creature over the real tile map, hold the fire key (input action 35 →
+/// `move_intent_walk`) through `player_move_tick`, and watch the swing land: the target's
+/// `col12` current HP falls, and once lethal the next `update_npcs` despawns it. R3: the
+/// identical build with fire never pressed leaves the target at full HP and alive. Fails
+/// loudly without `_originals`.
+#[test]
+fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let k: u16 = 71;
+
+    let build = |d_i8: &[i8], a_i8: &[i8]| -> Game {
+        let mut g = fresh_game();
+        load_a_pack(&mut g, a_i8);
+        init_audio(&mut g);
+        g.shell.resources.insert("d".to_string(), d_i8.to_vec());
+        g.canvas.player_state[12] = 1;
+        g.canvas.player_state[11] = k as i32;
+        configure_map_load(&mut g, k as i32, 10, 20, false);
+        run(&mut g, &VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.game_state, 6,
+            "the world must build + the load complete"
+        );
+        g
+    };
+
+    let mut g = build(&d_i8, &a_i8);
+    let (dim0, dim1) = (g.world.dim0, g.world.dim1);
+
+    // A walkable off-border tile to stand the fight on.
+    let mut spot = None;
+    'scan: for ty in 2..(dim1 - 2) {
+        for tx in 2..(dim0 - 2) {
+            if tile_ok(&g.world.tile_map, tx, ty) {
+                spot = Some((tx, ty));
+                break 'scan;
+            }
+        }
+    }
+    let (px, py) = spot.expect("map 71 has a walkable tile");
+    place_target_and_attacking_player(&mut g, px, py, dim0, dim1);
+
+    let hp0 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+    assert_eq!(hp0, 20, "the target starts at 20 HP");
+
+    // Hold fire; within a bounded number of ticks a swing lands (HP strictly drops).
+    let mut hp_mid = hp0;
+    for _ in 0..30 {
+        g.canvas.move_intent_walk = true;
+        player_move_tick(&mut g);
+        hp_mid = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        if hp_mid < hp0 {
+            break;
+        }
+    }
+    assert!(
+        hp_mid < hp0,
+        "the player's melee hit lowered the target HP on the real world: {hp0} -> {hp_mid}"
+    );
+
+    // Keep firing until lethal.
+    for _ in 0..120 {
+        if ((g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32) <= 0 {
+            break;
+        }
+        g.canvas.move_intent_walk = true;
+        player_move_tick(&mut g);
+    }
+    assert!(
+        ((g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32) <= 0,
+        "the player drove the target lethal on the real world"
+    );
+
+    // The next AI tick despawns the killed target (inc-17 D32 dead path).
+    update_npcs(&mut g);
+    assert_ne!(
+        g.canvas.npc_entities[0][13] & 2,
+        0,
+        "the killed target is marked passive (col13 & 2)"
+    );
+    assert_ne!(
+        g.canvas.npc_entities[0][3] & 0x8000,
+        0,
+        "the killed target is hidden from the AI (col3 & 0x8000)"
+    );
+    assert_eq!(
+        g.canvas.active_enemy_count, 0,
+        "active_enemy_count decremented on despawn"
+    );
+
+    // R3 caused-by control: an identical build with NO fire leaves the target untouched.
+    let mut g2 = build(&d_i8, &a_i8);
+    place_target_and_attacking_player(&mut g2, px, py, dim0, dim1);
+    for _ in 0..150 {
+        player_move_tick(&mut g2); // move_intent_walk never set — no fire
+    }
+    assert_eq!(
+        (g2.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32,
+        20,
+        "without firing the target keeps full HP on the real world (R3)"
+    );
+    assert_eq!(
+        g2.canvas.npc_entities[0][13] & 2,
+        0,
+        "without firing the target never despawns (R3)"
     );
 }

@@ -1694,6 +1694,69 @@ Newly-named `symbols.toml` methods (10): `advance_model_anim`, `model_anim_time`
 - `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`,
   `just symbols`, and `python3 tools/originals/verify.py` all pass.
 
+## Increment 23 (Phase 3)
+
+**THE PLAYER FIGHTS — the player-sim tail of `c.Z` (player firing/combat + the player
+walk anim).** Increments 12–18 built player movement + the NPC combat sim; increments
+21–22 built the composed model character + the walk-cycle stepper. This increment ports
+the tail of `player_move_tick` (`c.Z`, CFR 4437–4662) far enough that the PLAYER animates
+its own walk and lands a MELEE swing on an NPC — reusing the inc-17 damage machinery and
+the inc-21/22 model owners. Retires the `player_move_tick` deep-sim tail boundary.
+
+### `c.Z` tail structure (CFR 4437–4662, mapped then ported)
+
+`Z()` = the player-sim (distinct from `w()` = `update_npcs`). The move slice (4442–4587)
+was inc-12; this increment ports the tail:
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.Z` 4522–4531 | the melee CONTACT | ported | `if p(w) in 8..11` (the player's ATTACK anim part, valid because the player is a MODEL entity `col3 & 4`): step the swing (`advance_model_anim(w,true)`); on completion apply it to the locked target `q[C]` via [`compute_and_apply_damage`] (`c.a(w,q[C],c.a())`), storing the cooldown in `attack_cooldown` (`d`) and clearing `melee_lock_target`/`melee_in_progress` (`C`/`i`). Unarmed only (`w[42] == -1`); armed (`c.a()` weapon descriptor) is a boundary. |
+| `c.Z` 4588–4617 | the auto-target acquire/validate arm | boundary (**D41**) | The `if (c.a())` block maintaining `combat_target`/`has_combat_target`/`auto_target_suppressed` via the unseen `c.b()` (acquire), `c.Q()`, `c.b(ae)`/`c.p(ae)` (validate), `c.l()` — the jadx `m72a`/`m73b`/`m74b` combat-targeting sub-arms. Collapsed to a no-op: no self-driven auto-target (the fire path swings at whatever `combat_target` already holds). |
+| `c.Z` 4618–4621 | `--attack_cooldown`; `if w[45]==-1 { sim_frozen=false }` | ported | Fully-visible scalars. |
+| `c.Z` 4622–4643 | the fire/attack INITIATION | ported + boundary | `if (f && d<0)` (the fire flag `f` = `move_intent_walk`, input action 35, + an elapsed cooldown): face the target (`direction_from_delta`), set the attack anim (`set_anim(8+facing)`), lock `C=ae`/`i=g`, hold `d = i32::MAX` for the swing. The spell/ranged cast arm (`w[45] >= 0`: `c.j(w[45])` + `set_anim(12+facing)`) is a boundary (unmodeled spell tables). |
+| `c.Z` 4644–4652 | the walk/idle anim slice | ported | `if (!bl2) { if (!s) set_anim(bl ? 4+facing : 0+facing); advance_model_anim(w,true) }` — the player counterpart of the NPC trailing advance. The player model animates its walk/idle. |
+| `c.Z` 4654 `c.X()` | equipment/anim-page selector | boundary | The `a[0]` item-model page selector — collapsed (unmodeled equipment tables, extends D29/D40). |
+| `c.Z` 4655 `c.c(x,y)` | 3×3 interaction probe | boundary | The HUD object-under-cursor scan (`ai`/`b`/`o`) — collapsed (HUD/interaction is increment 24). |
+| `c.Z` 4656–4661 | movement-intent reset | ported | Clears `d/u/l/b/f/c` for the next frame. |
+
+### Combat machinery — the player-attacker branches (`npc.rs`, retiring inc-17 boundaries)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.a:([I[I[I)I` | `compute_and_apply_damage` | rewritten (array-based) | Now takes the attacker row + target ref directly (the Java `int[]` args), so the creature swing (`apply_melee_attack`) and the player swing (`player_move_tick`) share one owner (R4). Ported the player-attacker cooldown reduction `n7 -= w[47]` (min 10, CFR 8800), the inc-17 boundary. |
+| `c.a:(IIIIIIIZ)I` | `attack_damage_value` | ported (player branch) | The `bl` (player) tail (CFR 8725–8744): the flat bonus `w[48]+w[49]+w[50]`, and on a crit ([`crit_roll`]) the doubling (floored at 10). The `DeviceControl` vibra is a host effect (collapsed). Retires the inc-17 boundary. |
+| `c.a:(IIII)Z` / `c.a:(IIII)I` | `crit_roll` / `crit_chance` | ported (NEW) | `crit_chance = (30·n + 2·n2 + 2·n3 + 3·n4)/30`; `crit_roll = crit_chance > HG.e(100)`. shape `[imul, imul, imul, imul]` + the `/30`. |
+| `c.a:(I[I[I)Z` | `apply_hp_damage` | player-kill grant collapsed (**D42**) | The `died && attacker==player && target==creature` XP/quest grant (CFR 8695–8698: reward `c.a([I)[I` + stat-grant `c.a(25,…)`) is COLLAPSED (those callees are the unmodeled HP-regen/level-up front). The observable kill + `update_npcs` despawn proceed; the skipped grant is a recorded consequence (as D29/D32). |
+
+### New owner reads (R4)
+
+`combat_target` (`c.ae`), `has_combat_target` (`c.f158g`), `melee_lock_target` (`c.C`),
+`melee_in_progress` (`c.f159i`), `attack_cooldown` (`c.f161d`) — all the inc-12 behavioral
+homes — now have their producer/consumer (the attack init/contact). `move_intent_walk`
+(`c.f`, input action 35) is confirmed the FIRE flag (`c.Z` gates the swing on it). No new
+fields. `direction_from_delta` (`facing`, `c.b:(II)I`) promoted to `pub(crate)` for the
+player facing; `compute_and_apply_damage` promoted to `pub(crate)`. New `symbols.toml`
+methods: `crit_roll`, `crit_chance` (479 named).
+
+### Increment 23 verification
+
+- **THE HEADLINE (hermetic)** `world.rs` `player_attacks_an_npc_and_it_dies`: hold the fire
+  key (`move_intent_walk`) through `player_move_tick` on an unarmed model player adjacent to
+  a 20-HP creature (`combat_target` pre-acquired — the auto-target arm is D41); the target's
+  `col12` HP falls, and once lethal the next `update_npcs` despawns it (`col13 & 2`,
+  `col3 & 0x8000`, `active_enemy_count` → 0, the kill-bit). **R3**: the identical run with
+  fire never pressed leaves the target at 20 HP and alive.
+- **THE HEADLINE (real build, `_originals`)** `tests/level_build.rs`
+  `live_player_attacks_and_kills_an_npc_on_the_real_world`: the same swing → HP → kill →
+  despawn over the REAL map-71 tile world; R3 no-fire control.
+- **Player walk-anim (hermetic)** `world.rs` `player_model_animates_across_a_walk`: walking
+  the player through `player_move_tick` advances its own model pose index `iU` (`col7` low);
+  **R3** the off-model (`col3 & 4` cleared) perturbation freezes it.
+- The inc-17 NPC melee headline (`npc_attack_kills_and_despawns_a_target_npc`) still passes
+  through the refactored `compute_and_apply_damage`. `cargo test --workspace`, clippy
+  `-D warnings`, `cargo fmt --check`, `just numeric-shape`, `just symbols` (479 named), and
+  `python3 tools/originals/verify.py` all pass.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1998,6 +2061,24 @@ observable result is unchanged for valid inputs.
   keeps the rest of the model — more lenient, and identical pixels for a resolvable model. The
   cross-model image sharing (`e(i2,i24)`/`f197a` + the same-file-id slot copy) is a memory collapse
   (R4): each slot owns its images (observable-identical; all EN model files map to distinct `.mdl`).
+- **D41 — the player auto-target acquisition is collapsed (increment 23).** The `c.Z`
+  arm at CFR 4588–4617 (`if (c.a())`) maintains the player's `combat_target` (`ae`),
+  `has_combat_target` (`g`), and `auto_target_suppressed` (`m`) through the combat-target
+  sub-methods `c.b()` (acquire), `c.Q()`, `c.b(ae)`/`c.p(ae)` (validate the link), `c.l()`
+  (weapon type) — the jadx `m72a`/`m73b`/`m74b`. Those are not cleanly decompiled (unseen
+  bodies + the spell/weapon-type tables), so the whole arm is collapsed to a no-op: the
+  player does not self-acquire a target. The ported fire path swings at whatever
+  `combat_target` already holds (a real acquisition, once ported, feeds it). Consistent with
+  the D29 collapse of unmodeled sub-systems; the tests inject the acquisition the fire path
+  consumes.
+- **D42 — the player-kill XP/quest grant is collapsed (increment 23).** `apply_hp_damage`
+  (CFR 8695–8698) credits the player on a creature kill: `c.a(25, c.a(nArray)[12], true,
+  false, w)` — the reward table `c.a([I)[I` and the stat-grant `c.a(25,…)` (the same
+  subsystem front the HP-regen / level-up boundaries in `player_move_tick` still defer) are
+  unmodeled, so the player's XP is not credited. The observable kill and the `update_npcs`
+  despawn proceed; the skipped grant is a recorded consequence, as the D29/D32 loot/reward
+  collapses. Was an inc-17 panic-boundary (unreached until the player attacks); now a
+  documented no-op.
 - **D38 — the flip/rotate tile orientations are reference-gated (increment 19).**
   `render_tiles_to_buffer` (`c.c:(IIII)V`) paints only the identity tile orientation (`b3 == 0`).
   Orientations 1–7 pass a non-zero Nokia `DirectGraphics.drawImage` manipulation
@@ -2068,21 +2149,31 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 22 landed the model WALK CYCLE (`advance_model_anim` = `c.a:([IZ)Z`, wired into
-`update_npcs`' trailing advance) and the model-entity INIT on the real build path
-(`init_model_entity` = the `c.e`/m75e model tail, retiring the D29 model-tail collapse), so a live
-New-Game build sets creatures up as model entities and a moving character cycles its pose. Increment
-21 retired D39 (`render_model` + `load_model` + `set_anim`); increment 20 retired the sprite path of
-D37; increment 19 landed the tile world + player; increments 13–18 built the AI/NPC sim (D31–D36);
-the menu paint is increment 6. The surviving fronts, **recommended order** (increment 23):
+Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
+(`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC
+(reusing the inc-17 damage method + the inc-21/22 model owners) — the player attacks and an
+NPC can die, retiring the `player_move_tick` tail boundary. Increment 22 landed the model
+WALK CYCLE + the model-entity INIT on the real build path; increment 21 retired D39
+(`render_model` + `load_model` + `set_anim`); increment 20 retired the sprite path of D37;
+increment 19 landed the tile world + player; increments 13–18 built the AI/NPC sim
+(D31–D36); the menu paint is increment 6. The surviving fronts, **recommended order**
+(increment 24):
 
-- **The player-sim tail of `c.Z` — player firing/combat + the player walk anim.** The combat
-  targeting (`m72a`/`m73b`/`m74b`), the walk-anim slice (`m95f(w, 4/8/12 + w[30])` then
-  `advance_model_anim(w, false)` at c.java 4848–4856 — the PLAYER counterpart of the NPC trailing
-  advance just wired), the camera (`c(int,int)`/`ad`), and the post-tile-cross trigger scans
-  (`c.a(IIIIIZ)Z`). Retires the `player_move_tick` tail boundary. Needed for the player to animate
-  its own walk (the stepper + set_anim exist; only the c.Z combat block between the move and the
-  anim slice is the boundary to cross).
+- **The HUD + the interaction probe (`c.X()` + `c.c(x,y)`, the collapsed `c.Z` tail).** The
+  equipment/anim-page selector `c.X()` (the `a[0]` item-model table) and the 3×3 object
+  probe `c.c(x,y)` (sets `interaction_target_id`/`hud_action_id`) are the last two `c.Z`
+  tail collapses; painting the HUD (health/target/action prompt) makes the world screen
+  live. Sequence with the bitmap-atlas TEXT below.
+- **The player auto-target acquisition (D41 — `m72a`/`m73b`/`m74b`).** The `c.Z` 4588–4617
+  arm that self-acquires `combat_target`: the unseen `c.b()` (acquire scan), `c.Q()`,
+  `c.b(ae)`/`c.p(ae)` (validate), `c.l()` (weapon type). Needs the combat-target sub-methods
+  resolved (CFR + the spell/weapon-type tables) — then the player locks a target without the
+  test injecting it. Closes D41.
+- **RANGED / armed player combat (the `c.Z` boundaries).** The spell/ranged cast
+  (`w[45] >= 0`: `c.j(w[45])` + `set_anim(12+facing)`) and the armed melee (`w[42] != -1`:
+  the `c.a()` weapon descriptor `a[0][w[42]]`) — both need the weapon/spell/projectile
+  tables (shared with the NPC ranged boundary). The player-kill XP grant (D42) rides the
+  same stat-grant `c.a(25,…)` front as HP-regen/level-up.
 - **The armed-creature model init (`weapon_anim_select`/m76b) + the equipment roll (`a.b`).** The
   two collapsed `c.e` tail arms (D29): they need the `c.i` weapon instances + `f113e`/item tables.
   Closes the last of the D29 model/equipment tail.

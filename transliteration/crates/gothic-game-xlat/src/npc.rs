@@ -841,24 +841,32 @@ fn apply_melee_attack(g: &mut Game, i6: usize) -> bool {
         g.canvas.npc_entities[i6][15]
     };
     let s = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32; // target link
-    let cooldown = compute_and_apply_damage(g, i6, s, slot);
+    let attacker = g.canvas.npc_entities[i6].clone();
+    let target_ref = g.world.entities[s as usize];
+    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, slot);
     g.canvas.npc_entities[i6][21] = cooldown;
     g.canvas.npc_entities[i6][13] &= !0x10; // clear the attacking flag
     false
 }
 
-/// `c.a:([I[I[I)I` — the melee/contact damage method, run by [`apply_melee_attack`] as
-/// `c.a(q[n], a.d[s], weapon)`; returns the attack cooldown (→ `col21`). This ports the
-/// UNARMED profile (`weapon slot < 0` ⇒ Java `nArray3 == null`): reach `n = def[29]` (a
-/// `0x20` creature) or 1024, damage-type `n5 = 5`, and the fully-visible attacker/target
-/// stat reads. Gated by the reach probe [`crate::world::reachable_within`] (`a.a:([I[II)`),
-/// it computes the hit via [`attack_damage_value`] and applies it to the target's `col12`
-/// HP through [`apply_hp_damage`], plus the creature-target retaliation (aggro-back). The
-/// armed profile (weapon-def reads `c.k/c.n/c.o/c.v/c.l`), the ranged types (2/3), the
-/// player-attacker cooldown adjust (`w[47]`), and the `n9 > 0` status-effect spawns are
-/// recorded boundaries / documented collapses. R8: all `int`; the HP is the packed short.
-fn compute_and_apply_damage(g: &mut Game, i6: usize, s: i32, slot: i32) -> i32 {
-    let attacker = g.canvas.npc_entities[i6].clone();
+/// `c.a:([I[I[I)I` — the melee/contact damage method: the creature swing runs it as
+/// `c.a(q[n], a.d[s], weapon)` (via [`apply_melee_attack`]) and the player swing as
+/// `c.a(w, q[C], weapon)` (via [`crate::world::player_move_tick`]). Takes the attacker row
+/// and target ref directly (the Java `int[]` args). Returns the attack cooldown (`col21`).
+/// Ports the UNARMED profile (`weapon slot < 0` ⇒ Java `nArray3 == null`): reach
+/// `n = def[29]` (a `0x20` creature) or 1024, damage-type `n5 = 5`, the player-attacker
+/// cooldown reduction (`w[47]`), and the fully-visible attacker/target stat reads. Gated by
+/// the reach probe [`crate::world::reachable_within`] (`a.a:([I[II)`), it computes the hit
+/// via [`attack_damage_value`] and applies it to the target's `col12` HP through
+/// [`apply_hp_damage`], plus the creature-target retaliation (aggro-back). The armed profile
+/// (weapon-def reads `c.k/c.n/c.o/c.v/c.l`), the ranged types (2/3), and the `n9 > 0`
+/// status-effect spawns are recorded boundaries / documented collapses. R8: all `int`.
+pub(crate) fn compute_and_apply_damage(
+    g: &mut Game,
+    attacker: &[i32],
+    target_ref: EntityRef,
+    slot: i32,
+) -> i32 {
     let def_id = attacker[11] as usize;
     if slot >= 0 {
         boundary!(
@@ -877,31 +885,35 @@ fn compute_and_apply_damage(g: &mut Game, i6: usize, s: i32, slot: i32) -> i32 {
     let n4 = 100i32;
     let n5 = 5i32;
     // int n7 = c.b(c.m(nArray), -1, n4);  — the cooldown (no RNG).
-    let n7 = attack_cooldown(attacker_stat_m(g, &attacker), -1, n4);
+    let mut n7 = attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
+    // 8800: `if ((nArray[3] & 0x10) != 0 && (n7 -= w[47]) < 10) n7 = 10;` — the
+    // player-attacker cooldown reduction (`w` is the global player record). Ported.
     if (attacker[3] & 0x10) != 0 {
-        boundary!(
-            "player-attacker cooldown adjust (n7 -= w[47]) — player combat is a later increment"
-        );
+        n7 = n7.wrapping_sub(g.canvas.player_state[47]);
+        if n7 < 10 {
+            n7 = 10;
+        }
     }
-    let target_ref = g.world.entities[s as usize];
     let target = crate::world::entity_row(g, target_ref).clone();
     // if (a.a(nArray, nArray2, n)) { … damage … }
-    if crate::world::reachable_within(g, &attacker, &target, n) {
-        let n6 = offense_by_type(g, n5, &attacker); // c.a(n5, nArray)
+    if crate::world::reachable_within(g, attacker, &target, n) {
+        let n6 = offense_by_type(g, n5, attacker); // c.a(n5, nArray)
         let n8 = armor_by_type(g, n5, &target); // c.b(n5, nArray2)
-        let bl = (attacker[3] & 0x10) != 0; // attacker is the player (false for a creature)
+        let bl = (attacker[3] & 0x10) != 0; // attacker is the player (true on a player swing)
                                             // int n9 = c.a(c.f(nArray), c.m(nArray), n6, c.i(nArray), n8, n2, n3, bl);
         let n9 = attack_damage_value(
             g,
-            attacker_stat_f(g, &attacker),
-            attacker_stat_m(g, &attacker),
+            attacker_stat_f(g, attacker),
+            attacker_stat_m(g, attacker),
             n6,
-            attacker_stat_i(g, &attacker),
+            attacker_stat_i(g, attacker),
             n8,
             n2,
             n3,
             bl,
         );
+        // 8826-8834: the hit/miss SOUNDS (player `HG.m(18/19)`, creature-target
+        // `HG.m(22)`) are collapsed (the sound bank is unmodeled, D35).
         // n5 == 5 ⇒ the melee (not the ranged 2/3) branch; the hit/miss `HG.m` sounds are
         // collapsed. The creature-target retaliation (aggro-back) — 0x20 target with a free
         // or stale link — points the target at its attacker before the damage lands.
@@ -910,7 +922,7 @@ fn compute_and_apply_damage(g: &mut Game, i6: usize, s: i32, slot: i32) -> i32 {
                 || ((target[26] & 0xFFFF) as i16 as i32) < 3)
         {
             let self_id = (attacker[2] & 0xFFFF) as i16 as i32;
-            let combat_tile = crate::world::entity_combat_tile(g, &attacker);
+            let combat_tile = crate::world::entity_combat_tile(g, attacker);
             if (g.canvas.npc_defs[target[11] as usize][13] & 0x80) != 0 {
                 // c.a((short) target[2] hi, true) — the linked-creature anim (collapsed, D35).
             }
@@ -921,7 +933,7 @@ fn compute_and_apply_damage(g: &mut Game, i6: usize, s: i32, slot: i32) -> i32 {
             t[26] = 10;
         }
         // c.a(n9, nArray2, nArray) — apply n9 to the target's col12 HP.
-        apply_hp_damage(g, n9, target_ref, &attacker);
+        apply_hp_damage(g, n9, target_ref, attacker);
         // The `n9 > 0` weapon status-effect spawns (poison/fire over the unmodeled weapon
         // flags) are absent for an unarmed hit — collapsed (D35).
     }
@@ -930,9 +942,9 @@ fn compute_and_apply_damage(g: &mut Game, i6: usize, s: i32, slot: i32) -> i32 {
 
 /// `c.a:(IIIIIIIZ)I` — the melee hit value. A hit roll ([`hit_roll`], `c.a:(II)`) gates it;
 /// on a hit the base is a uniform draw between the min/max curves ([`damage_lo`]/[`damage_hi`],
-/// `c.a`/`c.c:(III)`) minus the target armour `n5`, floored at 1. The player-attacker
-/// bonus/crit tail (`w[48..50]`, the doubling crit `c.a:(IIII)`, and the `DeviceControl`
-/// vibra) is a recorded boundary — every z8-tree attacker is a creature (`bl == false`).
+/// `c.a`/`c.c:(III)`) minus the target armour `n5`, floored at 1. The player swing (`bl`)
+/// adds the flat bonus `w[48..50]`, and on a crit ([`crit_roll`], `c.a:(IIII)`) doubles the
+/// hit (floored at 10); the crit's `DeviceControl` vibra is a host effect (collapsed).
 /// R8: `wrapping_*`; the RNG is the seeded shell `HG.b`/`HG.e`.
 #[allow(clippy::too_many_arguments)]
 fn attack_damage_value(
@@ -940,9 +952,9 @@ fn attack_damage_value(
     n: i32,
     n2: i32,
     n3: i32,
-    _n4: i32,
+    n4: i32,
     n5: i32,
-    _n6: i32,
+    n6: i32,
     n7: i32,
     bl: bool,
 ) -> i32 {
@@ -954,13 +966,23 @@ fn attack_damage_value(
     let lo = damage_lo(n, n3, n7);
     let hi = damage_hi(n, n3, n7);
     let mut n10 = crate::shell_random::random_in_range(g, lo, hi); // HG.b(lo, hi)
+                                                                   // 8725-8729: the player-attacker flat damage bonus (w[48] + w[49] + w[50]).
     if bl {
-        boundary!(
-            "player-attacker damage bonus + crit (w[48..50], c.a(IIII) doubling, vibra) — \
-             player combat is a later increment"
-        );
+        let w = &g.canvas.player_state;
+        n10 = n10
+            .wrapping_add(w[48])
+            .wrapping_add(w[49])
+            .wrapping_add(w[50]);
     }
     n10 = n10.wrapping_sub(n5); // subtract the target armour
+                                // 8731-8744: the player-attacker CRIT — on a crit roll double the hit (floored at
+                                // 10); the `HG.b(3)` DeviceControl vibra is a host effect, collapsed (D35-style).
+    if bl && crit_roll(g, n6.wrapping_add(n4), n, n2, n3) {
+        n10 = n10.wrapping_shl(1);
+        if n10 < 10 {
+            n10 = 10;
+        }
+    }
     if n10 < 1 {
         n10 = 1;
     }
@@ -971,8 +993,9 @@ fn attack_damage_value(
 /// short), returning whether the target just died. A `0x10` player target is guarded by
 /// the godmode flag `v` (modelled as the constant `false` — the debug toggle is
 /// unreachable in play); a `0x20` creature target always takes it and clears its
-/// `col13 & 8`. The attacker-is-player kill XP/quest grant is a recorded boundary (player
-/// combat is later). R8: `wrapping_sub`, the `(short) … & 0xFFFF` repack.
+/// `col13 & 8`. The attacker-is-player kill XP/quest grant is COLLAPSED (D42 — the reward
+/// table `c.a([I)[I` and stat-grant `c.a(25,…)` are unmodeled). R8: `wrapping_sub`, the
+/// `(short) … & 0xFFFF` repack.
 fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]) -> bool {
     let mut died = false;
     let target_flags = crate::world::entity_row(g, target_ref)[3];
@@ -998,11 +1021,14 @@ fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]
                               // c.d(ae) death/hit sound — collapsed (D35).
         }
     }
+    // 8695-8698: `if (nArray2 != null && bl && attacker==player && target==creature)
+    // { c.a(25, c.a(nArray)[12], true, false, w); }` — the player-kill XP/quest grant.
+    // COLLAPSED (D42): the reward table `c.a([I)[I` and the stat-grant `c.a(25,…)` (the
+    // same HP-regen / level-up front still a boundary in player_move_tick) are unmodeled,
+    // so the player's XP is not credited this increment. The observable kill and the
+    // update_npcs despawn proceed; the skipped grant is a recorded consequence (D29/D32).
     if died && (attacker[3] & 0x10) != 0 && (target_flags & 0x20) != 0 {
-        boundary!(
-            "player-attacker kill XP/quest grant (c.a(nArray) + trigger c.a(25,…)) — \
-             player combat is a later increment"
-        );
+        // player XP/quest grant collapsed — no player-stat mutation this increment.
     }
     died
 }
@@ -1133,9 +1159,26 @@ fn hit_roll(g: &mut Game, n: i32, n2: i32) -> bool {
     chance > crate::shell_random::random_below(g, 100)
 }
 
+/// `c.a:(IIII)I` — the crit chance: `(30·n + 2·n2 + 2·n3 + 3·n4) / 30`. Java `int`
+/// division truncates toward zero, matching Rust `/`. No RNG.
+fn crit_chance(n: i32, n2: i32, n3: i32, n4: i32) -> i32 {
+    let t = n
+        .wrapping_mul(30)
+        .wrapping_add(n2.wrapping_mul(2))
+        .wrapping_add(n3.wrapping_mul(2))
+        .wrapping_add(n4.wrapping_mul(3));
+    t / 30
+}
+
+/// `c.a:(IIII)Z` — the crit roll: `crit_chance(..) > HG.e(100)`. Only the player swing
+/// (`bl`) rolls it (the `z8` creature tree never sets `bl`).
+fn crit_roll(g: &mut Game, n: i32, n2: i32, n3: i32, n4: i32) -> bool {
+    crit_chance(n, n2, n3, n4) > crate::shell_random::random_below(g, 100)
+}
+
 /// `c.b:(II)I` — the four-way facing from a `(dx, dy)` delta: 1 = east, 3 = west,
 /// 0 = north, 2 = south. Uses `c.a(int)` (abs, with the Java `n <= 0 ⇒ -n` shape).
-fn direction_from_delta(n: i32, n2: i32) -> i32 {
+pub(crate) fn direction_from_delta(n: i32, n2: i32) -> i32 {
     if abs_i(n) >= abs_i(n2) {
         if n < 0 {
             return 3;
