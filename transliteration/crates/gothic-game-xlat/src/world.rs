@@ -3496,10 +3496,10 @@ pub fn player_move_tick(g: &mut Game) {
                     (i10 & 0xFFFF) as i16 as i32,
                     ishr(i10 & MASK_HI, 16) as i16 as i32,
                 );
-                let bl4 = crate::canvas::fire_triggers(g, 8, nx, ny, ox, oy, false); // a(8,..)
-                let bl5 = crate::canvas::fire_triggers(g, 13, nx, ny, ox, oy, false); // a(13,..)
+                let bl4 = crate::canvas::dispatch_trigger(g, 8, nx, ny, ox, oy, false); // a(8,..)
+                let bl5 = crate::canvas::dispatch_trigger(g, 13, nx, ny, ox, oy, false); // a(13,..)
                 let bl6 = g.canvas.player_state[11] == 0
-                    && crate::canvas::fire_triggers(g, 18, nx, ny, 0, 0, false); // w[11]==0 && a(18,..)
+                    && crate::canvas::dispatch_trigger(g, 18, nx, ny, 0, 0, false); // w[11]==0 && a(18,..)
                 if !bl6 {
                     g.canvas.hud_action_id = -1; // Q = -1
                 }
@@ -3778,7 +3778,7 @@ fn build_table_v(g: &mut Game) {
 /// region-music zone, `pending_teleport`, `paused`) are ported.
 fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 50; // b.f96a = 50 (twice)
-    build_player_spawn(g, n2, n3); // c.m71f(i2, i3)
+    teleport_player(g, n2, n3); // c.m71f(i2, i3)
     build_npc_states(g); // c.m75e()
     build_region_track(g); // a.l()
     build_render_progress(g); // c.a(true, 50, 75)
@@ -3825,7 +3825,7 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
 /// facing `w[30]`, reset the combat locks, run the per-entity animation/inventory
 /// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
 /// the movement path positions the player explicitly; the setter block is unmodeled.
-/// `c.m71f:(II)V` — `build_player_spawn`. Position the player at the map spawn tile
+/// `c.m71f:(II)V` — `teleport_player`. Position the player at the map spawn tile
 /// `(n2, n3)` and (re)link it into the entity grid there. Ported slice: the pixel
 /// position `w[4]/w[5] = (tile << 12) + 2048`, the combat/target resets (`ae`/`C` = -1,
 /// `attack_cooldown` = -1, `auto_target_suppressed` = true), and the `place_entity`
@@ -3835,7 +3835,7 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
 /// New-Game path, so the block is inert — and the composed-character model init
 /// (`c.d/e/i/b/a` setters + the equipment loops + the walk-anim `m95f`), which reads
 /// the unmodeled model tables. Numeric shape `[ishl, iadd, ishl, iadd]`.
-fn build_player_spawn(g: &mut Game, n2: i32, n3: i32) {
+fn teleport_player(g: &mut Game, n2: i32, n3: i32) {
     g.canvas.player_state[4] = (n2.wrapping_shl(12)).wrapping_add(2048); // w[4] = (i2 << 12) + 2048
     g.canvas.player_state[5] = (n3.wrapping_shl(12)).wrapping_add(2048); // w[5] = (i3 << 12) + 2048
                                                                          // if (a.e >= 0) { w[30] = a.e; a.e = -1; } — a.e dormant (-1), collapsed (D28).

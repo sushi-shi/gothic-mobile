@@ -431,40 +431,40 @@ pub fn update_by_state(g: &mut Game) {
 
 /// `c.ag` case 6 — the in-world per-frame step, under the HUD/menu guard
 /// (`!hud_overlay_active || current_menu_id > 17`). Runs, in order: `L()`
-/// ([`run_active_triggers`], the active-trigger script driver), the AI sim `w()`
+/// ([`run_scripts`], the active-trigger script driver), the AI sim `w()`
 /// ([`crate::npc::update_npcs`], gated by no active message box / conversation),
 /// **`Z()` = [`crate::world::player_move_tick`]**, then the per-frame world builders
-/// `k()`/`x()`/`i()`/`p()` ([`build_camera`], [`update_projectiles`],
-/// [`update_temp_effects`], [`update_status_effects`]). On the common walk/fight path
+/// `k()`/`x()`/`i()`/`p()` ([`update_camera`], [`update_projectiles`],
+/// [`update_particles`], [`update_spells`]). On the common walk/fight path
 /// none of these reach a boundary — the trigger/projectile/status drivers no-op over a
-/// fresh world's inactive tables, and the camera + the temp-effect expiry run their
+/// fresh world's inactive tables, and the camera + the particle-timer expiry run their
 /// ported bodies — so a running game advances a full frame through here.
 fn world_step(g: &mut Game) {
     if !g.shell.hud_overlay_active || g.shell.current_menu_id > 17 {
-        run_active_triggers(g); // c.L()
+        run_scripts(g); // c.L()
         if !g.canvas.in_message_box && !g.canvas.in_conversation {
             // Java `void`; the returned per-tick stats are a test-only decomposition.
             let _ = crate::npc::update_npcs(g); // c.w()
         }
         crate::world::player_move_tick(g); // c.Z()
-        build_camera(g); // c.k()
+        update_camera(g); // c.k()
         update_projectiles(g); // c.x()
-        update_temp_effects(g); // c.i()
-        update_status_effects(g); // c.p()
+        update_particles(g); // c.i()
+        update_spells(g); // c.p()
     }
 }
 
-/// `c.L:()V` — `run_active_triggers`. When the loaded map has triggers
+/// `c.L:()V` — `run_scripts`. When the loaded map has triggers
 /// (`triggers`/`c.t` non-empty), walk the four active script slots (`active_scripts`/
 /// `c.k`) top-down (`for n = 4; --n >= 0`) and run the trigger byte-script
-/// ([`run_trigger_script`], `c.g([I,I)`) for every armed slot (`col0 != 0`). A fresh
+/// ([`run_script_action`], `c.g([I,I)`) for every armed slot (`col0 != 0`). A fresh
 /// world arms no slot, so nothing runs. Shape `[]` (the driver; the interpreter's
 /// arithmetic is behind the boundary).
-fn run_active_triggers(g: &mut Game) {
+fn run_scripts(g: &mut Game) {
     if !g.canvas.triggers.is_empty() {
         for n in (0..4usize).rev() {
             if g.canvas.active_scripts[n][0] != 0 {
-                run_trigger_script(g, n as i32); // c.g(k[n], n)
+                run_script_action(g, n as i32); // c.g(k[n], n)
             }
         }
     }
@@ -474,24 +474,24 @@ fn run_active_triggers(g: &mut Game) {
 /// trigger's byte-script (`b[k[n][2]]`) that drives dialogue, spawns, world edits, and
 /// the rest of the deep `c` sim. Reached only once a trigger has fired (an armed
 /// `active_scripts` slot) — a recorded boundary for the scripting increment.
-fn run_trigger_script(_g: &mut Game, _n: i32) -> ! {
+fn run_script_action(_g: &mut Game, _n: i32) -> ! {
     boundary!(
         "c.g([I,I) trigger script interpreter: the opcode switch over the c.b byte-script (deep c sim)"
     )
 }
 
-/// `c.a:(IIIIIZ)Z` — `fire_triggers`. Scan the trigger table (`triggers`, `c.t`) for a
+/// `c.a:(IIIIIZ)Z` — `dispatch_trigger`. Scan the trigger table (`triggers`, `c.t`) for a
 /// trigger of type `n` whose region the entity's move (from tile `(n4, n5)` to
 /// `(n2, n3)`) crosses, and ARM a free active-script slot (`active_scripts`, `c.k`) for
 /// each match: the enter (`8`), leave (`13`), region (`18`), and exact-cell (default)
 /// predicates. When `bl` is set (only the menu/script-driven callers), the armed slot's
-/// script is run immediately ([`run_trigger_script`], the deep interpreter — a
+/// script is run immediately ([`run_script_action`], the deep interpreter — a
 /// boundary); the movement post-move scan passes `bl = false`, so it only arms and never
 /// reaches the interpreter (the armed slot runs on a later frame through
-/// [`run_active_triggers`]). Early-returns false for a dead / no-trigger entity
+/// [`run_scripts`]). Early-returns false for a dead / no-trigger entity
 /// (`w[3] & 0x800000` or `(short)w[12] <= 0`). Returns whether any trigger armed. Shape
 /// all `iand/ishr/i2s`.
-pub(crate) fn fire_triggers(
+pub(crate) fn dispatch_trigger(
     g: &mut Game,
     n: i32,
     n2: i32,
@@ -556,7 +556,7 @@ pub(crate) fn fire_triggers(
         g.canvas.active_scripts[slot][4] = 0;
         g.canvas.active_scripts[slot][9] = 16;
         if bl {
-            run_trigger_script(g, n7); // c.g(nArray2, n7) — the interpreter (boundary)
+            run_script_action(g, n7); // c.g(nArray2, n7) — the interpreter (boundary)
         }
         bl2 = true;
     }
@@ -600,7 +600,7 @@ fn update_projectile_row(_g: &mut Game, _i: usize) -> ! {
     )
 }
 
-/// `c.i:()V` — `update_temp_effects`. Tick every temporary-effect row of `table_o`
+/// `c.i:()V` — `update_particles`. Tick every active particle row of `table_o`
 /// (`c.o`), skipping the spent (`col3 & 0x10000`) rows: decrement the dwell timer
 /// (`col10`) and, when it expires (`<= 0`), flag the row spent (`|= 0x10000`) and
 /// unplace it ([`crate::world::place_entity`] `(row, -1, -1)` — unlink if linked, pack
@@ -608,7 +608,7 @@ fn update_projectile_row(_g: &mut Game, _i: usize) -> ! {
 /// an expired (-1) timer per row, so the first frame flags and unplaces them all. The
 /// per-kind effect switch (`col11`, the active `c.f`/`c.a` bodies) is a recorded
 /// boundary reached only while a timer is still positive. Shape `[isub]`.
-fn update_temp_effects(g: &mut Game) {
+fn update_particles(g: &mut Game) {
     for i in 0..g.canvas.table_o.len() {
         if g.canvas.table_o[i][3] & 0x10000 != 0 {
             continue;
@@ -633,18 +633,18 @@ fn update_temp_effects(g: &mut Game) {
 
 fn update_temp_effect_row(_g: &mut Game, _i: usize) -> ! {
     boundary!(
-        "c.i temp-effect body: the col-11 effect switch (c.f/c.a) reaches the deep c sim (a later increment)"
+        "c.i particle body: the col-11 particle-kind switch (c.f/c.a) reaches the deep c sim (a later increment)"
     )
 }
 
-/// `c.p:()V` — `update_status_effects`. Advance every active spell/status row of
+/// `c.p:()V` — `update_spells`. Advance every active spell row of
 /// `table_v` (`c.f244v`), skipping the inactive rows (`col6 == -1`). A fresh world
-/// builds `table_v` with every row inactive, so nothing advances; the per-status body —
+/// builds `table_v` with every row inactive, so nothing advances; the per-spell body —
 /// the damage/heal application (`c.a`), the range check (`a.a`), and the reads over
 /// `def_u`/`player_state[13]` — is a recorded boundary reached only for a live status
 /// effect. Shape `[]` (the driver). (`table_v` is the `c.f244v` build table `build_table_v`
 /// seeds `col6 == -1`; distinct from the `c.v` active-spell table, same obfuscated letter.)
-fn update_status_effects(g: &mut Game) {
+fn update_spells(g: &mut Game) {
     for i in 0..g.canvas.table_v.len() {
         if g.canvas.table_v[i][6] == -1 {
             continue;
@@ -655,11 +655,11 @@ fn update_status_effects(g: &mut Game) {
 
 fn update_status_effect_row(_g: &mut Game, _i: usize) -> ! {
     boundary!(
-        "c.p status body: the damage/heal application (c.a) over the unmodeled status tables (a later increment)"
+        "c.p spell body: the damage/heal application (c.a) over the unmodeled spell tables (a later increment)"
     )
 }
 
-/// `c.k:()V` — `build_camera` (collapsed no-op, D40). Recompute the smoothed camera
+/// `c.k:()V` — `update_camera` (collapsed no-op, D40). Recompute the smoothed camera
 /// (`camera_x`/`camera_y`) toward the player, or toward the midpoint with the locked
 /// combat target (`combat_target`), clamped to the map bounds — 78 lines of fixed-point
 /// smoothing plus the overworld top margin. This is pure render-camera state: nothing
@@ -670,11 +670,11 @@ fn update_status_effect_row(_g: &mut Game, _i: usize) -> ! {
 /// `alloc_camera_tile_buffer`), leaving the camera at its build-time origin. It is a
 /// recorded deviation, **not** a boundary — the frame runs; the faithful camera-follow
 /// (and its `c.F`/`c.f` target pair + the `c.a` abs helper) is increment 25's.
-fn build_camera(_g: &mut Game) {
+fn update_camera(_g: &mut Game) {
     // c.k() camera-follow smoothing — collapsed no-op (D40); see the doc above.
 }
 
-/// `c.z:()V` — `reset_player_and_inventory`. The New-Game character reset (the first
+/// `c.z:()V` — `alloc_core_arrays`. The New-Game character reset (the first
 /// half of [`crate::shell_menu::menu_action`] case 1): reallocate the player record
 /// (`w = new int[55]`), the six-category inventory (`a = new int[6][15][]`, per-category
 /// slot widths `[9, 9, 7, 8, 6, 6]`), and the progress bitmask (`D = new int[23]`), then
@@ -683,7 +683,7 @@ fn build_camera(_g: &mut Game) {
 /// reallocates them fresh. The `s = new int[19][4]` quest/dialogue-state table (`c.s:[[I`,
 /// distinct from `enemies_killed_mask` `c.s:[I`) is unmodeled — collapsed (D28: nothing
 /// ported reads it on the walk path). Shape `[]`.
-pub fn reset_player_and_inventory(g: &mut Game) {
+pub fn alloc_core_arrays(g: &mut Game) {
     g.canvas.player_state = vec![0i32; 55]; // w = new int[55]
     let widths = [9usize, 9, 7, 8, 6, 6];
     g.canvas.inventory = widths.iter().map(|&wd| vec![vec![0i32; wd]; 15]).collect();
@@ -1000,13 +1000,13 @@ mod tests {
                 r
             })
             .collect();
-        update_temp_effects(&mut g);
+        update_particles(&mut g);
         for row in &g.canvas.table_o {
             assert_ne!(row[3] & 0x10000, 0, "the expired row is flagged spent");
             assert_eq!(row[0], -1, "unplaced: col0 = pack(-1, -1) = -1");
         }
         // A second frame: every row is now skipped (0x10000) — no panic, no change.
-        update_temp_effects(&mut g);
+        update_particles(&mut g);
         assert!(g.canvas.table_o.iter().all(|r| r[10] == -2));
     }
 
@@ -1022,7 +1022,7 @@ mod tests {
         let mut r = vec![0i32; 13];
         r[10] = 5; // a live dwell timer (> 0 after the decrement)
         g.canvas.table_o = vec![r];
-        update_temp_effects(&mut g);
+        update_particles(&mut g);
     }
 
     #[test]
@@ -1050,7 +1050,7 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.table_v = vec![vec![-1i32; 11]]; // col6 = -1 (inactive)
-        update_status_effects(&mut g); // no panic
+        update_spells(&mut g); // no panic
     }
 
     #[test]
@@ -1061,7 +1061,7 @@ mod tests {
         let mut r = vec![-1i32; 11];
         r[6] = 5; // col6 != -1 (active)
         g.canvas.table_v = vec![r];
-        update_status_effects(&mut g);
+        update_spells(&mut g);
     }
 
     #[test]
@@ -1071,7 +1071,7 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.active_scripts[0][0] = 1; // armed
-        run_active_triggers(&mut g); // triggers empty → no panic
+        run_scripts(&mut g); // triggers empty → no panic
     }
 
     #[test]
@@ -1083,7 +1083,7 @@ mod tests {
         class_init_all(&mut g);
         g.canvas.triggers = vec![vec![0i32; 7]]; // non-empty
         g.canvas.active_scripts[0][0] = 1; // armed
-        run_active_triggers(&mut g);
+        run_scripts(&mut g);
     }
 
     #[test]
@@ -1093,7 +1093,7 @@ mod tests {
         class_init_all(&mut g);
         g.canvas.camera_x = 123;
         g.canvas.camera_y = 456;
-        build_camera(&mut g);
+        update_camera(&mut g);
         assert_eq!(g.canvas.camera_x, 123);
         assert_eq!(g.canvas.camera_y, 456);
     }
@@ -1104,7 +1104,7 @@ mod tests {
     fn new_game_reset_builds_the_start_character() {
         let mut g = Game::default();
         class_init_all(&mut g);
-        reset_player_and_inventory(&mut g); // c.z()
+        alloc_core_arrays(&mut g); // c.z()
         init_new_game_player(&mut g); // c.l()
 
         assert_eq!(g.canvas.player_state.len(), 55);

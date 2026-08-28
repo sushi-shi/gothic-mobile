@@ -1757,6 +1757,94 @@ methods: `crit_roll`, `crit_chance` (479 named).
   `-D warnings`, `cargo fmt --check`, `just numeric-shape`, `just symbols` (479 named), and
   `python3 tools/originals/verify.py` all pass.
 
+## Increment 24 (Phase 3)
+
+**THE GAME LOOP IS RUNTIME-LIVE — New Game → walk/fight through `main_loop_tick`.**
+The frame-drive entry `main_loop_tick` (`c.run`, one tick) now services input, updates
+the world, flushes deferred sound, and paints — end-to-end, with no `boundary!()` on the
+common walk/fight path. Selecting New Game from the real main menu spawns the load task,
+the loop pumps it (the New-Game `b.run` over the real `d`), and the constructed map-13
+world runs live frames: the player walks, a creature acquires + attacks, and the composed
+canvas paints a non-blank world each frame. This retires the `main_loop_tick` tail, the
+state-6 `world_step` builder boundaries (`c.L/k/x/i/p`), the player-tick HP-regen +
+post-move-trigger boundaries, and wires the New-Game menu arm.
+
+### Loop live? YES — the common path is boundary-free
+
+| Piece | Source | Status | Notes |
+| --- | --- | --- | --- |
+| `main_loop_tick` | `c.run` (one tick) | ported | **Signature changed (D40): `main_loop_tick(g, gfx, clock)`.** Pumps the spawned load thread (D6), `process_input_actions`, `update_by_state`, `if (HG.b) flush_deferred_sound`, then the owed paint (`crate::world_paint::paint`). Pacing + frame-counter wrap = host no-ops (the `d.run` pattern), not a boundary. |
+| `paint` | `c.paint:(Graphics)V` | ported | The composed canvas paint: `render_frame` (`c.f`) then, under `hud_overlay_active`, `paint_menu` (`HG.a`) + the quick-menu / message-box overlay boundaries. Paints the state-5 menu and the state-6 world uniformly. |
+| `run_scripts` | `c.L:()V` | ported | The active-trigger driver: for each armed `active_scripts` slot run `run_script_action` (`c.g`, the interpreter — a boundary reached only when a slot is armed). A fresh world arms none. |
+| `update_projectiles` | `c.x:()V` | ported | Driver over `table_j`; skips spent rows. The per-projectile body is a boundary reached only for a live projectile (fresh: all spent). |
+| `update_particles` | `c.i:()V` | ported | Driver over `table_o`; decrements each dwell timer and, at 0, flags spent + unplaces (`place_entity(-1,-1)`). A fresh world expires all inactive slots on frame 1. The active per-kind switch is a boundary. |
+| `update_spells` | `c.p:()V` | ported | Driver over `table_v`; skips inactive (`col6 == -1`). The per-spell body is a boundary reached only for a live spell (fresh: all inactive). |
+| `update_camera` | `c.k:()V` | collapsed no-op (D40) | The 78-line fixed-point camera-follow (+ its `c.F`/`c.f` target pair). Pure render-camera state; `render_world` paints from wherever the camera stands, so the frame is non-blank either way. A recorded deviation (not a boundary) — the faithful camera-follow is increment 25. |
+| `apply_stat_delta` | `c.a:(IIZZ[I)V` | ported | The stat-apply switch + shared apply body (pure arithmetic). Wires the player-tick periodic HP regen (`a(1, hpStep, true, false, w)`), retiring that boundary. |
+| `dispatch_trigger` | `c.a:(IIIIIZ)Z` | ported | The tile-cross trigger scan: arms matching `active_scripts` slots (`bl=false` from the post-move scan never runs the interpreter). Wires the player-tick post-move scan (`a(8/13/18,..)`). |
+| `overworld_random_encounter` | `c.e:()Z` | ported (guard) + boundary | `if (w[11] != 0) return false;` — inert on any real level map; the overworld encounter body is a boundary. |
+| `teleport_player` | `c.f:(II)V` (jadx `m71f`) | ported (position slice) + collapse | Position the player at the spawn tile + `place_entity`, resetting the combat targets. The composed-character model init + the `a.e` facing override collapse (D28). Fixes the New-Game spawn (the player lands on the real start tile). |
+
+### New Game done vs boundary
+
+| Piece | Source | Status | Notes |
+| --- | --- | --- | --- |
+| `menu_action` New Game | `HG.q:(I)V` case 1 | ported | Clear the menu overlay (`game_in_progress = true`, `hud_overlay_active = false`, `menu_flags = 0`, `menu_selected_index = -1`), `reset_key_release_state`, `alloc_core_arrays` (`c.z`) + `init_new_game_player` (`c.l`, start map 13 / HP `0x320032` / spawn (7,3)), `configure_map_load(13,7,3,false)`, and arm `load_task_active` (Java `new Thread(c.a).start()`, pumped by `main_loop_tick`). |
+| `menu_action` Play row | `HG.q:(I)V` case 31 | ported | Resume-or-New-Game: a save opens the load submenu; no save delegates to case 1. The default-selected main-menu row. |
+| `menu_action` back/close | `HG.q:(I)V` case 6/11 | ported | `menu_back` / clear the overlay. |
+| `alloc_core_arrays` | `c.z:()V` | ported | Reallocate `player_state` (`w = new int[55]`), the six-category inventory, `progress_mask_d`, and null the per-level bitmask tables. The `s = new int[19][4]` quest/dialogue table collapses (D28, unmodeled). |
+| `init_new_game_player` | `c.l:()V` | ported | Fill `w` with -1 then the starting-character constants (position, HP, stats, level 1, start map 13); clear the inventory. |
+| `engine_build` | `c.S:()V` | still a boundary | The **boot-time** renderer/audio engine build, reached only from `boot_engine`'s case 1 (`c.S/s/init_audio/load_sprite_frame(159)`). NOT on the New-Game path — New Game is `menu_action → b.run → load_map → build_level`, all live — so this stays the boot-render increment's boundary (it is the sprite-atlas / renderer init the host already supplies to drive the paint). |
+| `menu_action` other arms | `HG.q:(I)V` 30/39/2/… | boundary | Continue / map-change (saved-spawn), settings / inventory / container / dialogue, exit — reach the unported `c` sim / unmodeled screens. |
+
+### Surviving boundaries on non-common paths (all precise, off the walk)
+
+`run_script_action` (`c.g`, the trigger interpreter, run only for an armed slot); the
+per-projectile / per-particle-kind / per-spell active bodies; the player-tick level-clear
+(`(short)w[12] <= 0`), level-up (`f(w[18]) <= w[17]`), and interaction (`p(w) ∈ 8..=11`)
+branches; the world-step `L`-armed script + the menu-open / pause / dialogue / message /
+inventory input sub-arms; the `Y` fire (`a(65)`) use/interact arm; `engine_build`.
+
+### New owner fields (R4) + names
+
+`GameShell` gained `game_in_progress` (`HG.e:Z`) — **promoted to `symbols.toml`** (medium).
+`GameCanvas` gained the host field `load_task_active` (models the load `Thread`; behavioral,
+not a Java static). `class_init_c` allocates `active_scripts` (`c.k = new int[4][20]`).
+Newly named in `symbols.toml`: `apply_stat_delta` (`c.a:(IIZZ[I)V`), `overworld_random_encounter`
+(`c.e:()Z`); the rest of the increment's methods (`run_scripts`/`update_projectiles`/
+`update_particles`/`update_spells`/`update_camera`/`dispatch_trigger`/`teleport_player`/
+`alloc_core_arrays`/`init_new_game_player`/`run_script_action`) reuse the Phase-2
+pre-mapped semantic names. `place_entity` is now `pub(crate)`. `validate_symbols --check`
+= **482** named members.
+
+### Increment 24 verification
+
+- **THE HEADLINE (real build, `_originals`)** `tests/game_loop_live.rs`
+  `new_game_walks_live_through_main_loop_tick`: boot to the real main menu (state 5) →
+  feed New Game through the real input path (`keyPressed(FIRE)` → `process_input_actions`
+  → `select_menu_row` → `menu_action(31 → 1)`) → the loop pumps `b.run` and enters map 13
+  → hold `KEY_RIGHT`: the player WALKS (`player_state[4]` advances) and the composed paint
+  is a non-blank world (≥ 3 colours) — all through `main_loop_tick`, no boundary.
+- **THE HEADLINE (creature, `_originals`)** `a_creature_updates_live_through_main_loop_tick`:
+  over a real-world build, an idle unarmed creature adjacent to the player ACQUIRES it (its
+  AI link/waypoint advance) and the melee sim lowers the player's HP across the loop frames,
+  no boundary. **R3**: an identical no-tick world neither acquires nor damages.
+- **Builder + New-Game units** (`canvas.rs`): `update_particles` expires a fresh `table_o`;
+  `update_projectiles`/`update_spells`/`run_scripts` no-op on inactive tables and **R3**
+  reach their boundary on an active row (should-panic controls); `alloc_core_arrays` +
+  `init_new_game_player` build the start character (map 13, HP > 0). `menu_action` case 1
+  arms the load task; case 30 is still a boundary.
+- `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just symbols`
+  (**482** named), `just numeric-shape`, `python3 tools/originals/verify.py`, and
+  `just native-smoke` all pass.
+
+### Deviations recorded this increment
+
+- **D40** — `main_loop_tick` takes `(g, gfx, clock)` (the single frame-drive entry; the
+  native host adopts it); the load thread is host-pumped to completion within the spawning
+  frame (the state-3 loading frames are not separately painted); `update_camera` (`c.k`) is
+  a collapsed no-op (camera-follow deferred to increment 25).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2148,6 +2236,19 @@ core stays hermetic; the two oracle tests fail loudly if `_originals` is absent
 count-perturbation and distinct-map mismatch.
 
 ## Next increment
+
+Increment 24 made the GAME LOOP RUNTIME-LIVE: `main_loop_tick` drives a full frame end-to-end,
+New Game (menu → `b.run`) constructs and enters map 13, and the player walks / a creature
+fights through the loop with no boundary on the common path. **Increment 25 should tackle,
+in order:** (1) **`update_camera` (`c.k`)** — the faithful 78-line camera-follow (its `c.F`/`c.f`
+target pair + `c.a` abs), so the view tracks the player (collapsed to a no-op in inc-24, D40);
+(2) **the HUD** (`c.a:(Graphics)V` + the overlay chrome `c.b(Graphics,I)`/`c.i`/`c.l`/`c.u`,
+collapsed no-ops in the paint since inc-20) — the health/action bars over the world; (3) the
+**pause / message-box / dialogue / inventory screens** the `main_loop_tick` input sub-arms and
+the `c.paint` overlay boundaries reach (`Y`'s `af`/`U`/`B`/`y()`/`ae` handlers, `menu_action`'s
+Continue/settings/inventory arms, and `render_frame`'s pause overlay). The `c.g` trigger-script
+interpreter (`run_script_action`) — the dialogue/event scripting the armed triggers run — is the
+gateway to the game's story beats and pairs naturally with the dialogue screen.
 
 Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
 (`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC

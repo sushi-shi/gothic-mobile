@@ -742,7 +742,7 @@ pub fn menu_back(g: &mut Game) {
 /// this increment): clear the menu overlay (`game_in_progress = true`,
 /// `hud_overlay_active = false`, `menu_flags = 0`, `menu_selected_index = -1`), reset
 /// the key-release edges ([`crate::canvas::reset_key_release_state`], `c.A`), reset the
-/// character ([`crate::canvas::reset_player_and_inventory`] `c.z` +
+/// character ([`crate::canvas::alloc_core_arrays`] `c.z` +
 /// [`crate::canvas::init_new_game_player`] `c.l`), configure the fresh-map load
 /// (`configure_map_load(map = 13, spawn = (7, 3), use_saved_spawn = false)`), and
 /// **spawn the load task** — modeled by arming [`crate::game::Canvas::load_task_active`]
@@ -762,7 +762,7 @@ pub fn menu_action(g: &mut Game, i2: i32) {
             g.shell.menu_flags = 0; // HG.v = 0
             g.shell.menu_selected_index = -1; // HG.j = -1
             crate::canvas::reset_key_release_state(g); // c.A()
-            crate::canvas::reset_player_and_inventory(g); // c.z()
+            crate::canvas::alloc_core_arrays(g); // c.z()
             crate::canvas::init_new_game_player(g); // c.l()
             crate::level_load_task::configure_map_load(g, 13, 7, 3, false); // c.a.a(HG.a, 13, 7, 3, false)
             g.canvas.load_task_active = true; // new Thread(c.a).start()

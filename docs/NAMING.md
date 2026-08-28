@@ -370,6 +370,19 @@ Port bottom-up so a callee is always already ported; consult
   and the player swing (`c.a(w,q[C],…)`) share one owner (R4); `direction_from_delta`
   (`facing`, `c.b:(II)I`) is reused for the player's swing facing. `validate_symbols --check`
   = **479** named members.
+- **Increment 24 (the game loop runs live).** The run-loop tick + New-Game path lands.
+  Two genuinely new names: `apply_stat_delta` (`c.a:(IIZZ[I)V`, the stat-apply switch the
+  HP regen drives) and `overworld_random_encounter` (`c.e:()Z`, the post-move wilderness
+  roll, guarded off on level maps). The rest of the increment's `c` methods reuse the
+  Phase-2 pre-mapped semantics — `run_scripts` (`c.L`), `update_projectiles`/`update_particles`/
+  `update_spells` (`c.x`/`c.i`/`c.p`, the `world_step` FX drivers), `update_camera` (`c.k`,
+  collapsed this increment), `dispatch_trigger` (`c.a:(IIIIIZ)Z`), `run_script_action`
+  (`c.g:([II)V`), `teleport_player` (`c.f:(II)V` = jadx m71f, the spawn/teleport placement),
+  `alloc_core_arrays` (`c.z`) and `init_new_game_player` (`c.l`, the New-Game character reset).
+  `GameShell` gained `game_in_progress` (`HG.e:Z`, the in-progress flag the New-Game arm sets;
+  medium — distinct from the `HG.e:[B` context register and `HG.e:I` `menu_option_count`).
+  `main_loop_tick` (`c.run`) took the host frame-drive signature `(g, gfx, clock)` (D40).
+  `validate_symbols --check` = **482** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator

@@ -317,7 +317,7 @@ fn a_creature_updates_live_through_main_loop_tick() {
         let mut g = boot_to_main_menu(&jar);
         // The New-Game character reset (allocates player_state + the start stats),
         // as menu_action case 1 does, then the fresh map load.
-        gothic_game_xlat::canvas::reset_player_and_inventory(&mut g);
+        gothic_game_xlat::canvas::alloc_core_arrays(&mut g);
         gothic_game_xlat::canvas::init_new_game_player(&mut g);
         configure_map_load(&mut g, 13, 7, 3, false);
         run_load_task(&mut g, &clock);
