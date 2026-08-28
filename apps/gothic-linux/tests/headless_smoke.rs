@@ -145,12 +145,25 @@ fn the_pause_key_opens_the_overlay_and_resumes_no_panic() {
         "the world frame is not varied before pausing"
     );
 
+    // Pause is not active before the key (the before-half of the state control).
+    assert!(
+        !host.paused(),
+        "the host is paused before the pause key is pressed"
+    );
+
     // Press the pause key: arm the edge, then fire → enter pause (no panic).
     host.tick(&[InputEvent::Press(KEY_PAUSE)]);
     host.tick(&[]);
 
+    // The pause MODE genuinely entered (`c.paused`). This is the real teeth: the
+    // paused frame's PIXELS cannot prove pause on their own, because the pause fill
+    // F[3] equals the black screen-clear in the baseline palette, so a black/blank
+    // frame would satisfy `distinct <= 2` regardless. The state flag is unambiguous.
+    assert!(host.paused(), "the pause key did not enter pause mode");
+
     // The paused frame is the uniform pause overlay (a full-screen fill), unlike the
-    // varied world frame (R3): the overlay replaced the world.
+    // varied world frame: the overlay replaced the world (a secondary, weaker check
+    // than the state flag above).
     let paused = analyze(host.frame());
     assert!(
         paused.distinct <= 2,
@@ -162,6 +175,10 @@ fn the_pause_key_opens_the_overlay_and_resumes_no_panic() {
     host.tick(&[InputEvent::Release(KEY_PAUSE)]);
     host.tick(&[InputEvent::Press(KEY_PAUSE)]);
     host.tick(&[]);
+    assert!(
+        !host.paused(),
+        "the pause key did not resume (pause mode still set)"
+    );
     assert_eq!(
         host.game_state(),
         6,

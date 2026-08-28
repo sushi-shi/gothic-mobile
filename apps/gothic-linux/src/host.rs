@@ -225,6 +225,14 @@ impl GameHost {
         self.game.canvas.player_state.get(4).copied().unwrap_or(0)
     }
 
+    /// Whether the in-world pause overlay is active (`c.paused`). Surfaced so the
+    /// smoke can assert the pause MODE was entered — a real state check the paused
+    /// frame's pixels cannot give on their own (the pause fill F[3] == the black
+    /// screen-clear in the baseline palette, so a black frame is ambiguous).
+    pub fn paused(&self) -> bool {
+        self.game.canvas.paused
+    }
+
     /// Run the single frame-drive entry against `(game, fb, clock)`.
     fn drive(&mut self) {
         let GameHost {
