@@ -2889,6 +2889,69 @@ with the stat-delta comparison and word-wrap as sub-boundaries if still deep. (T
 EQUIP-key `menu_action(13|22)` and DROP `menu_action(15)` remain the world-entity
 drop/materialize + trade boundaries, `c.a:(IIIZZ)I` and friends — separate future work.)
 
+## Increment 36-B (Phase 3)
+
+**THE REMAINING SPRITE/TILE/MODEL TRANSFORMS — rotations, tile flips, the model-part
+flip.** inc-35-B ported the MIRROR family into the shared `gothic_me` blit primitive and
+left three documented boundaries: the sprite ROTATIONS (`c.a` transforms 4..7), the TILE
+flip/rotate orientations (D38, `render_tile` + `render_tiles_to_buffer`), and the
+model-part flip (`c.d` `b4 < 0`). This increment lands all three; only the sprite
+scale/shear block stays a (now-precise) boundary.
+
+### The pin — resolving the rotation ANCHOR from the bytecode (no guess)
+
+The reason inc-35-B deferred the rotations: the transpose needs the destination anchor
+pinned. The `c.a` 8-int common block (CFR 6247–6309), `c.a(III)` `render_tile` (CFR
+1762–1824), and `c.c` `render_tiles_to_buffer` (CFR 2052–2114) are the SAME eight-case
+switch. For each rotation it computes a `drawImage` offset (`n30`/`n31`) and SWAPS the
+clip dims (`s`/`s7` → `frame_h × frame_w`). Treating the clip rect as the frame's landing
+box, exactly ONE source→destination transpose map lands the frame inside it — so the map
+is *derived*, not guessed:
+
+| case | manip | `n30`,`n31` (sprite) | pinned map `T[u][v]=A[..]` | `(rev_u,rev_v)` |
+| --- | --- | --- | --- | --- |
+| 4 | 16474 (`FLIP_V\|ROT_90`) | `-src_y`, `-src_x` | `A[v][u]` (transpose) | `(f,f)` |
+| 5 | 270 (`ROT_270`) | `-(H-src_y-fh)`, `-src_x` | `A[v][H-1-u]` | `(t,f)` |
+| 6 | 90 (`ROT_90`) | `-src_y`, `-(W-src_x-fw)` | `A[W-1-v][u]` | `(f,t)` |
+| 7 | 16654 (`FLIP_V\|ROT_270`) | `-(H-src_y-fh)`, `-(W-src_x-fw)` | `A[W-1-v][H-1-u]` | `(t,t)` |
+
+### Ported
+
+| Method | Ported change | Notes |
+| --- | --- | --- |
+| `c.a:(IIIIIIIILGraphics)V` `draw_sprite` transforms 4–7 | rotations (was boundary) | New `Xform::Transpose` arm → `Graphics::draw_image_transposed`; clip dims swapped. Retires the D23/D38 sprite-rotation boundary. |
+| `c.a:(IIILGraphics)V` `render_tile` `by2` 1–7 | tile flip/rotate (was **D38**) | Now routed through the shared `blit_tile_oriented`. |
+| `c.c:(IIII)V` `render_tiles_to_buffer` / `paint_tile_cell` `b3` 1–7 | tile flip/rotate (was **D38**) | Same shared `blit_tile_oriented` (the switch is byte-identical in the reference). |
+| `c.d:([I,Graphics)V` `render_model` `b4 < 0` | model-part FLIP_HORIZONTAL (was D23/D38) | Index base `(-b4-1)*7`; clip mirrored about the anchor; `draw_image_flipped(flip_h)`. |
+| `gothic_me::Graphics` | `blit_transposed` / `draw_image_transposed` | New shared 2D transpose primitive (native + WASM, R14), sibling of `blit_transformed`. |
+
+### Left a precise boundary (not this increment)
+
+- **The sprite SCALE/SHEAR block (`i8|i9 != 0`, CFR 6312–6369).** NOT a straightforward
+  integer scale: `i8`/`i9` are a direction vector routed through `facing` (`c.b(i8,i9)`)
+  to pick a rotated FRAME (`n9 += facing*7`), then the frame is painted with a per-line
+  SHEAR (`k*i9/i8` offset), a run of 1px-wide identity blits. Its ONLY caller is the
+  un-ported 7-int wrapper `c.a:(IIIIIIILGraphics)V` (forwards `i8=n6,i9=n7`); no ported
+  call site passes non-zero scale. Left documented (R7 — not a dormant, non-straightforward
+  branch) rather than guessed; it is fully pinnable and can be ported when a caller needs it.
+
+### Pixel gate (R3 + two-implementation flavor)
+
+`tests/sprite_flip.rs`: the ROTATIONS are blitted through `draw_sprite_frame_t` and the
+painted frame is located AND sized by SCANNING (the swapped `frame_h × frame_w` bbox is an
+independent proof the transpose happened), then asserted pixel-exact against an independent
+in-test reindex of the identity blit, plus a pairwise-distinct check. `render_tile` is
+driven end-to-end over a synthetic one-cell world for all eight orientations (gating the
+SEPARATE `blit_tile_oriented` transliteration). `model.rs` `render_model_paints_the_mirrored_part`
+uses an asymmetric (green|blue) page to prove the model flip reverses columns AND lands
+mirror-about-anchor. **Proven RED** three ways (each reverted): a `red_proof_*` perturbs an
+expected cell; flipping case-6 `rev_v` in the sprite port turns the rotation gate red; and
+setting the model flip's `flip_h=false` turns the model gate red.
+
+**Coverage gap (named):** the gates synthesize the atlas/region rows and tile world, so
+they isolate the blit ARITHMETIC (not the live frame-region/tile loaders); the scale/shear
+block is unexercised (boundary).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -3042,12 +3105,18 @@ observable result is unchanged for valid inputs.
     shared `Graphics::blit_transformed` mirror (native + WASM). `transform 2`
     mirrors the destination about the anchor (`x - frame_w - off_x`); 1/3 keep
     `x + off_x`. Gated by `tests/sprite_flip.rs` (pixel-exact vs an independent
-    mirror). **Still gated:** the ROTATION cases (`transform 4..7`, manip
-    90/270/16654/16474, which transpose the frame) and the `i8|i9` scale block —
-    those need the transpose/anchor pinned before implementation. The mirrored
-    menu divider, dialog/conversation corners, HUD plate corners, and the
-    character-facing entity sprites now paint. (The TILE flip/rotate D38 and the
-    model-part flip are a different draw method, untouched.)
+    mirror).
+  - **Increment 36-B — the ROTATION family retired (D23 sprite blit closed except
+    the scale/shear block).** `transform 4..7` (manip 16474/270/90/16654) TRANSPOSE
+    the frame; the anchor is now pinned from the `c.a` common block (the `n30`/`n31`
+    offset + the `s`/`s7` clip swap uniquely determine the source→dest map — see the
+    inc-36-B table), and painted through the new shared `Graphics::blit_transposed`.
+    Gated in `tests/sprite_flip.rs` (scan-located swapped bbox + independent
+    reindex + red proof). **Still a documented boundary:** ONLY the scale/shear
+    block (`i8|i9 != 0`) — a facing-indexed per-line shear (not a plain scale) whose
+    sole caller (`c.a:(IIIIIIILGraphics)V`) is un-ported, so no ported site reaches
+    it. (The TILE flip/rotate D38 and the model-part flip landed the same increment
+    — see D38.)
 - **D24 — paint scroll-state as behavioral homes (increment 6).** `paint_menu`
   writes six `HG` statics (`f48i`/`f49n`/`f50g` bools, `f52o`/`f51d`/`D` ints)
   tracking whether the content scrolls past the window and which rows drew. They
@@ -3228,13 +3297,17 @@ observable result is unchanged for valid inputs.
   despawn proceed; the skipped grant is a recorded consequence, as the D29/D32 loot/reward
   collapses. Was an inc-17 panic-boundary (unreached until the player attacks); now a
   documented no-op.
-- **D38 — the flip/rotate tile orientations are reference-gated (increment 19).**
-  `render_tiles_to_buffer` (`c.c:(IIII)V`) paints only the identity tile orientation (`b3 == 0`).
-  Orientations 1–7 pass a non-zero Nokia `DirectGraphics.drawImage` manipulation
-  (8372/8192/180/16474/270/90/16654, the same FLIP_*/ROTATE_* family as D23's sprite blits); their
-  exact source row-order / anchor handling is pinned against the reference before implementation,
-  never guessed (R10). Omitted, not painted. A map whose tiles all use orientation 0 renders in
-  full; oriented tiles leave their cell black until D23/D38 are pinned.
+- **D38 — the flip/rotate tile orientations — RETIRED (increment 36-B).** Both tile
+  painters — `render_tiles_to_buffer` (`c.c:(IIII)V`) and the elevated-tile `render_tile`
+  (`c.a:(IIILGraphics)V`) — now paint ALL eight orientations. Orientations 1–7 pass a
+  non-zero Nokia `DirectGraphics.drawImage` manipulation (8372/8192/180/16474/270/90/16654,
+  the same FLIP_*/ROTATE_* family as D23's sprite blits). The reference switch is
+  byte-for-byte identical in both methods, so they share one owner
+  (`world_paint::blit_tile_oriented`): the MIRROR cases go through `draw_image_flipped`, the
+  four ROTATIONS through the new `draw_image_transposed` with the clip dims swapped and the
+  `(rev_u, rev_v)` pinned from the offset math (the inc-36-B table). Gated end-to-end in
+  `tests/sprite_flip.rs` (`tile_orientations_match_independent_reindexes_of_the_identity_tile`
+  + a red proof). Oriented tiles now render.
 - **D43 — message-box + pause screen state as behavioral homes (increment 28).** The
   message-box screen adds `GameCanvas` homes not yet in `symbols.toml`:
   `message_box_body` (`c.c:[String`), `message_box_header` (`c.h:String`),
@@ -3490,12 +3563,13 @@ increment 19 landed the tile world + player; increments 13–18 built the AI/NPC
   Closes the last of the D29 model/equipment tail.
 - **The raised-terrain elevation builder** so the elevated-tile pass (`render_tile`) renders real
   raised terrain instead of the neutralized stub (both in-world headlines force the terminator).
-- **The remaining flip/rotate blits (finishes retiring D38/D23).** The SPRITE mirror family
-  (`draw_sprite` transforms 1/2/3 — horizontal/vertical/both) is ported in inc-35-B; a creature's
-  facing transform and the mirrored menu/dialog/HUD corners now paint. What remains: the sprite
-  ROTATIONS (`draw_sprite` transforms 4..7, which transpose the frame) and the scale block; the
-  oriented TILES (`render_tile` / `render_tiles_to_buffer` `by2`/`b3` 1–7, D38); and the model-part
-  flip (`model.rs` `b4 < 0`). Pin each Nokia manipulation against the reference, then paint. Gate
+- **The flip/rotate blits — DONE except the sprite scale/shear (D38/D23 rotation half retired,
+  inc-36-B).** The SPRITE mirror family (inc-35-B) and the sprite ROTATIONS 4..7, the oriented
+  TILES (`render_tile` / `render_tiles_to_buffer` `by2`/`b3` 1–7, D38), and the model-part flip
+  (`model.rs` `b4 < 0`) all now paint, pinned from the reference offset math and gated in
+  `tests/sprite_flip.rs` + `model.rs`. What remains: ONLY the sprite scale/shear block
+  (`draw_sprite` `i8|i9 != 0`) — a facing-indexed per-line shear whose sole caller
+  (`c.a:(IIIIIIILGraphics)V`) is un-ported; port it when a caller lands. Gate any renderer change
   against browser pixels per docs/RENDERING_TESTS.md.
 - **The AI/NPC sim — the last `z8`/`c.w` remnants.** The still-deferred boundaries the ported flow
   now reaches: the anim-driven approach sub-branch (`c.a([IZ)` frame gate + `c.f` facing — shares

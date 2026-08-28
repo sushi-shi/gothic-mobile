@@ -16,10 +16,10 @@
 //! - **Tile background (`c.p`/`c.E`/`c.c`):** ported. The visible tile grid is
 //!   drawn into a mutable `gothic-me` Image cache from the tile map (`a.b`), the
 //!   tile sprite base (`a.N`), and the sprite atlas (`f177a`/`f175b`), then blitted
-//!   to the screen toroidally with the camera offset. Only the **identity tile
-//!   orientation** (`b3 == 0`) is painted; the seven DirectGraphics flip/rotate
-//!   orientations (`b3` 1–7) are **reference-gated** (R10/D23) — omitted, not
-//!   guessed. The animated-tile page-column selector `a.f56b` is an unmodeled
+//!   to the screen toroidally with the camera offset. All eight DirectGraphics
+//!   tile orientations (`b3` 0–7: identity + the flip/rotate manipulations) are
+//!   painted through the shared [`blit_tile_oriented`] (the rotation half retires
+//!   the D38 boundary). The animated-tile page-column selector `a.f56b` is an unmodeled
 //!   season/variant global, treated as its init `0` (D36 dormant-global pattern).
 //! - **Foreground SPRITE entities (`c.d` visible block + `c.a([IZ)`):** ported
 //!   (increment 20). `render_world` walks the `a.f59a` spatial grid, threads the
@@ -913,15 +913,172 @@ pub fn render_entity(g: &mut Game, gfx: &mut Graphics, er: EntityRef, bl: bool) 
     // !bl): collapsed no-ops (unmodeled; nothing ported reads them).
 }
 
+/// The `by2`/`b3` orientation blit shared by the two tile painters — the switch
+/// in `render_tile` (`c.a:(IIILGraphics)V`) and in `render_tiles_to_buffer` /
+/// `paint_tile_cell` (`c.c:(IIII)V`), which are BYTE-FOR-BYTE identical in the
+/// reference (same eight cases, same offset math, same swap). `(dx, dy)` is the
+/// cell's destination clip origin (`n5`/`n6` in `render_tile`; the cache cell
+/// `i8`/`i9` in the cache renderer); `(src_x, src_y)` the atlas sub-rect origin;
+/// `tw`/`th` the tile dimensions (`a.i`/`a.p`); `orient` (0..7) the cell's
+/// orientation nibble.
+///
+/// All eight orientations are ported (R8), pinned exactly as the sprite common
+/// block: `0` identity; the MIRROR family `1` (8372, vertical), `2` (8192,
+/// horizontal), `3` (180, both); the ROTATION family `4` (16474), `5` (270), `6`
+/// (90), `7` (16654), which TRANSPOSE the page — the clip rectangle becomes
+/// `th × tw` and the atlas is drawn transposed at the case-specific offset. The
+/// `(rev_u, rev_v)` for each rotation is the unique map that lands the cell inside
+/// the swapped clip (derived from the reference offset math, never guessed).
+/// Unlike the sprite blit, a tile has no anchor offset, so every case keeps the
+/// clip origin at `(dx, dy)` (no destination mirror-about-anchor). Numeric shape
+/// `[…ineg/isub…]` — the `- src` identity offsets and the `img_dim - src - tile`
+/// mirror/rotate spans.
+#[allow(clippy::too_many_arguments)]
+fn blit_tile_oriented(
+    gfx: &mut Graphics,
+    page: &gothic_me::Image,
+    dx: i32,
+    dy: i32,
+    src_x: i32,
+    src_y: i32,
+    tw: i32,
+    th: i32,
+    orient: i32,
+) {
+    let img_w = page.width(); // n20 / n21
+    let img_h = page.height(); // n21 / n22
+    let span_x = || img_w.wrapping_sub(src_x).wrapping_sub(tw); // img_w - src_x - a.i
+    let span_y = || img_h.wrapping_sub(src_y).wrapping_sub(th); // img_h - src_y - a.p
+    let (off_x, off_y, clip_w, clip_h, xform) = match orient {
+        0 => (
+            src_x.wrapping_neg(),
+            src_y.wrapping_neg(),
+            tw,
+            th,
+            TileXform::Flip {
+                flip_h: false,
+                flip_v: false,
+            },
+        ),
+        // case 1: 8372 (FLIP_HORIZONTAL | ROTATE_180) — the vertical mirror.
+        1 => (
+            src_x.wrapping_neg(),
+            span_y().wrapping_neg(),
+            tw,
+            th,
+            TileXform::Flip {
+                flip_h: false,
+                flip_v: true,
+            },
+        ),
+        // case 2: 8192 (FLIP_HORIZONTAL).
+        2 => (
+            span_x().wrapping_neg(),
+            src_y.wrapping_neg(),
+            tw,
+            th,
+            TileXform::Flip {
+                flip_h: true,
+                flip_v: false,
+            },
+        ),
+        // case 3: 180 (ROTATE_180) — both.
+        3 => (
+            span_x().wrapping_neg(),
+            span_y().wrapping_neg(),
+            tw,
+            th,
+            TileXform::Flip {
+                flip_h: true,
+                flip_v: true,
+            },
+        ),
+        // case 4: 16474 — pure transpose (clip swaps to th × tw).
+        4 => (
+            src_y.wrapping_neg(),
+            src_x.wrapping_neg(),
+            th,
+            tw,
+            TileXform::Transpose {
+                rev_u: false,
+                rev_v: false,
+            },
+        ),
+        // case 5: 270 (ROTATE_270).
+        5 => (
+            span_y().wrapping_neg(),
+            src_x.wrapping_neg(),
+            th,
+            tw,
+            TileXform::Transpose {
+                rev_u: true,
+                rev_v: false,
+            },
+        ),
+        // case 6: 90 (ROTATE_90).
+        6 => (
+            src_y.wrapping_neg(),
+            span_x().wrapping_neg(),
+            th,
+            tw,
+            TileXform::Transpose {
+                rev_u: false,
+                rev_v: true,
+            },
+        ),
+        // case 7: 16654 (FLIP_VERTICAL | ROTATE_270).
+        7 => (
+            span_y().wrapping_neg(),
+            span_x().wrapping_neg(),
+            th,
+            tw,
+            TileXform::Transpose {
+                rev_u: true,
+                rev_v: true,
+            },
+        ),
+        _ => return, // the Java switch has no other cases.
+    };
+    let (cx, cy, cw, ch) = (
+        gfx.clip_x(),
+        gfx.clip_y(),
+        gfx.clip_width(),
+        gfx.clip_height(),
+    );
+    gfx.clip_rect(dx, dy, clip_w, clip_h);
+    let px = dx.wrapping_add(off_x);
+    let py = dy.wrapping_add(off_y);
+    match xform {
+        TileXform::Flip { flip_h, flip_v } => {
+            if flip_h || flip_v {
+                gfx.draw_image_flipped(page, px, py, TOP_LEFT, flip_h, flip_v);
+            } else {
+                gfx.draw_image(page, px, py, TOP_LEFT);
+            }
+        }
+        TileXform::Transpose { rev_u, rev_v } => {
+            gfx.draw_image_transposed(page, px, py, TOP_LEFT, rev_u, rev_v);
+        }
+    }
+    gfx.set_clip(cx, cy, cw, ch);
+}
+
+/// The tile orientation-switch outcome (mirror vs transposing rotation); see
+/// [`blit_tile_oriented`].
+enum TileXform {
+    Flip { flip_h: bool, flip_v: bool },
+    Transpose { rev_u: bool, rev_v: bool },
+}
+
 /// `c.a:(IIILjavax/microedition/lcdui/Graphics;)V` — `render_tile`. Draw one raised
 /// tile cell of layer `layer` (0 = low word / 1 = high word of `a.N`) at grid
 /// `(col, row)`, camera-offset, straight to the screen (the elevated-tile pass of
-/// [`render_world`]). Only the identity orientation (`by2 == 0`) is painted; the
-/// seven DirectGraphics flip/rotate manipulations (`by2` 1–7:
-/// 270/180/90/8192/16654/8372/16474) are reference-gated (R10/D38/D23) — omitted,
-/// not guessed. Numeric shape `[iand, i2s, iand, ishr, i2s, imul, iadd, imul, isub,
-/// imul, isub, ishl, ishr, iand, i2b, ishl, iadd, ishr, iand, i2b, imul, iadd, imul,
-/// iadd, irem, imul, idiv, irem, imul, …ineg/isub…, iadd, iadd]`.
+/// [`render_world`]). All eight DirectGraphics orientations (`by2` 0–7:
+/// identity / 8372 / 8192 / 180 / 16474 / 270 / 90 / 16654) are painted through
+/// [`blit_tile_oriented`] — the rotation half retires the D38 boundary. Numeric
+/// shape `[iand, i2s, iand, ishr, i2s, imul, iadd, imul, isub, imul, isub, ishl,
+/// ishr, iand, i2b, ishl, iadd, ishr, iand, i2b, imul, iadd, imul, iadd, irem,
+/// imul, idiv, irem, imul, …ineg/isub…, iadd, iadd]`.
 pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32) {
     let s = match layer {
         0 => (g.world.level_origin & 0xFFFF) as i16 as i32,
@@ -938,12 +1095,6 @@ pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32)
     let by = (ishr(cell, layer << 4) & 0xFF) as i8 as i32; // (byte)(cell >> (n3<<4) & 0xFF)
     let by2 = (ishr(cell, 8 + (layer << 4)) & 0xF) as i8 as i32; // (byte)(cell >> 8+(n3<<4) & 0xF)
     if by < 0 {
-        return;
-    }
-    if by2 != 0 {
-        // Orientations 1–7: the Nokia FLIP_*/ROTATE_* manipulations. Reference-gated
-        // (R10/D38/D23) — the source row order / anchor is pinned against the
-        // reference before implementation, never guessed. Omitted, not painted.
         return;
     }
     let s2 = sm(g, s, 5); // b[s*11+5] — atlas columns
@@ -965,16 +1116,8 @@ pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32)
         Some(img) => img,
         None => return,
     };
-    // Identity: clipRect(n5, n6, a.i, a.p); drawImage(page, n5 - n7, n6 - n8, TOP|LEFT, 0).
-    let (cx, cy, cw, ch) = (
-        gfx.clip_x(),
-        gfx.clip_y(),
-        gfx.clip_width(),
-        gfx.clip_height(),
-    );
-    gfx.clip_rect(n5, n6, tw, th);
-    gfx.draw_image(page, n5.wrapping_sub(n7), n6.wrapping_sub(n8), TOP_LEFT);
-    gfx.set_clip(cx, cy, cw, ch);
+    // clipRect(n5, n6, …); drawImage(page, n5 + n16, n6 + n17, TOP|LEFT, manip).
+    blit_tile_oriented(gfx, page, n5, n6, n7, n8, tw, th, by2);
 }
 
 /// `c.g:([I)V` (`m99g`) — `anim_advance`. Step an entity's packed animation state
@@ -1512,9 +1655,9 @@ fn scroll_tile_cache(g: &mut Game) {
 /// then for each layer (2 layers when `w[11] == 0`, else 1) blit the layer's tile
 /// from the atlas page. Cache position wraps modulo the cache tile extents.
 ///
-/// Only the identity orientation (`b3 == 0`) is painted; orientations 1–7 pass a
-/// non-zero Nokia manipulation (flip/rotate) whose pixel semantics are
-/// reference-gated (R10/D23) — omitted, not guessed. Numeric shape `[irem, imul,
+/// All eight orientations are painted: each layer cell's blit goes through the
+/// shared [`blit_tile_oriented`] (identity + the flip/rotate manipulations),
+/// retiring the rotation half of the D38 boundary. Numeric shape `[irem, imul,
 /// irem, imul, ishr, iand, irem, imul, idiv, irem, imul]`.
 fn render_tiles_to_buffer(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32) {
     let tw = g.world.tile_w;
@@ -1584,10 +1727,11 @@ fn render_tiles_to_buffer(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32) {
 
 /// The per-cell atlas blit inside `c.c`. Draws sprite `s2`'s page image column
 /// `i13` so its source sub-rectangle `(i11, i12, tw, th)` lands at cache cell
-/// `(i8, i9)`. Only the identity orientation (`b3 == 0`) is painted; a non-zero
-/// `b3` selects one of the seven Nokia flip/rotate manipulations, whose exact
-/// pixel order is reference-gated (R10/D23) and omitted here (a recorded boundary),
-/// not guessed. Numeric shape `[ineg, ineg, isub, isub]` (the identity offsets).
+/// `(i8, i9)`. All eight orientations (`b3` 0–7) are painted through the shared
+/// [`blit_tile_oriented`] (the same switch as [`render_tile`], byte-for-byte
+/// identical in the reference) — the rotation half retires the D38 boundary.
+/// Numeric shape `[ineg, ineg, isub, isub, …swap…]` (the offsets + the rotation
+/// dimension swap).
 #[allow(clippy::too_many_arguments)]
 fn paint_tile_cell(
     g: &Game,
@@ -1602,13 +1746,6 @@ fn paint_tile_cell(
     tw: i32,
     th: i32,
 ) {
-    if b3 != 0 {
-        // Orientations 1..7: DirectGraphics FLIP_*/ROTATE_* manipulations
-        // (8372/8192/180/16474/270/90/16654). Reference-gated (R10/D23): the source
-        // row order / anchor handling is pinned against the reference before
-        // implementation, never guessed. Omitted, not painted.
-        return;
-    }
     // f177a[s2][i13] — the decoded atlas page image (None ⇒ unloaded; Java would
     // NPE, the game guarantees it loaded before this runs; guarded, not painted).
     let page = match g
@@ -1622,17 +1759,8 @@ fn paint_tile_cell(
         Some(img) => img,
         None => return,
     };
-    // Identity: i15 = -i11; i16 = -i12; clipRect(i8, i9, a.i, a.p);
-    // drawImage(page, i8 - i11, i9 - i12, TOP|LEFT, 0); restore clip.
-    let (cx, cy, cw, ch) = (
-        cgfx.clip_x(),
-        cgfx.clip_y(),
-        cgfx.clip_width(),
-        cgfx.clip_height(),
-    );
-    cgfx.clip_rect(i8, i9, tw, th);
-    cgfx.draw_image(page, i8.wrapping_sub(i11), i9.wrapping_sub(i12), TOP_LEFT);
-    cgfx.set_clip(cx, cy, cw, ch);
+    // clipRect(i8, i9, …); drawImage(page, i8 + n17, i9 + n18, TOP|LEFT, manip).
+    blit_tile_oriented(cgfx, page, i8, i9, i11, i12, tw, th, b3);
 }
 
 /// `c.a:(Graphics,ZZZI)V` — `paint_screen_chrome`. The shared decorative FRAME the
@@ -2041,10 +2169,10 @@ mod tests {
         );
     }
 
-    /// `render_tile` paints the identity elevated tile (`by2 == 0`) and gates every
-    /// flip/rotate orientation (`by2 != 0`, the D38/D23 boundary).
+    /// `render_tile` paints the identity elevated tile (`by2 == 0`) AND every
+    /// flip/rotate orientation (`by2` 1–7) — the D38/D23 tile boundary is retired.
     #[test]
-    fn render_tile_paints_identity_and_gates_flips() {
+    fn render_tile_paints_all_orientations() {
         let sprite = 5i32;
         // level_origin high word = sprite id, so layer 1 draws sprite 5.
         let mut g = world_with_sprite(sprite, 16, 16);
@@ -2064,18 +2192,26 @@ mod tests {
             "the identity elevated tile painted nothing"
         );
 
-        // Flip (orientation nibble 1 in the layer-1 high nibble, bits 24–27): gated.
-        g.world.tile_map[1][1] = 1 << 24;
-        let mut fb2 = Image::create_mutable(240, 320);
-        {
-            let mut gfx = Graphics::new(&mut fb2);
-            render_tile(&g, &mut gfx, 1, 1, 1);
+        let id_px = count(&fb, GREEN);
+
+        // Every non-identity orientation (nibble 1–7 in the layer-1 high nibble,
+        // bits 24–27) now PAINTS (D38 retired). The page is a solid-green square,
+        // so a flip/rotation covers the same cell — assert each paints the identity
+        // area. (The exact per-pixel transpose/mirror is gated on an ASYMMETRIC
+        // atlas in tests/sprite_flip.rs; here we prove the tile path reaches it.)
+        for orient in 1..=7 {
+            g.world.tile_map[1][1] = orient << 24;
+            let mut fbn = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fbn);
+                render_tile(&g, &mut gfx, 1, 1, 1);
+            }
+            assert_eq!(
+                count(&fbn, GREEN),
+                id_px,
+                "elevated tile orientation {orient} must now paint (D38 retired)"
+            );
         }
-        assert_eq!(
-            count(&fb2, GREEN),
-            0,
-            "a flipped elevated tile must be reference-gated (no guessed pixels)"
-        );
     }
 
     /// The inventory/character screen CHROME paints its frame and — retiring the
