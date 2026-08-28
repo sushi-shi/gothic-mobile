@@ -80,15 +80,15 @@ fn sm(g: &Game, i: i32, k: i32) -> i32 {
 const A_F56B: i32 = 0;
 
 /// `c.f:(Ljavax/microedition/lcdui/Graphics;)V` — `render_frame`. The first paint
-/// call: clear to black, then render the current state. Increment 19 ports the
-/// in-world arm (`game_state == 6`); the loading-screen arms (states 1/2/3) and the
-/// paused pause-overlay (`c.n`) are recorded boundaries their own increments own.
-/// Java's `synchronized (a.a)` world lock is a no-op under the single-threaded
-/// serial model (R9).
+/// call: when paused, paint the pause overlay ([`paint_pause_overlay`], `c.n`) and
+/// return; otherwise clear to black and render the current state. Increment 19 ports
+/// the in-world arm (`game_state == 6`); the loading-screen arms (states 1/2/3) are
+/// recorded boundaries their own increments own. Java's `synchronized (a.a)` world
+/// lock is a no-op under the single-threaded serial model (R9).
 pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {
-        // if (y) { c.n(graphics); return; }
-        paint_boundary!("render_frame: pause overlay c.n(graphics)");
+        paint_pause_overlay(g, gfx); // if (y) { c.n(graphics); return; }
+        return;
     }
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
     gfx.set_color(0);
@@ -106,6 +106,34 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
         }
         _ => {} // Java: the switch has no default arm — falls through and returns.
     }
+}
+
+/// `c.n:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_pause_overlay`. The paused
+/// screen `render_frame` shows in place of the world: a full-screen `F[3]` fill,
+/// then the about/credits block (`boot_about_text`, jadx `f131g`) drawn centred +
+/// word-wrapped into scroll region 3 (flags 44 = centre | vcentre | wrap), font 1.
+/// The pen colour is `F[0]` (set before the region activation). Numeric shape `[]`
+/// (pure control flow — every rect/region arg is a constant or a field). The about
+/// text is empty until `boot_engine` builds it (its own boundary), so a pause before
+/// that shows the fill with no text — faithful.
+fn paint_pause_overlay(g: &mut Game, gfx: &mut Graphics) {
+    gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height); // (0,0,aC,l)
+    gfx.set_color(g.canvas.color_palette[3]); // F[3]
+    gfx.fill_rect(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_color(g.canvas.color_palette[0]); // F[0]
+                                              // c(3, 0, 0, aC, l, 44) — activate region 3 over the whole screen.
+    crate::canvas::set_scroll_region_bounds(
+        g,
+        3,
+        0,
+        0,
+        g.canvas.screen_width,
+        g.canvas.screen_height,
+        44,
+    );
+    // a(f131g, 3, 1, graphics) — the about block, centred + word-wrapped in region 3.
+    let about = g.canvas.boot_about_text.clone().unwrap_or_default();
+    crate::text::draw_text_line(g, gfx, &about, 3, 1);
 }
 
 /// `c.paint:(Ljavax/microedition/lcdui/Graphics;)V` — the MIDlet canvas paint, the
@@ -130,10 +158,131 @@ pub fn paint(g: &mut Game, gfx: &mut Graphics) {
                 paint_boundary!("c.paint: quick-menu overlay c.u(graphics)");
             }
             if g.canvas.in_message_box {
-                paint_boundary!("c.paint: message-box overlay c.l(graphics)");
+                paint_message_box(g, gfx); // c.l(graphics)
             }
         }
     }
+}
+
+/// `c.g:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_dialog_frame`. The
+/// bevelled modal panel the message box (`c.l`) and the numeric prompt share: a
+/// dark backing fill (`F[6]`), the header band (`F[8]`) and body well (`F[3]`)
+/// inset fills, the two `F[5]` outline rects, and the decorative corner sprites
+/// (`152`, one identity + one mirrored). When the panel captures a number
+/// (`pause_key_armed`, jadx `f207A`) it also draws the up/down chevrons (`149`);
+/// the two soft-key indicators (`135`) draw when their action id is set (`≠ 106`).
+/// The mirrored corner (transform 2) and any unloaded decorative sprite are
+/// reference-gated / dormant (D23) — [`draw_sprite_frame`] no-ops them, so the
+/// panel fills + outlines always paint. Numeric shape (R8, `just numeric-shape
+/// --show c.g:(Ljavax/microedition/lcdui/Graphics;)V`): the two `idiv` sprite-gap
+/// divisions + the `>>16 & 255` `(byte)` glyph height + the inset offsets.
+fn paint_dialog_frame(g: &mut Game, gfx: &mut Graphics) {
+    let sm1486 = g.canvas.sprite_meta[1486] as i32;
+    let i2 = sm1486.wrapping_add(5); // int i2 = f175b[1486] + 5;
+                                     // int i3 = ((byte)((f[2] >> 16) & 255)) + 3;
+    let i3 = (((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32).wrapping_add(3);
+    let top = g.canvas.message_box_top; // f214j
+    let h = g.canvas.message_box_height; // f213a
+    let w = g.canvas.screen_width; // aC
+
+    gfx.set_color(g.canvas.color_palette[6]); // F[6]
+    gfx.fill_rect(0, top, w, h);
+    gfx.set_color(g.canvas.color_palette[3]); // F[3]
+    gfx.fill_rect(
+        3,
+        top.wrapping_add(i3).wrapping_add(2),
+        w.wrapping_sub(6),
+        h.wrapping_sub(i2.wrapping_add(i3)).wrapping_sub(2),
+    );
+    gfx.fill_rect(
+        3,
+        top.wrapping_add(h).wrapping_add(2).wrapping_sub(i2),
+        w.wrapping_sub(6),
+        i2.wrapping_sub(5),
+    );
+    gfx.set_color(g.canvas.color_palette[8]); // F[8]
+    gfx.fill_rect(
+        3,
+        top.wrapping_add(3),
+        w.wrapping_sub(6),
+        i3.wrapping_sub(3),
+    );
+    gfx.set_color(g.canvas.color_palette[5]); // F[5]
+    gfx.draw_rect(1, top.wrapping_add(1), w.wrapping_sub(3), h.wrapping_sub(3));
+    gfx.draw_rect(
+        1,
+        top.wrapping_add(i3),
+        w.wrapping_sub(3),
+        h.wrapping_sub(i2.wrapping_add(i3)),
+    );
+    // a(1, f214j+1, 152, 0, g); a(aC-1, f214j+1, 152, 0, 0, 2, g) — the two corners
+    // (the second mirrored, transform 2 → D23 no-op).
+    draw_sprite_frame(g, gfx, 1, top.wrapping_add(1), 152, 0);
+    draw_sprite_frame_t(g, gfx, w.wrapping_sub(1), top.wrapping_add(1), 152, 0, 0, 2);
+    if g.canvas.pause_key_armed {
+        // f207A: the numeric up/down chevrons (149) — the shop-quantity prompt.
+        let gap = java_div(
+            g.canvas.sprite_meta[1639] as i32,
+            g.canvas.sprite_meta[1644] as i32,
+        )
+        .unwrap();
+        let cy = top.wrapping_add(h).wrapping_sub(i2).wrapping_add(4);
+        draw_sprite_frame(g, gfx, ishr(w, 1).wrapping_sub(gap), cy, 149, 0);
+        draw_sprite_frame(g, gfx, ishr(w, 1), cy, 149, 1);
+    }
+    // int i4 = f175b[1485] / f175b[1490];
+    let i4 = java_div(
+        g.canvas.sprite_meta[1485] as i32,
+        g.canvas.sprite_meta[1490] as i32,
+    )
+    .unwrap();
+    if g.canvas.soft_key_left_action != 106 {
+        draw_sprite_frame(
+            g,
+            gfx,
+            4i32.wrapping_add(ishr(i4, 1)),
+            top.wrapping_add(h).wrapping_sub(3),
+            135,
+            0,
+        );
+    }
+    if g.canvas.soft_key_right_action != 106 {
+        draw_sprite_frame(
+            g,
+            gfx,
+            w.wrapping_sub(2).wrapping_sub(ishr(i4, 1)),
+            top.wrapping_add(h).wrapping_sub(3),
+            135,
+            1,
+        );
+    }
+}
+
+/// `c.l:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_message_box`. Paint the
+/// modal box: full-screen clip, the [`paint_dialog_frame`] panel, the header line
+/// (`message_box_header`, region 8, font 2), and — for a plain box
+/// (`!pause_key_armed`) — the word-wrapped body (`message_box_body`, region 7,
+/// font 2). The `pause_key_armed` (jadx `f207A`) numeric-prompt branch substitutes
+/// the running quantity into the `@1`/`@x` placeholders before drawing; it reaches
+/// the unmodeled shop-quantity state (`f216O`/`f217W`/`f218T`/`ay`) and is a
+/// recorded boundary (R10) — a plain message box never sets `pause_key_armed`.
+/// Numeric shape (R8): the empty plain path; the `imul`/`iadd` are the boundary
+/// substitution.
+fn paint_message_box(g: &mut Game, gfx: &mut Graphics) {
+    gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height); // (0,0,aC,l)
+    paint_dialog_frame(g, gfx); // g(graphics)
+    let header = g.canvas.message_box_header.clone();
+    crate::text::draw_text_line(g, gfx, &header, 8, 2); // a(f209h, 8, 2, graphics)
+    if !g.canvas.pause_key_armed {
+        let body = g.canvas.message_box_body.clone();
+        crate::text::draw_text_lines(g, gfx, &body, 7, 2); // a(f208c, 7, 2, graphics)
+        return;
+    }
+    // The f207A numeric-substitution branch: rewrite the `@1`/`@x` placeholder rows
+    // of `f208c` with `f217W * f216O` / `f216O`, draw, then restore. Reaches the
+    // shop-quantity state (unmodeled this increment); reached only by a numeric
+    // prompt, never a plain message box (R10).
+    paint_boundary!("paint_message_box f207A numeric-substitution branch (@1/@x quantity)");
 }
 
 /// `c.d:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world`, the
@@ -334,7 +483,7 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
             paint_boundary!("render_world tail: quick-menu/quick-item overlay c.u/c.b(graphics)");
         }
         if g.canvas.in_message_box {
-            paint_boundary!("render_world tail: message-box overlay c.l(graphics)");
+            paint_message_box(g, gfx); // c.l(graphics)
         }
     }
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);

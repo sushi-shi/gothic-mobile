@@ -363,6 +363,107 @@ pub fn menu_header_height(g: &Game, z2: bool) -> i32 {
     i2.wrapping_add(6) // return i2 + 6
 }
 
+/// `c.a:(Ljava/lang/String;Ljava/lang/String;II)V` — `show_message_box`. Open the
+/// modal message box: word-wrap `body` (font 2) to the panel width, keep `header`,
+/// compute the panel geometry (height clamped to `[screen/4, 2*screen/3]`, top
+/// vertically centred), activate the header (region 8) + body (region 7) scroll
+/// regions, set the box's soft-key `menu_action` ids (`i2`/`i3`; `106` = no
+/// action), and raise `in_message_box`. The `pause_key_armed` (jadx `f207A`)
+/// numeric-prompt flag is cleared — this is a plain box. Reached from the
+/// dialogue / inventory / menu-action screens (later increments); ported now so the
+/// message box is complete. Numeric shape (R8, `just numeric-shape --show
+/// c.a:(Ljava/lang/String;Ljava/lang/String;II)V`): the `(screen-5)-5` width, the
+/// `>>16 & 255` `(byte)` glyph height, the `screen/4` / `(screen*2)/3` clamps.
+///
+/// The `@x`/`@1` placeholder-index resets (`ay`/`f218T` = -1) belong to the
+/// `pause_key_armed` numeric-substitution boundary (unmodeled shop-quantity state)
+/// and are collapsed here — a plain box never reads them.
+pub fn show_message_box(g: &mut Game, body: &str, header: &str, i2: i32, i3: i32) {
+    g.canvas.pause_key_armed = false; // f207A = false
+                                      // ay = -1; f218T = -1; — the numeric-prompt placeholder indices (boundary).
+    let font2 = g.canvas.fonts[2].expect("fonts[2] populated (HG.m2a / injected)"); // f100a[2]
+    let width = g.canvas.screen_width.wrapping_sub(5).wrapping_sub(5); // (aC - 5) - 5
+    g.canvas.message_box_body = crate::shell_text::word_wrap(body, font2, width, 0);
+    g.canvas.message_box_header = header.to_string();
+    // int length = ((byte)((f[2] >> 16) & 255)) * f208c.length + 4;
+    let line_h = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    let length = line_h
+        .wrapping_mul(g.canvas.message_box_body.len() as i32)
+        .wrapping_add(4);
+    let l = g.canvas.screen_height; // l
+    let mut i4 = length;
+    if length < ishr(l, 2) {
+        i4 = ishr(l, 2); // i4 = l >> 2 (minimum height)
+    } else if i4 > java_div(l.wrapping_mul(2), 3).unwrap() {
+        i4 = java_div(l.wrapping_mul(2), 3).unwrap(); // i4 = (l * 2) / 3 (maximum)
+    }
+    let i5 = line_h.wrapping_add(3); // header band height
+                                     // f213a = i4 + i5 + f175b[1486] + 3 + 2;
+    g.canvas.message_box_height = i4
+        .wrapping_add(i5)
+        .wrapping_add(g.canvas.sprite_meta[1486] as i32)
+        .wrapping_add(3)
+        .wrapping_add(2);
+    // f214j = (l - f213a) >> 1;
+    g.canvas.message_box_top = ishr(l.wrapping_sub(g.canvas.message_box_height), 1);
+    let top = g.canvas.message_box_top;
+    let w5 = g.canvas.screen_width.wrapping_sub(5).wrapping_sub(5); // (aC - 5) - 5
+                                                                    // c(8, 5, f214j+2, (aC-5)-5, i5+5, 532) — the header region.
+    set_scroll_region_bounds(g, 8, 5, top.wrapping_add(2), w5, i5.wrapping_add(5), 532);
+    // c(7, 5, f214j+i5+2, (aC-5)-5, i4+5, 33) — the body region (33 = active + wrap).
+    set_scroll_region_bounds(
+        g,
+        7,
+        5,
+        top.wrapping_add(i5).wrapping_add(2),
+        w5,
+        i4.wrapping_add(5),
+        33,
+    );
+    set_font_slot(g, 8, -2, 0); // f(8, -2, 0)
+    g.canvas.soft_key_left_action = i2; // L = i2
+    g.canvas.soft_key_right_action = i3; // aB = i3
+    g.canvas.in_message_box = true; // f206t = true
+}
+
+/// `c.b:(IIII)V` — `show_message_box_localized`. The by-id variant: resolve the
+/// body/header from the localized text table (`localized_text`, jadx `m9a`) then
+/// open the box via [`show_message_box`]. Reached from the same screens.
+pub fn show_message_box_localized(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32) {
+    let body = crate::shell_localization::localized_text(g, i2); // HG.m9a(i2)
+    let header = crate::shell_localization::localized_text(g, i3); // HG.m9a(i3)
+    show_message_box(g, &body, &header, i4, i5);
+}
+
+/// `c.I:()V` — `enter_pause`. Enter the paused state: while in a real screen
+/// (`game_state > 3` — the menu/world states), latch `paused` (the `Y` toggle has
+/// already flipped it; `hideNotify` reaches here too), then quiet the audio —
+/// [`crate::shell_sound::pause_all_sounds`] (`HG.p`) when a music context is active
+/// (`test_context(1)`), else [`crate::shell_sound::stop_all_sounds`] (`HG.k`).
+/// Numeric shape `[]` (pure control flow). Threads a `&dyn Clock` for the pause
+/// timestamp `pause_all_sounds` records (D9).
+pub fn enter_pause(g: &mut Game, clock: &dyn Clock) {
+    if g.canvas.game_state > 3 {
+        g.canvas.paused = true; // if (I > 3) y = true;
+    }
+    if crate::shell_sound::test_context(g, 1) {
+        crate::shell_sound::pause_all_sounds(g, clock); // HG.p()
+    } else {
+        crate::shell_sound::stop_all_sounds(g); // HG.k()
+    }
+}
+
+/// `c.a:()V` (jadx `m135a`) — `resume`. Leave the paused state: clear `paused`,
+/// resume the paused audio ([`crate::shell_sound::resume_all_sounds`], `HG.f` —
+/// shifting each channel's expiry by the pause gap), and zero the paused cheat-code
+/// accumulator (`e = 0`). Numeric shape `[]`. Threads a `&dyn Clock` for the resume
+/// gap `resume_all_sounds` computes (D9).
+pub fn resume(g: &mut Game, clock: &dyn Clock) {
+    g.canvas.paused = false; // y = false
+    crate::shell_sound::resume_all_sounds(g, clock); // HG.f()
+    g.canvas.cheat_code_accum = 0; // e = 0L
+}
+
 /// `c.run:()V` (one iteration) — the main-loop tick body, and the single frame-drive
 /// entry the native host runs each frame. In order: service the input controller
 /// `process_input_actions` (`c.Y`, which sets the movement-intent flags in its world
@@ -401,7 +502,7 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
         g.canvas.load_task_active = false;
     }
 
-    crate::input::process_input_actions(g); // c.Y()
+    crate::input::process_input_actions(g, clock); // c.Y()
     if !g.canvas.paused {
         update_by_state(g); // this.ag()
     }

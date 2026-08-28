@@ -377,6 +377,23 @@ Port bottom-up so a callee is always already ported; consult
   `finish_build_level` builder), the `Q >= 0` action bar, and the interaction
   tooltip `c.j` (needs the unmodeled interaction-probe state).
   `validate_symbols --check` = **495** named members.
+- **The PAUSE + MESSAGE-BOX screens** (increment 28): the overlay screens the
+  text layer unblocked. Named + ported: the message box PAINT `paint_message_box`
+  (`c.l:(LGraphics;)V`) + its shared bevelled frame `paint_dialog_frame`
+  (`c.g:(LGraphics;)V`); the box OPENERS `show_message_box`
+  (`c.a:(LString;LString;II)V`, word-wrap body + panel geometry + regions 7/8) and
+  `show_message_box_localized` (`c.b:(IIII)V`); the box INPUT `message_box_input`
+  (`c.af:()V`, the soft-key dismiss → `menu_action`); the PAUSE overlay
+  `paint_pause_overlay` (`c.n:(LGraphics;)V`, the F[3] fill + about block); the
+  pause lifecycle `enter_pause` (`c.I:()V`, already pre-mapped) + `resume`
+  (`c.a:()V` = jadx `m135a`); and the paused cheat matcher `check_cheat_code`
+  (`c.d:()Z`, collapsed to no-match — its god-mode/stat/HP effects + Nokia vibra are
+  a boundary). `process_input_actions` (`c.Y`) took a `&dyn Clock` (D40) for the
+  pause sound pause/resume. New `GameCanvas` behavioral homes (D-note, not yet
+  symbols.toml): `message_box_body`/`_header`/`_height`/`_top` (`c.c:[String`/
+  `c.h:String`/`c.a:I`/`c.j:I`), `soft_key_left/right_action` (`c.L:I`/`c.aB:I`,
+  init -1), `cheat_code_accum` (`c.e:J`). `validate_symbols --check` = **503**
+  named members.
 - **`c`/`HG` INPUT + menu nav transliterated** (increment 7): the key-edge machine
   and menu navigation are named and ported — on `c`, `key_pressed`/`key_released`/
   `key_repeated`, `process_key_edges` (`c.P`), `action_row_index` (`c.b:(I)I`),

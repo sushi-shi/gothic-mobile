@@ -922,6 +922,40 @@ pub struct GameCanvas {
     pub in_conversation: bool,
     /// `c.t: Z` — modal message box up.
     pub in_message_box: bool,
+
+    // --- message box (c.g / c.l paint, c.a(String,String,II) open, c.af input) ---
+    // The modal message-box screen: a bevelled panel with a header + word-wrapped
+    // body, dismissed by a soft key. `show_message_box` populates these + regions
+    // 7/8, sets `in_message_box`; the paint (`paint_message_box`) reads them; the
+    // input handler (`message_box_input`, `af`) dismisses via the soft keys. New
+    // owner homes this increment (28), behavioral names recorded in
+    // PORT_PROGRESS.md (D-note) until their `symbols.toml` review.
+    /// `c.c: [Ljava/lang/String;` (jadx `f208c`, init null) — the word-wrapped body
+    /// lines (`word_wrap` output). Distinct from the other `c.c` homes, same obf
+    /// letter. Empty until a box is shown (never painted before then).
+    pub message_box_body: Vec<String>,
+    /// `c.h: Ljava/lang/String;` (jadx `f209h`, init "") — the header/title line.
+    /// Distinct from `c.h: Z` (`map_overlay_open`), same obf letter.
+    pub message_box_header: String,
+    /// `c.a: I` (jadx `f213a`, init 0) — the panel total height (px). Distinct from
+    /// the other `c.a` homes, same obf letter.
+    pub message_box_height: i32,
+    /// `c.j: I` (jadx `f214j`, init 0) — the panel top y (vertically centred).
+    /// Distinct from `c.j: Z` (`quick_menu_open`), same obf letter.
+    pub message_box_top: i32,
+    /// `c.L: I` (init -1) — the LEFT soft-key `menu_action` id for the box (`106`
+    /// = no action). Distinct from the method `c.L:()V` (`run_scripts`), same obf
+    /// letter. Behavioral home (low).
+    pub soft_key_left_action: i32,
+    /// `c.aB: I` (init -1) — the RIGHT soft-key `menu_action` id (`106` = none).
+    /// Behavioral home (low).
+    pub soft_key_right_action: i32,
+    /// `c.e: J` (jadx `e`, init 0) — the paused cheat-code accumulator
+    /// (`e = (e << 4) + button` in the paused input arm, a boundary). `resume`
+    /// (`m135a`) resets it to 0. Behavioral home (low). Distinct from the other
+    /// `c.e` homes, same obf letter.
+    pub cheat_code_accum: i64,
+
     /// `c.i: Ljava/lang/String;` — interaction tooltip.
     pub tooltip_text: Option<String>,
     /// `c.d: Ljava/lang/String;` — location banner text.
