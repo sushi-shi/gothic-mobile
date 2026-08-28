@@ -1840,7 +1840,10 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 }
                 let (f3, hi) = {
                     let row = crate::world::entity_row(g, er);
-                    (row[3], ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32)
+                    (
+                        row[3],
+                        ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32,
+                    )
                 };
                 if f3 & 0x20 != 0 && !crate::npc::entity_def_type_is_hostile(g, hi as usize) {
                     g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_add(1); // ++e
@@ -1863,12 +1866,16 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 }
                 let (f3, hi) = {
                     let row = crate::world::entity_row(g, er);
-                    (row[3], ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32)
+                    (
+                        row[3],
+                        ((row[2] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32,
+                    )
                 };
                 if f3 & 0x20 != 0 && !crate::npc::entity_def_type_is_hostile(g, hi as usize) {
                     g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_sub(1); // --e
                     let ad = g.canvas.region_music_track;
-                    if g.canvas.active_enemy_count <= 0 && crate::shell_sound::sound_state(g, ad) != 0
+                    if g.canvas.active_enemy_count <= 0
+                        && crate::shell_sound::sound_state(g, ad) != 0
                     {
                         crate::shell_sound::stop_all_sounds(g); // HG.k()
                         crate::shell_sound::request_sound(g, ad, clock); // HG.m(ad)
