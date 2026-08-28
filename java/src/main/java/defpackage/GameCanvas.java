@@ -2351,9 +2351,121 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     // FullCanvas / Runnable surface — NOT YET RECOVERED.
     // -----------------------------------------------------------------------
 
-    /** {@code c.paint:(Ljavax/microedition/lcdui/Graphics;)V} — NOT YET RECOVERED. */
-    protected void paint(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.paint");
+    /** {@code c.h:Ljava/lang/String;} — the message box's header line (behavioral name). */
+    public static String message_box_header;
+
+    /** {@code c.c:[Ljava/lang/String;} — the message box's word-wrapped body rows (behavioral name). */
+    public static String[] message_box_body;
+
+    /** {@code c.T:I} — the body row carrying the {@code @1} price placeholder (-1 none). */
+    public static int spinner_price_line;
+
+    /** {@code c.ay:I} — the body row carrying the {@code @x} count placeholder (-1 none). */
+    public static int spinner_count_line;
+
+    /** {@code c.W:I} — the spinner's per-unit base value (the price multiplicand). */
+    public static int spinner_base_value;
+
+    /** {@code c.O:I} — the spinner's current quantity. */
+    public static int spinner_value;
+
+    /**
+     * {@code c.paint:(Ljavax/microedition/lcdui/Graphics;)V} — the MIDlet canvas
+     * paint: the world/state frame, then — under the HUD overlay and not paused —
+     * the menu overlay with the conversation and message-box overlays on top.
+     */
+    protected final void paint(Graphics graphics) {
+        render_frame(graphics);
+        if (GameShell.hud_overlay_active) {
+            GameShell.paint_menu(graphics);
+            if (!paused) {
+                if (in_conversation) {
+                    paint_conversation(graphics);
+                }
+                if (in_message_box) {
+                    paint_message_box(graphics);
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code c.l:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_message_box}.
+     * Full-screen clip, the bevelled dialog frame, the header line (region 8,
+     * font 2), then the body (region 7): a plain box draws it as-is; the
+     * quantity-spinner box ({@code pause_key_armed}) substitutes the running
+     * price ({@code spinner_base_value * spinner_value}) into the {@code @1}
+     * row and the count into the {@code @x} row — mutating the rows in place,
+     * drawing, and restoring them in reverse order.
+     */
+    public static void paint_message_box(Graphics graphics) {
+        graphics.setClip(0, 0, screen_width, screen_height);
+        paint_dialog_frame(graphics);
+        draw_text_line(message_box_header, 8, 2, graphics);
+        if (pause_key_armed) {
+            String substituted;
+            int span_end;
+            int marker;
+            String price_row = "";
+            String count_row = "";
+            if (spinner_price_line >= 0) {
+                price_row = message_box_body[spinner_price_line];
+                marker = price_row.indexOf("@1");
+                span_end = price_row.lastIndexOf(64);
+                if (span_end <= marker) {
+                    span_end = marker + 1;
+                }
+                message_box_body[spinner_price_line] = substituted = price_row.substring(0, marker)
+                        + spinner_base_value * spinner_value
+                        + price_row.substring(span_end + 1);
+            }
+            if (spinner_count_line >= 0) {
+                count_row = message_box_body[spinner_count_line];
+                marker = count_row.indexOf("@x");
+                span_end = count_row.lastIndexOf(64);
+                if (span_end <= marker) {
+                    span_end = marker + 1;
+                }
+                message_box_body[spinner_count_line] = substituted = count_row.substring(0, marker)
+                        + spinner_value
+                        + count_row.substring(span_end + 1);
+            }
+            draw_text_lines(message_box_body, 7, 2, graphics);
+            if (spinner_count_line >= 0) {
+                message_box_body[spinner_count_line] = count_row;
+            }
+            if (spinner_price_line >= 0) {
+                message_box_body[spinner_price_line] = price_row;
+                return;
+            }
+        } else {
+            draw_text_lines(message_box_body, 7, 2, graphics);
+        }
+    }
+
+    /** {@code c.f:(Ljavax/microedition/lcdui/Graphics;)V} — {@code render_frame}. NOT YET RECOVERED. */
+    public static void render_frame(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(Graphics)V");
+    }
+
+    /** {@code c.u:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_conversation}. NOT YET RECOVERED. */
+    public static void paint_conversation(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:(Graphics)V");
+    }
+
+    /** {@code c.g:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_dialog_frame}. NOT YET RECOVERED. */
+    public static void paint_dialog_frame(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(Graphics)V");
+    }
+
+    /** {@code c.a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_line}. NOT YET RECOVERED. */
+    public static void draw_text_line(String text, int region, int font, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(String,II,Graphics)V");
+    }
+
+    /** {@code c.a:([Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_lines}. NOT YET RECOVERED. */
+    public static void draw_text_lines(String[] rows, int region, int font, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([String,II,Graphics)V");
     }
 
     /** {@code c.run:()V} — NOT YET RECOVERED. */

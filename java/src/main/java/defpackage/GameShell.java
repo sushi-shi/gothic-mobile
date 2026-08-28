@@ -1240,6 +1240,11 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
     public static boolean screen_tabs_visible;
 
+    /** {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}. NOT YET RECOVERED. */
+    public static void paint_menu(javax.microedition.lcdui.Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(Graphics)V");
+    }
+
     /** {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher. NOT YET RECOVERED. */
     public static void menu_action(int action) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.q:(I)V");

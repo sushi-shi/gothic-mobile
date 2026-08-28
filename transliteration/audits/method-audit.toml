@@ -13,10 +13,10 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 56
-semantic_reviewed_body_count = 56
+reviewed_body_count = 58
+semantic_reviewed_body_count = 58
 semantic_reviewed_helper_count = 0
-total_field_count = 150
+total_field_count = 156
 semantic_reviewed_field_count = 0
 reviewed_rust_only_count = 0
 
@@ -1101,4 +1101,42 @@ rust_node_counts = [22]
 operation = [{ semantic = "zero every action_state entry", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:clear_action_state", ast_sha256 = "9252371d8da4f088ee8b1616143a451de48a30592a9c7acb132042854e5a9999" },
+]
+
+# The paint entry + the message box — class `c` (GameCanvas).
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "paint"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint(Graphics)"
+original_code_sha256 = "e231d36c8299a808412e9a8aab35db2a58c1417fdea6b00a99ebb3700e0bb7fb"
+java_ast_sha256 = "d17db9c873691c917aa303c1d3d3876f94a4a88a2e25d6d5726757dedb5ddfb2"
+classification = "adapted"
+reason = "Reviewed the exact overlay nesting: render_frame always; paint_menu only under hud_overlay_active; the conversation and message-box paints only when additionally NOT paused, in that order. The Graphics handle is the injected framebuffer graphics (R9); the instance method's `this` is erased against the one Game owner."
+semantic_status = "crosswalked"
+java_node_count = 36
+rust_node_counts = [54]
+operation = [{ semantic = "the frame render, then under the HUD overlay (not paused) the menu with the conversation / message-box overlays on top", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint", ast_sha256 = "572ac584d37ff9e837a1dc92fc8ef21f3aac990d5b4b6e041ca3287a8c2e6bb7" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "l"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_message_box(Graphics)"
+original_code_sha256 = "1306860d20fa0d86d3307010cafb9abfdb47031e849884a991a988009ce47585"
+java_ast_sha256 = "8da157ceb6a6ec560b959a8803c7055f692f91b0aee857e0ab79e94fa7a1ba57"
+classification = "adapted"
+reason = "Reviewed the clip, the frame + header calls, the plain-body arm, and the spinner branch's exact span math: indexOf of the marker, lastIndexOf('@') with the marker+1 fallback, the substring splice around span_end+1, the price imul, the in-place mutate -> draw -> reverse-order restore. The Rust substitutes into a transient copy and leaves the owner untouched — byte-identical output, the draw reads only the copy (a documented representation adaptation); the shared span splice is the extracted fn:substitute_spinner_placeholder whose expect()s assert what Java's just-scanned indexes guarantee."
+semantic_status = "crosswalked"
+java_node_count = 201
+rust_node_counts = [167, 40]
+operation = [{ semantic = "full-screen clip, the dialog frame, the header line, then the body — with the spinner branch substituting the @1 price and @x count spans before drawing and restoring the rows in reverse", java_node_ranges = [[0, 200]], rust_node_ranges = [{ target = 0, start = 0, end = 166 }, { target = 1, start = 0, end = 39 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_message_box", ast_sha256 = "948f2f54f999f54bc4bc8c038a362764b61335cfef7245b28bb758c58a8f7440" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:substitute_spinner_placeholder", ast_sha256 = "801829e695d294a90472b8d12b47e61c7180cc408d38c55b4bfc15dafcef23eb" },
 ]
