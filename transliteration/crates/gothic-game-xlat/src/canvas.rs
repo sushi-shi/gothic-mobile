@@ -480,6 +480,105 @@ fn run_trigger_script(_g: &mut Game, _n: i32) -> ! {
     )
 }
 
+/// `c.a:(IIIIIZ)Z` — `fire_triggers`. Scan the trigger table (`triggers`, `c.t`) for a
+/// trigger of type `n` whose region the entity's move (from tile `(n4, n5)` to
+/// `(n2, n3)`) crosses, and ARM a free active-script slot (`active_scripts`, `c.k`) for
+/// each match: the enter (`8`), leave (`13`), region (`18`), and exact-cell (default)
+/// predicates. When `bl` is set (only the menu/script-driven callers), the armed slot's
+/// script is run immediately ([`run_trigger_script`], the deep interpreter — a
+/// boundary); the movement post-move scan passes `bl = false`, so it only arms and never
+/// reaches the interpreter (the armed slot runs on a later frame through
+/// [`run_active_triggers`]). Early-returns false for a dead / no-trigger entity
+/// (`w[3] & 0x800000` or `(short)w[12] <= 0`). Returns whether any trigger armed. Shape
+/// all `iand/ishr/i2s`.
+pub(crate) fn fire_triggers(
+    g: &mut Game,
+    n: i32,
+    n2: i32,
+    n3: i32,
+    n4: i32,
+    n5: i32,
+    bl: bool,
+) -> bool {
+    // if ((w[3] & 0x800000) != 0 || (short)(w[12] & 0xFFFF) <= 0) return false;
+    if (g.canvas.player_state[3] & 0x800000) != 0
+        || (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 <= 0
+    {
+        return false;
+    }
+    let mut bl2 = false;
+    for n6 in (0..g.canvas.triggers.len()).rev() {
+        let (t0, t1, t2, t3, t4, t5, t6) = {
+            let r = &g.canvas.triggers[n6];
+            (r[0], r[1], r[2], r[3], r[4], r[5], r[6])
+        };
+        let bl3 = if t0 == 13 {
+            t0 == n
+                && (n2 < t2 || n2 > t3 || n3 < t4 || n3 > t5)
+                && n4 >= t2
+                && n4 <= t3
+                && n5 >= t4
+                && n5 <= t5
+                && t1 == 1
+        } else if t0 == 8 {
+            t0 == n
+                && n2 >= t2
+                && n2 <= t3
+                && n3 >= t4
+                && n3 <= t5
+                && (n4 < t2 || n4 > t3 || n5 < t4 || n5 > t5)
+                && t1 == 1
+        } else if t0 == 18 {
+            t0 == n && n2 >= t2 && n2 <= t3 && n3 >= t4 && n3 <= t5 && t1 == 1
+        } else {
+            t0 == n && t2 == n2 && t3 == n3 && t4 == n4 && t1 == 1
+        };
+        if !bl3 {
+            continue;
+        }
+        // Find a free active-script slot (col0 == 0) among the four.
+        let mut n7 = -1i32;
+        for n8 in (0..4usize).rev() {
+            if g.canvas.active_scripts[n8][0] != 0 {
+                continue;
+            }
+            n7 = n8 as i32;
+            break;
+        }
+        if n7 < 0 {
+            return bl2; // nArray2 == null: no free slot
+        }
+        let slot = n7 as usize;
+        g.canvas.active_scripts[slot][0] = 1; // nArray2[0] = 1 (armed)
+        g.canvas.active_scripts[slot][1] = n6 as i32; // the trigger index
+        g.canvas.active_scripts[slot][2] = t6; // the script byte-stream id
+        g.canvas.active_scripts[slot][3] = 0;
+        g.canvas.active_scripts[slot][4] = 0;
+        g.canvas.active_scripts[slot][9] = 16;
+        if bl {
+            run_trigger_script(g, n7); // c.g(nArray2, n7) — the interpreter (boundary)
+        }
+        bl2 = true;
+    }
+    bl2
+}
+
+/// `c.e:()V` (jadx `e()`) — `overworld_random_encounter`. On the OVERWORLD only
+/// (`w[11] == 0`), roll a random wilderness encounter from the tile terrain type; on
+/// any real level map it returns false at the first guard. Ported guard: `if (w[11] !=
+/// 0) return false;`. The overworld body — the `a.N` origin gate, the RNG rolls
+/// (`HG.e`), the terrain-type scan over the `A`/`o`/`I`/`C`/`T`/`l` encounter tables,
+/// and the spawn — is a recorded boundary reached only from the overworld. Returns
+/// whether an encounter was triggered.
+pub(crate) fn overworld_random_encounter(g: &mut Game) -> bool {
+    if g.canvas.player_state[11] != 0 {
+        return false; // if (w[11] != 0) return false;
+    }
+    boundary!(
+        "c.e() overworld random-encounter: the a.N gate + terrain-type encounter tables + spawn (overworld sim)"
+    )
+}
+
 /// `c.x:()V` — `update_projectiles`. Advance every active homing/projectile row of
 /// `table_j` (`c.j`), skipping the spent (`col3 & 0x10000`) rows. A fresh world builds
 /// `table_j` with every row spent, so nothing advances; the per-projectile body — the

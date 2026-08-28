@@ -767,6 +767,21 @@ pub fn menu_action(g: &mut Game, i2: i32) {
             crate::level_load_task::configure_map_load(g, 13, 7, 3, false); // c.a.a(HG.a, 13, 7, 3, false)
             g.canvas.load_task_active = true; // new Thread(c.a).start()
         }
+        // case 31 — the main-menu "Play" row: resume from a save if one exists, else
+        // start a New Game. With a save slot (2 or 3) openable, push the screen stack
+        // and open the load-game submenu (`set_menu_state(1)`); otherwise fall through
+        // to New Game (`menu_action(1)`).
+        31 => {
+            if crate::shell_serialization::save_slot_openable(g, 2)
+                || crate::shell_serialization::save_slot_openable(g, 3)
+            {
+                g.shell.screen_stack.push(g.shell.current_menu_id as i32); // HG.a.push(HG.a)
+                g.shell.screen_stack.push(g.shell.menu_selected_index); // HG.a.push(HG.j)
+                set_menu_state(g, 1); // HG.g(1)
+            } else {
+                menu_action(g, 1); // HG.q(1) — New Game
+            }
+        }
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
         // case 11 — close the menu overlay (clear + reset keys).

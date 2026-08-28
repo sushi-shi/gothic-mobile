@@ -48,7 +48,7 @@
 use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 use crate::shell_random::{random_below, random_in_range};
-use gothic_jvm::{java_div, java_rem, JavaError};
+use gothic_jvm::{ishr, java_div, java_rem, JavaError};
 
 /// A recorded boundary: a translated method whose deep callees pull in the `c`
 /// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
@@ -3134,6 +3134,234 @@ fn p_field(row: &[i32]) -> i32 {
     -1
 }
 
+/// `c.a:(IIZZ[I)V` — `apply_stat_delta`. Apply a signed delta `n2` to entity `arr`'s
+/// stat `n` (the stat-id → column map is the two flag-setting switches: the creature
+/// arm `col3 & 0x20` handles only stat 0; the player arm `col3 & 0x10` maps every stat
+/// to its packed `int[]` column, low/high short, and the cap/floor rules). Then the
+/// shared apply body updates the target column: `bl` adds to the current value (else
+/// sets it), `bl6`/`bl7` pick the low/high packed short (else the whole int), `bl5`
+/// caps at the max `n5` (a companion column via `n4`), `bl9` floors at 1, `bl8` also
+/// writes the companion. God-mode (`c.v`) makes the player's stat-0 apply a no-op.
+/// Pure arithmetic (no deep calls) — the whole method is fully visible (R10). Reached
+/// by the player-movement tick's periodic HP regen (`a(1, hpStep, true, false, w)`)
+/// and the combat/level-up appliers.
+///
+/// `arr` is the entity row (Java `nArray`, the player `c.w` or a creature); `god_mode`
+/// is `c.v` read at the call site (R4: one owner). Shape all `iand/ior/ishl/ishr/i2s`
+/// plus the `iadd` delta.
+pub fn apply_stat_delta(n: i32, n2: i32, bl: bool, bl2: bool, arr: &mut [i32], god_mode: bool) {
+    let mut n3 = -1i32; // the target column
+    let mut n4 = -1i32; // the companion (max/cap) column
+    let mut bl3 = false; // companion is the HIGH short (else low)
+    let mut bl5 = true; // cap at the companion max
+    let mut bl6 = false; // write the target's LOW short
+    let mut bl7 = false; // write the target's HIGH short
+    let mut bl8 = false; // also write the companion column
+    let mut bl9 = false; // floor the result at 1
+    let mut bl10 = false; // "current-vs-max" stat: low/high split chosen by bl2
+
+    // if ((nArray[3] & 0x20) != 0) switch (n) { case 0: ... }  — the creature arm.
+    if (arr[3] & 0x20) != 0 && n == 0 {
+        n3 = 12;
+        bl6 = true;
+        n4 = 12;
+        bl3 = true;
+    }
+    // if ((nArray[3] & 0x10) != 0) switch (n) { ... }  — the player arm.
+    if (arr[3] & 0x10) != 0 {
+        match n {
+            0 => {
+                if god_mode {
+                    return; // if (v) return;
+                }
+                n3 = 12;
+                bl6 = true;
+                n4 = 12;
+                bl3 = true;
+            }
+            1 => {
+                n3 = 13;
+                bl6 = true;
+                n4 = 13;
+                bl3 = true;
+            }
+            2 => {
+                n3 = 12;
+                if !bl2 {
+                    n4 = 54;
+                    bl3 = false;
+                    bl5 = false;
+                    bl6 = true;
+                    bl7 = true;
+                    bl8 = true;
+                } else {
+                    n4 = 12;
+                    bl3 = true;
+                    bl6 = true;
+                    bl8 = true;
+                    bl9 = true;
+                }
+            }
+            3 => {
+                n3 = 13;
+                if !bl2 {
+                    n4 = 54;
+                    bl3 = true;
+                    bl5 = false;
+                    bl6 = true;
+                    bl7 = true;
+                    bl8 = true;
+                } else {
+                    n4 = 13;
+                    bl3 = true;
+                    bl6 = true;
+                    bl8 = true;
+                    bl9 = true;
+                }
+            }
+            4 => {
+                n3 = 14;
+                bl10 = true;
+            }
+            5 => {
+                n3 = 15;
+                bl10 = true;
+            }
+            22 => n3 = 16,
+            24 => n3 = 19,
+            6 => n3 = 47,
+            23 => n3 = 48,
+            7 => n3 = 49,
+            8 => n3 = 50,
+            9 => {
+                n3 = 26;
+                bl10 = true;
+            }
+            16 => n3 = 51,
+            12 => {
+                n3 = 20;
+                bl10 = true;
+            }
+            13 => {
+                n3 = 21;
+                bl10 = true;
+            }
+            14 => {
+                n3 = 22;
+                bl10 = true;
+            }
+            15 => {
+                n3 = 23;
+                bl10 = true;
+            }
+            18 => {
+                n3 = 24;
+                bl10 = true;
+            }
+            17 => {
+                n3 = 25;
+                bl10 = true;
+            }
+            10 => n3 = 27,
+            11 => n3 = 28,
+            19 => n3 = 29,
+            20 => {
+                n3 = 25;
+                bl10 = true;
+            }
+            21 => n3 = 46,
+            25 => n3 = 17,
+            _ => {}
+        }
+    }
+
+    if bl10 {
+        if bl2 {
+            bl6 = true;
+            bl7 = false;
+        } else {
+            bl6 = true;
+            bl7 = true;
+        }
+    }
+    if n3 < 0 {
+        return;
+    }
+    let mut n5 = -1i32;
+    if n4 != -1 {
+        n5 = if !bl3 {
+            (arr[n4 as usize] & 0xFFFF) as i16 as i32
+        } else {
+            ishr(arr[n4 as usize] & (0xFFFF0000u32 as i32), 16) as i16 as i32
+        };
+        if bl8 {
+            // n5 = bl ? (n5 += n2) : n2;  — the `+=` evaluates to the updated n5.
+            n5 = if bl { n5.wrapping_add(n2) } else { n2 };
+            if !bl3 {
+                arr[n4 as usize] &= 0xFFFF0000u32 as i32;
+                arr[n4 as usize] |= (n5 as i16 as i32) & 0xFFFF;
+            } else {
+                arr[n4 as usize] &= 0xFFFF;
+                arr[n4 as usize] |= (n5 as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+            }
+        }
+    }
+    if bl {
+        if bl6 {
+            let mut n10 = ((arr[n3 as usize] & 0xFFFF) as i16 as i32).wrapping_add(n2);
+            if n10 > n5 && n5 >= 0 && bl5 {
+                n10 = n5;
+            }
+            if n10 <= 0 && bl9 {
+                n10 = 1;
+            }
+            arr[n3 as usize] &= 0xFFFF0000u32 as i32;
+            arr[n3 as usize] |= (n10 as i16 as i32) & 0xFFFF;
+        }
+        if bl7 {
+            let mut n10 = (ishr(arr[n3 as usize] & (0xFFFF0000u32 as i32), 16) as i16 as i32)
+                .wrapping_add(n2);
+            if n10 > n5 && n5 >= 0 && bl5 {
+                n10 = n5;
+            }
+            if n10 <= 0 && bl9 {
+                n10 = 1;
+            }
+            arr[n3 as usize] &= 0xFFFF;
+            arr[n3 as usize] |= (n10 as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+        }
+        if !bl7 && !bl6 {
+            let mut n10 = arr[n3 as usize].wrapping_add(n2);
+            if n10 > n5 && n5 >= 0 && bl5 {
+                n10 = n5;
+            }
+            if n10 <= 0 && bl9 {
+                n10 = 1;
+            }
+            arr[n3 as usize] = n10;
+        }
+    } else {
+        let mut n15 = n2;
+        if n15 > n5 && n5 >= 0 && bl5 {
+            n15 = n5;
+        }
+        if n15 <= 0 && bl9 {
+            n15 = 1;
+        }
+        if bl6 {
+            arr[n3 as usize] &= 0xFFFF0000u32 as i32;
+            arr[n3 as usize] |= (n15 as i16 as i32) & 0xFFFF;
+        }
+        if bl7 {
+            arr[n3 as usize] &= 0xFFFF;
+            arr[n3 as usize] |= (n15 as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+        }
+        if !bl7 && !bl6 {
+            arr[n3 as usize] = n15;
+        }
+    }
+}
+
 /// `c.Z:()V` — the **player-movement tick**. Consumes the movement-intent flags
 /// (`move_intent_up/down/left/right`) `crate::input`'s world case-6 arm set, and
 /// steps `player_state` (`c.w`) on the tile grid through [`move_entity`]
@@ -3160,7 +3388,14 @@ pub fn player_move_tick(g: &mut Game) {
         )
     }
     if g.canvas.frame_counter % 20 == 0 && !g.canvas.sim_frozen {
-        boundary!("Z periodic HP regen (f102y % 20 == 0): a(1, hpStep, true, false, w)")
+        // n2 = (short)((w[13] & 0xFFFF0000) >> 16) * 3 / 100; if (n2 == 0) n2 = 1;
+        let max_hp = ishr(g.canvas.player_state[13] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+        let mut n2 = java_div(max_hp.wrapping_mul(3), 100).unwrap();
+        if n2 == 0 {
+            n2 = 1;
+        }
+        let god = g.canvas.god_mode; // c.v
+        apply_stat_delta(1, n2, true, false, &mut g.canvas.player_state, god); // a(1, n2, true, false, w)
     }
     let i_f = level_xp_threshold(g.canvas.player_state[18]);
     if i_f >= 0 && i_f <= g.canvas.player_state[17] {
@@ -3249,7 +3484,28 @@ pub fn player_move_tick(g: &mut Game) {
                 g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
             }
             if g.canvas.player_state[0] != i10 {
-                boundary!("Z post-move trigger scans a(8/13/18,..) + e() (c.a(IIIIIZ)Z sim)")
+                // The player crossed a tile: scan the enter/leave/region triggers for
+                // the move (new tile `w[0]`, old tile `i10`); `bl = false` arms the
+                // matching slots without running the (boundary) interpreter.
+                let w0 = g.canvas.player_state[0];
+                let (nx, ny) = (
+                    (w0 & 0xFFFF) as i16 as i32,
+                    ishr(w0 & MASK_HI, 16) as i16 as i32,
+                );
+                let (ox, oy) = (
+                    (i10 & 0xFFFF) as i16 as i32,
+                    ishr(i10 & MASK_HI, 16) as i16 as i32,
+                );
+                let bl4 = crate::canvas::fire_triggers(g, 8, nx, ny, ox, oy, false); // a(8,..)
+                let bl5 = crate::canvas::fire_triggers(g, 13, nx, ny, ox, oy, false); // a(13,..)
+                let bl6 = g.canvas.player_state[11] == 0
+                    && crate::canvas::fire_triggers(g, 18, nx, ny, 0, 0, false); // w[11]==0 && a(18,..)
+                if !bl6 {
+                    g.canvas.hud_action_id = -1; // Q = -1
+                }
+                if !bl4 && !bl5 && !bl6 && crate::canvas::overworld_random_encounter(g) {
+                    return; // c.e() triggered an encounter (overworld only)
+                }
             }
         } else {
             g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
@@ -3569,7 +3825,36 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
 /// facing `w[30]`, reset the combat locks, run the per-entity animation/inventory
 /// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
 /// the movement path positions the player explicitly; the setter block is unmodeled.
-fn build_player_spawn(_g: &mut Game, _n2: i32, _n3: i32) {}
+/// `c.m71f:(II)V` — `build_player_spawn`. Position the player at the map spawn tile
+/// `(n2, n3)` and (re)link it into the entity grid there. Ported slice: the pixel
+/// position `w[4]/w[5] = (tile << 12) + 2048`, the combat/target resets (`ae`/`C` = -1,
+/// `attack_cooldown` = -1, `auto_target_suppressed` = true), and the `place_entity`
+/// (`a.a(w, n2, n3)`) that moves the player from its `build_entity_table` link to the
+/// spawn tile. **Collapsed (D28):** the facing-override block (`if (a.e >= 0) w[30] =
+/// a.e`) — `a.e` is the unmodeled door/teleport facing global, dormant `-1` on the
+/// New-Game path, so the block is inert — and the composed-character model init
+/// (`c.d/e/i/b/a` setters + the equipment loops + the walk-anim `m95f`), which reads
+/// the unmodeled model tables. Numeric shape `[ishl, iadd, ishl, iadd]`.
+fn build_player_spawn(g: &mut Game, n2: i32, n3: i32) {
+    g.canvas.player_state[4] = (n2.wrapping_shl(12)).wrapping_add(2048); // w[4] = (i2 << 12) + 2048
+    g.canvas.player_state[5] = (n3.wrapping_shl(12)).wrapping_add(2048); // w[5] = (i3 << 12) + 2048
+                                                                         // if (a.e >= 0) { w[30] = a.e; a.e = -1; } — a.e dormant (-1), collapsed (D28).
+    g.canvas.combat_target = -1; // ae = -1
+    g.canvas.melee_lock_target = -1; // C = -1
+    g.canvas.attack_cooldown = -1; // f161d = -1
+    g.canvas.auto_target_suppressed = true; // f160m = true
+                                            // c.d/e/i(w,0) + the h/j/m93a equipment loops + m95f(w,0) — the composed-character
+                                            // model init, unmodeled (D28 collapse).
+    place_entity(
+        g,
+        EntityRef {
+            src: EntitySource::Player,
+            row: 0,
+        },
+        n2,
+        n3,
+    ); // a.a(w, i2, i3)
+}
 /// `c.m75e:()V` — **NPC/AI init** ([`crate::npc::init_entities_after_load`]). The init
 /// columns (`col20/col22 = -1`, timers, base attack range, combat tile), the killed-spawn
 /// mask, and the `active_enemy_count` count are now ported (increment 16, D29 resolved for
