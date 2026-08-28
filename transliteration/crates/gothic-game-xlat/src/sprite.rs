@@ -660,33 +660,36 @@ fn draw_sprite(
     i9: i32,
 ) {
     let i10 = frame.wrapping_mul(7); // i6 * 7
-    let regions = match g
-        .canvas
-        .sprite_regions
-        .get(sprite as usize)
-        .and_then(|r| r.as_ref())
-    {
+                                     // The EXACT Java guard ladder, in bytecode order (crosswalk finding G-13 —
+                                     // the port had coalesced it into safe gets, silently no-opping three states
+                                     // retail CRASHES on). Empty tables model the pre-init Java nulls.
+    if g.canvas.sprite_regions.is_empty() {
+        return; // if (c == null) return;
+    }
+    if g.canvas.sprite_meta.is_empty() {
+        return; // if (b == null) return;
+    }
+    // if (b[n3*11+3] == -1) return; — the saload runs BEFORE the bounds check:
+    // an out-of-range sprite id panics exactly as retail's AIOOBE.
+    if g.canvas.sprite_meta[(sprite.wrapping_mul(11).wrapping_add(3)) as usize] == -1 {
+        return;
+    }
+    if sprite < 0 || sprite >= g.canvas.sprite_regions.len() as i32 {
+        return; // if (n3 < 0 || n3 >= c.length) return;
+    }
+    let regions = match g.canvas.sprite_regions[sprite as usize].as_ref() {
         Some(r) => r,
-        None => return, // f176c[i4] == null (or i4 out of range)
+        None => return, // if (c[n3] == null) return;
     };
-    // Guard: valid page, in-range frame stride, and a decoded page image.
-    let page_id = g
-        .canvas
-        .sprite_meta
-        .get((sprite.wrapping_mul(11).wrapping_add(3)) as usize);
-    let has_image = g
-        .canvas
-        .sprite_frames
-        .get(sprite as usize)
-        .and_then(|row| row.as_ref())
-        .and_then(|row| row.first())
-        .map(|slot| slot.is_some())
-        .unwrap_or(false);
-    if page_id.copied() == Some(-1)
-        || sprite < 0
-        || i10 < 0
-        || i10 >= regions.len() as i32
-        || !has_image
+    if i10 < 0 || i10 >= regions.len() as i32 {
+        return; // if (n9 < 0 || n9 >= c[n3].length) return;
+    }
+    // if (a[n3][0] == null) return; — a missing/short frames row is retail's
+    // uncaught NPE/AIOOBE, modeled as the panic it is.
+    if g.canvas.sprite_frames[sprite as usize]
+        .as_ref()
+        .expect("Java NPE: null sprite_frames row (a[n3])")[0]
+        .is_none()
     {
         return;
     }
@@ -877,8 +880,23 @@ fn draw_sprite(
                 rev_v: true,
             },
         ),
-        // The Java switch has no other cases; an unknown transform paints nothing.
-        _ => return,
+        // The Java tableswitch's DEFAULT falls through to the draw tail with the
+        // offsets and manipulation still 0 (crosswalk finding G-14): an unknown
+        // transform CLIPS at the common destination and draws the atlas with NO
+        // source offset — retail paints the atlas's top-left corner through the
+        // frame-sized clip; it does not paint nothing.
+        _ => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            0,
+            0,
+            frame_w,
+            frame_h,
+            Xform::Flip {
+                flip_h: false,
+                flip_v: false,
+            },
+        ),
     };
 
     // Save the clip, blit the atlas under a clip that exposes only the frame's
