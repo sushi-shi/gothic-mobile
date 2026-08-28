@@ -231,6 +231,37 @@ mode-3 map count IS `(byte)`-cast (`i2b` at offset 80). CFR prints a bare
 `int` read, which would accept 128..255 — trusting it would have introduced a
 bug. The crosswalk's bytecode anchor cuts both ways.
 
+## G-12 — the crosswalk's own emitter: statement-position macros were invisible to the node inventory
+
+**Discrepancy (in the gate, not the game).** `gothic-ast-audit` visited only
+`Expr::Macro`; a macro in STATEMENT position (`input_boundary!(...)`,
+`unimplemented!`, `panic!`) produced ZERO semantic nodes. The AST hash still
+locked any drift, but the exhaustiveness denominator had a hole: a boundary
+panic could sit inside a "fully crosswalked" body without ever demanding a
+pairing decision.
+
+**Fix.** `visit_stmt` now records `Stmt::Macro` with its full token payload.
+No previously crosswalked body contained one (the gate stayed green
+unchanged); the input arms' eleven boundary macros became visible nodes and
+are now explicitly classified in the `c.Y` crosswalk.
+
+**Lesson.** *Audit the auditor's node taxonomy against the language's actual
+AST surface* — every syntactic position that can carry behavior (statement
+macros, const blocks, attribute-gated items) must map to at least one node,
+or exhaustiveness quietly excludes it. The sibling project's emitter shares
+this hole.
+
+## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
+
+The inventory-locked groups compare canonical-Java names (from
+`symbols.toml`, the naming authority) with the pre-existing Rust field names
+and surfaced five mismatches, each now a locked `rename` in its group:
+`progress_mask_D`→`progress_mask_d`, `triggers`→`trigger_table`,
+`level_origin_id`→`level_origin`, `tile_grid_height`→`dim1`,
+`tile_grid_width`→`dim0`. Not behavioral — but every future port should run
+this comparison mechanically, because two names for one member is how R4
+splits (G-6) start.
+
 ---
 
 ## Verified clean (crosswalked, no divergence — recorded so the review is durable)
@@ -241,6 +272,17 @@ bug. The crosswalk's bytecode anchor cuts both ways.
 * `c.a:(II)I` `item_count`, `c.b:(I[I)Z` `inventory_has_room`,
   `c.a:(II)V` `take_item` — the inventory query/take trio matches, including
   category 2's first-match stack semantics and the silent under-count return.
+* The MMAPI sound engine — all 20 `HG` sound bodies and the whole ticker
+  class `d` — matches node for node except G-10; the priority arbitration,
+  context gating, group draws (self-in for `request_sound`, self-out with
+  reroll for `advance_sound_chain`), and the stop family's quirks (`> 0`
+  channel guard, the channel-indexed player null) are all verified.
+* The localization system (7 bodies) matches except G-8/G-9.
+* The input machine — `c.Y` whole (2228 nodes), the key-edge bodies, and the
+  paint entry + message box (spinner span substitution included) — matches;
+  classes `b` and `d` are recovered WHOLE and match.
+* Observation: the `a(45)`/`a(50)`/`a(65)` teleport/menu-open arms' callees
+  are now all ported — those input boundaries are retire-able one-liners.
 * `a.c:(II)V` `build_level` — the driver's order, progress ladder (with its
   doubled stores), grid preset, occupancy staging over the array dims, and the
   region-music switch all match (G-6/G-7 were found in its tail's callees).
