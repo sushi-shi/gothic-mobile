@@ -582,8 +582,6 @@ pub struct GameCanvas {
     /// `c.a: [[I` — the 30-column entity/item definition table filled by the
     /// `d`-pack header parser `read_entity_defs` (`a.i`). One row per definition.
     pub npc_defs: Vec<Vec<i32>>,
-    /// `c.s: [[I` — small persistent map/NPC state table.
-    pub persistent_state: Vec<Vec<i32>>,
     /// `c.B: [I` (private int[]) — an int lookup table loaded from the `/a`
     /// master-data pack by `load_master_data`, indexed by shifted magnitudes
     /// (`B[i >> 8]`, `B[i >> 4] >> 2`, …) to derive a bit-length/scale in the

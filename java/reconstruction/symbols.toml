@@ -1618,12 +1618,6 @@ semantic = "npc_defs"
 evidence = "creature/NPC definition table (type, model, size, equipment, speed) indexed by an entity's def id."
 confidence = "high"
 [[classes.c.field]]
-obf = "s"
-descriptor = "[[I"
-semantic = "persistent_state"
-evidence = "small persistent map/NPC state table (19x4); serialized in the save payload."
-confidence = "medium"
-[[classes.c.field]]
 obf = "Q"
 descriptor = "[I"
 semantic = "container_contents"

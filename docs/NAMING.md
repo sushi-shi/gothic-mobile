@@ -437,6 +437,16 @@ Port bottom-up so a callee is always already ported; consult
   stat-delta comparison; blocked on two `game.rs` fields `f31b`/`f27d` + the list-content
   word-wrap), and the soft EQUIP-key/DROP arms (`menu_action` 13|22|15 → `c.a:(IIIZZ)I`
   drop/materialize + trade).
+- **Increment 35-B — the dead `c.s:[[I` mirror removed.** The inc-34-B evidence
+  above named the `s:[[I` wire owner `quest_table` and flagged a second, mislabeled
+  `s:[[I` ledger entry / `GameCanvas` field, `persistent_state`, as **dead** (only
+  its declaration — no reader, no writer, not even allocated: `alloc_core_arrays`
+  fills only `quest_table`; the save wire serializes only `quest_table`). This
+  increment REMOVES that latent R4/R14 hazard: the `GameCanvas::persistent_state`
+  field (`game.rs`) and its `symbols.toml` `c.field s:[[I persistent_state` entry
+  are gone, leaving the single live `s:[[I` owner `quest_table` untouched.
+  `validate_symbols --check` = **534** named members (was 535 after inc-35-A EQUIP;
+  one removed member).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
