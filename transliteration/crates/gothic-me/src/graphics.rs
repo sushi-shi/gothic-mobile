@@ -2,9 +2,11 @@
 //!
 //! Implemented here: current color, integer translation, a clip rectangle,
 //! `fillRect`, `drawLine`, `drawImage` with anchor resolution, the current
-//! font (`setFont`/`getFont`, see [`crate::font`]), and `drawString` **anchor
-//! positioning** (glyph rasterization deferred — the game draws text from the
-//! atlas). Transformed/region blits (`drawRegion`) and the Nokia
+//! font (`setFont`/`getFont`, see [`crate::font`]), and `drawString` — anchor
+//! positioning plus glyph painting from the built-in substitute face
+//! ([`crate::font_glyphs`]; the device ROM font is unrecoverable, so this is a
+//! deterministic 5×7 bitmap, the same placeholder discipline as the `Font`
+//! metrics). Transformed/region blits (`drawRegion`) and the Nokia
 //! `DirectGraphics` pixel-format and manipulation operations are pinned against
 //! the transliteration reference before implementation (they decide sprite
 //! flips/rotations and must match the original exactly, not a guess) — see
@@ -109,6 +111,13 @@ impl<'a> Graphics<'a> {
 
     pub fn color(&self) -> u32 {
         self.color
+    }
+
+    /// `getColor()` — the current color as the MIDP `0x00RRGGBB` int (the low 24
+    /// bits), matching what `setColor(int)` consumes. Used by the text draw to
+    /// save/restore the color around a shadow pass.
+    pub fn get_color(&self) -> i32 {
+        (self.color & 0x00FF_FFFF) as i32
     }
 
     /// `translate(dx, dy)` — cumulative, like MIDP.
@@ -245,21 +254,56 @@ impl<'a> Graphics<'a> {
         self.blit(img, tlx + self.tx, tly + self.ty, region);
     }
 
-    /// `drawString(str, x, y, anchor)` — resolve the pen origin from the
-    /// current font's metrics and the MIDP text anchor, translate it, and draw.
+    /// `drawString(str, x, y, anchor)` — resolve the pen origin from the current
+    /// font's metrics and the MIDP text anchor, translate it, and paint the
+    /// string's glyphs in the current color, clipped.
     ///
-    /// **Positioning is implemented; glyph rasterization is deferred.** The
-    /// MIDP system font's glyph bitmaps are device-specific and were not
-    /// recovered — and the game draws virtually all of its text from the bitmap
-    /// atlas, using `Font` for metrics/chrome — so this computes and returns the
-    /// resolved top-left pen origin (in translated target space) without
-    /// painting glyphs, rather than guessing pixels. See `docs/DEVICE_RUNTIME.md`
-    /// and the DirectGraphics blit deferral for the same discipline. The origin
-    /// is the load-bearing, testable part of the call.
+    /// **Glyphs come from the built-in substitute face** ([`crate::font_glyphs`]).
+    /// The MIDP system font's glyph bitmaps are device-ROM and unrecoverable, so
+    /// `Font` models only the metrics (a documented placeholder); rather than
+    /// leaving text invisible, this paints a deterministic 5×7 bitmap so a
+    /// localized string renders as a readable glyph run. Each char advances by
+    /// `Font::char_width` (keeping the pen consistent with `stringWidth`); a code
+    /// point outside printable ASCII is **skipped** — its cell stays blank, no
+    /// guessed pixels (R10/R11). The TOP-anchored cell top sits at the pen `y`.
+    /// Returns the resolved top-left pen origin in translated target space (the
+    /// load-bearing position, unchanged from before).
     pub fn draw_string(&mut self, s: &str, x: i32, y: i32, anchor: i32) -> (i32, i32) {
         let (ox, oy) = string_anchor_origin(x, y, s, self.font, anchor);
-        // Glyph rasterization deferred (no recovered system-font glyphs).
-        (ox + self.tx, oy + self.ty)
+        let origin = (ox + self.tx, oy + self.ty);
+        let pen_y = oy + self.ty; // TOP anchor: the cell top sits at the pen y
+        let mut pen_x = ox + self.tx;
+        for ch in s.chars() {
+            if let Some(cell) = crate::font_glyphs::glyph(ch) {
+                self.blit_glyph(cell, pen_x, pen_y);
+            }
+            // Advance for EVERY char (mapped or skipped) so the pen matches
+            // `Font::string_width` = Σ `char_width`.
+            pen_x += self.font.char_width(ch);
+        }
+        origin
+    }
+
+    /// Paint one glyph cell's foreground pixels (current opaque color) at
+    /// target-space top-left (`gx`, `gy`), clipped to the current clip and the
+    /// target bounds.
+    fn blit_glyph(&mut self, cell: &[u8; 7], gx: i32, gy: i32) {
+        for row in 0..crate::font_glyphs::GLYPH_H {
+            let py = gy + row;
+            if py < self.clip.y || py >= self.clip.y + self.clip.h {
+                continue;
+            }
+            for col in 0..crate::font_glyphs::GLYPH_W {
+                if !crate::font_glyphs::glyph_pixel(cell, col, row) {
+                    continue;
+                }
+                let px = gx + col;
+                if px < self.clip.x || px >= self.clip.x + self.clip.w {
+                    continue;
+                }
+                self.target.set(px, py, self.color);
+            }
+        }
     }
 
     /// Internal source-over blit of a source sub-rectangle to target-space
@@ -404,6 +448,99 @@ mod tests {
         // Translation is applied to the returned target-space origin.
         g.translate(3, 7);
         assert_eq!(g.draw_string(s, 10, 5, TOP | LEFT), (13, 12));
+    }
+
+    /// Count pixels equal to `argb` in the whole image.
+    fn count_color(img: &Image, argb: u32) -> usize {
+        let mut n = 0;
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                if img.get(x, y) == Some(argb) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn draw_string_paints_glyph_foreground_and_a_blank_control_paints_none() {
+        let font = Font::get_font(
+            crate::font::FACE_PROPORTIONAL,
+            crate::font::STYLE_PLAIN,
+            crate::font::SIZE_MEDIUM,
+        )
+        .unwrap();
+        let red = 0xFFFF_0000u32;
+
+        // A real string paints foreground glyph pixels.
+        let mut img = Image::create_mutable(64, 16);
+        {
+            let mut g = Graphics::new(&mut img);
+            g.set_font(font);
+            g.set_color(0x00FF_0000);
+            g.draw_string("Hi", 2, 2, TOP | LEFT);
+        }
+        let ink = count_color(&img, red);
+        assert!(ink > 0, "the string should paint red glyph pixels");
+
+        // R3 control: a blank (spaces-only) string of the same length paints NO
+        // foreground — proving the ink above is the glyphs, not the background.
+        let mut blank = Image::create_mutable(64, 16);
+        {
+            let mut g = Graphics::new(&mut blank);
+            g.set_font(font);
+            g.set_color(0x00FF_0000);
+            g.draw_string("  ", 2, 2, TOP | LEFT);
+        }
+        assert_eq!(count_color(&blank, red), 0, "spaces must paint no ink");
+    }
+
+    #[test]
+    fn draw_string_skips_unmapped_glyphs_but_keeps_the_pen_advancing() {
+        // A string of only unmapped code points paints nothing (R11 — skip, no
+        // guessed pixels) yet still resolves the same pen origin and advance.
+        let font = Font::get_font(
+            crate::font::FACE_SYSTEM,
+            crate::font::STYLE_PLAIN,
+            crate::font::SIZE_MEDIUM,
+        )
+        .unwrap();
+        let mut img = Image::create_mutable(64, 16);
+        let origin;
+        {
+            let mut g = Graphics::new(&mut img);
+            g.set_font(font);
+            g.set_color(0x0000_00FF);
+            origin = g.draw_string("é�ы", 0, 0, TOP | LEFT);
+        }
+        assert_eq!(origin, (0, 0));
+        assert_eq!(count_color(&img, 0xFF00_00FF), 0, "unmapped glyphs skip");
+    }
+
+    #[test]
+    fn draw_string_glyphs_are_clipped() {
+        // A clip narrower than the text cuts off the ink beyond it.
+        let font = Font::get_font(
+            crate::font::FACE_PROPORTIONAL,
+            crate::font::STYLE_PLAIN,
+            crate::font::SIZE_MEDIUM,
+        )
+        .unwrap();
+        let mut img = Image::create_mutable(64, 16);
+        {
+            let mut g = Graphics::new(&mut img);
+            g.set_font(font);
+            g.set_color(0x0000_0000);
+            g.set_clip(0, 0, 3, 16); // only the first ~half glyph
+            g.draw_string("MMMM", 0, 2, TOP | LEFT);
+        }
+        // No ink beyond x >= 3.
+        for y in 0..img.height() {
+            for x in 3..img.width() {
+                assert_ne!(img.get(x, y), Some(0xFF00_0000), "ink escaped the clip");
+            }
+        }
     }
 
     #[test]

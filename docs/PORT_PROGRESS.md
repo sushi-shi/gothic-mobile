@@ -1944,6 +1944,78 @@ Eight HUD methods promoted to `symbols.toml` (`paint_health_bar`/`paint_mana_bar
   `c.m:()V` font-metrics layout + the level-name text (D22/D25); the ported HUD is the gameplay
   health/mana bars.
 
+## Increment 26 (Phase 3)
+
+**THE MENU LABEL TEXT RENDERS — the bitmap-TEXT layer, retiring D25.** Every menu label,
+HUD number, and tooltip was a positioned-but-empty box: the game draws its text with MIDP
+`Graphics.drawString` over the system fonts, whose device-ROM glyph bitmaps are unrecoverable,
+so the ported `draw_string` computed the pen origin but painted no glyphs. This increment (a)
+gives `gothic-me` a **substitute 5×7 bitmap glyph face** so `drawString` paints, and (b) ports
+the `c.a(String,…)` text-draw chain and wires it into the menu label paint. A decoded EN.MAIN
+label now renders a real glyph run in the menu.
+
+**Correction of a premise (evidence).** There is NO `.lng` glyph-index atlas — the `.lng` files
+are plain string tables (`docs/FORMATS.md`), and the text-draw code calls `graphics.drawString`
+over `Font.getFont` system fonts (`c.java:915/1010/1024`, `HG.m2a`). The stale "text is drawn
+from the bitmap glyph atlas" notes in `font.rs` / `DEVICE_RUNTIME.md` / `NAMING.md` are corrected.
+
+### gothic-me — the substitute glyph face (`font_glyphs.rs`, `graphics.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `Graphics.drawString` | `draw_string` | implemented (glyphs) | Paints each char's 5×7 cell in the current colour, clipped, advancing by `Font::char_width` (the pen stays `= stringWidth`). The device font is unrecoverable, so this is a deterministic substitute bitmap (the same documented-placeholder discipline as the `Font` metric VALUES), NOT the device's pixels. |
+| `font_glyphs::glyph` | char→glyph map (R11) | implemented | Printable ASCII `0x20..=0x7E` → a defined cell; every other code point → `None`, so the caller **skips** the blit (Latin-1 / Cyrillic accents leave a blank cell — no guessed pixels, a recorded text boundary). |
+| `Graphics.getColor` | `get_color` | implemented | The `0x00RRGGBB` int the shadow pass saves/restores. |
+
+### c — the text-draw chain (`text.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.a:(String,II,Graphics)V` (c.java:1010) | `draw_text_line` | ported (+1 boundary) | The region+font entry: if the region is active, single-line (`f110a[0]=str`, a local scratch) then `draw_text_lines`; the `& 32` word-wrap arm (`HG.a(String,Font,int)`) is a boundary. |
+| `c.a:([String,II,Graphics)V` (c.java:1024) | `draw_text_lines` | ported (+1 boundary) | Alignment (left/right/centre from flag bits 1/2/4), the horizontal-marquee scroll setup writing `font_offset_table[region*3+2]`, per-line `draw_string_clipped`. The `z6` vertical-marquee cursor `f109c` (flag 64) is a boundary. Shape `[imul,iadd,idiv,ishr,isub,iadd,…]`. |
+| `c.a:(String,IIII,Graphics)V` (c.java:915) | `draw_string_clipped` | ported | The primitive: per-font pen offset (`font_metrics[i5]` bytes 0/1), clip to the region rect (contracted when flag 256 set), `drawString` (plus the flag-128/512 shadow/outline passes — not taken by the menu). Shape `[ishr,iand,i2b,iadd,iadd]`. |
+
+**Wired consumer.** `paint_menu_item` (`shell_paint.rs`) now calls `draw_text_line(str, region, 2)`
+for the 100/101 label rows (was the deferred no-op). The main menu takes the single-line,
+no-shadow, centre-aligned path (region flags `284`), so the two recorded boundaries are never
+reached by a fitting label — faithful. HUD numbers / the interaction tooltip / the overworld
+info-plate all draw via the SAME `drawString` primitive; once their (deeper, unported) paint
+methods land they render text with no further glyph work — recorded as the next-increment target.
+
+### D25 retired (menu labels)
+
+The **D25 bitmap-atlas text boundary** (inc-6) is RETIRED for the main-menu label rows: they now
+paint real glyphs. The remaining text-metrics work is the word-wrap `HG.a(String,Font,int)` (the
+multi-line list/dialogue regions) and the deeper HUD/info-plate text, both recorded boundaries.
+
+### New owner fields (R4)
+
+None. The chain reuses `scroll_region_table` (`c.f:[S`, f107f), `font_offset_table` (`c.g:[S`,
+f108g), `font_metrics` (`c.f:[I`), and `fonts` (`c.a:[Font`). `f110a` (the 1-slot line scratch)
+is a call-local; `f109c` (write-only marquee cursor, read nowhere) is a boundary, not modeled.
+
+### symbols.toml
+
+The three text methods were already named (`draw_string_clipped`, `draw_text_line`,
+`draw_text_lines`); the two medium-confidence entries are promoted to **high** with the ported
+evidence. No new symbols — `validate_symbols --check` = **493**.
+
+### Increment 26 verification
+
+- **THE HEADLINE (real build, `_originals`)** `tests/menu_text.rs`
+  `main_menu_label_glyphs_render_in_the_text_colour`: boot the real menu, paint, and assert a
+  decoded EN.MAIN label renders a non-empty glyph run in the text colour F[5] INSIDE the menu
+  content rectangle (`>= printable_glyphs*3` glyph pixels there). **R3**: a control paints the
+  SAME menu with the labels blanked to equal-length spaces (identical layout, zero glyph ink) and
+  gets strictly fewer F[5] pixels — the delta IS the glyphs. Proven RED by neutering the glyph
+  blit (`blit_glyph` early-return → real collapses to the control, the assertion fails).
+- **gothic-me glyph unit tests** (`graphics.rs`): a string paints red ink while a spaces-only
+  control paints none (R3); an unmapped-only string paints nothing yet keeps the pen origin; a
+  narrow clip cuts the ink. `font_glyphs.rs`: every printable ASCII maps, control/DEL/Latin-1/
+  Cyrillic are refused.
+- **Regression** — `first_frame`, `menu_input`, `native-smoke`, `first-ingame-frame` stay green
+  (the menu now carries label pixels on top of the inc-6 chrome).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2099,13 +2171,18 @@ observable result is unchanged for valid inputs.
   (`paint_can_scroll_down/up`, `paint_row_emitted`, `paint_first_hidden_row`,
   `paint_last_drawn_row`, `paint_scroll_marker_row`) rather than `symbols.toml`
   yet. Promote them when the scroll nav lands and their roles are confirmed.
-- **D25 — bitmap-atlas text deferred (increment 6).** The menu label text draw
-  (`c.a(String,…)` via the row label and `c.r`) is the word-wrap / glyph-atlas
-  renderer — a D22 text-metrics subsystem. The paint computes the label's box (the
-  highlight bar / scroll region are drawn) but the glyphs are NOT painted, the same
-  discipline `Graphics::draw_string` already applies to system-font glyphs (device
-  glyphs unrecovered). The first frame therefore carries the menu chrome and
-  selection but no label pixels; the text increment retires this.
+- **D25 — bitmap text deferred (increment 6) — RETIRED (increment 26).** The menu
+  label text draw (`c.a(String,…)`) computed the label's box (the highlight bar /
+  scroll region) but painted no glyphs, because `Graphics::draw_string` had no
+  glyph bitmaps (the device system font is unrecoverable). **Increment 26 retires
+  this for the menu labels:** `gothic-me` now paints a substitute 5×7 face
+  (`font_glyphs.rs`), and the `c.a` text chain (`draw_text_line`/`draw_text_lines`/
+  `draw_string_clipped`) is ported and wired into `paint_menu_item`, so a decoded
+  label renders a real glyph run. NOTE the premise correction: text is drawn with
+  `Graphics.drawString` over `Font.getFont` system fonts, NOT a `.lng` glyph
+  atlas (the `.lng` are plain string tables). Remaining as boundaries: the
+  multi-line word-wrap `HG.a(String,Font,int)` and the non-ASCII glyph cells
+  (skipped, R11).
 - **D26 — input controller guard flags as behavioral homes (increment 7).**
   `process_input_actions` (`c.Y`) nests five modal-lock booleans around the input
   arm — `quick_menu_open` (`c.j:Z`, `f242j`), `info_overlay_open` (`c.r:Z`),
@@ -2336,25 +2413,26 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 25 landed the CAMERA-FOLLOW + the in-world HUD: `update_camera` (`c.k`) makes the
-viewport track the player (retiring D40) and the gameplay HUD health/mana bars + status-frame
-sprites paint over the world (`c.c`/`c.b`/`c.m`/`c.a(Graphics,I)`), retiring the inc-20 HUD
-collapse. **Increment 26 should tackle, in order:**
+Increment 26 landed the bitmap-TEXT layer: `gothic-me`'s `draw_string` now paints a substitute
+5×7 glyph face and the `c.a(String,…)` text chain is ported and wired into the menu label paint,
+so the main-menu labels render real glyphs (retiring D25). **Increment 27 should tackle, in order:**
 
-1. **The pause / message-box / dialogue / inventory SCREENS** the `main_loop_tick` input sub-arms
-   and the `c.paint`/`render_world`-tail overlay boundaries reach: `render_frame`'s pause overlay
-   (`c.n`, `render_pause`), the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) / message-box
-   (`c.l`) overlays, and `Y`'s `af`/`U`/`B`/`y()`/`ae` handlers + `menu_action`'s
-   Continue/settings/inventory arms. Pairs with the **bitmap-atlas TEXT** (D22/D25: the word-wrap
-   `HG.a(String,Font,I)` + the glyph renderer `c.a(String,…)`), which also unblocks the ported HUD
-   text — the overworld info-plate label (`c.a:(Graphics)V` + `c.m:()V`), the interaction tooltip
-   (`c.j`), and the status plate (`c.k`) — and the menu labels.
-2. **`run_script_action` (`c.g`)** — the trigger-script interpreter (the dialogue/event scripting
-   the armed triggers run), the gateway to the story beats; pairs with the dialogue screen.
-3. **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon**
-   selector and the **auto-target acquisition** (D41) — all needing the weapon/spell/`f111a`
-   equipment tables (also the HUD sprite **139** / `engine_build` boot renderer build so the bars
-   load their frame on the live path, not just the injected gate).
+1. **The remaining TEXT consumers + word-wrap.** The HUD numbers (`drawString(HG.m9a(n),…)` in the
+   in-world paint), the interaction tooltip (`c.j`), and the overworld info-plate (`c.a:(Graphics)V`
+   + the `c.m:()V` plate-metrics builder) all draw through the SAME `drawString` primitive now that
+   it paints — so they need only their (deeper, unported) host paint methods, plus **`HG.d()`**, the
+   font-metrics builder that measures `font_metrics` by rendering "(Fg)" and scanning the pixels (now
+   faithful with real glyphs — currently the tests/host inject a placeholder). Then the multi-line
+   **word-wrap** `HG.a(String,Font,int)` (`HG.java:222`) unblocks the list/measured menu screens
+   (save slots, settings, dialogue) and the `f44c` list content.
+2. **The pause / message-box / dialogue / inventory SCREENS** the `main_loop_tick` input sub-arms and
+   the `c.paint`/`render_world`-tail overlay boundaries reach: `render_frame`'s pause overlay (`c.n`),
+   the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) / message-box (`c.l`) overlays, and `Y`'s
+   `af`/`U`/`B`/`y()`/`ae` handlers + `menu_action`'s Continue/settings/inventory arms — all now able
+   to render their text.
+3. **`run_script_action` (`c.g`)** — the trigger-script interpreter (dialogue/event scripting), the
+   gateway to the story beats; pairs with the dialogue screen. Then **RANGED / armed player combat**
+   (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** selector and **auto-target** (D41).
 
 Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
 (`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC

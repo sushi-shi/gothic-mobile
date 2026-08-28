@@ -26,14 +26,20 @@
 //!   `close`, emitting host operations rather than samples (single-channel
 //!   state, R9).
 //!
+//! `drawString` paints glyphs from a built-in substitute face
+//! ([`font_glyphs`]) — the device ROM font is unrecoverable, so it is a
+//! deterministic 5×7 bitmap (the same placeholder discipline as the `Font`
+//! metrics), not the device's exact pixels.
+//!
 //! Not yet modeled (pinned against the transliteration reference as it reaches
 //! them): RMS `RecordStore`; DirectGraphics blit/manipulation pixel semantics;
-//! and system-font `drawString` glyph rasterization (device glyphs unrecovered).
+//! and non-ASCII (Latin-1 / Cyrillic) glyph cells (skipped, never guessed, R11).
 
 pub mod canvas;
 pub mod device;
 pub mod direct;
 pub mod font;
+pub mod font_glyphs;
 pub mod graphics;
 pub mod image;
 pub mod media;
