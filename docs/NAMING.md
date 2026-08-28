@@ -361,6 +361,15 @@ Port bottom-up so a callee is always already ported; consult
   boundary (unmodeled weapon instances). `set_anim` (`c.f`/m95f) and `c.p` are now singly-owned
   in `model.rs` (the `world.rs` placeholder duplicate retired, R4).
   `validate_symbols --check` = **477** named members.
+- **`c` player firing/combat + walk-anim** (increment 23): the player-sim tail of `c.Z`
+  (`player_move_tick`) animates the player's own model and lands a melee swing. The crit
+  math is named — `crit_roll` (`c.a:(IIII)Z`) and `crit_chance` (`c.a:(IIII)I`), the player
+  swing's damage-doubling roll — completing the player-attacker branch of
+  `attack_damage_value` (the inc-17 boundary). `compute_and_apply_damage` (`c.a:([I[I[I)I`)
+  now takes the attacker row + target ref directly, so the creature swing (`c.a(q[n],a.d[s],…)`)
+  and the player swing (`c.a(w,q[C],…)`) share one owner (R4); `direction_from_delta`
+  (`facing`, `c.b:(II)I`) is reused for the player's swing facing. `validate_symbols --check`
+  = **479** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator
