@@ -4366,9 +4366,13 @@ pub(crate) fn build_npc_states_for_test(g: &mut Game) {
 }
 /// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
 fn build_region_track(_g: &mut Game) {}
-/// `c.a:(ZII)V` — `load_flagged_sprites` (symbols.toml), the progress-driven
-/// sprite staging pass. Collapsed (render).
-fn build_render_progress(_g: &mut Game) {}
+/// `c.a:(ZII)V` — `load_flagged_sprites`: the staged sprite load, now the real
+/// ported pass (the collapse is retired — the marked pages load during the
+/// build exactly as retail, restoring the invariant the tile painter's G-13
+/// crash surface depends on).
+fn build_render_progress(g: &mut Game) {
+    crate::sprite::load_flagged_sprites(g, true, 50, 75); // c.a(true, 50, 75)
+}
 /// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
 fn build_particles(_g: &mut Game) {}
 /// `c.R:()V` — projectile table init. Collapsed (render/sim).
@@ -5461,6 +5465,9 @@ mod tests {
         g.canvas.sprite_meta = vec![0i16; 1624];
         g.canvas.sprite_meta[1622] = 1;
         g.canvas.sprite_meta[1623] = 1;
+        // Boot-state request table (init_sprite_atlas allocates it): the now-real
+        // load_flagged_sprites pass (c.a(true,50,75)) walks it during the build.
+        g.canvas.sprite_load_flags = vec![0i32; 273];
         g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5
         build_level(&mut g, 10, 20);
         // The load-bar reached 100 and the tail scalars were set.

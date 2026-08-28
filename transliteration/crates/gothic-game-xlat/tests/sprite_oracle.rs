@@ -131,6 +131,11 @@ fn packed_sprite_reader_agrees_with_the_image_pack_parser() {
             None => panic!("sprite {i} flagged for page {page}, absent from the ImagePack"),
         };
 
+        // init_sprite_atlas's now-real load pass (c.a(true,0,75)) already loaded
+        // this sprite; a second c.c(i,0) early-returns on `f177a[i][0] != null`
+        // WITHOUT refreshing the shared extract buffer (retail behavior). Clear
+        // the decoded row so the oracle exercises a genuine first-time seek+read.
+        g.canvas.sprite_frames[i] = None;
         let ok = load_sprite_frame(&mut g, i as i32, 0);
         assert!(
             ok,
