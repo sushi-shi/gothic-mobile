@@ -77,8 +77,12 @@ fn fm(g: &Game, i: i32) -> i32 {
 pub fn draw_text_line(g: &mut Game, gfx: &mut Graphics, str: &str, i2: i32, i3: i32) {
     if sr(g, i2, 5) == 1 {
         if (sr(g, i2, 4) & 32) == 32 {
-            // strArrA = HG.a(str, f100a[i3], f107f[i2*11+2], 0)
-            text_boundary!("word-wrap HG.a(String,Font,int) — a multi-line text region");
+            // strArrA = HG.a(str, f100a[i3], f107f[i2*11+2], 0) — the multi-line
+            // word-wrap (`HG.a(String,Font,int,int)`), then draw the wrapped lines.
+            let font = g.canvas.fonts[i3 as usize].expect("fonts[i3] populated by HG.m2a");
+            let width = sr(g, i2, 2); // f107f[i2*11 + 2] — the region width
+            let lines = crate::shell_text::word_wrap(str, font, width, 0);
+            draw_text_lines(g, gfx, &lines, i2, i3);
         } else {
             // f110a[0] = str — a one-line scratch array consumed immediately.
             let lines = [str.to_string()];
