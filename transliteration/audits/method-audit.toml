@@ -17,7 +17,7 @@ reviewed_body_count = 61
 semantic_reviewed_body_count = 61
 semantic_reviewed_helper_count = 0
 total_field_count = 163
-semantic_reviewed_field_count = 0
+semantic_reviewed_field_count = 142
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1203,4 +1203,313 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:run", ast_sha256 = "d637c3b21a6afaa2152c5e4ecc62031f9b001d8e5aaace912cfc8ab00950fe51" },
+]
+
+# ===========================================================================
+# Declaration groups — the class-static owners, inventory-hash-locked.
+# ===========================================================================
+
+[[declaration_group]]
+id = "levelloadtask-static-owner"
+java_class = "LevelLoadTask"
+rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
+rust_owner = "LevelLoadTask"
+naming = "exact"
+java_count = 8
+rust_count = 6
+java_inventory_sha256 = "76f99de895abfa82d1391f34811cafd8b4638c985e67e3b082b8eb9dfece1ca2"
+rust_inventory_sha256 = "207ce8de18a2129be94fcb319fc07229af073327ba9a64bc8efb284c81d9352d"
+reason = "All six wire-bearing class-b members map exactly (PROGRESS_PERCENT keeps the constant-style spelling in Java, the locked rename); the two java-only members are the R4 collapse: the canvas handle (run reaches the peers through the one Game owner) and the load_lock monitor (single-threaded model). Both complete inventories are hash-locked."
+rename = { PROGRESS_PERCENT = "progress_percent" }
+java_unpaired = [
+  "canvas",
+  "load_lock",
+]
+rust_only = [
+]
+type_map = [
+  { java = "boolean", rust = "bool" },
+  { java = "int", rust = "i32" },
+]
+
+[[declaration_group]]
+id = "backgroundticker-static-owner"
+java_class = "BackgroundTicker"
+rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
+rust_owner = "BackgroundTicker"
+naming = "exact"
+java_count = 5
+rust_count = 5
+java_inventory_sha256 = "962f12f1ae77fd06f21d8f074cac3c9b0dd3be0b98aa9bcd65482f5280239e04"
+rust_inventory_sha256 = "32dd0a1b96d5fe6562502b5745a478d105176edfedcf1e7e08d00f89516c5b31"
+reason = "All five class-d statics compared name-for-name with the sole Rust BackgroundTicker owner: the lazily-created Integer Vector is the Option<Vec<i32>> queue (boxing erased, order preserved), the three booleans and the tick counter map directly. Both complete inventories are hash-locked."
+rust_only = [
+]
+type_map = [
+  { java = "Vector", rust = "Option<Vec<i32>>" },
+  { java = "boolean", rust = "bool" },
+  { java = "int", rust = "i32" },
+]
+
+[[declaration_group]]
+id = "gameshell-static-owner"
+java_class = "GameShell"
+rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
+rust_owner = "GameShell"
+naming = "exact"
+java_count = 58
+rust_count = 86
+java_inventory_sha256 = "757814fdb92365fc301a9ee0fb36b4f249b95fa510e80de1f2224698433c9680"
+rust_inventory_sha256 = "089843ee47839cb872047988f7110bce3779b4f731d05c29c0e94fcc5468af5f"
+reason = "53 of the 58 canonical GameShell statics map name-for-name to the sole Rust GameShell owner: the four stream handles keep null-ness (the writer/reader halves as unit markers, adaptation A-2), the Object[] players are typed PlayerId slots, the Vector info lines a Vec<String>, the .lng tables the reviewed nullable nesting, and the ticker-thread instance its started-flag null-ness (the locked rename). The five java-unpaired members are the singleton/canvas handles (R4 collapse) and the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), kept visible in the forward denominator. The 33 Rust-only fields are the host/runtime surface (resources, rms, media, rng, screen_stack, system_locale, promo_url), the paint-cursor behavioral homes, and the menu-layout/build owners whose canonical Java is still pending — each stays ratcheted here until recovered or classified. Every observed type conversion is enumerated; both complete inventories are hash-locked."
+rename = { ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types" }
+java_unpaired = [
+  "canvas",
+  "instance",
+  "menu_slot_G",
+  "settings_page_h",
+  "shop_row_B",
+]
+rust_only = [
+  "color_table_count",
+  "game_in_progress",
+  "info_value_cursor",
+  "info_values",
+  "media",
+  "menu_context_flags",
+  "menu_item_strings",
+  "menu_layout_h",
+  "menu_layout_w",
+  "menu_layout_x",
+  "menu_layout_y",
+  "menu_list_content",
+  "menu_option_count",
+  "menu_row2_f0",
+  "menu_row2_f3",
+  "menu_row3_f0",
+  "menu_row3_f3",
+  "menu_row_count",
+  "menu_scroll_baseline",
+  "menu_total_height",
+  "paint_can_scroll_down",
+  "paint_can_scroll_up",
+  "paint_first_hidden_row",
+  "paint_last_drawn_row",
+  "paint_row_emitted",
+  "paint_scroll_marker_row",
+  "promo_url",
+  "resources",
+  "rms",
+  "rng",
+  "screen_stack",
+  "system_locale",
+  "text_break_chars",
+]
+type_override = { info_title = "Option<String>", language_strings = "Vec<Option<Vec<Option<String>>>>", lng_decode_buffer = "Option<Vec<i8>>", sound_channels = "Vec<Vec<i32>>", sound_resume_id = "Vec<i32>" }
+type_map = [
+  { java = "BackgroundTicker", rust = "bool" },
+  { java = "ByteArrayInputStream", rust = "Option<ByteSource>" },
+  { java = "ByteArrayOutputStream", rust = "Option<ByteSink>" },
+  { java = "DataInputStream", rust = "Option<()>" },
+  { java = "DataOutputStream", rust = "Option<()>" },
+  { java = "Object[]", rust = "Vec<Option<PlayerId>>" },
+  { java = "String", rust = "String" },
+  { java = "String[]", rust = "Vec<String>" },
+  { java = "String[][]", rust = "Option<Vec<Vec<Option<String>>>>" },
+  { java = "boolean", rust = "bool" },
+  { java = "boolean[]", rust = "Vec<bool>" },
+  { java = "byte", rust = "i8" },
+  { java = "byte[]", rust = "Vec<i8>" },
+  { java = "int", rust = "i32" },
+  { java = "int[]", rust = "Option<Vec<i32>>" },
+  { java = "int[][]", rust = "Option<Vec<Vec<i32>>>" },
+  { java = "java.util.Vector", rust = "Vec<String>" },
+  { java = "long", rust = "i64" },
+  { java = "long[]", rust = "Vec<i64>" },
+  { java = "short", rust = "i16" },
+  { java = "short[][]", rust = "Vec<Vec<i16>>" },
+]
+
+[[declaration_group]]
+id = "gamecanvas-static-owner"
+java_class = "GameCanvas"
+rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
+rust_owner = "GameCanvas"
+naming = "exact"
+java_count = 84
+rust_count = 165
+java_inventory_sha256 = "828f9ad0815484003db1f0cf13cd226991979753cfd10e455cbab78c911578ab"
+rust_inventory_sha256 = "ed013e9e59710d2638d9c677c1138cb33609b0d2383df063a27932ecf012d9fb"
+reason = "70 of the 84 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames to the pre-existing Rust spellings — a recorded naming misalignment against symbols.toml). The 14 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface (render/camera/conversation/message-box/combat owners) plus host homes — ratcheted until their canonical Java lands. The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation); every observed conversion is enumerated and both complete inventories are hash-locked."
+rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
+java_unpaired = [
+  "action_row_count_al",
+  "dialogue_from_world_e",
+  "interact_result_j",
+  "load_task",
+  "shell",
+  "training_cost_item_v",
+  "training_item_factor_aq",
+  "training_just_paid_w",
+  "training_option_count_m",
+  "training_outcome_at",
+  "training_speaker_an",
+  "training_stat_av",
+  "training_tier_ac",
+  "travel_resume_regs",
+]
+rust_only = [
+  "active_spells",
+  "attack_cooldown",
+  "auto_target_suppressed",
+  "boot_about_text",
+  "boot_version_text",
+  "cache_col_origin",
+  "cache_cols",
+  "cache_dirty_full",
+  "cache_row_origin",
+  "cache_rows",
+  "camera_target_x",
+  "camera_target_y",
+  "camera_x",
+  "camera_y",
+  "color_palette",
+  "container_contents",
+  "conversation_advance_after",
+  "conversation_choice_mode",
+  "conversation_choices",
+  "conversation_content_height",
+  "conversation_region_h",
+  "conversation_region_w",
+  "conversation_region_x",
+  "conversation_region_y",
+  "conversation_scroll_i",
+  "conversation_slot",
+  "conversation_speaker",
+  "conversation_text",
+  "creature_aux",
+  "def_e",
+  "def_g",
+  "def_g_count_type0",
+  "def_g_count_type1",
+  "def_h",
+  "def_p",
+  "def_u",
+  "def_w",
+  "dialog_resume_ag",
+  "dialog_resume_r",
+  "dialog_resume_slot",
+  "font_metrics",
+  "font_offset_table",
+  "fonts",
+  "frame_counter",
+  "god_mode",
+  "has_combat_target",
+  "hud_top_margin",
+  "image_read_buffer",
+  "image_read_len",
+  "interaction_mode_b",
+  "last_loaded_sprite",
+  "last_tick_ms",
+  "load_task_active",
+  "location_banner",
+  "loop_running",
+  "magnitude_lut",
+  "melee_in_progress",
+  "melee_lock_target",
+  "message_box_height",
+  "message_box_top",
+  "models",
+  "npc_defs",
+  "particles",
+  "pick_object_style",
+  "placement_category_0",
+  "placement_category_1",
+  "placement_category_2",
+  "placement_exits",
+  "placement_items",
+  "placement_markers",
+  "placement_objects",
+  "probe_scan_priority",
+  "projectiles",
+  "quickslot_info_text",
+  "screen_header_sprite",
+  "scroll_region_table",
+  "sim_frozen",
+  "soft_key_left_action",
+  "soft_key_right_action",
+  "spinner_input_buffer",
+  "spinner_max",
+  "spinner_min",
+  "splash_image",
+  "sprite_frames",
+  "sprite_index_stream",
+  "sprite_load_flags",
+  "sprite_meta",
+  "sprite_regions",
+  "table_j",
+  "table_o",
+  "table_v",
+  "tile_buffer",
+  "tile_buffer_gfx",
+  "tooltip_text",
+  "walk_anim_counter",
+]
+type_override = { enemies_killed_mask = "Vec<i32>", level_bitmask_j = "Vec<i32>", level_bitmask_k = "Vec<i32>", level_bitmask_m = "Vec<i32>", level_bitmask_n = "Vec<i32>", level_bitmask_o = "Vec<i32>", level_bitmask_p = "Vec<i32>", level_bitmask_t = "Vec<i32>", player_state = "Vec<i32>", progress_mask_D = "Vec<i32>", tile_render = "Vec<i32>" }
+type_map = [
+  { java = "String", rust = "String" },
+  { java = "String[]", rust = "Vec<String>" },
+  { java = "boolean", rust = "bool" },
+  { java = "byte[]", rust = "Vec<i8>" },
+  { java = "byte[][]", rust = "Vec<Vec<i8>>" },
+  { java = "int", rust = "i32" },
+  { java = "int[]", rust = "Vec<i8>" },
+  { java = "int[][]", rust = "Vec<Vec<i32>>" },
+  { java = "int[][][]", rust = "Vec<Vec<Vec<i32>>>" },
+  { java = "long", rust = "i64" },
+]
+
+[[declaration_group]]
+id = "world-static-owner"
+java_class = "World"
+rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
+rust_owner = "World"
+naming = "exact"
+java_count = 8
+rust_count = 32
+java_inventory_sha256 = "3084fc0c3084d9116654146f0ac18e3a029155dbf8e642f4c31d181b1a8669d3"
+rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
+reason = "All eight canonical World statics map to the sole Rust World owner; level_origin_id/tile_grid_height/tile_grid_width carry locked renames to the Rust level_origin/dim1/dim0 spellings (a recorded naming misalignment), and the master entity table a.d is the reviewed Vec<EntityRef> aliasing representation (rows alias the placement tables, R4). The 27 Rust-only fields are the d-pack scratch/tally homes and generated-map dims pending canonical recovery. Both complete inventories are hash-locked."
+rename = { level_origin_id = "level_origin", tile_grid_height = "dim1", tile_grid_width = "dim0" }
+rust_only = [
+  "departed_level",
+  "entity_spatial_grid",
+  "gen_h",
+  "gen_w",
+  "map_category",
+  "placement_item_count",
+  "scratch_e",
+  "scratch_f60a",
+  "scratch_f61b",
+  "scratch_f62p",
+  "scratch_f63d",
+  "scratch_h",
+  "scratch_o",
+  "scratch_s",
+  "scratch_x",
+  "tally_b",
+  "tally_c",
+  "tally_e",
+  "tally_j",
+  "tally_k",
+  "tally_l",
+  "tally_n",
+  "tile_h",
+  "tile_w",
+]
+type_override = { tile_map = "Vec<Vec<i32>>" }
+type_map = [
+  { java = "boolean", rust = "bool" },
+  { java = "int", rust = "i32" },
+  { java = "int[][]", rust = "Vec<EntityRef>" },
 ]
