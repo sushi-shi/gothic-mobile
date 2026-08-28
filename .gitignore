@@ -30,3 +30,6 @@ web/.astro
 # Python bytecode.
 __pycache__
 *.pyc
+
+# javac @argfiles emitted by the AST-audit dumper (timestamped temporaries).
+javac.*.args
