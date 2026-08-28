@@ -106,7 +106,10 @@ pub fn class_init_hg(g: &mut Game) {
     s.menu_row3_f0 = -1; // y
     s.menu_row3_f1 = -1; // E
     s.menu_row3_f3 = -1; // z
-                         // f43b/f44c/f47a start null; the layout/scroll/height ints start 0 (defaults).
+                         // static int b = -1 (f31b) — the item-detail highlighted value-line
+                         // cursor starts at the -1 sentinel; the detail builders reset it.
+    s.info_value_cursor = -1;
+    // f43b/f44c/f47a start null; the layout/scroll/height ints start 0 (defaults).
 
     // static final Random a = new Random(); (seedable; production seeds from
     // wall time — a run seeds this deterministically, R3).

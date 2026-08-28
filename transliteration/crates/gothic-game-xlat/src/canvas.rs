@@ -1085,7 +1085,7 @@ fn can_equip(g: &mut Game, i2: i32, i3: i32, z2: bool) -> bool {
 /// removal. The seven-entry effect scratch (the `c` static `int[7]`, cleared before every
 /// use — modelled call-local here because it carries no cross-call state, R4) packs each
 /// entry as `stat | (magnitude << 16)`.
-fn apply_item_stat_effect(g: &mut Game, slot: &[i32], z2: bool) {
+pub(crate) fn apply_item_stat_effect(g: &mut Game, slot: &[i32], z2: bool) {
     // int[] iArrA = c.a(iArr);  (entity_descriptor — Java NPEs on a null def).
     let def = crate::world::entity_descriptor(g, slot)
         .cloned()
@@ -1139,7 +1139,7 @@ fn apply_item_stat_effect(g: &mut Game, slot: &[i32], z2: bool) {
 /// (`z2`) / remove the item's stat effect over the one owner via [`apply_item_stat_effect`]
 /// (`c.c:([IZ)V`). Distinct from the same-shaped requirement query [`can_equip`]
 /// (`c.a:(IIZ)Z`), which the bytecode keeps apart by return descriptor.
-fn apply_equip_effect(g: &mut Game, i2: i32, i3: i32, z2: bool) {
+pub(crate) fn apply_equip_effect(g: &mut Game, i2: i32, i3: i32, z2: bool) {
     if i2 == -1 || i3 == -1 || g.canvas.inventory[i2 as usize][i3 as usize][4] == -1 {
         return;
     }

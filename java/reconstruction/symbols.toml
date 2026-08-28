@@ -3416,3 +3416,25 @@ descriptor = "Z"
 semantic = "game_in_progress"
 evidence = "a game is in progress: set true by the New-Game / map-change menu_action arms (case 1/30/39) when they spawn the load task, cleared by the return-to-main-menu arm (case 34); gates the boot/menu-nav 'else if (e)' arms. Distinct from the HG.e:[B context register and the HG.e:I menu_option_count."
 confidence = "medium"
+# --- Increment 36-A: the EXAMINE item-DETAIL screen (menu 24) render + fields ---
+# The methods behind menu 24 (build_item_detail_page HG.f, append_info_lines
+# HG.a:(String,String,Z)V, build_item_compare_lines HG.a:([I[I)V, format_signed_delta
+# HG.b:(I)String) were pre-mapped above; ported inc 36-A. New this increment:
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(Ljavax/microedition/lcdui/Graphics;I)I"
+semantic = "paint_detail_lines"
+evidence = "draws (or measures, with a null graphics) the item-detail screen's label/value rows (info_lines HG.a:Vector left column, info_values HG.b:Vector right column) from running-y i2, returning the block height (lineHeight*count + 15). Each visible row (culled to A+5..A+f34f) draws the label at the panel's left inset (drawString anchor 20) and the value at its right edge (anchor 24) in font 2 (c.f100a[2]); the value paints in color_palette[16] when its index == info_value_cursor (HG.b:I), else color_palette[5]. Wired into paint_menu (HG.m26a) and measure_menu_height (HG.g:(I)I) case 108. Ported inc 36-A. Numeric shape [ishr,iand,i2b,iand,i2b,ishr,iand,i2b,imul,iadd]."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "b"
+descriptor = "I"
+semantic = "info_value_cursor"
+evidence = "jadx f31b (<clinit> iconst_m1 = -1): the item-detail screen's HIGHLIGHTED value-line cursor — the index into info_values (HG.b:Vector) whose value paints in the accent color_palette[16] instead of color_palette[5]. Set to info_values.size()-1 by append_info_lines (HG.a:(String,String,Z)V) when its z2 flag marks the just-added line (the unmet-requirement line), reset to -1 by the detail builders (build_item_detail_page HG.f, build_stats_page HG.i). Read by paint_detail_lines (HG.a:(Graphics,I)I). Descriptor disambiguated by javap -p HG (the int b member, distinct from the int[] b info_subject_item, the Vector b info_values, the String b, and the short b)."
+confidence = "medium"
+[[classes.HG.field]]
+obf = "d"
+descriptor = "Z"
+semantic = "screen_tabs_visible"
+evidence = "jadx f27d (<clinit> iconst_1 = true): whether the current framed SCREEN shows a category-tab strip — paint_screen_chrome (c.a:(Graphics,ZZZI)V) draws the tab dividers (sprite 160) and offsets the content-well by the tab width when set. Written by every framed-screen content builder: true by build_inventory_menu (HG.b:()V) / build_stats_page (HG.i) / the container builder (HG.m16f), false by build_item_detail_page (HG.f). Distinct from the HG.d:I paint cursor paint_last_drawn_row, the HG.d:String panel title info_title, and the HG.d:[[Ljava/lang/String; language table names — same obf letter, kept apart by descriptor (javap -p HG). The init value is unobserved: every framed screen (ids 18..=26) sets it before paint, and the main menu (id 0) uses a different paint path. Owner introduced inc 30 (D49); identity resolved inc 36-A."
+confidence = "medium"

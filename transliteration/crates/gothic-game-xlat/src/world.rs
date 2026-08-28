@@ -999,6 +999,39 @@ pub(crate) fn entity_descriptor<'a>(g: &'a Game, row: &[i32]) -> Option<&'a Vec<
     None
 }
 
+/// `a.a:([I)I` (jadx `a.m51a`) — `entity_value`. An item/entity record's value: the
+/// base value in its def row (`entity_descriptor(item)[4]`) plus, for a MODIFIED
+/// record (the `0x20000` affix flag in `item[3]`), a markup scaled by the affix
+/// magnitudes packed in the low shorts of `item[6]`/`item[7]` (only the POSITIVE
+/// halves contribute). The markup is `((base * 150) / 100) * (magSum >> 2)`. Reached
+/// by the item-detail builder (`HG.f`) for the "value" line. R8: `wrapping_mul` and
+/// [`java_div`] for the widen-before-op arithmetic; `magSum` is a sum of non-negative
+/// shorts so `>> 2` is an arithmetic-safe floor. Shape `[iand, i2s, iadd, imul, idiv,
+/// imul, ishr, iadd]`.
+pub(crate) fn entity_value(g: &Game, item: &[i32]) -> i32 {
+    // int i2 = c.a(iArr)[4];
+    let mut i2 =
+        entity_descriptor(g, item).expect("entity_value: item has no def row (Java NPE)")[4];
+    // if ((iArr[3] & 131072) != 0) { ... }
+    if (item[3] & 131072) != 0 {
+        let mut i3 = 0i32;
+        // if (iArr[6] > 0) i3 += (short)(iArr[6] & 65535);
+        if item[6] > 0 {
+            i3 = i3.wrapping_add((item[6] & 0xFFFF) as i16 as i32);
+        }
+        // if (iArr[7] > 0) i3 += (short)(iArr[7] & 65535);
+        if item[7] > 0 {
+            i3 = i3.wrapping_add((item[7] & 0xFFFF) as i16 as i32);
+        }
+        // i2 += ((i2 * 150) / 100) * (i3 >> 2);
+        let markup = java_div(i2.wrapping_mul(150), 100)
+            .unwrap()
+            .wrapping_mul(ishr(i3, 2));
+        i2 = i2.wrapping_add(markup);
+    }
+    i2
+}
+
 /// `a.b:([IIIII)I` — `combat_roll`. Draws one weighted `def_g` (`c.f120g`) entry
 /// into `row[i5]` (packed `magnitude | row-index`) and returns the residual
 /// budget `i2 - magnitude`. `i2` is a budget capped at 10 (early-out at ≤ 0);
