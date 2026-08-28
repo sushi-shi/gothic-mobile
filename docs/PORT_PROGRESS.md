@@ -2297,7 +2297,7 @@ increment 31.
 | `c.a:(II)I` | `item_count` | ported | Held count over the one owner: stackable category `2` sums the stack col (6), else counts matching rows (key col 4). shape `[iadd]`/`[iinc]`. |
 | `c.a:(IZ)I` | `player_stat` | ported | The `player_state` attribute getter (0..=25); the boolean picks the high short of a two-value pack. Default 0. shape `[i2s,iand,ishr]`. |
 | `c.a:(II)V` | `take_item` | ported (+deep boundary) | Removes N of a packed item over the one owner. The stackable PARTIAL take (`count > N`) decrements the stack col in place; the exact / non-stackable take drops via the deep [`remove_item_slot`]. shape `[i2s,iand,ishr,isub]`. |
-| `c.a:(IIIZZ)I` | `remove_item_slot` | boundary | The deep item-drop / unequip — materializes the slot as a world entity in `a.d` (the per-category instance tables `c.i/n/l/y/x/d/f` + `c.e` alloc + the `a.a` drop spawn). Reached only by a full-stack / non-stackable take. |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | **ported (inc-38-A)** | The deep item-drop / unequip — materializes the slot as a world entity in `a.d` (the per-category instance tables `c.i/n/l/y` = `Cat0/Cat1/Object/Cat2` + [`alloc_master_slot`] `c.e:(I)I` + [`free_instance_row`] `c.a:([[I)I` + [`place_entity`] `a.a`). `bl=true` (take_item) is the pure-removal path (no materialize); the trailing `c.c:(II)V` reprobe is collapsed. |
 
 ### c — the SCREEN chrome (`world_paint.rs`)
 
@@ -2333,8 +2333,9 @@ renders untabbed. Newly in `symbols.toml` (**518** members): `item_count`, `play
   into the single `inventory` table; opcode 68 queries `count >= threshold` (R3 threshold
   control); opcode 69 takes N — the stack count DECREMENTS over the one owner and
   `item_count` reflects it (HUD/screen read the same owner, no mirror); the full-stack take
-  reaches the deep `remove_item_slot` boundary (should-panic, proving the partial path is
-  genuinely ported); opcodes 70/71/72 read `player_state`.
+  VACATES the slot over the one owner through the deep `remove_item_slot` pure-removal path
+  (`bl=true`; ported inc-38-A — was a should-panic boundary through inc-37); opcodes 70/71/72
+  read `player_state`.
 - **The gold-count chrome** (`world_paint.rs`, hermetic): `paint_screen_chrome` paints a
   non-blank frame and the `"" + w[46]` gold count through the substitute face; **R3** — more
   gold digits paint strictly more F[5] ink (the render is load-bearing on `player_state[46]`,
@@ -2394,7 +2395,7 @@ So the `c.Y` inventory arm's category scalar is `HG.a:I` (the `int`), NOT `menus
 
 | Source | Semantic | Boundary | Notes |
 | --- | --- | --- | --- |
-| `HG.q:(I)V` 13/15/22/27 | EQUIP / DROP / EXAMINE dispatch | `c` sim | 13/22 reach the equip effect; 27 (`build_item_detail_page`) and 15 (`c.f()` + info overlay) reach the item-detail / info-overlay screens. |
+| `HG.q:(I)V` 13/15/22/27 | DROP / TRADE / EXAMINE dispatch | mixed | 27 (`build_item_detail_page`, inc-37) and **13 (the soft EQUIP-key DROP → `remove_item_slot`, inc-38-A)** are ported; **15** (`c.f()` active-quickslot use + info overlay) and **22** (TRADE/sell/give, branches on the interaction target `a.d[c.ai]`) stay precise boundaries. |
 | `c.a:(IIZ)Z`, `c.a:(IIZ)V` | can-equip / apply-equip | equip sim | The weapon/off-hand/spell/ammo equip effect. |
 | `c.Y` menu 21/23/24/25 | container/shop + settings-page nav | menu subsystem | The container/shop (21) and settings pages (23 `stats_page`, 25 `HG.h`) still reach unported content builders. |
 
@@ -2886,8 +2887,9 @@ menu-24 EXAMINE detail screen — `menu_action(27)` (push + `set_menu_state(24)`
 `HG.f` builder, `append_info_line`, and enough of `append_info_lines` for the tested item
 — asserting the detail screen opens with the item's localized name (`a.m50a`) and lines,
 with the stat-delta comparison and word-wrap as sub-boundaries if still deep. (The soft
-EQUIP-key `menu_action(13|22)` and DROP `menu_action(15)` remain the world-entity
-drop/materialize + trade boundaries, `c.a:(IIIZZ)I` and friends — separate future work.)
+EQUIP-key `menu_action(13)` world-entity drop/materialize `c.a:(IIIZZ)I` was ported in
+inc-38-A; `menu_action(22)` TRADE and the DROP-key `menu_action(15)` `c.f()` quickslot use
+remain boundaries — separate future work.)
 
 ## Increment 36-B (Phase 3)
 
@@ -3196,6 +3198,67 @@ here but painted by `paint_screen_chrome`'s collapsed-header sub-chrome (`c.a(HG
 D50), a pre-existing boundary. Recommended inc-38: port that header render so the EXAMINE
 panel title paints, then any remaining `menu_layout` content-builder boundary (cases 1/14/
 20/21/22/23/25/26).
+
+## Increment 38-A (Phase 3)
+
+**THE INVENTORY DROP ARM — the soft EQUIP-key drops an item into the WORLD at the player.**
+The inventory action set had USE (inc-31), EQUIP (inc-33) and EXAMINE (inc-37) ported and
+left the DROP / TRADE arms — `menu_action(13|15|22)` dispatching the deep drop/materialize
+`c.a:(IIIZZ)I` — as boundaries. This increment ports the **DROP** end to end over the ONE
+inventory owner, retiring the `remove_item_slot` boundary.
+
+### `menu_action` (`HG.q:(I)V`) — the DROP / TRADE arms (`shell_menu.rs`)
+
+| Arm | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `q(13)` | soft EQUIP-key DROP | **ported** | Reads the row's item (`c.a[HG.a][HG.c]`). The non-stackable branch (`item[3] & 0x100 == 0`) drops it via `remove_item_slot(cat, ref, 1, false, true)` then rebuilds the list (menu 19/21) or pops back. The stackable `0x100` branch opens the quantity-spinner confirm box (arm 26) — the 7-arg opener `c.a:(String,String,IIIII)V` is unported, a precise sub-boundary. |
+| `q(15)` | soft DROP-key | boundary | `HG.l=0; HG.v=0; HG.j=-1; c.f(); c.r=1` — closes the overlay and USES the ACTIVE quickslot item. `c.f:()V` is the unported quickslot subsystem (the `a`/`e`/`p`/`r`/`h`/`u` item-model tables). |
+| `q(22)` | soft EQUIP-key TRADE | boundary | The sell/give flow (`menu_flags & 1` set). Branches on the interaction target `a.d[c.ai]` — the unported 3×3 interaction probe `c.c:(II)V` — and reaches the give-transfer `c.a:(Z)V` + the value/quantity confirm boxes (arms 23/24/25/29). |
+
+### `c.a:(IIIZZ)I` — `remove_item_slot` (`canvas.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | **ported** | Materializes inventory slot `(n, n2)` as a world entity: a free row of the matching runtime instance table (under R4 the placement tables ARE the instance tables — `c.i`=`Cat0`, `c.n`=`Cat1`, `c.f115l`=`Object`, `c.f121y`=`Cat2`), a free master-list slot, the item's columns copied across (`System.arraycopy`), the category flag stamped, and — when `bl2` — placed at the player. An equipped drop is unequipped (`apply_equip_effect`) and `w[41..44]` cleared; a stackable (cat 2) drop moves `n3` units and keeps the remainder; the quickslot binding is retagged and the slot vacated (`col-4 = -1`). `bl=true` (`take_item`) is the pure-removal path. The trailing `c.c:(II)V` reprobe is collapsed. |
+| `c.e:(I)I` | `alloc_master_slot` | **ported** | The def-flag selects the partition base (the start of that category's block in `a.d`, in the `build_entity_table` append order — `0x20` npc, `0x1000` exit, `0x40` cat0, `0x80` cat1, `0x100` object, `0x200` item, `0x2000` cat2, `0x400` marker, each `1 + Σ table.length`), then the first free (`col-4 < 0`) slot from there. shape `[iadd]`. |
+| `c.a:([[I)I` | `free_instance_row` | **ported** | The first row of a runtime instance table whose key `col-4` is free (`< 0`), else `-1`. |
+
+**One owner / one entity table (R4/R5):** DROP mutates the ONE inventory owner
+(`Game::inventory` = `c.a:[[[I`) and reuses the ported entity model — `place_entity`
+(`a.a:([III)V`), `link_entity`, `apply_equip_effect` (`c.a:(IIZ)V`) — over the existing
+`WorldState::entities` (`a.d`) master list and the placement/instance tables; no duplicate
+entity table. The materialized spare row's running index is already stamped by
+`build_entity_table`, so the Java `a.d[n7] = tbl[n6]` rebind is a faithful no-op in the
+normal case (written explicitly for the divergent case).
+
+### Increment 38-A verification
+
+- **THE HEADLINE** (`tests/drop_trade.rs`, real `_originals`): a real booted character with a
+  seeded category-0 weapon in the one inventory owner DROPs it through the TRUE input path —
+  `fire_action(111)` (soft EQUIP-key) → `process_input_actions` (`c.Y`) → `menu_action(13)` →
+  `remove_item_slot`. Asserts the item LEAVES the owner (`inventory[0][ref][4] == -1`) AND a
+  Cat0 world entity appears at the player (its def id copied, `col-0 == w[0]`, LINKED `0x2`,
+  heading the player tile's spatial-grid list).
+- **R3 NEGATIVE CONTROL** (proven RED, reverted, tree clean): neutering the slot-vacate
+  (`a[n][n2][4] = -1`) fails assertion 1 (`left 0 != right -1`); neutering `place_at_player`
+  fails assertion 2 (world `col-0 == -1`, not the player's `131074`).
+- **No regression** to the inc-30 opcode-69 take gates: the repurposed unit test now asserts
+  the exact take VACATES the slot over the one owner (was a should-panic boundary).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**553** members, incl. the two
+  new `alloc_master_slot`/`free_instance_row`), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
+### Inc-38-B recommendation
+
+The two residual DROP/TRADE boundaries are each a standalone subsystem: (1) **`menu_action(15)`
+→ `c.f:()V`**, the active-quickslot USE — needs the `w[40]`/`w[39]` active-slot resolution over
+the `a`/`e`/`p`/`r`/`h`/`u` item-model tables (shares the equip/effect cluster). (2)
+**`menu_action(22)` TRADE** — blocked on the unported 3×3 interaction probe `c.c:(II)V` (it sets
+`c.ai`, the merchant/container the sell/give branches on); port the probe first (it also lands
+the HUD interaction target the world-sim tail collapses), then the give-transfer `c.a:(Z)V` and
+the value/quantity confirm boxes (arms 23/24/25/29 + the stackable-DROP quantity spinner that
+arm 26 shares). The stackable-DROP `0x100` branch of `menu_action(13)` lands with that spinner.
 
 ## Recorded deviations
 

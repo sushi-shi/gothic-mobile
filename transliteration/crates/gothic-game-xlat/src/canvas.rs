@@ -877,23 +877,265 @@ pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
     }
 }
 
-/// `c.a:(IIIZZ)I` — `remove_item_slot` (the deep item-drop / unequip method; returns an
-/// int that `take_item` ignores). Removes an
-/// inventory slot by MATERIALIZING it as a world entity in the master list `a.d` (via the
-/// per-category runtime instance tables `c.i/n/l/y/x/d/f` + the `c.e` slot allocator),
-/// adjusts the stack count, spawns a dropped-item entity (`a.a`), and — when the item was
-/// equipped — clears the equip slot `w[41]`/`w[42]`. It reaches the unported world-entity
-/// sim + the dropped-entity spawn, so it is a precise boundary (R10). The stackable-category
-/// PARTIAL take never reaches it ([`take_item`] decrements col 6 in place instead).
-fn remove_item_slot(_g: &mut Game, category: i32, slot: i32, count: i32, _bl: bool, _bl2: bool) {
-    unimplemented!(
-        "boundary: c.a(IIIZZ) remove_item_slot (cat {}, slot {}, count {}) materializes a \
-         world entity (a.d + the c.i/n/l/y/x/d/f instance tables + the a.a drop spawn) — the \
-         unported world-entity sim (a later increment)",
-        category,
-        slot,
-        count
-    )
+/// `c.a:([[I)I` (jadx `a(int[][])`) — `free_instance_row`. The first row of a runtime
+/// instance table whose key col-4 is free (`< 0`), else `-1`. Under R4 the placement
+/// tables ARE the instance tables (the `+15` spare rows [`crate::world::read_placement_category`]
+/// appends carry `col-4 == -1` from [`crate::world::clear_placement_table`]).
+fn free_instance_row(table: &[Vec<i32>]) -> i32 {
+    for (i, row) in table.iter().enumerate() {
+        if row[4] < 0 {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+/// `c.e:(I)I` (jadx `e(int)`) — `alloc_master_slot`. Allocate a free master-table (`a.d` =
+/// [`crate::game::WorldState::entities`]) slot for a materialized item. The def-flag `flags`
+/// selects the partition base (the START of that category's block in the master list, in the
+/// fixed [`crate::world::build_entity_table`] append order — player, npc, exit, cat0, cat1,
+/// object, item, cat2, marker); the scan returns the first slot from there whose owning row's
+/// col-4 is free (`< 0`), else `-1`. R8: the `1 + Σ table.length` bases are `wrapping_add`.
+fn alloc_master_slot(g: &Game, flags: i32) -> i32 {
+    let q = g.canvas.npc_entities.len() as i32; // c.q  (Npc)
+    let x = g.canvas.placement_exits.len() as i32; // c.f118x (Exit)
+    let i = g.canvas.placement_category_0.len() as i32; // c.i (Cat0)
+    let cn = g.canvas.placement_category_1.len() as i32; // c.n (Cat1)
+    let l = g.canvas.placement_objects.len() as i32; // c.f115l (Object)
+    let d = g.canvas.placement_items.len() as i32; // c.f116d (Item)
+    let y = g.canvas.placement_category_2.len() as i32; // c.f121y (Cat2)
+    let n2 = if flags & 0x20 != 0 {
+        1
+    } else if flags & 0x1000 != 0 {
+        1i32.wrapping_add(q)
+    } else if flags & 0x40 != 0 {
+        1i32.wrapping_add(q).wrapping_add(x)
+    } else if flags & 0x80 != 0 {
+        1i32.wrapping_add(q).wrapping_add(x).wrapping_add(i)
+    } else if flags & 0x100 != 0 {
+        1i32.wrapping_add(q)
+            .wrapping_add(x)
+            .wrapping_add(i)
+            .wrapping_add(cn)
+    } else if flags & 0x200 != 0 {
+        1i32.wrapping_add(q)
+            .wrapping_add(x)
+            .wrapping_add(i)
+            .wrapping_add(cn)
+            .wrapping_add(l)
+    } else if flags & 0x2000 != 0 {
+        1i32.wrapping_add(q)
+            .wrapping_add(x)
+            .wrapping_add(i)
+            .wrapping_add(cn)
+            .wrapping_add(l)
+            .wrapping_add(d)
+    } else if flags & 0x400 != 0 {
+        1i32.wrapping_add(q)
+            .wrapping_add(x)
+            .wrapping_add(i)
+            .wrapping_add(cn)
+            .wrapping_add(l)
+            .wrapping_add(d)
+            .wrapping_add(y)
+    } else {
+        1
+    };
+    let len = g.world.entities.len() as i32;
+    let mut j = n2;
+    while j < len {
+        if crate::world::entity_row(g, g.world.entities[j as usize])[4] >= 0 {
+            j += 1;
+            continue;
+        }
+        return j;
+    }
+    -1
+}
+
+/// `System.arraycopy(a[n][n2], 0, tbl[n6], 0, len)` + the `a.d[n7] = tbl[n6]` rebind and its
+/// col-2/col-1/flag stamps: copy inventory slot `(cat, n2)` into the free instance row
+/// `(src, n6)`, point master slot `n7` at it, and stamp the running/source index (col 2), the
+/// reset link (col 1 = -1) and the category `flag`. Returns the materialized [`EntityRef`].
+/// The caller places it at the player and (case 2) writes the stack count afterwards.
+fn materialize_into(
+    g: &mut Game,
+    src: EntitySource,
+    n6: i32,
+    cat: i32,
+    n2: i32,
+    n7: i32,
+    flag: i32,
+) -> EntityRef {
+    let item = g.canvas.inventory[cat as usize][n2 as usize].clone(); // arraycopy source
+    let er = EntityRef {
+        src,
+        row: n6 as usize,
+    };
+    {
+        let dst = crate::world::entity_row_mut(g, er);
+        dst[..item.len()].copy_from_slice(&item); // System.arraycopy(a[n][n2], 0, tbl[n6], 0, len)
+                                                  // col-2 = (short)n7 low | (short)n6 high — the Java clear-low/set-low/clear-high/
+                                                  // set-high sequence overwrites the field wholesale, netting to this pack.
+        dst[2] =
+            ((n7 as i16 as i32) & 0xFFFF) | (ishl(n6 as i16 as i32, 16) & (0xFFFF0000u32 as i32));
+        dst[1] = -1;
+        dst[3] |= flag;
+    }
+    g.world.entities[n7 as usize] = er; // a.d[n7] = tbl[n6]
+    er
+}
+
+/// `a.a(tbl[n6], (short)(w[0]&0xFFFF), (short)((w[0]&0xFFFF0000)>>16))` — place the
+/// materialized entity at the player's tile ([`crate::world::place_entity`]).
+fn place_at_player(g: &mut Game, er: EntityRef) {
+    let px = (g.canvas.player_state[0] & 0xFFFF) as i16 as i32;
+    let py = ishr(g.canvas.player_state[0] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+    crate::world::place_entity(g, er, px, py);
+}
+
+/// `c.a:(IIIZZ)I` — `remove_item_slot`, the deep item-drop / unequip. Removes item slot `n2`
+/// of inventory category `n` from the ONE inventory owner ([`Game::inventory`], `c.a:[[[I`,
+/// R4/R6) and — unless `bl` suppresses it — MATERIALIZES it as a world entity: a free row of
+/// the matching runtime instance table (under R4 the placement tables ARE the instance
+/// tables — `c.i`=`Cat0`, `c.n`=`Cat1`, `c.f115l`=`Object`, `c.f121y`=`Cat2`, found by
+/// [`free_instance_row`], `c.a:([[I)I`), a free master-list slot ([`alloc_master_slot`],
+/// `c.e:(I)I`), the item's columns copied across ([`materialize_into`]), the category flag
+/// stamped, and (when `bl2`) the entity placed at the player ([`place_at_player`] →
+/// [`crate::world::place_entity`], `a.a:([III)V`). An equipped drop is unequipped first
+/// ([`apply_equip_effect`], `c.a:(IIZ)V`) and its slot (`w[41]`/`w[42]`/`w[43]`/`w[44]`)
+/// cleared; a STACKABLE drop (category 2) moves `n3` units into the world row and keeps the
+/// remainder in the source. Finally any quickslot bound to the vacated `(n | n2<<16)` is
+/// retagged with the item id and the inventory slot cleared (`col-4 = -1`). The trailing 3×3
+/// interaction re-probe (`c.c:(II)V`) is COLLAPSED — the HUD interaction target is an
+/// unlanded subsystem (same treatment as the player-sim tail in `world.rs`).
+///
+/// `bl = true` (from [`take_item`]) is the pure-removal path: the whole materialize block is
+/// skipped, only the unequip + quickslot-clear + slot-vacate run. The Java int return (`n7`,
+/// the master slot) is unused by every caller, so this returns `()`.
+pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool, bl2: bool) {
+    let mut n7 = -1i32; // the allocated master-list (a.d) slot
+    let mut n8 = -1i32; // stackable: remaining count sentinel (<= 0 ⇒ vacate the slot)
+    match n {
+        0 => {
+            if !bl {
+                let n6 = free_instance_row(&g.canvas.placement_category_0); // c.a(i)
+                n7 = alloc_master_slot(g, g.canvas.inventory[0][n2 as usize][3]); // c.e(a[n][n2][3])
+                if n6 >= 0 && n7 >= 0 {
+                    let er = materialize_into(g, EntitySource::Cat0, n6, 0, n2, n7, 0x40);
+                    if bl2 {
+                        place_at_player(g, er);
+                    }
+                }
+            }
+            if g.canvas.player_state[42] == n2 {
+                apply_equip_effect(g, n, g.canvas.player_state[42], false); // c.a(n, w[42], false)
+                g.canvas.player_state[42] = -1;
+            }
+        }
+        1 => {
+            if !bl {
+                let n6 = free_instance_row(&g.canvas.placement_category_1); // c.a(c.n)
+                n7 = alloc_master_slot(g, g.canvas.inventory[1][n2 as usize][3]);
+                if n6 >= 0 && n7 >= 0 {
+                    let er = materialize_into(g, EntitySource::Cat1, n6, 1, n2, n7, 0x80);
+                    if bl2 {
+                        place_at_player(g, er);
+                    }
+                }
+            }
+            if g.canvas.player_state[41] == n2 {
+                apply_equip_effect(g, n, g.canvas.player_state[41], false); // c.a(n, w[41], false)
+                g.canvas.player_state[41] = -1;
+            }
+        }
+        2 => {
+            if !bl {
+                let n6 = free_instance_row(&g.canvas.placement_objects); // c.a(l)
+                n7 = alloc_master_slot(g, g.canvas.inventory[2][n2 as usize][3]);
+                if n6 >= 0 && n7 >= 0 {
+                    let er = materialize_into(g, EntitySource::Object, n6, 2, n2, n7, 0x100);
+                    g.canvas.placement_objects[n6 as usize][6] = n3; // c.l[n6][6] = n3
+                    n8 = g.canvas.inventory[2][n2 as usize][6].wrapping_sub(n3);
+                    g.canvas.inventory[2][n2 as usize][6] = n8; // a[n][n2][6] = n8 = a[n][n2][6] - n3
+                    if bl2 {
+                        place_at_player(g, er);
+                    }
+                }
+            }
+        }
+        3 => {
+            if !bl {
+                let n6 = free_instance_row(&g.canvas.placement_category_2); // c.a(y)
+                n7 = alloc_master_slot(g, g.canvas.inventory[3][n2 as usize][3]);
+                if n6 >= 0 && n7 >= 0 {
+                    let er = materialize_into(g, EntitySource::Cat2, n6, 3, n2, n7, 0x2000);
+                    if bl2 {
+                        place_at_player(g, er);
+                    }
+                }
+            }
+            // The spell/quest equip slots: the two halves of w[43], then w[44].
+            let w43lo = (g.canvas.player_state[43] & 0xFFFF) as i16 as i32;
+            let w43hi = ishr(g.canvas.player_state[43] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+            if w43lo == n2 {
+                apply_equip_effect(g, n, w43lo, false);
+                g.canvas.player_state[43] &= 0xFFFF0000u32 as i32;
+                g.canvas.player_state[43] |= 0xFFFF;
+            } else if w43hi == n2 {
+                apply_equip_effect(g, n, w43hi, false);
+                g.canvas.player_state[43] &= 0xFFFF;
+                g.canvas.player_state[43] |= 0xFFFF0000u32 as i32;
+            } else if g.canvas.player_state[44] == n2 {
+                apply_equip_effect(g, n, g.canvas.player_state[44], false);
+                g.canvas.player_state[44] = -1;
+            }
+        }
+        _ => {}
+    }
+    // if (n8 <= 0): clear any quickslot bound to (n | n2<<16), retag it with the item id, and
+    // vacate the inventory slot (col 4 = -1). n8 stays -1 for the non-stackable cases.
+    if n8 <= 0 {
+        let n5 =
+            ((n as i16 as i32) & 0xFFFF) | (ishl(n2 as i16 as i32, 16) & (0xFFFF0000u32 as i32));
+        for n4 in 0..8usize {
+            if n5 != g.canvas.player_state[31 + n4] {
+                continue;
+            }
+            g.canvas.player_state[39] &= !(1i32 << n4); // w[39] &= ~(1<<n4)
+            g.canvas.player_state[31 + n4] &= 0xFFFF;
+            let id = g.canvas.inventory[n as usize][n2 as usize][4] as i16 as i32;
+            g.canvas.player_state[31 + n4] |= ishl(id, 16) & (0xFFFF0000u32 as i32);
+        }
+        g.canvas.inventory[n as usize][n2 as usize][4] = -1; // a[n][n2][4] = -1
+    }
+    // if (bl2): flag the drop hidden when it lands under an existing pickup, then re-probe.
+    if bl2 {
+        let px = (g.canvas.player_state[0] & 0xFFFF) as i16 as i32;
+        let py = ishr(g.canvas.player_state[0] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+        let mut n11 = g.world.entity_spatial_grid[py as usize][px as usize]; // a.a[y][x]
+        let mut bl3 = false;
+        while n11 != -1 {
+            let er = g.world.entities[n11 as usize];
+            let n12 = crate::world::entity_row(g, er)[3];
+            if (n12 & 0x27C0) > 0 && n11 != n7 {
+                crate::world::entity_row_mut(g, er)[3] |= 0x80000;
+                bl3 = true;
+                break;
+            }
+            n11 = (crate::world::entity_row(g, er)[1] & 0xFFFF) as i16 as i32;
+        }
+        if bl3 {
+            let er = g.world.entities[n7 as usize];
+            let r = crate::world::entity_row_mut(g, er);
+            r[3] |= 0x80000;
+            r[3] |= 0x100000;
+        }
+        // c.c((short)(w[0]&0xFFFF), (short)((w[0]&0xFFFF0000)>>16)) — the 3×3 interaction
+        // re-probe that refreshes the HUD object under the cursor — COLLAPSED (the HUD
+        // interaction target is an unlanded subsystem; the same treatment the ported
+        // player-sim tail gives this call in `world.rs`).
+    }
 }
 
 /// `c.a:(II)V` — `take_item`. Remove `amount` units of the packed item `n`
@@ -901,8 +1143,9 @@ fn remove_item_slot(_g: &mut Game, category: i32, slot: i32, count: i32, _bl: bo
 /// A STACKABLE category (`2`) with more held than taken (`count > amount`) decrements the
 /// stack count (col 6) IN PLACE — the fully-ported path, one owner, no mirror. An exact
 /// take (`count == amount`) drops the whole slot via the deep [`remove_item_slot`]
-/// (`c.a:(IIIZZ)`, a boundary). A non-stackable category removes each matching row via the
-/// same deep path. Shape `[i2s,iand,ishr,isub]`.
+/// (`c.a:(IIIZZ)`) on its pure-removal path (`bl = true`: unequip + quickslot-clear +
+/// slot-vacate, no world materialize). A non-stackable category removes each matching row via
+/// the same deep path. Shape `[i2s,iand,ishr,isub]`.
 pub(crate) fn take_item(g: &mut Game, n: i32, amount: i32) {
     let s = ishr(n & (0xFFFF0000u32 as i32), 16) as i16 as i32; // (short)((n & 0xFFFF0000) >> 16)
     let s2 = (n & 0xFFFF) as i16 as i32; // (short)(n & 0xFFFF)
@@ -1371,8 +1614,9 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// inventory owner ([`Game::inventory`] = `c.a:[[[I`, R4/R6) — 68 (count ≥ threshold via
 /// [`item_count`]), 72 (player stat via [`player_stat`]), 70/71 (weapon/off-hand equip
 /// checks over `player_state`) — and the TAKE 69 ([`take_item`]): a stackable partial take
-/// decrements the count in place; the full-stack / non-stackable drop is the deep
-/// [`remove_item_slot`] boundary. The GIVE/reward opcodes 64/65 (reward table, D42) and 66/67
+/// decrements the count in place; the full-stack / non-stackable drop runs the deep
+/// [`remove_item_slot`] (ported inc-38-A, the pure-removal `bl = true` path). The GIVE/reward
+/// opcodes 64/65 (reward table, D42) and 66/67
 /// (give / has-item via the per-category runtime instance tables + the `a.d` world link)
 /// stay precise [`script_opcode_boundary`]s.
 ///
@@ -3078,16 +3322,25 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn script_take_full_stack_reaches_the_deep_drop_boundary() {
-        // R3 discipline: the partial-take decrement is genuinely ported, but an EXACT
-        // take (count == amount) drops the whole slot via the deep remove_item_slot
-        // (`c.a:(IIIZZ)`) — a real world-entity boundary, not a blanket no-op.
+    fn script_take_full_stack_vacates_the_slot_over_the_one_owner() {
+        // The partial-take decrement is ported; an EXACT take (count == amount) drops the
+        // whole slot through the deep `remove_item_slot` (`c.a:(IIIZZ)`) on its PURE-removal
+        // path (`bl = true` from `take_item`: no world materialize/spawn — only the
+        // unequip + quickslot-clear + slot-vacate run). The slot leaves the one owner.
         let mut g = Game::default();
         new_game_char(&mut g);
         g.canvas.inventory[2][0][4] = 7;
         g.canvas.inventory[2][0][6] = 2;
-        run_one_script(&mut g, &[69, 2, 7, 2]); // count 2 == amount 2 -> deep drop boundary
+        run_one_script(&mut g, &[69, 2, 7, 2]); // count 2 == amount 2 -> exact take
+        assert_eq!(
+            g.canvas.inventory[2][0][4], -1,
+            "the exact take did not vacate the slot (col-4) over the one owner"
+        );
+        assert_eq!(
+            item_count(&g, 2, 7),
+            0,
+            "the one-owner count still reports the vacated item"
+        );
     }
 
     #[test]

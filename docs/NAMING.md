@@ -507,6 +507,24 @@ Port bottom-up so a callee is always already ported; consult
   equipped block's min/max-damage offence middle arg reuses THIS weapon's class `iL` (local
   slot 4), not the equipped `l2` — the min/max lines use `c.a(iL,w)`, hit/crit use
   `c.a(l2,w)`. **Sub-boundary retired.**
+- **Increment 38-A — the inventory DROP arm + `remove_item_slot` materialize.** The soft
+  EQUIP-key DROP `menu_action(13)` (`HG.q(13)`) now drops the selected item into the WORLD
+  at the player via the deep `remove_item_slot` (`c.a:(IIIZZ)I`) — retiring both the
+  `menu_action(13)` boundary and the `remove_item_slot` boundary (its `symbols.toml` entry
+  moves MEDIUM→HIGH). Two NEW `symbols.toml` members (HIGH), resolved by descriptor: the
+  master-slot allocator `alloc_master_slot` (`c.e:(I)I`, the `a.d` free-slot finder,
+  def-flag-partitioned) and `free_instance_row` (`c.a:([[I)I`, the first `col-4 < 0` row of
+  a runtime instance table). Under R4 the placement tables ARE the per-category instance
+  tables the drop copies into (`c.i`=`Cat0`, `c.n`=`Cat1`, `c.f115l`=`Object`,
+  `c.f121y`=`Cat2` — the same `resolve_instance` categories), so the port reuses
+  `place_entity`/`link_entity`/`apply_equip_effect` with no duplicate entity table. The
+  trailing 3×3 interaction re-probe `c.c:(II)V` is COLLAPSED (the unlanded HUD interaction
+  target, matching the player-sim tail). `validate_symbols --check` = **553** named members
+  (551 after inc-37, +2 here). **Still boundaries:** the DROP-key `menu_action(15)` (`c.f:()V`
+  active-quickslot use) and the TRADE `menu_action(22)` (blocked on the interaction target
+  `c.ai` = the unported probe `c.c:(II)V`, plus the give-transfer `c.a:(Z)V` + the
+  value/quantity confirm boxes); the stackable-DROP `0x100` branch of `menu_action(13)` (the
+  quantity-spinner box `c.a:(String,String,IIIII)V`).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
