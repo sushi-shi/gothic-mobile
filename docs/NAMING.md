@@ -342,6 +342,14 @@ Port bottom-up so a callee is always already ported; consult
   behavioral homes (NOT the ledger, D26): `attract_timer_ms` (`c.f:J`) and the five
   `process_input_actions` modal-lock booleans (`c.j/r/h/A/p:Z`).
   `validate_symbols --check` = **366** named members.
+- **`c` composed-character MODEL render named + transliterated** (increment 21): the
+  paper-doll render is named end to end — `render_model` (`c.d:([I,Graphics)V`),
+  `load_model` (`c.c:(I)V`/m97c), `set_model` (`c.d:([II)V`), `set_anim`
+  (`c.f:([II)V`/m95f, pre-existing), and the packed model-state accessors
+  `model_slot_index` (`c.q`), `model_stream_index` (`c.u`), `model_frame_index`
+  (`c.e`), `model_state_index` (`c.s`) — the `col7`/`col8` model fields — beside the
+  pre-existing `anim_frame` (`c.p`, the part index). The `.mdl` body sections map onto
+  one `Model` owner (R4). `validate_symbols --check` = **467** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator

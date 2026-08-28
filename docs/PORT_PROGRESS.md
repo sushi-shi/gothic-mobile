@@ -1571,6 +1571,66 @@ tiles. **D37 is retired for the sprite path.**
   clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`, `just symbols` (462 members),
   and `python3 tools/originals/verify.py` all pass.
 
+## Increment 21 (Phase 3)
+
+**The composed-character MODEL render — the player/creature paper-doll paints (retires D39).**
+Increment 20 painted the foreground SPRITE entities but left the composed character
+(`c.d:([I,Graphics)V`, `render_model`) as the D39 no-op, so the player (`0x10`) and creatures/NPCs
+(`0x20`) did not paint. This increment ports `render_model` and its whole supporting layer — the
+`.mdl` model decoder `load_model` (`c.c:(I)V`/`m97c`), the entity model-state accessors, the
+per-part animation channels, and the walk-animation selector `set_anim` (`c.f:([II)V`/`m95f`) — so a
+gameplay map now paints EVERY entity (sprites + composed characters). New module `model.rs`; the
+eight `.mdl` body sections collapse into one owner per model slot (`Model`, R4).
+
+### Ported this increment — `model.rs`, `world_paint.rs`, `game.rs`, `class_init.rs`
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.d:([I,Graphics)V` | `render_model` | ported (identity) + boundary | Up to four layered parts: the attach row (`col8` state) names each part's sprite `b3`, the frame-meta table routes it through the per-part channels (`chan_a`/`chan_b`/`chan_c`) — the anim-frame multiplier `i4`, the part substitution `b3`, the image variant `i6` — and the region table gives the sub-rect `[srcX,srcY,w,h]` + anchor. Only the identity part orientation (`b4 >= 0`) paints; the mirrored one (`b4 < 0`, Nokia `8192`/FLIP_HORIZONTAL) stays reference-gated (D23/D38). Java's `try/catch` → return-early on any would-be OOB index (R10, no panic). |
+| `c.c:(I)V` (`m97c`) | `load_model` | ported + boundary | A strict transliteration of the `DataInputStream` read of the eight `.mdl` sections (NOT the `gothic_formats::mdl` oracle parser). Own-PNG part payloads decode inline; the atlas-referenced parts (`length == 0`) resolve their `/i` page by frame-meta slot 0 via `read_packed_sprite` + `create_image_region` (the bytes Java's `n(meta0)`→`m86b(-1,meta0)` copies into `f183f`); the region clamp pins each record inside its image. |
+| `c.d:([II)V` | `set_model` | ported | Bind an entity to a model slot (lazy-loading the `.mdl`), stamping `iQ` into `col7` high. Gated on `col3 & 4`. |
+| `c.f:([II)V` (`m95f`) | `set_anim` / `set_anim_entity` | ported | The walk/idle animation selector: reset the anim time (`col6` high) + stream index (`col7` low), set the part (`col6` low). Consumed by `render_model`. The MODEL animation state — separate from the SPRITE-path `col10`/`anim_advance` wired in inc-20. |
+| `c.{p,u,q,e,s}:([I)I`, `c.{a,b,c}:([II)V`, `c.m89d`, `c.{h,j,m93a,m90e,f,m94a}`, `c.{m91c,m92b,g}:([II)I` | the model-state accessors + channel readers | ported | The `col6`/`col7`/`col8` packed model fields (part/time/stream-index/model/frame/state) and the `col9`/`col10` packed channel bytes; the three bounded channel groups feed `render_model`. |
+
+### Recorded boundaries this increment (increment 21)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `c.d`/`c.a` `b4 < 0` part | the mirrored (FLIP_HORIZONTAL `8192`) model part | **D23/D38** | The reference-gated Nokia flip family; the identity part paints, the mirrored one is skipped (never guessed). |
+| `m97c` `f191a` derive | the per-frame model bounding boxes (`m96a`) | boundary | Derived from the region table for the entity bbox, not the paint; not ported (the render needs only the regions). |
+| `m97c` `e(i2,i24)`/`f197a` share + same-file-id slot copy | cross-model image sharing | boundary/collapse (R4) | A memory collapse — each slot owns its images (observable-identical; all EN model files map to distinct `.mdl`, so the copy is a no-op). |
+| the model anim STEPPER (`c.a:([IZ)Z`, `g(iArr)`, the channel writers) | per-frame walk-cycle advance | boundary | `set_anim` selects the pose; the per-tick advance of `iU`/the channels lands with the player-sim/AI tick (shares the `c` setters). |
+
+### Deviations this increment
+
+- **D39 — RESOLVED; D40 — NEW.** `render_model` paints the composed character; a model-part sprite
+  the `/i` atlas cannot resolve leaves that part imageless rather than nulling the whole model
+  (Java throws) — more lenient, identical pixels for a resolvable model (D40).
+- **The model image is decoded independently of the sprite cache** — `read_packed_sprite` pulls the
+  atlas PNG into the shared buffer and `create_image_region` decodes it (mirroring `m86b(-1)` →
+  `f183f` → `createImage`), because model sprites are not flagged loadable in the normal
+  `load_sprite_frame` path.
+
+### Increment 21 verification
+
+- **Headline gate** (`tests/first_ingame_player.rs`, needs `_originals`, fails loud):
+  `player_paints_as_a_composed_character` — New Game → map 8 → the player set up as a MODEL
+  character (model flag + a real `100.mdl` via `set_model`, its idle pose via `set_anim`), painted
+  through the true `c.f` → `c.d` → `render_entity` → `render_model` entry. The composed figure is a
+  ~300px paper-doll; through the full frame it adds 265 distinct foreground pixels over the
+  no-character frame. Proven RED two ways (identical no-character frames): clearing the player's
+  model flag, and dropping the loaded model.
+- **`.mdl` loader oracle** (`tests/model_oracle.rs`, needs `_originals`): `load_model` agrees with
+  the INDEPENDENT `gothic_formats::mdl` parser on all 8 real `.mdl` blobs — section counts, per-part
+  stream bytes, frame-meta shorts (with the loader's forced slot-1 `-1`), the blob/matrix/trailing
+  tables, 7-byte region records — and real `/i` atlas part images resolve. Can-fail: a corrupt magic
+  leaves the slot `None`.
+- **Hermetic proofs** (`model` unit tests, R3): a synthetic one-part model paints its part frame;
+  the model flag (`col3 & 4`) gates the whole render (proven red); the mirrored part is
+  reference-gated (no guessed flip pixels); `set_anim` selects the part and resets the anim counters.
+- `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`,
+  `just symbols`, and `python3 tools/originals/verify.py` all pass.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1853,14 +1913,24 @@ observable result is unchanged for valid inputs.
   D39:** the MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) — render through
   `c.d([I,Graphics)` (the composed M3G/Mascot character), which is unmodeled; `render_entity`
   collapses that arm to a documented no-op, so the model characters do not paint yet.
-- **D39 — the composed-character in-world render is collapsed (increment 20).** The player (`0x10`)
-  and creatures/NPCs (`0x20`) reach `c.d([I,Graphics)` from `render_entity`'s tail
-  (`if (!((flags & 0x10) == 0 && (flags & 0x20) == 0 || bl)) c.d(nArray, graphics);`), the composed
-  M3G/Mascot character render (the same character subsystem the museum composes). Unmodeled —
-  collapsed to a no-op (D6/D28). So on a `c.d`-path gameplay map the creatures/NPCs and the player
-  do not paint yet, while every SPRITE-path entity does. The `n5 == -1` dev name-label fallback
-  inside `render_entity` (`drawString(HG.a(desc[0]), …)`, needs the localization table + font) is
-  the same boundary. Resolved when the in-world character render lands.
+- **D39 — RESOLVED (increment 21).** `render_model` (`c.d:([I,Graphics)V`) now paints the composed
+  character reached from `render_entity`'s tail
+  (`if (((flags & 0x10) != 0 || (flags & 0x20) != 0) && !bl) c.d(nArray, graphics);`): up to four
+  layered parts from the decoded `.mdl` model (`load_model`/`m97c`), routed through the per-part
+  animation channels and the region table, blitted at the entity's `col4`/`col5` world point. The
+  player and creatures render as composed figures over the world (the headline paints a ~300px player
+  character through the true `c.f` entry). What remains split off: the mirrored part orientation
+  (`b4 < 0`, the D23/D38 flip family), the per-frame model bbox `f191a`/`m96a`, and the model anim
+  STEPPER (`set_anim` selects the pose; the per-tick `iU`/channel advance lands with the sim tick).
+  The `n5 == -1` dev name-label fallback inside `render_entity` (`drawString(HG.a(desc[0]), …)`, the
+  localization table + font) stays a boundary.
+- **D40 — an unresolvable model-part sprite is imageless, not fatal (increment 21).** `load_model`
+  resolves each atlas-referenced part image via `read_packed_sprite` + `create_image_region` (the
+  `m86b(-1,meta0)`→`f183f`→`createImage` bytes). Java throws and nulls the whole model when a part
+  sprite will not resolve; the port instead leaves that one part imageless (it will not paint) and
+  keeps the rest of the model — more lenient, and identical pixels for a resolvable model. The
+  cross-model image sharing (`e(i2,i24)`/`f197a` + the same-file-id slot copy) is a memory collapse
+  (R4): each slot owns its images (observable-identical; all EN model files map to distinct `.mdl`).
 - **D38 — the flip/rotate tile orientations are reference-gated (increment 19).**
   `render_tiles_to_buffer` (`c.c:(IIII)V`) paints only the identity tile orientation (`b3 == 0`).
   Orientations 1–7 pass a non-zero Nokia `DirectGraphics.drawImage` manipulation
@@ -1931,20 +2001,24 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 20 retired the sprite path of D37: `c.d`'s visible-entity block (the `a.f59a` grid walk,
-the `c.b`/`c.d` z-sort, `render_entity`/`c.a([IZ)`, `anim_advance`/`c.g`, and the elevated pass
-`render_tile`/`c.a(III)`) now paints a real gameplay map's foreground SPRITE entities over the
-tiles. Increment 19 landed the tile world + player; increments 13–18 built the AI/NPC sim (D31–D36);
-the menu paint is increment 6. The surviving fronts, **recommended order** (increment 21):
+Increment 21 retired D39: `render_model` (`c.d:([I,Graphics)V`) + the `.mdl` decoder `load_model`
+(`m97c`) + `set_anim`/`m95f` now paint the composed player/creature character, so a gameplay map
+paints EVERY entity (sprites + characters). Increment 20 retired the sprite path of D37; increment
+19 landed the tile world + player; increments 13–18 built the AI/NPC sim (D31–D36); the menu paint
+is increment 6. The surviving fronts, **recommended order** (increment 22):
 
-- **The composed-character MODEL render (retires D39 — the last piece of the in-world frame).**
-  Port `render_model` (`c.d:([I,Graphics)V`), the M3G/Mascot paper-doll that draws the player
-  (`0x10`) and creatures/NPCs (`0x20`) — the model characters `render_entity` currently no-ops.
-  This is the same composed-character subsystem the museum assembles, so reuse its part/anim
-  assembly. Once it lands, a gameplay map paints EVERY entity (sprites + characters), and the
-  `c.Z` walk-animation `m95f` connects to it (shared anim state — `render_entity`'s `col10`/`c.g`
-  advance is already wired for the sprite path). Sequence with the raised-terrain elevation builder
-  so the elevated pass (`render_tile`) renders real raised terrain instead of the neutralized stub.
+- **The model anim STEPPER + the walk cycle in the sim tick.** `set_anim`/`m95f` selects a pose; the
+  per-frame advance of `iU`/the model channels (`c.a:([IZ)Z`, `g(iArr)`, the `c(iArr,i,v)` channel
+  writers, and the `m76b` direction→frame/state map at entity-init) makes a MOVING character animate.
+  Wire it into the player-sim (`c.Z`) / AI-tick (`c.w`) so a walking figure cycles its pose. The
+  model render already consumes the state; only the per-tick advance is deferred.
+- **The player/creature model-entity INIT on the real build path (retires the D29 spawn stub).**
+  The `d(q,slot)`/`e(q,f187a[0][0])`/`i(q,0)`/`m95f(q,dir)` sequence (`c` ~line 11358) that stamps
+  each entity's model flag + slot + pose from its def (`f112a`). Porting it makes `render_model`
+  reach real characters straight off `build_entity_table`/`finish_build_level` (the headline sets
+  this up by hand today). Sequences with `finish_build_level`'s player spawn (`c.m71f`).
+- **The raised-terrain elevation builder** so the elevated-tile pass (`render_tile`) renders real
+  raised terrain instead of the neutralized stub (both in-world headlines force the terminator).
 - **The flip/rotate blits (retires D38/D23).** Pin the Nokia `DirectGraphics` FLIP_*/ROTATE_*
   pixel semantics against the reference, then paint the oriented tiles (`render_tile` `by2` 1–7),
   a creature's facing transform (`render_entity`'s `col7`), and the mirrored menu-frame dividers.
