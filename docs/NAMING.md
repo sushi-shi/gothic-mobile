@@ -362,6 +362,21 @@ Port bottom-up so a callee is always already ported; consult
   char→glyph map refuses non-ASCII (R11). Boundaries: the word-wrap
   `HG.a:(LString;LFont;II)[LString;` (multi-line regions) and the `z6`
   vertical-marquee cursor (`f109c`, scrolling-text regions).
+- **`HG`/`c` TEXT infra completed** (increment 27): the two `HG` text-layout
+  helpers are named and ported — `word_wrap`
+  (`HG.a:(LString;LFont;II)[LString;`, the greedy multi-line line-breaker; retires
+  the `draw_text_line` `& 32` boundary — the list/settings/dialogue unblock) and
+  `build_font_metrics` (`HG.d:()V`, the `font_metrics` builder that measures
+  `[x_off, y_off, line_height]` per font by rendering `"(Fg)"`). The overworld
+  info-plate PAINT `c.a:(LGraphics;)V` (the top level-name banner) is ported into
+  `render_overworld` (was the `hud_render` no-op): the bevel/fill rects + the
+  level-name text via `draw_text_line(region 11, font 2)` render, the identity
+  corner sprites paint, the mirrored corners are D38 flips. `class_init` gained the
+  `c.<clinit>` sentinel `hud_action_id = -1` (`c.Q`, the info-plate action-bar
+  guard). Boundaries recorded: the plate LAYOUT builder `c.m:()V` (a
+  `finish_build_level` builder), the `Q >= 0` action bar, and the interaction
+  tooltip `c.j` (needs the unmodeled interaction-probe state).
+  `validate_symbols --check` = **495** named members.
 - **`c`/`HG` INPUT + menu nav transliterated** (increment 7): the key-edge machine
   and menu navigation are named and ported — on `c`, `key_pressed`/`key_released`/
   `key_repeated`, `process_key_edges` (`c.P`), `action_row_index` (`c.b:(I)I`),

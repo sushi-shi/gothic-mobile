@@ -62,6 +62,17 @@ Usage counts (baseline) in parentheses.
     advance/height/baseline table against the FreeJ2ME-Plus reference only if
     pixel-exact `Font`-drawn chrome ever needs validating (same discipline as
     DirectGraphics blit).
+  - The per-font PACKED metrics `c.f: [I` (`font_metrics`, `[x_off, y_off,
+    line_height]` per font in bytes 0/1/2) are no longer a hand-picked constant:
+    the ported builder `HG.d` (`build_font_metrics`, increment 27) MEASURES them
+    by rendering the probe `"(Fg)"` with each font over the palette and scanning
+    the glyph bounding box — the same code path the original ran. Because the
+    builder and `drawString` share the substitute face, the measured offsets make
+    the region-text draw self-consistent: the substitute ink is drawn TOP-anchored
+    at the pen, and the measured `y_off` vertically centres that ink inside the
+    line height (the interaction the inc-26 TOP-anchored placement is aligned to).
+    The host/native and the text/HUD tests now call `build_font_metrics` in place
+    of the former `[0, 0, 12 << 16]` placeholder injection.
   - `Graphics.setFont`/`Graphics.drawString`: **IMPLEMENTED** (`graphics.rs`) —
     `setFont`, the drawString anchor positioning, AND glyph painting from the
     built-in substitute face (`font_glyphs.rs`, increment 26). The face is a
