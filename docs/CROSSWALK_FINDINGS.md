@@ -163,6 +163,53 @@ red build.
 
 ---
 
+## G-8 — `HG.a:(I)I` `load_language_table`: retail publishes the table BEFORE the decode loop; the port published only on success
+
+**Node discrepancy.** Bytecode offsets 229-238: `language_strings[table] =
+new String[count]` is aastored before the decode loop, and each
+`decode_lng_string(i)` result is stored directly into the published table
+(offsets 249-261). A mid-loop decode throw (a corrupt `.lng` offset entry)
+therefore leaves the decoded prefix behind — nulls at the tail — and the
+outer catch returns 0. The Rust built a local `Vec` and published only after
+the loop: a malformed table left `None`.
+
+**Why it matters.** `localized_text` renders retail's partial table as real
+strings (null tail entries → `""`), and `refresh_language_tables` sees the
+table as loaded. With `None`, a policy-1 table would be re-loaded (and re-fail
+with -1) on the next refresh — a different boot outcome on the same bytes.
+
+**Fix.** Incremental publication over the one owner; regression test
+`a_malformed_lng_keeps_the_partially_decoded_table` proven red on the pre-fix
+code.
+
+**Lesson.** *Assignment order into globals is behavior.* When Java fills a
+just-published array in place, a port that builds locally and publishes late
+has changed every partial-failure outcome. Translate the store order, not the
+end state.
+
+## G-9 — `HG.a:(Ljava/lang/String;)I` `select_language`: a mode-3 null map is retail's uncaught NPE, not a skip
+
+**Node discrepancy.** `for (i = 0; i < language_code_map.length && ...)` —
+with a null map (reachable: `/ldf` declares mode 3, then its map read throws;
+`load_language_descriptor` catches and returns -1 leaving the mode set and the
+map null) retail throws an UNCAUGHT NPE out of `select_language`. The Rust
+`if let Some(map)` skipped silently — a clamp (R10).
+
+**Fix.** The map (and each entry) access is now `expect`-modeled as the crash
+it is.
+
+**Lesson.** *A silent `if let` over a value Java dereferences unconditionally
+is a semantic change, not a nicety.* Model uncaught JVM exceptions as what
+they are (a crash) — or you invent a recovery path retail never had, and later
+layers get built on it.
+
+Bytecode-over-decompiler note (no G number — the PORT was right): the `/ldf`
+mode-3 map count IS `(byte)`-cast (`i2b` at offset 80). CFR prints a bare
+`int` read, which would accept 128..255 — trusting it would have introduced a
+bug. The crosswalk's bytecode anchor cuts both ways.
+
+---
+
 ## Verified clean (crosswalked, no divergence — recorded so the review is durable)
 
 * `c.o:(I)Z` `save_slot_exists`, the nine `HG` RMS/stream primitives
