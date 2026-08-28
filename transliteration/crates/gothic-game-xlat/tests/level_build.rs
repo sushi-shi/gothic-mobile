@@ -629,7 +629,7 @@ fn place_lone_player(g: &mut Game, tx: i32, ty: i32, dim0: i32, dim1: i32) {
 /// Run one movement tick. Since increment 23 the player-sim tail (walk anim, combat,
 /// intent reset) is ported, so a plain directional walk runs to completion.
 fn move_tick_catching(g: &mut Game) {
-    player_move_tick(g);
+    player_move_tick(g, &VirtualClock::new(0));
 }
 
 /// THE INCREMENT-12 HEADLINE — the player WALKS on the REAL constructed world. Build
@@ -1719,7 +1719,7 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
     let mut hp_mid = hp0;
     for _ in 0..30 {
         g.canvas.move_intent_walk = true;
-        player_move_tick(&mut g);
+        player_move_tick(&mut g, &VirtualClock::new(0));
         hp_mid = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
         if hp_mid < hp0 {
             break;
@@ -1736,7 +1736,7 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
             break;
         }
         g.canvas.move_intent_walk = true;
-        player_move_tick(&mut g);
+        player_move_tick(&mut g, &VirtualClock::new(0));
     }
     assert!(
         ((g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32) <= 0,
@@ -1764,7 +1764,7 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
     let mut g2 = build(&d_i8, &a_i8);
     place_target_and_attacking_player(&mut g2, px, py, dim0, dim1);
     for _ in 0..150 {
-        player_move_tick(&mut g2); // move_intent_walk never set — no fire
+        player_move_tick(&mut g2, &VirtualClock::new(0)); // move_intent_walk never set — no fire
     }
     assert_eq!(
         (g2.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32,

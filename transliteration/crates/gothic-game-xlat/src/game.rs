@@ -473,6 +473,13 @@ pub struct World {
     pub gen_h: i32,
     /// `a.s: I` — the map id `try_load_map` is loading (boundary).
     pub loading_map: i32,
+    /// `a.e: I` (`<clinit>` init -1) — the DOOR-FACING override. The trigger-script
+    /// facing opcode 46 writes it (the direction the player should face on arriving
+    /// at the destination map); the next map's player-spawn `teleport_player`
+    /// (`c.m71f`) consumes it (`if (a.e >= 0) { w[30] = a.e; a.e = -1; }`) and clears
+    /// it back to the -1 sentinel. ONE owner (R4). DISTINCT static from the method
+    /// `a.e` (`read_def_u`) and the `a.e: [[I` def table, same obf letter.
+    pub door_facing: i32,
 }
 
 // ===========================================================================
@@ -707,6 +714,15 @@ pub struct GameCanvas {
     pub progress_mask_d: Vec<i32>,
     /// `c.s: [I` — per-level enemies-killed bitmask.
     pub enemies_killed_mask: Vec<i32>,
+    /// `c.s: [[I` (`new int[19][4]`) — the QUEST/journal state table. Allocated by
+    /// `alloc_core_arrays` (`c.z`) on New Game; the trigger-script quest opcodes 80
+    /// (start/advance an objective) and 81 (complete it) are its ONE writer (R6, no
+    /// runtime overlay). Row cols: `[0]` low-short = status (0 none / 1 active / 2
+    /// done), high-short = the objective's dialogue/name id; `[1]` current value;
+    /// `[2]` the span (max). DISTINCT static from `c.s: [I` (`enemies_killed_mask`)
+    /// and `c.s: I`/`c.s: Z` (heavily obf-collided in `c`); the 2-D access
+    /// (`s[n][col]`) pins it to the `int[][]` field.
+    pub quest_table: Vec<Vec<i32>>,
 
     // --- rendering ---
     /// `c.F: [I` — the color palette.

@@ -48,7 +48,7 @@
 use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 use crate::shell_random::{random_below, random_in_range};
-use gothic_jvm::{ishr, java_div, java_rem, JavaError};
+use gothic_jvm::{ishr, java_div, java_rem, Clock, JavaError};
 
 /// A recorded boundary: a translated method whose deep callees pull in the `c`
 /// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
@@ -3380,7 +3380,13 @@ pub fn apply_stat_delta(n: i32, n2: i32, bl: bool, bl2: bool, arr: &mut [i32], g
 /// packed tile `w[0]` changes) and the whole deep tail after the move (combat
 /// targeting `m72a`/`m73b`, the walk animation `m95f`, the camera) are boundaries.
 /// The move itself (position update + tile/entity collision) is fully ported.
-pub fn player_move_tick(g: &mut Game) {
+///
+/// Takes the injected `clock` (increment 33): the post-move trigger scans call
+/// [`crate::canvas::dispatch_trigger`], whose immediate-run (`bl`) path threads the
+/// clock into the interpreter. The movement scans pass `bl = false`, so the clock is
+/// unused on this path, but the signature must carry it (the Java `c.Z` has no time
+/// source of its own; the clock models the transitive `System.currentTimeMillis`).
+pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     let mut z2 = false; // bl — the player moved this tick
     let mut z3 = false; // bl2 — a melee contact/swing is underway (skip the move + walk anim)
     if g.canvas.player_state[11] == 0 {
@@ -3500,10 +3506,10 @@ pub fn player_move_tick(g: &mut Game) {
                     (i10 & 0xFFFF) as i16 as i32,
                     ishr(i10 & MASK_HI, 16) as i16 as i32,
                 );
-                let bl4 = crate::canvas::dispatch_trigger(g, 8, nx, ny, ox, oy, false); // a(8,..)
-                let bl5 = crate::canvas::dispatch_trigger(g, 13, nx, ny, ox, oy, false); // a(13,..)
+                let bl4 = crate::canvas::dispatch_trigger(g, 8, nx, ny, ox, oy, false, clock); // a(8,..)
+                let bl5 = crate::canvas::dispatch_trigger(g, 13, nx, ny, ox, oy, false, clock); // a(13,..)
                 let bl6 = g.canvas.player_state[11] == 0
-                    && crate::canvas::dispatch_trigger(g, 18, nx, ny, 0, 0, false); // w[11]==0 && a(18,..)
+                    && crate::canvas::dispatch_trigger(g, 18, nx, ny, 0, 0, false, clock); // w[11]==0 && a(18,..)
                 if !bl6 {
                     g.canvas.hud_action_id = -1; // Q = -1
                 }
@@ -3842,7 +3848,13 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
 fn teleport_player(g: &mut Game, n2: i32, n3: i32) {
     g.canvas.player_state[4] = (n2.wrapping_shl(12)).wrapping_add(2048); // w[4] = (i2 << 12) + 2048
     g.canvas.player_state[5] = (n3.wrapping_shl(12)).wrapping_add(2048); // w[5] = (i3 << 12) + 2048
-                                                                         // if (a.e >= 0) { w[30] = a.e; a.e = -1; } — a.e dormant (-1), collapsed (D28).
+    if g.world.door_facing >= 0 {
+        // The door-facing override set by the trigger-script facing opcode 46 before a
+        // map-teleport: face the player that way on arrival, then reset the sentinel
+        // (increment 33, retires the D28 `a.e` collapse — one owner with opcode 46).
+        g.canvas.player_state[30] = g.world.door_facing; // w[30] = a.e
+        g.world.door_facing = -1; // a.e = -1
+    }
     g.canvas.combat_target = -1; // ae = -1
     g.canvas.melee_lock_target = -1; // C = -1
     g.canvas.attack_cooldown = -1; // f161d = -1
@@ -4990,7 +5002,7 @@ mod tests {
     /// branches and the fire/attack path stay off for the walk state the tests set,
     /// so the call must not panic.
     fn run_move_tick(g: &mut Game) {
-        player_move_tick(g);
+        player_move_tick(g, &gothic_jvm::VirtualClock::new(0));
     }
 
     #[test]
@@ -5121,7 +5133,7 @@ mod tests {
             // A single UP step stays inside tile (2, 2) (1500 < the 2048 half-tile),
             // so the tick runs to completion; the walk part's stream flips iU to 1.
             g.canvas.move_intent_up = true;
-            player_move_tick(&mut g);
+            player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
             assert_eq!(
                 g.canvas.player_state[0],
                 pack_lo_hi(2, 2),
@@ -5241,7 +5253,7 @@ mod tests {
         let mut hp_mid = hp0;
         for _ in 0..30 {
             g.canvas.move_intent_walk = true; // hold the fire key
-            player_move_tick(&mut g);
+            player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
             hp_mid = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
             if hp_mid < hp0 {
                 break;
@@ -5258,7 +5270,7 @@ mod tests {
                 break;
             }
             g.canvas.move_intent_walk = true;
-            player_move_tick(&mut g);
+            player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
         }
         assert!(
             ((g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32) <= 0,
@@ -5291,7 +5303,7 @@ mod tests {
         let mut g2 = game_player_attacks_target();
         for _ in 0..150 {
             // move_intent_walk left false — no fire.
-            player_move_tick(&mut g2);
+            player_move_tick(&mut g2, &gothic_jvm::VirtualClock::new(0));
         }
         assert_eq!(
             (g2.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32,
