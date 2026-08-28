@@ -2165,6 +2165,38 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                         (px & 0xFFFF) | (ishl(py, 16) & (0xFFFF_0000u32 as i32));
                 }
             }
+            47 => {
+                // ENTITY CULL/consume. Guarded to a type-5 consumable "door" (the
+                // resolved instance carries the door flag `col3 & 0x1000` AND its
+                // col-8 low byte == 5). Records the door + its neighbour bit in the
+                // area door-consumed mask (`a.b`/`a.a`), marks the entity's anim dirty
+                // (`c.a([IZ)V`, z=false) BEFORE flagging it consumed (`col3 |= 0x8000`),
+                // re-stamps its occupancy (`c.b([IZ)V` register, z=true), raises the
+                // world redraw flag (`c.n`), writes the two-bit mask, and re-runs the
+                // interaction probe at the player tile `w[0]` (`c.c(II)` =
+                // `probe_interaction`). Increment 38-B.
+                let er = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 47 cull: category 0..7 resolves");
+                let (col3, col8) = {
+                    let row = crate::world::entity_row(g, er);
+                    (row[3], row[8])
+                };
+                if col3 & 0x1000 != 0 && (col8 & 0xFF) as i8 as i32 == 5 {
+                    let by = ((col8 >> 8) & 0xFF) as i8 as i32; // (byte)((col8>>8)&0xFF)
+                    let mut n10 = crate::world::door_mask_read(g); // a.b()
+                    n10 |= ishl(1, by);
+                    n10 |= ishl(1, by.wrapping_add(1));
+                    crate::world::mark_entity_anim_dirty(g, er, false); // c.a(row, false)
+                    crate::world::entity_row_mut(g, er)[3] |= 0x8000; // col3 |= 0x8000
+                    crate::world::register_in_occupancy_grid(g, er, true); // c.b(row, true)
+                    g.canvas.world_flag_n = true; // c.n = true
+                    crate::world::door_mask_write(g, n10); // a.a(n10)
+                    let w0 = g.canvas.player_state[0];
+                    let px = (w0 & 0xFFFF) as i16 as i32;
+                    let py = ((w0 & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32;
+                    crate::world::probe_interaction(g, px, py); // c.c(px, py)
+                }
+            }
             _ => script_opcode_boundary(n3),
         }
         if bl3 {
@@ -3064,15 +3096,14 @@ mod tests {
     #[test]
     #[should_panic(expected = "boundary")]
     fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 47 (the entity CULL/consume) reaches the unmodeled deep helpers
-        // `a.b():I` / `a.a(I):V` / `c.c(II):V` (the area door-mask + region recompute)
-        // — the last precise recorded boundary of the spawn/despawn/move family (R10).
-        // (The SPAWN/DESPAWN/MOVE opcodes 39/40/42/43/44/74 were ported in increment
-        // 37-B; this proves an UNSEEN opcode still panics precisely rather than being
-        // silently dropped.)
+        // Opcode 66 decodes its two operand bytes (increment 29) but has no execution
+        // arm, so it reaches the precise `script_opcode_boundary` — proving an UNSEEN
+        // opcode still panics precisely rather than being silently dropped (R10).
+        // (The entity-sim family 39/40/42/43/44/74 landed in increment 37-B and the
+        // CULL/consume opcode 47 in increment 38-B; opcodes 54/55/66/67/73/75 remain.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        run_one_script(&mut g, &[47, 0, 0]); // decode n4/n5 → catch-all boundary(47)
+        run_one_script(&mut g, &[66, 0, 0]); // decode n4/n5 → catch-all boundary(66)
     }
 
     /// A creature row (category 6) with 32 columns, initialized alive and unlinked.
@@ -3113,11 +3144,11 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn interpreter_opcode_43_reaches_the_patrol_boundary_for_a_movable_actor() {
-        // A `0x20` movable actor's reposition reaches the `m81b` patrol-path commit
-        // over the unmodeled `f123b` table — a precise recorded boundary (increment
-        // 17). The reposition itself is ported; only the patrol tail panics.
+    fn interpreter_opcode_43_commits_an_empty_patrol_path_as_a_noop() {
+        // A `0x20` movable actor's reposition now runs the ported `m81b`
+        // (`commit_patrol_path`, increment 38-B). With a NULL/empty `f123b` row the
+        // commit is a no-op, so opcode 43 COMPLETES — the observable move lands and the
+        // patrol tail runs cleanly (no boundary).
         let mut g = Game::default();
         class_init_all(&mut g);
         g.world.entities = vec![EntityRef {
@@ -3127,7 +3158,13 @@ mod tests {
         let mut row = creature_row();
         row[3] = 0x20; // movable actor
         g.canvas.npc_entities = vec![row];
+        g.canvas.creature_aux = vec![Vec::new()]; // f123b[0] == null ⇒ commit is a no-op
         run_one_script(&mut g, &[43, 0, 3, 4]);
+        assert_eq!(
+            g.canvas.npc_entities[0][0],
+            (3 & 0xFFFF) | (4 << 16),
+            "opcode 43 (0x20 actor) did not pack the new tile into col 0"
+        );
     }
 
     #[test]

@@ -48,7 +48,7 @@
 use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 use crate::shell_random::{random_below, random_in_range};
-use gothic_jvm::{ishr, java_div, java_rem, Clock, JavaError};
+use gothic_jvm::{ishl, ishr, java_div, java_rem, Clock, JavaError};
 
 /// A recorded boundary: a translated method whose deep callees pull in the `c`
 /// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
@@ -1853,25 +1853,370 @@ pub(crate) fn reposition_npc(g: &mut Game, i2: i32, i3: i32, i4: i32) {
             r[13] &= -513; // clear the 0x200 patrol bit
             r[24] = 0; // reset the patrol cursor
         }
-        // m81b((short)(iArrM54b[2] >> 16)) — the patrol/waypoint path commit over the
-        // unmodeled f123b patrol table + occupancy (the increment-17 c.m80g boundary
-        // shares this callee). The reposition above (the observable move) is ported.
-        reposition_waypoint_boundary();
+        // m81b((short)(iArrM54b[2] >> 16)) — commit the creature's patrol path into the
+        // occupancy grid. The argument is the entity's col-2 high short (its running
+        // index). Ported increment 38-B.
+        let i0 = ((entity_row(g, er)[2] & MASK_HI) >> 16) as i16 as i32;
+        commit_patrol_path(g, i0);
     }
 }
 
-/// `c.b:(I)V` (jadx `m81b`) — the patrol/waypoint path commit that [`reposition_npc`]
-/// (and the `c.m80g` pathfinding success) reach for a `0x20` movable actor. A precise
-/// recorded boundary (R10): it builds the creature's patrol path over the unmodeled
-/// `f123b` patrol table + the occupancy grid (increment 17). Panics rather than
-/// half-run, so a script that repositions a live creature off-map is never silently
-/// dropped.
-fn reposition_waypoint_boundary() -> ! {
-    unimplemented!(
-        "boundary: c.b(I)=m81b patrol-path commit over the unmodeled f123b patrol \
-         table (increment 17); the observable reposition (c.b(III) col 0/4/5 + \
-         relink) is ported"
-    )
+/// `c.b:(I)V` (jadx `m81b`) — `commit_patrol_path`. Stamp creature `i0`'s patrol path
+/// into the `c.S` occupancy grid ([`tile_render`](crate::game::GameCanvas::tile_render)):
+/// for each waypoint in its `f123b` aux row
+/// ([`creature_aux`](crate::game::GameCanvas::creature_aux)), sweep the creature's
+/// def-bbox footprint (width/height from [`entity_descriptor`] cols 2/3, `>> 11` into
+/// occupancy-tile units) and, for every occupancy cell the creature ITSELF occupies
+/// (`(S[idx] >> 16) & 0xFF == i0`), set the cell's high 16 bits to `0xFFFF` (the patrol
+/// marker). A null/empty patrol row is a no-op. Reached by [`reposition_npc`]'s `0x20`
+/// tail (opcode 43's live-creature reposition) and — as one step of a larger path
+/// materialization — the `c.m80g` pathfinding success. Increment 38-B (replaces the
+/// former `reposition_waypoint_boundary`). R8: `>> 11` is `ishr`, each `(short)`/`(byte)`
+/// narrow is `as i16`/`as i8 as i32`, the cell index reuses [`occupancy_index`]; the
+/// footprint is indexed unguarded exactly as the Java `S[…]` deref (AIOOBE off-grid).
+pub(crate) fn commit_patrol_path(g: &mut Game, i0: i32) {
+    if g.canvas.creature_aux[i0 as usize].is_empty() {
+        return; // f123b[i0] == null
+    }
+    // q1 = entity_descriptor(q[i0]) — the creature's def bbox corners (cols 2/3).
+    let q1 = entity_descriptor(g, &g.canvas.npc_entities[i0 as usize])
+        .expect("commit_patrol_path: a 0x20 creature has a def row")
+        .clone();
+    let i2 = (((q1[3] & 0xFFFF) as i16 as i32) - ((q1[2] & 0xFFFF) as i16 as i32)) >> 11; // width
+    let i3 = ((((q1[3] & MASK_HI) >> 16) as i16 as i32)
+        - (((q1[2] & MASK_HI) >> 16) as i16 as i32))
+        >> 11; // height
+    let dim0 = g.world.dim0;
+    let waypoints = g.canvas.creature_aux[i0 as usize].len();
+    for i4 in 0..waypoints {
+        let wp = g.canvas.creature_aux[i0 as usize][i4];
+        let i5 = (wp & 0xFFFF) as i16 as i32; // waypoint x
+        let i6 = ((wp & MASK_HI) >> 16) as i16 as i32; // waypoint y
+        let mut i7 = i6;
+        while i7 <= i6 + i3 {
+            let mut i8 = i5;
+            while i8 <= i5 + i2 {
+                let idx = occupancy_index(i7, i8, dim0);
+                let occ = ((g.canvas.tile_render[idx] >> 16) & 0xFF) as i8 as i32;
+                if occ == i0 {
+                    g.canvas.tile_render[idx] &= 0xFFFF; // clear the high 16 bits
+                    g.canvas.tile_render[idx] |= 0xFFFF_0000u32 as i32; // set them to 0xFFFF
+                }
+                i8 += 1;
+            }
+            i7 += 1;
+        }
+    }
+}
+
+/// `a.b:()I` — read the current area's door-consumed bitmask: `c.n[w[11]]`
+/// ([`level_bitmask_n`](crate::game::GameCanvas::level_bitmask_n)) for a real area, or
+/// the area-less fallback `a.d:I` (the ONE [`departed_level`](crate::game::World::departed_level)
+/// slot; see the finding note) when the player has no area (`w[11] == -1`). Paired with
+/// [`door_mask_write`] (`a.a:(I)V`). Increment 38-B.
+pub(crate) fn door_mask_read(g: &Game) -> i32 {
+    let area = g.canvas.player_state[11];
+    if area == -1 {
+        g.world.departed_level // a.d
+    } else {
+        g.canvas.level_bitmask_n[area as usize] // c.n[w[11]]
+    }
+}
+
+/// `a.a:(I)V` — write the current area's door-consumed bitmask (the write side of
+/// [`door_mask_read`]): `c.n[w[11]] = v` for a real area, else `a.d:I = v` (the
+/// area-less fallback slot) when `w[11] == -1`. Increment 38-B.
+pub(crate) fn door_mask_write(g: &mut Game, v: i32) {
+    let area = g.canvas.player_state[11];
+    if area == -1 {
+        g.world.departed_level = v; // a.d = v
+    } else {
+        g.canvas.level_bitmask_n[area as usize] = v; // c.n[w[11]] = v
+    }
+}
+
+/// `c.a:([IZ)V` — set an entity's col-10 redraw flags: bit `0x10000` always, and bit
+/// `0x20000` when `z2`. Consumed by the col-10 animation-frame recompute (`c.g:([I)V`).
+/// Opcode 47 (CULL) calls it with `z2 = false` just before flagging the entity
+/// consumed. Increment 38-B. DISTINCT from `advance_model_anim` (`c.a:([IZ)Z`, the
+/// boolean overload) — resolved by descriptor against the bytecode (R10; CFR/jadx
+/// mis-render the call as the `Z` overload).
+pub(crate) fn mark_entity_anim_dirty(g: &mut Game, er: EntityRef, z2: bool) {
+    let row = entity_row_mut(g, er);
+    row[10] |= 0x10000;
+    if z2 {
+        row[10] |= 0x20000;
+    }
+}
+
+/// `c.a:(II)[I` — pick the topmost pickable OBJECT / region entity at tile `(n1, n2)`.
+/// Walks the entity spatial-grid list at that tile (skipping culled `0x100000` rows);
+/// for the first entity whose flag bits mark it a region/object it stamps
+/// `interaction_target_id` (`ai` = the entity's running index), `pick_object_kind`
+/// (`b`), and `pick_object_style` (`V`), and returns that entity's DEFINITION row;
+/// otherwise `None`. Every table is the ONE owning def table (R4:
+/// [`entity_descriptor`], `def_r/e/p/h/u/c`, `npc_defs`, `def_w`). The returned row is a
+/// CLONE — the sole caller ([`probe_interaction`]) is read-only over it (modeling note;
+/// the Java returns the live def-row reference). The type-8 door sub-branch calls
+/// `offense_by_type` with a null array exactly as the bytecode does — a faithful latent
+/// crash (Java NPEs on `row[3]`; here the empty-slice index panics at the same point).
+/// Increment 38-B.
+pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<i32>> {
+    if n1 < 0 || n1 >= g.world.dim0 || n2 < 0 || n2 >= g.world.dim1 {
+        return None; // 855: out of bounds
+    }
+    let mut idx = g.world.entity_spatial_grid[n2 as usize][n1 as usize]; // a.a[n2][n1]
+    loop {
+        if idx == -1 {
+            return None; // 855: list exhausted
+        }
+        let row = entity_row(g, g.world.entities[idx as usize]).clone();
+        let flags = row[3];
+        if flags & 0x100000 != 0 {
+            idx = (row[1] & 0xFFFF) as i16 as i32; // skip culled: next in list
+            continue;
+        }
+        if flags & 0x80000 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 7;
+            g.canvas.pick_object_style = 1;
+            return entity_descriptor(g, &row).cloned(); // a([I)[I
+        }
+        if flags & 0x100 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 0;
+            g.canvas.pick_object_style = 3;
+            return Some(g.canvas.def_r[row[4] as usize].clone());
+        }
+        if flags & 0x40 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 0;
+            g.canvas.pick_object_style = 3;
+            return Some(g.canvas.def_e[row[4] as usize].clone());
+        }
+        if flags & 0x80 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 0;
+            g.canvas.pick_object_style = 3;
+            return Some(g.canvas.def_p[row[4] as usize].clone());
+        }
+        if flags & 0x2000 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 0;
+            g.canvas.pick_object_style = 3;
+            return Some(g.canvas.def_h[row[4] as usize].clone());
+        }
+        if flags & 0x400 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 0;
+            g.canvas.pick_object_style = 3;
+            return Some(g.canvas.def_u[row[4] as usize].clone());
+        }
+        if flags & 0x200 != 0 {
+            g.canvas.interaction_target_id = idx;
+            g.canvas.pick_object_kind = 0;
+            g.canvas.pick_object_style = 3;
+            return Some(g.canvas.def_c[row[4] as usize].clone());
+        }
+        if flags & 0x20 != 0 {
+            // creature: a hostile, non-passive (`col13 & 2 == 0`), non-hidden
+            // (`col3 & 0x10000 == 0`) live creature is pickable.
+            let ty = ((row[2] & MASK_HI) >> 16) as i16 as i32;
+            if crate::npc::entity_def_type_is_hostile(g, ty as usize)
+                && row[13] & 2 == 0
+                && row[3] & 0x10000 == 0
+            {
+                g.canvas.interaction_target_id = idx;
+                g.canvas.pick_object_kind = 1;
+                g.canvas.pick_object_style = 2;
+                return Some(g.canvas.npc_defs[row[11] as usize].clone());
+            }
+        }
+        if row[13] & 2 != 0 {
+            // container: pickable only if it currently holds contents (`Q[i4] hi > 0`).
+            let i4 = (row[17] & 0xFFFF) as i16 as i32;
+            let i5 = ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32;
+            if i5 > 0 {
+                g.canvas.interaction_target_id = idx;
+                g.canvas.pick_object_kind = 7;
+                g.canvas.pick_object_style = 1;
+                return Some(g.canvas.npc_defs[row[11] as usize].clone());
+            }
+            idx = (row[1] & 0xFFFF) as i16 as i32; // else: next in list (skips the door check)
+            continue;
+        }
+        if flags & 0x1000 != 0 {
+            // door: dispatch on the low byte of col 8 (the door TYPE).
+            let i4 = (row[8] & 0xFF) as i8 as i32;
+            match i4 {
+                8 => {
+                    // Java passes a null int[] to offense_by_type here (see note above).
+                    let i5 = crate::npc::offense_by_type(g, idx, &[]);
+                    if ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32
+                        == 0
+                    {
+                        idx = (row[1] & 0xFFFF) as i16 as i32; // 839: next
+                        continue;
+                    }
+                    g.canvas.pick_object_kind = 7;
+                    g.canvas.pick_object_style = 1;
+                    g.canvas.interaction_target_id = idx;
+                    return Some(g.canvas.def_w[row[4] as usize].clone());
+                }
+                4 | 5 => {
+                    let i6 = ((row[8] >> 8) & 0xFF) as i8 as i32; // door mask index
+                    let i7 = door_mask_read(g); // a.b()
+                    if i7 & ishl(1, i6) != 0 {
+                        if i4 != 4 {
+                            idx = (row[1] & 0xFFFF) as i16 as i32; // 839: type-5, bit set → next
+                            continue;
+                        }
+                        g.canvas.pick_object_kind = 7;
+                        g.canvas.pick_object_style = 1;
+                    } else if i7 & ishl(1, i6.wrapping_add(1)) != 0 {
+                        let i8 = ((row[8] >> 16) & 0xFF) as i8 as i32;
+                        let i9 = ((row[8] >> 24) & 0xFF) as i8 as i32;
+                        g.canvas.pick_object_kind = 6;
+                        g.canvas.pick_object_style = 0;
+                        if i9 > 0 {
+                            g.canvas.pick_object_kind = 4;
+                            g.canvas.pick_object_style = 6;
+                        }
+                        if i8 > 0 {
+                            let mut i10 = 0usize;
+                            while i10 < g.canvas.inventory[5].len() {
+                                let i11 = g.canvas.inventory[5][i10][4];
+                                if i11 >= 0 && g.canvas.def_c[i11 as usize][4] == i8 {
+                                    g.canvas.pick_object_kind = 5;
+                                    g.canvas.pick_object_style = 5;
+                                    break;
+                                }
+                                i10 += 1;
+                            }
+                        }
+                    } else {
+                        g.canvas.pick_object_kind = 3;
+                        g.canvas.pick_object_style = 4;
+                    }
+                    g.canvas.interaction_target_id = idx; // 823
+                    return Some(g.canvas.def_w[row[4] as usize].clone());
+                }
+                _ => {
+                    idx = (row[1] & 0xFFFF) as i16 as i32; // 1/2/3/6/7/default → 839: next
+                    continue;
+                }
+            }
+        }
+        idx = (row[1] & 0xFFFF) as i16 as i32; // 839: no region flag matched → next in list
+    }
+}
+
+/// `c.c:(II)V` — the INTERACTION PROBE (already named `probe_interaction` in
+/// `symbols.toml`): scan the tiles in front of the player for a world object and set the
+/// interaction target + tooltip. Resets the probe key (`ai`/`b`/`V`) and the scan
+/// priority (`o`), then sweeps the 3×3 tile block around `(n1, n2)`, ranking each cell by
+/// a facing-relative priority (front cell 2, the facing-axis side cells 1, else 0) and
+/// picking the highest-priority object via [`pick_object_at_tile`]. A same-priority tie
+/// (`i3`) falls back to walking the tile one step ahead in the facing direction. When the
+/// `(ai, b)` probe key changes it rebuilds the tooltip string
+/// [`tooltip_text`](crate::game::GameCanvas::tooltip_text) (an optional `"Nx"` count
+/// prefix for a `0x100` stack, then the object's localized name) and re-latches marker
+/// font slot 6 via [`crate::canvas::set_font_slot`]. Reached by opcode 47 after a CULL.
+/// Increment 38-B.
+pub(crate) fn probe_interaction(g: &mut Game, n1: i32, n2: i32) {
+    let mut n1 = n1;
+    let mut n2 = n2;
+    let mut i2 = false; // found a top-priority object this sweep
+    let mut i3 = false; // two objects tied at the top priority (ambiguous)
+    let saved_ai = g.canvas.interaction_target_id; // ai
+    let saved_b = g.canvas.pick_object_kind; // b
+    let mut obj: Option<Vec<i32>> = None;
+    g.canvas.interaction_target_id = -1; // ai = -1
+    g.canvas.pick_object_kind = -1; // b = -1
+    g.canvas.pick_object_style = -1; // V = -1
+    g.canvas.probe_scan_priority = -1; // o = -1
+    let facing = g.canvas.player_state[30]; // w[30]
+    let mut dx = -1;
+    while dx < 2 {
+        let mut dy = -1;
+        while dy < 2 {
+            let i8 = if (facing == 0 && dy < 0)
+                || (facing == 2 && dy > 0)
+                || (facing == 3 && dx < 0)
+                || (facing == 1 && dx > 0)
+            {
+                2
+            } else if ((facing == 0 || facing == 2) && dy == 0)
+                || ((facing == 3 || facing == 1) && dx == 0)
+            {
+                1
+            } else {
+                0
+            };
+            if i8 >= g.canvas.probe_scan_priority {
+                if let Some(cell) = pick_object_at_tile(g, n1 + dx, n2 + dy) {
+                    if i8 > g.canvas.probe_scan_priority {
+                        i2 = false;
+                        i3 = false;
+                    }
+                    if i2 && i8 == g.canvas.probe_scan_priority {
+                        i3 = true;
+                    } else {
+                        g.canvas.probe_scan_priority = i8;
+                        obj = Some(cell);
+                        i2 = true;
+                    }
+                }
+            }
+            dy += 1;
+        }
+        dx += 1;
+    }
+    if i3 {
+        g.canvas.interaction_target_id = -1; // ai = -1
+        g.canvas.pick_object_kind = -1; // b = -1
+        match g.canvas.player_state[30] {
+            0 => n2 = n2.wrapping_sub(1),
+            1 => n1 = n1.wrapping_add(1),
+            2 => n2 = n2.wrapping_add(1),
+            3 => n1 = n1.wrapping_sub(1),
+            _ => {}
+        }
+        if n1 < 0 || n1 >= g.world.dim0 || n2 < 0 || n2 >= g.world.dim1 {
+            g.canvas.interaction_target_id = -1;
+            g.canvas.pick_object_kind = -1;
+            return;
+        }
+        let mut idx = g.world.entity_spatial_grid[n2 as usize][n1 as usize]; // a.a[n2][n1]
+        while idx != -1 {
+            obj = pick_object_at_tile(g, n1, n2);
+            idx = (entity_row(g, g.world.entities[idx as usize])[1] & 0xFFFF) as i16 as i32;
+        }
+    }
+    if saved_ai == g.canvas.interaction_target_id && saved_b == g.canvas.pick_object_kind {
+        return; // probe key unchanged
+    }
+    if g.canvas.interaction_target_id < 0 {
+        return; // no object under the probe
+    }
+    let ai = g.canvas.interaction_target_id as usize;
+    g.canvas.tooltip_text = Some(String::new()); // i = ""
+    let flags3 = entity_row(g, g.world.entities[ai])[3];
+    if flags3 & 0x1000 == 0 && flags3 & 0x80000 == 0 {
+        if flags3 & 0x100 != 0 {
+            let col6 = entity_row(g, g.world.entities[ai])[6];
+            if col6 > 1 {
+                g.canvas.tooltip_text = Some(format!("{}x", col6)); // "Nx"
+            }
+        }
+        let name_id = obj
+            .as_ref()
+            .expect("probe_interaction: ai>=0 implies obj set")[0];
+        let name = crate::shell_localization::localized_text(g, name_id); // HG.a(obj[0])
+        let prefix = g.canvas.tooltip_text.take().unwrap_or_default();
+        g.canvas.tooltip_text = Some(format!("{}{}", prefix, name));
+    }
+    crate::canvas::set_font_slot(g, 6, -2, 0); // f(6, -2, 0)
 }
 
 // ===========================================================================
@@ -3111,13 +3456,16 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         }
         i14 += 1;
     }
-    // SUCCESS: a path was found. Counting its length + committing it via m81b (which
-    // makes the creature a `col13 & 64` patrol follower over `f123b`) reaches the unported
-    // waypoint re-eval; deferred whole (R10).
+    // SUCCESS: a path was found. The remaining tail — the `node_parent` back-trace that
+    // BUILDS the `f123b` waypoint row + its per-waypoint footprint occupancy writes, the
+    // `col13 & 64` patrol-follower flag, then the [`commit_patrol_path`] stamp — is a
+    // larger A* path-materialization subsystem deferred whole (R10). `commit_patrol_path`
+    // (`m81b`, the final stamp) is itself now ported (increment 38-B) and used by
+    // `reposition_npc`; this boundary is the surrounding f123b BUILD, not the commit.
     let _ = (node_parent(g, i7, i8, dim0), i9);
     boundary!(
-        "c.m80g success path-commit: a.b(II) follow + m81b + f123b patrol-path build \
-         (increment 17)"
+        "c.m80g success path materialization: node_parent back-trace f123b build + \
+         footprint occupancy + commit_patrol_path (increment 17)"
     )
 }
 
@@ -4311,6 +4659,149 @@ mod tests {
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
         load_map(&mut g, 3, 10, 20);
+    }
+
+    /// A minimal 4×4 world with one `0x100` (def_r) object linked at tile (1, 2).
+    /// Returns the game ready for a pick/probe over the ONE `npc_entities` owner.
+    fn world_with_one_def_r_object(name_id: i32) -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        let mut row = vec![0i32; 32];
+        row[3] = 0x100; // def_r region-object flag
+        row[4] = 0; // def_r[0]
+        row[1] = -1; // spatial-grid list terminator (col1 low = 0xFFFF)
+        g.canvas.npc_entities = vec![row];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.canvas.def_r = vec![vec![name_id, 0, 0, 0, 0]]; // def_r[0][0] = name id
+        g
+    }
+
+    #[test]
+    fn pick_object_at_tile_resolves_a_def_r_object_and_sets_the_probe_key() {
+        let mut g = world_with_one_def_r_object(42);
+        g.world.entity_spatial_grid[2][1] = 0; // head at (x=1, y=2) = running index 0
+
+        let picked = pick_object_at_tile(&mut g, 1, 2);
+        assert_eq!(
+            picked.as_ref().map(|r| r[0]),
+            Some(42),
+            "pick did not return def_r[0]"
+        );
+        assert_eq!(
+            g.canvas.interaction_target_id, 0,
+            "ai not set to the entity index"
+        );
+        assert_eq!(
+            g.canvas.pick_object_kind, 0,
+            "b not set to 0 for the def_r branch"
+        );
+        assert_eq!(
+            g.canvas.pick_object_style, 3,
+            "V not set to 3 for the def_r branch"
+        );
+
+        // An out-of-list / empty tile picks nothing (returns None).
+        assert!(
+            pick_object_at_tile(&mut g, 0, 0).is_none(),
+            "an empty tile must pick nothing"
+        );
+        // Out of bounds is also None (and never indexes the grid).
+        assert!(
+            pick_object_at_tile(&mut g, -1, 2).is_none(),
+            "an out-of-bounds tile must pick nothing"
+        );
+    }
+
+    #[test]
+    fn probe_interaction_targets_the_object_in_the_neighbourhood() {
+        let mut g = world_with_one_def_r_object(7);
+        // Object at the player's own tile (4, 4); player facing 0.
+        g.world.entity_spatial_grid[4][4] = 0;
+        g.canvas.player_state[30] = 0;
+        g.canvas.interaction_target_id = -5; // a DIFFERENT prior target ⇒ change detected
+
+        probe_interaction(&mut g, 4, 4);
+
+        assert_eq!(
+            g.canvas.interaction_target_id, 0,
+            "the probe did not target the object under it"
+        );
+        assert_eq!(
+            g.canvas.pick_object_kind, 0,
+            "the probe key `b` was not taken from the picked object"
+        );
+        assert!(
+            g.canvas.tooltip_text.is_some(),
+            "the probe did not rebuild the tooltip on the target change"
+        );
+
+        // Re-running with the SAME target already latched is a no-op change: the
+        // tooltip is not rebuilt (cleared here first to prove it stays cleared).
+        g.canvas.tooltip_text = None;
+        probe_interaction(&mut g, 4, 4);
+        assert!(
+            g.canvas.tooltip_text.is_none(),
+            "an unchanged probe key must NOT rebuild the tooltip"
+        );
+    }
+
+    /// A minimal world with one `0x20` creature (index 0) whose def bbox spans a 2×1
+    /// occupancy footprint, an allocated `c.S` grid, and one patrol waypoint at `(1, 2)`.
+    fn world_with_patrol_creature() -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        g.canvas.tile_render = vec![0i32; (4 * 2) * (4 * 2) * 3]; // c.S allocated
+        let mut row = vec![0i32; 32];
+        row[3] = 0x20; // movable creature (⇒ entity_descriptor → npc_defs)
+        row[11] = 0; // npc_defs[0]
+        g.canvas.npc_entities = vec![row];
+        // def bbox: col2 origin 0, col3 far 0x800 ⇒ width (0x800>>11)=1, height 0.
+        g.canvas.npc_defs = vec![vec![0, 0, 0, 0x800, 0]];
+        // one waypoint packed (x=1, y=2)
+        g.canvas.creature_aux = vec![vec![1 | (2 << 16)]];
+        g
+    }
+
+    #[test]
+    fn commit_patrol_path_stamps_the_creatures_footprint_cells() {
+        let mut g = world_with_patrol_creature();
+        // The 2×1 footprint at waypoint (1,2) covers cells (i8=1,i7=2) and (i8=2,i7=2).
+        let own = occupancy_index(2, 1, 4); // this creature (occ == i0 == 0)
+        let other = occupancy_index(2, 2, 4); // occupied by a DIFFERENT creature (99)
+        g.canvas.tile_render[other] = 99 << 16; // occ high byte = 99 != 0
+
+        commit_patrol_path(&mut g, 0);
+
+        assert_eq!(
+            g.canvas.tile_render[own], 0xFFFF_0000u32 as i32,
+            "the creature's own footprint cell was not marked with the patrol high 0xFFFF"
+        );
+        assert_eq!(
+            g.canvas.tile_render[other],
+            99 << 16,
+            "a cell occupied by a DIFFERENT creature (occ != i0) must be left untouched"
+        );
+    }
+
+    #[test]
+    fn commit_patrol_path_is_a_noop_for_a_null_patrol_row() {
+        let mut g = world_with_patrol_creature();
+        g.canvas.creature_aux = vec![Vec::new()]; // f123b[0] == null
+        let own = occupancy_index(2, 1, 4);
+        commit_patrol_path(&mut g, 0);
+        assert_eq!(
+            g.canvas.tile_render[own], 0,
+            "a null/empty patrol row must stamp nothing"
+        );
     }
 
     #[test]

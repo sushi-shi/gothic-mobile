@@ -2827,13 +2827,13 @@ confidence = "medium"
 obf = "c"
 descriptor = "(II)V"
 semantic = "probe_interaction"
-evidence = "scans the tiles in front of the player for a world object and sets the interaction target + tooltip."
+evidence = "scans the tiles in front of the player for a world object and sets the interaction target + tooltip. Resets the probe key ai (c.ai)/b (c.b:I)/V (c.V:I) and the scan priority o (c.o:I) to -1, sweeps the 3x3 block around (n1,n2) ranking cells by a facing-relative priority (front 2, facing-axis sides 1, else 0), picks the top object via pick_object_at_tile (c.a:(II)[I), and on an (ai,b) change rebuilds tooltip_text (c.i, optional Nx count prefix then HG.a(obj[0])) and re-latches set_font_slot(6,-2,0). A same-priority tie walks one tile ahead along the facing. Reached by opcode 47 (CULL). Ported gothic_game_xlat::world::probe_interaction (increment 38-B)."
 confidence = "high"
 [[classes.c.method]]
 obf = "a"
 descriptor = "(II)[I"
 semantic = "pick_object_at_tile"
-evidence = "returns the world-object record at a tile via the spatial grid."
+evidence = "returns the world-object record at a tile via the spatial grid: walks the entity_spatial_grid (a.a:[[I) list at (n1,n2), skipping culled 0x100000 rows, and for the first entity whose flag bits mark it a region/object stamps ai (c.ai = its running index), b (c.b:I), and V (c.V:I) and returns its DEFINITION row (entity_descriptor for 0x80000; def_r/e/p/h/u/c by col4 for 0x100/0x40/0x80/0x2000/0x400/0x200; npc_defs for the 0x20 hostile-creature and the col13&2 non-empty-container cases; def_w for the 0x1000 door, whose type-4/5 branch reads the a.b()/a.a() door mask and type 8 the container_contents Q). Ported gothic_game_xlat::world::pick_object_at_tile (increment 38-B; the returned def row is cloned, callers read-only)."
 confidence = "high"
 [[classes.c.method]]
 obf = "b"
@@ -2851,8 +2851,8 @@ confidence = "high"
 obf = "b"
 descriptor = "(I)V"
 semantic = "commit_patrol_path"
-evidence = "jadx m81b(int): builds a repositioned/pursuing creature's patrol path over the unmodeled f123b patrol table + the c.S occupancy grid, turning it into a col13 & 0x40 patrol follower. Reached by reposition_npc (c.b:(III)V) and the c.m80g pathfinding success. A precise recorded boundary (increment 17); its (I)V descriptor distinguishes it from the many other c.b:(I)V members. Boundary: gothic_game_xlat::world::reposition_waypoint_boundary (increment 37-B)."
-confidence = "medium"
+evidence = "jadx m81b(int i0): stamps creature i0's patrol path into the c.S occupancy grid — for each waypoint in its f123b (creature_aux) row, sweep the creature's def-bbox footprint (width/height from entity_descriptor cols 2/3, >>11 into occ-tile units) and for every cell the creature ITSELF occupies ((S[idx]>>16)&0xFF == i0) set the cell's high 16 bits to 0xFFFF (the patrol marker). A null/empty f123b row is a no-op. Reached by reposition_npc (c.b:(III)V, the 0x20 tail) and — as the final step of a larger A* path materialization — the c.m80g pathfinding success. Its (I)V descriptor distinguishes it from the many other c.b:(I)V members. Ported gothic_game_xlat::world::commit_patrol_path (increment 38-B)."
+confidence = "high"
 [[classes.c.method]]
 obf = "i"
 descriptor = "(I)Z"
@@ -3540,4 +3540,47 @@ obf = "d"
 descriptor = "Z"
 semantic = "screen_tabs_visible"
 evidence = "jadx f27d (<clinit> iconst_1 = true): whether the current framed SCREEN shows a category-tab strip — paint_screen_chrome (c.a:(Graphics,ZZZI)V) draws the tab dividers (sprite 160) and offsets the content-well by the tab width when set. Written by every framed-screen content builder: true by build_inventory_menu (HG.b:()V) / build_stats_page (HG.i) / the container builder (HG.m16f), false by build_item_detail_page (HG.f). Distinct from the HG.d:I paint cursor paint_last_drawn_row, the HG.d:String panel title info_title, and the HG.d:[[Ljava/lang/String; language table names — same obf letter, kept apart by descriptor (javap -p HG). The init value is unobserved: every framed screen (ids 18..=26) sets it before paint, and the main menu (id 0) uses a different paint path. Owner introduced inc 30 (D49); identity resolved inc 36-A."
+confidence = "medium"
+# --- Increment 38-B: the entity CULL/consume opcode (47) + the interaction probe ---
+# probe_interaction (c.c:(II)V) and pick_object_at_tile (c.a:(II)[I) were pre-mapped
+# above; ported this increment. New members below. The opcode-47 arm also re-uses the
+# a.d:I static as the area-less (w[11]==-1) door-mask fallback slot: it is the SAME
+# static as the game.rs `departed_level` owner (obf a.d:I; the "departed_level" name
+# looks like a misnomer — the level-build reset a.h() zeroes it and a.b()/a.a() use it
+# as the door-consumed mask). Reused as one owner (R4), not renamed here.
+[[classes.a.method]]
+obf = "b"
+descriptor = "()I"
+semantic = "door_mask_read"
+evidence = "reads the current area's door-consumed bitmask: c.n[w[11]] (level_bitmask_n) for a real area, else the area-less fallback a.d:I when w[11]==-1. Paired with door_mask_write (a.a:(I)V). Read by opcode 47 (CULL) and by pick_object_at_tile's type-4/5 door branch. Ported gothic_game_xlat::world::door_mask_read (increment 38-B)."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
+descriptor = "(I)V"
+semantic = "door_mask_write"
+evidence = "the write side of door_mask_read (a.b:()I): c.n[w[11]] = v (level_bitmask_n) for a real area, else a.d:I = v when w[11]==-1. Opcode 47 (CULL) writes the consumed door's bit and its neighbour bit through it. Ported gothic_game_xlat::world::door_mask_write (increment 38-B)."
+confidence = "high"
+[[classes.c.method]]
+obf = "a"
+descriptor = "([IZ)V"
+semantic = "mark_entity_anim_dirty"
+evidence = "sets an entity's col-10 redraw flags: bit 0x10000 always, and bit 0x20000 when the boolean is true; consumed by the col-10 animation-frame recompute (c.g:([I)V). Opcode 47 (CULL) calls it with false before flagging the entity consumed. DISTINCT from advance_model_anim (c.a:([IZ)Z, the boolean-returning overload) — resolved by descriptor against the bytecode (R10; CFR/jadx mis-render the opcode-47 call as the Z overload). Ported gothic_game_xlat::world::mark_entity_anim_dirty (increment 38-B)."
+confidence = "high"
+[[classes.c.field]]
+obf = "b"
+descriptor = "I"
+semantic = "pick_object_kind"
+evidence = "the KIND code (a small 0..7 selector chosen per the object's flag bits) that pick_object_at_tile (c.a:(II)[I) stamps for the object it resolves; with ai (c.ai:I) it forms the (ai,b) probe-identity key probe_interaction (c.c:(II)V) change-detects. Read by the unported interaction marker render c.o:(Graphics)V. Descriptor-disambiguated from the many same-letter c.b methods and the c.b:[[I tables. Owner gothic_game_xlat::game::GameCanvas::pick_object_kind (increment 38-B)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "V"
+descriptor = "I"
+semantic = "pick_object_style"
+evidence = "the STYLE code (render-only; not part of the probe-change key) that pick_object_at_tile (c.a:(II)[I) stamps for the object it resolves. Read by the unported interaction marker render c.o:(Graphics)V. Owner gothic_game_xlat::game::GameCanvas::pick_object_style (increment 38-B)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "o"
+descriptor = "I"
+semantic = "probe_scan_priority"
+evidence = "the per-cell priority high-water mark of the probe_interaction (c.c:(II)V) 3x3 sweep, reset to -1 at entry. Descriptor-disambiguated from c.o:[[I (placement_objects) and the c.o methods. Owner gothic_game_xlat::game::GameCanvas::probe_scan_priority (increment 38-B)."
 confidence = "medium"

@@ -968,8 +968,27 @@ pub struct GameCanvas {
     pub pending_teleport: i32,
 
     // --- HUD / dialogue / target / audio ---
-    /// `c.ai: I` — world-object id under the interaction probe.
+    /// `c.ai: I` — world-object id under the interaction probe. Set to the running
+    /// index of the last object [`pick_object_at_tile`](crate::world::pick_object_at_tile)
+    /// resolved, and — with [`pick_object_kind`](Self::pick_object_kind) — the
+    /// `(ai, b)` probe-identity key [`probe_interaction`](crate::world::probe_interaction)
+    /// change-detects (increment 38-B).
     pub interaction_target_id: i32,
+    /// `c.b: I` — the KIND code of the object `pick_object_at_tile` last resolved
+    /// (a small `0..7` selector chosen per the object's flag bits; part of the
+    /// `(ai, b)` probe-identity key). Read by the unported interaction marker render
+    /// `c.o:(Graphics)V`. New owner (increment 38-B); distinct from the many
+    /// same-letter `c.b` methods and the `c.b:[[I` tables.
+    pub pick_object_kind: i32,
+    /// `c.V: I` — the STYLE code of the object `pick_object_at_tile` last resolved
+    /// (render-only; not part of the probe-change key). Read by the unported interaction
+    /// marker render `c.o:(Graphics)V`. New owner (increment 38-B).
+    pub pick_object_style: i32,
+    /// `c.o: I` — the per-cell priority high-water mark of the
+    /// [`probe_interaction`](crate::world::probe_interaction) 3×3 scan (reset to -1 at
+    /// entry). New owner (increment 38-B); distinct from `c.o:[[I`
+    /// (`placement_objects`) and the `c.o` methods.
+    pub probe_scan_priority: i32,
     /// `c.ae: I` — locked combat target index.
     pub combat_target: i32,
     /// `c.Q: I` — context action id for the HUD prompt.

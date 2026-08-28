@@ -1011,8 +1011,9 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
 
     // (2) With the east neighbour walled, the SAME setup leaves the NPC put: the clipped
     // line diverts to the ported c.m80g pathfinding detour, which either gives up cleanly
-    // or reaches the (still-boundary) m81b path-commit — in BOTH cases without stepping the
-    // NPC into the wall this tick. Tolerate either outcome; assert only that it did not move.
+    // or reaches the (still-boundary) m80g success path-materialization — in BOTH cases
+    // without stepping the NPC into the wall this tick. Tolerate either outcome; assert
+    // only that it did not move.
     place_lone_npc(&mut g, tx, ty, tx + 1, ty, dim0, dim1);
     for row in g.world.tile_map.iter_mut() {
         row[(tx + 1) as usize] = 0; // clear 0x8000 -> wall the east column
