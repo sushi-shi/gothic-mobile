@@ -350,6 +350,17 @@ Port bottom-up so a callee is always already ported; consult
   (`c.e`), `model_state_index` (`c.s`) — the `col7`/`col8` model fields — beside the
   pre-existing `anim_frame` (`c.p`, the part index). The `.mdl` body sections map onto
   one `Model` owner (R4). `validate_symbols --check` = **467** named members.
+- **`c` model WALK-CYCLE stepper + the `c.e` spawn-init model tail** (increment 22): the
+  per-tick animation stepper `advance_model_anim` (`c.a:([IZ)Z`) + the time getter
+  `model_anim_time` (`c.g:([I)I`) advance the stream index `iU` `render_model` reads, wired
+  at `update_npcs`' trailing advance. The `c.e`/m75e model tail is named + ported —
+  `model_channel_set` (`c.c:([III)V`), `set_model_frame` (`c.e:([II)V`), `set_model_state`
+  (`c.i:([II)V`), the group channel writers `set_model_channel_a/b/c` (`c.b/d/a:([III)V`), and
+  the `model_anim_state_map` `<clinit>` field (`c.f187a`, `[[B`), so a live `b.run` sets real
+  creatures up as model entities. `weapon_anim_select` (m76b, `c.b:(I[I)V`) is named as a
+  boundary (unmodeled weapon instances). `set_anim` (`c.f`/m95f) and `c.p` are now singly-owned
+  in `model.rs` (the `world.rs` placeholder duplicate retired, R4).
+  `validate_symbols --check` = **477** named members.
 - **Save slots 2 vs 3** are inferred manual/auto — unconfirmed.
 - **Audio booleans** `sound_priority_ties_win`, `rewind_before/after_start`,
   `audio_defer_mode` are behaviorally inferred (medium) — pin against an emulator

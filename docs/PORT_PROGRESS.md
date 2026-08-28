@@ -1631,6 +1631,69 @@ eight `.mdl` body sections collapse into one owner per model slot (`Model`, R4).
 - `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`,
   `just symbols`, and `python3 tools/originals/verify.py` all pass.
 
+## Increment 22 (Phase 3)
+
+The **model WALK CYCLE + the model-entity INIT on the real build path.** Increment 21
+painted a character's CURRENT pose but nothing stepped it over time, and model entities
+were set up by hand in tests. This increment lands the per-tick animation STEPPER and the
+`c.e` (`m75e`) spawn-init model tail, so a live New-Game build sets creatures up as model
+entities and a moving character advances its walk animation each tick — the headline paints
+a real creature straight off `b.run` and cycles its pose.
+
+### c — the model animation stepper + accessors (`model.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.a:([IZ)Z` | `advance_model_anim` | ported | The per-tick walk-cycle stepper: bump the anim time `g` (col6 high), walk the current part's frame stream `streams[iE][iP]` (5 bytes/entry, byte 0 = duration) accumulating durations until they pass the new time, re-stamp the stream index `iU` (col7 low) that [`render_model`] reads; returns end-of-cycle (wraps to 0 with `z2`). Wired at the faithful call site — the trailing per-frame advance `a(q[i6], true)` at the end of `dispatch_entity_behavior` (jadx 5560/…), retiring that boundary. shape `[iadd, iadd, iadd]` (widen the stream bytes, R8). |
+| `c.g:([I)I` | `model_anim_time` | ported | col6-high getter (the `g` counter), -1 off-model. |
+| `c.c:([III)V` | `model_channel_set` | ported | Raw channel-byte writer (col9/col10, 4-per-int); the primitive the group setters call. shape `[ishr, iand, iadd, ishl, ishl, iand, ishl]`. |
+| `c.e:([II)V` | `set_model_frame` | ported | Set `iE` (col8 low) + reset `iS`/`g`/`iU`. |
+| `c.i:([II)V` | `set_model_state` | ported | Set `iS` (col8 high). |
+| `c.b:([III)V`/`c.d:([III)V`/`c.a:([III)V` | `set_model_channel_a/b/c` | ported | Group-A/B/C channel writers (bounded by `h`/`j`,`f`/`m93a`,`m94a`); phased borrow (read model counts, then write the row). |
+
+### c — the `c.e` spawn-init model tail (`model.rs` + `npc.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.e` (m75e) model tail | `init_model_entity` | ported (visible) + boundary | Per creature: `set_model((1+def[1].lo)-134)` binds the `.mdl` slot, `set_model_frame(f187a[0][0]=0)`/`set_model_state(0)` seed the frame/state, the group-A/B/C variant channels are written from `def[1].hi`/`def[4]`, then `set_anim(0 + lo16(col27))` sets the initial pose. Wired into [`init_entities_after_load`], so a live `b.run` sets real creatures up as model entities (retires the D29 model-tail collapse for the visible part). |
+| `c.b:(I[I)V` (m76b) | `weapon_anim_select` | boundary (D29) | The armed-creature (`col14 >= 0`) weapon-derived frame/state via `f187a[iQ]` over the unmodeled `c.i` weapon instances. |
+| `a.b:(I)V` | equipment roll | boundary (D29) | The `def[27] not in {7,8}` worn-equipment draw over the unmodeled `f113e`/`c.i` tables (RNG-affecting). |
+
+### R4 consolidation
+
+`set_anim` (`c.f:([II)V`/m95f) and `c.p:([I)I` had a **placeholder duplicate** in `world.rs`
+(the inc-15/16 sprite-path stand-in) alongside the real model owners in `model.rs` (inc-21).
+Retired the `world.rs` mirrors; `move_toward_target` now calls `crate::model::set_anim`
+directly — one owner for the composed-model animation state (R4).
+
+### New owner fields / constants (R4)
+
+`model.rs` gained the `c.f187a` `<clinit>` constant `F187A` (`byte[8][7]`, the per-model-slot
+direction/state → frame map), now in `symbols.toml` (`model_anim_state_map`). No new `Game`
+fields — the stepper and channel setters write the existing entity model columns (col6–col10).
+Newly-named `symbols.toml` methods (10): `advance_model_anim`, `model_anim_time`,
+`model_channel_set`, `set_model_frame`, `set_model_state`, `set_model_channel_a/b/c`,
+`weapon_anim_select` (m76b, boundary), plus the `model_anim_state_map` field.
+`validate_symbols --check` = **477** named members (+10).
+
+### Increment 22 verification
+
+- **Headline (real build, `_originals`)** `tests/level_build.rs`
+  `live_creature_is_a_model_entity_and_walks_on_the_real_world`: boot the full renderable
+  stack (`/a`+`/i`+`/c`+the eight `1NN.mdl`) → `b.run` builds map 1 → all 19 creatures are
+  MODEL entities via the real build path (bound to a loaded `102.mdl`, no by-hand setup) →
+  the composed character paints (> 0 px) → set the walk pose and advance the anim: `iU`
+  steps forward across the cycle and the rendered pose CHANGES. R3 proven RED by neutering
+  `set_model`'s slot.
+- **Hermetic walk cycle** (`model.rs` `walking_character_animates_the_walk_cycle`): a
+  two-frame model steps `iU` 0 → 1 across ticks and the render changes (64 px → 16 px); R3
+  proven red by freezing `iU`. A no-step control paints the same frame.
+- **Hermetic spawn-init** (`model.rs` `init_model_entity_binds_the_slot_and_writes_channels`):
+  a synthetic def binds slot 0, seeds `iE`/`iS = 0`, and writes the group-A channels; an
+  off-model creature binds nothing.
+- `cargo test --workspace`, clippy `-D warnings`, `cargo fmt --check`, `just numeric-shape`,
+  `just symbols`, and `python3 tools/originals/verify.py` all pass.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -1849,11 +1912,15 @@ observable result is unchanged for valid inputs.
   `set_state(6)` reads their output, so collapsing them (rather than guessing, R10)
   lets the load finish. **PARTIALLY RESOLVED (increment 16):** the NPC/AI init
   `c.m75e` (`init_entities_after_load`) is now ported for its init columns + killed-spawn
-  logic + `active_enemy_count`, wired into `build_npc_states`; its per-creature model/
-  equipment/anim tail stays collapsed. So `active_enemy_count` is now driven correctly
-  (a hostile-bearing map now takes the combat-music branch). The remaining ~12 builders
-  (player spawn, render/HUD, camera, world nav, trigger scans) stay collapsed until their
-  subsystem lands (the spawn / render increments).
+  logic + `active_enemy_count`, wired into `build_npc_states`. So `active_enemy_count` is
+  now driven correctly (a hostile-bearing map now takes the combat-music branch).
+  **FURTHER RESOLVED (increment 22):** the per-creature MODEL init tail (`init_model_entity`
+  — `set_model`/`set_model_frame`/`set_model_state`/the group channel writes/`set_anim`) is
+  now ported, so a live `b.run` sets real creatures up as MODEL entities (`render_model`
+  paints them). Only the equipment roll (`a.b(i)`) and the armed-creature weapon-range +
+  `weapon_anim_select` (m76b) stay collapsed (the unmodeled `f113e`/`c.i` weapon+item tables,
+  RNG-affecting). The remaining ~11 builders (player spawn `c.m71f`, render/HUD, camera,
+  world nav, trigger scans) stay collapsed until their subsystem lands.
 - **D30 — `move_entity` pending `symbols.toml` (increment 12).** The move driver
   `a.a:([III)I` is fully ported and has the reachable caller `player_move_tick`, but
   its `([III)I` descriptor does not resolve in the N70 baseline bytecode (the
@@ -1919,11 +1986,11 @@ observable result is unchanged for valid inputs.
   layered parts from the decoded `.mdl` model (`load_model`/`m97c`), routed through the per-part
   animation channels and the region table, blitted at the entity's `col4`/`col5` world point. The
   player and creatures render as composed figures over the world (the headline paints a ~300px player
-  character through the true `c.f` entry). What remains split off: the mirrored part orientation
-  (`b4 < 0`, the D23/D38 flip family), the per-frame model bbox `f191a`/`m96a`, and the model anim
-  STEPPER (`set_anim` selects the pose; the per-tick `iU`/channel advance lands with the sim tick).
-  The `n5 == -1` dev name-label fallback inside `render_entity` (`drawString(HG.a(desc[0]), …)`, the
-  localization table + font) stays a boundary.
+  character through the true `c.f` entry). The model anim STEPPER (`advance_model_anim` — the per-tick
+  `iU` advance) **landed in increment 22**, so a moving character now cycles its walk animation. What
+  remains split off: the mirrored part orientation (`b4 < 0`, the D23/D38 flip family) and the
+  per-frame model bbox `f191a`/`m96a`. The `n5 == -1` dev name-label fallback inside `render_entity`
+  (`drawString(HG.a(desc[0]), …)`, the localization table + font) stays a boundary.
 - **D40 — an unresolvable model-part sprite is imageless, not fatal (increment 21).** `load_model`
   resolves each atlas-referenced part image via `read_packed_sprite` + `create_image_region` (the
   `m86b(-1,meta0)`→`f183f`→`createImage` bytes). Java throws and nulls the whole model when a part
@@ -2001,22 +2068,24 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 21 retired D39: `render_model` (`c.d:([I,Graphics)V`) + the `.mdl` decoder `load_model`
-(`m97c`) + `set_anim`/`m95f` now paint the composed player/creature character, so a gameplay map
-paints EVERY entity (sprites + characters). Increment 20 retired the sprite path of D37; increment
-19 landed the tile world + player; increments 13–18 built the AI/NPC sim (D31–D36); the menu paint
-is increment 6. The surviving fronts, **recommended order** (increment 22):
+Increment 22 landed the model WALK CYCLE (`advance_model_anim` = `c.a:([IZ)Z`, wired into
+`update_npcs`' trailing advance) and the model-entity INIT on the real build path
+(`init_model_entity` = the `c.e`/m75e model tail, retiring the D29 model-tail collapse), so a live
+New-Game build sets creatures up as model entities and a moving character cycles its pose. Increment
+21 retired D39 (`render_model` + `load_model` + `set_anim`); increment 20 retired the sprite path of
+D37; increment 19 landed the tile world + player; increments 13–18 built the AI/NPC sim (D31–D36);
+the menu paint is increment 6. The surviving fronts, **recommended order** (increment 23):
 
-- **The model anim STEPPER + the walk cycle in the sim tick.** `set_anim`/`m95f` selects a pose; the
-  per-frame advance of `iU`/the model channels (`c.a:([IZ)Z`, `g(iArr)`, the `c(iArr,i,v)` channel
-  writers, and the `m76b` direction→frame/state map at entity-init) makes a MOVING character animate.
-  Wire it into the player-sim (`c.Z`) / AI-tick (`c.w`) so a walking figure cycles its pose. The
-  model render already consumes the state; only the per-tick advance is deferred.
-- **The player/creature model-entity INIT on the real build path (retires the D29 spawn stub).**
-  The `d(q,slot)`/`e(q,f187a[0][0])`/`i(q,0)`/`m95f(q,dir)` sequence (`c` ~line 11358) that stamps
-  each entity's model flag + slot + pose from its def (`f112a`). Porting it makes `render_model`
-  reach real characters straight off `build_entity_table`/`finish_build_level` (the headline sets
-  this up by hand today). Sequences with `finish_build_level`'s player spawn (`c.m71f`).
+- **The player-sim tail of `c.Z` — player firing/combat + the player walk anim.** The combat
+  targeting (`m72a`/`m73b`/`m74b`), the walk-anim slice (`m95f(w, 4/8/12 + w[30])` then
+  `advance_model_anim(w, false)` at c.java 4848–4856 — the PLAYER counterpart of the NPC trailing
+  advance just wired), the camera (`c(int,int)`/`ad`), and the post-tile-cross trigger scans
+  (`c.a(IIIIIZ)Z`). Retires the `player_move_tick` tail boundary. Needed for the player to animate
+  its own walk (the stepper + set_anim exist; only the c.Z combat block between the move and the
+  anim slice is the boundary to cross).
+- **The armed-creature model init (`weapon_anim_select`/m76b) + the equipment roll (`a.b`).** The
+  two collapsed `c.e` tail arms (D29): they need the `c.i` weapon instances + `f113e`/item tables.
+  Closes the last of the D29 model/equipment tail.
 - **The raised-terrain elevation builder** so the elevated-tile pass (`render_tile`) renders real
   raised terrain instead of the neutralized stub (both in-world headlines force the terminator).
 - **The flip/rotate blits (retires D38/D23).** Pin the Nokia `DirectGraphics` FLIP_*/ROTATE_*
