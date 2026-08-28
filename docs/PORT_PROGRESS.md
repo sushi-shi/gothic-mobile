@@ -1780,16 +1780,27 @@ observable result is unchanged for valid inputs.
   transitions). Within the ported paths it is always false, so it is modeled as the constant
   `false` (the same treatment as the godmode `c.v`). Block 2 therefore reduces to the pure
   flee-timer expiry; the `c.n`-forced immediate clear is deferred with those event handlers.
-- **D37 — the depth-sorted per-entity render is collapsed (increment 19).** `render_world`
-  (`c.d`) ports its entry guard and the shared `c.p` tile background, but the viewport-culled
-  visible-entity block — the `a.f59a` grid walk + `a.d` z-sort, the per-entity render
-  `render_entity` (`c.a:([IZLGraphics)V`), and the interleaved elevated-tile pass `render_tile`
-  (`c.a:(IIILGraphics)V`) — is collapsed to a no-op inside the guard (the D6/D28 subsystem
-  pattern). `render_entity` selects a frame from the per-type sprite-descriptor/animation tables
-  (`f119w`/`f113e`/`f114p`/`r`/`h`/`u`/`f117c`), which are unmodeled. So a real gameplay map paints
-  its base tile layer but not the foreground entities/raised terrain yet. The player is drawn on
-  the `c.q` path instead (sprite 134). Resolved when the sprite-animation subsystem lands
-  (increment 20).
+- **D37 — RESOLVED for the sprite path (increment 20); the model-path split-off is D39.**
+  `render_world` (`c.d`) now ports the full visible-entity block: the viewport cull, the `a.f59a`
+  grid walk that threads the visible entities into two depth-sorted lists (the `c.b`/`c.d` z-sort
+  over [`entity_depth_key`] `a.c`), the two render passes, and the interleaved elevated-tile pass
+  `render_tile` (`c.a:(IIILGraphics)V`, identity only — the flip orientations stay D38). The
+  per-entity render `render_entity` (`c.a:([IZLGraphics)V`) selects a frame from the per-type
+  sprite-descriptor caches (`f119w`/`f113e`/`f114p`/`r`/`h`/`u`/`f117c` = the ported `def_*`, which
+  ARE modeled) and blits it through `draw_sprite_frame_world`, advancing a creature's animation via
+  `c.g` (`m99g`). So a real gameplay map now paints its foreground SPRITE entities
+  (objects/items/markers/exit-class rows) and raised terrain on top of the tiles. **What remains is
+  D39:** the MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) — render through
+  `c.d([I,Graphics)` (the composed M3G/Mascot character), which is unmodeled; `render_entity`
+  collapses that arm to a documented no-op, so the model characters do not paint yet.
+- **D39 — the composed-character in-world render is collapsed (increment 20).** The player (`0x10`)
+  and creatures/NPCs (`0x20`) reach `c.d([I,Graphics)` from `render_entity`'s tail
+  (`if (!((flags & 0x10) == 0 && (flags & 0x20) == 0 || bl)) c.d(nArray, graphics);`), the composed
+  M3G/Mascot character render (the same character subsystem the museum composes). Unmodeled —
+  collapsed to a no-op (D6/D28). So on a `c.d`-path gameplay map the creatures/NPCs and the player
+  do not paint yet, while every SPRITE-path entity does. The `n5 == -1` dev name-label fallback
+  inside `render_entity` (`drawString(HG.a(desc[0]), …)`, needs the localization table + font) is
+  the same boundary. Resolved when the in-world character render lands.
 - **D38 — the flip/rotate tile orientations are reference-gated (increment 19).**
   `render_tiles_to_buffer` (`c.c:(IIII)V`) paints only the identity tile orientation (`b3 == 0`).
   Orientations 1–7 pass a non-zero Nokia `DirectGraphics.drawImage` manipulation

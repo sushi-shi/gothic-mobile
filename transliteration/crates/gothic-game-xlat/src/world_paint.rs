@@ -12,7 +12,7 @@
 //! Implementation #1: strict transliteration (docs/TRANSLITERATION.md) — provably
 //! the same program as the recovered Java, NOT idiomatic Rust; do not refactor.
 //!
-//! ## What this increment (19) paints and what is a boundary
+//! ## What this increment (20) paints and what is a boundary
 //! - **Tile background (`c.p`/`c.E`/`c.c`):** ported. The visible tile grid is
 //!   drawn into a mutable `gothic-me` Image cache from the tile map (`a.b`), the
 //!   tile sprite base (`a.N`), and the sprite atlas (`f177a`/`f175b`), then blitted
@@ -21,13 +21,21 @@
 //!   orientations (`b3` 1–7) are **reference-gated** (R10/D23) — omitted, not
 //!   guessed. The animated-tile page-column selector `a.f56b` is an unmodeled
 //!   season/variant global, treated as its init `0` (D36 dormant-global pattern).
-//! - **Player (`c.q`):** ported. The player is drawn at its projected world
-//!   position as sprite `134`, the identity form of the world blit (`c.b`).
-//! - **NPC entity render (`c.d`) and the sprite-animation table:** boundary
-//!   (increment 20). The depth-sorted per-entity render `c.a([IZLGraphics)` selects
-//!   a frame from the per-type sprite-descriptor tables (`f119w`/`f113e`/…), which
-//!   are unmodeled; `w[11] == 0` keeps the live path on `c.q`, so this arm is not
-//!   reached by the ported in-world frame.
+//! - **Foreground SPRITE entities (`c.d` visible block + `c.a([IZ)`):** ported
+//!   (increment 20). `render_world` walks the `a.f59a` spatial grid, threads the
+//!   visible entities into two depth-sorted lists (the `c.b`/`c.d` z-sort), and
+//!   draws them in depth order via `render_entity` (`c.a([IZ)`), which selects a
+//!   frame from the per-type sprite-descriptor caches (`f119w`/`f113e`/…, the ported
+//!   `def_*`) and blits it through `draw_sprite_frame_world`. Interleaved with the
+//!   elevated-tile pass `render_tile` (`c.a(III)`). The per-entity animation stepper
+//!   `c.g` (`m99g`) advances a creature's frame. A creature's facing (`col7`)
+//!   selects a blit transform that is reference-gated inside the blit (R10/D23).
+//! - **MODEL-path entities (`c.d([I,Graphics)`):** boundary. The player (`0x10`)
+//!   and creatures/NPCs (`0x20`) render through the composed M3G/Mascot character
+//!   render, which is unmodeled — `render_entity` collapses that arm to a documented
+//!   no-op (D6/D28), a distinct boundary from the sprite path above.
+//! - **Player (`c.q`):** ported. On the `w[11] == 0` path the player is drawn at its
+//!   projected world position as sprite `134`, the identity form of the world blit.
 //! - **HUD (`c.a(Graphics)`) and the overlay chrome (`c.b(Graphics,I)`/`c.i`/`c.l`
 //!   /`c.u`):** collapsed no-ops (the D6/D28 subsystem-collapse pattern) — reached
 //!   on the live path but unmodeled; nothing ported reads their output.
@@ -195,9 +203,12 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
                         r[1] |= MASK_HI;
                     }
                     let flags = entity_row(g, g.world.entities[n as usize])[3];
-                    let col6 = entity_row(g, g.world.entities[n as usize])[6];
                     let mut bl = false;
-                    if (flags & 0x1000) != 0 && col6 != 0 {
+                    // Java short-circuits: `col6` (`a.d[n][6]`) is read ONLY for a
+                    // 0x1000 row — item/marker rows are `int[6]`, so evaluating col6
+                    // for them would index out of bounds exactly as it would in Java.
+                    if (flags & 0x1000) != 0 && entity_row(g, g.world.entities[n as usize])[6] != 0
+                    {
                         if zsort_try_insert(g, n15, n, n3) {
                             n15 = n;
                         }
@@ -918,4 +929,225 @@ fn paint_tile_cell(
     cgfx.clip_rect(i8, i9, tw, th);
     cgfx.draw_image(page, i8.wrapping_sub(i11), i9.wrapping_sub(i12), TOP_LEFT);
     cgfx.set_clip(cx, cy, cw, ch);
+}
+
+#[cfg(test)]
+mod tests {
+    //! Hermetic proofs (R3) for the increment-20 render port: the z-sort orders
+    //! entities by depth, `render_entity` paints a sprite-path entity's frame (and
+    //! does NOT when hidden or when a non-identity transform gates the blit), and
+    //! `render_tile` paints the identity elevated tile (and gates the flip blits).
+    //! Synthetic data only — no `_originals`; the private z-sort helpers are reached
+    //! because these live in the module.
+
+    use super::*;
+    use crate::class_init_all;
+    use crate::game::EntitySource;
+    use gothic_me::Image;
+
+    const GREEN: u32 = 0xFF00_FF00;
+    const WHITE: u32 = 0xFFFF_FFFF; // Image::create_mutable's unpainted fill.
+
+    fn green_sprite(w: i32, h: i32) -> Image {
+        Image::from_argb(w, h, vec![GREEN; (w * h) as usize])
+    }
+
+    /// A minimal world with one decoded sprite (id `sprite`) available as a solid
+    /// green `w×h` page + a single-frame region table, so the entity blit paints.
+    fn world_with_sprite(sprite: i32, w: i32, h: i32) -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+        g.world.tile_w = 16;
+        g.world.tile_h = 16;
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.level_origin = 0;
+        g.canvas.camera_x = 0;
+        g.canvas.camera_y = 0;
+        g.canvas.frame_counter = 0;
+
+        let slots = 273usize;
+        g.canvas.sprite_meta = vec![0i16; slots * 11];
+        g.canvas.sprite_frames = vec![None; slots];
+        g.canvas.sprite_regions = vec![None; slots];
+        // Atlas grid: 1 col × 1 row so the frame src rect is the whole page.
+        g.canvas.sprite_meta[(sprite * 11 + 5) as usize] = 1;
+        g.canvas.sprite_meta[(sprite * 11 + 6) as usize] = 1;
+        g.canvas.sprite_frames[sprite as usize] = Some(vec![Some(green_sprite(w, h))]);
+        // Region row (stride 7): id, srcx, srcy, w, h, offx, offy.
+        g.canvas.sprite_regions[sprite as usize] =
+            Some(vec![sprite as i16, 0, 0, w as i16, h as i16, 0, 0]);
+        g
+    }
+
+    fn count(img: &Image, c: u32) -> usize {
+        img.pixels().iter().filter(|&&p| p == c).count()
+    }
+
+    /// A plain (flag-0) entity at tile `(0, y_tile)`; its depth key is
+    /// `entity_point[1] = (y_tile << 12) + 2048`.
+    fn plain_entity(y_tile: i32) -> Vec<i32> {
+        let mut r = vec![0i32; 12];
+        r[0] = y_tile << 16; // packed tile (x=0, y=y_tile)
+        r[1] = -1;
+        r[3] = 0;
+        r
+    }
+
+    #[test]
+    fn zsort_orders_entities_by_ascending_depth() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        // Five entities at tile-y 4,1,3,0,2 — inserted in that (unsorted) order.
+        let ys = [4i32, 1, 3, 0, 2];
+        g.canvas.placement_objects = ys.iter().map(|&y| plain_entity(y)).collect();
+        g.world.entities = (0..ys.len())
+            .map(|row| EntityRef {
+                src: EntitySource::Object,
+                row,
+            })
+            .collect();
+
+        let mut head = -1i32;
+        for n in 0..g.world.entities.len() as i32 {
+            link_set(&mut g, n, -1); // the grid walk's link reset (sort-next = -1)
+            if zsort_try_insert(&mut g, head, n, -1) {
+                head = n;
+            }
+        }
+
+        // Walk the sorted list; the depth keys must come out ascending.
+        let mut order = Vec::new();
+        let mut cur = head;
+        while cur != -1 {
+            let row = entity_row(&g, g.world.entities[cur as usize]).clone();
+            order.push(entity_depth_key(&g, &row));
+            cur = link_next(&g, cur);
+        }
+        let mut expected: Vec<i32> = ys.iter().map(|&y| (y << 12) + 2048).collect();
+        expected.sort();
+        assert_eq!(
+            order, expected,
+            "z-sort did not order the entities by ascending depth key"
+        );
+        assert_eq!(order.len(), ys.len(), "an entity was dropped from the list");
+    }
+
+    /// A creature/exit-class (`0x1000` → `def_w`) entity paints its sprite frame over
+    /// the background; the hidden flag (`0x100000`) suppresses it (proven-red); and a
+    /// non-identity facing transform (`col7`) gates the blit (the D38/D23 flip
+    /// boundary — the base identity orientation paints, a flipped one does not).
+    #[test]
+    fn render_entity_paints_the_sprite_and_gates_hidden_and_flipped() {
+        let sprite = 5i32;
+        // descriptor[1] = sprite id (low) | 0 (high); col4 index 0 into def_w.
+        let make = |col3: i32, col7: i32| -> (Game, EntityRef) {
+            let mut g = world_with_sprite(sprite, 16, 16);
+            let mut desc = vec![0i32; 6];
+            desc[1] = sprite; // low = sprite id, high = 0 (identity frame word)
+            desc[4] = 0; // depth bias
+            g.canvas.def_w = vec![desc];
+            let mut ent = vec![0i32; 12];
+            ent[3] = col3;
+            ent[4] = 0; // def_w index
+            ent[0] = 5 | (7 << 16); // packed tile (5, 7) — mid-screen at cam (0,0)
+            ent[7] = col7; // the blit transform (facing)
+            ent[10] = 0; // anim disarmed (anim_advance is a no-op)
+            g.canvas.placement_objects = vec![ent];
+            let er = EntityRef {
+                src: EntitySource::Object,
+                row: 0,
+            };
+            (g, er)
+        };
+
+        // Identity facing (col7 = 0): the sprite paints green.
+        let (mut g, er) = make(0x1000, 0);
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_entity(&mut g, &mut gfx, er, false);
+        }
+        let painted = count(&fb, GREEN);
+        assert!(
+            painted > 0,
+            "the identity-facing entity painted no sprite pixels"
+        );
+        assert!(
+            painted <= 16 * 16,
+            "the entity painted {painted} pixels — more than its 16×16 frame"
+        );
+
+        // Hidden flag (0x100000): nothing paints (proven-red for the whole block).
+        let (mut g, er) = make(0x1000 | 0x100000, 0);
+        let mut hidden = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut hidden);
+            render_entity(&mut g, &mut gfx, er, false);
+        }
+        assert_eq!(
+            count(&hidden, GREEN),
+            0,
+            "a hidden (0x100000) entity must paint nothing"
+        );
+        assert_eq!(
+            count(&hidden, WHITE),
+            240 * 320,
+            "the hidden frame must stay the unpainted background"
+        );
+
+        // Non-identity facing (col7 = 2): the flip blit is reference-gated (R10/D23);
+        // the base orientation is unmodeled, so nothing paints here — proving we do
+        // NOT guess flipped pixels.
+        let (mut g, er) = make(0x1000, 2);
+        let mut flipped = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut flipped);
+            render_entity(&mut g, &mut gfx, er, false);
+        }
+        assert_eq!(
+            count(&flipped, GREEN),
+            0,
+            "a non-identity transform must be reference-gated (no guessed flip pixels)"
+        );
+    }
+
+    /// `render_tile` paints the identity elevated tile (`by2 == 0`) and gates every
+    /// flip/rotate orientation (`by2 != 0`, the D38/D23 boundary).
+    #[test]
+    fn render_tile_paints_identity_and_gates_flips() {
+        let sprite = 5i32;
+        // level_origin high word = sprite id, so layer 1 draws sprite 5.
+        let mut g = world_with_sprite(sprite, 16, 16);
+        g.world.level_origin = (sprite << 16) | sprite;
+        // A 2×2 map; the raised cell at (1,1), layer 1: tile index 0 (by = 0 ≥ 0).
+        g.world.tile_map = vec![vec![0i32; 2]; 2];
+
+        // Identity (by2 = 0): the elevated tile paints.
+        g.world.tile_map[1][1] = 0; // layer-1 byte = 0, orientation nibble = 0
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_tile(&g, &mut gfx, 1, 1, 1);
+        }
+        assert!(
+            count(&fb, GREEN) > 0,
+            "the identity elevated tile painted nothing"
+        );
+
+        // Flip (orientation nibble 1 in the layer-1 high nibble, bits 24–27): gated.
+        g.world.tile_map[1][1] = 1 << 24;
+        let mut fb2 = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb2);
+            render_tile(&g, &mut gfx, 1, 1, 1);
+        }
+        assert_eq!(
+            count(&fb2, GREEN),
+            0,
+            "a flipped elevated tile must be reference-gated (no guessed pixels)"
+        );
+    }
 }
