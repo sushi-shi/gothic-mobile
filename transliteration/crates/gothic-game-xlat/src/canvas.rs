@@ -1925,8 +1925,16 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 49 | 53 => {
                     n4 = script_rd_i24(&by_array, &mut n2);
                 }
-                50 | 81 => {
+                50 => {
                     n4 = script_rd_short(&by_array, &mut n2);
+                    n5 = script_rd_i24(&by_array, &mut n2);
+                }
+                81 => {
+                    // ONE byte then an i24 (crosswalk finding G-4): the bytecode's
+                    // case-81 decode is `baload; istore 6` then the 3-byte read —
+                    // grouping 81 with 50's short+i24 desynced the script PC by one
+                    // byte for every script that completes a quest objective.
+                    n4 = script_rd_byte(&by_array, &mut n2);
                     n5 = script_rd_i24(&by_array, &mut n2);
                 }
                 44 => {
@@ -2446,16 +2454,26 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 g.canvas.quest_marker_spawn_x = n6; // Y = n6
                 g.canvas.quest_marker_spawn_y = n7; // aw = n7
             }
-            // Precise, documented boundaries (R10) — the remaining `run_script_action`
-            // opcodes whose action reaches a still-unported subsystem:
+            // Precise, documented boundaries (R10) — the `run_script_action` opcodes
+            // that EXIST in the original dispatch but reach a still-unported
+            // subsystem:
+            //   52 — the party/info menu open (`HG.G = a.a()`, the info-line clear,
+            //     `HG.g(21)`, `HG.l = true`).
             //   54/55 — LP (learning-point) TRAINING: the training-menu interaction
             //     (`c.a(an, 471/472, nArray)` menu open, `c.f(83)`, the `w`/`at`/`av`/
             //     `v`/`aq`/`ac`/`m`/`ah`/`an` training statics, the `c.k` gold path).
             //   66 — GIVE-ITEM commit: the collected path needs the unported
             //     marker-direction `c.c:(I[I)V`; the inventory-full path drops the
             //     entity into the world (`a.a`, ported) after the `HG.a(227/230)` box.
-            // The catch-all names the opcode at runtime so nothing is silently dropped.
-            _ => script_opcode_boundary(n3),
+            //   76 — the info-overlay close (`p = true`, the info-line clear,
+            //     `HG.l = false`, `HG.v = 0`, `HG.j = -1`).
+            // Each is named loudly at runtime so nothing is silently dropped.
+            52 | 54 | 55 | 66 | 76 => script_opcode_boundary(n3),
+            // Any OTHER opcode has no arm in the original dispatch tableswitch
+            // (default -> the loop tail): retail consumes the byte and does nothing
+            // (crosswalk finding G-5 — a panicking catch-all here conflated the
+            // unported-subsystem boundaries above with this real retail no-op).
+            _ => {}
         }
         if bl3 {
             n3 = 0;
@@ -3561,8 +3579,10 @@ mod tests {
             9,
             "opcode 80 stamped the objective id"
         );
-        // Opcode 81: complete quest idx 3 (value n5=8 short). Status low-short -> 2.
-        run_one_script(&mut g, &[81, 0, 3, 0, 0, 8]);
+        // Opcode 81: complete quest idx 3 (n4 = ONE byte, n5 = 8 as i24 — the real
+        // byte+i24 encoding from the bytecode's case-81 decode; crosswalk finding
+        // G-4 caught this test previously encoding n4 as a short). Status -> 2.
+        run_one_script(&mut g, &[81, 3, 0, 0, 8]);
         assert_eq!(
             g.canvas.quest_table[3][0] & 0xFFFF,
             2,

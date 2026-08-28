@@ -55,6 +55,56 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     public static int rms_status;
 
     // -----------------------------------------------------------------------
+    // Shell surface the trigger byte-script interpreter dispatches into.
+    // -----------------------------------------------------------------------
+
+    /** {@code HG.a:Lc;} — the game canvas the shell constructs and drives. */
+    public static GameCanvas canvas;
+
+    /** {@code HG.a:Ljava/util/Vector;} — the info-overlay line buffer. */
+    public static java.util.Vector info_lines;
+
+    /** {@code HG.l:Z} — whether the HUD overlay is active. */
+    public static boolean hud_overlay_active;
+
+    /** {@code HG.v:I} — the menu flags word. */
+    public static int menu_flags;
+
+    /** {@code HG.j:I} — the selected menu index (-1 none). */
+    public static int menu_selected_index;
+
+    /**
+     * {@code HG.G:I} — a 0..3 sub-slot index ({@code a.a()I} seeds it, {@code a.g()V}
+     * cycles it modulo 4) consumed by menu state 21. Behavioral name, low confidence.
+     */
+    public static int menu_slot_G;
+
+    /** {@code HG.a:(I)Ljava/lang/String;} — {@code localized_text} by text id. */
+    public static String localized_text(int text_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)Ljava/lang/String;");
+    }
+
+    /** {@code HG.b:(I)I} — {@code sound_state} of sound {@code id}. */
+    public static int sound_state(int id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)I");
+    }
+
+    /** {@code HG.k:()V} — {@code stop_all_sounds}. */
+    public static void stop_all_sounds() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.k:()V");
+    }
+
+    /** {@code HG.m:(I)V} — {@code request_sound}: enqueue/play sound {@code id}. */
+    public static void request_sound(int id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.m:(I)V");
+    }
+
+    /** {@code HG.g:(I)V} — {@code set_menu_state}. */
+    public static void set_menu_state(int state) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.g:(I)V");
+    }
+
+    // -----------------------------------------------------------------------
     // RMS record layer — one record store per save slot, named "RECSTR" + slot,
     // holding exactly one record: the whole campaign payload.
     // -----------------------------------------------------------------------
