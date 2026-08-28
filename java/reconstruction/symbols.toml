@@ -2256,14 +2256,14 @@ confidence = "high"
 obf = "a"
 descriptor = "(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V"
 semantic = "draw_text_line"
-evidence = "draws one line of text into a font-box slot."
-confidence = "medium"
+evidence = "the text-draw entry: draws string str in scroll region i2 with font i3 if the region is active (f107f[region*11+5]==1); a region flagged & 32 word-wraps via HG.a(String,Font,int), else the string is a single line handed to draw_text_lines. The menu label paint calls c.a(str, region, 2, graphics). Ported inc-26."
+confidence = "high"
 [[classes.c.method]]
 obf = "a"
 descriptor = "([Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V"
 semantic = "draw_text_lines"
-evidence = "draws multiple wrapped lines into a font-box slot."
-confidence = "medium"
+evidence = "lays the lines out in scroll region i2 with font i3: alignment (left/right/centre from the region flag bits 1/2/4), the marquee-scroll offset setup into font_offset_table[region*3+2], then per-line draw_string_clipped. Ported inc-26."
+confidence = "high"
 
 # --- methods: input --------------------------------------------------------
 [[classes.c.method]]

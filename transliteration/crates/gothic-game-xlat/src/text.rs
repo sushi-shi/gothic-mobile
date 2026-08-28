@@ -1,14 +1,14 @@
 //! `c` (GameCanvas) — the TEXT DRAW into a scroll region. Three `c.a` overloads
 //! render a localized string (already decoded from the `.lng` tables) as glyphs:
 //!
-//! - `draw_text` (`c.a:(Ljava/lang/String;IILGraphics;)V`, jadx `a(String,int,
+//! - `draw_text_line` (`c.a:(Ljava/lang/String;IILGraphics;)V`, jadx `a(String,int,
 //!   int,Graphics)`) — the entry the menu label paint calls: given a region index
 //!   and a font index, word-wrap the string (a boundary this increment) or wrap it
 //!   as a single line, then hand it to `draw_text_lines`.
 //! - `draw_text_lines` (`c.a:([Ljava/lang/String;IILGraphics;)V`) — lay the lines
 //!   out inside the region: alignment (left/right/centre), the marquee-scroll
 //!   setup, and the per-line draw.
-//! - `draw_text_line` (`c.a:(Ljava/lang/String;IIIILGraphics;)V`) — clip to the
+//! - `draw_string_clipped` (`c.a:(Ljava/lang/String;IIIILGraphics;)V`) — clip to the
 //!   region and `drawString` one line (with the optional shadow/outline passes).
 //!
 //! Implementation #1: strict transliteration. Provably the same program as the
@@ -71,10 +71,10 @@ fn fm(g: &Game, i: i32) -> i32 {
 }
 
 /// `c.a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V` (c.java:1010)
-/// — `draw_text`. Draw string `str` in region `i2` with font `i3`, if the region
+/// — `draw_text_line`. Draw string `str` in region `i2` with font `i3`, if the region
 /// is active. A region flagged `& 32` (word-wrap) splits the text with
 /// `HG.a(String,Font,int)` (a boundary); otherwise the string is a single line.
-pub fn draw_text(g: &mut Game, gfx: &mut Graphics, str: &str, i2: i32, i3: i32) {
+pub fn draw_text_line(g: &mut Game, gfx: &mut Graphics, str: &str, i2: i32, i3: i32) {
     if sr(g, i2, 5) == 1 {
         if (sr(g, i2, 4) & 32) == 32 {
             // strArrA = HG.a(str, f100a[i3], f107f[i2*11+2], 0)
@@ -90,7 +90,7 @@ pub fn draw_text(g: &mut Game, gfx: &mut Graphics, str: &str, i2: i32, i3: i32) 
 /// `c.a:([Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V` (c.java:1024)
 /// — `draw_text_lines`. Lay `lines` out in region `i2` with font `i3`: pick the
 /// alignment, run the marquee-scroll setup (writes the region's
-/// `font_offset_table` scroll offset), then draw each line via [`draw_text_line`].
+/// `font_offset_table` scroll offset), then draw each line via [`draw_string_clipped`].
 pub fn draw_text_lines(g: &mut Game, gfx: &mut Graphics, lines: &[String], i2: i32, i3: i32) {
     if sr(g, i2, 5) != 1 {
         return;
@@ -198,9 +198,9 @@ pub fn draw_text_lines(g: &mut Game, gfx: &mut Graphics, lines: &[String], i2: i
             }
         }
         let y = i12.wrapping_add(i10.wrapping_mul(b2));
-        draw_text_line(g, gfx, &lines[i10 as usize], i5, y, i2, i3);
+        draw_string_clipped(g, gfx, &lines[i10 as usize], i5, y, i2, i3);
         if i6 > 0 {
-            draw_text_line(g, gfx, &lines[i10 as usize], i5.wrapping_add(i6), y, i2, i3);
+            draw_string_clipped(g, gfx, &lines[i10 as usize], i5.wrapping_add(i6), y, i2, i3);
         }
         i10 = i10.wrapping_add(1);
     }
@@ -221,13 +221,13 @@ pub fn draw_text_lines(g: &mut Game, gfx: &mut Graphics, lines: &[String], i2: i
 }
 
 /// `c.a:(Ljava/lang/String;IIIILjavax/microedition/lcdui/Graphics;)V`
-/// (c.java:915) — `draw_text_line`. Draw one line `str` at `(i2, i3)` in region
+/// (c.java:915) — `draw_string_clipped`. Draw one line `str` at `(i2, i3)` in region
 /// `i4` with font `i5`: apply the per-font pen offset (`font_metrics[i5]` bytes
 /// 0/1), clip to the region rectangle (contracting it against the region content
 /// bounds when the wrap flag `256` is set), then `drawString`. The shadow (bit
 /// `128`) and drop-shadow (bit `512`) passes are ported but never taken by the
 /// main menu (flags `284`). Shape `[ishr, iand, i2b, iadd, iadd]`.
-pub fn draw_text_line(
+pub fn draw_string_clipped(
     g: &mut Game,
     gfx: &mut Graphics,
     str: &str,

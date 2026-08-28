@@ -348,8 +348,20 @@ Port bottom-up so a callee is always already ported; consult
   `sprite_index_stream`/`fonts` retyped to concrete `Image`/`ByteSource`/`Font`.
   The six `paint_menu` scroll-state statics (`HG.i/n/g:Z`, `HG.o/d/D:I`) are
   behavioral homes (D24, not the ledger). Reference-gated: the flip/rotate/scale
-  sprite transforms (D23) and the bitmap-atlas text (D25) stay boundaries.
+  sprite transforms (D23) stay boundaries.
   `validate_symbols --check` = **355** named members.
+- **`c` TEXT draw transliterated** (increment 26): the menu-label text renders.
+  The three `c.a` text overloads are ported — `draw_text_line`
+  (`a:(LString;IILGraphics;)V`, the region+font entry), `draw_text_lines`
+  (`a:([LString;IILGraphics;)V`, the per-line layout), and `draw_string_clipped`
+  (`a:(LString;IIIILGraphics;)V`, the clipped `drawString` primitive) — so the
+  main-menu label rows paint real glyphs (retiring D25). Text is drawn with MIDP
+  `Graphics.drawString` over the system fonts, NOT a `.lng` glyph atlas (the `.lng`
+  files are plain string tables); the device-ROM glyph bitmaps are unrecoverable,
+  so `gothic-me` supplies a substitute 5×7 bitmap face (`font_glyphs.rs`) whose
+  char→glyph map refuses non-ASCII (R11). Boundaries: the word-wrap
+  `HG.a:(LString;LFont;II)[LString;` (multi-line regions) and the `z6`
+  vertical-marquee cursor (`f109c`, scrolling-text regions).
 - **`c`/`HG` INPUT + menu nav transliterated** (increment 7): the key-edge machine
   and menu navigation are named and ported — on `c`, `key_pressed`/`key_released`/
   `key_repeated`, `process_key_edges` (`c.P`), `action_row_index` (`c.b:(I)I`),

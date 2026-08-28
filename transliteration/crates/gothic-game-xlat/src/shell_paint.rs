@@ -10,7 +10,7 @@
 //! ## What paints and what is gated
 //! The main menu (`current_menu_id == 0`, rows of type 100/101) draws: a full
 //! background fill + frame (`paint_menu_background`), a highlight bar behind the
-//! selected row (`paint_menu_item`), the label **text** (`crate::text::draw_text`
+//! selected row (`paint_menu_item`), the label **text** (`crate::text::draw_text_line`
 //! — the ported `c.a(String,…)` chain, glyphs painted by the substitute face,
 //! increment 26, retiring D25), and the selection/scroll sprites
 //! (`paint_menu_footer`), all through the identity-transform `draw_sprite_frame`
@@ -132,12 +132,12 @@ pub fn paint_menu_item(
             gfx.fill_rect(f, i2, n, b2.wrapping_add(2)); // highlight bar
             gfx.set_color(pal(g, 5)); // F[5]
             crate::canvas::set_scroll_region_bounds(g, 1, f, i2, n, b2, 284);
-            crate::text::draw_text(g, gfx, str, 1, 2); // c.a(str, 1, 2, graphics)
+            crate::text::draw_text_line(g, gfx, str, 1, 2); // c.a(str, 1, 2, graphics)
             scroll_to_selected(g, i2, i3, g.shell.menu_selected_index); // a(i2, i3, f41j)
         } else if i2 > -i3 && i2 <= g.canvas.screen_height {
             gfx.set_color(pal(g, 5)); // F[5]
             crate::canvas::set_scroll_region_bounds(g, 0, f, i2, n, b2, 284);
-            crate::text::draw_text(g, gfx, str, 0, 2); // c.a(str, 0, 2, graphics)
+            crate::text::draw_text_line(g, gfx, str, 0, 2); // c.a(str, 0, 2, graphics)
         }
     }
     i3
