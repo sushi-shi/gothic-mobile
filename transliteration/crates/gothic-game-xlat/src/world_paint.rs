@@ -561,6 +561,69 @@ fn paint_conversation_header(g: &mut Game, gfx: &mut Graphics, _portrait: i32, s
     crate::text::draw_text_line(g, gfx, string, 10, 2); // c.a(string, 10, 2, graphics)
 }
 
+/// `c.s:(Graphics)V` — `paint_conversation_choices`, the selectable choice list. Walk
+/// the choices ([`Game::conversation_choices`], each a word-wrapped `String[]` block —
+/// D45), painting each block's bullet sprite (153) and its text lines (region 10, font
+/// 2 via [`crate::text::draw_text_lines`]), advancing the running y by `by*lines + 10`.
+/// The SELECTED block (`conversation_choice_index == i`, `az`) gets an `F[13]` highlight
+/// bar behind it. A trailing continuation chevron (sprite 154, identity + its transform-2
+/// mirror) closes the list. Uses the `conversation_scroll_i` (`i`) window offset the
+/// choice-nav (`c.U`) maintains. Shape (R8): the `(by - b[1684]) >> 1 + 5` bullet-centre
+/// y, the `by*len + 10` block advance.
+fn paint_conversation_choices(g: &mut Game, gfx: &mut Graphics) {
+    let (aj, au, r, z) = (
+        g.canvas.conversation_region_x,
+        g.canvas.conversation_region_y,
+        g.canvas.conversation_region_w,
+        g.canvas.conversation_region_h,
+    );
+    crate::canvas::set_scroll_region_view(g, 10, aj, au, r, z); // c.a(10, aj, au, r, z)
+    let mut n = g.canvas.conversation_scroll_i; // int n = i (the scroll offset)
+    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32; // (byte)(f[2]>>16&0xFF)
+    let n2 = (g.canvas.sprite_meta[1683] as i32).wrapping_add(16); // b[1683] + 16 (bullet inset)
+                                                                   // n3 = ((by - b[1684]) >> 1) + 5   (Java `-` binds tighter than `>>`)
+    let n3 = ishr(by.wrapping_sub(g.canvas.sprite_meta[1684] as i32), 1).wrapping_add(5);
+    let choices = g.canvas.conversation_choices.clone(); // the String[] blocks (D45)
+    for (i, block) in choices.iter().enumerate() {
+        crate::canvas::set_scroll_region_bounds(
+            g,
+            10,
+            aj.wrapping_add(n2),
+            au.wrapping_add(n).wrapping_add(5),
+            r.wrapping_sub(n2),
+            z.wrapping_sub(n).wrapping_add(5),
+            305,
+        ); // c.c(10, aj+n2, au+n+5, r-n2, z-n+5, 305)
+        let lines = block.len() as i32;
+        gfx.set_clip(aj, au, r, z.wrapping_sub(1));
+        if i as i32 == g.canvas.conversation_choice_index {
+            gfx.set_color(g.canvas.color_palette[13]); // F[13] highlight
+            gfx.fill_rect(
+                aj,
+                au.wrapping_add(n),
+                r,
+                by.wrapping_mul(lines).wrapping_add(10),
+            );
+            gfx.set_color(g.canvas.color_palette[5]); // F[5]
+        }
+        draw_sprite_frame(
+            g,
+            gfx,
+            aj.wrapping_add(8),
+            au.wrapping_add(n).wrapping_add(n3),
+            153,
+            0,
+        );
+        n = n.wrapping_add(by.wrapping_mul(lines).wrapping_add(10));
+        crate::text::draw_text_lines(g, gfx, block, 10, 2); // c.a(stringArray, 10, 2, graphics)
+    }
+    gfx.set_clip(aj, au, r, z.wrapping_sub(1));
+    let cx = ishr(g.canvas.screen_width, 1); // aC >> 1
+    let cy = au.wrapping_add(n).wrapping_add(5);
+    draw_sprite_frame(g, gfx, cx, cy, 154, 0); // c.a(aC>>1, au+n+5, 154, 0, graphics)
+    draw_sprite_frame_t(g, gfx, cx, cy, 154, 0, 0, 2); // c.a(aC>>1, au+n+5, 154, 0, 0, 2, graphics)
+}
+
 /// `c.u:(Graphics)V` — `paint_conversation`, the scrolling-dialogue overlay. In the
 /// reading mode (`!conversation_choice_mode`) it paints the wrapped dialogue line
 /// ([`paint_conversation_reading`], `c.t`), the speaker name bar
@@ -600,35 +663,58 @@ fn paint_conversation(g: &mut Game, gfx: &mut Graphics) {
     let s = g.canvas.sprite_meta[1640] as i32; // b[1640]
     let mut n2 = au.wrapping_add(z).wrapping_add(3);
     if g.canvas.conversation_choice_mode {
-        paint_boundary!("c.u B-mode: the choice list c.s(graphics) + its header/arrows");
+        // B branch — the selectable choice list + its own header (portrait 126, the
+        // fixed "choose" prompt string localized_text(174)) and scroll indicators.
+        paint_conversation_choices(g, gfx); // c.s(graphics)
+        if g.canvas.conversation_scroll_i > z.wrapping_sub(g.canvas.conversation_content_height) {
+            bl = true; // i > z - G
+        }
+        if g.canvas.conversation_scroll_i < 0 {
+            bl2 = true; // i < 0
+        }
+        gfx.set_clip(0, 0, ac, l);
+        draw_sprite_frame(g, gfx, aj, n2, 160, 1); // c.a(aj, n2, 160, 1, graphics)
+        draw_sprite_frame(
+            g,
+            gfx,
+            ishr(g.canvas.sprite_meta[1606] as i32, 1),
+            l,
+            136,
+            3,
+        );
+        let name = crate::shell_localization::localized_text(g, 174); // HG.a(174)
+        paint_conversation_header(g, gfx, 126, &name); // c.a(graphics, 126, HG.a(174))
+    } else {
+        // non-B branch — the wrapped current line + the speaker name bar.
+        paint_conversation_reading(g, gfx); // c.t(graphics)
+        let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+        // int n3 = b.length * by + f[109];  (f[109] = scroll_region_table[9*11+10])
+        let n3 = (g.canvas.conversation_text.len() as i32)
+            .wrapping_mul(by)
+            .wrapping_add(g.canvas.scroll_region_table[109] as i32);
+        let s2 = g.canvas.font_offset_table[29] as i32; // g[29]
+        if s2 > z.wrapping_sub(n3) {
+            bl = true;
+        }
+        if s2 < 0 {
+            bl2 = true;
+        }
+        gfx.set_clip(0, 0, ac, l);
+        if !g.canvas.conversation_choices.is_empty() {
+            draw_sprite_frame(g, gfx, aj.wrapping_add(r).wrapping_sub(s), n2, 160, 0);
+        }
+        draw_sprite_frame(
+            g,
+            gfx,
+            ishr(g.canvas.sprite_meta[1606] as i32, 1),
+            l,
+            136,
+            3,
+        );
+        let name = crate::shell_localization::localized_text(g, g.canvas.conversation_name_id);
+        paint_conversation_header(g, gfx, g.canvas.conversation_speaker, &name);
+        // c.a(graphics, an, HG.a(c.n))
     }
-    paint_conversation_reading(g, gfx); // c.t(graphics)
-    let by = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
-    // int n3 = b.length * by + f[109];  (f[109] = scroll_region_table[9*11+10])
-    let n3 = (g.canvas.conversation_text.len() as i32)
-        .wrapping_mul(by)
-        .wrapping_add(g.canvas.scroll_region_table[109] as i32);
-    let s2 = g.canvas.font_offset_table[29] as i32; // g[29]
-    if s2 > z.wrapping_sub(n3) {
-        bl = true;
-    }
-    if s2 < 0 {
-        bl2 = true;
-    }
-    gfx.set_clip(0, 0, ac, l);
-    if !g.canvas.conversation_choices.is_empty() {
-        draw_sprite_frame(g, gfx, aj.wrapping_add(r).wrapping_sub(s), n2, 160, 0);
-    }
-    draw_sprite_frame(
-        g,
-        gfx,
-        ishr(g.canvas.sprite_meta[1606] as i32, 1),
-        l,
-        136,
-        3,
-    );
-    let name = crate::shell_localization::localized_text(g, g.canvas.conversation_name_id);
-    paint_conversation_header(g, gfx, g.canvas.conversation_speaker, &name); // c.a(graphics, an, HG.a(c.n))
     gfx.set_clip(0, 0, ac, l);
     n2 = n2.wrapping_add(ishr(n.wrapping_sub(s), 1)); // n2 += (n - s) >> 1
     if bl2 {
