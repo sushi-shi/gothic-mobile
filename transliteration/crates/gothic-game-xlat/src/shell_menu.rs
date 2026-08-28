@@ -1398,6 +1398,38 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             g.shell.screen_stack.push(g.shell.menu_selected_index); // f42a.push(f41j)
             set_menu_state(g, 24); // m27g(24)
         }
+        // case 13 — the soft EQUIP-key DROP: MATERIALIZE the selected item into the world at
+        // the player over the ONE inventory owner. The stackable (`0x100`) branch opens a
+        // quantity-spinner confirm box (arm 26 — the 7-arg opener is unported, a precise
+        // boundary); the non-stackable branch drops directly via `remove_item_slot`
+        // (`c.a:(IIIZZ)I`, `bl2 = true` ⇒ placed at `w[0]`), then rebuilds the inventory /
+        // container list (menu 19/21) or pops back. The subject is the row's item, already
+        // resolved into `inventory_category` (`HG.a`) + `selected_item_ref` (`HG.c`) by the
+        // `c.Y` EQUIP arm (`resolve_selected_item`) before this dispatch.
+        13 => {
+            let cat = g.shell.inventory_category; // HG.a
+            let iref = g.shell.selected_item_ref; // HG.c
+            let flags3 = g.canvas.inventory[cat as usize][iref as usize][3]; // c.a[HG.a][HG.c][3]
+            if (flags3 & 0x100) != 0 {
+                drop_quantity_spinner_boundary();
+            } else {
+                crate::canvas::remove_item_slot(g, cat, iref, 1, false, true); // c.a(HG.a, HG.c, 1, false, true)
+                if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                    menu_back(g); // HG.n()
+                } else {
+                    build_menu_strings(g, g.shell.current_menu_id); // HG.a((int) f40a)
+                }
+            }
+        }
+        // case 15 — the soft DROP-key: close the overlay and USE the active quickslot item
+        // (`c.f()` + `c.r = true`). A precise boundary: `c.f:()V` is the unported
+        // quickslot-USE subsystem (the `a`/`e`/`p`/`r`/`h`/`u` item-model tables).
+        15 => quickslot_use_boundary(),
+        // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): sell/give the selected
+        // item. A precise boundary: it branches on the interaction target `a.d[c.ai]` (the
+        // unported 3×3 interaction probe `c.c:(II)V`) and reaches the give-transfer
+        // `c.a:(Z)V` + the value/quantity confirm boxes (arms 23/25/29).
+        22 => trade_boundary(),
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
         // case 11 — close the menu overlay (clear + reset keys).
@@ -1418,6 +1450,38 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
 fn menu_action_boundary(_i2: i32) -> ! {
     boundary!(
         "menu_action (HG.q:(I)V): Continue/map-change/settings/inventory/dialogue/exit arm — reaches the c sim / an unmodeled screen"
+    )
+}
+
+/// `menu_action(13)`'s stackable DROP branch: the bytecode opens the quantity-spinner
+/// confirm box (`c.a:(String,String,IIIII)V`) that arms `menu_action(26)` with the chosen
+/// count in `c.O`. That 7-arg spinner message-box opener — and the `26`/`29` resume arms it
+/// feeds — are unported. A precise boundary carrying the descriptor.
+fn drop_quantity_spinner_boundary() -> ! {
+    unimplemented!(
+        "boundary: menu_action(13) stackable DROP — the quantity-spinner confirm box \
+         (c.a:(String,String,IIIII)V → arm 26/29) is unported (a later increment)"
+    )
+}
+
+/// `menu_action(15)` (`HG.q(15)`): `c.f:()V` uses the ACTIVE quickslot item (`w[40]`/`w[39]`)
+/// over the `a`/`e`/`p`/`r`/`h`/`u` item-model tables — an unported subsystem. A precise
+/// boundary carrying the descriptor.
+fn quickslot_use_boundary() -> ! {
+    unimplemented!(
+        "boundary: menu_action(15) DROP-key — c.f:()V active-quickslot USE (the item-model \
+         tables a/e/p/r/h/u) is unported (a later increment)"
+    )
+}
+
+/// `menu_action(22)` (`HG.q(22)`): the TRADE/sell/give flow. It branches on the interaction
+/// target `a.d[c.ai]` (set by the unported 3×3 interaction probe `c.c:(II)V`), computes the
+/// 40% sell value, and reaches the give-transfer `c.a:(Z)V` plus the value/quantity confirm
+/// boxes (arms 23/24/25/29). A precise boundary carrying the descriptors.
+fn trade_boundary() -> ! {
+    unimplemented!(
+        "boundary: menu_action(22) TRADE — needs the interaction target c.ai (the unported \
+         interaction probe c.c:(II)V), the give-transfer c.a:(Z)V, and the value confirm boxes"
     )
 }
 
