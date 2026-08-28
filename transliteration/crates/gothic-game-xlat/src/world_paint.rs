@@ -12,7 +12,7 @@
 //! Implementation #1: strict transliteration (docs/TRANSLITERATION.md) — provably
 //! the same program as the recovered Java, NOT idiomatic Rust; do not refactor.
 //!
-//! ## What this increment (19) paints and what is a boundary
+//! ## What this increment (20) paints and what is a boundary
 //! - **Tile background (`c.p`/`c.E`/`c.c`):** ported. The visible tile grid is
 //!   drawn into a mutable `gothic-me` Image cache from the tile map (`a.b`), the
 //!   tile sprite base (`a.N`), and the sprite atlas (`f177a`/`f175b`), then blitted
@@ -21,13 +21,21 @@
 //!   orientations (`b3` 1–7) are **reference-gated** (R10/D23) — omitted, not
 //!   guessed. The animated-tile page-column selector `a.f56b` is an unmodeled
 //!   season/variant global, treated as its init `0` (D36 dormant-global pattern).
-//! - **Player (`c.q`):** ported. The player is drawn at its projected world
-//!   position as sprite `134`, the identity form of the world blit (`c.b`).
-//! - **NPC entity render (`c.d`) and the sprite-animation table:** boundary
-//!   (increment 20). The depth-sorted per-entity render `c.a([IZLGraphics)` selects
-//!   a frame from the per-type sprite-descriptor tables (`f119w`/`f113e`/…), which
-//!   are unmodeled; `w[11] == 0` keeps the live path on `c.q`, so this arm is not
-//!   reached by the ported in-world frame.
+//! - **Foreground SPRITE entities (`c.d` visible block + `c.a([IZ)`):** ported
+//!   (increment 20). `render_world` walks the `a.f59a` spatial grid, threads the
+//!   visible entities into two depth-sorted lists (the `c.b`/`c.d` z-sort), and
+//!   draws them in depth order via `render_entity` (`c.a([IZ)`), which selects a
+//!   frame from the per-type sprite-descriptor caches (`f119w`/`f113e`/…, the ported
+//!   `def_*`) and blits it through `draw_sprite_frame_world`. Interleaved with the
+//!   elevated-tile pass `render_tile` (`c.a(III)`). The per-entity animation stepper
+//!   `c.g` (`m99g`) advances a creature's frame. A creature's facing (`col7`)
+//!   selects a blit transform that is reference-gated inside the blit (R10/D23).
+//! - **MODEL-path entities (`c.d([I,Graphics)`):** boundary. The player (`0x10`)
+//!   and creatures/NPCs (`0x20`) render through the composed M3G/Mascot character
+//!   render, which is unmodeled — `render_entity` collapses that arm to a documented
+//!   no-op (D6/D28), a distinct boundary from the sprite path above.
+//! - **Player (`c.q`):** ported. On the `w[11] == 0` path the player is drawn at its
+//!   projected world position as sprite `134`, the identity form of the world blit.
 //! - **HUD (`c.a(Graphics)`) and the overlay chrome (`c.b(Graphics,I)`/`c.i`/`c.l`
 //!   /`c.u`):** collapsed no-ops (the D6/D28 subsystem-collapse pattern) — reached
 //!   on the live path but unmodeled; nothing ported reads their output.
@@ -36,9 +44,13 @@ use gothic_jvm::{ishr, java_div, java_rem};
 
 use gothic_me::graphics::{Graphics, TOP_LEFT};
 
-use crate::game::Game;
+use crate::game::{EntityRef, Game};
 use crate::sprite::{draw_sprite_frame_world, load_sprite_frame_default};
-use crate::world::entity_point;
+use crate::world::{entity_depth_key, entity_point, entity_project, entity_row, entity_row_mut};
+
+/// The high 16 bits of an `int` (`0xFFFF0000`) — the mask the world reuses for the
+/// packed `lo | hi<<16` fields (`a.d[n][1]`'s z-sort link, the level-origin words).
+const MASK_HI: i32 = 0xFFFF0000u32 as i32;
 
 /// A world-paint arm that reaches a subsystem this increment does not model (the
 /// loading-screen render, the `c.d` depth render, or the pause overlay). Panics
@@ -96,30 +108,483 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
 
 /// `c.d:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world`, the
 /// depth-sorted world render taken for a real gameplay map (`w[11]` = the map id
-/// ≠ 0). Increment 19 ports its ENTRY GUARD and the shared base tile background
-/// (`c.p`); the viewport-culled depth-sorted entity render and the interleaved
-/// elevated-tile pass are a recorded boundary (increment 20). So a real map paints
-/// its tile background here, faithfully, through the true `paint` entry.
+/// ≠ 0). Increment 20 ports its viewport cull, the shared base tile background
+/// (`c.p`), the spatial-grid walk that threads the visible entities into two
+/// depth-sorted lists (via the z-sort insert [`zsort_link`]), and the two render
+/// passes: the depth-ordered per-entity render ([`render_entity`], `c.a([IZ)`)
+/// interleaved with the elevated-tile pass ([`render_tile`], `c.a(III)`). So a real
+/// gameplay map paints its foreground SPRITE entities (objects/items/markers/exit-class
+/// rows) and raised terrain on top of the tiles, through the true `paint` entry.
+///
+/// The MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) render
+/// via `c.d([I,Graphics)` (the composed M3G/Mascot character), which is unmodeled;
+/// [`render_entity`] collapses that arm to a documented no-op (the D6/D28 pattern),
+/// so the model characters do not paint yet (a distinct recorded boundary from the
+/// sprite path this increment retires).
 ///
 /// The guard (jadx-exact): `((HG.f39l && HG.f40a > 17) || !HG.f39l) && !f221q &&
 /// HG.v == 0` — draw the world unless a fullscreen menu (`hud_overlay_active` with
 /// a menu id ≤ 17), the quick-menu (`quick_menu_open`), or a HUD state flag
-/// (`menu_flags`) is up.
+/// (`menu_flags`) is up. Numeric shape `[idiv×4, iadd…, iand, ior, i2s, iinc×2,
+/// ishr, i2s, imul, …]` (the cull divisions, the `(short)` link reads, the
+/// `(n3+1)*4096` depth thresholds).
 fn render_world(g: &mut Game, gfx: &mut Graphics) {
     if world_render_guard(g) {
-        // c.p(graphics) — the shared base tile-layer background (ported).
-        blit_tile_buffer(g, gfx);
-        // [Viewport culling (n6..n13) → the depth-sorted entity render over the
-        //  spatial grid `a.f59a` and `a.d` links (`c.a([IZLGraphics)`), interleaved
-        //  with the elevated-tile pass (`c.a(IIILGraphics)`), draw the foreground
-        //  entities and raised terrain ON TOP. They need the unmodeled per-type
-        //  sprite-descriptor / animation tables (`f119w`/`f113e`/…): collapsed to a
-        //  no-op here (the D6/D28 subsystem-collapse pattern), recorded for
-        //  increment 20 — the background paints; the foreground entities do not yet.]
+        let tw = g.world.tile_w; // a.i
+        let th = g.world.tile_h; // a.p
+        let dim0 = g.world.dim0; // a.r
+        let dim1 = g.world.dim1; // a.F
+
+        // Viewport cull (Java `/` truncation): the on-screen tile window [n6,n8) ×
+        // [n7,n9), clamped to the map, then widened to [n10,n12) × [n11,n13) with a
+        // 6/7-tile margin (so a partly-off-screen entity/elevated tile still lists).
+        let mut n6 = java_div(g.canvas.camera_x, tw).unwrap();
+        let mut n7 = java_div(g.canvas.camera_y, th).unwrap();
+        let mut n8 = java_div(g.canvas.screen_width, tw)
+            .unwrap()
+            .wrapping_add(2)
+            .wrapping_add(n6);
+        let mut n9 = java_div(g.canvas.screen_height, th)
+            .unwrap()
+            .wrapping_add(2)
+            .wrapping_add(n7);
+        if n6 < 0 {
+            n6 = 0;
+        }
+        if n7 < 0 {
+            n7 = 0;
+        }
+        if n8 > dim0 {
+            n8 = dim0;
+        }
+        if n9 > dim1 {
+            n9 = dim1;
+        }
+        let mut n10 = n6.wrapping_sub(6);
+        let n11 = n7;
+        let mut n12 = n8.wrapping_add(6);
+        let mut n13 = n9.wrapping_add(7);
+        if n10 < 0 {
+            n10 = 0;
+        }
+        // n11 (== n7) is already clamped ≥ 0 above.
+        if n12 > dim0 {
+            n12 = dim0;
+        }
+        if n13 > dim1 {
+            n13 = dim1;
+        }
+
+        gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+        // n14/n16: the main depth list head / last-inserted hint; n15/n17: the
+        // elevated (0x1000 with col6 ≠ 0) depth list head / hint. -1 == empty.
+        let mut n14 = -1i32;
+        let mut n15 = -1i32;
+        let mut n16 = -1i32;
+        let mut n17 = -1i32;
+        blit_tile_buffer(g, gfx); // c.p(graphics) — the base tile background.
+
+        // Walk the visible spatial-grid cells; thread each occupant onto the main or
+        // elevated depth list (its z-sort link lives in the high 16 bits of col 1).
+        let mut n5 = n11;
+        while n5 < n13 {
+            let n4 = n16;
+            let n3 = n17;
+            let mut n2 = n10;
+            while n2 < n12 {
+                let mut n = g.world.entity_spatial_grid[n5 as usize][n2 as usize];
+                while n != -1 {
+                    // a.d[n][1] &= 0xFFFF; a.d[n][1] |= 0xFFFF0000  (reset the sort
+                    // link to -1, keeping the spatial-grid next in the low half).
+                    {
+                        let er = g.world.entities[n as usize];
+                        let r = entity_row_mut(g, er);
+                        r[1] &= 0xFFFF;
+                        r[1] |= MASK_HI;
+                    }
+                    let flags = entity_row(g, g.world.entities[n as usize])[3];
+                    let mut bl = false;
+                    // Java short-circuits: `col6` (`a.d[n][6]`) is read ONLY for a
+                    // 0x1000 row — item/marker rows are `int[6]`, so evaluating col6
+                    // for them would index out of bounds exactly as it would in Java.
+                    if (flags & 0x1000) != 0 && entity_row(g, g.world.entities[n as usize])[6] != 0
+                    {
+                        if zsort_try_insert(g, n15, n, n3) {
+                            n15 = n;
+                        }
+                        bl = true;
+                        n17 = n;
+                    }
+                    if !bl {
+                        if zsort_try_insert(g, n14, n, n4) {
+                            n14 = n;
+                        }
+                        n16 = n;
+                    }
+                    // n = (short)(a.d[n][1] & 0xFFFF) — the spatial-grid next.
+                    n = (entity_row(g, g.world.entities[n as usize])[1] & 0xFFFF) as i16 as i32;
+                }
+                n2 = n2.wrapping_add(1);
+            }
+            n5 = n5.wrapping_add(1);
+        }
+
+        // Pass 1 (behind): the main list's "under" layer — creatures draw their
+        // 0x1000 shadow/behind sprite, other entities return early on `bl = true`.
+        let mut n5 = n14;
+        while n5 != -1 {
+            render_entity(g, gfx, g.world.entities[n5 as usize], true);
+            n5 = link_next(g, n5);
+        }
+
+        // Pass 2 (main + elevated tiles): draw the main list in depth order,
+        // interleaving each grid row's elevated-tile column just after the entities
+        // whose depth key falls within that row (`<= (n3+1)*4096`).
+        let mut n4 = i32::MAX;
+        let mut n5 = n14;
+        if n5 != -1 {
+            n4 = entity_depth_key(g, entity_row(g, g.world.entities[n5 as usize]));
+        }
+        let mut n3 = n11;
+        while n3 < n13 {
+            while n5 != -1 && n4 <= n3.wrapping_add(1).wrapping_mul(4096) {
+                render_entity(g, gfx, g.world.entities[n5 as usize], false);
+                let s = link_next(g, n5);
+                n5 = s;
+                if s == -1 {
+                    n4 = i32::MAX;
+                    continue;
+                }
+                n4 = entity_depth_key(g, entity_row(g, g.world.entities[n5 as usize]));
+            }
+            let mut n2 = n10;
+            while n2 < n12 {
+                // Walk the elevation chain: bits 12–14 = this cell's raise, bits
+                // 28–30 = the next raised cell above, terminated by 7.
+                let mut n = ishr(g.world.tile_map[n3 as usize][n2 as usize], 12) & 7;
+                while n != 7 {
+                    if n2 >= n6 && n3.wrapping_sub(n) >= n7 && n2 < n8 && n3.wrapping_sub(n) < n9 {
+                        render_tile(g, gfx, n2, n3.wrapping_sub(n), 1);
+                    }
+                    n = ishr(
+                        g.world.tile_map[(n3.wrapping_sub(n)) as usize][n2 as usize],
+                        28,
+                    ) & 7;
+                }
+                n2 = n2.wrapping_add(1);
+            }
+            n3 = n3.wrapping_add(1);
+        }
+
+        // The remaining main-list entities past the last grid row.
+        while n5 != -1 {
+            render_entity(g, gfx, g.world.entities[n5 as usize], false);
+            n5 = link_next(g, n5);
+        }
+
+        // The elevated list: each row draws its behind pass then its main pass.
+        let mut n5 = n15;
+        while n5 != -1 {
+            render_entity(g, gfx, g.world.entities[n5 as usize], true);
+            render_entity(g, gfx, g.world.entities[n5 as usize], false);
+            n5 = link_next(g, n5);
+        }
     }
     // The HUD tail (`c.o`/`c.e`/`c.c`/`c.u`/`c.b`/`c.l`): collapsed no-ops
     // (unmodeled; nothing ported reads their pixels).
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+}
+
+/// Read the z-sort **next** link of entity `n` — the signed short in the high 16
+/// bits of its `a.d[n][1]` (`(short)((col1 & 0xFFFF0000) >> 16)`, so `0xFFFF` reads
+/// back as the `-1` end sentinel).
+fn link_next(g: &Game, n: i32) -> i32 {
+    ((entity_row(g, g.world.entities[n as usize])[1] & MASK_HI) >> 16) as i16 as i32
+}
+
+/// Set entity `n`'s z-sort next link (the high 16 bits of `a.d[n][1]`) to `val`,
+/// narrowed to a signed short exactly as `(short)val << 16 & 0xFFFF0000` does.
+fn link_set(g: &mut Game, n: i32, val: i32) {
+    let er = g.world.entities[n as usize];
+    let r = entity_row_mut(g, er);
+    r[1] &= 0xFFFF;
+    r[1] |= ((val as i16 as i32).wrapping_shl(16)) & MASK_HI;
+}
+
+/// `c.b:(III)Z` — the z-sort insert with a previous-node hint. If a hint `prev`
+/// (`n3`) is given and `node` sorts at or after it, splice within the sublist from
+/// `prev` (returns false — the list head is unchanged); otherwise insert from the
+/// list head `head` (`n`) and return whether `node` became the new head. No numeric
+/// ops of its own (`[]`) — pure list dispatch over [`zsort_link`].
+fn zsort_try_insert(g: &mut Game, head: i32, node: i32, prev: i32) -> bool {
+    if prev != -1 && !zsort_link(g, prev, node) {
+        return false;
+    }
+    zsort_link(g, head, node)
+}
+
+/// `c.d:(II)Z` — link `node` (`n2`) into the depth list that starts at `head` (`n`),
+/// ordered by [`entity_depth_key`] (`a.c`, ascending: the insert point is the first
+/// node whose key is greater). Returns whether `node` became the new head. Rewrites
+/// the high-16 next links via [`link_set`]. Numeric shape `[iand, ishr, i2s, iand,
+/// i2s, ishl, iand, ior, …]` (the `(short)` link reads/writes).
+fn zsort_link(g: &mut Game, head: i32, node: i32) -> bool {
+    let node_key = entity_depth_key(g, entity_row(g, g.world.entities[node as usize]));
+    let mut n3 = -1i32; // the node to insert after (-1 ⇒ at the head)
+    let mut n4 = head;
+    while n4 != -1 && node_key >= entity_depth_key(g, entity_row(g, g.world.entities[n4 as usize]))
+    {
+        n3 = n4;
+        n4 = link_next(g, n4);
+    }
+    if n3 == -1 {
+        // Insert at the head: node.next = old head.
+        link_set(g, node, head);
+        return true;
+    }
+    let s = link_next(g, n3); // the node currently after n3
+    link_set(g, node, s); // node.next = s
+    link_set(g, n3, node); // n3.next = node
+    false
+}
+
+/// `c.a:([IZLjavax/microedition/lcdui/Graphics;)V` — `render_entity`. Draw one
+/// entity's current animated sprite frame at its projected world position. The
+/// per-type descriptor comes from the def cache the entity's category flag names
+/// (`0x40` `def_e`, `0x80` `def_p`, `0x100` `def_r`, `0x2000` `def_h`, `0x400`
+/// `def_u`, `0x1000` `def_w`, `0x200` `def_c`) — the same tables [`crate::world`]'s
+/// `entity_descriptor` selects. `bl` selects the two-pass render: the "behind"
+/// pass (`bl = true`) draws only a creature/exit-class row's (`0x1000`) shadow
+/// sprite (`id - 8 + 185`) and returns for everything else; the main pass
+/// (`bl = false`) draws the frame and, for `0x1000`, advances the animation via
+/// [`anim_advance`] (`c.g`). Blits through [`draw_sprite_frame_world`] (`c.b`), so a
+/// non-identity transform (a creature's facing `col7`) is reference-gated inside the
+/// blit (R10/D23) and the base orientation shows where the flip is unmodeled.
+///
+/// The MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) — fall
+/// through to `c.d([I,Graphics)` (the composed M3G/Mascot character), a documented
+/// no-op boundary here. Numeric shape: the per-branch `[iand, i2s, ishr, iand, ishr,
+/// i2s, isub]` anchor extracts, the `[imul, ishr, isub, imul, ishr]` projection, the
+/// `[iadd, iadd]` placement, and the trailing `[iand×5]` overlay-flag tests.
+pub fn render_entity(g: &mut Game, gfx: &mut Graphics, er: EntityRef, bl: bool) {
+    let flags = entity_row(g, er)[3];
+    // (nArray[3] & 0x100000): the hidden flag — never drawn.
+    if (flags & 0x100000) != 0 {
+        return;
+    }
+    let a_i = g.world.tile_w; // a.i
+
+    // Select the sprite descriptor, the sprite anchor (s, n), the animation frame
+    // (s2), and the blit transform (n2) from the flag-named def cache.
+    let mut descriptor: Option<Vec<i32>> = None;
+    let mut s = 0i32;
+    let mut n = 0i32;
+    let mut s2 = 0i32;
+    let mut n2 = 0i32;
+    if (flags & 0x40) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_e[col4].clone());
+        let col5 = entity_row(g, er)[5];
+        s = (col5 & 0xFFFF) as i16 as i32;
+        n = (a_i >> 1).wrapping_sub(((col5 & MASK_HI) >> 16) as i16 as i32);
+    } else if (flags & 0x80) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_p[col4].clone());
+        let col5 = entity_row(g, er)[5];
+        s = (col5 & 0xFFFF) as i16 as i32;
+        n = (a_i >> 1).wrapping_sub(((col5 & MASK_HI) >> 16) as i16 as i32);
+    } else if (flags & 0x100) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_r[col4].clone());
+        let col5 = entity_row(g, er)[5];
+        s = (col5 & 0xFFFF) as i16 as i32;
+        n = (a_i >> 1).wrapping_sub(((col5 & MASK_HI) >> 16) as i16 as i32);
+    } else if (flags & 0x2000) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_h[col4].clone());
+        let col5 = entity_row(g, er)[5];
+        s = (col5 & 0xFFFF) as i16 as i32;
+        n = (a_i >> 1).wrapping_sub(((col5 & MASK_HI) >> 16) as i16 as i32);
+    } else if (flags & 0x400) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_u[col4].clone());
+        let col5 = entity_row(g, er)[5];
+        s = (col5 & 0xFFFF) as i16 as i32;
+        n = (a_i >> 1).wrapping_sub(((col5 & MASK_HI) >> 16) as i16 as i32);
+        // s2 = (short)(y % b[1223]) — the shared time-driven marker frame (`c.y`).
+        let period = g.canvas.sprite_meta[1223] as i32;
+        s2 = (java_rem(g.canvas.frame_counter, period).unwrap()) as i16 as i32;
+    } else if (flags & 0x1000) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_w[col4].clone());
+        n2 = entity_row(g, er)[7];
+        if !bl {
+            s2 = (entity_row(g, er)[10] & 0xFFFF) as i16 as i32;
+            anim_advance(g, er); // c.g(nArray) — advance to the next frame.
+        }
+    } else if (flags & 0x200) != 0 {
+        let col4 = entity_row(g, er)[4] as usize;
+        descriptor = Some(g.canvas.def_c[col4].clone());
+        let col5 = entity_row(g, er)[5];
+        s = (col5 & 0xFFFF) as i16 as i32;
+        n = (a_i >> 1).wrapping_sub(((col5 & MASK_HI) >> 16) as i16 as i32);
+    }
+
+    if let Some(desc) = descriptor {
+        // a.a(nArray, E): project to [x, y, z]; screen = x*a.i>>12, (y-z)*a.i>>12.
+        let e = entity_project(entity_row(g, er));
+        let n3 = ishr(e[0].wrapping_mul(a_i), 12);
+        let n4 = ishr(e[1].wrapping_sub(e[2]).wrapping_mul(a_i), 12);
+        let mut n5 = desc[1] & 0xFFFF;
+        let s3 = ((desc[1] & MASK_HI) >> 16) as i16 as i32;
+        if (flags & 0x80000) != 0 {
+            n5 = 112;
+        }
+        if n5 != -1 {
+            if bl {
+                if (flags & 0x1000) != 0 {
+                    // The creature/exit-class "behind" sprite (a shadow/underlay).
+                    n5 = n5.wrapping_sub(8).wrapping_add(185);
+                } else {
+                    return;
+                }
+            }
+            // if (!c.l(n5)) return; — lazily decode the frame's atlas page.
+            if !load_sprite_frame_default(g, n5) {
+                return;
+            }
+            draw_sprite_frame_world(
+                g,
+                gfx,
+                n3.wrapping_add(s),
+                n4.wrapping_add(n),
+                n5,
+                s3,
+                s2,
+                n2,
+            );
+        } else {
+            // n5 == -1: the dev name-label path (setColor(0xFF0000); drawString(
+            // HG.a(desc[0]), n3 - q, n4 - c, 20)). Needs the localization table + the
+            // font glyphs; a recorded boundary — a real sprite-bearing entity (a valid
+            // descriptor[1]) never takes it.
+        }
+    }
+
+    // c.d(nArray, graphics): the composed M3G/Mascot MODEL render for the player
+    // (0x10) and creatures/NPCs (0x20), reached as
+    //   if (!((flags & 0x10) == 0 && (flags & 0x20) == 0 || bl)) c.d(nArray, graphics);
+    // Unmodeled — collapsed no-op (the D6/D28 subsystem-collapse pattern), a distinct
+    // recorded boundary from the sprite path this increment retires.
+
+    // The blob/effect overlays (c.d/c.c/c.e/c.l for 0x10|0x20 / 0x800 / 0x4000 /
+    // 0x40000, only when !bl): collapsed no-ops (unmodeled; nothing ported reads them).
+}
+
+/// `c.a:(IIILjavax/microedition/lcdui/Graphics;)V` — `render_tile`. Draw one raised
+/// tile cell of layer `layer` (0 = low word / 1 = high word of `a.N`) at grid
+/// `(col, row)`, camera-offset, straight to the screen (the elevated-tile pass of
+/// [`render_world`]). Only the identity orientation (`by2 == 0`) is painted; the
+/// seven DirectGraphics flip/rotate manipulations (`by2` 1–7:
+/// 270/180/90/8192/16654/8372/16474) are reference-gated (R10/D38/D23) — omitted,
+/// not guessed. Numeric shape `[iand, i2s, iand, ishr, i2s, imul, iadd, imul, isub,
+/// imul, isub, ishl, ishr, iand, i2b, ishl, iadd, ishr, iand, i2b, imul, iadd, imul,
+/// iadd, irem, imul, idiv, irem, imul, …ineg/isub…, iadd, iadd]`.
+pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32) {
+    let s = match layer {
+        0 => (g.world.level_origin & 0xFFFF) as i16 as i32,
+        1 => ((g.world.level_origin & MASK_HI) >> 16) as i16 as i32,
+        _ => return, // Java: the switch default returns without drawing.
+    };
+    // n4 = a.b (the animated page column, a.f56b) when the page's meta-4 == 5.
+    let n4 = if sm(g, s, 4) == 5 { A_F56B } else { 0 };
+    let tw = g.world.tile_w; // a.i
+    let th = g.world.tile_h; // a.p
+    let n5 = col.wrapping_mul(tw).wrapping_sub(g.canvas.camera_x); // n * a.i - q
+    let n6 = row.wrapping_mul(th).wrapping_sub(g.canvas.camera_y); // n2 * a.p - c
+    let cell = g.world.tile_map[row as usize][col as usize]; // a.b[n2][n]
+    let by = (ishr(cell, layer << 4) & 0xFF) as i8 as i32; // (byte)(cell >> (n3<<4) & 0xFF)
+    let by2 = (ishr(cell, 8 + (layer << 4)) & 0xF) as i8 as i32; // (byte)(cell >> 8+(n3<<4) & 0xF)
+    if by < 0 {
+        return;
+    }
+    if by2 != 0 {
+        // Orientations 1–7: the Nokia FLIP_*/ROTATE_* manipulations. Reference-gated
+        // (R10/D38/D23) — the source row order / anchor is pinned against the
+        // reference before implementation, never guessed. Omitted, not painted.
+        return;
+    }
+    let s2 = sm(g, s, 5); // b[s*11+5] — atlas columns
+    let s3 = sm(g, s, 6); // b[s*11+6] — atlas rows
+    let n7 = java_rem(by, s2).unwrap().wrapping_mul(tw); // by % s2 * a.i  (src x)
+    let n8 = java_rem(java_div(by, s2).unwrap(), s3)
+        .unwrap()
+        .wrapping_mul(th); // by / s2 % s3 * a.p  (src y)
+                           // a[s][n4] — the decoded page image (None ⇒ unloaded; Java would NPE, the game
+                           // guarantees it loaded before this runs; guarded, not painted).
+    let page = match g
+        .canvas
+        .sprite_frames
+        .get(s as usize)
+        .and_then(|r| r.as_ref())
+        .and_then(|r| r.get(n4 as usize))
+        .and_then(|slot| slot.as_ref())
+    {
+        Some(img) => img,
+        None => return,
+    };
+    // Identity: clipRect(n5, n6, a.i, a.p); drawImage(page, n5 - n7, n6 - n8, TOP|LEFT, 0).
+    let (cx, cy, cw, ch) = (
+        gfx.clip_x(),
+        gfx.clip_y(),
+        gfx.clip_width(),
+        gfx.clip_height(),
+    );
+    gfx.clip_rect(n5, n6, tw, th);
+    gfx.draw_image(page, n5.wrapping_sub(n7), n6.wrapping_sub(n8), TOP_LEFT);
+    gfx.set_clip(cx, cy, cw, ch);
+}
+
+/// `c.g:([I)V` (`m99g`) — `anim_advance`. Step an entity's packed animation state
+/// (`col10`). While the start-up phase counter (bits 24–31) is below 2, bump it;
+/// once playing, advance the frame index (bits 0–15) and, at the last frame, either
+/// loop to 0 (`0x20000` set) or clear the playing bit (`0x10000`), then stamp the
+/// redraw phase (bits 24–31 = 1). No-op unless the animation is armed (`0x10000`).
+/// Numeric shape `[iand, ishr, iand, i2b, iand, i2s, imul, iadd, iinc, iand, iand,
+/// ior, iand, iand, i2s, iand, ior, iand, ior, iinc, iand, i2b, ishl, iand, ior]`.
+fn anim_advance(g: &mut Game, er: EntityRef) {
+    let col10 = entity_row(g, er)[10];
+    if (col10 & 0x10000) == 0 {
+        return;
+    }
+    let n = ishr(col10, 24) & 0xFF; // nArray[10] >> 24 & 0xFF
+    if n >= 2 {
+        // s = b[w[nArray[4]][1] * 11 + 5] — the frame count of the played sprite.
+        let col4 = entity_row(g, er)[4] as usize;
+        let sprite = g.canvas.def_w[col4][1];
+        let s = g.canvas.sprite_meta[(sprite.wrapping_mul(11).wrapping_add(5)) as usize] as i32;
+        let n2 = (col10 & 0xFFFF).wrapping_add(1); // ++n2
+        let r = entity_row_mut(g, er);
+        if n2 >= s {
+            if (r[10] & 0x20000) != 0 {
+                r[10] &= MASK_HI; // nArray[10] & 0xFFFF0000; then |= 0 (a bytecode no-op)
+            } else {
+                r[10] &= 0xFFFEFFFFu32 as i32; // clear the playing bit (0x10000)
+            }
+        } else {
+            r[10] &= MASK_HI;
+            r[10] |= (n2 as i16 as i32) & 0xFFFF; // (short)n2 & 0xFFFF
+        }
+        r[10] &= 0xFFFFFF; // clear the phase byte
+        r[10] |= 0x1000000; // phase = 1 (needs redraw)
+        return;
+    }
+    // n < 2: bump the start-up phase counter.
+    let r = entity_row_mut(g, er);
+    r[10] &= 0xFFFFFF;
+    // nArray[10] |= (byte)(++n) << 24 & 0xFF000000
+    let np = (n.wrapping_add(1)) as i8 as i32;
+    r[10] |= np.wrapping_shl(24) & (0xFF000000u32 as i32);
 }
 
 /// `c.d`'s entry guard: `((HG.f39l && HG.f40a > 17) || !HG.f39l) && !f221q &&
@@ -464,4 +929,225 @@ fn paint_tile_cell(
     cgfx.clip_rect(i8, i9, tw, th);
     cgfx.draw_image(page, i8.wrapping_sub(i11), i9.wrapping_sub(i12), TOP_LEFT);
     cgfx.set_clip(cx, cy, cw, ch);
+}
+
+#[cfg(test)]
+mod tests {
+    //! Hermetic proofs (R3) for the increment-20 render port: the z-sort orders
+    //! entities by depth, `render_entity` paints a sprite-path entity's frame (and
+    //! does NOT when hidden or when a non-identity transform gates the blit), and
+    //! `render_tile` paints the identity elevated tile (and gates the flip blits).
+    //! Synthetic data only — no `_originals`; the private z-sort helpers are reached
+    //! because these live in the module.
+
+    use super::*;
+    use crate::class_init_all;
+    use crate::game::EntitySource;
+    use gothic_me::Image;
+
+    const GREEN: u32 = 0xFF00_FF00;
+    const WHITE: u32 = 0xFFFF_FFFF; // Image::create_mutable's unpainted fill.
+
+    fn green_sprite(w: i32, h: i32) -> Image {
+        Image::from_argb(w, h, vec![GREEN; (w * h) as usize])
+    }
+
+    /// A minimal world with one decoded sprite (id `sprite`) available as a solid
+    /// green `w×h` page + a single-frame region table, so the entity blit paints.
+    fn world_with_sprite(sprite: i32, w: i32, h: i32) -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+        g.world.tile_w = 16;
+        g.world.tile_h = 16;
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.level_origin = 0;
+        g.canvas.camera_x = 0;
+        g.canvas.camera_y = 0;
+        g.canvas.frame_counter = 0;
+
+        let slots = 273usize;
+        g.canvas.sprite_meta = vec![0i16; slots * 11];
+        g.canvas.sprite_frames = vec![None; slots];
+        g.canvas.sprite_regions = vec![None; slots];
+        // Atlas grid: 1 col × 1 row so the frame src rect is the whole page.
+        g.canvas.sprite_meta[(sprite * 11 + 5) as usize] = 1;
+        g.canvas.sprite_meta[(sprite * 11 + 6) as usize] = 1;
+        g.canvas.sprite_frames[sprite as usize] = Some(vec![Some(green_sprite(w, h))]);
+        // Region row (stride 7): id, srcx, srcy, w, h, offx, offy.
+        g.canvas.sprite_regions[sprite as usize] =
+            Some(vec![sprite as i16, 0, 0, w as i16, h as i16, 0, 0]);
+        g
+    }
+
+    fn count(img: &Image, c: u32) -> usize {
+        img.pixels().iter().filter(|&&p| p == c).count()
+    }
+
+    /// A plain (flag-0) entity at tile `(0, y_tile)`; its depth key is
+    /// `entity_point[1] = (y_tile << 12) + 2048`.
+    fn plain_entity(y_tile: i32) -> Vec<i32> {
+        let mut r = vec![0i32; 12];
+        r[0] = y_tile << 16; // packed tile (x=0, y=y_tile)
+        r[1] = -1;
+        r[3] = 0;
+        r
+    }
+
+    #[test]
+    fn zsort_orders_entities_by_ascending_depth() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        // Five entities at tile-y 4,1,3,0,2 — inserted in that (unsorted) order.
+        let ys = [4i32, 1, 3, 0, 2];
+        g.canvas.placement_objects = ys.iter().map(|&y| plain_entity(y)).collect();
+        g.world.entities = (0..ys.len())
+            .map(|row| EntityRef {
+                src: EntitySource::Object,
+                row,
+            })
+            .collect();
+
+        let mut head = -1i32;
+        for n in 0..g.world.entities.len() as i32 {
+            link_set(&mut g, n, -1); // the grid walk's link reset (sort-next = -1)
+            if zsort_try_insert(&mut g, head, n, -1) {
+                head = n;
+            }
+        }
+
+        // Walk the sorted list; the depth keys must come out ascending.
+        let mut order = Vec::new();
+        let mut cur = head;
+        while cur != -1 {
+            let row = entity_row(&g, g.world.entities[cur as usize]).clone();
+            order.push(entity_depth_key(&g, &row));
+            cur = link_next(&g, cur);
+        }
+        let mut expected: Vec<i32> = ys.iter().map(|&y| (y << 12) + 2048).collect();
+        expected.sort();
+        assert_eq!(
+            order, expected,
+            "z-sort did not order the entities by ascending depth key"
+        );
+        assert_eq!(order.len(), ys.len(), "an entity was dropped from the list");
+    }
+
+    /// A creature/exit-class (`0x1000` → `def_w`) entity paints its sprite frame over
+    /// the background; the hidden flag (`0x100000`) suppresses it (proven-red); and a
+    /// non-identity facing transform (`col7`) gates the blit (the D38/D23 flip
+    /// boundary — the base identity orientation paints, a flipped one does not).
+    #[test]
+    fn render_entity_paints_the_sprite_and_gates_hidden_and_flipped() {
+        let sprite = 5i32;
+        // descriptor[1] = sprite id (low) | 0 (high); col4 index 0 into def_w.
+        let make = |col3: i32, col7: i32| -> (Game, EntityRef) {
+            let mut g = world_with_sprite(sprite, 16, 16);
+            let mut desc = vec![0i32; 6];
+            desc[1] = sprite; // low = sprite id, high = 0 (identity frame word)
+            desc[4] = 0; // depth bias
+            g.canvas.def_w = vec![desc];
+            let mut ent = vec![0i32; 12];
+            ent[3] = col3;
+            ent[4] = 0; // def_w index
+            ent[0] = 5 | (7 << 16); // packed tile (5, 7) — mid-screen at cam (0,0)
+            ent[7] = col7; // the blit transform (facing)
+            ent[10] = 0; // anim disarmed (anim_advance is a no-op)
+            g.canvas.placement_objects = vec![ent];
+            let er = EntityRef {
+                src: EntitySource::Object,
+                row: 0,
+            };
+            (g, er)
+        };
+
+        // Identity facing (col7 = 0): the sprite paints green.
+        let (mut g, er) = make(0x1000, 0);
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_entity(&mut g, &mut gfx, er, false);
+        }
+        let painted = count(&fb, GREEN);
+        assert!(
+            painted > 0,
+            "the identity-facing entity painted no sprite pixels"
+        );
+        assert!(
+            painted <= 16 * 16,
+            "the entity painted {painted} pixels — more than its 16×16 frame"
+        );
+
+        // Hidden flag (0x100000): nothing paints (proven-red for the whole block).
+        let (mut g, er) = make(0x1000 | 0x100000, 0);
+        let mut hidden = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut hidden);
+            render_entity(&mut g, &mut gfx, er, false);
+        }
+        assert_eq!(
+            count(&hidden, GREEN),
+            0,
+            "a hidden (0x100000) entity must paint nothing"
+        );
+        assert_eq!(
+            count(&hidden, WHITE),
+            240 * 320,
+            "the hidden frame must stay the unpainted background"
+        );
+
+        // Non-identity facing (col7 = 2): the flip blit is reference-gated (R10/D23);
+        // the base orientation is unmodeled, so nothing paints here — proving we do
+        // NOT guess flipped pixels.
+        let (mut g, er) = make(0x1000, 2);
+        let mut flipped = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut flipped);
+            render_entity(&mut g, &mut gfx, er, false);
+        }
+        assert_eq!(
+            count(&flipped, GREEN),
+            0,
+            "a non-identity transform must be reference-gated (no guessed flip pixels)"
+        );
+    }
+
+    /// `render_tile` paints the identity elevated tile (`by2 == 0`) and gates every
+    /// flip/rotate orientation (`by2 != 0`, the D38/D23 boundary).
+    #[test]
+    fn render_tile_paints_identity_and_gates_flips() {
+        let sprite = 5i32;
+        // level_origin high word = sprite id, so layer 1 draws sprite 5.
+        let mut g = world_with_sprite(sprite, 16, 16);
+        g.world.level_origin = (sprite << 16) | sprite;
+        // A 2×2 map; the raised cell at (1,1), layer 1: tile index 0 (by = 0 ≥ 0).
+        g.world.tile_map = vec![vec![0i32; 2]; 2];
+
+        // Identity (by2 = 0): the elevated tile paints.
+        g.world.tile_map[1][1] = 0; // layer-1 byte = 0, orientation nibble = 0
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_tile(&g, &mut gfx, 1, 1, 1);
+        }
+        assert!(
+            count(&fb, GREEN) > 0,
+            "the identity elevated tile painted nothing"
+        );
+
+        // Flip (orientation nibble 1 in the layer-1 high nibble, bits 24–27): gated.
+        g.world.tile_map[1][1] = 1 << 24;
+        let mut fb2 = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb2);
+            render_tile(&g, &mut gfx, 1, 1, 1);
+        }
+        assert_eq!(
+            count(&fb2, GREEN),
+            0,
+            "a flipped elevated tile must be reference-gated (no guessed pixels)"
+        );
+    }
 }

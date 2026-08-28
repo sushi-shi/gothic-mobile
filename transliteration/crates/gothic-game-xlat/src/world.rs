@@ -1822,6 +1822,39 @@ fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
     [k[2].wrapping_add(k[0]) >> 1, k[3].wrapping_add(k[1]) >> 1]
 }
 
+/// `a.a:([I[I)V` — an entity's fixed-point **render point** `[x, y, z]`: the
+/// `(x, y)` reference point via [`entity_point`] (`a.c`), plus the elevation `z`.
+/// Creatures/exit-class rows (`0x1000`) raise by `col6 * 4096`; every other entity
+/// stays ground-level (`z = 0`). The render (`render_entity`, `c.a([IZ)`) projects
+/// this into screen pixels as `x * a.i >> 12`, `(y - z) * a.i >> 12`.
+/// Numeric shape `[iand, imul]` (the `0x1000` flag test + the `col6 * 4096`).
+pub(crate) fn entity_project(row: &[i32]) -> [i32; 3] {
+    let p = entity_point(row);
+    let mut e = [p[0], p[1], 0];
+    if row[3] & 0x1000 != 0 {
+        e[2] = row[6].wrapping_mul(4096);
+    }
+    e
+}
+
+/// `a.c:([I)I` — an entity's **depth key** for the world z-sort. Creatures/exit-class
+/// rows (`0x1000`) key on their reference-point `y` ([`entity_point`]`[1]`) plus the
+/// descriptor's depth bias ([`entity_descriptor`]`[4]`); every other entity keys on
+/// the bottom edge of its bounding box ([`entity_bbox`]`[3]`, the `y1`). Smaller key
+/// = drawn first (farther back). Numeric shape `[iand, iadd]` (the flag test + the
+/// `y + bias` add).
+pub(crate) fn entity_depth_key(g: &Game, row: &[i32]) -> i32 {
+    if row[3] & 0x1000 != 0 {
+        let t = entity_point(row); // a.c(nArray, t)
+        let n = t[1];
+        // c.a(nArray) — the descriptor is always present for a 0x1000 row (def_w).
+        let desc = entity_descriptor(g, row).expect("0x1000 entity has a def_w descriptor");
+        return n.wrapping_add(desc[4]);
+    }
+    let v = entity_bbox(g, row); // a.d(nArray, v)
+    v[3]
+}
+
 /// `a.a:([I[I)Z` (jadx `m33a`) — do bounding boxes `a` and `b` overlap (inclusive)?
 fn bbox_intersect(a: &[i32; 4], b: &[i32; 4]) -> bool {
     a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1]
