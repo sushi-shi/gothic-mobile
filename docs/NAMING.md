@@ -447,6 +447,29 @@ Port bottom-up so a callee is always already ported; consult
   are gone, leaving the single live `s:[[I` owner `quest_table` untouched.
   `validate_symbols --check` = **534** named members (was 535 after inc-35-A EQUIP;
   one removed member).
+- **Increment 36-A — the EXAMINE item-DETAIL screen (menu 24).** `menu_action` case
+  27 (`HG.q:(I)V`) now pushes the screen stack and enters menu 24 (`set_menu_state(24)`),
+  retiring the inc-35-A EXAMINE boundary. Four menu-24 methods were **pre-mapped** and are
+  now ported (Rust names ALIGNED to the `symbols.toml` semantics, the inc-31 convention):
+  `build_item_detail_page` (`HG.f:(I)V` — the per-flag detail builder), `append_info_lines`
+  (`HG.a:(String,String,Z)V` — one word-wrapped label/value line via the ported `word_wrap`),
+  `build_item_compare_lines` (`HG.a:([I[I)V` — the weapon/armour stat-delta-vs-equipped), and
+  `format_signed_delta` (`HG.b:(I)String` — the `" (+N)"`/`" (N)"` suffix); `entity_value`
+  (`a.a:([I)I`) was also pre-mapped. Three NEW `symbols.toml` members (MEDIUM): the paint
+  `paint_detail_lines` (`HG.a:(Graphics,I)I`) and two fields resolved by **`javap -p HG`**:
+  `info_value_cursor` (`HG.b:I`, jadx `f31b`, `<clinit>` -1 — the highlighted value-line
+  cursor, a NEW `GameShell` owner) and `screen_tabs_visible` (`HG.d:Z`, jadx `f27d` —
+  **promoting the EXISTING inc-30 D49 owner** to `symbols.toml`). The inc-35-A note's
+  `f31b`/`f27d` "two new fields" resolves to **one new + one existing** owner (R4, no
+  mirrors); `f26d`/`f32b`/`f29a`/`f30b` are the existing `info_title`/`info_subject_item`/
+  `info_lines`/`info_values`. The `HG.c:[I` modifier scratch (`f33c`) is modelled call-local
+  (R4, no cross-call state). `c.m64a` (the `build_item_compare_lines` requirement gate) is the
+  SAME method as `item_requirement_met` (`c.a:([I)Z`, CFR confirms one `boolean a(int[])`).
+  `validate_symbols --check` = **537** named members. **Boundary retired:** EXAMINE →
+  menu 24. **Still a sub-boundary:** the WEAPON combat-stat cluster inside
+  `build_item_compare_lines` (`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/
+  `a(IIII)`) — the armour half is ported; weapon deferred to inc-37. The `f26d` title
+  chrome render rides the inc-30 collapsed header sub-chrome (D50).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

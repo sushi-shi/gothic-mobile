@@ -289,11 +289,11 @@ pub fn build_inventory_menu(g: &mut Game) {
     }
 }
 
-/// `HG.b:(I)Ljava/lang/String;` (jadx `HG.m15b`) — `info_delta_suffix`. The
+/// `HG.b:(I)Ljava/lang/String;` (jadx `HG.m15b`) — `format_signed_delta`. The
 /// parenthesised signed delta appended to an item-detail stat value: `" (+N)"` for a
 /// non-negative delta, `" (N)"` (the minus sign is part of the number) for a negative
-/// one. Reached only by [`append_info_lines`]. Shape `[]` (pure string build).
-fn info_delta_suffix(i2: i32) -> String {
+/// one. Reached only by [`build_item_compare_lines`]. Shape `[]` (pure string build).
+fn format_signed_delta(i2: i32) -> String {
     if i2 < 0 {
         format!(" ({i2})")
     } else {
@@ -302,7 +302,7 @@ fn info_delta_suffix(i2: i32) -> String {
 }
 
 /// `HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V` (jadx `HG.a(String,String,Z)`) —
-/// `append_info_line`. Append one label/value line to the item-DETAIL panel's two
+/// `append_info_lines`. Append one label/value line to the item-DETAIL panel's two
 /// parallel columns ([`crate::game::GameShell::info_lines`] = `HG.a:Vector` = the label
 /// column `f29a`, [`crate::game::GameShell::info_values`] = `HG.b:Vector` = the value
 /// column `f30b`). The label is word-wrapped ([`crate::shell_text::word_wrap`], the
@@ -313,10 +313,10 @@ fn info_delta_suffix(i2: i32) -> String {
 /// wrap is taller than the label-only wrap. When `z2`, the just-added value line becomes
 /// the highlighted cursor ([`crate::game::GameShell::info_value_cursor`] = `f31b`). Shape
 /// (R8) `[isub, isub]` (the width, and `f31b = f30b.size() - 1`).
-pub fn append_info_line(g: &mut Game, str1: &str, str2: &str, z2: bool) {
+pub fn append_info_lines(g: &mut Game, str1: &str, str2: &str, z2: bool) {
     // int i2 = n - 16;  Font font = c.f100a[2];
     let i2 = g.shell.menu_layout_w.wrapping_sub(16);
-    let font = g.canvas.fonts[2].expect("append_info_line: font slot 2 (c.f100a[2]) is null");
+    let font = g.canvas.fonts[2].expect("append_info_lines: font slot 2 (c.f100a[2]) is null");
     // String[] strArrA = str2.length() > 0 ? a(str+" "+str2, ...) : a(str, ...);
     let combined;
     let arr = if !str2.is_empty() {
@@ -353,7 +353,7 @@ pub fn append_info_line(g: &mut Game, str1: &str, str2: &str, z2: bool) {
     }
 }
 
-/// `HG.a:([I[I)V` (jadx `HG.a(int[],int[])`) — `append_info_lines`. The weapon/armour
+/// `HG.a:([I[I)V` (jadx `HG.a(int[],int[])`) — `build_item_compare_lines`. The weapon/armour
 /// item-detail STAT-DELTA-vs-equipped comparison, appended to the detail panel (`item`
 /// = the EXAMINE subject slot `f32b`, `def` = its `entity_descriptor` row `iArrA`). In
 /// order: (1) for a weapon (64) or armour (128) whose use REQUIREMENT is unmet
@@ -374,7 +374,7 @@ pub fn append_info_line(g: &mut Game, str1: &str, str2: &str, z2: bool) {
 /// combat math — recorded as a boundary, so this builds the ARMOUR half end to end and
 /// panics if given a weapon (deferred to inc-37). R8: the shared requirement/modifier
 /// arithmetic (widen-before-op shorts, `wrapping_*`) is transliterated exactly.
-pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
+pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
     // boolean z2 = true;
     let mut z2 = true;
     // if ((iArr[3] & 64) != 0 || (iArr[3] & 128) != 0) { requirement gate }
@@ -384,12 +384,12 @@ pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
         z2 = met;
         if !met {
             let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 292));
-            append_info_line(g, &hdr, "", false);
+            append_info_lines(g, &hdr, "", false);
             // a(m9a(64 + (short)(iArr2[10] & 65535)), "" + (short)((iArr2[10] & -65536) >> 16), true);
             let kind = (def[10] & 0xFFFF) as i16 as i32;
             let val = ishr(def[10] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
             let label = crate::shell_localization::localized_text(g, 64i32.wrapping_add(kind));
-            append_info_line(g, &label, &format!("{val}"), true);
+            append_info_lines(g, &label, &format!("{val}"), true);
         }
     }
     // The seven-entry modifier scratch (the `c` static int[7] `f33c`, cleared before use;
@@ -415,16 +415,16 @@ pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
     }
     if i2 != 0 {
         let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 60));
-        append_info_line(g, &hdr, "", false);
+        append_info_lines(g, &hdr, "", false);
         for entry in scratch {
             if entry != -1 {
                 let stat = (entry & 0xFFFF) as i16 as i32;
                 let mag = ishr(entry & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
                 let label = crate::shell_localization::localized_text(g, 29i32.wrapping_add(stat));
                 if mag < 0 {
-                    append_info_line(g, &label, &format!("{mag}"), false);
+                    append_info_lines(g, &label, &format!("{mag}"), false);
                 } else {
-                    append_info_line(g, &label, &format!("+{mag}"), false);
+                    append_info_lines(g, &label, &format!("+{mag}"), false);
                 }
             }
         }
@@ -432,7 +432,7 @@ pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
     // WEAPON (64) combat-stat cluster — a documented SUB-BOUNDARY (deep combat math).
     if (item[3] & 64) != 0 {
         boundary!(
-            "append_info_lines: weapon combat-stat cluster (c.l/m102a/c(III)/m104a/v/m107c/o/n/k/a(IIII)) — deep combat math, deferred to inc-37"
+            "build_item_compare_lines: weapon combat-stat cluster (c.l/m102a/c(III)/m104a/v/m107c/o/n/k/a(IIII)) — deep combat math, deferred to inc-37"
         )
     }
     // ARMOUR (128): the armour/protection value + delta vs the currently-worn armour.
@@ -448,19 +448,19 @@ pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
         let i9 = g.canvas.player_state[27]; // armour with the worn item
         let i10 = g.canvas.player_state[28]; // protection with the worn item
         let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 68));
-        append_info_line(g, &hdr, "", false);
+        append_info_lines(g, &hdr, "", false);
         let armour_label = crate::shell_localization::localized_text(g, 47);
-        append_info_line(
+        append_info_lines(
             g,
             &armour_label,
-            &format!("{i7}{}", info_delta_suffix(i7.wrapping_sub(i9))),
+            &format!("{i7}{}", format_signed_delta(i7.wrapping_sub(i9))),
             false,
         );
         let prot_label = crate::shell_localization::localized_text(g, 70);
-        append_info_line(
+        append_info_lines(
             g,
             &prot_label,
-            &format!("{i8}{}", info_delta_suffix(i8.wrapping_sub(i10))),
+            &format!("{i8}{}", format_signed_delta(i8.wrapping_sub(i10))),
             false,
         );
         if z2 {
@@ -470,12 +470,12 @@ pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
                 "\n{}",
                 crate::shell_localization::localized_text(g, 64i32.wrapping_add(kind))
             );
-            append_info_line(g, &rlabel, &format!("{val}"), false);
+            append_info_lines(g, &rlabel, &format!("{val}"), false);
         }
     }
 }
 
-/// `HG.f:(I)V` (jadx `HG.f(int)`) — `item_detail_builder`. The menu-24 (item-DETAIL)
+/// `HG.f:(I)V` (jadx `HG.f(int)`) — `build_item_detail_page`. The menu-24 (item-DETAIL)
 /// CONTENT builder: rebuild the detail panel's label/value lines
 /// ([`crate::game::GameShell::info_lines`]/[`info_values`]) for the EXAMINE subject item
 /// ([`crate::game::GameShell::info_subject_item`], `HG.b:[I` = `f32b`), set the panel
@@ -484,18 +484,18 @@ pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
 /// (`screen_tabs_visible = false`, `f27d`), and — by the item's flag bits (`item[3]`) —
 /// emit the per-category lines: a WEAPON (64) / ARMOUR (128) / two-hand (8192) item shows
 /// its type name, its value ([`crate::world::entity_value`], `m9a(252)`), and the
-/// [`append_info_lines`] stat cluster; a rune/spell (256) shows its attribute bonus and
+/// [`build_item_compare_lines`] stat cluster; a rune/spell (256) shows its attribute bonus and
 /// value; a scroll (1024) / potion (512) shows its type name. Reached from `menu_layout`
 /// case 24. The WEAPON stat cluster is a documented sub-boundary (see
-/// [`append_info_lines`]). Shape `[iand, iadd, iand, iand, iand, iadd, iand, iadd, iand]`.
-pub fn item_detail_builder(g: &mut Game, _i2: i32) {
+/// [`build_item_compare_lines`]). Shape `[iand, iadd, iand, iand, iand, iadd, iand, iadd, iand]`.
+pub fn build_item_detail_page(g: &mut Game, _i2: i32) {
     g.shell.info_lines.clear(); // f29a.removeAllElements()
     g.shell.info_values.clear(); // f30b.removeAllElements()
     let subject = g
         .shell
         .info_subject_item
         .clone()
-        .expect("item_detail_builder: info_subject_item (f32b) is null (Java NPE)");
+        .expect("build_item_detail_page: info_subject_item (f32b) is null (Java NPE)");
     // f26d = a.m50a(f32b);  (info_title = entity_display_name(subject))
     g.shell.info_title = entity_display_name(g, &subject);
     g.shell.info_value_cursor = -1; // f31b = -1
@@ -503,58 +503,58 @@ pub fn item_detail_builder(g: &mut Game, _i2: i32) {
                                          // int[] iArrA = c.a(f32b);  (entity_descriptor)
     let def = crate::world::entity_descriptor(g, &subject)
         .cloned()
-        .expect("item_detail_builder: subject (f32b) has no def row (Java NPE on iArrA)");
+        .expect("build_item_detail_page: subject (f32b) has no def row (Java NPE on iArrA)");
     let flags = subject[3];
     if (flags & 64) != 0 {
         // WEAPON
         let type_label = crate::shell_localization::localized_text(g, def[15].wrapping_add(73));
-        append_info_line(g, &type_label, "", false);
+        append_info_lines(g, &type_label, "", false);
         let val = crate::world::entity_value(g, &subject);
         let value_label = crate::shell_localization::localized_text(g, 252);
-        append_info_line(g, &value_label, &format!("{val}"), false);
-        append_info_lines(g, &subject, &def);
+        append_info_lines(g, &value_label, &format!("{val}"), false);
+        build_item_compare_lines(g, &subject, &def);
         return;
     }
     if (flags & 128) != 0 {
         // ARMOUR
         let val = crate::world::entity_value(g, &subject);
         let value_label = crate::shell_localization::localized_text(g, 252);
-        append_info_line(g, &value_label, &format!("{val}"), false);
-        append_info_lines(g, &subject, &def);
+        append_info_lines(g, &value_label, &format!("{val}"), false);
+        build_item_compare_lines(g, &subject, &def);
         return;
     }
     if (flags & 8192) != 0 {
         // two-hand / bow
         let type_label = crate::shell_localization::localized_text(g, 77i32.wrapping_add(def[10]));
-        append_info_line(g, &type_label, "", false);
+        append_info_lines(g, &type_label, "", false);
         let val = crate::world::entity_value(g, &subject);
         let value_label = crate::shell_localization::localized_text(g, 252);
-        append_info_line(g, &value_label, &format!("{val}"), false);
-        append_info_lines(g, &subject, &def);
+        append_info_lines(g, &value_label, &format!("{val}"), false);
+        build_item_compare_lines(g, &subject, &def);
     } else if (flags & 256) != 0 {
         // rune / spell
         let type_label = crate::shell_localization::localized_text(g, def[0].wrapping_add(1));
-        append_info_line(g, &type_label, "", false);
+        append_info_lines(g, &type_label, "", false);
         if def[3] != 0 {
             let stat_label =
                 crate::shell_localization::localized_text(g, 29i32.wrapping_add(def[6]));
             if def[3] > 0 {
-                append_info_line(g, &stat_label, &format!("+{}", def[3]), false);
+                append_info_lines(g, &stat_label, &format!("+{}", def[3]), false);
             } else {
-                append_info_line(g, &stat_label, &format!("{}", def[3]), false);
+                append_info_lines(g, &stat_label, &format!("{}", def[3]), false);
             }
         }
         let val = crate::world::entity_value(g, &subject);
         let value_label = crate::shell_localization::localized_text(g, 252);
-        append_info_line(g, &value_label, &format!("{val}"), false);
+        append_info_lines(g, &value_label, &format!("{val}"), false);
     } else if (flags & 1024) != 0 {
         // scroll
         let type_label = crate::shell_localization::localized_text(g, def[10]);
-        append_info_line(g, &type_label, "", false);
+        append_info_lines(g, &type_label, "", false);
     } else if (flags & 512) != 0 {
         // potion
         let type_label = crate::shell_localization::localized_text(g, def[3]);
-        append_info_line(g, &type_label, "", false);
+        append_info_lines(g, &type_label, "", false);
     }
 }
 
@@ -694,7 +694,7 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
             g.shell.menu_flags |= 8; // v |= 8
             boundary!("menu_layout case 23: i content builder")
         }
-        24 => item_detail_builder(g, s2 as i32), // f((int) s2)
+        24 => build_item_detail_page(g, s2 as i32), // f((int) s2)
         25 => {
             g.shell.menu_flags |= 4; // v |= 4
             boundary!("menu_layout case 25: k content builder")
@@ -1277,7 +1277,7 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         // case 27 — EXAMINE: open the item-DETAIL screen (menu 24). Push the current
         // screen (`current_menu_id`, `menu_selected_index`) onto the back-stack and enter
         // menu 24 (`set_menu_state(24)` → `build_menu_strings` → `menu_layout` case 24 →
-        // `item_detail_builder`). Same push+enter shape as a `select_menu_row` submenu row
+        // `build_item_detail_page`). Same push+enter shape as a `select_menu_row` submenu row
         // (100/107). The subject item is `info_subject_item` (`HG.b:[I`), already resolved
         // by `c.Y`'s EXAMINE arm (`resolve_selected_item`) before this dispatch.
         27 => {

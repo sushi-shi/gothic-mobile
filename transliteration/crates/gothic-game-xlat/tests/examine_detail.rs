@@ -11,14 +11,14 @@
 //! `menu_action(27)` pushes the screen stack and enters **menu 24, the item-DETAIL
 //! screen** (`set_menu_state(24)` → `build_menu_strings` → `menu_layout` case 24 →
 //! `item_detail_builder` = `HG.f`), which builds the detail lines
-//! (`append_info_line` / `append_info_lines`) and the panel title from the ONE owner,
+//! (`append_info_lines` / `build_item_compare_lines`) and the panel title from the ONE owner,
 //! and `paint_menu` (`HG.m26a`) renders them via the type-108 row → `paint_detail_lines`.
 //!
 //! Assertions (R3, proven RED on a perturbation — see the negative control below):
 //! * EXAMINE enters menu state **24** (the core of the increment);
 //! * the panel TITLE (`info_title` = `HG.d` = `f26d`) is the item's localized display
 //!   name (`entity_display_name` = `a.m50a`);
-//! * the ARMOUR **stat-delta-vs-equipped** line (`append_info_lines`): the armour value
+//! * the ARMOUR **stat-delta-vs-equipped** line (`build_item_compare_lines`): the armour value
 //!   `m9a(47)` reads the flat bonus over the ONE owner and its delta vs the (empty)
 //!   worn slot is exactly `+bonus` (`info_delta_suffix` = `m15b`), and the protection
 //!   line `m9a(70)` likewise;
@@ -29,9 +29,10 @@
 //! Two perturbations were each run once to confirm this gate can FAIL:
 //! 1. neuter `menu_action` case 27 to `set_menu_state(19)` instead of `24` → the
 //!    `current_menu_id == 24` assert fires (`19 != 24`);
-//! 2. neuter the armour arm of `append_info_lines` (skip `apply_item_stat_effect`, so
+//! 2. neuter the armour arm of `build_item_compare_lines` (skip `apply_item_stat_effect`, so
 //!    `i7 == 0` and the delta is `+0`) → the armour stat-delta assert fires
 //!    (`0 (+0)` != the expected `bonus (+bonus)`).
+//!
 //! Both were reverted; the committed tree is clean.
 //!
 //! Reads content from `_originals` via `unzip -p`; FAILS loudly if absent.
@@ -204,7 +205,7 @@ fn count_color(img: &Image, c: u32) -> usize {
     img.pixels().iter().filter(|&&p| p == c).count()
 }
 
-/// The armour value line's expected value string, exactly as `append_info_lines` builds
+/// The armour value line's expected value string, exactly as `build_item_compare_lines` builds
 /// it: `"<value><info_delta_suffix(delta)>"`, with the base stat 0 so value == delta ==
 /// bonus.
 fn expected_stat_value(bonus: i32) -> String {
@@ -276,7 +277,7 @@ fn examine_armour_opens_the_menu_24_detail_screen_with_name_and_stat_delta() {
         "the detail title is not the localized item name"
     );
 
-    // 3. the ARMOUR stat-delta-vs-equipped lines (append_info_lines over the one owner).
+    // 3. the ARMOUR stat-delta-vs-equipped lines (build_item_compare_lines over the one owner).
     let armour_label = localized_text(&mut g, 47); // m9a(47) — the armour stat label
     let armour_idx = g
         .shell
@@ -307,7 +308,7 @@ fn examine_armour_opens_the_menu_24_detail_screen_with_name_and_stat_delta() {
     assert_eq!(
         (g.canvas.player_state[27], g.canvas.player_state[28]),
         (0, 0),
-        "append_info_lines did not revert the one owner after the stat probe"
+        "build_item_compare_lines did not revert the one owner after the stat probe"
     );
 
     // 4. the detail screen PAINTS the value column, load-bearing on info_values (R3).

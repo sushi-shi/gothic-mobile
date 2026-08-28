@@ -2889,6 +2889,82 @@ with the stat-delta comparison and word-wrap as sub-boundaries if still deep. (T
 EQUIP-key `menu_action(13|22)` and DROP `menu_action(15)` remain the world-entity
 drop/materialize + trade boundaries, `c.a:(IIIZZ)I` and friends — separate future work.)
 
+## Increment 36-A (Phase 3)
+
+**THE EXAMINE ITEM-DETAIL SCREEN (menu 24) — retiring the inc-35-A EXAMINE boundary.**
+Increment 35-A ported EQUIP and left EXAMINE a precise boundary: EXAMINE (device action
+112 → `menu_action(27)`) opens **menu 24, the item-DETAIL screen** (`HG.f`). This
+increment ports it end to end over the ONE inventory/`player_state` owner — pressing
+EXAMINE on an item opens the detail screen with the item's localized name and its
+stat-delta-vs-equipped lines.
+
+### `menu_action` case 27 + the menu-24 chain (`shell_menu.rs`)
+
+| Method | Obf | jadx | Ported fn | Notes |
+| --- | --- | --- | --- | --- |
+| EXAMINE dispatch | `HG.q:(I)V` case 27 | `q` | `menu_action` case 27 | push `(current_menu_id, menu_selected_index)`, `set_menu_state(24)`. Retires the inc-35-A boundary. |
+| menu-24 content builder | `HG.f:(I)V` | `f` | `build_item_detail_page` | title = `entity_display_name(info_subject_item)`; per-flag lines. Wired into `menu_layout` case 24. |
+| one label/value line | `HG.a:(String,String,Z)V` | `a` | `append_info_lines` | word-wraps the label (the already-ported `word_wrap`, `HG.a:(String,Font,II)[String`) into `info_lines`/`info_values`; `z2` sets `info_value_cursor`. |
+| weapon/armour stat-delta | `HG.a:([I[I)V` | `a` | `build_item_compare_lines` | requirement (`item_requirement_met`, the `c.m64a` call site) + modifier + **armour** delta lines. **Weapon combat cluster a sub-boundary (see below).** |
+| signed delta suffix | `HG.b:(I)Ljava/lang/String;` | `m15b` | `format_signed_delta` | `" (+N)"` / `" (N)"`. |
+| item value | `a.a:([I)I` | `m51a` | `entity_value` (`world.rs`) | base `def[4]` + affix markup. |
+| detail-line paint | `HG.a:(Graphics,I)I` | `a` | `paint_detail_lines` (`shell_paint.rs`) | draws `info_lines`/`info_values` (label LEFT / value RIGHT), value in `color_palette[16]` at the `info_value_cursor` else `[5]`. Wired into `paint_menu` + `measure_menu_height` case 108. |
+
+### The R4 field identities (resolved via `javap -p HG`)
+
+The inc-35-A note flagged `f31b`/`f27d` as two NEW `GameShell` fields. The bytecode
+descriptors resolve them to ONE new owner and one EXISTING owner (R4 — no mirrors):
+
+| jadx | Descriptor | Owner | Status |
+| --- | --- | --- | --- |
+| `f31b` | `HG.b:I` | `info_value_cursor` | **NEW** — the highlighted value-line cursor (`<clinit>` -1). |
+| `f27d` | `HG.d:Z` | `screen_tabs_visible` | **EXISTING** (inc-30, D49) — the tab-strip flag. `build_item_detail_page` sets it `false`. |
+| `f26d` | `HG.d:String` | `info_title` | EXISTING — the panel title. |
+| `f32b` | `HG.b:[I` | `info_subject_item` | EXISTING — the EXAMINE subject. |
+| `f29a`/`f30b` | `HG.a`/`HG.b:Vector` | `info_lines`/`info_values` | EXISTING (reserved) — first populated this increment. |
+| `f33c` | `HG.c:[I` | (call-local `[i32;7]`) | the modifier scratch, cleared before use — no cross-call state (R4). |
+
+Note (D49 correction): `f27d`'s `<clinit>` value is `true` (jadx `= true`), not the
+`false` the inc-30 owner defaults to — but the value is **unobserved**: every framed
+screen (ids 18..=26) sets `screen_tabs_visible` explicitly before paint, and the main menu
+(id 0) uses a different paint path (`paint_menu_background`), so the two are behaviorally
+equivalent. Left as-is (out of this increment's scope; noted for a future faithfulness
+pass). `f31b`/`f27d` are promoted to `symbols.toml` this increment; the four menu-24
+methods and `entity_value` were pre-mapped (Rust names aligned to the symbols semantics,
+the inc-31 convention).
+
+### Left as a sub-boundary — the WEAPON combat-stat cluster (recommended inc-37)
+
+`build_item_compare_lines`'s ARMOUR (`0x80`) half is ported end to end (the armour /
+protection value + delta vs the worn armour, over the one owner via `apply_equip_effect` +
+`apply_item_stat_effect`). The WEAPON (`0x40`) half is the deep combat-math cluster
+(`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/`a(IIII)`) — a `boundary!` inside the
+weapon arm, so `build_item_detail_page`'s weapon branch reaches it while the armour/rune/
+scroll/potion branches render fully. **Inc-37 recommendation:** port that combat cluster to
+retire the weapon stat-delta (the same math the HUD/attack path will need), then EXAMINE a
+weapon end to end. (The **title render** — `f26d` painted by `paint_screen_chrome`'s
+`c.a(HG.d,2,2,graphics)` — rides the inc-30 collapsed header sub-chrome (D50); the name is
+resolved into `info_title` here, its chrome render is a separate pre-existing boundary.)
+
+### Increment 36-A verification
+
+- **The headline** (`tests/examine_detail.rs`, real `_originals`): boot in-game, give a
+  fresh character a real clean ARMOUR (`def_p`, flag `0x80`, effects 5..=9 empty, bonus
+  11..=13 non-zero), open the inventory, press EXAMINE (112) through the real `c.Y`
+  controller (`process_input_actions` → `menu_action(27)`). Asserts: menu state becomes
+  **24**; `info_title` == the localized item name (`entity_display_name`); the armour
+  (`m9a(47)`) and protection (`m9a(70)`) stat-delta values are `<value> (+<bonus>)` over the
+  one owner; the temp-equip probe reverts `w[27]`/`w[28]` exactly; and the detail screen
+  PAINTS value ink (`color_palette[5]`) load-bearing on `info_values` (blanking them paints
+  strictly less).
+- **R3 negative control** proven RED twice, then reverted (tree clean): (1) `menu_action`
+  case 27 → `set_menu_state(19)` fires the `== 24` assert (`19 != 24`); (2) skipping the
+  armour `apply_item_stat_effect` yields `"0 (+5)"` vs the expected `"5 (+5)"`.
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**537** members, incl. the
+  three new `paint_detail_lines`/`info_value_cursor`/`screen_tabs_visible`),
+  `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
