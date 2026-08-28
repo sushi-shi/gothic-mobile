@@ -1196,6 +1196,12 @@ semantic = "entities"
 evidence = "the master entity table built by build_entity_table from c.* arrays; a.d[i] is entity i, e.g. col 3 = flags, col 1 = link; indexed all over HG/c."
 confidence = "high"
 [[classes.a.field]]
+obf = "e"
+descriptor = "I"
+semantic = "door_facing"
+evidence = "the door-facing override (<clinit> init -1). The trigger-script facing opcode 46 (run_script_action) is its one writer; teleport_player (c.m71f) is its one reader: if (a.e >= 0) { w[30] = a.e; a.e = -1; }. Distinct static from the method a.e (read_def_u) and the a.e:[[I def table (obf collision)."
+confidence = "high"
+[[classes.a.field]]
 obf = "b"
 descriptor = "[[I"
 semantic = "tile_map"
@@ -2158,6 +2164,12 @@ descriptor = "[[I"
 semantic = "triggers"
 evidence = "the trigger/event table (region enter/leave/inside and exact triggers) scanned by dispatch_trigger."
 confidence = "medium"
+[[classes.c.field]]
+obf = "s"
+descriptor = "[[I"
+semantic = "quest_table"
+evidence = "the quest/journal state table (new int[19][4]) allocated by alloc_core_arrays (c.z); the trigger-script quest opcodes 80 (start/advance an objective) and 81 (complete it) are its one writer. Row cols: [0] low-short status (0/1/2), high-short objective id; [1] current value; [2] span. The 2-D access s[n][col] pins it apart from the obf-collided c.s:[I (enemies_killed_mask) and the c.s:I / c.s:Z scalars."
+confidence = "high"
 
 # --- fields: input ---------------------------------------------------------
 [[classes.c.field]]
