@@ -2503,6 +2503,80 @@ Newly in `symbols.toml` (**528** members): `choice_append`, `choice_append_strin
   `fmt --check`, `numeric-shape`, `symbols` (528), `originals-verify`, `native-smoke`,
   `first-ingame-frame` all green.
 
+## Increment 33 (Phase 3)
+
+**THE CAMPAIGN-TRIGGER OPCODES — a scripted trigger advances the story.** Increments
+29/30/32 built the interpreter's control flow, globals, flags, trigger toggles,
+dialogue, inventory queries, and choices. This increment ports the CAMPAIGN-DRIVING
+opcodes — the ones that change the level, grant rewards, and flag quests — over the
+already-ported subsystems, retiring each `script_opcode_boundary` as its subsystem
+lands.
+
+### `run_script_action` — the campaign opcodes (`canvas.rs`)
+
+| Opcodes | Action | Status |
+| --- | --- | --- |
+| 45 | MAP TELEPORT — `dispatch_trigger(10,…,true)` leave-triggers + `configure_map_load` + arm the load task, end the script | **ported** |
+| 46 | player FACING — `w[30] = n4` + the `a.e` door-facing override the next map's spawn consumes | **ported** |
+| 48 | entity col-12 low-short reset (`q[n4][12] &= 0xFFFF0000 \| 0xFFFF`) | **ported** |
+| 64/65 | REWARD / debit a player stat over the one `player_state` owner (`apply_stat_delta`) | **ported** |
+| 80/81 | QUEST objective start/advance / complete over the one `quest_table` owner (`c.s:[[I`, R6) | **ported** |
+| 39/40/42/43/44/47/74 | entity SPAWN/despawn/move sim | boundary |
+| 66/67 | give / has-item (deep `c.b:(I[I)Z` add over the instance tables + `a.d` link) | boundary |
+| 54 | LP-training (deep reward/item tables) | boundary |
+| 75 | quest-objective HUD marker (`c.f`/`c.g` region + the obf-collided `Q`) | boundary |
+| 41 | travel-confirm box (String message-box variant + `menu_action` 100/102 resume — UNBLOCKED by 45's subsystem, still a boundary) | boundary |
+
+The whole operand-DECODE switch was already ported (inc-29), so every boundaried
+opcode still decodes correctly before its precise panic.
+
+### The clock threaded through `dispatch_trigger`
+
+Opcode 45 fires the type-10 map-leave triggers with `bl = true` — the immediate inline
+`run_script_action`, which needs the injected `Clock` (the conversation grace timer).
+[`dispatch_trigger`] gained a `clock` parameter (retiring its inc-24 `bl=true`
+boundary); the parameter is threaded through `player_move_tick` (`c.Z`) and the
+`world_step` (`c.ag` case 6) call site. The movement post-move scans still pass
+`bl = false`, so the clock is unused on that path, but the signature must carry it (a
+strict-transliteration shape — the `#[allow(clippy::too_many_arguments)]` documents
+the 8-arg arity as `c.a:(IIIIIZ)Z` + the injected clock).
+
+### New owner fields (behavioral homes, D-note, not `symbols.toml`)
+
+- `World::door_facing` (`a.e: I`, `<clinit>` init -1) — the DOOR-FACING override.
+  Opcode 46 is its writer; `teleport_player` (`c.m71f`) is its ONE reader
+  (`if (a.e >= 0) { w[30] = a.e; a.e = -1; }`) — the inc-23 **D28 collapse of that
+  read is retired** so the owner is not a write-only mirror (R4). DISTINCT static from
+  the method `a.e` and the `a.e: [[I` def table (obf collision).
+- `GameCanvas::quest_table` (`c.s: [[I`, `new int[19][4]`) — the QUEST/journal state,
+  now allocated in `alloc_core_arrays` (`c.z`, retiring its inc-24 "unmodeled" note).
+  Opcodes 80/81 are its ONE writer (R6, no runtime overlay). Row cols: `[0]` low-short
+  status (0 none / 1 active / 2 done), high-short objective id; `[1]` current value;
+  `[2]` span. DISTINCT `int[][]` static from `c.s:[I` (`enemies_killed_mask`) and the
+  `c.s:I`/`c.s:Z` scalars — the 2-D access pins it.
+
+### Increment 33 verification
+
+- **THE CAMPAIGN-TRIGGER HEADLINE (real `_originals`)** `tests/campaign_trigger.rs`
+  `a_trigger_script_rewards_flags_a_quest_and_changes_the_map`: a real New-Game
+  character standing on the real map-71 build runs the script `[64 reward+25,
+  80 quest-3-start, 45 teleport→map 5]` through the TRUE dispatch (`run_scripts` →
+  `run_script_action`). Observed: gold **50→75** (reward over the one `player_state`
+  owner), quest 3 status **0→1** active (over the one `quest_table` owner), and the
+  load task armed for **map 5 ≠ 71** (the level genuinely changes) with spawn (4,6)
+  configured over the ported `configure_map_load`. **R3**: an in-test control over a
+  NEUTERED script (reward 0 / no quest / no teleport) leaves every owner untouched
+  (gold 50, quest clear, load task idle, pending map at -1); a demonstrated
+  perturbation (opcode 45 not arming the task) turns the gate red.
+- **The interpreter unit tests** (`canvas.rs`, hermetic): opcode 45 arms the task for
+  the new map + retires the slot; opcode 46 sets `w[30]` and the `a.e` override; 64/65
+  raise/lower gold over the one owner (R3 pair); 80 starts and 81 completes quest 3
+  over the one owner; the boundary test now targets opcode 39 (still an unseen spawn
+  boundary — proof nothing is silently dropped).
+- **Regression** — `cargo test --workspace`, `clippy --workspace -D warnings`,
+  `fmt --check`, `numeric-shape`, `symbols`, `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2984,14 +3058,33 @@ give/reward opcodes 64/65/66/67 and the deep `remove_item_slot` drop stay precis
 **increment 32 landed the dialogue CHOICE list + the message-box dialogue opcode 2**
 (step 2 below — D48 retired; opcode 41's travel-confirm and opcode 55 stay boundaries).
 
-**Increment 33** should tackle **step 3 (the remaining campaign-trigger script opcodes)** —
-the entity spawn/despawn/move (39/40/42/43/44/47/48/74), the map-teleport 45 + the
-facing 46, the reward 54/64/65 + give/has-item 66/67, and the quest table 75/80/81 —
-each retiring a `script_opcode_boundary` as its subsystem lands; this also unblocks
-opcode 41 (its OK arm is the same map-teleport as 45). Alternatively, **the EQUIP/EXAMINE
-item actions** (`menu_action` 13/22/27/15 → `c.a:(IIZ)Z`/`c.a:(IIZ)V` equip + the
-item-detail/info screens, the inc-31 boundaries) or **save/load** (the RMS payload
-round-trip through a real slot).
+**Increment 33 LANDED the campaign-trigger opcodes** (step 3): the map-teleport 45 (+
+the clock threaded through `dispatch_trigger` for its immediate leave-trigger run), the
+facing 46 (+ the `a.e` door override, un-collapsing D28), the entity col-12 reset 48,
+the reward/debit 64/65 (over the one `player_state` owner), and the quest table 80/81
+(over the new one `quest_table` owner). A scripted trigger now rewards, quest-flags, and
+CHANGES THE MAP on the real world (`tests/campaign_trigger.rs`). The entity
+spawn/despawn/move sim (39/40/42/43/44/47/74), give/has-item 66/67, LP-training 54,
+the quest-marker HUD 75, and the travel-confirm box 41 stay precise boundaries.
+
+**Increment 34** should tackle one of:
+1. **The travel-confirm box (opcode 41) + `menu_action` 100/102** — now UNBLOCKED (45's
+   map-teleport subsystem exists). Port the String message-box variant
+   (`c.a:(Ljava/lang/String;Ljava/lang/String;II)V`), the `z`/`g` resume statics, and
+   the OK-arm `menu_action` 100/102 (`c.g(z,g)` resume + the same `a.a(…)` map-teleport)
+   — completing the door/travel flow end to end.
+2. **The entity SPAWN sim (39/43/…)** — port `entity_instance_row` (`c.b:(II)[I`, a pure
+   per-category lookup over `q`/`i`/`n`/`l`/`y`/`x`/`d`/`f`) and the reposition
+   `c.b:(III)V` (unlink/place/relink, reusing the ported link helpers), model the 1-D
+   story-progress masks `M/t/s/O/K/p/J` as the spawn-suppression owner, and record the
+   `HG` sound tail (`e`/`ad`) as a boundary — so a script can make an NPC appear.
+3. **save/load** (the RMS payload round-trip through a real slot) or **the EQUIP/EXAMINE
+   item actions** (`menu_action` 13/22/27/15 → `c.a:(IIZ)Z`/`c.a:(IIZ)V` + the
+   item-detail screens, the inc-31 boundaries).
+4. **Endings + a full-campaign acceptance test** — chain the ported opcodes across
+   several real maps (teleport → arrive → reward → quest → next map) and assert the
+   campaign reaches an end state, once the load task can pump a real map to completion
+   (currently `finish_build_level`'s terrain builders are a boundary).
 
 The earlier plan, for reference (step 1 = inc-31, step 2 = inc-32):
 

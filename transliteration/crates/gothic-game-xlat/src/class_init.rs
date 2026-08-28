@@ -216,6 +216,7 @@ pub fn class_init_a(g: &mut Game) {
     w.level_origin = 0; // static int N = 0
     w.rebuild_tiles = true; // static boolean a = true
     w.departed_level = 0; // static int d = 0 (default)
+    w.door_facing = -1; // static int e = -1 (the door-facing override sentinel)
 }
 
 /// `b.<clinit>` + the one-shot instance constructor. `PROGRESS_PERCENT` is the

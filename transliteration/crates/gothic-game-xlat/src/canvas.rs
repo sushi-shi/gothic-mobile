@@ -736,7 +736,7 @@ fn world_step(g: &mut Game, clock: &dyn Clock) {
             // Java `void`; the returned per-tick stats are a test-only decomposition.
             let _ = crate::npc::update_npcs(g); // c.w()
         }
-        crate::world::player_move_tick(g); // c.Z()
+        crate::world::player_move_tick(g, clock); // c.Z()
         update_camera(g); // c.k()
         update_projectiles(g); // c.x()
         update_particles(g); // c.i()
@@ -1147,8 +1147,23 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// `menu_action` soft-key arms (103/104/105) resume it. Opcode 41 (the travel-confirm box,
 /// its OK arm the map-teleport) and 55 (LP-training) stay boundaries.
 ///
-/// Every other opcode (the entity spawn/despawn sim, teleport/facing, the quest table, the
-/// reward tables) is a precise boundary (R10).
+/// **Campaign opcodes ported (increment 33):** 45 the MAP TELEPORT — fire the type-10
+/// leave triggers ([`dispatch_trigger`] bl=true, now threading the clock), configure the
+/// destination map load ([`crate::level_load_task::configure_map_load`]) and arm the load
+/// task (`load_task_active`), ending the script; 46 the player FACING (`w[30]` + the
+/// `a.e` door-facing override [`teleport_player`] consumes on the next map's spawn); 48 the
+/// entity col-12 low-short reset over `npc_entities`; 64/65 the REWARD/debit stat grants
+/// over the one `player_state` owner ([`crate::world::apply_stat_delta`]); 80/81 the QUEST
+/// objective start/advance/complete over the one [`Game::quest_table`] owner (R6).
+///
+/// Every remaining opcode is a precise boundary (R10): the entity SPAWN/despawn/move sim
+/// (39/40/42/43/44/47/74 — the per-category instance tables `c.b:(II)[I`, the reposition
+/// `c.b:(III)V`, the 1-D story-progress masks `M/t/s/O/K/p/J`, and the `HG` sound/`e`/`ad`
+/// counters), the give/has-item 66/67 (the deep `c.b:(I[I)Z` add over the instance tables +
+/// the `a.d` world link), the LP-training 54, the quest-objective HUD marker 75 (`c.f`/`c.g`
+/// region write + the obf-collided `Q`), and the travel-confirm box 41 (the String
+/// message-box variant + the `menu_action` 100/102 OK-arm resume — unblocked by 45's
+/// map-teleport subsystem, still a boundary).
 fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
@@ -1428,6 +1443,85 @@ fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 g.canvas.active_scripts[slot][n8 as usize] = v;
                 n8 = n8.wrapping_add(1);
             }
+            45 => {
+                // MAP TELEPORT — the campaign's level change. Fire the type-10
+                // map-leave triggers with the immediate inline run (`c.a(10,…,true)`),
+                // configure the destination map load (`a.a(HG.a, map, spawnX, spawnY,
+                // false)` — the canvas handle is collapsed into `Game`, R4), arm the
+                // load task (`new Thread(a).start()`), and end this script (`bl`). The
+                // pumped load task then loads the new map through the ported load path.
+                dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock); // c.a(10,0,0,0,0,true)
+                crate::level_load_task::configure_map_load(g, n4, n5, n6, false); // a.a(HG.a, n4,n5,n6,false)
+                g.canvas.load_task_active = true; // new Thread(a).start()
+                bl = true;
+            }
+            46 => {
+                // set the player facing NOW (`w[30]`) and stash the door-facing
+                // override (`a.e`) the NEXT map's spawn (`teleport_player`) consumes.
+                g.canvas.player_state[30] = n4; // c.w[30] = n4
+                g.world.door_facing = n4; // a.e = n4
+            }
+            48 => {
+                // clear an entity's col-12 low short to 0xFFFF (-1): reset the run-time
+                // combat/HP-scratch short of `npc_entities[n4]` (`q[n4]`).
+                g.canvas.npc_entities[n4 as usize][12] &= 0xFFFF_0000u32 as i32;
+                g.canvas.npc_entities[n4 as usize][12] |= 0xFFFF;
+            }
+            64 => {
+                // REWARD / stat grant: apply a positive stat delta over the ONE
+                // `player_state` owner (`c.a(n4, n5, true, false, w)` = the ported
+                // `apply_stat_delta`; the `bl` sign arg is true here).
+                let god = g.canvas.god_mode;
+                crate::world::apply_stat_delta(
+                    n4,
+                    n5,
+                    true,
+                    false,
+                    &mut g.canvas.player_state,
+                    god,
+                ); // c.a(n4, n5, true, false, w)
+            }
+            65 => {
+                // stat DEBIT: the same over-one-owner apply with the sign arg false.
+                let god = g.canvas.god_mode;
+                crate::world::apply_stat_delta(
+                    n4,
+                    n5,
+                    false,
+                    false,
+                    &mut g.canvas.player_state,
+                    god,
+                ); // c.a(n4, n5, false, false, w)
+            }
+            80 => {
+                // QUEST objective start/advance over the ONE quest-table owner
+                // (`c.s[n4]`, R6): set the current value (col 1), grow the span (col 2)
+                // to n6-n5 when larger, flag the row active (low short 1) if it had no
+                // status, and stamp the objective id (n7) into the high short of col 0.
+                g.canvas.quest_table[n4 as usize][1] = n5; // s[n4][1] = n5
+                let n18 = n6.wrapping_sub(n5);
+                if n18 > g.canvas.quest_table[n4 as usize][2] {
+                    g.canvas.quest_table[n4 as usize][2] = n18; // s[n4][2] = n6 - n5
+                }
+                if (g.canvas.quest_table[n4 as usize][0] & 0xFFFF) as i16 as i32 == 0 {
+                    g.canvas.quest_table[n4 as usize][0] &= 0xFFFF_0000u32 as i32;
+                    g.canvas.quest_table[n4 as usize][0] |= 1; // status = active
+                }
+                g.canvas.quest_table[n4 as usize][0] &= 0xFFFF; // clear the high short
+                g.canvas.quest_table[n4 as usize][0] |=
+                    ishl(n7 as i16 as i32, 16) & (0xFFFF_0000u32 as i32); // objective id
+            }
+            81 => {
+                // QUEST objective COMPLETE over the ONE owner: set the status short to
+                // 2 (done) and, when n5 exceeds the recorded span, snap col 2 to the
+                // remaining distance (`n5 - s[n4][1]`).
+                g.canvas.quest_table[n4 as usize][0] &= 0xFFFF_0000u32 as i32;
+                g.canvas.quest_table[n4 as usize][0] |= 2; // status = done
+                if n5 > g.canvas.quest_table[n4 as usize][2] {
+                    g.canvas.quest_table[n4 as usize][2] =
+                        n5.wrapping_sub(g.canvas.quest_table[n4 as usize][1]); // s[n4][2] = n5 - s[n4][1]
+                }
+            }
             _ => script_opcode_boundary(n3),
         }
         if bl3 {
@@ -1460,12 +1554,17 @@ fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
 /// `(n2, n3)`) crosses, and ARM a free active-script slot (`active_scripts`, `c.k`) for
 /// each match: the enter (`8`), leave (`13`), region (`18`), and exact-cell (default)
 /// predicates. When `bl` is set (only the menu/script-driven callers), the armed slot's
-/// script is run immediately ([`run_script_action`], the deep interpreter — a
-/// boundary); the movement post-move scan passes `bl = false`, so it only arms and never
+/// script is run immediately ([`run_script_action`], the deep interpreter — wired in
+/// increment 33, threading the injected `clock`); the movement post-move scan passes
+/// `bl = false`, so it only arms and never
 /// reaches the interpreter (the armed slot runs on a later frame through
 /// [`run_scripts`]). Early-returns false for a dead / no-trigger entity
 /// (`w[3] & 0x800000` or `(short)w[12] <= 0`). Returns whether any trigger armed. Shape
 /// all `iand/ishr/i2s`.
+// Faithful arity: the Java `c.a:(IIIIIZ)Z` takes six operands; the injected `clock`
+// (the immediate-run path's time source) makes eight — a strict-transliteration shape,
+// not a design choice.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_trigger(
     g: &mut Game,
     n: i32,
@@ -1474,6 +1573,7 @@ pub(crate) fn dispatch_trigger(
     n4: i32,
     n5: i32,
     bl: bool,
+    clock: &dyn Clock,
 ) -> bool {
     // if ((w[3] & 0x800000) != 0 || (short)(w[12] & 0xFFFF) <= 0) return false;
     if (g.canvas.player_state[3] & 0x800000) != 0
@@ -1532,13 +1632,12 @@ pub(crate) fn dispatch_trigger(
         g.canvas.active_scripts[slot][9] = 16;
         if bl {
             // The immediate-run of a just-armed trigger (only the menu/script-driven
-            // callers pass `bl = true`). It runs the interpreter inline, which needs
-            // the injected clock (the conversation grace timer). No `bl = true` caller
-            // is wired yet — the movement post-move scan passes `bl = false` and arms
-            // the slot for the next `run_scripts` frame — so this is a recorded
-            // boundary until such a caller (a menu-driven trigger) lands and threads a
-            // clock through `dispatch_trigger`.
-            boundary!("dispatch_trigger bl=true: the immediate inline run_script_action (needs the clock; no caller yet)");
+            // callers pass `bl = true`). It runs the interpreter inline; the injected
+            // `clock` feeds the conversation grace timer. Wired in increment 33: the
+            // map-teleport opcode 45 (`run_script_action`) fires the type-10 leave
+            // triggers this way (`c.g(nArray2, n7)`). The movement post-move scan still
+            // passes `bl = false` and only arms the slot for the next `run_scripts`.
+            run_script_action(g, n7, clock); // c.g(nArray2, n7)
         }
         bl2 = true;
     }
@@ -1798,16 +1897,16 @@ pub(crate) fn update_camera(g: &mut Game) {
 /// slot widths `[9, 9, 7, 8, 6, 6]`), and the progress bitmask (`D = new int[23]`), then
 /// null the eight per-level bitmask tables (`c.f124n/O/f125s/K/t/M/J/f126p` →
 /// `level_bitmask_n/o`, `enemies_killed_mask`, `level_bitmask_k/t/m/j/p`) so the map load
-/// reallocates them fresh. The `s = new int[19][4]` quest/dialogue-state table (`c.s:[[I`,
-/// distinct from `enemies_killed_mask` `c.s:[I`) is unmodeled — collapsed (D28: nothing
-/// ported reads it on the walk path). Shape `[]`.
+/// reallocates them fresh. The `s = new int[19][4]` quest/journal-state table
+/// ([`Game::quest_table`], `c.s:[[I`, distinct from `enemies_killed_mask` `c.s:[I`) is now
+/// allocated here — the trigger-script quest opcodes 80/81 write it (increment 33). Shape `[]`.
 pub fn alloc_core_arrays(g: &mut Game) {
     g.canvas.player_state = vec![0i32; 55]; // w = new int[55]
     let widths = [9usize, 9, 7, 8, 6, 6];
     g.canvas.inventory = widths.iter().map(|&wd| vec![vec![0i32; wd]; 15]).collect();
     g.canvas.progress_mask_d = vec![0i32; 23]; // D = new int[23]
-                                               // s = new int[19][4] — c.s:[[I quest/dialogue-state, unmodeled (D28), not allocated.
-                                               // n = O = s = K = t = M = J = p = null — the per-level bitmask tables.
+    g.canvas.quest_table = vec![vec![0i32; 4]; 19]; // s = new int[19][4] — c.s:[[I quest/journal state
+                                                    // n = O = s = K = t = M = J = p = null — the per-level bitmask tables.
     g.canvas.level_bitmask_n = Vec::new();
     g.canvas.level_bitmask_o = Vec::new();
     g.canvas.enemies_killed_mask = Vec::new();
@@ -2302,11 +2401,130 @@ mod tests {
     #[test]
     #[should_panic(expected = "boundary")]
     fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 64 (the reward/stat grant) reaches the unmodeled inventory/reward
-        // tables — a precise recorded boundary (R10).
+        // Opcode 39 (the entity SPAWN) reaches the unmodeled per-category instance
+        // tables + the 1-D story-progress masks — a precise recorded boundary (R10).
+        // (Reward opcode 64 was ported in increment 33; this proves an UNSEEN opcode
+        // still panics precisely rather than being silently dropped.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        run_one_script(&mut g, &[64, 25, 0, 5]); // c.a(25, 5, true, false, w) → boundary
+        run_one_script(&mut g, &[39, 0, 0]); // c.b(n4,n5) resolve → boundary
+    }
+
+    #[test]
+    fn interpreter_map_teleport_arms_the_load_task_for_the_new_map() {
+        // Opcode 45 (MAP TELEPORT): configure the destination map load over the ported
+        // load path and arm the load task, then run off the end (retire the slot). The
+        // observable campaign effect is that the pending map changed and the task armed.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        alloc_core_arrays(&mut g);
+        init_new_game_player(&mut g); // w[11] = 13 (start map), load task idle
+        g.canvas.player_state[12] = 0x0032_0032; // alive (dispatch_trigger's guard)
+        assert!(
+            !g.canvas.load_task_active,
+            "load task idle before the teleport"
+        );
+        // [45, map=7 (short), spawnX=4 (byte), spawnY=5 (byte)]
+        run_one_script(&mut g, &[45, 0, 7, 4, 5]);
+        assert!(
+            g.canvas.load_task_active,
+            "opcode 45 did not arm the load task"
+        );
+        assert_eq!(
+            g.level_load_task.map_id, 7,
+            "the pending map did not change to 7"
+        );
+        assert_eq!(g.level_load_task.spawn_x, 4, "spawn X not configured");
+        assert_eq!(g.level_load_task.spawn_y, 5, "spawn Y not configured");
+        assert_eq!(
+            g.canvas.active_scripts[0][0], 0,
+            "the script slot retired (bl)"
+        );
+    }
+
+    #[test]
+    fn interpreter_facing_opcode_sets_w30_and_the_door_override() {
+        // Opcode 46 sets the player facing NOW (w[30]) and the door-facing override
+        // (a.e) the next map's spawn consumes — one owner, verified by teleport_player.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        assert_eq!(g.world.door_facing, -1, "a.e starts at the -1 sentinel");
+        run_one_script(&mut g, &[46, 6]); // face 6
+        assert_eq!(g.canvas.player_state[30], 6, "opcode 46 set w[30]");
+        assert_eq!(
+            g.world.door_facing, 6,
+            "opcode 46 set the a.e door override"
+        );
+        // The one reader is `teleport_player` (`c.m71f`, the next map's player spawn):
+        // `if (a.e >= 0) { w[30] = a.e; a.e = -1; }` — exercised on the build path
+        // (world.rs), so the override is not a write-only mirror (R4).
+    }
+
+    #[test]
+    fn interpreter_reward_and_debit_apply_over_the_one_player_owner() {
+        // Opcodes 64/65 grant/debit a player stat over the single `player_state` owner
+        // (the ported apply_stat_delta). Selector 21 = gold (w[46]).
+        let mut g = Game::default();
+        new_game_char(&mut g); // w[46] = 50 gold
+        let gold0 = g.canvas.player_state[46];
+        run_one_script(&mut g, &[64, 21, 0, 10]); // reward +10 gold
+        let gold1 = g.canvas.player_state[46];
+        assert!(
+            gold1 > gold0,
+            "opcode 64 did not raise gold over the one owner: {gold0} -> {gold1}"
+        );
+        // R3: opcode 65 with the same selector/magnitude moves it the other way.
+        run_one_script(&mut g, &[65, 21, 0, 10]); // debit 10 gold
+        assert!(
+            g.canvas.player_state[46] < gold1,
+            "opcode 65 did not debit gold: {gold1} -> {}",
+            g.canvas.player_state[46]
+        );
+    }
+
+    #[test]
+    fn interpreter_quest_table_start_and_complete_over_the_one_owner() {
+        // Opcodes 80/81 write the ONE quest-table owner (`c.s:[[I`, R6). 80 starts an
+        // objective (status low-short = 1, current value, span); 81 completes it (= 2).
+        let mut g = Game::default();
+        new_game_char(&mut g); // allocates quest_table 19x4
+        assert_eq!(
+            g.canvas.quest_table[3][0] & 0xFFFF,
+            0,
+            "quest 3 starts with no status"
+        );
+        // Opcode 80: quest idx 3, value n5=2 (i24), max n6=8 (i24), objective id n7=9.
+        let mut s80: Vec<i8> = vec![80, 3];
+        s80.extend_from_slice(&[0, 0, 2]); // n5 i24 = 2
+        s80.extend_from_slice(&[0, 0, 8]); // n6 i24 = 8
+        s80.push(9); // n7 = objective id
+        run_one_script(&mut g, &s80);
+        assert_eq!(
+            g.canvas.quest_table[3][1], 2,
+            "opcode 80 set the current value"
+        );
+        assert_eq!(
+            g.canvas.quest_table[3][2], 6,
+            "opcode 80 set the span (8-2)"
+        );
+        assert_eq!(
+            g.canvas.quest_table[3][0] & 0xFFFF,
+            1,
+            "opcode 80 flagged the objective active"
+        );
+        assert_eq!(
+            ishr(g.canvas.quest_table[3][0] & (0xFFFF_0000u32 as i32), 16) as i16 as i32,
+            9,
+            "opcode 80 stamped the objective id"
+        );
+        // Opcode 81: complete quest idx 3 (value n5=8 short). Status low-short -> 2.
+        run_one_script(&mut g, &[81, 0, 3, 0, 0, 8]);
+        assert_eq!(
+            g.canvas.quest_table[3][0] & 0xFFFF,
+            2,
+            "opcode 81 marked the objective done"
+        );
     }
 
     /// A fresh new-game character (`alloc_core_arrays` + `init_new_game_player`): the

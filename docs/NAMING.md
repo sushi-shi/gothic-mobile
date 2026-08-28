@@ -365,6 +365,25 @@ Port bottom-up so a callee is always already ported; consult
   scroll/select arms, the opcode-49 choice-append (D48), and the opcode-2 message box.
   **Still boundaries:** opcode 41 (the equip/travel-confirm box → the `menu_action`
   100/102 map-teleport, same subsystem as opcode 45), and opcode 55.
+- **Increment 33 — the campaign-trigger opcodes (a script advances the story).**
+  Two new HIGH-confidence resolved FIELD identities in `symbols.toml` (the 2-D /
+  descriptor shape pins each apart from a heavy obf collision): `c.s:[[I`
+  `quest_table` (the `new int[19][4]` quest/journal state — the opcode 80/81 writer,
+  DISTINCT from `c.s:[I` `enemies_killed_mask` and the `c.s:I`/`c.s:Z` scalars), and
+  `a.e:I` `door_facing` (the `<clinit>`-init-`-1` door-facing override — opcode 46
+  writes it, `teleport_player` reads+clears it, DISTINCT from the method `a.e` and the
+  `a.e:[[I` def table). `validate_symbols --check` = **530** named members, both
+  confirmed real `(obf, descriptor)` pairs in the bytecode. No new METHODS — the
+  ported opcodes reuse already-named methods: `configure_map_load` (`b.a:(Lc;IIIZ)V`,
+  opcode 45), `dispatch_trigger` (`c.a:(IIIIIZ)Z`, opcode 45's leave-trigger fire —
+  now threading the injected clock so its immediate-run path reaches
+  `run_script_action`), `apply_stat_delta` (`c.a:(IIZZ[I)V`, opcodes 64/65), and
+  `teleport_player` (`c.m71f`, the opcode-46 override's reader). **Boundaries retired:**
+  the map-teleport 45, facing 46, entity-clear 48, reward/debit 64/65, and quest-table
+  80/81 arms of `run_script_action`; and `dispatch_trigger`'s inc-24 `bl=true` inline-run
+  boundary. **Still boundaries:** the entity spawn/despawn/move sim
+  (39/40/42/43/44/47/74), give/has-item 66/67, LP-training 54, the quest-marker HUD 75,
+  and the travel-confirm box 41 (unblocked by 45's subsystem but not yet ported).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
