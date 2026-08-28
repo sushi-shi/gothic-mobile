@@ -1303,9 +1303,559 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(Graphics)V");
     }
 
-    /** {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher. NOT YET RECOVERED. */
+    /** {@code HG.C:I} — the quest row whose detail screen (menu 26) is open. */
+    public static int quest_detail_row;
+
+    /** {@code HG.a:()Z} — {@code request_promo_url}: platformRequest the promo URL. NOT YET RECOVERED. */
+    public static boolean request_promo_url() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()Z");
+    }
+
+    /** {@code HG.f:(I)I} — {@code build_dialogue_menu}. NOT YET RECOVERED. */
+    public static int build_dialogue_menu(int menu) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)I");
+    }
+
+    /**
+     * {@code HG.c:()V} — {@code persist_context_register}: write the
+     * settings/context byte block into RMS slot 0, ignoring the status.
+     */
+    public static void persist_context_register() {
+        write_save_record(0, context_register);
+    }
+
+    /**
+     * {@code HG.q:()V} — {@code load_context_register}: read the
+     * settings/context byte block from RMS slot 0; a length mismatch replaces
+     * it with a fresh block WITHOUT persisting, a missing slot zeroes the
+     * live block and persists it.
+     */
+    public static void load_context_register() {
+        if (save_slot_openable(0)) {
+            context_register = read_save_record(0);
+            if (context_register.length != 7) {
+                context_register = new byte[7];
+                return;
+            }
+        } else {
+            context_register[0] = 0;
+            context_register[1] = 0;
+            context_register[2] = 0;
+            context_register[5] = 0;
+            context_register[6] = 0;
+            context_register[3] = 0;
+            context_register[4] = 0;
+            persist_context_register();
+        }
+    }
+
+    /**
+     * {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher
+     * behind row activation (types 101/105/106/109), the soft keys, and the
+     * modal confirm boxes. Case 4 (Save &amp; Exit) deliberately falls through
+     * into case 34 (Exit to main menu). Cases 23 and 24 call DIFFERENT
+     * {@code c.a(boolean)} overloads — the sell/give commit
+     * {@code give_transfer} ({@code (Z)V}) versus the container/shop buy
+     * commit {@code take_or_buy_container_item} ({@code (Z)Z}) — see finding
+     * G-17.
+     */
     public static void menu_action(int action) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.q:(I)V");
+        switch (action) {
+            case 6: {
+                menu_back();
+                return;
+            }
+            case 103: {
+                int sp = GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9];
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][sp++] = 1;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9] = sp;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][0] = 1;
+                return;
+            }
+            case 104: {
+                int sp = GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9];
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][sp++] = 0;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9] = sp;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][0] = 1;
+                return;
+            }
+            case 105: {
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][0] = 1;
+                return;
+            }
+            case 102: {
+                GameCanvas.dispatch_trigger(10, 0, 0, 0, 0, true);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.dialog_resume_slot,
+                        GameCanvas.dialog_resume_r,
+                        GameCanvas.dialog_resume_ag,
+                        true);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 100: {
+                GameCanvas.travel_resume_regs[0] = 1;
+                GameCanvas.run_script_action(
+                        GameCanvas.travel_resume_regs, GameCanvas.travel_resume_slot);
+                GameCanvas.travel_resume_regs = null;
+                GameCanvas.travel_resume_slot = -1;
+                GameCanvas.dispatch_trigger(10, 0, 0, 0, 0, true);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.dialog_resume_slot,
+                        GameCanvas.dialog_resume_r,
+                        GameCanvas.dialog_resume_ag,
+                        false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 101: {
+                if (GameCanvas.travel_resume_regs != null) {
+                    GameCanvas.travel_resume_regs[0] = 0;
+                    GameCanvas.travel_resume_regs = null;
+                    GameCanvas.travel_resume_slot = -1;
+                }
+                GameCanvas.in_message_box = false;
+                return;
+            }
+            case 11: {
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.reset_key_release_state();
+                return;
+            }
+            case 40: {
+                set_menu_state(15);
+                return;
+            }
+            case 27: {
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(24);
+                return;
+            }
+            case 21: {
+                short[] rows = menus[current_menu_id];
+                int subject = rows[menu_selected_index * 4 + 3] & 32767;
+                info_subject_item = World.entities[subject];
+                shop_row_B = menu_selected_index - 1;
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(22);
+                return;
+            }
+            case 12: {
+                short[] rows = menus[current_menu_id];
+                selected_item_ref = rows[menu_selected_index * 4 + 3] & 32767;
+                info_subject_item = GameCanvas.inventory[inventory_category][selected_item_ref];
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(20);
+                return;
+            }
+            case 13: {
+                int[] item = GameCanvas.inventory[inventory_category][selected_item_ref];
+                if ((item[3] & 256) != 0) {
+                    String body = localized_text(224) + "\n" + localized_text(242) + ": @x@@";
+                    GameCanvas.show_quantity_box(
+                            body, World.entity_display_name(item), 26, 101, 1, item[6], 0);
+                    return;
+                }
+                GameCanvas.remove_item_slot(inventory_category, selected_item_ref, 1, false, true);
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 29: {
+                short saved_x = (short) (GameCanvas.player_state[0] & 0xFFFF);
+                short saved_y = (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16);
+                short target_x =
+                        (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF);
+                short target_y =
+                        (short) ((World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF0000)
+                                >> 16);
+                GameCanvas.player_state[0] =
+                        (short) target_x & 0xFFFF | (short) target_y << 16 & 0xFFFF0000;
+                GameCanvas.remove_item_slot(
+                        inventory_category, selected_item_ref, GameCanvas.spinner_value, false, true);
+                GameCanvas.player_state[0] =
+                        (short) saved_x & 0xFFFF | (short) saved_y << 16 & 0xFFFF0000;
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 26: {
+                GameCanvas.remove_item_slot(
+                        inventory_category, selected_item_ref, GameCanvas.spinner_value, false, true);
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 25: {
+                GameCanvas.give_transfer(false);
+                return;
+            }
+            case 22: {
+                boolean unused = false;
+                int[] item = GameCanvas.inventory[inventory_category][selected_item_ref];
+                if ((World.entities[GameCanvas.interaction_target_id][3] & 32) != 0
+                        && (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0) {
+                    String body = localized_text(249) + "\n" + localized_text(252) + ": ";
+                    int value = World.entity_value(item);
+                    if (value % 2 != 0) {
+                        ++value;
+                    }
+                    value = value * 40 / 100;
+                    if ((item[3] & 256) != 0) {
+                        body = body + "@1@@\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body, World.entity_display_name(item), 23, 101, 1, item[6], value);
+                    } else {
+                        body = body + value;
+                        GameCanvas.show_message_box(body, World.entity_display_name(item), 23, 101);
+                    }
+                } else if ((10176 & World.entities[GameCanvas.interaction_target_id][3]) > 0) {
+                    if ((item[3] & 256) != 0) {
+                        String body = localized_text(224) + "\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body, World.entity_display_name(item), 29, 101, 1, item[6], 0);
+                    } else {
+                        GameCanvas.spinner_value = 1;
+                        menu_action(29);
+                        return;
+                    }
+                } else {
+                    if ((item[3] & 256) != 0) {
+                        String body = localized_text(224) + "\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body,
+                                World.entity_display_name(item),
+                                25,
+                                101,
+                                1,
+                                item[6],
+                                World.entity_value(item));
+                    } else {
+                        if (current_menu_id != 19 && current_menu_id != 21) {
+                            menu_back();
+                        }
+                        GameCanvas.give_transfer(false);
+                        return;
+                    }
+                }
+                if (current_menu_id == 19 || current_menu_id == 21) {
+                    return;
+                }
+                menu_back();
+                return;
+            }
+            case 23: {
+                GameCanvas.give_transfer(true);
+                return;
+            }
+            case 24: {
+                GameCanvas.take_or_buy_container_item(true);
+                return;
+            }
+            case 19: {
+                int head = 0;
+                int first_head = 0;
+                int target_flags = World.entities[GameCanvas.interaction_target_id][3];
+                int unused = 0;
+                if ((target_flags & 32) != 0 || (target_flags & 4096) != 0) {
+                    int base =
+                            World.resolve_container_slot_base(GameCanvas.interaction_target_id, null)
+                                    + menu_slot_G;
+                    head = (short) (GameCanvas.container_contents[base] & 0xFFFF);
+                } else {
+                    short lo = (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF);
+                    short hi =
+                            (short) ((World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF0000)
+                                    >> 16);
+                    head = World.entity_spatial_grid[hi][lo];
+                    while (head >= 0 && (World.entities[head][3] & 10176) <= 0) {
+                        head = (short) (World.entities[head][1] & 0xFFFF);
+                    }
+                }
+                first_head = head;
+                int row = 0;
+                int shop_item = -1;
+                while (head != -1) {
+                    if (shop_row_B == row) {
+                        shop_item = (short) (World.entities[head][2] & 0xFFFF);
+                        break;
+                    }
+                    ++row;
+                    head = (short) (World.entities[head][1] & 0xFFFF);
+                    while (head >= 0 && (World.entities[head][3] & 10176) <= 0) {
+                        head = (short) (World.entities[head][1] & 0xFFFF);
+                    }
+                }
+                if ((World.entities[GameCanvas.interaction_target_id][3] & 32) != 0
+                        && (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0) {
+                    String body = localized_text(219) + "\n" + localized_text(252) + ": ";
+                    if ((World.entities[shop_item][3] & 256) != 0) {
+                        body = body + "@1@@\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body,
+                                World.entity_display_name(World.entities[shop_item]),
+                                24,
+                                101,
+                                1,
+                                World.entities[shop_item][6],
+                                World.entity_value(World.entities[shop_item]));
+                    } else {
+                        body = body + World.entity_value(World.entities[shop_item]);
+                        GameCanvas.show_message_box(
+                                body, World.entity_display_name(World.entities[shop_item]), 24, 101);
+                    }
+                    if (current_menu_id == 19 || current_menu_id == 21) {
+                        return;
+                    }
+                    menu_back();
+                    return;
+                }
+                if ((10176 & World.entities[GameCanvas.interaction_target_id][3]) > 0) {
+                    GameCanvas.pick_up_object(shop_item);
+                    int status = build_dialogue_menu(21);
+                    if (status == 0) {
+                        menu_action(11);
+                        return;
+                    }
+                    if (status == 1) {
+                        World.entities[first_head][3] &= ~0x80000;
+                        World.entities[first_head][3] &= ~0x100000;
+                    }
+                    if (current_menu_id == 19 || current_menu_id == 21) {
+                        return;
+                    }
+                    GameCanvas.probe_interaction(
+                            (short) (GameCanvas.player_state[0] & 0xFFFF),
+                            (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16));
+                    menu_back();
+                    return;
+                }
+                if (GameCanvas.take_or_buy_container_item(false)) {
+                    menu_back();
+                    return;
+                }
+                menu_action(11);
+                return;
+            }
+            case 14: {
+                GameCanvas.use_inventory_item(inventory_category, selected_item_ref);
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 15: {
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.build_quickslot_name();
+                GameCanvas.info_overlay_open = true;
+                return;
+            }
+            case 28: {
+                for (int quest = 0; quest < GameCanvas.quest_table.length; ++quest) {
+                    if (GameCanvas.quest_table[quest][3] == menu_selected_index) {
+                        quest_detail_row = quest;
+                        break;
+                    }
+                }
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(26);
+                return;
+            }
+            case 9: {
+                if (test_context(0)) {
+                    set_context(1, 1);
+                    persist_context_register();
+                }
+                canvas.set_state(2);
+                return;
+            }
+            case 10: {
+                set_context(0, 1);
+                persist_context_register();
+                canvas.set_state(2);
+                return;
+            }
+            case 31: {
+                if (save_slot_openable(2) || save_slot_openable(3)) {
+                    screen_stack.push(new Integer(current_menu_id));
+                    screen_stack.push(new Integer(menu_selected_index));
+                    set_menu_state(1);
+                    return;
+                }
+                menu_action(1);
+                return;
+            }
+            case 30: {
+                game_in_progress = true;
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.game_state = 5;
+                GameCanvas.alloc_core_arrays();
+                GameCanvas.init_new_game_player();
+                GameCanvas.load_game(2);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.player_state[11],
+                        (short) (GameCanvas.player_state[0] & 0xFFFF),
+                        (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16),
+                        false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 39: {
+                game_in_progress = true;
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.game_state = 5;
+                GameCanvas.alloc_core_arrays();
+                GameCanvas.init_new_game_player();
+                GameCanvas.load_game(3);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.player_state[11],
+                        (short) (GameCanvas.player_state[0] & 0xFFFF),
+                        (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16),
+                        false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 1: {
+                game_in_progress = true;
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.reset_key_release_state();
+                GameCanvas.alloc_core_arrays();
+                GameCanvas.init_new_game_player();
+                GameCanvas.load_task.configure_map_load(canvas, 13, 7, 3, false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 2: {
+                canvas.set_state(4);
+                instance.destroyApp(false);
+                return;
+            }
+            case 3: {
+                screen_stack.removeAllElements();
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.reset_key_release_state();
+                return;
+            }
+            case 33: {
+                if ((short) (GameCanvas.player_state[12] & 0xFFFF) <= 0) {
+                    menu_action(34);
+                    return;
+                }
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                if (GameCanvas.player_state[11] == -1) {
+                    set_menu_state(16);
+                    return;
+                }
+                set_menu_state(15);
+                return;
+            }
+            case 4: {
+                GameCanvas.save_game(2);
+            }
+            case 34: {
+                game_in_progress = false;
+                screen_stack.removeAllElements();
+                World.unload_world();
+                canvas.set_state(5);
+                set_menu_state(0);
+                stop_all_sounds();
+                request_sound(1);
+                hud_overlay_active = true;
+                return;
+            }
+            case 38: {
+                GameCanvas.show_message_box_localized(313, 238, 39, 6);
+                return;
+            }
+            case 36: {
+                GameCanvas.show_message_box_localized(312, 238, 30, 6);
+                return;
+            }
+            case 37: {
+                GameCanvas.show_message_box_localized(462, 247, 32, 6);
+                return;
+            }
+            case 32: {
+                GameCanvas.save_game(2);
+                return;
+            }
+            case 7: {
+                persist_context_register();
+                if (test_context(0)) {
+                    stop_all_sounds();
+                } else if (test_context(2)) {
+                    if (sound_state(0) != 0) {
+                        stop_all_sounds();
+                    }
+                } else if (game_in_progress) {
+                    if (GameCanvas.active_enemy_count > 0) {
+                        if (sound_state(2) != 0) {
+                            stop_all_sounds();
+                            request_sound(2);
+                        }
+                    } else if (sound_state(GameCanvas.region_music_track) != 0) {
+                        stop_all_sounds();
+                        request_sound(GameCanvas.region_music_track);
+                    }
+                } else if (sound_state(1) != 0 && sound_state(0) != 0) {
+                    stop_all_sounds();
+                    request_sound(1);
+                }
+                menu_back();
+                return;
+            }
+            case 8: {
+                load_context_register();
+                menu_back();
+                return;
+            }
+            case 35: {
+                return;
+            }
+            case 5: {
+                if (promo_url != null) {
+                    if (request_promo_url()) {
+                        canvas.set_state(4);
+                        return;
+                    }
+                    set_menu_state(0);
+                    return;
+                }
+                set_menu_state(13);
+            }
+        }
     }
 
     /**

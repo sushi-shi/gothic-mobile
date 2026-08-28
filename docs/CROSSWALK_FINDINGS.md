@@ -364,6 +364,35 @@ BOTH names, because each may have accreted its own field or function by the
 time the fork is noticed. The declaration-group inventory hashes are what
 made the ghosts visible as `rust_only` residue rather than silent spares.
 
+## G-17 — `menu_action` 23 vs 24: two `c.a(boolean)` OVERLOADS, one Rust callee
+
+**Node discrepancy.** The action dispatcher's SELL confirm (case 23) calls
+`c.a:(Z)V` — `give_transfer`, the sell/give commit — but the BUY confirm
+(case 24) calls `c.a:(Z)Z` — a completely different method (the
+container/shop take-or-buy commit, walking `container_contents` and paying
+via `add_gold`), whose boolean result is popped. CFR renders BOTH call sites
+as `c.a(true)`, and the port had merged them: `23 | 24 =>
+give_transfer(g, true)` — a BUY would have silently run the SELL commit.
+The ledger had no name for `c.a:(Z)Z` at all (it now carries
+`take_or_buy_container_item`); case 19's two `c.a(false)` sites are the same
+overload, caught in the canonical recovery.
+
+**Fix.** Case 24 split into its own loud boundary (the buy commit's
+subsystem — the case-19 shop arm that opens the box — is equally unported),
+with the regression test
+`menu_action_buy_confirm_is_a_loud_boundary_not_give_transfer`; the
+canonical Java calls `take_or_buy_container_item(true)` and the overload is
+named and evidenced in `symbols.toml`.
+
+**Lesson.** *Obfuscated overloads are invisible in decompiled source* — `a(Z)V`,
+`a(Z)Z`, and `a(Z)I` all print as `a(...)`, and a port that wires call sites
+from CFR text alone will conflate them. Resolve EVERY call site to its exact
+`invokestatic` descriptor before wiring it, and make the naming ledger carry
+one entry per (name, descriptor) — an unnamed sibling overload is a wiring
+bug waiting to happen. The same class as G-15's duplicate names, from the
+opposite direction: there one member had two names; here two members shared
+one.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

@@ -137,6 +137,24 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)Ljava/lang/String;");
     }
 
+    /** {@code a.a:([I)I} — {@code entity_value}: an item entity's gold value. NOT YET RECOVERED. */
+    public static int entity_value(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)I");
+    }
+
+    /**
+     * {@code a.a:(I[I)I} — {@code resolve_container_slot_base}: the container
+     * entity's base index into {@code GameCanvas.container_contents}. NOT YET RECOVERED.
+     */
+    public static int resolve_container_slot_base(int entity_index, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I[I)I");
+    }
+
+    /** {@code a.q:()V} — {@code unload_world}: the world/canvas teardown. NOT YET RECOVERED. */
+    public static void unload_world() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:()V");
+    }
+
     /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
     public static void cycle_menu_slot_back() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:()V");

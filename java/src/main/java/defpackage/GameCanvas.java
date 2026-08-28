@@ -154,8 +154,24 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.g:I} — the blocked travel-confirm script's slot index. */
     public static int travel_resume_slot;
 
+    /**
+     * {@code c.M:I} — the active-script slot a message box blocked (the
+     * dialogue resume re-arms it); doubles as the travel-confirm destination
+     * map id.
+     */
+    public static int dialog_resume_slot;
+
+    /** {@code c.R:I} — the travel-confirm destination spawn x. */
+    public static int dialog_resume_r;
+
+    /** {@code c.ag:I} — the travel-confirm destination spawn y. */
+    public static int dialog_resume_ag;
+
     /** {@code c.Q:I} — the quest-marker destination area (the HUD action id). */
     public static int hud_action_id;
+
+    /** {@code c.Q:[I} — the flat container-contents list (per-container slot runs). */
+    public static int[] container_contents;
 
     /** {@code c.ax:I} — the quest-marker icon. */
     public static int quest_marker_icon;
@@ -2339,6 +2355,45 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.i:(I)Z} — {@code pick_up_object}. NOT YET RECOVERED. */
     public static boolean pick_up_object(int entity_index) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)Z");
+    }
+
+    /** {@code c.a:(Z)V} — {@code give_transfer}: the sell/give commit. NOT YET RECOVERED. */
+    public static void give_transfer(boolean paid) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)V");
+    }
+
+    /**
+     * {@code c.a:(Z)Z} — {@code take_or_buy_container_item}: the container/shop
+     * take-or-buy commit. NOT the same method as {@code c.a:(Z)V}
+     * {@code give_transfer} (finding G-17). NOT YET RECOVERED.
+     */
+    public static boolean take_or_buy_container_item(boolean buy) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)Z");
+    }
+
+    /** {@code c.d:(II)V} — {@code use_inventory_item}. NOT YET RECOVERED. */
+    public static void use_inventory_item(int category, int slot) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:(II)V");
+    }
+
+    /**
+     * {@code c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V} —
+     * {@code show_quantity_box}: the value/quantity spinner prompt. NOT YET RECOVERED.
+     */
+    public static void show_quantity_box(
+            String body, String header, int key1, int key2, int min, int max, int value) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V");
+    }
+
+    /** {@code c.z:()V} — {@code alloc_core_arrays}. NOT YET RECOVERED. */
+    public static void alloc_core_arrays() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
+    }
+
+    /** {@code c.l:()V} — {@code init_new_game_player}. NOT YET RECOVERED. */
+    public static void init_new_game_player() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:()V");
     }
 
     /** {@code c.h:(I)V} — the lockpick/consume interact helper (behavioral name). NOT YET RECOVERED. */
