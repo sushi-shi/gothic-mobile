@@ -3525,6 +3525,12 @@ descriptor = "(Ljavax/microedition/lcdui/Graphics;I)I"
 semantic = "paint_detail_lines"
 evidence = "draws (or measures, with a null graphics) the item-detail screen's label/value rows (info_lines HG.a:Vector left column, info_values HG.b:Vector right column) from running-y i2, returning the block height (lineHeight*count + 15). Each visible row (culled to A+5..A+f34f) draws the label at the panel's left inset (drawString anchor 20) and the value at its right edge (anchor 24) in font 2 (c.f100a[2]); the value paints in color_palette[16] when its index == info_value_cursor (HG.b:I), else color_palette[5]. Wired into paint_menu (HG.m26a) and measure_menu_height (HG.g:(I)I) case 108. Ported inc 36-A. Numeric shape [ishr,iand,i2b,iand,i2b,ishr,iand,i2b,imul,iadd]."
 confidence = "medium"
+[[classes.HG.method]]
+obf = "c"
+descriptor = "(II)V"
+semantic = "apply_context_choice"
+evidence = "the tail of select_menu_row's 102 radio arm: c(row_field1, 1). tableswitch 0..9 mapping the radio row's field-1 to a context write when i3 == 1 — 0/1/2 -> set_context(0/1/2, 1); 8 -> set_context(6, 1); 9 -> set_context(6, 0); 3..7/default no-op. Its slot map mirrors context_byte_for_row (HG.a:(I)B) which reads slots 0/1/2/5/6 for row args 0/1/2/7/8/9 — the read/write pair of the settings radio groups. Distinct from c:(I)Z save_slot_openable and c:(I)I last_selectable_row by descriptor."
+confidence = "high"
 [[classes.HG.field]]
 obf = "b"
 descriptor = "I"

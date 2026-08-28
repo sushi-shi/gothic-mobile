@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 72
-semantic_reviewed_body_count = 72
+reviewed_body_count = 87
+semantic_reviewed_body_count = 87
 semantic_reviewed_helper_count = 0
-total_field_count = 183
-semantic_reviewed_field_count = 160
+total_field_count = 201
+semantic_reviewed_field_count = 178
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1257,11 +1257,11 @@ java_class = "GameShell"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameShell"
 naming = "exact"
-java_count = 58
+java_count = 76
 rust_count = 86
-java_inventory_sha256 = "757814fdb92365fc301a9ee0fb36b4f249b95fa510e80de1f2224698433c9680"
+java_inventory_sha256 = "3435077db3db29f5a84aad4c5c10a81d3b017ea3094569678817bc3859bb27ec"
 rust_inventory_sha256 = "089843ee47839cb872047988f7110bce3779b4f731d05c29c0e94fcc5468af5f"
-reason = "53 of the 58 canonical GameShell statics map name-for-name to the sole Rust GameShell owner: the four stream handles keep null-ness (the writer/reader halves as unit markers, adaptation A-2), the Object[] players are typed PlayerId slots, the Vector info lines a Vec<String>, the .lng tables the reviewed nullable nesting, and the ticker-thread instance its started-flag null-ness (the locked rename). The five java-unpaired members are the singleton/canvas handles (R4 collapse) and the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), kept visible in the forward denominator. The 33 Rust-only fields are the host/runtime surface (resources, rms, media, rng, screen_stack, system_locale, promo_url), the paint-cursor behavioral homes, and the menu-layout/build owners whose canonical Java is still pending — each stays ratcheted here until recovered or classified. Every observed type conversion is enumerated; both complete inventories are hash-locked."
+reason = "71 of the 76 canonical GameShell statics map name-for-name to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu-nav recovery moved the whole menu model home: the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, and the four paint scroll cursors. The five java-unpaired members are the singleton/canvas handles (R4 collapse) and the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B). The 15 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), the info/detail and split-row homes, and the paint emit cursors whose canonical Java is still pending - ratcheted until recovered. Every observed type conversion is enumerated; both complete inventories are hash-locked."
 rename = { ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types" }
 java_unpaired = [
   "canvas",
@@ -1272,40 +1272,22 @@ java_unpaired = [
 ]
 rust_only = [
   "color_table_count",
-  "game_in_progress",
   "info_value_cursor",
   "info_values",
   "media",
-  "menu_context_flags",
-  "menu_item_strings",
-  "menu_layout_h",
-  "menu_layout_w",
-  "menu_layout_x",
-  "menu_layout_y",
-  "menu_list_content",
-  "menu_option_count",
   "menu_row2_f0",
   "menu_row2_f3",
   "menu_row3_f0",
   "menu_row3_f3",
-  "menu_row_count",
-  "menu_scroll_baseline",
-  "menu_total_height",
-  "paint_can_scroll_down",
-  "paint_can_scroll_up",
-  "paint_first_hidden_row",
   "paint_last_drawn_row",
   "paint_row_emitted",
-  "paint_scroll_marker_row",
-  "promo_url",
   "resources",
   "rms",
   "rng",
-  "screen_stack",
   "system_locale",
   "text_break_chars",
 ]
-type_override = { info_title = "Option<String>", language_strings = "Vec<Option<Vec<Option<String>>>>", lng_decode_buffer = "Option<Vec<i8>>", sound_channels = "Vec<Vec<i32>>", sound_resume_id = "Vec<i32>" }
+type_override = { info_title = "Option<String>", language_strings = "Vec<Option<Vec<Option<String>>>>", lng_decode_buffer = "Option<Vec<i8>>", menu_context_flags = "Option<Vec<i8>>", menu_item_strings = "Option<Vec<Option<String>>>", promo_url = "Option<String>", sound_channels = "Vec<Vec<i32>>", sound_resume_id = "Vec<i32>" }
 type_map = [
   { java = "BackgroundTicker", rust = "bool" },
   { java = "ByteArrayInputStream", rust = "Option<ByteSource>" },
@@ -1323,12 +1305,85 @@ type_map = [
   { java = "int", rust = "i32" },
   { java = "int[]", rust = "Option<Vec<i32>>" },
   { java = "int[][]", rust = "Option<Vec<Vec<i32>>>" },
+  { java = "java.util.Stack", rust = "Vec<i32>" },
   { java = "java.util.Vector", rust = "Vec<String>" },
   { java = "long", rust = "i64" },
   { java = "long[]", rust = "Vec<i64>" },
   { java = "short", rust = "i16" },
   { java = "short[][]", rust = "Vec<Vec<i16>>" },
 ]
+# pairs for review:
+#   AUDIO_EXTENSIONS: String[] -> Vec<String>
+#   AUDIO_MIME_TYPES: String[] -> Vec<String>
+#   LANGUAGE_TABLE_LOAD_POLICY: byte[] -> Vec<i8>
+#   LANGUAGE_TABLE_NAMES: String[] -> Vec<String>
+#   audio_alloc_retry: int -> i32
+#   audio_category_stop_rule: boolean -> bool
+#   audio_dealloc_mode: boolean -> bool
+#   audio_defer_mode: boolean -> bool
+#   audio_no_restart_playing: boolean -> bool
+#   audio_pause_started_ms: long -> i64
+#   audio_paused: boolean -> bool
+#   audio_ready: boolean -> bool
+#   audio_ready_retry: int -> i32
+#   context_register: byte[] -> Vec<i8>
+#   current_language_code: String -> String
+#   current_menu_id: short -> i16
+#   default_language_code: String -> String
+#   deferred_sound_id: int -> i32
+#   game_in_progress: boolean -> bool
+#   hud_overlay_active: boolean -> bool
+#   in_game: boolean -> bool
+#   info_lines: java.util.Vector -> Vec<String>
+#   info_subject_item: int[] -> Option<Vec<i32>>
+#   info_title: String -> Option<String>
+#   inventory_category: int -> i32
+#   language_code_map: String[][] -> Option<Vec<Vec<Option<String>>>>
+#   language_mode: byte -> i8
+#   language_strings: String[][] -> Vec<Option<Vec<Option<String>>>>
+#   language_table_wanted: boolean[] -> Vec<bool>
+#   lng_decode_buffer: byte[] -> Option<Vec<i8>>
+#   load_buffer: ByteArrayInputStream -> Option<ByteSource>
+#   load_in: DataInputStream -> Option<()>
+#   menu_context_flags: byte[] -> Option<Vec<i8>>
+#   menu_flags: int -> i32
+#   menu_item_strings: String[] -> Option<Vec<Option<String>>>
+#   menu_layout_h: int -> i32
+#   menu_layout_w: int -> i32
+#   menu_layout_x: int -> i32
+#   menu_layout_y: int -> i32
+#   menu_list_content: String[][] -> Option<Vec<Vec<Option<String>>>>
+#   menu_option_count: int -> i32
+#   menu_row2_f1: int -> i32
+#   menu_row3_f1: int -> i32
+#   menu_row_count: int -> i32
+#   menu_scroll_baseline: int -> i32
+#   menu_selected_index: int -> i32
+#   menu_total_height: int -> i32
+#   menus: short[][] -> Vec<Vec<i16>>
+#   paint_can_scroll_down: boolean -> bool
+#   paint_can_scroll_up: boolean -> bool
+#   paint_first_hidden_row: int -> i32
+#   paint_scroll_marker_row: int -> i32
+#   promo_url: String -> Option<String>
+#   rewind_after_start: boolean -> bool
+#   rewind_before_start: boolean -> bool
+#   rms_status: int -> i32
+#   save_buffer: ByteArrayOutputStream -> Option<ByteSink>
+#   save_out: DataOutputStream -> Option<()>
+#   screen_stack: java.util.Stack -> Vec<i32>
+#   screen_tabs_visible: boolean -> bool
+#   selected_item_ref: int -> i32
+#   sound_bank: int[][] -> Option<Vec<Vec<i32>>>
+#   sound_channel_count: int -> i32
+#   sound_channel_state: byte[] -> Vec<i8>
+#   sound_channels: int[][] -> Vec<Vec<i32>>
+#   sound_expiry_ms: long[] -> Vec<i64>
+#   sound_players: Object[] -> Vec<Option<PlayerId>>
+#   sound_priority_ties_win: boolean -> bool
+#   sound_resume_id: int[] -> Vec<i32>
+#   stats_page: int -> i32
+#   ticker_thread: BackgroundTicker -> bool
 
 [[declaration_group]]
 id = "gamecanvas-static-owner"
@@ -1734,4 +1789,317 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:world_render_guard", ast_sha256 = "2e2a1417429795531030372a6b6b036af18acc2335afec738233fc50808eb993" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:link_next", ast_sha256 = "0c8aa2e72fdcb0bddc9990e400b1766e53ea3202adbf6b5b36a1228f44c836fe" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+# ===========================================================================
+# The menu navigation core - class `HG` (GameShell).
+# ===========================================================================
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "j"
+java_descriptor = "(I)I"
+java_item = "count_menu_rows(int)"
+original_code_sha256 = "867e0c39a1367ef467d6374d9076886a622a7b660ac74e872eb6c88ac05ba1f7"
+java_ast_sha256 = "68566810b82a9d02e4d9c6fb78b6561596e4ac26a631325b7852dc9ce0a0b724"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the row count is menus[i].length/4 accumulated one (short)(s+1) per iteration. The bytecode carries two VESTIGIAL locals (iconst_0 istore 4 before the loop, iconst_0 istore 6 each iteration) - this is count_selectable_rows' source with the type filter deleted and the offset-cursor/kind locals left behind; the canonical Java keeps them, the Rust omits them (one-sided). The Rust also re-evaluates len/4 in the loop condition where the bytecode hoists it - value-identical (len is loop-invariant)."
+semantic_status = "crosswalked"
+java_node_count = 50
+rust_node_counts = [54]
+operation = [
+  { semantic = "count the 4-short rows with short narrowing", java_node_ranges = [[0, 18], [23, 34], [39, 49]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[19, 22]], reason = "the vestigial offset cursor (iconst_0 istore 4) - never read; the Rust has no counterpart." },
+  { side = "java", java_node_ranges = [[35, 38]], reason = "the vestigial per-row local (iconst_0 istore 6 inside the loop) - never read; the Rust has no counterpart." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_row_count", ast_sha256 = "9e1c4ea2a1f698cc402f6904a6dd3bb0b1d5343a14fa59900646fb77cd5e2bab" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "i"
+java_descriptor = "(I)I"
+java_item = "count_selectable_rows(int)"
+original_code_sha256 = "f4fa67bf7b9ec67f63581fd59b7e34925c89d1d9dcffc46a043faed1ca0cc4ae"
+java_ast_sha256 = "28c2d152e5d7aede7e5502ce482e555a942dad6f13e75ca2102b11ab568cf4ba"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the offset cursor starts 0 and advances by 4 AFTER the kind read (saload at cursor+2, iinc 4 4), the selectable band is kind > 99 && kind < 200 (both strict), and the count accumulates with the (short)(s+1) narrow. The Rust mirrors the cursor/advance order exactly (s3 read, then i3 += 4) and widens the saload compare per R8."
+semantic_status = "crosswalked"
+java_node_count = 68
+rust_node_counts = [91]
+operation = [
+  { semantic = "count the rows whose type field is in 100..=199", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 90 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:count_selectable_rows", ast_sha256 = "c55e30572e15b02023d74511d638987efce8f60fe3d3c2b807d299152bc21c3b" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "d"
+java_descriptor = "(I)I"
+java_item = "default_menu_index(int)"
+original_code_sha256 = "44c36de21120e55f05475821ea688fc79bc7b152a801c32fa06445b8889a9b4f"
+java_ast_sha256 = "818fc5cb0f18e5f4840cce469d89187a8f44a909db5547067a7bed0342b04b7d"
+classification = "adapted"
+reason = "Reviewed against the bytecode: a done-flag while loop (NOT a bounded for) probing offset = (row<<2)+2 with the QUIRK bounds test offset <= rows.length - equality passes the probe and the saload throws; with 4-short rows the offset parity (4k+2 vs 4m) makes equality unreachable, but the Rust preserves the <= and the panicking index for the hypothetical misaligned array. First kind in 100..=199 wins; row increments after every probe including the terminating one. The dead flag local (iconst_0 istore_2) is one-sided."
+semantic_status = "crosswalked"
+java_node_count = 79
+rust_node_counts = [88]
+operation = [
+  { semantic = "probe rows upward until the first selectable entry or the <=-bounded overrun", java_node_ranges = [[0, 4], [9, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 87 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[5, 8]], reason = "the dead flag local (iconst_0 istore_2) - never read; the Rust has no counterpart." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:default_menu_index", ast_sha256 = "055a97eded04bc3aed633067f88763cd180d6d90d244519d495d0d11538a02c4" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "c"
+java_descriptor = "(I)I"
+java_item = "last_selectable_row(int)"
+original_code_sha256 = "596513eed5eca013e1e7c2949bcad0b59476b38bf830eb33fb8d20a1fbf0ca2d"
+java_ast_sha256 = "b85fe5b528f00bdd3c029be3d2f2eae196dac66b8a4d15667f06baa3e645aa68"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the scan runs DOWN from (length/4)-1, the first (i.e. last) kind in 100..=199 wins and breaks (goto 59), else -1. The Rust decrements with wrapping_sub and breaks identically; the (row<<2)+2 offset and the strict 99/200 band match node for node."
+semantic_status = "crosswalked"
+java_node_count = 61
+rust_node_counts = [77]
+operation = [
+  { semantic = "scan down to the last selectable row, else -1", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:last_selectable_row", ast_sha256 = "3b524b97e58157ae8071d182350ec74af9ec2a65ed68e808c0d574d3ddc05af2" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(I)B"
+java_item = "context_byte_for_row(int)"
+original_code_sha256 = "c5946ae976b9389c067f61cbb74ea9c7318c365a7f36c2759cbae66a2b85fb74"
+java_ast_sha256 = "5086807b3d6594a960bca4619797b7102e12ecffa7dbd1de10735ebdbe28d387"
+classification = "adapted"
+reason = "Reviewed against the bytecode: rows 0/1/2 read context slots 0/1/2, rows 7/8 read slots 5/6, row 9 reads slot 6 INVERTED (ifeq vs ifne), everything else leaves the byte 0. The Java's per-case if-ladders writing b=1 collapse into the Rust match yielding a bool and one i8::from - every case's slot and polarity verified against the tableswitch (3..6 share the default target: no case)."
+semantic_status = "crosswalked"
+java_node_count = 104
+rust_node_counts = [48]
+operation = [
+  { semantic = "map the radio-row argument to its context slot's on/off byte (row 9 inverted)", java_node_ranges = [[0, 103]], rust_node_ranges = [{ target = 0, start = 0, end = 47 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:context_byte_for_row", ast_sha256 = "b3bf88d13cbc2ca7e8312422ea866e0ecfd4a1c6dc6a0da779940525cf7adbe1" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(II)I"
+java_item = "find_menu_row_by_arg0(int,int)"
+original_code_sha256 = "0ba1612eddc66e6b6f4e8e2ce075e110c9ad049fd1186c5385a52777f5ceb4e1"
+java_ast_sha256 = "800ea82ca082e725f21321dc9cbca319ef687eb979efbdbeef1024240a914a7a"
+classification = "adapted"
+reason = "Reviewed against the bytecode: menu index out of range returns -1 up front; the scan strides the flat short[] by 4 comparing field 0 (the bytecode's +0 offset kept as wrapping_add(0) / offset+0 on both sides) and returns offset/4 on the first hit, else -1. The saload compare widens per R8."
+semantic_status = "crosswalked"
+java_node_count = 51
+rust_node_counts = [77]
+operation = [
+  { semantic = "find the first row whose field-0 equals the argument, else -1", java_node_ranges = [[0, 50]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:find_menu_row_by_arg0", ast_sha256 = "e7876552617d7a45fda5cb4732fce2d37f0f3d04520563505cf6208f8ce7e282" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(IIIIII)V"
+java_item = "insert_menu_row(int,int,int,int,int,int)"
+original_code_sha256 = "de04997297efde852cd9236cad80041d7b67d8a4c8104c0b1953187b250024fb"
+java_ast_sha256 = "6d4711f6ed0b332055ac90771c06fa1afb17ff9dcd5ca52a5b4619a38b786b58"
+classification = "adapted"
+reason = "Reviewed against the bytecode: menu-index and byte-offset (at*4, <0 or >length) guards return silently; the grown array is filled by the three arraycopy cases (front: shift everything +4; end: copy verbatim; middle: split at the offset) and the four (short) narrowed fields land at offset+0..3; the store replaces menus[menu]. The Rust clones the source row first (borrow split), then copy_from_slice per arraycopy - value-identical since the Java also builds a fresh array before the store."
+semantic_status = "crosswalked"
+java_node_count = 151
+rust_node_counts = [230]
+operation = [
+  { semantic = "guard, splice the 4-short row via the three arraycopy cases, narrow-store the fields, replace the menu", java_node_ranges = [[0, 150]], rust_node_ranges = [{ target = 0, start = 0, end = 229 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:insert_menu_row", ast_sha256 = "887c7db2e9ddb9b73e02127ad63e1ad0dfa75afe7c476b69bb39cd83d891c298" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "j"
+java_descriptor = "()V"
+java_item = "reset_font_offsets()"
+original_code_sha256 = "a61fdc292a7a66c542cda15949f43e4856e1ca001dfeeb913bd141490b3efa97"
+java_ast_sha256 = "af8efa65b58d6c7fe0ff424e1e21ced8cb1d6a5b814d321cc7e0d17a7c5bcece"
+classification = "adapted"
+reason = "Reviewed against the bytecode: exactly three c.f (set_font_slot) calls with constants (0,0,0), (1,-2,0), (2,-2,0) in that order. The Rust calls the ported set_font_slot with the same constants."
+semantic_status = "crosswalked"
+java_node_count = 22
+rust_node_counts = [27]
+operation = [
+  { semantic = "reset the three menu font slots' offsets", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:reset_font_offsets", ast_sha256 = "e3fc173e254904d0a1843a1f9bf9c5970b637903dc7fb953f8557b68518c8dc4" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "j"
+java_descriptor = "(I)V"
+java_item = "clear_menu(int)"
+original_code_sha256 = "8c09e9013496c03ab8a2274ab4ebb6c5f5461f36bb3f5b894874440fe68720b7"
+java_ast_sha256 = "8fe729001a1678dc56e7b88e7421fa52aa456be8cb41b277f9908bec1cc01c5c"
+classification = "adapted"
+reason = "Reviewed against the bytecode: null the label array and the list-content array and zero the row count; the int argument is never read (Java keeps it, the Rust fn takes only the Game owner). The Rust None/None/0 writes are the reviewed null representation."
+semantic_status = "crosswalked"
+java_node_count = 13
+rust_node_counts = [21]
+operation = [
+  { semantic = "drop the built menu row model", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:clear_menu", ast_sha256 = "f185fd09f3ab1af194bf5bdebe985c3e8cd557cba8b77a7717375cbbeab4c040" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "g"
+java_descriptor = "(I)V"
+java_item = "set_menu_state(int)"
+original_code_sha256 = "0ee903f6a8664b54fb23c300bd30364543394aa060ac3256c75c9509ef4bf46a"
+java_ast_sha256 = "98cd0e10051b626a74bfdf9c10d0bbea9f198388eeca72162f57ea446800cc0c"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the argument narrows FIRST (i2s), clear_menu runs with the OLD current id as its (unused) argument, then the id is stored and build_menu_strings runs with the narrowed short. The Rust preserves the order exactly."
+semantic_status = "crosswalked"
+java_node_count = 19
+rust_node_counts = [25]
+operation = [
+  { semantic = "narrow, clear the old menu, set the id, build the new row model", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:set_menu_state", ast_sha256 = "6c249fbb81d9947d56ce37fa74eaa56040eaa77f190bd46d700f91c054f278a2" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "g"
+java_descriptor = "()V"
+java_item = "load_promo_url()"
+original_code_sha256 = "7a4816b99d33929f62debe40e2d202e1b16a91d2da66bc8a3b93ab429f259457"
+java_ast_sha256 = "067ba175d39887157a4bca5871f756edf1d1c90d1d6875b200aca456d9c7efa0"
+classification = "adapted"
+reason = "Reviewed against the bytecode and its 7-row exception table: the mangled CFR is really try { open /mi, read 2, u16 big-endian length, read length and compare, new String } catch (Exception) {} finally { try { close() } catch (Exception) {} } - the three inlined finally copies (success 82, catch 94, athrow 107) all close and swallow. The Rust models the resource open as resources.get (a missing resource is the Java NPE on the first read - modeled as Err(JavaError::NullPointer) into the swallowing closure), the reads over ByteSource, and the string as Latin-1; the close and its finally erase against the in-memory ByteSource model exactly as A-3 (RMS) - close cannot fail and needs no node. The menu patch matches node for node: find row 383 (else (length/4)-1) and insert (388,5,101,-1) after it."
+semantic_status = "crosswalked"
+java_node_count = 140
+rust_node_counts = [180]
+operation = [
+  { semantic = "read the /mi promo string with every failure swallowed, then patch the main menu with the promo row", java_node_ranges = [[0, 139]], rust_node_ranges = [{ target = 0, start = 0, end = 179 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:load_promo_url", ast_sha256 = "f951460a51803fde95b441ee9382d14ef4dfce2ec0d15d850d1228042051e4f4" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "e"
+java_descriptor = "()V"
+java_item = "navigate_down()"
+original_code_sha256 = "a104f580dbbff43b51e03a5e678d1f111fdad030aacfef73c6d0615b2acbc6d1"
+java_ast_sha256 = "2b66e191428cad52e79677505f09f76e4fe79c316f90d22e8945a76a0ec3a67c"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the scroll-row arm (kind 103/104/108) nudges the baseline while -l < (q-A)-f, then under paint_can_scroll_down jumps to paint_first_hidden_row (>=0) or steps once - and RETURNS on every path (offsets 120/129), never resetting the font offsets; the normal arm steps, wraps to 0 resetting the baseline to menu_layout_y, recurses past a non-selectable row ((s=...)<=99||>=200), and falls through to reset_font_offsets - which therefore also runs after the recursion unwinds at every level. The Java binds the count_selectable_rows>0 test to a local (the bytecode's dup istore_0 if-assignment); the Rust inlines the same test into the if - value-identical, no other consumer."
+semantic_status = "crosswalked"
+java_node_count = 141
+rust_node_counts = [246, 18]
+operation = [
+  { semantic = "step/wrap/recurse the selection over selectable rows; scroll rows consume the paint cursors and return early; the normal path ends in reset_font_offsets", java_node_ranges = [[0, 65], [80, 140]], rust_node_ranges = [{ target = 0, start = 0, end = 108 }, { target = 0, start = 124, end = 245 }] },
+  { semantic = "the font-2 glyph-height scroll step (byte)((c.f[2]>>16)&255) - the Rust splits the read into fn glyph_height", java_node_ranges = [[66, 79]], rust_node_ranges = [{ target = 0, start = 109, end = 123 }, { target = 1, start = 0, end = 17 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:navigate_down", ast_sha256 = "5179b8167c9971f8310b9743008a3992140e6420d3e990d3ee3c5e17c4cc1ab1" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:glyph_height", ast_sha256 = "ccc5294d3914fcd32daa97e87ebee7582e3cb1334559294548d0b4b7de08bb77" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "o"
+java_descriptor = "()V"
+java_item = "navigate_up()"
+original_code_sha256 = "0d3e88847130070f95d0b05002e93d7aae141aae663737220befd9c19eab639b"
+java_ast_sha256 = "334efa31b502c719134f399821f8039ed7c97e4983be164fae64af5943296c76"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the pre-mutation selection is captured (iload from istore_1) before the arm split; the scroll-row arm raises the baseline while l < menu_layout_y else steps back, then steps back AGAIN when paint_can_scroll_up held and the selection did not move (prev == j); the plain-row arm jumps to paint_scroll_marker_row only when 0 <= D < j (the Java states the positive condition, the Rust the negated one with swapped branches - the same branch table); then the below-first wrap to last_selectable_row and the recursion past non-selectable rows. No font-offset reset anywhere (asymmetric with navigate_down). The dead flag local (iconst_0 istore 4) is one-sided."
+semantic_status = "crosswalked"
+java_node_count = 149
+rust_node_counts = [249, 18]
+operation = [
+  { semantic = "step the selection back over selectable rows, consuming the paint up-scroll cursors, wrapping below the first selectable row to the last", java_node_ranges = [[0, 33], [38, 57], [72, 148]], rust_node_ranges = [{ target = 0, start = 0, end = 80 }, { target = 0, start = 96, end = 248 }] },
+  { semantic = "the font-2 glyph-height scroll step - the Rust splits the read into fn glyph_height", java_node_ranges = [[58, 71]], rust_node_ranges = [{ target = 0, start = 81, end = 95 }, { target = 1, start = 0, end = 17 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[34, 37]], reason = "the dead flag local (iconst_0 istore 4) - never read; the Rust has no counterpart." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:navigate_up", ast_sha256 = "1f179815c94ae7e9e296a7829ea0f8417ac5f973228574cfde613df0676a92c8" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:glyph_height", ast_sha256 = "ccc5294d3914fcd32daa97e87ebee7582e3cb1334559294548d0b4b7de08bb77" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "i"
+java_descriptor = "()V"
+java_item = "select_menu_row()"
+original_code_sha256 = "40aabb9bc74c0452334b348fa856e6f3196624b813eaa5ad0c480b96fc5b18d4"
+java_ast_sha256 = "cd6670af025edffd5cd7e67a61352124be14d3845ead411813af55083e7ebec2"
+classification = "adapted"
+reason = "Reviewed against the bytecode's tableswitch (100..109): 100/107 push (menu, selection) and enter the submenu, 101/105/106/109 dispatch menu_action, 102 is the settings-radio body, and 103/104/108 share the default's fall-to-return. The Java guard scopes the body inside if (j >= 0 && j < total); the Rust inverts it into an early return - the same branch table. The screen stack holds Java Integer boxes; the Rust Vec<i32> erases the boxing (the reviewed representation). The Rust menu_action call threads the Clock capability - the Java reads the ambient clock inside the callee. The 102 arm is recovered in canonical Java (ordinal of the activated 102 row by counting 102-rows through the selection with <=; clear every flag in the row's group; set this row's flag; apply_context_choice(field1, 1)) and stays a loud Rust boundary until the settings screen is ported."
+semantic_status = "crosswalked"
+java_node_count = 237
+rust_node_counts = [139]
+operation = [
+  { semantic = "the selection-in-range guard (Rust-inverted early return)", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 42 }] },
+  { semantic = "the row-base offset and the field-1/kind reads", java_node_ranges = [[20, 40], [49, 56]], rust_node_ranges = [{ target = 0, start = 43, end = 89 }] },
+  { semantic = "the kind dispatch", java_node_ranges = [[57, 59]], rust_node_ranges = [{ target = 0, start = 90, end = 92 }] },
+  { semantic = "the submenu arm (100/107): push the return frame, enter the target", java_node_ranges = [[60, 83]], rust_node_ranges = [{ target = 0, start = 93, end = 121 }] },
+  { semantic = "the action arm (101/105/106/109): dispatch menu_action", java_node_ranges = [[84, 97]], rust_node_ranges = [{ target = 0, start = 122, end = 132 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[41, 48]], reason = "the group read (rows[base+3], the bytecode's unconditional istore 4) - consumed only by the 102 arm, which is a Rust boundary; the Rust never reads it." },
+  { side = "java", java_node_ranges = [[98, 236]], reason = "the 102 settings-radio arm - recovered in canonical Java (radio ordinal, group clear, flag set, apply_context_choice); a recorded Rust boundary until the settings screen is ported." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 133, end = 138 }], reason = "the loud boundary! macro rendering the 102 arm (G-12 visible node) plus the explicit empty wildcard arm rendering the tableswitch's fall-to-return cases (103/104/108/default) - Java needs no nodes for cases that fall to the shared return." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:select_menu_row", ast_sha256 = "3fafd303b4b72b8e6c2fe55d22459de1697d73deb462c58321737d1c77fc9780" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "n"
+java_descriptor = "()V"
+java_item = "menu_back()"
+original_code_sha256 = "6c685347da280a68bb7c4e03cd152acd81bf2d612888b2f60f9145c3071a7a3f"
+java_ast_sha256 = "a658d24f7b478e4da3cb2ab4eee661ca22e91eeb3655fddf369e39d57aeed10d"
+classification = "adapted"
+reason = "Reviewed against the bytecode: an empty stack is a no-op; the pops come selection-first (the reverse of the push order), the selection is restored BEFORE set_menu_state rebuilds the menu (which may move it), and re-restored after only when the saved row's kind is selectable (>99 && <200, read from the REBUILT menu). The Integer boxing/intValue erases against the Rust Vec<i32> stack; pop().unwrap() cannot fire under the same emptiness guard."
+semantic_status = "crosswalked"
+java_node_count = 68
+rust_node_counts = [86]
+operation = [
+  { semantic = "pop the return frame, re-enter the saved menu, re-restore the selection when still selectable", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 85 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_back", ast_sha256 = "1c042350e7f510ae25aa56a5335f895b723d6b66f9ed4e3ab4e7ec8f2556637b" },
 ]

@@ -1240,6 +1240,64 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
     public static boolean screen_tabs_visible;
 
+    /** {@code HG.e:Z} — whether a campaign is in progress (enables Continue/Save). */
+    public static boolean game_in_progress;
+
+    /**
+     * {@code HG.a:Ljava/util/Stack;} — the screen back-stack: {@code (menu id,
+     * selected row)} Integer pairs pushed by submenu entry and the EXAMINE
+     * action, popped by {@code menu_back}.
+     */
+    public static java.util.Stack screen_stack = new java.util.Stack();
+
+    /** {@code HG.b:Ljava/lang/String;} — the promo URL read from {@code /mi} (null: none). */
+    public static String promo_url;
+
+    /** {@code HG.b:[Ljava/lang/String;} — the current menu's per-row label strings. */
+    public static String[] menu_item_strings;
+
+    /** {@code HG.c:[[Ljava/lang/String;} — the current menu's wrapped list-content blocks. */
+    public static String[][] menu_list_content;
+
+    /** {@code HG.p:I} — the current menu's row count ({@code menus[id].length / 4}). */
+    public static int menu_row_count;
+
+    /** {@code HG.e:I} (int) — the current menu's count of type-106/107 option rows. */
+    public static int menu_option_count;
+
+    /** {@code HG.a:[B} — per-102-row on/off bytes (the settings radio groups). */
+    public static byte[] menu_context_flags;
+
+    /** {@code HG.l:I} — the menu scroll baseline (starts at {@code menu_layout_y}). */
+    public static int menu_scroll_baseline;
+
+    /** {@code HG.q:I} — the current menu's measured total content height. */
+    public static int menu_total_height;
+
+    /** {@code HG.F:I} — the menu panel rectangle's x. */
+    public static int menu_layout_x;
+
+    /** {@code HG.A:I} — the menu panel rectangle's y. */
+    public static int menu_layout_y;
+
+    /** {@code HG.n:I} (int) — the menu panel rectangle's width. */
+    public static int menu_layout_w;
+
+    /** {@code HG.f:I} — the menu panel rectangle's height. */
+    public static int menu_layout_h;
+
+    /** {@code HG.i:Z} — paint reported content clipped BELOW the panel (can scroll down). */
+    public static boolean paint_can_scroll_down;
+
+    /** {@code HG.n:Z} (boolean) — paint reported content clipped ABOVE the panel (can scroll up). */
+    public static boolean paint_can_scroll_up;
+
+    /** {@code HG.o:I} (int) — the first row the paint could not fit (-1 none). */
+    public static int paint_first_hidden_row = -1;
+
+    /** {@code HG.D:I} — the paint's up-scroll marker row (-1 none). */
+    public static int paint_scroll_marker_row = -1;
+
     /** {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}. NOT YET RECOVERED. */
     public static void paint_menu(javax.microedition.lcdui.Graphics graphics) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(Graphics)V");
@@ -1250,24 +1308,217 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.q:(I)V");
     }
 
-    /** {@code HG.i:()V} — {@code select_menu_row}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.i:()V} — {@code select_menu_row}: activate the current row. A
+     * submenu row (100/107) pushes {@code (current_menu_id,
+     * menu_selected_index)} onto the screen back-stack and enters the target
+     * submenu; an action row (101/105/106/109) dispatches {@code menu_action};
+     * a settings-radio row (102) recomputes the radio ordinals, clears the
+     * other members of the row's group, sets this row's flag, and applies the
+     * context write. An out-of-range selection (and every other row type) is a
+     * no-op.
+     */
     public static void select_menu_row() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:()V");
+        int total = menus[current_menu_id].length / 4;
+        if (menu_selected_index >= 0 && menu_selected_index < total) {
+            short[] rows = menus[current_menu_id];
+            int base = menu_selected_index * 4;
+            short field1 = rows[base + 1];
+            short group = rows[base + 3];
+            short kind = rows[base + 2];
+            switch (kind) {
+                case 100:
+                case 107: {
+                    screen_stack.push(new Integer(current_menu_id));
+                    screen_stack.push(new Integer(menu_selected_index));
+                    set_menu_state(field1);
+                    return;
+                }
+                case 101:
+                case 105:
+                case 106:
+                case 109: {
+                    menu_action(field1);
+                    return;
+                }
+                case 102: {
+                    int radio_ordinal = -1;
+                    for (int row = 0; row <= menu_selected_index; ++row) {
+                        short[] rows2 = menus[current_menu_id];
+                        short kind2 = rows2[(row << 2) + 2];
+                        if (kind2 == 102) {
+                            ++radio_ordinal;
+                        }
+                    }
+                    int count = count_menu_rows(current_menu_id);
+                    int wanted_group = group;
+                    if (wanted_group >= 0) {
+                        int ordinal = 0;
+                        for (int row = 0; row < count; ++row) {
+                            short[] rows3 = menus[current_menu_id];
+                            short kind3 = rows3[(row << 2) + 2];
+                            if (kind3 == 102) {
+                                short other_group = rows3[(row << 2) + 3];
+                                if (other_group == wanted_group) {
+                                    menu_context_flags[ordinal] = 0;
+                                }
+                                ++ordinal;
+                            }
+                        }
+                    }
+                    menu_context_flags[radio_ordinal] = 1;
+                    apply_context_choice(field1, 1);
+                }
+            }
+        }
     }
 
-    /** {@code HG.n:()V} — {@code menu_back}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.c:(II)V} — {@code apply_context_choice}: the tail of the
+     * settings-radio arm. Map the activated radio row's field-1 to its context
+     * write (only when {@code value == 1}): rows 0/1/2 arm context slots
+     * 0/1/2, row 8 arms slot 6, row 9 CLEARS slot 6; rows 3..7 and every other
+     * argument are no-ops.
+     */
+    public static void apply_context_choice(int row_arg, int value) {
+        switch (row_arg) {
+            case 0: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(0, 1);
+                return;
+            }
+            case 1: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(1, 1);
+                return;
+            }
+            case 2: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(2, 1);
+                return;
+            }
+            case 8: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(6, 1);
+                return;
+            }
+            case 9: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(6, 0);
+            }
+        }
+    }
+
+    /**
+     * {@code HG.n:()V} — {@code menu_back}: pop the screen back-stack (saved
+     * selection, then saved menu id), re-enter the saved menu, and restore the
+     * saved selection when that row is still selectable. Empty stack: no-op.
+     */
     public static void menu_back() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:()V");
+        if (!screen_stack.empty()) {
+            int saved_row = ((Integer) screen_stack.pop()).intValue();
+            int saved_menu = ((Integer) screen_stack.pop()).intValue();
+            menu_selected_index = saved_row;
+            set_menu_state(saved_menu);
+            if (menus[current_menu_id][saved_row * 4 + 2] > 99
+                    && menus[current_menu_id][saved_row * 4 + 2] < 200) {
+                menu_selected_index = saved_row;
+            }
+        }
     }
 
-    /** {@code HG.o:()V} — {@code navigate_up}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.o:()V} — {@code navigate_up}: step the selection to the
+     * previous selectable row (type 100..199), recursing past decorative rows
+     * and wrapping above the first selectable row to the last one. On a
+     * scroll-area row (103/104/108) it instead raises the scroll baseline
+     * toward {@code menu_layout_y} (by the font-2 glyph height) before
+     * stepping, consuming {@code paint_can_scroll_up}; on a plain row it jumps
+     * to {@code paint_scroll_marker_row} when the paint recorded one below the
+     * selection. Does NOT reset the font offsets.
+     */
     public static void navigate_up() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:()V");
+        boolean has_selectable = count_selectable_rows(current_menu_id) > 0;
+        int previous = menu_selected_index;
+        if (has_selectable) {
+            short[] rows = menus[current_menu_id];
+            short kind = rows[menu_selected_index * 4 + 2];
+            boolean unused = false;
+            if (kind == 103 || kind == 104 || kind == 108) {
+                if (menu_scroll_baseline < menu_layout_y) {
+                    menu_scroll_baseline += (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+                } else {
+                    --menu_selected_index;
+                }
+                if (paint_can_scroll_up && previous == menu_selected_index) {
+                    --menu_selected_index;
+                }
+            } else if (paint_scroll_marker_row >= 0 && paint_scroll_marker_row < menu_selected_index) {
+                menu_selected_index = paint_scroll_marker_row;
+            } else {
+                --menu_selected_index;
+            }
+            int first = default_menu_index(current_menu_id);
+            int last = last_selectable_row(current_menu_id);
+            if (menu_selected_index < first) {
+                menu_selected_index = last;
+            }
+            if ((kind = rows[menu_selected_index * 4 + 2]) <= 99 || kind >= 200) {
+                navigate_up();
+            }
+        }
     }
 
-    /** {@code HG.e:()V} — {@code navigate_down}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.e:()V} — {@code navigate_down}: advance the selection to the
+     * next selectable row (type 100..199), recursing past decorative rows and
+     * wrapping to row 0 (resetting the scroll baseline). On a scroll-area row
+     * (103/104/108) it instead lowers the scroll baseline while content
+     * remains below, then — when {@code paint_can_scroll_down} — jumps to
+     * {@code paint_first_hidden_row} (or steps once) and returns WITHOUT
+     * resetting the font offsets; every other path ends in
+     * {@code reset_font_offsets}.
+     */
     public static void navigate_down() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:()V");
+        boolean has_selectable = count_selectable_rows(current_menu_id) > 0;
+        if (has_selectable) {
+            short[] rows = menus[current_menu_id];
+            short kind = rows[menu_selected_index * 4 + 2];
+            int total = rows.length / 4;
+            if (kind == 103 || kind == 104 || kind == 108) {
+                int limit = menu_total_height - menu_layout_y - menu_layout_h;
+                if (-menu_scroll_baseline < limit) {
+                    menu_scroll_baseline -= (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+                }
+                if (paint_can_scroll_down) {
+                    if (paint_first_hidden_row >= 0) {
+                        menu_selected_index = paint_first_hidden_row;
+                        return;
+                    }
+                    ++menu_selected_index;
+                }
+                return;
+            }
+            ++menu_selected_index;
+            if (menu_selected_index >= total) {
+                menu_selected_index = 0;
+                menu_scroll_baseline = menu_layout_y;
+            }
+            if ((kind = rows[menu_selected_index * 4 + 2]) <= 99 || kind >= 200) {
+                navigate_down();
+            }
+        }
+        reset_font_offsets();
     }
 
     /** {@code HG.a:(I)V} — rebuild the given menu's rows (behavioral name). NOT YET RECOVERED. */
@@ -1280,9 +1531,269 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(II)I");
     }
 
-    /** {@code HG.g:(I)V} — {@code set_menu_state}. */
+    /**
+     * {@code HG.g:(I)V} — {@code set_menu_state}: enter menu screen
+     * {@code state} — clear the previous menu's model, set the current id, and
+     * (re)build the new menu's row model.
+     */
     public static void set_menu_state(int state) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.g:(I)V");
+        short id = (short) state;
+        clear_menu(current_menu_id);
+        current_menu_id = id;
+        build_menu_strings(id);
+    }
+
+    /** {@code HG.a:(S)V} — {@code build_menu_strings}. NOT YET RECOVERED. */
+    public static void build_menu_strings(short menu) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(S)V");
+    }
+
+    /**
+     * {@code HG.j:(I)V} — {@code clear_menu}: drop the built row model (labels,
+     * list content, row count). The argument is unused.
+     */
+    public static void clear_menu(int menu) {
+        menu_item_strings = null;
+        menu_list_content = null;
+        menu_row_count = 0;
+    }
+
+    /**
+     * {@code HG.j:()V} — {@code reset_font_offsets}: reset the three menu font
+     * slots to their default (dx, dy) offsets.
+     */
+    public static void reset_font_offsets() {
+        GameCanvas.set_font_slot(0, 0, 0);
+        GameCanvas.set_font_slot(1, -2, 0);
+        GameCanvas.set_font_slot(2, -2, 0);
+    }
+
+    /**
+     * {@code HG.g:()V} — {@code load_promo_url}: read the {@code /mi} promo
+     * string (u16 big-endian length + bytes) into {@code promo_url}; any
+     * failure (missing resource, short read) leaves it null, and the stream
+     * close is forced in a finally with its own swallowed failure. When a URL
+     * was found, patch the main menu (id 0): insert a promo action row after
+     * the row tagged 383 (or at the end when absent).
+     */
+    public static void load_promo_url() {
+        java.io.InputStream stream = null;
+        promo_url = null;
+        try {
+            stream = instance.getClass().getResourceAsStream("/mi");
+            byte[] buffer = new byte[2];
+            stream.read(buffer, 0, 2);
+            int length = (buffer[0] & 0xFF) << 8 | buffer[1] & 0xFF;
+            if (length > 0) {
+                buffer = new byte[length];
+                if (stream.read(buffer, 0, length) == length) {
+                    promo_url = new String(buffer);
+                }
+            }
+        } catch (Exception exception) {
+        } finally {
+            try {
+                stream.close();
+            } catch (Exception exception) {
+            }
+        }
+        if (promo_url != null) {
+            int row = find_menu_row_by_arg0(0, 383);
+            if (row == -1) {
+                row = menus[0].length / 4 - 1;
+            }
+            insert_menu_row(0, row + 1, 388, 5, 101, -1);
+        }
+    }
+
+    /**
+     * {@code HG.j:(I)I} — {@code count_menu_rows}: the number of 4-short rows
+     * in menu {@code menu} ({@code menus[menu].length / 4}, accumulated with
+     * short narrowing). The cursor and per-row locals are vestigial — this is
+     * {@code count_selectable_rows} with the type filter deleted.
+     */
+    public static int count_menu_rows(int menu) {
+        short count = 0;
+        short[] rows = menus[menu];
+        int total = rows.length / 4;
+        int cursor = 0;
+        for (int row = 0; row < total; ++row) {
+            int unused = 0;
+            count = (short) (count + 1);
+        }
+        return count;
+    }
+
+    /**
+     * {@code HG.i:(I)I} — {@code count_selectable_rows}: the number of
+     * selectable rows in menu {@code menu} (type field {@code rows[row*4+2]}
+     * in 100..199), accumulated with short narrowing.
+     */
+    public static int count_selectable_rows(int menu) {
+        short count = 0;
+        short[] rows = menus[menu];
+        int total = rows.length / 4;
+        int cursor = 0;
+        for (int row = 0; row < total; ++row) {
+            short kind = rows[cursor + 2];
+            cursor += 4;
+            if (kind > 99 && kind < 200) {
+                count = (short) (count + 1);
+            }
+        }
+        return count;
+    }
+
+    /**
+     * {@code HG.d:(I)I} — {@code default_menu_index}: the row index of the
+     * FIRST selectable entry (type in 100..199), or -1 when none. The bounds
+     * probe is {@code offset <= rows.length} — on a hypothetical misaligned
+     * row array an offset EQUAL to the length passes the probe and the read
+     * throws; with 4-short rows the offset parity makes equality unreachable.
+     */
+    public static int default_menu_index(int menu) {
+        int result = -1;
+        boolean unused = false;
+        short[] rows = menus[menu];
+        boolean done = false;
+        int row = 0;
+        while (!done) {
+            int offset = (row << 2) + 2;
+            if (offset <= rows.length) {
+                short kind = rows[offset];
+                if (kind > 99 && kind < 200) {
+                    result = row;
+                    done = true;
+                }
+            } else {
+                done = true;
+            }
+            ++row;
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.c:(I)I} — {@code last_selectable_row}: the row index of the
+     * LAST selectable entry (type in 100..199), or -1. {@code navigate_up}
+     * wraps to it when stepping above the first selectable row.
+     */
+    public static int last_selectable_row(int menu) {
+        int result = -1;
+        short[] rows = menus[menu];
+        int total = rows.length / 4;
+        for (int row = total - 1; row >= 0; --row) {
+            short kind = rows[(row << 2) + 2];
+            if (kind > 99 && kind < 200) {
+                result = row;
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.a:(I)B} — {@code context_byte_for_row}: map a settings-radio
+     * row argument to its current on/off byte by querying the context register
+     * — rows 0/1/2 read slots 0/1/2, rows 7/8 read slots 5/6, row 9 reads slot
+     * 6 INVERTED; every other argument reads 0.
+     */
+    public static byte context_byte_for_row(int row_arg) {
+        byte on = 0;
+        switch (row_arg) {
+            case 0: {
+                if (!test_context(0)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 1: {
+                if (!test_context(1)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 2: {
+                if (!test_context(2)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 7: {
+                if (!test_context(5)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 8: {
+                if (!test_context(6)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 9: {
+                if (test_context(6)) {
+                    break;
+                }
+                on = 1;
+            }
+        }
+        return on;
+    }
+
+    /**
+     * {@code HG.a:(II)I} — {@code find_menu_row_by_arg0}: the row index in
+     * menu {@code menu} whose field-0 short equals {@code wanted}, or -1 (a
+     * menu index out of range is also -1).
+     */
+    public static int find_menu_row_by_arg0(int menu, int wanted) {
+        if (menu < 0 || menu >= menus.length) {
+            return -1;
+        }
+        short[] rows = menus[menu];
+        for (int offset = 0; offset < rows.length; offset += 4) {
+            if (rows[offset + 0] == wanted) {
+                return offset / 4;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@code HG.a:(IIIIII)V} — {@code insert_menu_row}: splice the 4-short row
+     * {@code [field0, field1, kind, field3]} into menu {@code menu} at row
+     * position {@code at}, growing the array by one row via the three
+     * arraycopy cases (front, end, middle). A menu index or byte offset out of
+     * range is a no-op.
+     */
+    public static void insert_menu_row(int menu, int at, int field0, int field1, int kind, int field3) {
+        if (menu < 0 || menu >= menus.length) {
+            return;
+        }
+        short[] rows = menus[menu];
+        int offset = at * 4;
+        if (offset < 0 || offset > rows.length) {
+            return;
+        }
+        short[] grown = new short[rows.length + 4];
+        if (offset == 0) {
+            System.arraycopy(rows, 0, grown, 4, rows.length);
+        } else if (offset == rows.length) {
+            System.arraycopy(rows, 0, grown, 0, rows.length);
+        } else {
+            System.arraycopy(rows, 0, grown, 0, offset);
+            System.arraycopy(rows, offset, grown, offset + 4, rows.length - offset);
+        }
+        grown[offset + 0] = (short) field0;
+        grown[offset + 1] = (short) field1;
+        grown[offset + 2] = (short) kind;
+        grown[offset + 3] = (short) field3;
+        menus[menu] = grown;
     }
 
     // -----------------------------------------------------------------------
