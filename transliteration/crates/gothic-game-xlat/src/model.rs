@@ -33,13 +33,13 @@
 
 use gothic_jvm::ishr;
 
-use gothic_me::create_image;
 use gothic_me::graphics::{Graphics, TOP_LEFT};
+use gothic_me::{create_image, create_image_region};
 
 use crate::game::{EntityRef, Game, Model};
 use crate::jio::ByteSource;
 use crate::shell_resource::get_resource_stream;
-use crate::sprite::load_sprite_frame_default;
+use crate::sprite::read_packed_sprite;
 use crate::world::{entity_row, entity_row_mut};
 
 /// `c.f185d: [S` — the model-slot table: for slot `i`, `[i*2] = the /0NN.mdl file
@@ -342,26 +342,24 @@ pub fn load_model(g: &mut Game, i2: i32) {
     };
 
     // Resolve every atlas-referenced part image (the length-0 sprites): the model
-    // sprite `meta[i*6+0]` is the /i atlas page (Java `n(meta0)` → `m86b` copies the
-    // atlas PNG into `f183f`, then `createImage` decodes it). The sprite loader
-    // decodes the same page into `sprite_frames[id][0]`; own the clone. An atlas
-    // miss leaves that part imageless (it will not paint) — more lenient than
-    // Java's throw-and-null, and identical pixels for a resolvable model (D40).
+    // sprite `meta[i*6+0]` is the /i atlas page (Java `n(meta0)` → `m86b(-1,meta0)`
+    // copies the atlas PNG into `f183f`, then `createImage` decodes it). Model
+    // sprites are NOT flagged loadable in the normal sprite cache, so pull the PNG
+    // straight from the atlas into the shared image buffer (`read_packed_sprite`)
+    // and decode it — the same bytes `m86b` copies. An atlas miss or decode failure
+    // leaves that part imageless (it will not paint) — more lenient than Java's
+    // throw-and-null, and identical pixels for a resolvable model (D40).
     let sprite_count = model.images.len();
     for i in 0..sprite_count {
         if model.images[i].first().map(|o| o.is_some()) == Some(true) {
             continue; // an own-PNG part, already decoded.
         }
         let sprite_id = model.meta[i * 6] as i32;
-        if sprite_id >= 0 && load_sprite_frame_default(g, sprite_id) {
-            let page = g
-                .canvas
-                .sprite_frames
-                .get(sprite_id as usize)
-                .and_then(|row| row.as_ref())
-                .and_then(|row| row.first())
-                .and_then(|slot| slot.clone());
-            model.images[i] = vec![page];
+        if sprite_id >= 0 && read_packed_sprite(g, sprite_id, sprite_id) {
+            let len = g.canvas.image_read_len;
+            if let Ok(img) = create_image_region(&g.canvas.image_read_buffer, 0, len) {
+                model.images[i] = vec![Some(img)];
+            }
         }
     }
 
