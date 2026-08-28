@@ -45,6 +45,7 @@ pub mod input;
 pub mod jio;
 pub mod jrandom;
 pub mod level_load_task;
+pub mod model;
 pub mod npc;
 pub mod rms;
 pub mod shell_localization;

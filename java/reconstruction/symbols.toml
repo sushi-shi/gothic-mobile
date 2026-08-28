@@ -2975,3 +2975,36 @@ descriptor = "Z"
 semantic = "move_intent_action"
 evidence = "jadx f157c: the action-100 toggle intent, consumed by Z's target-cycle (Q())."
 confidence = "low"
+
+
+# --- Increment 21: the composed-character model render (accessors + set_model) ---
+[[classes.c.method]]
+obf = "d"
+descriptor = "([II)V"
+semantic = "set_model"
+evidence = "jadx c.d(int[],int): binds an entity to model slot i2 (lazy-loading via load_model/m97c when f188b[i2]==null) and stamps iQ into col7 high; gated on col3 & 4. The model counterpart of set_anim, called at entity model-init (~c line 11358)."
+confidence = "high"
+[[classes.c.method]]
+obf = "q"
+descriptor = "([I)I"
+semantic = "model_slot_index"
+evidence = "jadx c.q(int[]): the model slot iQ = (col7 & 0xFFFF0000)>>16 (bounds-checked vs f188b.length), gated on col3 & 4; selects the loaded .mdl in render_model."
+confidence = "high"
+[[classes.c.method]]
+obf = "u"
+descriptor = "([I)I"
+semantic = "model_stream_index"
+evidence = "jadx c.u(int[]): the model animation stream-entry index iU = col7 low, gated on col3 & 4; render_model uses i2 = 1 + iU*5 into the part stream f188b[iQ][iE][iP]."
+confidence = "high"
+[[classes.c.method]]
+obf = "e"
+descriptor = "([I)I"
+semantic = "model_frame_index"
+evidence = "jadx c.e(int[]): the model frame index iE = col8 low, gated on col3 & 4; selects f188b[iQ][iE]/f189a[iQ][iE] in render_model."
+confidence = "high"
+[[classes.c.method]]
+obf = "s"
+descriptor = "([I)I"
+semantic = "model_state_index"
+evidence = "jadx c.s(int[]): the model state index iS = (col8 & 0xFFFF0000)>>16, gated on col3 & 4; selects the attach row f189a[iQ][iE][iS] in render_model."
+confidence = "high"
