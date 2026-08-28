@@ -1427,10 +1427,17 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 }
             }
         }
-        // case 15 — the soft DROP-key: close the overlay and USE the active quickslot item
-        // (`c.f()` + `c.r = true`). A precise boundary: `c.f:()V` is the unported
-        // quickslot-USE subsystem (the `a`/`e`/`p`/`r`/`h`/`u` item-model tables).
-        15 => quickslot_use_boundary(),
+        // case 15 — the soft DROP-key: close the menu overlay (`hud_overlay_active`,
+        // `menu_flags`, `menu_selected_index`), rebuild the ACTIVE-quickslot info text
+        // ([`build_quickslot_name`], `c.f()`), and raise the info overlay
+        // (`info_overlay_open`, `c.r`). Mirrors case 11's close prefix.
+        15 => {
+            g.shell.hud_overlay_active = false; // HG.l = false
+            g.shell.menu_flags = 0; // HG.v = 0
+            g.shell.menu_selected_index = -1; // HG.j = -1
+            build_quickslot_name(g); // c.f()
+            g.canvas.info_overlay_open = true; // c.f137r = true
+        }
         // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): SELL / GIVE the selected
         // item to the interaction target `a.d[c.ai]` (set by the ported 3×3 probe
         // `probe_interaction`, `c.c:(II)V`). Three branches on the target flags:
@@ -1567,14 +1574,73 @@ fn menu_action_boundary(_i2: i32) -> ! {
     )
 }
 
-/// `menu_action(15)` (`HG.q(15)`): `c.f:()V` uses the ACTIVE quickslot item (`w[40]`/`w[39]`)
-/// over the `a`/`e`/`p`/`r`/`h`/`u` item-model tables — an unported subsystem. A precise
-/// boundary carrying the descriptor.
-fn quickslot_use_boundary() -> ! {
-    unimplemented!(
-        "boundary: menu_action(15) DROP-key — c.f:()V active-quickslot USE (the item-model \
-         tables a/e/p/r/h/u) is unported (a later increment)"
-    )
+/// `c.f:()V` — `build_quickslot_name`. Rebuild the ACTIVE-quickslot info text
+/// (`quickslot_info_text`, `f145a`): the display name of the item bound to the active
+/// quickslot (`player_state[40]`, `w[40]`). When that slot is unbound (its bit is
+/// clear in the occupancy mask `player_state[39]`, `w[39]`) the text is the localized
+/// `429` "empty" line. Otherwise the binding `player_state[31 + slot]` packs the item
+/// CATEGORY (low short) + REF (high short); the name is `localized(def_table[row[4]][0])`
+/// for that category's def table (0 `def_e`, 1 `def_p`, 2 `def_r`, 3 `def_h`, 4
+/// `def_u`), wrapped for weapons (category 0) with the affix prefix / suffix words
+/// (`localized(def_g[gi][0])`, keyed by columns 6/7's high short; `def_g[gi][1] == 0`
+/// ⇒ prefix, else suffix). A category outside 0..=4 is a Java NPE (the switch leaves
+/// the def table null), mirrored as a panic — the active quickslot never binds a
+/// container. Reached from `menu_action(15)`. Numeric shape (R8)
+/// `[ishl, iand, iadd, iand, i2s, iadd, iand, ishr, i2s, (iand ishr i2s)×3, iinc]`:
+/// the `1 << slot` mask, the `31 + slot` offset, the two `(short)` field unpacks, the
+/// affix high-short unpacks, and the `i5++` loop counter.
+fn build_quickslot_name(g: &mut Game) {
+    let i2 = g.canvas.player_state[40]; // int i2 = w[40]
+                                        // if ((w[39] & (1 << i2)) == 0) { f145a = HG.m9a(429); return; }
+    if (g.canvas.player_state[39] & ishl(1, i2)) == 0 {
+        g.canvas.quickslot_info_text = Some(crate::shell_localization::localized_text(g, 429));
+        return;
+    }
+    let binding = g.canvas.player_state[(31 + i2) as usize]; // w[31 + i2]
+    let s2 = (binding & 0xFFFF) as i16 as i32; // short s2 = (short)(w[31+i2] & 65535) — category
+    let s3 = (((binding & (0xFFFF0000u32 as i32)) >> 16) as i16) as i32; // short s3 = (short)((w[31+i2] & -65536) >> 16) — ref
+    let mut i3 = -1i32; // prefix name id
+    let mut i4 = -1i32; // suffix name id
+                        // switch (s2): a weapon (category 0) resolves its affix prefix/suffix from def_g,
+                        // keyed by columns 6/7's high short; the other categories carry no affix.
+    if s2 == 0 {
+        for i5 in 6..=7usize {
+            let col = g.canvas.inventory[s2 as usize][s3 as usize][i5]; // iArr[s3][i5]
+            if col > 0 {
+                // gi = (short)((iArr[s3][i5] & -65536) >> 16)
+                let gi = ((((col & (0xFFFF0000u32 as i32)) >> 16) as i16) as i32) as usize;
+                if g.canvas.def_g[gi][1] == 0 {
+                    i3 = g.canvas.def_g[gi][0]; // f120g[gi][0] — prefix word id
+                } else {
+                    i4 = g.canvas.def_g[gi][0]; // f120g[gi][0] — suffix word id
+                }
+            }
+        }
+    }
+    // f145a = ("" [+ prefix + " "]) + name [+ " " + suffix]
+    let col4 = g.canvas.inventory[s2 as usize][s3 as usize][4]; // iArr[s3][4]
+    let base_id = match s2 {
+        0 => g.canvas.def_e[col4 as usize][0],
+        1 => g.canvas.def_p[col4 as usize][0],
+        2 => g.canvas.def_r[col4 as usize][0],
+        3 => g.canvas.def_h[col4 as usize][0],
+        4 => g.canvas.def_u[col4 as usize][0],
+        _ => panic!(
+            "build_quickslot_name: category {s2} not in the c.f switch (Java NPE on the null def table)"
+        ),
+    }; // iArr2[iArr[s3][4]][0]
+    let mut name = String::new(); // f145a = ""
+    if i3 >= 0 {
+        let prefix = crate::shell_localization::localized_text(g, i3);
+        name = format!("{name}{prefix} "); // f145a + HG.m9a(i3) + " "
+    }
+    let base = crate::shell_localization::localized_text(g, base_id);
+    name = format!("{name}{base}"); // f145a + HG.m9a(iArr2[iArr[s3][4]][0])
+    if i4 >= 0 {
+        let suffix = crate::shell_localization::localized_text(g, i4);
+        name = format!("{name} {suffix}"); // f145a + " " + HG.m9a(i4)
+    }
+    g.canvas.quickslot_info_text = Some(name);
 }
 
 #[cfg(test)]

@@ -559,10 +559,12 @@ fn world_case6_input(g: &mut Game) {
 /// (`in_message_box`/`pause_key_armed`) and runs that action via
 /// [`crate::shell_menu::menu_action`]; RIGHT (`a(85)`) is the mirror with
 /// `soft_key_right_action`. The `pause_key_armed` (jadx `f207A`) branch — the
-/// numeric-quantity entry (digit accumulation, +/- step, clear) that reaches the
-/// unmodeled shop-quantity state — is a recorded boundary (R10); a plain box never
-/// sets it. Always ends with `reset_key_release_state` (`A()`). Numeric shape (R8):
-/// `[iadd, isub]` — the boundary's `f216O++`/`--`; the dismiss path is arithmetic-free.
+/// QUANTITY-SPINNER numeric entry: the `+`/`-` step (`a(116)`/`a(117)`) that wraps
+/// `spinner_value` around `[spinner_min, spinner_max]`, digit accumulation into
+/// `spinner_input_buffer` (parsed + clamped), and the clear (`a(95)`) — is ported
+/// (inc-40-A); a plain box never sets `pause_key_armed`. Always ends with
+/// `reset_key_release_state` (`A()`). Numeric shape (R8): `[iadd, isub]` — the
+/// `f216O++`/`--`; the dismiss path is arithmetic-free.
 /// `c.U:()V` — `conversation_input`, the `Y` conversation arm. Reading-mode controls
 /// (a choiceless narration line — the increment-29 headline): FIRE / soft
 /// (`a(80)`/`a(65)`) advances the line ([`conversation_advance`](crate::canvas::conversation_advance),
@@ -747,9 +749,61 @@ fn message_box_input(g: &mut Game, clock: &dyn Clock) {
         crate::shell_menu::menu_action(g, g.canvas.soft_key_right_action, clock);
     }
     if g.canvas.pause_key_armed {
-        // f207A: the numeric-quantity entry (digits 0..9, +/-, clear) that writes
-        // the shop-quantity state (`f216O`/`f215K`/`ar`/`f210b`) — unmodeled (R10).
-        input_boundary!("af f207A numeric-quantity entry (shop quantity)");
+        // f207A: the QUANTITY-SPINNER numeric entry — the `+`/`-` step, digit
+        // accumulation, and clear, all over `spinner_value` (`f216O`) within the
+        // range `[spinner_min, spinner_max]` (`ar`/`f215K`).
+        let mut z2 = false; // boolean z2 = false;
+        if is_action(g, 116) {
+            // "+" (a(116)): step up, WRAPPING past the max back to the min.
+            g.canvas.spinner_value = g.canvas.spinner_value.wrapping_add(1); // f216O++
+            if g.canvas.spinner_value > g.canvas.spinner_max {
+                g.canvas.spinner_value = g.canvas.spinner_min; // f216O = ar
+            }
+            g.canvas.spinner_input_buffer = String::new(); // f210b = ""
+        }
+        if is_action(g, 117) {
+            // "-" (a(117)): step down, WRAPPING below the min back to the max.
+            g.canvas.spinner_value = g.canvas.spinner_value.wrapping_sub(1); // f216O--
+            if g.canvas.spinner_value < g.canvas.spinner_min {
+                g.canvas.spinner_value = g.canvas.spinner_max; // f216O = f215K
+            }
+            g.canvas.spinner_input_buffer = String::new(); // f210b = ""
+        }
+        // The digit keys append to the buffer (Java `a(118)`=0, `a(101..104)`=1..4,
+        // `a(115)`=5, `a(105..108)`=6..9), in that order, and raise `z2` to reparse.
+        for (code, digit) in [
+            (118, '0'),
+            (101, '1'),
+            (102, '2'),
+            (103, '3'),
+            (104, '4'),
+            (115, '5'),
+            (105, '6'),
+            (106, '7'),
+            (107, '8'),
+            (108, '9'),
+        ] {
+            if is_action(g, code) {
+                g.canvas.spinner_input_buffer.push(digit); // f210b += "<digit>"
+                z2 = true;
+            }
+        }
+        if is_action(g, 95) {
+            // clear (a(95)): empty the buffer and zero the value.
+            g.canvas.spinner_input_buffer = String::new(); // f210b = ""
+            g.canvas.spinner_value = 0; // f216O = 0
+        }
+        if z2 {
+            // f216O = Integer.parseInt(f210b) (0 on failure), clamped to [ar, f215K].
+            g.canvas.spinner_value = g.canvas.spinner_input_buffer.parse::<i32>().unwrap_or(0);
+            if g.canvas.spinner_value < g.canvas.spinner_min {
+                g.canvas.spinner_value = g.canvas.spinner_min;
+                g.canvas.spinner_input_buffer = String::new();
+            } else if g.canvas.spinner_value > g.canvas.spinner_max {
+                g.canvas.spinner_value = g.canvas.spinner_max;
+                g.canvas.spinner_input_buffer = String::new();
+            }
+        }
     }
     crate::canvas::reset_key_release_state(g); // A()
 }
