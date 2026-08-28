@@ -469,6 +469,42 @@ pub struct LevelLoadTask {
     // the monitor is a single-threaded no-op.
 }
 
+/// One decoded composed-character model — the eight `.mdl` body sections
+/// `c.c:(I)V` (`m97c`) reads, collapsed into a single owner per model slot (R4).
+/// The obfuscator spreads them across `f188b`/`f189a`/`f190c`/`f192a`/`f193b`/
+/// `f194a`/`f195c`/`f196a`; each field below names the section it holds and the
+/// original static. Bytes stay `i8` (Java `byte`, signed) because the render math
+/// reads several as signed anchors/offsets. See `docs/FORMATS.md` `.mdl` and
+/// [`crate::model`].
+#[derive(Debug, Clone, Default)]
+pub struct Model {
+    /// `f188b[slot]` — section 1 (part streams): `[frame][part(17)]` → a run of
+    /// 5-byte entries `[duration, slot0, slot1, slot2, slot3]`.
+    pub streams: Vec<Vec<Vec<i8>>>,
+    /// `f189a[slot]` — section 2 (part attach): `[frame][state]` → 68 bytes
+    /// (`17 parts × 4 slots`); each byte is a sprite id `b3` for `(part, slot)`,
+    /// `-1` = empty.
+    pub attach: Vec<Vec<Vec<i8>>>,
+    /// `f192a[slot]` — section 3 (frame meta): a flat `sprite_count × 6` shorts
+    /// table indexed `b3*6 + k`. `m97c` force-writes slot `k==1` to `-1`.
+    pub meta: Vec<i16>,
+    /// `f193b[slot]` — section 4 (blob table): `[index]` → bytes; the part
+    /// substitution channel selects `blobs[s4][i5]` → a replacement sprite id.
+    pub blobs: Vec<Vec<i8>>,
+    /// `f194a[slot]` — section 5 (int matrices): `[matrix][row][col]` i32. Only
+    /// the row/matrix lengths are read (channel-count bounds `h`/`m90e`).
+    pub matrices: Vec<Vec<Vec<i32>>>,
+    /// `f195c[slot]` — section 6 (trailing bytes): the per-channel bound table
+    /// `f(iArr, i2)` reads.
+    pub tail: Vec<i8>,
+    /// `f190c[slot]` — section 7 region tables: `[sprite]` → 7-byte records
+    /// `[?, anchorX, anchorY, w, h, offX, offY]`.
+    pub regions: Vec<Vec<i8>>,
+    /// `f196a[slot]` — section 7 payload images: `[sprite][variant]`; the decoded
+    /// PNG (`None` = an unfilled/absent variant).
+    pub images: Vec<Vec<Option<gothic_me::Image>>>,
+}
+
 // ===========================================================================
 // c — GameCanvas
 // ===========================================================================
@@ -723,6 +759,14 @@ pub struct GameCanvas {
     /// skips a re-read when `last_loaded_sprite == i2`). `init_sprite_atlas` sets
     /// it to -1.
     pub last_loaded_sprite: i32,
+
+    /// The 8 composed-character model slots (`f188b`/`f189a`/`f190c`/`f192a`/
+    /// `f193b`/`f194a`/`f195c`/`f196a` collapsed into one owner per slot, R4). A
+    /// `None` slot is Java's `f188b[i] == null` (unloaded); [`crate::model::load_model`]
+    /// (`c.c:(I)V`/`m97c`) decodes an `.mdl` into it and [`crate::model::render_model`]
+    /// (`c.d:([I,Graphics)V`) composes the paper-doll figure from it. Allocated to
+    /// 8 slots by `class_init_c` (Java `f188b = new byte[8][][][]`).
+    pub models: Vec<Option<Model>>,
 
     // --- live sim ---
     /// `c.j: [[I` — live projectiles.

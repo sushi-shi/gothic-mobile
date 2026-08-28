@@ -188,6 +188,11 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.sim_scratch_v = -1; // static int V = -1
     g.canvas.attack_cooldown = -1; // private static int f161d = -1
     g.canvas.pending_teleport = -1; // c.<clinit>: f253Q = -1
+
+    // static byte[][][][] f188b = new byte[8][][][]; (and the seven peer model
+    // tables) — the eight composed-character model slots, all null (unloaded).
+    // Collapsed into one `Option<Model>` owner per slot (R4).
+    g.canvas.models = (0..8).map(|_| None).collect();
 }
 
 /// `a.<clinit>` — the World loader statics. The `d`-pack geometry starts at its

@@ -471,14 +471,16 @@ pub fn render_entity(g: &mut Game, gfx: &mut Graphics, er: EntityRef, bl: bool) 
         }
     }
 
-    // c.d(nArray, graphics): the composed M3G/Mascot MODEL render for the player
-    // (0x10) and creatures/NPCs (0x20), reached as
-    //   if (!((flags & 0x10) == 0 && (flags & 0x20) == 0 || bl)) c.d(nArray, graphics);
-    // Unmodeled — collapsed no-op (the D6/D28 subsystem-collapse pattern), a distinct
-    // recorded boundary from the sprite path this increment retires.
+    // c.d(nArray, graphics): the composed MODEL render for the player (0x10) and
+    // creatures/NPCs (0x20), reached in the main pass as
+    //   if (((flags & 0x10) != 0 || (flags & 0x20) != 0) && !bl) c.d(nArray, graphics);
+    // (increment 21 — retires D39; the mirrored part orientation stays D23/D38).
+    if ((flags & 0x10) != 0 || (flags & 0x20) != 0) && !bl {
+        crate::model::render_model(g, gfx, er);
+    }
 
-    // The blob/effect overlays (c.d/c.c/c.e/c.l for 0x10|0x20 / 0x800 / 0x4000 /
-    // 0x40000, only when !bl): collapsed no-ops (unmodeled; nothing ported reads them).
+    // The blob/effect overlays (c.c/c.e/c.l for 0x800 / 0x4000 / 0x40000, only when
+    // !bl): collapsed no-ops (unmodeled; nothing ported reads them).
 }
 
 /// `c.a:(IIILjavax/microedition/lcdui/Graphics;)V` — `render_tile`. Draw one raised
