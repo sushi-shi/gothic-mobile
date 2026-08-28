@@ -2,9 +2,12 @@
 //!
 //! The official game builds three fonts in `HG.a()` and uses them for layout
 //! and chrome: it queries `getHeight`, `stringWidth`, `charWidth`, and
-//! `charsWidth`, and passes them to `Graphics.setFont`. The bulk of the game
-//! *text* is drawn from the bitmap glyph atlas (see `docs/DEVICE_RUNTIME.md`),
-//! so `Font` is a **metrics** surface here, not a glyph rasterizer.
+//! `charsWidth`, and passes them to `Graphics.setFont`. The game's text is
+//! drawn with `Graphics.drawString` over these system fonts; their device-ROM
+//! glyph bitmaps are unrecoverable, so `Font` is a **metrics** surface here and
+//! [`crate::font_glyphs`] supplies a substitute glyph face for `drawString`. Its
+//! per-glyph advance is exactly this model's `charWidth`, so rendered glyphs and
+//! layout metrics stay consistent (see `docs/DEVICE_RUNTIME.md`).
 //!
 //! ## What the game actually calls (baseline `handygames_en_v10`)
 //! - `Font.getDefaultFont()` and `Font.getFont(face, style, size)` — `HG.a()`
@@ -23,9 +26,10 @@
 //! The MIDP contract fixes the *relationships* between metrics — `stringWidth`
 //! equals the sum of the component `charWidth`s, `getBaselinePosition()` is
 //! within `getHeight()` — but the exact pixel advances are **device-specific**
-//! and are not recoverable from the bytecode. Because game text is drawn from
-//! the atlas, these pixel values do not affect rendered game text; they only
-//! position chrome. This module therefore models a fixed per-`size` advance (a
+//! and are not recoverable from the bytecode. The substitute glyph face renders
+//! at exactly this model's advance, so the pixel values stay internally
+//! consistent with rendered text even though they are not the device's exact
+//! advances. This module therefore models a fixed per-`size` advance (a
 //! monospace metric): it satisfies the additivity contract exactly and is fully
 //! deterministic. If pixel-exact `Font`-drawn chrome ever needs validating, pin
 //! the advance/height/baseline table against the FreeJ2ME-Plus reference (the

@@ -41,8 +41,11 @@ Usage counts (baseline) in parentheses.
   onto the screen `Graphics` with the identity `drawImage(image, x, y, TOP|LEFT)`
   — no new API, just the existing mutable-Image / Graphics / `drawImage` surface.
 - `javax.microedition.lcdui.Font` (10) + `getFont`/`getDefaultFont` — the system
-  font. NOTE: most game text is drawn from the BITMAP glyph atlas via the `.lng`
-  glyph-index tables (R11); `Font` is used for metrics/UI chrome. **IMPLEMENTED**
+  font. NOTE: the game draws all its text with `Graphics.drawString` over these
+  system fonts (there is no `.lng` glyph-index atlas — the `.lng` files are plain
+  string tables, see `docs/FORMATS.md`); the device-ROM glyph bitmaps are
+  unrecoverable, so `Font` models the metrics and `font_glyphs.rs` supplies a
+  substitute glyph face for `drawString` (R11). **IMPLEMENTED**
   (`font.rs`): `getDefaultFont`, `getFont(face, style, size)`, `stringWidth`,
   `charWidth`, `charsWidth`, `getHeight`, `getBaselinePosition`, with typed
   face/style/size constants that reject unknown values (R10). `HG.a()` builds a
@@ -54,16 +57,21 @@ Usage counts (baseline) in parentheses.
     (`stringWidth` = Σ `charWidth`; `getBaselinePosition` < `getHeight`) but the
     exact pixel advances are device-specific and unrecoverable from bytecode.
     The model uses a fixed per-`size` advance (a monospace metric) — it satisfies
-    additivity exactly and is deterministic. Because game text is atlas-drawn the
-    pixel values do not affect rendered text, only chrome placement. Pin the
+    additivity exactly and is deterministic. The substitute glyph face renders at
+    exactly this advance, so metrics and rendered glyphs stay consistent. Pin the
     advance/height/baseline table against the FreeJ2ME-Plus reference only if
     pixel-exact `Font`-drawn chrome ever needs validating (same discipline as
     DirectGraphics blit).
-  - `Graphics.setFont`/`Graphics.drawString`: `setFont` and drawString **anchor
-    positioning** are implemented (`graphics.rs`); system-font glyph
-    *rasterization* is deferred (device glyph bitmaps unrecovered; `drawString`
-    returns the resolved pen origin without painting glyphs, rather than guessing
-    pixels).
+  - `Graphics.setFont`/`Graphics.drawString`: **IMPLEMENTED** (`graphics.rs`) —
+    `setFont`, the drawString anchor positioning, AND glyph painting from the
+    built-in substitute face (`font_glyphs.rs`, increment 26). The face is a
+    deterministic 5×7 bitmap for printable ASCII (`0x20..=0x7E`); the char→glyph
+    map **refuses** any other code point (Latin-1 / Cyrillic accents skip their
+    cell — no guessed pixels, R11), and every char advances by `charWidth` so the
+    pen matches `stringWidth`. Text now paints instead of only positioning. The
+    device's exact glyph pixels remain a documented substitute (same discipline
+    as the metric placeholder); non-ASCII glyph cells are a recorded text
+    boundary.
 
 ## Canvas, display, input
 **IMPLEMENTED** (`canvas.rs`).
