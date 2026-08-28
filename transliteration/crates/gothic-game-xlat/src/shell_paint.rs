@@ -303,6 +303,70 @@ pub fn paint_item_row(
     i6
 }
 
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;I)I` (jadx `HG.a(Graphics,int)`) —
+/// `paint_detail_lines`. Draw (or, with `gfx == None`, MEASURE) the item-DETAIL
+/// screen's label/value rows — [`crate::game::GameShell::info_lines`] (`f29a`, the left
+/// label column) and [`info_values`](crate::game::GameShell::info_values) (`f30b`, the
+/// right value column) — starting at running-y `i2`, and return the block height
+/// (`lineHeight * count + 15`). Each visible row (culled to the content rect `A+5 ..
+/// A+f34f`) draws the label at the panel's left inset (LEFT anchor 20) and the value at
+/// its right edge (RIGHT anchor 24) in font 2 (`c.f100a[2]`); the value paints in the
+/// accent colour `color_palette[16]` when its index is the highlighted cursor
+/// ([`info_value_cursor`](crate::game::GameShell::info_value_cursor), `f31b`), else in
+/// `color_palette[5]`. The label uses whatever colour was left set (a faithful ambient
+/// carry-over from the previous value, preserved). Wired into `paint_menu` case 108 and
+/// `measure_menu_height` case 108. Shape (R8) `[ishr, iand, i2b, iadd, iand, i2b, ishr,
+/// iand, i2b, imul, iadd]` (the packed-`c.f[2]` line height + pen offsets).
+pub fn paint_detail_lines(g: &mut Game, gfx: Option<&mut Graphics>, i2: i32) -> i32 {
+    let size = g.shell.info_lines.len() as i32; // f29a.size()
+    let fm2 = g.canvas.font_metrics[2]; // c.f[2]
+    let b2 = (ishr(fm2, 16) & 255) as i8 as i32; // (byte)((c.f[2] >> 16) & 255)
+    if let Some(gfx) = gfx {
+        let f = g.shell.menu_layout_x; // F
+        let a = g.shell.menu_layout_y; // A
+        let n = g.shell.menu_layout_w; // n
+        let h = g.shell.menu_layout_h; // f34f
+        let dx = (fm2 & 255) as i8 as i32; // (byte)(c.f[2] & 255)
+        let dy = (ishr(fm2, 8) & 255) as i8 as i32; // (byte)((c.f[2] >> 8) & 255)
+        let mut i3 = i2.wrapping_add(5); // int i3 = i2 + 5;
+        gfx.set_clip(f, a, n, h.wrapping_sub(2)); // setClip(F, A, n, f34f - 2)
+        if let Some(Some(font)) = g.canvas.fonts.get(2) {
+            gfx.set_font(*font); // setFont(c.f100a[2])
+        }
+        let mut i4 = 0i32;
+        while i4 < size {
+            // if (i3 >= A + 5 && i3 + b2 <= A + f34f)
+            if i3 >= a.wrapping_add(5) && i3.wrapping_add(b2) <= a.wrapping_add(h) {
+                let label = g.shell.info_lines[i4 as usize].clone();
+                // drawString(f29a[i4], F+8+dx, i3+dy, 20)  (TOP|LEFT)
+                gfx.draw_string(
+                    &label,
+                    f.wrapping_add(8).wrapping_add(dx),
+                    i3.wrapping_add(dy),
+                    20,
+                );
+                if g.shell.info_value_cursor == i4 {
+                    gfx.set_color(pal(g, 16)); // c.F[16]
+                } else {
+                    gfx.set_color(pal(g, 5)); // c.F[5]
+                }
+                let value = g.shell.info_values[i4 as usize].clone();
+                // drawString(f30b[i4], (F+n)-8+dx, i3+dy, 24)  (TOP|RIGHT)
+                gfx.draw_string(
+                    &value,
+                    f.wrapping_add(n).wrapping_sub(8).wrapping_add(dx),
+                    i3.wrapping_add(dy),
+                    24,
+                );
+            }
+            i3 = i3.wrapping_add(b2); // i3 += b2
+            i4 = i4.wrapping_add(1);
+        }
+    }
+    // return (b2 * size) + 5 + 10;
+    b2.wrapping_mul(size).wrapping_add(5).wrapping_add(10)
+}
+
 /// `HG.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_menu_background`. Fill
 /// the screen (`color_palette[8]`), draw the layered frame rectangles, and blit
 /// the corner/title/divider sprites. The main-menu branch (`current_menu_id == 0`)
@@ -584,7 +648,12 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     // icon menu is painted (it advances an option column `i4`).
                     paint_boundary!("paint_menu case 106/107: icon-grid item")
                 }
-                108 => paint_boundary!("paint_menu case 108: spacer-measured row"),
+                108 => {
+                    // The item-DETAIL content block: paint the label/value lines
+                    // (info_lines/info_values) and advance the running y by the block
+                    // height. iA += a(graphics, iA).
+                    i_a = i_a.wrapping_add(paint_detail_lines(g, Some(gfx), i_a));
+                }
                 109 => paint_boundary!("paint_menu case 109: value-slider row"),
                 102 => paint_boundary!("paint_menu case 102: context-toggle list row"),
                 _ => {

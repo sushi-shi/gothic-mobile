@@ -289,6 +289,275 @@ pub fn build_inventory_menu(g: &mut Game) {
     }
 }
 
+/// `HG.b:(I)Ljava/lang/String;` (jadx `HG.m15b`) — `info_delta_suffix`. The
+/// parenthesised signed delta appended to an item-detail stat value: `" (+N)"` for a
+/// non-negative delta, `" (N)"` (the minus sign is part of the number) for a negative
+/// one. Reached only by [`append_info_lines`]. Shape `[]` (pure string build).
+fn info_delta_suffix(i2: i32) -> String {
+    if i2 < 0 {
+        format!(" ({i2})")
+    } else {
+        format!(" (+{i2})")
+    }
+}
+
+/// `HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V` (jadx `HG.a(String,String,Z)`) —
+/// `append_info_line`. Append one label/value line to the item-DETAIL panel's two
+/// parallel columns ([`crate::game::GameShell::info_lines`] = `HG.a:Vector` = the label
+/// column `f29a`, [`crate::game::GameShell::info_values`] = `HG.b:Vector` = the value
+/// column `f30b`). The label is word-wrapped ([`crate::shell_text::word_wrap`], the
+/// ported `HG.a:(String,Font,II)[String`) to the content width `menu_layout_w - 16`
+/// (`n - 16`) in font 2 (`c.f100a[2]`); a label that wraps to more than one line spreads
+/// across that many label rows with the value on the LAST row (blank values above), and
+/// one extra blank-label row carries a trailing value when the combined `"label value"`
+/// wrap is taller than the label-only wrap. When `z2`, the just-added value line becomes
+/// the highlighted cursor ([`crate::game::GameShell::info_value_cursor`] = `f31b`). Shape
+/// (R8) `[isub, isub]` (the width, and `f31b = f30b.size() - 1`).
+pub fn append_info_line(g: &mut Game, str1: &str, str2: &str, z2: bool) {
+    // int i2 = n - 16;  Font font = c.f100a[2];
+    let i2 = g.shell.menu_layout_w.wrapping_sub(16);
+    let font = g.canvas.fonts[2].expect("append_info_line: font slot 2 (c.f100a[2]) is null");
+    // String[] strArrA = str2.length() > 0 ? a(str+" "+str2, ...) : a(str, ...);
+    let combined;
+    let arr = if !str2.is_empty() {
+        combined = format!("{str1} {str2}");
+        crate::shell_text::word_wrap(&combined, font, i2, 0)
+    } else {
+        crate::shell_text::word_wrap(str1, font, i2, 0)
+    };
+    let length = arr.len() as i32;
+    if arr.len() > 1 {
+        // String[] strArrA2 = a(str, font, i2, 0);
+        let arr2 = crate::shell_text::word_wrap(str1, font, i2, 0);
+        let arr2_len = arr2.len() as i32;
+        for (i3, line) in arr2.into_iter().enumerate() {
+            g.shell.info_lines.push(line);
+            if (i3 as i32) < length - 1 {
+                g.shell.info_values.push(String::new()); // f30b.addElement("")
+            } else {
+                g.shell.info_values.push(str2.to_string()); // f30b.addElement(str2)
+            }
+        }
+        if length > arr2_len {
+            g.shell.info_lines.push(String::new());
+            g.shell.info_values.push(str2.to_string());
+        }
+    } else {
+        // Single line: the ORIGINAL label + value (not the wrapped copy).
+        g.shell.info_lines.push(str1.to_string());
+        g.shell.info_values.push(str2.to_string());
+    }
+    if z2 {
+        // f31b = f30b.size() - 1;
+        g.shell.info_value_cursor = g.shell.info_values.len() as i32 - 1;
+    }
+}
+
+/// `HG.a:([I[I)V` (jadx `HG.a(int[],int[])`) — `append_info_lines`. The weapon/armour
+/// item-detail STAT-DELTA-vs-equipped comparison, appended to the detail panel (`item`
+/// = the EXAMINE subject slot `f32b`, `def` = its `entity_descriptor` row `iArrA`). In
+/// order: (1) for a weapon (64) or armour (128) whose use REQUIREMENT is unmet
+/// ([`crate::canvas::item_requirement_met`], the `c.a:([I)Z` the bytecode also reaches
+/// as `c.m64a`), a requirement header (`m9a(292)`) and the required attribute line
+/// (`m9a(64 + reqKind)` = `def[10]` low short, value = high short) — else `z2` stays true;
+/// (2) the item's socketed-rune (slot cols 6/7 via `def_g`) and inherent (def cols
+/// 5..=9) attribute modifiers, each as a `m9a(29 + stat)` line with a `+N`/`N` value,
+/// under a `m9a(60)` header; (3) for ARMOUR (128), the armour (`m9a(47)` = `w[27]`) and
+/// protection (`m9a(70)` = `w[28]`) values WITH this item worn and their delta vs the
+/// currently-worn armour — computed by temporarily removing the worn armour's effect
+/// ([`crate::canvas::apply_equip_effect`], `c.m69a`), applying this item's
+/// ([`crate::canvas::apply_item_stat_effect`], `c.c:([IZ)V`), reading `w[27]`/`w[28]`,
+/// then reverting — under a `m9a(68)` header, plus (when `z2`) the requirement line.
+///
+/// **Sub-boundary:** the WEAPON (64) combat-stat cluster
+/// (`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/`a(IIII)`) is deep unported
+/// combat math — recorded as a boundary, so this builds the ARMOUR half end to end and
+/// panics if given a weapon (deferred to inc-37). R8: the shared requirement/modifier
+/// arithmetic (widen-before-op shorts, `wrapping_*`) is transliterated exactly.
+pub fn append_info_lines(g: &mut Game, item: &[i32], def: &[i32]) {
+    // boolean z2 = true;
+    let mut z2 = true;
+    // if ((iArr[3] & 64) != 0 || (iArr[3] & 128) != 0) { requirement gate }
+    if (item[3] & 64) != 0 || (item[3] & 128) != 0 {
+        // boolean zM64a = c.m64a(iArr);  (== item_requirement_met, c.a:([I)Z)
+        let met = crate::canvas::item_requirement_met(g, item);
+        z2 = met;
+        if !met {
+            let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 292));
+            append_info_line(g, &hdr, "", false);
+            // a(m9a(64 + (short)(iArr2[10] & 65535)), "" + (short)((iArr2[10] & -65536) >> 16), true);
+            let kind = (def[10] & 0xFFFF) as i16 as i32;
+            let val = ishr(def[10] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+            let label = crate::shell_localization::localized_text(g, 64i32.wrapping_add(kind));
+            append_info_line(g, &label, &format!("{val}"), true);
+        }
+    }
+    // The seven-entry modifier scratch (the `c` static int[7] `f33c`, cleared before use;
+    // call-local here — it carries no cross-call state, R4).
+    let mut scratch = [-1i32; 7];
+    let mut i2 = 0i32;
+    // for (i4 = 0; i4 < 2; i4++) — the two socketed-rune slots (item cols 6/7).
+    for i4 in 0..2usize {
+        if item[6 + i4] != -1 {
+            let rune = ishr(item[6 + i4] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+            let stat = (g.canvas.def_g[rune as usize][3] as i16 as i32) & 0xFFFF;
+            let mag = ishl((item[6 + i4] & 0xFFFF) as i16 as i32, 16) & (0xFFFF_0000u32 as i32);
+            scratch[i4] = stat | mag;
+            i2 = i2.wrapping_add(1);
+        }
+    }
+    // for (i5 = 0; i5 < 5; i5++) — the def's inherent effects (def cols 5..=9).
+    for i5 in 0..5usize {
+        if def[5 + i5] != -1 {
+            scratch[2 + i5] = def[5 + i5];
+            i2 = i2.wrapping_add(1);
+        }
+    }
+    if i2 != 0 {
+        let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 60));
+        append_info_line(g, &hdr, "", false);
+        for entry in scratch {
+            if entry != -1 {
+                let stat = (entry & 0xFFFF) as i16 as i32;
+                let mag = ishr(entry & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+                let label = crate::shell_localization::localized_text(g, 29i32.wrapping_add(stat));
+                if mag < 0 {
+                    append_info_line(g, &label, &format!("{mag}"), false);
+                } else {
+                    append_info_line(g, &label, &format!("+{mag}"), false);
+                }
+            }
+        }
+    }
+    // WEAPON (64) combat-stat cluster — a documented SUB-BOUNDARY (deep combat math).
+    if (item[3] & 64) != 0 {
+        boundary!(
+            "append_info_lines: weapon combat-stat cluster (c.l/m102a/c(III)/m104a/v/m107c/o/n/k/a(IIII)) — deep combat math, deferred to inc-37"
+        )
+    }
+    // ARMOUR (128): the armour/protection value + delta vs the currently-worn armour.
+    if (item[3] & 128) != 0 {
+        let w41 = g.canvas.player_state[41];
+        crate::canvas::apply_equip_effect(g, 1, w41, false); // c.m69a(1, w[41], false)
+        crate::canvas::apply_item_stat_effect(g, item, true); // c.c(iArr, true)
+        let i7 = g.canvas.player_state[27]; // armour with this item
+        let i8 = g.canvas.player_state[28]; // protection with this item
+        crate::canvas::apply_item_stat_effect(g, item, false); // c.c(iArr, false)
+        let w41b = g.canvas.player_state[41];
+        crate::canvas::apply_equip_effect(g, 1, w41b, true); // c.m69a(1, w[41], true)
+        let i9 = g.canvas.player_state[27]; // armour with the worn item
+        let i10 = g.canvas.player_state[28]; // protection with the worn item
+        let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 68));
+        append_info_line(g, &hdr, "", false);
+        let armour_label = crate::shell_localization::localized_text(g, 47);
+        append_info_line(
+            g,
+            &armour_label,
+            &format!("{i7}{}", info_delta_suffix(i7.wrapping_sub(i9))),
+            false,
+        );
+        let prot_label = crate::shell_localization::localized_text(g, 70);
+        append_info_line(
+            g,
+            &prot_label,
+            &format!("{i8}{}", info_delta_suffix(i8.wrapping_sub(i10))),
+            false,
+        );
+        if z2 {
+            let kind = (def[10] & 0xFFFF) as i16 as i32;
+            let val = ishr(def[10] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+            let rlabel = format!(
+                "\n{}",
+                crate::shell_localization::localized_text(g, 64i32.wrapping_add(kind))
+            );
+            append_info_line(g, &rlabel, &format!("{val}"), false);
+        }
+    }
+}
+
+/// `HG.f:(I)V` (jadx `HG.f(int)`) — `item_detail_builder`. The menu-24 (item-DETAIL)
+/// CONTENT builder: rebuild the detail panel's label/value lines
+/// ([`crate::game::GameShell::info_lines`]/[`info_values`]) for the EXAMINE subject item
+/// ([`crate::game::GameShell::info_subject_item`], `HG.b:[I` = `f32b`), set the panel
+/// title to the item's localized display name ([`entity_display_name`], `a.m50a`), reset
+/// the value cursor (`info_value_cursor = -1`, `f31b`) and the tab flag
+/// (`screen_tabs_visible = false`, `f27d`), and — by the item's flag bits (`item[3]`) —
+/// emit the per-category lines: a WEAPON (64) / ARMOUR (128) / two-hand (8192) item shows
+/// its type name, its value ([`crate::world::entity_value`], `m9a(252)`), and the
+/// [`append_info_lines`] stat cluster; a rune/spell (256) shows its attribute bonus and
+/// value; a scroll (1024) / potion (512) shows its type name. Reached from `menu_layout`
+/// case 24. The WEAPON stat cluster is a documented sub-boundary (see
+/// [`append_info_lines`]). Shape `[iand, iadd, iand, iand, iand, iadd, iand, iadd, iand]`.
+pub fn item_detail_builder(g: &mut Game, _i2: i32) {
+    g.shell.info_lines.clear(); // f29a.removeAllElements()
+    g.shell.info_values.clear(); // f30b.removeAllElements()
+    let subject = g
+        .shell
+        .info_subject_item
+        .clone()
+        .expect("item_detail_builder: info_subject_item (f32b) is null (Java NPE)");
+    // f26d = a.m50a(f32b);  (info_title = entity_display_name(subject))
+    g.shell.info_title = entity_display_name(g, &subject);
+    g.shell.info_value_cursor = -1; // f31b = -1
+    g.shell.screen_tabs_visible = false; // f27d = false
+                                         // int[] iArrA = c.a(f32b);  (entity_descriptor)
+    let def = crate::world::entity_descriptor(g, &subject)
+        .cloned()
+        .expect("item_detail_builder: subject (f32b) has no def row (Java NPE on iArrA)");
+    let flags = subject[3];
+    if (flags & 64) != 0 {
+        // WEAPON
+        let type_label = crate::shell_localization::localized_text(g, def[15].wrapping_add(73));
+        append_info_line(g, &type_label, "", false);
+        let val = crate::world::entity_value(g, &subject);
+        let value_label = crate::shell_localization::localized_text(g, 252);
+        append_info_line(g, &value_label, &format!("{val}"), false);
+        append_info_lines(g, &subject, &def);
+        return;
+    }
+    if (flags & 128) != 0 {
+        // ARMOUR
+        let val = crate::world::entity_value(g, &subject);
+        let value_label = crate::shell_localization::localized_text(g, 252);
+        append_info_line(g, &value_label, &format!("{val}"), false);
+        append_info_lines(g, &subject, &def);
+        return;
+    }
+    if (flags & 8192) != 0 {
+        // two-hand / bow
+        let type_label = crate::shell_localization::localized_text(g, 77i32.wrapping_add(def[10]));
+        append_info_line(g, &type_label, "", false);
+        let val = crate::world::entity_value(g, &subject);
+        let value_label = crate::shell_localization::localized_text(g, 252);
+        append_info_line(g, &value_label, &format!("{val}"), false);
+        append_info_lines(g, &subject, &def);
+    } else if (flags & 256) != 0 {
+        // rune / spell
+        let type_label = crate::shell_localization::localized_text(g, def[0].wrapping_add(1));
+        append_info_line(g, &type_label, "", false);
+        if def[3] != 0 {
+            let stat_label =
+                crate::shell_localization::localized_text(g, 29i32.wrapping_add(def[6]));
+            if def[3] > 0 {
+                append_info_line(g, &stat_label, &format!("+{}", def[3]), false);
+            } else {
+                append_info_line(g, &stat_label, &format!("{}", def[3]), false);
+            }
+        }
+        let val = crate::world::entity_value(g, &subject);
+        let value_label = crate::shell_localization::localized_text(g, 252);
+        append_info_line(g, &value_label, &format!("{val}"), false);
+    } else if (flags & 1024) != 0 {
+        // scroll
+        let type_label = crate::shell_localization::localized_text(g, def[10]);
+        append_info_line(g, &type_label, "", false);
+    } else if (flags & 512) != 0 {
+        // potion
+        let type_label = crate::shell_localization::localized_text(g, def[3]);
+        append_info_line(g, &type_label, "", false);
+    }
+}
+
 /// `HG.a:(S)Z` (jadx `a(short)`) — `menu_layout`. Compute the menu's content
 /// rectangle (`menu_layout_x/y/w/h`) into the canvas scroll regions, then run the
 /// per-menu-id content builder (a recorded boundary for the screens that reach
@@ -425,7 +694,7 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
             g.shell.menu_flags |= 8; // v |= 8
             boundary!("menu_layout case 23: i content builder")
         }
-        24 => boundary!("menu_layout case 24: f content builder"),
+        24 => item_detail_builder(g, s2 as i32), // f((int) s2)
         25 => {
             g.shell.menu_flags |= 4; // v |= 4
             boundary!("menu_layout case 25: k content builder")
@@ -440,9 +709,11 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
 /// `HG.g:(I)I` (jadx `g(int)`) — `measure_menu_height`. Sum the pixel heights of
 /// the menu's rows for the scroll extent. Simple label/decorative rows contribute
 /// 0; a plain label row (100/101) measures to `paint_menu_item`'s height
-/// (`font_metrics[2]`-based, no pixels drawn with a null graphics). The remaining
-/// font-measured row types (`50/102/103/104/105/108/109`) reach the word-wrap /
-/// list text-metrics subsystem and stay recorded boundaries. Also refreshes
+/// (`font_metrics[2]`-based, no pixels drawn with a null graphics). The item row (105)
+/// measures via `paint_item_row`, and the item-detail block (108) via
+/// `paint_detail_lines` (increment 36-A). The remaining font-measured row types
+/// (`50/102/103/104/109`) reach the list text-metrics subsystem and stay recorded
+/// boundaries. Also refreshes
 /// `menu_row_count`. Shape `[ishl, iadd, iinc, iadd, iadd, iinc, ishl, iadd, iand,
 /// i2b, iadd, iadd, iadd, iadd, iadd, iinc]`.
 pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
@@ -464,7 +735,12 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
                     g, None, None, false, 0, 0,
                 ));
             }
-            50 | 102 | 103 | 104 | 108 | 109 => {
+            // 108: iA += a(null, 0) — the item-detail block height (measure path over
+            // info_lines/info_values). The menu-24 EXAMINE screen's content row.
+            108 => {
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_detail_lines(g, None, 0));
+            }
+            50 | 102 | 103 | 104 | 109 => {
                 boundary!(
                     "measure_menu_height: a list/word-wrapped row reaches the text-metrics subsystem"
                 )
@@ -894,7 +1170,8 @@ pub fn menu_back(g: &mut Game) {
 /// (Java `new Thread(c.a).start()`), which [`crate::canvas::main_loop_tick`] pumps to
 /// completion (D6). The back / close arms (`6`/`11`) are ported too.
 ///
-/// **Ported arms:** New Game (`1`), Play (`31`), USE item (`14`), back/close (`6`/`11`),
+/// **Ported arms:** New Game (`1`), Play (`31`), USE item (`14`), EXAMINE item
+/// (`27` → open the menu-24 item-detail screen, increment 36-A), back/close (`6`/`11`),
 /// the message-box dialogue resume (`103`/`104`/`105`, increment 32), and — increment 34 —
 /// the TRAVEL-CONFIRM box arms `100` (OK: resume the blocked slot + fire the map-teleport)
 /// and `101` (Cancel: free the slot, no teleport, dismiss).
@@ -996,6 +1273,17 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 g.canvas.travel_resume_slot = -1; // c.z = null; c.g = -1
             }
             g.canvas.in_message_box = false; // c.t = false
+        }
+        // case 27 — EXAMINE: open the item-DETAIL screen (menu 24). Push the current
+        // screen (`current_menu_id`, `menu_selected_index`) onto the back-stack and enter
+        // menu 24 (`set_menu_state(24)` → `build_menu_strings` → `menu_layout` case 24 →
+        // `item_detail_builder`). Same push+enter shape as a `select_menu_row` submenu row
+        // (100/107). The subject item is `info_subject_item` (`HG.b:[I`), already resolved
+        // by `c.Y`'s EXAMINE arm (`resolve_selected_item`) before this dispatch.
+        27 => {
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32); // f42a.push(f40a)
+            g.shell.screen_stack.push(g.shell.menu_selected_index); // f42a.push(f41j)
+            set_menu_state(g, 24); // m27g(24)
         }
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()

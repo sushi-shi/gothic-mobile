@@ -204,6 +204,18 @@ pub struct GameShell {
     pub info_lines: Vec<String>,
     /// `HG.b: Ljava/util/Vector;` — parallel value column.
     pub info_values: Vec<String>,
+    /// `HG.b: I` (jadx `f31b`, `<clinit>` -1) — the item-DETAIL screen's
+    /// HIGHLIGHTED value-line cursor: the index into [`Self::info_values`] whose
+    /// value string paints in the accent colour (`color_palette[16]`) instead of
+    /// the normal `color_palette[5]`. Set to `info_values.len() - 1` by
+    /// `append_info_line` when its `z2` flag marks the just-added line (the
+    /// unmet-requirement line), reset to -1 whenever a detail page is rebuilt
+    /// (`item_detail_builder`, `build_character_detail`). Its ONE owner (R4):
+    /// `paint_detail_lines` reads it, nothing mirrors it. Descriptor disambiguated
+    /// by `javap -p HG` (the `int b` member, distinct from the `int[] b`
+    /// `info_subject_item`, the `Vector b` `info_values`, and the `short/String`
+    /// `HG.b` members). Behavioral name (medium).
+    pub info_value_cursor: i32,
     /// `HG.a: [[S` — menu layout table; each menu is a `short[]` of 4-field
     /// entries `[labelId, iconId, kind, target]`.
     pub menus: Vec<Vec<i16>>,
