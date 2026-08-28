@@ -1039,18 +1039,171 @@ fn apply_consumable_effect(g: &mut Game, slot: &[i32], clock: &dyn Clock) {
     crate::shell_sound::request_sound(g, 33, clock); // HG.m(33)
 }
 
+/// `c.a:(IIZ)Z` (CFR `a(int, int, boolean)`) — `can_equip`. Whether the player meets the
+/// equip requirement of the item at slot `i3` of inventory category `i2` (only 0/1 reach
+/// here): the slot's col-8 low short is the required attribute KIND (`0` → attribute 4,
+/// `1` → attribute 5; any other → no requirement, always ok), its high short the required
+/// VALUE, compared against [`player_stat`] over the ONE `player_state` owner. On failure,
+/// when `z2` (show), it raises the R9 requirement message box ([`show_message_box`],
+/// `c.a:(Ljava/lang/String;Ljava/lang/String;II)V`) — line 80 ("needs strength") for
+/// attribute 4, 79 ("needs dexterity") for attribute 5. The silent (`!z2`) form is the
+/// post-equip re-validation check. Shape `[i2s, iand, i2s, ishr]`.
+fn can_equip(g: &mut Game, i2: i32, i3: i32, z2: bool) -> bool {
+    let packed = g.canvas.inventory[i2 as usize][i3 as usize][8];
+    let kind = (packed & 0xFFFF) as i16 as i32; // (short)(slot[8] & 65535)
+    let req = ishr(packed & (0xFFFF_0000u32 as i32), 16) as i16 as i32; // (short)((slot[8] & -65536) >> 16)
+    if kind == 0 {
+        if player_stat(g, 4, false) >= req {
+            return true;
+        }
+        if !z2 {
+            return false;
+        }
+        let body = crate::shell_localization::localized_text(g, 80);
+        let header = crate::shell_localization::localized_text(g, 230);
+        show_message_box(g, &body, &header, 101, 106); // c.a(m9a(80), m9a(230), 101, 106)
+        return false;
+    }
+    if kind != 1 || player_stat(g, 5, false) >= req {
+        return true;
+    }
+    if !z2 {
+        return false;
+    }
+    let body = crate::shell_localization::localized_text(g, 79);
+    let header = crate::shell_localization::localized_text(g, 230);
+    show_message_box(g, &body, &header, 101, 106); // c.a(m9a(79), m9a(230), 101, 106)
+    false
+}
+
+/// `c.c:([IZ)V` (CFR `c(int[], boolean)`) — `apply_item_stat_effect`. Apply (`z2`) or
+/// remove (`!z2`) the worn item `slot`'s stat contributions over the ONE `player_state`
+/// owner (`c.w`, R4): the flat armour bonus (def cols 11..=13 → `w[27..=29]`, when flag
+/// `0x80`) and the item's socketed-rune (slot cols 6/7 resolved through `def_g`) plus
+/// inherent (def cols 5..=9) stat effects, each applied through the ported
+/// [`crate::world::apply_stat_delta`] (`c.a:(IIZZ[I)V`) with the magnitude negated on
+/// removal. The seven-entry effect scratch (the `c` static `int[7]`, cleared before every
+/// use — modelled call-local here because it carries no cross-call state, R4) packs each
+/// entry as `stat | (magnitude << 16)`.
+fn apply_item_stat_effect(g: &mut Game, slot: &[i32], z2: bool) {
+    // int[] iArrA = c.a(iArr);  (entity_descriptor — Java NPEs on a null def).
+    let def = crate::world::entity_descriptor(g, slot)
+        .cloned()
+        .expect("apply_item_stat_effect: worn item slot has no def row");
+    // flag 0x80 (armour): w[27..=29] += def[11..=13]  (-= on removal).
+    if (slot[3] & 128) != 0 {
+        for (k, col) in (11..=13usize).enumerate() {
+            let d = def[col];
+            let w = &mut g.canvas.player_state[27 + k];
+            *w = if z2 {
+                w.wrapping_add(d)
+            } else {
+                w.wrapping_sub(d)
+            };
+        }
+    }
+    // the effect scratch (the `c` static int[7], cleared before use).
+    let mut scratch = [-1i32; 7];
+    if (slot[3] & 64) != 0 || (slot[3] & 128) != 0 || (slot[3] & 8192) != 0 {
+        // socketed runes: slot cols 6, 7 -> def_g rune stat (low) | packed magnitude (high).
+        for i3 in 0..2usize {
+            if slot[6 + i3] != -1 {
+                let rune = ishr(slot[6 + i3] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+                let stat = (g.canvas.def_g[rune as usize][3] as i16 as i32) & 0xFFFF;
+                let mag = ishl((slot[6 + i3] & 0xFFFF) as i16 as i32, 16) & (0xFFFF_0000u32 as i32);
+                scratch[i3] = stat | mag;
+            }
+        }
+        // inherent effects: def cols 5..=9.
+        for i4 in 0..5usize {
+            if def[5 + i4] != -1 {
+                scratch[2 + i4] = def[5 + i4];
+            }
+        }
+    }
+    let god = g.canvas.god_mode;
+    for entry in scratch {
+        if entry != -1 {
+            let stat = (entry & 0xFFFF) as i16 as i32; // low short — the stat selector
+            let mut mag = ishr(entry & (0xFFFF_0000u32 as i32), 16) as i16 as i32; // high short — magnitude
+            if !z2 {
+                mag = mag.wrapping_mul(-1); // i6 *= -1 on removal
+            }
+            crate::world::apply_stat_delta(stat, mag, true, true, &mut g.canvas.player_state, god);
+        }
+    }
+}
+
+/// `c.a:(IIZ)V` (CFR `a(int, int, boolean)`, jadx `m69a`) — `apply_equip_effect`. Guard
+/// (a `-1` category/ref, or a slot vacated to `col-4 == -1`, does nothing), then apply
+/// (`z2`) / remove the item's stat effect over the one owner via [`apply_item_stat_effect`]
+/// (`c.c:([IZ)V`). Distinct from the same-shaped requirement query [`can_equip`]
+/// (`c.a:(IIZ)Z`), which the bytecode keeps apart by return descriptor.
+fn apply_equip_effect(g: &mut Game, i2: i32, i3: i32, z2: bool) {
+    if i2 == -1 || i3 == -1 || g.canvas.inventory[i2 as usize][i3 as usize][4] == -1 {
+        return;
+    }
+    let slot = g.canvas.inventory[i2 as usize][i3 as usize].clone();
+    apply_item_stat_effect(g, &slot, z2);
+}
+
 /// `c.d:(II)V` (jadx `d(int, int)`) — `use_inventory_item`. Use the item at slot `i4` of
-/// inventory `category` over the ONE owner ([`Game::inventory`], R4/R6). Category 2
-/// (a CONSUMABLE) is fully ported: [`apply_consumable_effect`] applies the effect,
-/// then the stack (col 6) is DECREMENTED in place when `> 1`, else the whole slot
-/// is dropped (`col 4 = -1`) and any quickslot assignment (`player_state[31..=38]`
-/// keyed to the packed `(category | ref<<16)`) is cleared/remapped. Categories 0/1
-/// (weapon / off-hand equip), 3 (spell), and 4 (ammo) reach the unported
-/// equip-effect subsystem (`c.a:(IIZ)Z`/`c.a:(IIZ)V`) and are recorded boundaries.
+/// inventory `category` over the ONE owner ([`Game::inventory`], R4/R6). Category 2 (a
+/// CONSUMABLE) applies its effect then adjusts the stack: [`apply_consumable_effect`],
+/// then the stack (col 6) is DECREMENTED in place when `> 1`, else the whole slot is
+/// dropped (`col 4 = -1`) and any quickslot assignment (`player_state[31..=38]` keyed to
+/// the packed `(category | ref<<16)`) is cleared/remapped.
+///
+/// **Increment 35-A — the EQUIP (wear/wield) categories.** Categories 0 (weapon → equip
+/// slot `w[42]`), 1 (off-hand → `w[41]`), 3 (spell → the two-half `w[43]` / the toggle
+/// `w[44]`, chosen by `def_h[..][10]`), and 4 (ammo → `w[45]`, which first unequips any
+/// weapon) TOGGLE the equipped state over the ONE owner: an already-equipped ref clears
+/// the slot, otherwise (gated by [`can_equip`], `c.a:(IIZ)Z`) the previous item's effect
+/// is removed and the new item is worn, its stat effect applied via [`apply_equip_effect`]
+/// (`c.a:(IIZ)V` → [`apply_item_stat_effect`]). Weapon/off-hand play the equip sound
+/// (`HG.m(12)`/`HG.m(11)`). After the switch, a re-validation loop (which runs for every
+/// category) removes any worn weapon/off-hand that the stat change left below its
+/// requirement and warns once through the R9 message box.
+///
 /// Reached by the `c.Y` inventory USE action (`HG.q(14)` = `menu_action`). Shape
 /// `[i2s, iand, i2s, ishl, iand, ior, isub, ior]`.
 pub fn use_inventory_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Clock) {
     match category {
+        // case 0 — weapon. Toggle the equip slot w[42]; clear the ammo slot on equip.
+        0 => {
+            if g.canvas.player_state[42] != i4 {
+                if can_equip(g, 0, i4, true) {
+                    if g.canvas.player_state[42] != -1 {
+                        apply_equip_effect(g, 0, g.canvas.player_state[42], false);
+                        g.canvas.player_state[42] = -1;
+                    }
+                    g.canvas.player_state[42] = i4;
+                    g.canvas.player_state[45] = -1;
+                    apply_equip_effect(g, 0, g.canvas.player_state[42], true);
+                }
+            } else {
+                apply_equip_effect(g, 0, g.canvas.player_state[42], false);
+                g.canvas.player_state[42] = -1;
+            }
+            crate::shell_sound::request_sound(g, 12, clock); // HG.m(12)
+        }
+        // case 1 — off-hand. Toggle the equip slot w[41].
+        1 => {
+            if g.canvas.player_state[41] != i4 {
+                if can_equip(g, 1, i4, true) {
+                    if g.canvas.player_state[41] != -1 {
+                        apply_equip_effect(g, 1, g.canvas.player_state[41], false);
+                        g.canvas.player_state[41] = -1;
+                    }
+                    g.canvas.player_state[41] = i4;
+                    apply_equip_effect(g, 1, g.canvas.player_state[41], true);
+                }
+            } else {
+                apply_equip_effect(g, 1, g.canvas.player_state[41], false);
+                g.canvas.player_state[41] = -1;
+            }
+            crate::shell_sound::request_sound(g, 11, clock); // HG.m(11)
+        }
         2 => {
             // consumable: apply the effect, then adjust the stack.
             let slot = g.canvas.inventory[2][i4 as usize].clone(); // a[2][i4]
@@ -1080,11 +1233,94 @@ pub fn use_inventory_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Cloc
                     g.canvas.inventory[2][i4 as usize][6].wrapping_sub(1);
             }
         }
-        0 | 1 | 3 | 4 => boundary!(
-            "c.d use_inventory_item: the weapon/off-hand/spell/ammo EQUIP effect \
-             (c.a:(IIZ)Z can-equip + c.a:(IIZ)V apply-equip + HG.m) — the unported equip subsystem"
-        ),
-        _ => {} // default: no-op
+        // case 3 — spell. `def_h[slot[4]][10] == 1` is a single toggle slot (w[44]);
+        // `== 0` is the two-half w[43] pack (fill the first free short, or clear a match).
+        3 => {
+            let slot4 = g.canvas.inventory[3][i4 as usize][4];
+            let n4 = g.canvas.def_h[slot4 as usize][10];
+            if n4 == 1 {
+                if g.canvas.player_state[44] != -1 {
+                    apply_equip_effect(g, 3, g.canvas.player_state[44], false);
+                }
+                if g.canvas.player_state[44] != i4 {
+                    g.canvas.player_state[44] = i4;
+                    apply_equip_effect(g, 3, g.canvas.player_state[44], true);
+                } else {
+                    g.canvas.player_state[44] = -1;
+                }
+            } else if n4 == 0 {
+                let n3 = g.canvas.player_state[43];
+                let lo = (n3 & 0xFFFF) as i16 as i32; // (short)(w[43] & 65535)
+                let hi = ishr(n3 & (0xFFFF_0000u32 as i32), 16) as i16 as i32; // (short)((w[43] & -65536) >> 16)
+                if lo == i4 {
+                    apply_equip_effect(g, 3, lo, false);
+                    g.canvas.player_state[43] &= 0xFFFF_0000u32 as i32;
+                    g.canvas.player_state[43] |= 0xFFFF;
+                } else if hi == i4 {
+                    apply_equip_effect(g, 3, hi, false);
+                    g.canvas.player_state[43] &= 0xFFFF;
+                    g.canvas.player_state[43] |= 0xFFFF_0000u32 as i32;
+                } else if lo == -1 {
+                    g.canvas.player_state[43] &= 0xFFFF_0000u32 as i32;
+                    g.canvas.player_state[43] |= (i4 as i16 as i32) & 0xFFFF;
+                    let v = (g.canvas.player_state[43] & 0xFFFF) as i16 as i32;
+                    apply_equip_effect(g, 3, v, true);
+                } else if hi == -1 {
+                    g.canvas.player_state[43] &= 0xFFFF;
+                    g.canvas.player_state[43] |=
+                        ishl(i4 as i16 as i32, 16) & (0xFFFF_0000u32 as i32);
+                    let v =
+                        ishr(g.canvas.player_state[43] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+                    apply_equip_effect(g, 3, v, true);
+                }
+            }
+        }
+        // case 4 — ammo. Unequip any weapon first, then toggle the ammo slot w[45].
+        4 => {
+            if g.canvas.player_state[42] != -1 {
+                apply_equip_effect(g, 0, g.canvas.player_state[42], false);
+                g.canvas.player_state[42] = -1;
+            }
+            if g.canvas.player_state[45] != i4 {
+                g.canvas.player_state[45] = i4;
+            } else {
+                g.canvas.player_state[45] = -1;
+            }
+        }
+        _ => {} // category 5 (and any other): no per-category action.
+    }
+
+    // The post-equip re-validation loop (the `c.d` tail, run after EVERY category):
+    // equipping changes stats, which can leave an already-worn weapon/off-hand below its
+    // requirement; remove any such item over the one owner and warn once. Faithful to the
+    // bytecode, the off-hand removal calls `apply_equip_effect` with category 0.
+    let mut weapon_dropped = false; // CFR n4
+    let mut offhand_dropped = false; // CFR n3
+    loop {
+        if g.canvas.player_state[42] != -1 && !can_equip(g, 0, g.canvas.player_state[42], false) {
+            apply_equip_effect(g, 0, g.canvas.player_state[42], false);
+            g.canvas.player_state[42] = -1;
+            weapon_dropped = true;
+            continue;
+        }
+        if g.canvas.player_state[41] == -1 || can_equip(g, 1, g.canvas.player_state[41], false) {
+            break;
+        }
+        apply_equip_effect(g, 0, g.canvas.player_state[41], false);
+        g.canvas.player_state[41] = -1;
+        offhand_dropped = true;
+    }
+    if weapon_dropped || offhand_dropped {
+        let mut body = String::new();
+        if weapon_dropped {
+            body.push_str(&crate::shell_localization::localized_text(g, 88));
+            body.push('\n');
+        }
+        if offhand_dropped {
+            body.push_str(&crate::shell_localization::localized_text(g, 87));
+        }
+        let header = crate::shell_localization::localized_text(g, 230);
+        show_message_box(g, &body, &header, 101, 106); // c.a(String, m9a(230), 101, 106)
     }
 }
 

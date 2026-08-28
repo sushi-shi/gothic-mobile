@@ -413,3 +413,134 @@ fn inventory_navigates_and_uses_through_the_c_y_controller() {
         "c.Y USE (→ HG.q(14) → c.d) did not decrement the stack over the one owner"
     );
 }
+
+/// THE INCREMENT-35-A HEADLINE — EQUIP (wear/wield) mutates the ONE owner and its stats.
+///
+/// A real New-Game character is given a real armour item (category 1, `def_p`, flag
+/// `0x80`). Pressing USE (device action 110) on it drives the true `c.Y` controller →
+/// `menu_action(14)` → `use_inventory_item` (`c.d`), which WEARS it over the ONE owner:
+/// the equip slot `player_state[41]` (`c.w[41]`) takes the ref, and the flat armour bonus
+/// `def_p[..][11..=13]` is added into the armour stats `player_state[27..=29]`. Pressing
+/// USE again TAKES IT OFF, reverting the one owner exactly.
+///
+/// R3 negative control (proven RED during development by neutering the case-1 mutation in
+/// `use_inventory_item` — `w[41]` unchanged and `w[27..=29]` untouched — then reverted):
+/// a fresh character that never presses USE keeps `w[41] == -1` and the armour stats at
+/// their New-Game values. The delta between the worn and unworn owner IS the equip effect.
+#[test]
+fn equipping_armour_through_the_c_y_controller_mutates_the_one_owner_and_stats() {
+    use gothic_game_xlat::input::process_input_actions;
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    // A fresh New-Game equip state: every equip slot empty (the c.l reset).
+    empty_inventory(&mut g);
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+
+    // A real armour def whose flat bonus (cols 11..=13) is observable AND whose
+    // inherent-effect columns (5..=9) are empty, so equipping touches ONLY w[27..=29]
+    // and taking it off reverts the one owner exactly.
+    let def_p = g.canvas.def_p.clone();
+    let armour = def_p
+        .iter()
+        .position(|r| (5..=9).all(|c| r[c] == -1) && (r[11] != 0 || r[12] != 0 || r[13] != 0))
+        .expect("no clean armour def_p row (effects 5..=9 empty, bonus 11..=13 non-zero)")
+        as i32;
+    let bonus = [
+        def_p[armour as usize][11],
+        def_p[armour as usize][12],
+        def_p[armour as usize][13],
+    ];
+
+    // Give the player that armour in category-1 slot 0 (flag 0x80 -> def_p).
+    g.canvas.inventory[1][0][4] = armour; // def index
+    g.canvas.inventory[1][0][3] = 128; // the def_p (armour) flag bit
+    g.canvas.inventory[1][0][8] = 0; // requirement pack (kind 0, value 0 -> always met)
+    g.shell.context_register[6] = 1; // test_context(6) -> the item actions are enabled
+
+    let before = g.canvas.player_state.clone();
+    assert_eq!(
+        before[41], -1,
+        "precondition: nothing worn (the R3 baseline)"
+    );
+
+    // --- EQUIP: USE (110) through the real c.Y controller -> c.d wears the armour ------
+    open_inventory(&mut g, 1);
+    assert!(
+        g.shell.menu_selected_index >= 0,
+        "the armour list built no selectable row"
+    );
+    fire_action(&mut g, 110); // USE
+    process_input_actions(&mut g, &clock);
+    assert_eq!(
+        g.canvas.player_state[41], 0,
+        "USE did not wear the armour into the equip slot w[41] over the one owner"
+    );
+    assert_eq!(
+        [
+            g.canvas.player_state[27],
+            g.canvas.player_state[28],
+            g.canvas.player_state[29],
+        ],
+        [
+            before[27].wrapping_add(bonus[0]),
+            before[28].wrapping_add(bonus[1]),
+            before[29].wrapping_add(bonus[2]),
+        ],
+        "the armour bonus (def_p[11..=13]) was not applied to w[27..=29]"
+    );
+
+    // --- UNEQUIP: USE again -> c.d takes it off, reverting the one owner exactly -------
+    fire_action(&mut g, 110);
+    process_input_actions(&mut g, &clock);
+    assert_eq!(
+        g.canvas.player_state[41], -1,
+        "USE again did not take the armour off the one owner"
+    );
+    assert_eq!(
+        g.canvas.player_state, before,
+        "taking the armour off did not revert the one owner exactly"
+    );
+}
+
+/// The direct-dispatch weapon EQUIP: USE on a category-0 weapon toggles the equip slot
+/// `w[42]` (and clears the ammo slot `w[45]`), then toggles it off — over the one owner,
+/// through `use_inventory_item` (`c.d`, the ported `HG.q(14)` target). Complements the
+/// armour headline by exercising the case-0 (weapon) arm and its `w[45]` clear.
+#[test]
+fn equipping_a_weapon_toggles_the_weapon_slot_over_the_one_owner() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+    g.canvas.player_state[45] = 7; // a stray ammo ref the weapon equip must clear
+
+    let def_e = g.canvas.def_e.clone();
+    let weapon = named_items(&mut g, &def_e, 1)[0].0;
+    g.canvas.inventory[0][0][4] = weapon;
+    g.canvas.inventory[0][0][3] = 64; // the def_e (weapon) flag bit
+    g.canvas.inventory[0][0][8] = 0; // requirement met
+
+    use_inventory_item(&mut g, 0, 0, &clock); // c.d(category=0, ref=0)
+    assert_eq!(
+        g.canvas.player_state[42], 0,
+        "the weapon was not wielded into w[42]"
+    );
+    assert_eq!(
+        g.canvas.player_state[45], -1,
+        "wielding a weapon did not clear the ammo slot w[45]"
+    );
+
+    use_inventory_item(&mut g, 0, 0, &clock); // toggle off
+    assert_eq!(
+        g.canvas.player_state[42], -1,
+        "using the wielded weapon again did not un-wield it"
+    );
+}
