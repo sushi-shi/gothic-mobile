@@ -130,14 +130,18 @@ tiles + the composed paper-doll player/creature characters (`render_model`, the
 `.mdl` decoded with a 6th two-implementation oracle) walking their animation
 cycles off a live New Game.
 
-**Runtime-live gap (next priority for full playability):** `main_loop_tick`'s tail
-and the state-6 `world_step` wrappers are still `boundary!()` — so the menu is
-navigable but *activating* an item (New Game / pause / fire) hits an unported
-boundary. Wiring `main_loop_tick → update_by_state → world_step` end-to-end (the
-ported update_npcs + player tick + paint already exist) makes the window fully
-interactive. Then: player firing (in flight), HUD, dialogue, the pause/inventory
-screens, campaign, save/load, endings; and the reference-gated flip blits
-(D23/D38) once the frame oracle is stood up.
+**RUNTIME-LIVE (inc 24):** `main_loop_tick(g, gfx, clock)` now drives a full frame
+end to end — `new_game_walks_live_through_main_loop_tick` boots to the real menu,
+selects New Game through the input path, pumps `b.run` over the real `d` pack into
+map 13, and walks the player with the world compositing each frame; a live creature
+acquires + melees the player. Player firing + player walk-anim are in (inc 23).
+`engine_build` correctly stays a boot-only boundary. `symbols.toml` 482.
+
+Remaining for a fully-featured game: camera-follow + HUD (in flight); the native
+host adopting `main_loop_tick` (in flight); then dialogue + `run_script_action`,
+the pause/inventory/message screens, campaign/quests, full save/load, endings,
+ranged combat; and the reference-gated flip blits (D23/D38) once a frame oracle
+is stood up. Then Phase 4 (the modern idiomatic engine) and Phase 5 (packaging).
 
 ## Older next-notes (superseded)
 
