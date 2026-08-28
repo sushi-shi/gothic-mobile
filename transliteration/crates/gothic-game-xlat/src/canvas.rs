@@ -2900,11 +2900,11 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn interpreter_opcode_43_reaches_the_patrol_boundary_for_a_movable_actor() {
-        // A `0x20` movable actor's reposition reaches the `m81b` patrol-path commit
-        // over the unmodeled `f123b` table — a precise recorded boundary (increment
-        // 17). The reposition itself is ported; only the patrol tail panics.
+    fn interpreter_opcode_43_commits_an_empty_patrol_path_as_a_noop() {
+        // A `0x20` movable actor's reposition now runs the ported `m81b`
+        // (`commit_patrol_path`, increment 38-B). With a NULL/empty `f123b` row the
+        // commit is a no-op, so opcode 43 COMPLETES — the observable move lands and the
+        // patrol tail runs cleanly (no boundary).
         let mut g = Game::default();
         class_init_all(&mut g);
         g.world.entities = vec![EntityRef {
@@ -2914,7 +2914,13 @@ mod tests {
         let mut row = creature_row();
         row[3] = 0x20; // movable actor
         g.canvas.npc_entities = vec![row];
+        g.canvas.creature_aux = vec![Vec::new()]; // f123b[0] == null ⇒ commit is a no-op
         run_one_script(&mut g, &[43, 0, 3, 4]);
+        assert_eq!(
+            g.canvas.npc_entities[0][0],
+            (3 & 0xFFFF) | (4 << 16),
+            "opcode 43 (0x20 actor) did not pack the new tile into col 0"
+        );
     }
 
     #[test]

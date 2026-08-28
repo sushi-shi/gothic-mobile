@@ -394,6 +394,75 @@ fn a_trigger_script_culls_a_consumable_door_over_the_real_world() {
     );
 }
 
+/// PATROL COMMIT — opcode 43 repositions a live `0x20` creature and, via the ported
+/// `m81b` (`commit_patrol_path`), stamps its POPULATED `f123b` patrol path into the
+/// `c.S` occupancy grid: every footprint cell the creature occupies gets the patrol
+/// marker (high 16 bits → `0xFFFF`). Retires `reposition_npc`'s live-creature tail
+/// (increment 38-B).
+#[test]
+fn a_trigger_script_repositions_a_creature_and_commits_its_patrol_path() {
+    require_unzip();
+    let jar = en_jar();
+    let mut g = character_on_map71(&jar);
+    let dim0 = g.world.dim0;
+    let dim1 = g.world.dim1;
+
+    // A c.S occupancy grid allocated to the real map dims, initially clear.
+    g.canvas.tile_render = vec![0i32; (dim0 * 2) as usize * (dim1 * 2) as usize * 3];
+    g.world.entity_spatial_grid = vec![vec![-1i32; dim0 as usize]; dim1 as usize];
+    g.world.entities = vec![EntityRef {
+        src: EntitySource::Npc,
+        row: 0,
+    }];
+
+    // A live `0x20` creature (UNLINKED, so the reposition relink does not disturb the
+    // occupancy) with a def bbox spanning a 2x1 footprint and a POPULATED f123b patrol
+    // path — one waypoint at the destination tile (3, 4).
+    g.canvas.npc_defs = vec![vec![0, 0, 0, 0x800, 0]]; // col2 origin 0, col3 far 0x800
+    let mut row = vec![0i32; 32];
+    row[3] = 0x20; // movable creature, UNLINKED (no 0x2)
+    row[11] = 0; // npc_defs[0]
+    row[2] = 0; // col2 high (>>16) = 0 ⇒ m81b(i0 = 0)
+    row[12] = (100 & 0xFFFF) | (100 << 16); // alive
+    g.canvas.npc_entities = vec![row];
+    g.canvas.creature_aux = vec![vec![3 | (4 << 16)]]; // f123b[0] = one waypoint (x=3, y=4)
+
+    // The 2x1 footprint at waypoint (3, 4) covers (i7=4, i8=3) and (i7=4, i8=4).
+    let occ_index = |i7: i32, i8: i32| (i7 * dim0 * 2 * 3 + i8 * 3 + 2) as usize;
+    let own_a = occ_index(4, 3);
+    let own_b = occ_index(4, 4);
+    let control = occ_index(4, 5); // OUTSIDE the footprint
+                                   // The cells start at 0 (occupant high byte 0 == i0 == 0), so m81b will stamp them.
+
+    // REPOSITION — opcode 43 (npc 0 → tile (3, 4)), through the TRUE dispatch.
+    run_one(&mut g, vec![43, 0, 3, 4]);
+
+    // The observable reposition landed.
+    assert_eq!(
+        g.canvas.npc_entities[0][0],
+        (3 & 0xFFFF) | (4 << 16),
+        "opcode 43 did not pack the destination tile into col 0"
+    );
+    // m81b committed the patrol path: the footprint cells carry the patrol marker.
+    assert_eq!(
+        g.canvas.tile_render[own_a], 0xFFFF_0000u32 as i32,
+        "m81b did not stamp the first footprint cell with the patrol marker"
+    );
+    assert_eq!(
+        g.canvas.tile_render[own_b], 0xFFFF_0000u32 as i32,
+        "m81b did not stamp the second footprint cell with the patrol marker"
+    );
+    assert_eq!(
+        g.canvas.tile_render[control], 0,
+        "m81b must not stamp cells outside the creature's footprint"
+    );
+
+    eprintln!(
+        "patrol commit: a repositioned live creature's populated f123b path was stamped \
+         into the occupancy grid (footprint cells marked 0xFFFF, control cell clear)"
+    );
+}
+
 /// The opcode-47 GUARD is load-bearing: an instance that is NOT a type-5 door
 /// (col-8 low byte != 5, or the `0x1000` flag clear) is left untouched — opcode 47
 /// does nothing. Proves the consume is gated, not unconditional.

@@ -3280,7 +3280,70 @@ The entity-opcode family is now CLOSED (39/40/42/43/44/47/74 all ported). The
 (`c.b`/`c.V`) that only the unported interaction-marker render `c.o:(Graphics)V` reads —
 port `c.o` to close that reader. Separately, the `m81b` patrol-path commit over `f123b`
 (opcode 43's live-creature reposition tail, shared with the `c.m80g` pathfinding success)
-remains the entity-sim boundary; see increment 38-C.
+remains the entity-sim boundary; ported in increment 38-C (below).
+
+## Increment 38-C (Phase 3)
+
+**THE PATROL-PATH COMMIT (`m81b`) — retiring opcode 43's live-creature reposition tail.**
+Increment 37-B ported `reposition_npc` (`c.b:(III)V`) but left its `0x20`-actor tail — the
+`m81b` patrol-path commit — a precise `reposition_waypoint_boundary`. This increment ports
+it.
+
+### `commit_patrol_path` (`c.b:(I)V` = `m81b`, `world.rs`)
+
+For each waypoint in the creature's `f123b` aux row (`creature_aux`), it sweeps the
+creature's def-bbox footprint (width/height from `entity_descriptor` cols 2/3, `>> 11` into
+occupancy-tile units) and, for every `c.S` occupancy cell the creature ITSELF occupies
+(`(S[idx] >> 16) & 0xFF == i0`), sets the cell's high 16 bits to `0xFFFF` (the patrol
+marker) — two RMW writes (`&= 0xFFFF` then `|= 0xFFFF0000`) exactly as the bytecode. A
+null/empty `f123b` row is a no-op. `reposition_npc`'s tail now calls it with the entity's
+col-2 high short (`((row[2] & 0xFFFF0000) >> 16)`, verified from the `c.b:(III)V` bytecode
+offset 145-159). The cell index reuses the existing `occupancy_index`; the footprint is
+indexed unguarded exactly as the Java `S[…]` deref (AIOOBE off-grid).
+
+### R4 — one owner, no new state
+
+Every mutated datum is an EXISTING owner: `creature_aux` (`c.f123b`, read-only here),
+`npc_entities`/`entity_descriptor` (the def bbox), and `tile_render` (`c.S`). No new state.
+
+### Scope note — the `c.m80g` pathfinding success is NOT fully closed
+
+The task framed closing `m81b` as also retiring the inc-17 `c.m80g` pathfinding boundary.
+In fact `m80g`'s SUCCESS is a much larger A* path-MATERIALIZATION subsystem: a `node_parent`
+back-trace that BUILDS the `f123b` waypoint row plus per-waypoint footprint occupancy
+writes, the `col13 & 64` patrol flag, and only THEN the `commit_patrol_path` stamp. Porting
+`m81b` supplies the final stamp (and fully closes `reposition_npc`'s tail), but the
+surrounding `f123b` BUILD remains a boundary (`world.rs` `m80g` success, message updated to
+name the remaining build). So opcode 43's live-creature tail is CLOSED; the `m80g`
+pathfinding boundary is NARROWED (its `m81b` step is ported) but not yet retired.
+
+### Increment 38-C verification
+
+- **THE PATROL HEADLINE (real `_originals`)** `tests/entity_spawn.rs`
+  `a_trigger_script_repositions_a_creature_and_commits_its_patrol_path`: a real map-71
+  character runs `[43 0 3 4]` through the TRUE dispatch over a live `0x20` creature with a
+  POPULATED `f123b` (one waypoint at (3,4)) and an allocated `c.S`. Asserts the reposition
+  lands (col 0) AND `m81b` stamped both footprint cells with the patrol marker while a
+  control cell outside the footprint stays clear.
+- **R3 negative control** (performed, reverted, tree clean): neutering the
+  `|= 0xFFFF0000` stamp turns the marker assertion RED (`did not stamp the first footprint
+  cell`, `entity_spawn.rs:447`).
+- **Hermetic units** (`world.rs`): `commit_patrol_path_stamps_the_creatures_footprint_cells`
+  (the own cell is marked, a cell occupied by a DIFFERENT creature `occ != i0` is left
+  untouched) and `commit_patrol_path_is_a_noop_for_a_null_patrol_row`. The opcode-43
+  movable-actor interpreter unit test flips from should-panic to a positive no-op-commit
+  completion.
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D
+  warnings`, `fmt --all --check`, `numeric-shape` (+`--check`), `symbols`,
+  `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
+### Inc-39 recommendation
+
+Close the `c.m80g` pathfinding SUCCESS: port the `node_parent` back-trace that builds
+`f123b` (+ its per-waypoint footprint occupancy) and the `col13 & 64` patrol flag, then call
+the now-ported `commit_patrol_path` — retiring the last inc-17 entity-sim boundary. Then port
+the interaction-marker render `c.o:(Graphics)V` to close the reader of the probe key
+(`pick_object_kind`/`pick_object_style`).
 
 ## Recorded deviations
 

@@ -527,9 +527,20 @@ Port bottom-up so a callee is always already ported; consult
   existing `departed_level` owner — reused (R4), un-renamed, though `departed_level` reads
   as a misnomer (the level-build reset `a.h()` zeroes it; `a.b()`/`a.a()` treat it as the
   door mask). `validate_symbols --check` = **557** named members. **Boundary retired:** the
-  entity-sim opcode 47 (the whole 39/40/42/43/44/47/74 family is now closed). **Still a
-  boundary:** the `m81b` patrol-path commit over `f123b` (opcode 43's live-creature
-  reposition tail, shared with the `c.m80g` pathfinding success).
+  entity-sim opcode 47 (the whole 39/40/42/43/44/47/74 family is now closed).
+- **Increment 38-C — the patrol-path commit (`m81b`).** `commit_patrol_path` (`c.b:(I)V`,
+  jadx `m81b`) was already named (a boundary since inc-17); now PORTED. It stamps a
+  creature's `f123b` (`creature_aux`) patrol waypoints into the `c.S` occupancy grid
+  (`tile_render`): per waypoint, sweep the def-bbox footprint and set the high 16 bits of
+  every cell the creature occupies (`(S>>16)&0xFF == i0`) to `0xFFFF`. `reposition_npc`'s
+  `0x20` tail now calls it (arg = `(row[2]&0xFFFF0000)>>16`, verified from the `c.b:(III)V`
+  bytecode). No new symbols. **Boundary retired:** opcode 43's live-creature reposition
+  tail (`reposition_waypoint_boundary` deleted). **Scope correction:** the task expected
+  this to also close the `c.m80g` pathfinding success, but that SUCCESS is a larger A* path
+  MATERIALIZATION (the `node_parent` back-trace that BUILDS `f123b` + footprint occupancy +
+  the `col13 & 64` patrol flag, then `m81b`); porting `m81b` supplies the final stamp and
+  fully closes `reposition_npc`, but the surrounding `f123b` BUILD remains a (now narrower,
+  message-updated) boundary — see the inc-39 recommendation.
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

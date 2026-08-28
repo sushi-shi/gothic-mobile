@@ -1853,25 +1853,60 @@ pub(crate) fn reposition_npc(g: &mut Game, i2: i32, i3: i32, i4: i32) {
             r[13] &= -513; // clear the 0x200 patrol bit
             r[24] = 0; // reset the patrol cursor
         }
-        // m81b((short)(iArrM54b[2] >> 16)) — the patrol/waypoint path commit over the
-        // unmodeled f123b patrol table + occupancy (the increment-17 c.m80g boundary
-        // shares this callee). The reposition above (the observable move) is ported.
-        reposition_waypoint_boundary();
+        // m81b((short)(iArrM54b[2] >> 16)) — commit the creature's patrol path into the
+        // occupancy grid. The argument is the entity's col-2 high short (its running
+        // index). Ported increment 38-B.
+        let i0 = ((entity_row(g, er)[2] & MASK_HI) >> 16) as i16 as i32;
+        commit_patrol_path(g, i0);
     }
 }
 
-/// `c.b:(I)V` (jadx `m81b`) — the patrol/waypoint path commit that [`reposition_npc`]
-/// (and the `c.m80g` pathfinding success) reach for a `0x20` movable actor. A precise
-/// recorded boundary (R10): it builds the creature's patrol path over the unmodeled
-/// `f123b` patrol table + the occupancy grid (increment 17). Panics rather than
-/// half-run, so a script that repositions a live creature off-map is never silently
-/// dropped.
-fn reposition_waypoint_boundary() -> ! {
-    unimplemented!(
-        "boundary: c.b(I)=m81b patrol-path commit over the unmodeled f123b patrol \
-         table (increment 17); the observable reposition (c.b(III) col 0/4/5 + \
-         relink) is ported"
-    )
+/// `c.b:(I)V` (jadx `m81b`) — `commit_patrol_path`. Stamp creature `i0`'s patrol path
+/// into the `c.S` occupancy grid ([`tile_render`](crate::game::GameCanvas::tile_render)):
+/// for each waypoint in its `f123b` aux row
+/// ([`creature_aux`](crate::game::GameCanvas::creature_aux)), sweep the creature's
+/// def-bbox footprint (width/height from [`entity_descriptor`] cols 2/3, `>> 11` into
+/// occupancy-tile units) and, for every occupancy cell the creature ITSELF occupies
+/// (`(S[idx] >> 16) & 0xFF == i0`), set the cell's high 16 bits to `0xFFFF` (the patrol
+/// marker). A null/empty patrol row is a no-op. Reached by [`reposition_npc`]'s `0x20`
+/// tail (opcode 43's live-creature reposition) and — as one step of a larger path
+/// materialization — the `c.m80g` pathfinding success. Increment 38-B (replaces the
+/// former `reposition_waypoint_boundary`). R8: `>> 11` is `ishr`, each `(short)`/`(byte)`
+/// narrow is `as i16`/`as i8 as i32`, the cell index reuses [`occupancy_index`]; the
+/// footprint is indexed unguarded exactly as the Java `S[…]` deref (AIOOBE off-grid).
+pub(crate) fn commit_patrol_path(g: &mut Game, i0: i32) {
+    if g.canvas.creature_aux[i0 as usize].is_empty() {
+        return; // f123b[i0] == null
+    }
+    // q1 = entity_descriptor(q[i0]) — the creature's def bbox corners (cols 2/3).
+    let q1 = entity_descriptor(g, &g.canvas.npc_entities[i0 as usize])
+        .expect("commit_patrol_path: a 0x20 creature has a def row")
+        .clone();
+    let i2 = (((q1[3] & 0xFFFF) as i16 as i32) - ((q1[2] & 0xFFFF) as i16 as i32)) >> 11; // width
+    let i3 = ((((q1[3] & MASK_HI) >> 16) as i16 as i32)
+        - (((q1[2] & MASK_HI) >> 16) as i16 as i32))
+        >> 11; // height
+    let dim0 = g.world.dim0;
+    let waypoints = g.canvas.creature_aux[i0 as usize].len();
+    for i4 in 0..waypoints {
+        let wp = g.canvas.creature_aux[i0 as usize][i4];
+        let i5 = (wp & 0xFFFF) as i16 as i32; // waypoint x
+        let i6 = ((wp & MASK_HI) >> 16) as i16 as i32; // waypoint y
+        let mut i7 = i6;
+        while i7 <= i6 + i3 {
+            let mut i8 = i5;
+            while i8 <= i5 + i2 {
+                let idx = occupancy_index(i7, i8, dim0);
+                let occ = ((g.canvas.tile_render[idx] >> 16) & 0xFF) as i8 as i32;
+                if occ == i0 {
+                    g.canvas.tile_render[idx] &= 0xFFFF; // clear the high 16 bits
+                    g.canvas.tile_render[idx] |= 0xFFFF_0000u32 as i32; // set them to 0xFFFF
+                }
+                i8 += 1;
+            }
+            i7 += 1;
+        }
+    }
 }
 
 /// `a.b:()I` — read the current area's door-consumed bitmask: `c.n[w[11]]`
@@ -3421,13 +3456,16 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         }
         i14 += 1;
     }
-    // SUCCESS: a path was found. Counting its length + committing it via m81b (which
-    // makes the creature a `col13 & 64` patrol follower over `f123b`) reaches the unported
-    // waypoint re-eval; deferred whole (R10).
+    // SUCCESS: a path was found. The remaining tail — the `node_parent` back-trace that
+    // BUILDS the `f123b` waypoint row + its per-waypoint footprint occupancy writes, the
+    // `col13 & 64` patrol-follower flag, then the [`commit_patrol_path`] stamp — is a
+    // larger A* path-materialization subsystem deferred whole (R10). `commit_patrol_path`
+    // (`m81b`, the final stamp) is itself now ported (increment 38-B) and used by
+    // `reposition_npc`; this boundary is the surrounding f123b BUILD, not the commit.
     let _ = (node_parent(g, i7, i8, dim0), i9);
     boundary!(
-        "c.m80g success path-commit: a.b(II) follow + m81b + f123b patrol-path build \
-         (increment 17)"
+        "c.m80g success path materialization: node_parent back-trace f123b build + \
+         footprint occupancy + commit_patrol_path (increment 17)"
     )
 }
 
@@ -4711,6 +4749,58 @@ mod tests {
         assert!(
             g.canvas.tooltip_text.is_none(),
             "an unchanged probe key must NOT rebuild the tooltip"
+        );
+    }
+
+    /// A minimal world with one `0x20` creature (index 0) whose def bbox spans a 2×1
+    /// occupancy footprint, an allocated `c.S` grid, and one patrol waypoint at `(1, 2)`.
+    fn world_with_patrol_creature() -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        g.canvas.tile_render = vec![0i32; (4 * 2) * (4 * 2) * 3]; // c.S allocated
+        let mut row = vec![0i32; 32];
+        row[3] = 0x20; // movable creature (⇒ entity_descriptor → npc_defs)
+        row[11] = 0; // npc_defs[0]
+        g.canvas.npc_entities = vec![row];
+        // def bbox: col2 origin 0, col3 far 0x800 ⇒ width (0x800>>11)=1, height 0.
+        g.canvas.npc_defs = vec![vec![0, 0, 0, 0x800, 0]];
+        // one waypoint packed (x=1, y=2)
+        g.canvas.creature_aux = vec![vec![1 | (2 << 16)]];
+        g
+    }
+
+    #[test]
+    fn commit_patrol_path_stamps_the_creatures_footprint_cells() {
+        let mut g = world_with_patrol_creature();
+        // The 2×1 footprint at waypoint (1,2) covers cells (i8=1,i7=2) and (i8=2,i7=2).
+        let own = occupancy_index(2, 1, 4); // this creature (occ == i0 == 0)
+        let other = occupancy_index(2, 2, 4); // occupied by a DIFFERENT creature (99)
+        g.canvas.tile_render[other] = 99 << 16; // occ high byte = 99 != 0
+
+        commit_patrol_path(&mut g, 0);
+
+        assert_eq!(
+            g.canvas.tile_render[own], 0xFFFF_0000u32 as i32,
+            "the creature's own footprint cell was not marked with the patrol high 0xFFFF"
+        );
+        assert_eq!(
+            g.canvas.tile_render[other],
+            99 << 16,
+            "a cell occupied by a DIFFERENT creature (occ != i0) must be left untouched"
+        );
+    }
+
+    #[test]
+    fn commit_patrol_path_is_a_noop_for_a_null_patrol_row() {
+        let mut g = world_with_patrol_creature();
+        g.canvas.creature_aux = vec![Vec::new()]; // f123b[0] == null
+        let own = occupancy_index(2, 1, 4);
+        commit_patrol_path(&mut g, 0);
+        assert_eq!(
+            g.canvas.tile_render[own], 0,
+            "a null/empty patrol row must stamp nothing"
         );
     }
 
