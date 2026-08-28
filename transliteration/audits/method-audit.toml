@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 89
-semantic_reviewed_body_count = 89
+reviewed_body_count = 91
+semantic_reviewed_body_count = 91
 semantic_reviewed_helper_count = 0
 total_field_count = 211
 semantic_reviewed_field_count = 187
@@ -929,7 +929,7 @@ java_method = "Y"
 java_descriptor = "()V"
 java_item = "process_input_actions()"
 original_code_sha256 = "ea83c2eaefb4c16c8f61871fb4da44a1170140f01cf121dd0bbb5beb525528f6"
-java_ast_sha256 = "398ef80a1020d127b7ffb33b5b59d9f448dbbf741b89d9d148946df4fe91e995"
+java_ast_sha256 = "3fd75b319044394f4063b2780c0e4ee05493e291765c0249abc987773f14ba44"
 classification = "adapted"
 reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleport and interact guards, the complete movement-intent mapping, the a(95) map-overlay open), and process_key_edges at the end. The five still-unported menu screens (21/24/23/25), the a(50)/a(45)/a(65) deep arms, the three modal handler calls, and the a(95) c.f() call are one-sided: canonical-Java adaptations against the loud input_boundary! macros (now visible nodes, G-12). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/check_cheat_code — a structural split, each fully paired. Verified clean — no new divergence; noted: the a(45)/a(65) teleport arms' callees are all ported now, so those boundaries are retire-able."
 semantic_status = "crosswalked"
@@ -2285,4 +2285,76 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_menu_strings", ast_sha256 = "a8160ef1d0b576944c5f3b003734747dc29eef1f002c02205bb18ff9ffc51018" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(S)Z"
+java_item = "menu_layout(short)"
+original_code_sha256 = "12db1ae6be94679fbc87560431d5684aa325bd24ab73d4e28ee953be0736dbe9"
+java_ast_sha256 = "4354ae09291fff7b60a67041e5d5fd7d7ac8a4f7b3e844c1ca80e125d8e7ff23"
+classification = "adapted"
+reason = "The per-menu layout pass, crosswalked against the bytecode: the three-way panel geometry (a full-screen framed menu when the first row is type 6 with field-3 1 - every dimension a sprite_meta ratio around menu_header_height(true); the main menu id 0 and the titled sub-menu both on the fixed 17-pixel margin, the sub-menu adding the font-2 line and the type-2 scroll strip via set_scroll_region_bounds), the shared region-0/1 set_scroll_region writes, the 26-way content-builder tableswitch (1..26, most falling to the shared exit), and the reset_font_offsets tail returning the keep-selection flag (set by the inventory 19 and dialogue 21 builders). The ported arms (18's flag clear, 19's build_inventory_menu + keep, 24's build_item_detail_page, the 23/25 flag ORs) pair node for node; the eight not-yet-ported builders are recovered one-sided calls against the loud Rust boundary macros. The overload discipline from G-17 applied: case 21 calls f:(I)I (build_dialogue_menu, result popped) while case 24 calls f:(I)V (build_item_detail_page) - two f overloads the CFR prints identically."
+semantic_status = "crosswalked"
+java_node_count = 451
+rust_node_counts = [634]
+operation = [
+  { semantic = "the row-type/field reads and the keep-selection default", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
+  { semantic = "branch A - the full-screen framed panel from the sprite_meta ratios and menu_header_height", java_node_ranges = [[24, 157]], rust_node_ranges = [{ target = 0, start = 27, end = 256 }] },
+  { semantic = "branch B - the main-menu panel on the 17-pixel margin", java_node_ranges = [[158, 232]], rust_node_ranges = [{ target = 0, start = 257, end = 390 }] },
+  { semantic = "branch C - the titled sub-menu panel with the type-2 title strip", java_node_ranges = [[233, 340]], rust_node_ranges = [{ target = 0, start = 391, end = 561 }] },
+  { semantic = "the content-builder dispatch", java_node_ranges = [[341, 343]], rust_node_ranges = [{ target = 0, start = 562, end = 564 }] },
+  { semantic = "case 19 - build_inventory_menu, keep-selection", java_node_ranges = [[352, 362]], rust_node_ranges = [{ target = 0, start = 577, end = 587 }] },
+  { semantic = "case 23's stats flag (menu_flags |= 8)", java_node_ranges = [[391, 397]], rust_node_ranges = [{ target = 0, start = 594, end = 601 }] },
+  { semantic = "case 24 - build_item_detail_page", java_node_ranges = [[403, 410]], rust_node_ranges = [{ target = 0, start = 604, end = 612 }] },
+  { semantic = "case 25's quest flag (menu_flags |= 4)", java_node_ranges = [[411, 417]], rust_node_ranges = [{ target = 0, start = 613, end = 620 }] },
+  { semantic = "case 18 - clear the menu flags", java_node_ranges = [[439, 445]], rust_node_ranges = [{ target = 0, start = 569, end = 576 }] },
+  { semantic = "the reset_font_offsets tail and the keep-selection return", java_node_ranges = [[446, 450]], rust_node_ranges = [{ target = 0, start = 627, end = 633 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[344, 351]], reason = "case 1 - the save/load slot menu builder (b:(I)V) - recovered call; a Rust boundary." },
+  { side = "java", java_node_ranges = [[363, 374]], reason = "case 21 - build_dialogue_menu (f:(I)I, result popped) + keep-selection - recovered; a Rust boundary." },
+  { side = "java", java_node_ranges = [[375, 382]], reason = "case 22 - the entity-info builder (n:(I)V) - recovered; a Rust boundary." },
+  { side = "java", java_node_ranges = [[383, 390]], reason = "case 20 - the item-info builder (p:(I)V) - recovered; a Rust boundary." },
+  { side = "java", java_node_ranges = [[398, 402]], reason = "case 23's build_stats_page call - recovered; the Rust arm ends in the boundary macro." },
+  { side = "java", java_node_ranges = [[418, 422]], reason = "case 25's build_quest_menu call - recovered; the Rust arm ends in the boundary macro." },
+  { side = "java", java_node_ranges = [[423, 430]], reason = "case 26 - the quest-detail builder (o:(I)V) - recovered; a Rust boundary." },
+  { side = "java", java_node_ranges = [[431, 438]], reason = "case 14 - the in-game menu builder (a:(I)V) - recovered; a Rust boundary." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 565, end = 566 }, { target = 0, start = 567, end = 568 }, { target = 0, start = 588, end = 589 }, { target = 0, start = 590, end = 591 }, { target = 0, start = 592, end = 593 }, { target = 0, start = 602, end = 603 }, { target = 0, start = 621, end = 622 }, { target = 0, start = 623, end = 624 }, { target = 0, start = 625, end = 626 }], reason = "the loud boundary! macros for the eight unported content builders plus the explicit empty wildcard rendering the tableswitch's fall-to-exit cases (G-12 visible nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_layout", ast_sha256 = "d213d1ceaa7ec375eb0dd71fa789dd94fd197a65f262d127b0e93924628a1c5b" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "g"
+java_descriptor = "(I)I"
+java_item = "measure_menu_height(int)"
+original_code_sha256 = "134c3dbf744ee39d12d37f1f06aed31134e78c4d75d12d980f97c68f91b389c8"
+java_ast_sha256 = "d91bb12332f40c4c53ba6241ab69ea19b323ec82ce4d9b08d720c9c2caefc99f"
+classification = "adapted"
+reason = "The scroll-extent measurer, crosswalked against the bytecode: every measurable row type runs its PAINTER with a null Graphics (the measure path) - 50 the list block (consuming menu_list_content with the shared cursor), 105 the item row, 103/104 the scroll-list block with the row's low-byte style, 102 the radio row, 108 the detail block, 109 the shortcut row, 100/101 the plain label - summing the returned heights; the row count is refreshed first. The Rust ports the 100/101, 105, and 108 arms against the ported shell_paint measurers; the four text-metrics arms (50/103/104, 102, 109) are recovered one-sided calls against the loud shared boundary arm. Two dead zero locals (istore 4/5) are one-sided; the Java for-loop carries its step inside the loop node while the Rust while-loop steps at the tail (same trip count)."
+semantic_status = "crosswalked"
+java_node_count = 181
+rust_node_counts = [126]
+operation = [
+  { semantic = "the running total, the row-count refresh, and the content cursor", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+  { semantic = "the row loop and the kind dispatch", java_node_ranges = [[30, 55]], rust_node_ranges = [{ target = 0, start = 22, end = 55 }] },
+  { semantic = "the item row (105) measured via paint_item_row", java_node_ranges = [[76, 89]], rust_node_ranges = [{ target = 0, start = 75, end = 94 }] },
+  { semantic = "the detail block (108) measured via paint_detail_lines", java_node_ranges = [[140, 150]], rust_node_ranges = [{ target = 0, start = 95, end = 110 }] },
+  { semantic = "the plain label rows (100/101) measured via paint_menu_item", java_node_ranges = [[165, 178]], rust_node_ranges = [{ target = 0, start = 56, end = 74 }] },
+  { semantic = "the loop step and the total return", java_node_ranges = [[179, 180]], rust_node_ranges = [{ target = 0, start = 117, end = 125 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[22, 29]], reason = "two dead zero locals (iconst_0 istore 4/5) - never read; the Rust has no counterpart." },
+  { side = "java", java_node_ranges = [[56, 75]], reason = "the type-50 list block measure (paint_list_block over menu_list_content) - recovered; reaches the text-metrics boundary." },
+  { side = "java", java_node_ranges = [[90, 125]], reason = "the type-103/104 scroll-list measure (paint_scroll_list_block with the row's low-byte style) - recovered; the same boundary." },
+  { side = "java", java_node_ranges = [[126, 139]], reason = "the type-102 radio-row measure (paint_radio_row) - recovered; the same boundary." },
+  { side = "java", java_node_ranges = [[151, 164]], reason = "the type-109 shortcut-row measure (paint_shortcut_row) - recovered; the same boundary." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 111, end = 114 }, { target = 0, start = 115, end = 116 }], reason = "the loud shared boundary arm for the four text-metrics row types and the explicit empty wildcard for the unmeasured rows (G-12 visible nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:measure_menu_height", ast_sha256 = "0eb4847ce32f7fca9a79c46eff2655ebf8cafcc7649a912db8a5614c5bf8654a" },
 ]

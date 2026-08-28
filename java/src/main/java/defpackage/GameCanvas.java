@@ -1860,14 +1860,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         GameShell.inventory_category = 5;
                     }
                     GameShell.menu_selected_index = -1;
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
                     if (++GameShell.inventory_category >= 6) {
                         GameShell.inventory_category = 0;
                     }
                     GameShell.menu_selected_index = -1;
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (GameShell.test_context(6)) {
                     if (is_action(110) && GameShell.menu_selected_index >= 0) {
@@ -1949,12 +1949,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     if (is_action(61)) {
                         World.cycle_menu_slot_back();
                         GameShell.menu_selected_index = -1;
-                        GameShell.rebuild_menu(GameShell.current_menu_id);
+                        GameShell.build_menu_strings(GameShell.current_menu_id);
                     }
                     if (is_action(62)) {
                         World.cycle_menu_slot_forward();
                         GameShell.menu_selected_index = -1;
-                        GameShell.rebuild_menu(GameShell.current_menu_id);
+                        GameShell.build_menu_strings(GameShell.current_menu_id);
                     }
                 }
             } else if (GameShell.current_menu_id == 24) {
@@ -1969,26 +1969,26 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     if (--GameShell.stats_page < 0) {
                         GameShell.stats_page = 3;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
                     if (++GameShell.stats_page >= 4) {
                         GameShell.stats_page = 0;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
             } else if (GameShell.current_menu_id == 25) {
                 if (is_action(61)) {
                     if (--GameShell.settings_page_h < 1) {
                         GameShell.settings_page_h = 2;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
                     if (++GameShell.settings_page_h >= 3) {
                         GameShell.settings_page_h = 1;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
             }
             if (is_action(80)) {
@@ -2389,6 +2389,24 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.z:()V} — {@code alloc_core_arrays}. NOT YET RECOVERED. */
     public static void alloc_core_arrays() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
+    }
+
+    /** {@code c.a:(Z)I} — {@code menu_header_height}. NOT YET RECOVERED. */
+    public static int menu_header_height(boolean framed) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)I");
+    }
+
+    /** {@code c.a:(IIIII)V} — {@code set_scroll_region}: set a region's rect. NOT YET RECOVERED. */
+    public static void set_scroll_region(int region, int x, int y, int w, int h) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIII)V");
+    }
+
+    /**
+     * {@code c.c:(IIIIII)V} — {@code set_scroll_region_bounds}: set a region's
+     * rect and flags. NOT YET RECOVERED.
+     */
+    public static void set_scroll_region_bounds(int region, int x, int y, int w, int h, int flags) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(IIIIII)V");
     }
 
     /** {@code c.l:()V} — {@code init_new_game_player}. NOT YET RECOVERED. */

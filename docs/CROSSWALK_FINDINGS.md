@@ -393,6 +393,16 @@ bug waiting to happen. The same class as G-15's duplicate names, from the
 opposite direction: there one member had two names; here two members shared
 one.
 
+**The canonical-tree instance (same sweep):** eight input-controller call
+sites in the canonical `GameCanvas.java` invoked `rebuild_menu`
+(`HG.a:(I)V`, the menu-14 content builder) where the bytecode's ten `HG.a`
+call sites in `c` ALL resolve to `HG.a:(S)V` `build_menu_strings` —
+`current_menu_id` is a `short`, so the mis-named call still compiled by
+widening. Fixed to `build_menu_strings`; `menu_layout`'s recovery pinned the
+`f:(I)I` (case 21, `build_dialogue_menu`) vs `f:(I)V` (case 24,
+`build_item_detail_page`) split the same way. The canonical reconstruction
+is subject to the same descriptor discipline as the port.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

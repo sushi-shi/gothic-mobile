@@ -2083,9 +2083,149 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         reset_font_offsets();
     }
 
-    /** {@code HG.a:(I)V} — rebuild the given menu's rows (behavioral name). NOT YET RECOVERED. */
-    public static void rebuild_menu(int menu_id) {
+    /**
+     * {@code HG.a:(I)V} — the in-game menu (14) content builder (behavioral
+     * name; jadx m18a). NOT YET RECOVERED.
+     */
+    public static void build_ingame_menu(int menu_id) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)V");
+    }
+
+    /**
+     * {@code HG.b:(I)V} — the save/load slot menu (1) content builder
+     * (behavioral name; jadx m19b). NOT YET RECOVERED.
+     */
+    public static void build_save_slot_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)V");
+    }
+
+    /**
+     * {@code HG.p:(I)V} — the inventory-item info menu (20) content builder
+     * (behavioral name). NOT YET RECOVERED.
+     */
+    public static void build_item_info_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.p:(I)V");
+    }
+
+    /**
+     * {@code HG.n:(I)V} — the world-entity info menu (22) content builder
+     * (behavioral name). NOT YET RECOVERED.
+     */
+    public static void build_entity_info_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:(I)V");
+    }
+
+    /**
+     * {@code HG.o:(I)V} — the quest-detail menu (26) content builder
+     * (behavioral name). NOT YET RECOVERED.
+     */
+    public static void build_quest_detail_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:(I)V");
+    }
+
+    /** {@code HG.b:()V} — {@code build_inventory_menu}. NOT YET RECOVERED. */
+    public static void build_inventory_menu() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:()V");
+    }
+
+    /** {@code HG.i:(I)V} — {@code build_stats_page}. NOT YET RECOVERED. */
+    public static void build_stats_page(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:(I)V");
+    }
+
+    /** {@code HG.k:(I)V} — {@code build_quest_menu}. NOT YET RECOVERED. */
+    public static void build_quest_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.k:(I)V");
+    }
+
+    /** {@code HG.f:(I)V} — {@code build_item_detail_page}. NOT YET RECOVERED. */
+    public static void build_item_detail_page(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)V");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZ)I} —
+     * {@code paint_menu_item}. NOT YET RECOVERED.
+     */
+    public static int paint_menu_item(
+            javax.microedition.lcdui.Graphics graphics, String label, int y, boolean selected) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZ)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;ZII)I} —
+     * {@code paint_item_row}. NOT YET RECOVERED.
+     */
+    public static int paint_item_row(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            boolean selected,
+            int y,
+            int item) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;ZII)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;I)I} —
+     * {@code paint_detail_lines}. NOT YET RECOVERED.
+     */
+    public static int paint_detail_lines(javax.microedition.lcdui.Graphics graphics, int y) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;I)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I} —
+     * {@code paint_list_block}. NOT YET RECOVERED.
+     */
+    public static int paint_list_block(
+            javax.microedition.lcdui.Graphics graphics, String[] lines, int y) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I} —
+     * {@code paint_scroll_list_block}. NOT YET RECOVERED.
+     */
+    public static int paint_scroll_list_block(
+            javax.microedition.lcdui.Graphics graphics,
+            String[] lines,
+            int y,
+            int selection,
+            int style) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I} —
+     * {@code paint_radio_row}. NOT YET RECOVERED.
+     */
+    public static int paint_radio_row(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            int y,
+            boolean on,
+            int index) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I} —
+     * {@code paint_shortcut_row}. NOT YET RECOVERED.
+     */
+    public static int paint_shortcut_row(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            int y,
+            int index,
+            boolean selected) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I");
     }
 
     /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
@@ -2105,14 +2245,184 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         build_menu_strings(id);
     }
 
-    /** {@code HG.a:(S)Z} — {@code menu_layout}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.a:(S)Z} — {@code menu_layout}: compute the menu panel
+     * rectangle and scroll regions — a full-screen framed menu (first row type
+     * 6 with field-3 1) sizes from the sprite-atlas frame metrics, the main
+     * menu (id 0) and every titled sub-menu from the fixed 17-pixel margin —
+     * then run the per-menu-id content builder. Returns whether the builder
+     * drives its own selection (the inventory and dialogue screens).
+     */
     public static boolean menu_layout(short menu) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(S)Z");
+        short[] rows = menus[menu];
+        short row3 = rows[3];
+        short row2 = rows[2];
+        boolean keep_selection = false;
+        if (row2 == 6 && row3 == 1) {
+            menu_layout_x = GameCanvas.sprite_meta[1617] / GameCanvas.sprite_meta[1622];
+            menu_layout_y = GameCanvas.menu_header_height(true) + 3;
+            menu_layout_w =
+                    GameCanvas.screen_width
+                            - (GameCanvas.sprite_meta[1617] / GameCanvas.sprite_meta[1622]
+                                    + GameCanvas.sprite_meta[1617] / GameCanvas.sprite_meta[1622]);
+            menu_layout_h =
+                    GameCanvas.screen_height
+                            - (GameCanvas.menu_header_height(true) + 3
+                                    + (GameCanvas.sprite_meta[1607]
+                                            + GameCanvas.sprite_meta[1387]
+                                            + GameCanvas.sprite_meta[1617]
+                                                    / GameCanvas.sprite_meta[1622]
+                                            + GameCanvas.sprite_meta[1640]
+                                            + 5));
+            int inset = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655] + 5;
+            GameCanvas.set_scroll_region(
+                    0, menu_layout_x + inset, menu_layout_y, menu_layout_w, menu_layout_h);
+            GameCanvas.set_scroll_region(
+                    1, menu_layout_x + inset, menu_layout_y, menu_layout_w, menu_layout_h);
+        } else if (current_menu_id == 0) {
+            menu_layout_x = 17;
+            menu_layout_y = 20 + GameCanvas.sprite_meta[1750] + GameCanvas.sprite_meta[1486];
+            menu_layout_w = GameCanvas.screen_width - 2 * menu_layout_x;
+            menu_layout_h =
+                    GameCanvas.screen_height
+                            - 10
+                            - 5
+                            - GameCanvas.sprite_meta[1486]
+                            - menu_layout_y
+                            - (GameCanvas.sprite_meta[1640] + 5);
+            GameCanvas.set_scroll_region(
+                    0, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+            GameCanvas.set_scroll_region(
+                    1, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+        } else {
+            int line = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF) + 5;
+            menu_layout_x = 17;
+            menu_layout_y = GameCanvas.sprite_meta[1728] + 8 + line + GameCanvas.sprite_meta[1486];
+            menu_layout_w = GameCanvas.screen_width - 2 * menu_layout_x;
+            menu_layout_h =
+                    GameCanvas.screen_height
+                            - 10
+                            - (menu_layout_y + GameCanvas.sprite_meta[1486] + 4)
+                            - (GameCanvas.sprite_meta[1640] + 5);
+            GameCanvas.set_scroll_region_bounds(
+                    2,
+                    menu_layout_x + 2,
+                    GameCanvas.sprite_meta[1728] + 6,
+                    menu_layout_w - 4,
+                    line,
+                    28);
+            GameCanvas.set_scroll_region(
+                    0, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+            GameCanvas.set_scroll_region(
+                    1, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+        }
+        switch (menu) {
+            case 1: {
+                build_save_slot_menu(menu);
+                break;
+            }
+            case 19: {
+                build_inventory_menu();
+                keep_selection = true;
+                break;
+            }
+            case 21: {
+                build_dialogue_menu(menu);
+                keep_selection = true;
+                break;
+            }
+            case 22: {
+                build_entity_info_menu(menu);
+                break;
+            }
+            case 20: {
+                build_item_info_menu(menu);
+                break;
+            }
+            case 23: {
+                menu_flags |= 8;
+                build_stats_page(menu);
+                break;
+            }
+            case 24: {
+                build_item_detail_page(menu);
+                break;
+            }
+            case 25: {
+                menu_flags |= 4;
+                build_quest_menu(menu);
+                break;
+            }
+            case 26: {
+                build_quest_detail_menu(menu);
+                break;
+            }
+            case 14: {
+                build_ingame_menu(menu);
+                break;
+            }
+            case 18: {
+                menu_flags = 0;
+            }
+        }
+        reset_font_offsets();
+        return keep_selection;
     }
 
-    /** {@code HG.g:(I)I} — {@code measure_menu_height}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.g:(I)I} — {@code measure_menu_height}: sum the menu's row
+     * heights for the scroll extent by running every measurable row's painter
+     * with a null Graphics — list blocks (50), item rows (105), scroll-list
+     * blocks (103/104 with the row's low-byte style), radio rows (102),
+     * detail blocks (108), shortcut rows (109), and plain label rows
+     * (100/101). Also refreshes the row count.
+     */
     public static int measure_menu_height(int menu) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.g:(I)I");
+        int height = 0;
+        short[] rows = menus[menu];
+        menu_row_count = count_menu_rows(menu);
+        int block = 0;
+        int unused = 0;
+        int unused2 = 0;
+        for (int row = 0; row < menu_row_count; ++row) {
+            short kind = rows[(row << 2) + 2];
+            switch (kind) {
+                case 50: {
+                    String[] lines = menu_list_content[block++];
+                    height += paint_list_block(null, lines, 0);
+                    break;
+                }
+                case 105: {
+                    height += paint_item_row(null, null, false, 0, 0);
+                    break;
+                }
+                case 103:
+                case 104: {
+                    String[] lines = menu_list_content[block++];
+                    height +=
+                            paint_scroll_list_block(
+                                    null, lines, 0, -1, (byte) (rows[(row << 2) + 3] & 0xFF));
+                    break;
+                }
+                case 102: {
+                    height += paint_radio_row(null, null, 0, false, 0);
+                    break;
+                }
+                case 108: {
+                    height += paint_detail_lines(null, 0);
+                    break;
+                }
+                case 109: {
+                    height += paint_shortcut_row(null, null, 0, 0, false);
+                    break;
+                }
+                case 100:
+                case 101: {
+                    height += paint_menu_item(null, null, 0, false);
+                }
+            }
+        }
+        return height;
     }
 
     /**
