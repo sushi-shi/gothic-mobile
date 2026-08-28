@@ -392,9 +392,11 @@ fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
 /// reset the selection, and rebuild the list; then — when the game context permits
 /// (`test_context(6)`, `HG.b(6)`) — the four soft actions USE (110) / EQUIP (111) /
 /// EXAMINE (112) / DROP (114) resolve the selected row's item over the ONE owner
-/// ([`resolve_selected_item`]) and dispatch via `menu_action`. USE (`HG.q(14)`) is
-/// ported (a consumable decrements the one owner). EQUIP (`HG.q(13|22)`), EXAMINE
-/// (`HG.q(27)`) and DROP (`HG.q(15)`) reach the equip-effect / detail / info-overlay
+/// ([`resolve_selected_item`]) and dispatch via `menu_action`. USE (`HG.q(14)`) is fully
+/// ported (inc 35-A): a consumable decrements the one owner, and a weapon/off-hand/spell/
+/// ammo is WORN/wielded — mutating the equip slots and stats over the one owner. The soft
+/// EQUIP-key arms (`HG.q(13|22)`, the drop/materialize + trade), EXAMINE (`HG.q(27)`, the
+/// menu-24 item-detail screen) and DROP (`HG.q(15)`) reach the world-entity / detail
 /// subsystems and stay `menu_action` boundaries.
 fn inventory_input_arm(g: &mut Game, clock: &dyn Clock) {
     let cmid = g.shell.current_menu_id; // f40a
