@@ -4414,14 +4414,7 @@ fn build_world_paths(_g: &mut Game) {}
 /// the `<< 11` cell bbox and the `(short)` next-link narrow (`as i16 as i32`).
 /// Numeric shape `[imul×8, iadd, iadd, iand, …, ishl, ishl, iadd, ishl, ishl,
 /// iadd, iand, …, ishr, i2s, iinc, iinc]` (bytecode-checked).
-pub(crate) fn rebuild_occupancy_region(
-    g: &mut Game,
-    i2: i32,
-    i3: i32,
-    i4: i32,
-    i5: i32,
-    z2: bool,
-) {
+pub(crate) fn rebuild_occupancy_region(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32, z2: bool) {
     if g.canvas.tile_render.is_empty() {
         return; // if (S == null) return;
     }
@@ -5176,6 +5169,172 @@ mod tests {
         // Every other cell stays clear (single-tile footprint).
         assert_eq!(occ(&g, 0, 0) & 49152, 0);
         assert_eq!(occ(&g, 3, 3) & 49152, 0);
+    }
+
+    #[test]
+    fn rebuild_occupancy_region_guards_a_null_grid() {
+        // Faithful `if (S == null) return;` — no grid, no panic, nothing built.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        assert!(g.canvas.tile_render.is_empty());
+        rebuild_occupancy_region(&mut g, 0, 0, 8, 8, true); // must not panic
+        assert!(g.canvas.tile_render.is_empty());
+    }
+
+    #[test]
+    fn rebuild_occupancy_region_stamps_terrain_walls_and_clears_open_cells() {
+        // The terrain half of the pass (no entities): an unwalkable base tile —
+        // bit 0x8000 clear OR low byte 0xFF, the same rule as tile_walkable —
+        // blocks all four of its half-tile sub-cells with 0x8000; every open cell
+        // is CLEARED (stale occupancy erased), and z2 = true resets the resident
+        // world-object short to -1.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        alloc_occupancy_grid(&mut g);
+        alloc_entity_spatial_grid(&mut g); // scan_entities walks it (all -1)
+                                           // All tiles walkable (0x8000, low byte 0)…
+        g.world.tile_map = vec![vec![0x8000i32; 4]; 4];
+        // …except tile (col 2, row 1): bit 0x8000 clear; and tile (col 0, row 3):
+        // low byte 0xFF (the second unwalkability rule).
+        g.world.tile_map[1][2] = 0;
+        g.world.tile_map[3][0] = 0x8000 | 0xFF;
+        // Stale state the pass must erase: an open cell pre-stamped 16384 and a
+        // resident world-object byte in another cell's high half.
+        let stale = occupancy_index(0, 0, g.world.dim0);
+        g.canvas.tile_render[stale] = 16384;
+        let resident = occupancy_index(5, 5, g.world.dim0);
+        g.canvas.tile_render[resident] = 99 << 16;
+
+        rebuild_occupancy_region(&mut g, 0, 0, 8, 8, true);
+
+        for row in 0..8 {
+            for col in 0..8 {
+                let wall = (row >> 1 == 1 && col >> 1 == 2) || (row >> 1 == 3 && col >> 1 == 0);
+                let cell = occ(&g, row, col);
+                if wall {
+                    assert_eq!(cell & 49152, 32768, "wall sub-cell ({row},{col})");
+                } else {
+                    // Open cells are fully cleared — including the pre-stamped
+                    // stale one (an always-stamp perturbation dies here, R3).
+                    assert_eq!(cell & 49152, 0, "open sub-cell ({row},{col})");
+                }
+                // z2 = true: the resident world-object short is reset to -1 on
+                // EVERY cell (including the one that carried 99).
+                assert_eq!(
+                    ((cell & MASK_HI) >> 16) as i16,
+                    -1,
+                    "resident short not reset at ({row},{col})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rebuild_occupancy_region_restamps_resident_entities() {
+        // The entity half: over an all-walkable map, a linked 0x20 movable
+        // creature is re-registered (its footprint re-stamped 16384 through
+        // register_in_occupancy_grid), and z2 = false leaves the resident
+        // world-object short alone.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        alloc_occupancy_grid(&mut g);
+        alloc_entity_spatial_grid(&mut g);
+        g.world.tile_map = vec![vec![0x8000i32; 4]; 4];
+        // The movable creature of the register test: def bbox (0,0)-(2048,2048),
+        // anchored at fixed-point (4096, 2048) ⇒ footprint rows 1..=2, cols 2..=3.
+        let mut def = vec![0i32; 30];
+        def[2] = pack_lo_hi(0, 0);
+        def[3] = pack_lo_hi(2048, 2048);
+        g.canvas.npc_defs = vec![def];
+        let mut npc = vec![0i32; 32];
+        npc[3] = 32 | 8; // 0x20 movable + bit 8 (position from cols 4/5, as a
+                         // real built creature row carries); no 0x8000 passable
+        npc[11] = 0;
+        npc[4] = 4096; // f59a tile (col 1, row 0) (x >> 12 = 1)
+        npc[5] = 2048;
+        npc[1] = 0xFFFF; // col-1 low = -1 (list end)
+        g.canvas.npc_entities = vec![npc];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.world.entity_spatial_grid[0][1] = 0; // linked at tile (col 1, row 0)
+                                               // A resident world-object short that z2 = false must NOT touch.
+        let resident = occupancy_index(0, 0, g.world.dim0);
+        g.canvas.tile_render[resident] = 99 << 16;
+
+        rebuild_occupancy_region(&mut g, 0, 0, 8, 8, false);
+
+        for (r, c) in [(1, 2), (1, 3), (2, 2), (2, 3)] {
+            assert_eq!(
+                occ(&g, r, c) & 49152,
+                16384,
+                "footprint cell ({r},{c}) not re-stamped"
+            );
+        }
+        // Outside the footprint stays clear (not a blanket fill).
+        assert_eq!(occ(&g, 0, 0) & 49152, 0);
+        assert_eq!(occ(&g, 3, 3) & 49152, 0);
+        // z2 = false preserved the resident short.
+        assert_eq!(
+            ((occ(&g, 0, 0) & MASK_HI) >> 16) as i16,
+            99,
+            "z2 = false must not reset the resident world-object short"
+        );
+    }
+
+    #[test]
+    fn rebuild_occupancy_region_stamps_a_blocker_cell_directly() {
+        // A 0x1000 row WITHOUT the passable flag 0x8000 blocks every cell whose
+        // bbox its own bbox touches — stamped 0x8000 directly on the processed
+        // cell (not through register_in_occupancy_grid). With the passable flag
+        // set, it blocks nothing (the flags & 32768 gate).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 4;
+        g.world.dim1 = 4;
+        alloc_occupancy_grid(&mut g);
+        alloc_entity_spatial_grid(&mut g);
+        g.world.tile_map = vec![vec![0x8000i32; 4]; 4];
+        // Exit-style def (0x1000 dispatches entity_descriptor to def_w), zero
+        // extent ⇒ the entity bbox is the point (4096, 4096).
+        let mut def = vec![0i32; 30];
+        def[2] = pack_lo_hi(0, 0);
+        def[3] = pack_lo_hi(0, 0);
+        g.canvas.def_w = vec![def];
+        let mut ent = vec![0i32; 11];
+        ent[3] = 4096; // 0x1000 blocker
+        ent[0] = pack_lo_hi(1, 1); // packed tile ⇒ entity_point (4096, 4096)
+        ent[1] = 0xFFFF; // list end
+        g.canvas.placement_exits = vec![ent];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Exit,
+            row: 0,
+        }];
+        g.world.entity_spatial_grid[1][1] = 0;
+
+        rebuild_occupancy_region(&mut g, 0, 0, 8, 8, false);
+
+        // The point (4096, 4096) sits on the shared corner of cells (1,1), (1,2),
+        // (2,1), (2,2) — the inclusive bbox_intersect blocks all four.
+        for (r, c) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+            assert_eq!(occ(&g, r, c) & 49152, 32768, "blocker cell ({r},{c})");
+        }
+        assert_eq!(occ(&g, 0, 0) & 49152, 0);
+        assert_eq!(occ(&g, 3, 3) & 49152, 0);
+
+        // The passable flag disarms it: re-run with 0x8000 set — every cell clear.
+        g.canvas.placement_exits[0][3] = 4096 | 32768;
+        rebuild_occupancy_region(&mut g, 0, 0, 8, 8, false);
+        for (r, c) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+            assert_eq!(occ(&g, r, c) & 49152, 0, "passable blocker cell ({r},{c})");
+        }
     }
 
     #[test]
