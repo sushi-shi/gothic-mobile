@@ -213,6 +213,24 @@ pub struct GameShell {
     pub stats_page: i32,
     /// `HG.b: [I` — the item/entity record currently detailed.
     pub info_subject_item: Option<Vec<i32>>,
+    /// `HG.a: I` (obf `a`, descriptor `I`, `<clinit>` 0) — the INVENTORY CATEGORY
+    /// scalar (0..=5), the category shown by the item-list screen (menu id 19).
+    /// **The increment-31 R10 disambiguation:** in the CFR/jadx decompile this
+    /// field collides by obfuscated letter with `menus` (`HG.a: [[S`) and
+    /// `current_menu_id` (`HG.a: S`); the bytecode of `c.Y`'s inventory arm and
+    /// `build_inventory_rows` (`HG.b:()V`) `getstatic`/`putstatic` it by the `I`
+    /// descriptor, so it is the DISTINCT int owner they read. Cycled 0..=5 with
+    /// wraparound by the category LEFT/RIGHT keys; selects which `inventory[cat]`
+    /// table and which per-category def table the row builder walks. Behavioral
+    /// name (medium; not the obfuscated letter, R10).
+    pub inventory_category: i32,
+    /// `HG.c: I` (obf `c`, descriptor `I`, `<clinit>` 0) — the currently-acted item
+    /// row's REFERENCE (the selected menu row's field-3 short masked `& 0x7FFF`),
+    /// an index into `inventory[inventory_category]`. Set by `c.Y`'s inventory
+    /// action arms just before they resolve [`Self::info_subject_item`]
+    /// (`= inventory[category][selected_item_ref]`) and dispatch the item action.
+    /// Behavioral name (medium). Distinct from the many other `HG.c` members.
+    pub selected_item_ref: i32,
 
     // --- menu construction (set_menu_state -> build_menu_strings, inc 5) ---
     /// `HG.a: S` (jadx `f40a`, init -1) — the current menu screen id; indexes
@@ -930,6 +948,13 @@ pub struct GameCanvas {
     pub combat_target: i32,
     /// `c.Q: I` — context action id for the HUD prompt.
     pub hud_action_id: i32,
+    /// `c.am: I` (`<clinit>` 0) — the current screen's HEADER sprite id: the frame
+    /// `paint_menu` hands `paint_screen_chrome` as `n` (`126` = the character
+    /// portrait header). Set to `126` by [`crate::shell_menu::build_inventory_rows`]
+    /// when the inventory/character list (menu 19) is built. Behavioral home (low);
+    /// the full paint_menu chrome arm that reads it is still a boundary. Distinct
+    /// from the other `c.am` uses, obf `am`.
+    pub screen_header_sprite: i32,
     /// `c.q: Z` — conversation UI open.
     pub in_conversation: bool,
     /// `c.t: Z` — modal message box up.

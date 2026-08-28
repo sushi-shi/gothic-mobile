@@ -156,6 +156,139 @@ pub fn reset_font_offsets(g: &mut Game) {
     crate::canvas::set_font_slot(g, 2, -2, 0); // c.f(2, -2, 0)
 }
 
+/// `a.a:([I)Ljava/lang/String;` (jadx `a(int[])`) — `item_name`. The display name
+/// for an inventory slot: `localized_text(entity_descriptor(slot)[0])`, optionally
+/// wrapped with a prefix and/or suffix modifier word
+/// (`localized_text(def_g[(slot[7|6] & -65536) >> 16][0])`, `c.g` = `def_g`) when
+/// the slot carries the `0x20000` modifier flag in `slot[3]`. Returns `None` (Java
+/// `null`) when the slot resolves to no def row. The two concat separators are the
+/// empty string (the obfuscated constant), so a modified name is a bare
+/// concatenation. Reached by the item-row painter and the examine action. Shape
+/// `[iand, ishr, i2s]`.
+pub fn item_name(g: &mut Game, slot: &[i32]) -> Option<String> {
+    // int[] iArr = c.a(slot); if (iArr == null) return null;  (entity_descriptor)
+    let def0 = crate::world::entity_descriptor(g, slot)?[0];
+    // String str = HG.a(iArr[0]);  (localized_text)
+    let mut s = crate::shell_localization::localized_text(g, def0);
+    // if ((slot[3] & 131072) != 0) { prefix (slot[7] >= 0) then suffix (slot[6] >= 0) }
+    if (slot[3] & 131072) != 0 {
+        if slot[7] >= 0 {
+            // HG.a(c.g[(slot[7] & -65536) >> 16][0]) + "" + str
+            let gi = ishr(slot[7] & (0xFFFF0000u32 as i32), 16) as usize;
+            let id = g.canvas.def_g[gi][0];
+            let word = crate::shell_localization::localized_text(g, id);
+            s = format!("{word}{s}");
+        }
+        if slot[6] >= 0 {
+            // str + "" + HG.a(c.g[(slot[6] & -65536) >> 16][0])
+            let gi = ishr(slot[6] & (0xFFFF0000u32 as i32), 16) as usize;
+            let id = g.canvas.def_g[gi][0];
+            let word = crate::shell_localization::localized_text(g, id);
+            s = format!("{s}{word}");
+        }
+    }
+    Some(s)
+}
+
+/// Column-0 of the per-category item DEFINITION table indexed by `idx` — the row's
+/// field-0 (a packed `localized_text` id). The category → table map `build_inventory_rows`
+/// uses (0 `def_e`, 1 `def_p`, 2 `def_r`, 3 `def_h`, 4 `def_u`, 5 `def_c`); an
+/// out-of-range category leaves `iArr2` null in Java (an NPE on an occupied slot),
+/// mirrored here as a panic (the category is always cycled within 0..=5).
+fn inventory_def_field0(g: &Game, category: i32, idx: i32) -> i32 {
+    let i = idx as usize;
+    match category {
+        0 => g.canvas.def_e[i][0],
+        1 => g.canvas.def_p[i][0],
+        2 => g.canvas.def_r[i][0],
+        3 => g.canvas.def_h[i][0],
+        4 => g.canvas.def_u[i][0],
+        5 => g.canvas.def_c[i][0],
+        _ => panic!("build_inventory_rows: category {category} has no def table (Java NPE)"),
+    }
+}
+
+/// `HG.b:()V` (jadx `b`) — `build_inventory_rows`. The menu id-19 (inventory /
+/// character) CONTENT builder: rebuild `menus[19]`'s item rows in place from the
+/// ONE inventory owner ([`Game::inventory`] = `c.a:[[[I`, R4/R6) for the current
+/// [`crate::game::GameShell::inventory_category`] (`HG.a:I`, the increment-31 R10
+/// disambiguation). Each occupied slot (`col 4 != -1`) becomes a type-105 item row
+/// `[def[0], 12, 105, itemRef]` (the `itemRef` OR-ed with `0x8000` in categories
+/// 0/1 when the player does not meet the slot's requirement, `item_requirement_met`
+/// = `c.a:([I)Z`); each empty slot becomes a blank type-4 row `[-1, -1, 4, -1]`.
+/// Side effects: the screen title (`info_title = localized_text(232 + category)`),
+/// the tab strip (`screen_tabs_visible = true`), and the header sprite
+/// (`screen_header_sprite = 126`, `c.am`); category 2 first reconciles its stacks
+/// (`reconcile_category2_stacks`, `c.t()`). Also seeds the default selection
+/// (`menu_selected_index`, `HG.j`). Reached only from `menu_layout` case 19 (which
+/// returns keep-selection = true). Shape `[i2s, ior, iadd, iinc]`.
+pub fn build_inventory_rows(g: &mut Game) {
+    g.shell.menu_flags |= 2; // v |= 2
+    let category = g.shell.inventory_category; // int[][] iArr = c.a[a:I]
+                                               // d:String = a(232 + a:I) — the screen title
+    let title = crate::shell_localization::localized_text(g, 232i32.wrapping_add(category));
+    g.shell.info_title = Some(title);
+    g.shell.screen_tabs_visible = true; // d:Z = true
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+                                         // switch (a:I): category 2 refreshes its stacks before reading def_r.
+    if category == 2 {
+        crate::canvas::reconcile_category2_stacks(g); // c.t()
+    }
+    let n_slots = g.canvas.inventory[category as usize].len() as i32; // iArr.length
+    let mut i3 = 4i32; // the row write cursor (byte offset; row 0 is the reserved header)
+    let mut i4 = 0i32; // the default-selection fallback (i6 + 1 of the last occupied slot)
+    let mut i6 = 0i32;
+    while i6 < n_slots {
+        // if (iArr[i6][4] != -1)
+        if g.canvas.inventory[category as usize][i6 as usize][4] != -1 {
+            let mut i7 = i6 as i16 as i32; // short i7 = (short) i6
+            if category == 0 || category == 1 {
+                // if (!c.a(iArr[i6])) i7 = (short)(i7 | 32768);
+                let met = {
+                    let slot = &g.canvas.inventory[category as usize][i6 as usize];
+                    crate::canvas::item_requirement_met(g, slot)
+                };
+                if !met {
+                    i7 = ((i7 | 32768) as i16) as i32;
+                }
+            }
+            let slot_col4 = g.canvas.inventory[category as usize][i6 as usize][4];
+            let field0 = inventory_def_field0(g, category, slot_col4); // iArr2[iArr[i6][4]][0]
+            let base = i3 as usize;
+            g.shell.menus[19][base] = field0 as i16; // sArr[i3+0]
+            g.shell.menus[19][base + 1] = 12; // sArr[i3+1]
+            g.shell.menus[19][base + 2] = 105; // sArr[i3+2]
+            g.shell.menus[19][base + 3] = i7 as i16; // sArr[i3+3]
+            i4 = i6.wrapping_add(1); // i4 = i6 + 1
+            if g.shell.menu_selected_index == -1 {
+                g.shell.menu_selected_index = i6.wrapping_add(1); // if (j == -1) j = i6 + 1
+            }
+        } else {
+            let base = i3 as usize;
+            g.shell.menus[19][base] = -1; // sArr[i3+0] = -1
+            g.shell.menus[19][base + 1] = -1;
+            g.shell.menus[19][base + 2] = 4; // an empty/blank row
+            g.shell.menus[19][base + 3] = -1;
+            if g.shell.menu_selected_index == i6.wrapping_add(1) {
+                g.shell.menu_selected_index = -1; // if (j == i6 + 1) j = -1
+            }
+        }
+        i3 = i3.wrapping_add(4); // i3 += 4
+        i6 = i6.wrapping_add(1);
+    }
+    i3 = i3.wrapping_add(4); // the trailing skipped row
+                             // if ((v & 1) != 0) sArr[i3+1] = 11; else sArr[i3+1] = 6;
+    if (g.shell.menu_flags & 1) != 0 {
+        g.shell.menus[19][(i3.wrapping_add(1)) as usize] = 11;
+    } else {
+        g.shell.menus[19][(i3.wrapping_add(1)) as usize] = 6;
+    }
+    // menus[19] = sArr — a no-op: we mutated the same array in place.
+    if g.shell.menu_selected_index == -1 {
+        g.shell.menu_selected_index = i4; // if (j == -1) j = i4
+    }
+}
+
 /// `HG.a:(S)Z` (jadx `a(short)`) — `menu_layout`. Compute the menu's content
 /// rectangle (`menu_layout_x/y/w/h`) into the canvas scroll regions, then run the
 /// per-menu-id content builder (a recorded boundary for the screens that reach
@@ -173,9 +306,10 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
     // short[] sArr = f38a[s2]; short s3 = sArr[3];
     let row0_type = g.shell.menus[s2 as usize][2]; // sArr[2]
     let s3 = g.shell.menus[s2 as usize][3]; // sArr[3]
-                                            // boolean z2 = false — set true only by the (boundary) menu-19/21 arms, so on
-                                            // every reachable path here it stays false (keep-selection = no).
-    let z2 = false;
+                                            // boolean z2 = false — set true by the inventory (case 19, ported this
+                                            // increment) and the still-boundary case-21 arm; every other reachable
+                                            // path leaves it false (keep-selection = no).
+    let mut z2 = false;
     if row0_type == 6 && s3 == 1 {
         // --- branch A: a full-screen framed menu ---
         let sm = |k: usize, g: &Game| g.canvas.sprite_meta[k] as i32;
@@ -278,7 +412,12 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
         18 => {
             g.shell.menu_flags = 0; // v = 0
         }
-        19 => boundary!("menu_layout case 19: m17b content builder"),
+        19 => {
+            // The inventory / character item list: build_inventory_rows (b()) then
+            // keep-selection = true (the item list drives its own selection).
+            build_inventory_rows(g); // b()
+            z2 = true; // istore 4 (the boolean return) = 1
+        }
         20 => boundary!("menu_layout case 20: p content builder"),
         21 => boundary!("menu_layout case 21: m16f content builder"),
         22 => boundary!("menu_layout case 22: n content builder"),
@@ -319,7 +458,13 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
                 i_a =
                     i_a.wrapping_add(crate::shell_paint::paint_menu_item(g, None, None, 0, false));
             }
-            50 | 102 | 103 | 104 | 105 | 108 | 109 => {
+            // 105: iA += a(null, null, false, 0, 0) — the item-row height (measure path).
+            105 => {
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_item_row(
+                    g, None, None, false, 0, 0,
+                ));
+            }
+            50 | 102 | 103 | 104 | 108 | 109 => {
                 boundary!(
                     "measure_menu_height: a list/word-wrapped row reaches the text-metrics subsystem"
                 )

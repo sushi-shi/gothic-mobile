@@ -966,7 +966,11 @@ pub fn read_placement_blobs(g: &mut Game, dis: &mut ByteSource) -> Result<(), Ja
 /// `read_def_*` write targets (R4): bit 32 `c.f112a` = `npc_defs`, 64 `c.f113e` =
 /// `def_e`, 128 `c.f114p` = `def_p`, 256 `c.r` = `def_r`, 512 `c.f117c` = `def_c`,
 /// 4096 `c.f119w` = `def_w`, 8192 `c.h` = `def_h`, 1024 `c.u` = `def_u`.
-fn entity_descriptor<'a>(g: &'a Game, row: &[i32]) -> Option<&'a Vec<i32>> {
+///
+/// `pub(crate)`: the inventory item-name (`a.a:([I)String`) and the item-row
+/// painter (`HG.a:(Graphics,String,Z,II)I`) resolve a slot's def row through this
+/// same method (increment 31).
+pub(crate) fn entity_descriptor<'a>(g: &'a Game, row: &[i32]) -> Option<&'a Vec<i32>> {
     let flags = row[3];
     if (flags & 32) != 0 {
         return Some(&g.canvas.npc_defs[row[11] as usize]);
