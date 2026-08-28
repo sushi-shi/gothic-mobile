@@ -13,10 +13,10 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 17
-semantic_reviewed_body_count = 17
+reviewed_body_count = 24
+semantic_reviewed_body_count = 24
 semantic_reviewed_helper_count = 0
-total_field_count = 71
+total_field_count = 82
 semantic_reviewed_field_count = 0
 reviewed_rust_only_count = 0
 
@@ -389,4 +389,132 @@ rust_node_counts = [192]
 operation = [{ semantic = "remove count of the packed item: category-2 stack decrement/remove on the first match, one-per-row removal elsewhere until count are gone", java_node_ranges = [[0, 145]], rust_node_ranges = [{ target = 0, start = 0, end = 191 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:take_item", ast_sha256 = "f4f8833a068159d21e8c7af285ae8060240a2a2ef28e005c9713c9a02a178872" },
+]
+
+# ===========================================================================
+# Localization — the .lng string-table system, class `HG` (GameShell).
+# ===========================================================================
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "b"
+java_descriptor = "()I"
+java_item = "load_language_descriptor()"
+original_code_sha256 = "4c198d0dc5c5c19d1b3faf70087e3634c1d10eca4c6a47f0e98ade01ce911584"
+java_ast_sha256 = "a6879c321631ea0cd8b098d837f69a047ac0ab96730496e1b7042b934b3d4959"
+classification = "adapted"
+reason = "Reviewed the /ldf sequence against the bytecode: the guarded getResourceAsStream (catch -> -1), the null-stream -1, the skipped byte, the (byte)-cast mode and name length, the length-prefixed default code, and the mode-3 map loop whose COUNT IS (byte)-CAST (i2b at offset 80 — CFR prints a bare int read; the bytecode overrules it, so a count byte 128..255 is a negative array size -> the catch -> -1 in retail AND here), and the close-failure -1 on both arms. Rust models new String(bytes) as Latin-1 (the device default charset assumption, R11) and the resource stream through the shell resource map."
+semantic_status = "crosswalked"
+java_node_count = 192
+rust_node_counts = [13, 223]
+operation = [{ semantic = "read /ldf: mode, default code, and the mode-3 locale map with byte-cast lengths; -1 on every failure arm", java_node_ranges = [[0, 191]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }, { target = 1, start = 0, end = 222 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_descriptor", ast_sha256 = "0f55fc5f407657f331e0a6268d8bbee34e4afaf65002d69351485d26bc1d5323" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_descriptor_inner", ast_sha256 = "1238aba9b98cb73b51bf2b5a894ece538cd1c675a6f6acac9ead815957d483b6" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljava/lang/String;)I"
+java_item = "select_language(String)"
+original_code_sha256 = "dd044d328ce51a8c09b0fbd2ea8e7f3e33b651405d353c07d337b64e85570ee2"
+java_ast_sha256 = "9c00d104475ae6224317fe36c15f4ebc707e815ed11e1b0db9de39efdd255742"
+classification = "adapted"
+reason = "Reviewed all four modes: 0 -> -1 without refreshing; 1 -> the default code; 2 -> the argument passed through; 3 -> the compareTo scan over the /ldf map with the searching flag and first-match-wins. Finding G-9: a mode-3 call with a null map (malformed /ldf) is retail's UNCAUGHT NPE — the port previously skipped silently (a clamp); it now models the crash via expect, and a null map ENTRY likewise. The tail refresh runs for every non--1 mode."
+semantic_status = "crosswalked"
+java_node_count = 93
+rust_node_counts = [141]
+operation = [{ semantic = "choose the language code per mode (0/1/2/3-map) and refresh the tables; mode-3 null map is the modeled uncaught NPE", java_node_ranges = [[0, 92]], rust_node_ranges = [{ target = 0, start = 0, end = 140 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:select_language", ast_sha256 = "c1ceae5aa792e577d646a010a167645e6f38e8a7786c73888bffa8de56e37acd" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "()I"
+java_item = "refresh_language_tables()"
+original_code_sha256 = "330a0678aed5525b4880210337c9c56fc75413cc93bb6b325811569de05dd6a7"
+java_ast_sha256 = "79c14f2f65d002473c0bacd59388ed87ed28d1ad71a116909869bf164cc32bcb"
+classification = "adapted"
+reason = "Reviewed the load condition's exact De Morgan shape (load when policy==1 or (policy!=0 && wanted); a -1 load sets -1 and breaks) and the drop arm (a resident table that is neither policy-1 nor wanted is nulled). The Rust loop reads the same policy/wanted arrays over the one shell owner."
+semantic_status = "crosswalked"
+java_node_count = 77
+rust_node_counts = [116]
+operation = [{ semantic = "load every absent policy-demanded table (-1 fails all) and drop the unwanted resident ones", java_node_ranges = [[0, 76]], rust_node_ranges = [{ target = 0, start = 0, end = 115 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:refresh_language_tables", ast_sha256 = "7dbf1af4c0b267d58cd75de1159f463b8873e43290e907eca0436f6d951cdbca" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(I)I"
+java_item = "load_language_table(int)"
+original_code_sha256 = "d4f953b09217b198fc74fd55dada9d273aac0b56a1ae5caebe61c340d3144b79"
+java_ast_sha256 = "82a0f91ab4a639224963b3d905f4d3769818642f0fababc0485004edefd3482e"
+classification = "adapted"
+reason = "Reviewed the null-code fallback (inert in the model: the code starts as the empty string — documented), the exact path composition, the null-stream/negative-size/short-read -1 paths (each nulling the decode buffer; the short-read one publishing new String[0]), the little-endian size minus 2, the count from body[1..2], and — finding G-8 — the PUBLISH-BEFORE-DECODE ordering: the bytecode aastores language_strings[table] = new String[count] before the loop and fills it in place, so a mid-loop decode throw leaves the decoded prefix for the outer catch (returns 0, buffer nulled). The Rust now publishes incrementally to the same owner; regression test a_malformed_lng_keeps_the_partially_decoded_table proven red on the pre-fix code."
+semantic_status = "crosswalked"
+java_node_count = 257
+rust_node_counts = [23, 232]
+operation = [{ semantic = "open the .lng, read size/body/count, publish the table then decode every string in place, nulling the buffer on every exit", java_node_ranges = [[0, 256]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }, { target = 1, start = 0, end = 231 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_table", ast_sha256 = "167f782a9ab7c40942fc6cfbc1f6f1c2953f70700c9990be287f695d4a7f7b65" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_table_inner", ast_sha256 = "cc395b8feeea7f5ca5483672d623cfdffc888e00d4c795206b36a873209e7d26" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "c"
+java_descriptor = "(I)Ljava/lang/String;"
+java_item = "decode_lng_string(int)"
+original_code_sha256 = "03f0c6df4cc76c637e9085eba889e42286b0b79990b99618b986fac34b480488"
+java_ast_sha256 = "9808adf56a93fef385de2ab5bc1d90fd803db79269733b9d143a8b4d808320db"
+classification = "adapted"
+reason = "Reviewed the mode-0 null_3 sentinel, the (index+1)*2 offset math with its negative/overrun empty-string returns, the little-endian start/end extraction, the negative-length/overrun throws into the caller's catch (G-8 keeps the partial table), and all three encodings: device-default (modeled Latin-1, R11), UTF-16LE pair assembly, and the length-framed readUTF whose own catch yields the empty string. CR->LF in every branch. The dead boolean local is kept from the bytecode. u8b is the checked (b[i] & 0xFF) read primitive; replace_cr_lf the shared replace."
+semantic_status = "crosswalked"
+java_node_count = 260
+rust_node_counts = [369, 12, 6]
+operation = [{ semantic = "decode one string: offset-table range, three encodings, CR->LF, empty-string range guards, throws kept for the caller", java_node_ranges = [[0, 259]], rust_node_ranges = [{ target = 0, start = 0, end = 368 }, { target = 1, start = 0, end = 11 }, { target = 2, start = 0, end = 5 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:decode_lng_string", ast_sha256 = "03e679d6e3f7e180fcbca584763c17b2eb262aa8a233774b66c6f5a73eb74d49" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:u8b", ast_sha256 = "20bb88af97b4d42a7cc44fe1809ef9b2b2ab94b0bc3ccaa6bd78c88fc8d1df23" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:replace_cr_lf", ast_sha256 = "b19e4f608cb1b0ef1b2bbff78ea68dcbd68a31ac37e041eb2267dc456e6bc268" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(I)Ljava/lang/String;"
+java_item = "localized_text(int)"
+original_code_sha256 = "00da39bd4a9d36782df3b4c9c6d37f62fd99caec2c8db05ec2e73702d1815f3f"
+java_ast_sha256 = "12a8c93f768d36d4a740597145dc3423d01d596f792ada598b6675dc558e30ff"
+classification = "adapted"
+reason = "Reviewed the packed-id split (low 16 index, bits 16-23 table), the always-true f6b null guard (kept), the policy-4 lazy reload with its single retry recursion, the null-slot and range checks yielding the empty string, and the direct table hit."
+semantic_status = "crosswalked"
+java_node_count = 100
+rust_node_counts = [139]
+operation = [{ semantic = "unpack table/index, lazily load a policy-4 table once, and return the slot or the empty string", java_node_ranges = [[0, 99]], rust_node_ranges = [{ target = 0, start = 0, end = 138 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:localized_text", ast_sha256 = "cb75e266257ffe3a690dee4c4f9a385734504eb9673d608238ecaeaf41430a28" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(SS)Ljava/lang/String;"
+java_item = "localized_text_by_parts(short,short)"
+original_code_sha256 = "f2f508c2dd9e9a63d507ce9870c62cb9f0ed32fce832c9d39a41e3c8dec73a8a"
+java_ast_sha256 = "db2d4a946cbae8662f4c3484e7226fddace80676abce8cc6b3606ed4121210c0"
+classification = "adapted"
+reason = "Reviewed the menus[table][(row << 2) + 0] short load (widened), the negative-entry empty return, the table-25 dialogue-bit OR (0x40000), and the localized_text tail call."
+semantic_status = "crosswalked"
+java_node_count = 47
+rust_node_counts = [65]
+operation = [{ semantic = "resolve the menu entry to a packed id (table 25 ORs bit 18) and delegate", java_node_ranges = [[0, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 64 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:localized_text_by_parts", ast_sha256 = "70561382e9440f8413fbacf0357b73a97bc28e7d97f7a8e451d5c28596e8e4b7" },
 ]

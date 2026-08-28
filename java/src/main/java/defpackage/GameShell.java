@@ -79,9 +79,336 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      */
     public static int menu_slot_G;
 
-    /** {@code HG.a:(I)Ljava/lang/String;} — {@code localized_text} by text id. */
-    public static String localized_text(int text_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)Ljava/lang/String;");
+    // -----------------------------------------------------------------------
+    // Localization — the `.lng` string-table system.
+    // -----------------------------------------------------------------------
+
+    /** {@code HG.a:LHG;} — the MIDlet singleton (resource loading goes through it). */
+    public static GameShell instance;
+
+    /**
+     * {@code HG.d:[Ljava/lang/String;} — {@code LANGUAGE_TABLE_NAMES}: the five
+     * table names composed into {@code "/<lang>.<NAME>.lng"} resource paths.
+     */
+    public static String[] LANGUAGE_TABLE_NAMES = {
+        "MAIN", "DIALOGUE_INITRIA", "DIALOGUE_KHORINIS", "DIALOGUE_MISC", "QUESTS"
+    };
+
+    /**
+     * {@code HG.c:[B} — {@code LANGUAGE_TABLE_LOAD_POLICY}: 1 = always resident,
+     * 2 = load only when wanted, 4 = lazy-reload inside {@link #localized_text}.
+     */
+    public static byte[] LANGUAGE_TABLE_LOAD_POLICY = {1, 2, 2, 2, 2};
+
+    /** {@code HG.a:[Z} — per-table wanted flag {@link #refresh_language_tables} consults. */
+    public static boolean[] language_table_wanted = new boolean[LANGUAGE_TABLE_NAMES.length];
+
+    /** {@code HG.b:[[Ljava/lang/String;} — the decoded string tables, by table index. */
+    public static String[][] language_strings = new String[LANGUAGE_TABLE_NAMES.length][];
+
+    /** {@code HG.d:[B} — the raw {@code .lng} bytes while a table decodes; null after. */
+    public static byte[] lng_decode_buffer;
+
+    /** {@code HG.a:B} — the {@code /ldf} language mode (0 none / 1 fixed / 2 pass / 3 map). */
+    public static byte language_mode = 0;
+
+    /** {@code HG.a:Ljava/lang/String;} (String) — the {@code /ldf} default language code. */
+    public static String default_language_code = "";
+
+    /** {@code HG.a:[[Ljava/lang/String;} — the mode-3 locale→code map from {@code /ldf}. */
+    public static String[][] language_code_map = null;
+
+    /** {@code HG.c:Ljava/lang/String;} — the active language code the paths use. */
+    public static String current_language_code = "";
+
+    /** {@code HG.a:[[S} — the menu tables ({@code c} fills them). */
+    public static short[][] menus;
+
+    /**
+     * {@code HG.b:()I} — {@code load_language_descriptor}. Read {@code /ldf}:
+     * a skipped byte, the {@link #language_mode}, the length-prefixed
+     * {@link #default_language_code}, and — mode 3 only — the length-prefixed
+     * locale→code map. Every failure (missing resource, a short read's negative
+     * length, a close failure) returns -1.
+     *
+     * <p>Bytecode note: the mode-3 map count IS {@code (byte)} cast
+     * ({@code i2b} at offset 80) — CFR prints a bare {@code int} read there,
+     * which would accept 128..255; the original does not.
+     */
+    public static int load_language_descriptor() {
+        java.io.InputStream in = null;
+        try {
+            in = instance.getClass().getResourceAsStream("/ldf");
+        } catch (Exception exception) {
+            return -1;
+        }
+        if (in == null) {
+            return -1;
+        }
+        try {
+            in.read();
+            language_mode = (byte) in.read();
+            byte name_length = (byte) in.read();
+            byte[] name = new byte[name_length];
+            in.read(name);
+            default_language_code = new String(name);
+            if (language_mode == 3) {
+                byte count = (byte) in.read();
+                language_code_map = new String[count][2];
+                for (int i = 0; i < count; ++i) {
+                    byte locale_length = (byte) in.read();
+                    byte[] locale = new byte[locale_length];
+                    in.read(locale);
+                    language_code_map[i][0] = new String(locale);
+                    byte code_length = (byte) in.read();
+                    byte[] code = new byte[code_length];
+                    in.read(code);
+                    language_code_map[i][1] = new String(code);
+                }
+            }
+            in.close();
+        } catch (Exception exception) {
+            try {
+                in.close();
+            } catch (Exception close_failure) {
+                return -1;
+            }
+            return -1;
+        }
+        return 0;
+    }
+
+    /**
+     * {@code HG.a:(Ljava/lang/String;)I} — {@code select_language}. Set
+     * {@link #current_language_code} per the mode (fixed / passed through /
+     * mapped through the {@code /ldf} table), then refresh the tables. Mode 0
+     * returns -1 without refreshing. A mode-3 call with a null map (a malformed
+     * {@code /ldf}) throws the NPE to the caller, exactly as retail does.
+     */
+    public static int select_language(String requested) {
+        int result = 0;
+        switch (language_mode) {
+            case 0: {
+                result = -1;
+                break;
+            }
+            case 1: {
+                current_language_code = default_language_code;
+                break;
+            }
+            case 2: {
+                current_language_code = requested;
+                break;
+            }
+            case 3: {
+                boolean searching = true;
+                for (int i = 0; i < language_code_map.length && searching; ++i) {
+                    if (language_code_map[i][0].compareTo(requested) != 0) continue;
+                    current_language_code = language_code_map[i][1];
+                    searching = false;
+                }
+                break;
+            }
+        }
+        if (result != -1) {
+            result = refresh_language_tables();
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.a:()I} — {@code refresh_language_tables}. For every absent table
+     * whose policy demands it (1 = always; wanted and not policy-0), load it —
+     * a -1 load fails the whole refresh. Every loaded table that is neither
+     * policy-1 nor wanted is dropped.
+     */
+    public static int refresh_language_tables() {
+        int result = 0;
+        for (int i = 0; i < LANGUAGE_TABLE_NAMES.length; ++i) {
+            if (language_strings[i] == null) {
+                // load when policy == 1, or (policy != 0 && wanted); -1 fails all.
+                if (LANGUAGE_TABLE_LOAD_POLICY[i] != 1
+                                && (LANGUAGE_TABLE_LOAD_POLICY[i] == 0
+                                        || !language_table_wanted[i])
+                        || load_language_table(i) != -1) continue;
+                result = -1;
+                break;
+            }
+            if (LANGUAGE_TABLE_LOAD_POLICY[i] == 1 || language_table_wanted[i]) continue;
+            language_strings[i] = null;
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.a:(I)I} — {@code load_language_table}. Open
+     * {@code "/<lang>.<TABLE>.lng"}, read the little-endian size header and the
+     * body, PUBLISH {@code language_strings[table] = new String[count]} and then
+     * decode every string in place — so a mid-loop decode throw leaves the
+     * decoded prefix behind for the outer catch (which returns 0; see crosswalk
+     * finding G-8). The explicit missing/short-read paths return -1; the decode
+     * buffer is nulled on every exit.
+     */
+    public static int load_language_table(int table) {
+        java.io.InputStream in = null;
+        try {
+            if (current_language_code == null) {
+                current_language_code = default_language_code;
+            }
+            String path =
+                    "/" + current_language_code + "." + LANGUAGE_TABLE_NAMES[table] + "." + "lng";
+            in = instance.getClass().getResourceAsStream(path);
+            if (in == null) {
+                // The original "closes" the null stream: the NPE lands in this
+                // swallow-catch, then the -1 path proceeds.
+                try {
+                    in.close();
+                } catch (Exception exception) {
+                }
+                lng_decode_buffer = null;
+                return -1;
+            }
+            byte[] header = new byte[2];
+            in.read(header, 0, 2);
+            int size = (((header[1] & 0xFF) << 8) | (header[0] & 0xFF)) - 2;
+            if (size < 0) {
+                try {
+                    in.close();
+                } catch (Exception exception) {
+                }
+                lng_decode_buffer = null;
+                return -1;
+            }
+            byte[] body = new byte[size];
+            if (in.read(body, 0, size) != size) {
+                language_strings[table] = new String[0];
+                try {
+                    in.close();
+                } catch (Exception exception) {
+                }
+                lng_decode_buffer = null;
+                return -1;
+            }
+            int count = ((body[2] & 0xFF) << 8) | (body[1] & 0xFF);
+            lng_decode_buffer = body;
+            language_strings[table] = new String[count];
+            for (int i = 0; i < count; ++i) {
+                language_strings[table][i] = decode_lng_string(i);
+            }
+            try {
+                in.close();
+            } catch (Exception exception) {
+            }
+            lng_decode_buffer = null;
+        } catch (Exception exception) {
+            try {
+                in.close();
+            } catch (Exception close_failure) {
+            }
+            lng_decode_buffer = null;
+        }
+        return 0;
+    }
+
+    /**
+     * {@code HG.c:(I)Ljava/lang/String;} — {@code decode_lng_string}. Decode one
+     * string out of {@link #lng_decode_buffer}: the per-string range comes from
+     * the little-endian offset table, the encoding from byte 0 (0 = device
+     * default charset, 1 = UTF-16LE, 2 = length-framed modified UTF-8), and
+     * every {@code '\r'} becomes {@code '\n'}. Mode 0 returns the sentinel
+     * {@code "null_3"}; a range past the buffer returns {@code ""}; a corrupt
+     * range throws to the caller (whose catch keeps the partial table, G-8).
+     */
+    public static String decode_lng_string(int index) {
+        String decoded = "";
+        boolean unused = false; // dead local — present in the original bytecode
+        if (language_mode == 0) {
+            return "null_3";
+        }
+        ++index;
+        if ((index *= 2) < 0 || index >= lng_decode_buffer.length) {
+            return "";
+        }
+        int end = (lng_decode_buffer[index + 4] & 0xFF) << 8 | lng_decode_buffer[index + 3] & 0xFF;
+        int start = (lng_decode_buffer[index + 2] & 0xFF) << 8 | lng_decode_buffer[index + 1] & 0xFF;
+        if (start >= lng_decode_buffer.length) {
+            return "";
+        }
+        byte[] raw = new byte[end - start];
+        System.arraycopy(lng_decode_buffer, start, raw, 0, raw.length);
+        switch (lng_decode_buffer[0]) {
+            case 0: {
+                decoded = new String(raw, 0, raw.length).replace('\r', '\n');
+                break;
+            }
+            case 1: {
+                StringBuffer chars = new StringBuffer(raw.length / 2);
+                for (int i = 0; i < raw.length - 1; i += 2) {
+                    chars.append((char) ((raw[i + 1] & 0xFF) << 8 | raw[i] & 0xFF));
+                }
+                decoded = chars.toString().replace('\r', '\n');
+                break;
+            }
+            case 2: {
+                byte[] framed = new byte[raw.length + 2];
+                framed[0] = (byte) (raw.length >>> 8);
+                framed[1] = (byte) raw.length;
+                System.arraycopy(raw, 0, framed, 2, raw.length);
+                try {
+                    decoded = new DataInputStream(new ByteArrayInputStream(framed))
+                            .readUTF()
+                            .replace('\r', '\n');
+                } catch (Exception exception) {
+                }
+            }
+        }
+        return decoded;
+    }
+
+    /**
+     * {@code HG.a:(I)Ljava/lang/String;} — {@code localized_text}. A packed id:
+     * low 16 bits the string index, bits 16-23 the table. A policy-4 table that
+     * is not resident is lazily loaded and the lookup retried once; a null slot
+     * or an out-of-range index yields {@code ""}.
+     */
+    public static String localized_text(int packed_id) {
+        String text = "";
+        int index = packed_id & 0xFFFF;
+        int table = (packed_id & 0xFF0000) >> 16;
+        if (language_strings != null && table >= 0 && table < language_strings.length) {
+            if (language_strings[table] == null) {
+                if (LANGUAGE_TABLE_LOAD_POLICY[table] == 4) {
+                    load_language_table(table);
+                    if (language_strings[table] != null) {
+                        text = localized_text(packed_id);
+                    }
+                }
+            } else if (index >= 0
+                    && index < language_strings[table].length
+                    && language_strings[table][index] != null) {
+                text = language_strings[table][index];
+            }
+        }
+        return text;
+    }
+
+    /**
+     * {@code HG.a:(SS)Ljava/lang/String;} — {@code localized_text_by_parts}.
+     * Resolve menu entry {@code menus[table][row*4]} to a packed text id (the
+     * dialogue table 25 ORs in bit 18) and look it up; a negative entry yields
+     * {@code ""}.
+     */
+    public static String localized_text_by_parts(short table, short row) {
+        String text = "";
+        short[] entries = menus[table];
+        int packed = entries[(row << 2) + 0];
+        if (packed >= 0) {
+            if (table == 25) {
+                packed |= 0x40000;
+            }
+            text = localized_text(packed);
+        }
+        return text;
     }
 
     /** {@code HG.b:(I)I} — {@code sound_state} of sound {@code id}. */
