@@ -269,6 +269,15 @@ Port bottom-up so a callee is always already ported; consult
   reference-gated, R10/D23). The animated-tile page selector `a.f56b` is modeled as its dormant
   init 0. Boundaries: the HUD (`render_world`/`render_overworld` tails) and the loading/pause
   render arms of `render_frame`.
+- **Increment 25 — the camera-follow + the in-world HUD.** `update_camera` (`c.k:()V`)
+  and `iabs`/`m57a` (`c.a:(I)I`) were pre-named; the port CONFIRMS them to HIGH. New
+  fields accepted (HIGH): `camera_target_x` (`c.F:I`, jadx `f168F`) and `camera_target_y`
+  (`c.f:I`, jadx `f169f`) — the follow target the camera lerps toward — and `hud_top_margin`
+  (`c.u:I`, jadx `f252u`) — the overworld HUD plate height the camera's top clamp reads.
+  Each is disambiguated from its same-letter siblings by descriptor `I` (`c.F:[I` is
+  `color_palette`; `c.f` also names `font_metrics`/`scroll_region_table`/the attract timer;
+  `c.u:[[I` is `def_u` and `c.u:Z` the move-down flag). `iabs` was made `pub(crate)` to
+  serve the camera as well as the AI.
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

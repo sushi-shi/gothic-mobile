@@ -24,11 +24,12 @@
 //! already thread. Both have an EMPTY numeric shape (R8) — pure control flow and
 //! array stores; `load_master_data` is `[iinc×4]` (loop counters only).
 
-use gothic_jvm::{ishr, Clock, JavaError};
+use gothic_jvm::{ishl, ishr, java_div, Clock, JavaError};
 use gothic_me::graphics::Graphics;
 
 use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
+use crate::world::iabs;
 
 macro_rules! boundary {
     ($name:literal) => {
@@ -659,19 +660,155 @@ fn update_status_effect_row(_g: &mut Game, _i: usize) -> ! {
     )
 }
 
-/// `c.k:()V` — `update_camera` (collapsed no-op, D40). Recompute the smoothed camera
-/// (`camera_x`/`camera_y`) toward the player, or toward the midpoint with the locked
-/// combat target (`combat_target`), clamped to the map bounds — 78 lines of fixed-point
-/// smoothing plus the overworld top margin. This is pure render-camera state: nothing
-/// in the ported sim, and nothing in `render_world`'s correctness, depends on the camera
-/// following the player — the tile/entity paint reads `camera_x`/`camera_y` and renders
-/// the world from wherever they stand, so the frame is non-blank either way. Collapsed
-/// to a no-op this increment (the D28/D29 render-state-collapse pattern, as
-/// `alloc_camera_tile_buffer`), leaving the camera at its build-time origin. It is a
-/// recorded deviation, **not** a boundary — the frame runs; the faithful camera-follow
-/// (and its `c.F`/`c.f` target pair + the `c.a` abs helper) is increment 25's.
-fn update_camera(_g: &mut Game) {
-    // c.k() camera-follow smoothing — collapsed no-op (D40); see the doc above.
+/// `c.k:()V` — `update_camera`, the fixed-point camera-follow (retires the inc-24 D40
+/// collapse). Each frame it recomputes a **target** viewport origin
+/// (`camera_target_x`/`camera_target_y`, `c.F`/`c.f`) and low-pass filters the live
+/// camera (`camera_x`/`camera_y`, `c.q`/`c.c`) toward it (`(cam*100 + target*28) >> 7`),
+/// then clamps to the map bounds. The target centres the viewport on the player —
+/// or, when a combat target (`combat_target`, `ae`) is locked and both the player
+/// and the target fit on screen, on the player↔target midpoint — biased one tile in
+/// the player's facing (`w[30]`). The clamp keeps `camera_x` in
+/// `[0 .. mapW*a.i - aC]` and `camera_y` in `[-topMargin .. (mapH+k)*a.p - l]` (top
+/// margin: 3 tiles in a level, the HUD plate height `hud_top_margin` overworld), and
+/// recentres a map narrower/shorter than the screen. `render_world`/`blit_tile_buffer`
+/// already paint from `camera_x`/`camera_y`, so wiring the real follow makes the
+/// viewport track the player. `m57a` is [`crate::world::iabs`]; the `0 *`/`+ 0`/`1 *`
+/// factors are kept literally to mirror the bytecode (`just numeric-shape --show
+/// c.k:()V`; `ishr`/`ishl`/`java_div` exact, R8). Reads only owned state (R4).
+pub(crate) fn update_camera(g: &mut Game) {
+    let a_i = g.world.tile_w; // a.i (tile pixel width)
+    let a_p = g.world.tile_h; // a.p (tile pixel height)
+    let a_r = g.world.dim0; // a.r (map width in tiles)
+    let a_f = g.world.dim1; // a.F (map height in tiles)
+    let ac = g.canvas.screen_width; // aC
+    let l = g.canvas.screen_height; // l
+    let ae = g.canvas.combat_target; // ae
+
+    let mut z2 = true;
+    if ae != -1 {
+        let aei = ae as usize;
+        // int i2 = w[4] - q[ae][4];  int i3 = w[5] - q[ae][5];
+        let i2 = g.canvas.player_state[4].wrapping_sub(g.canvas.npc_entities[aei][4]);
+        let i3 = g.canvas.player_state[5].wrapping_sub(g.canvas.npc_entities[aei][5]);
+        // if ((m57a(i2)*4)/3 < (aC<<12)/a.i && (m57a(i3)*4)/3 < (l<<12)/a.i)
+        if java_div(iabs(i2).wrapping_mul(4), 3).unwrap() < java_div(ishl(ac, 12), a_i).unwrap()
+            && java_div(iabs(i3).wrapping_mul(4), 3).unwrap() < java_div(ishl(l, 12), a_i).unwrap()
+        {
+            z2 = false;
+            // int i4 = (w[4]+q[ae][4]) >> 1;  int i5 = (w[5]+q[ae][5]) >> 1;
+            let i4 = ishr(
+                g.canvas.player_state[4].wrapping_add(g.canvas.npc_entities[aei][4]),
+                1,
+            );
+            let i5 = ishr(
+                g.canvas.player_state[5].wrapping_add(g.canvas.npc_entities[aei][5]),
+                1,
+            );
+            g.canvas.camera_target_x = ishr(i4.wrapping_mul(a_i), 12).wrapping_sub(ishr(ac, 1));
+            g.canvas.camera_target_y = ishr(i5.wrapping_mul(a_i), 12).wrapping_sub(ishr(l, 1));
+        }
+    }
+    if z2 {
+        // f168F = ((w[4]*a.i)>>12) - (aC>>1);  f169f = ((w[5]*a.i)>>12) - (l>>1);
+        g.canvas.camera_target_x =
+            ishr(g.canvas.player_state[4].wrapping_mul(a_i), 12).wrapping_sub(ishr(ac, 1));
+        g.canvas.camera_target_y =
+            ishr(g.canvas.player_state[5].wrapping_mul(a_i), 12).wrapping_sub(ishr(l, 1));
+        match g.canvas.player_state[30] {
+            0 => {
+                g.canvas.camera_target_y = g
+                    .canvas
+                    .camera_target_y
+                    .wrapping_sub(1i32.wrapping_mul(a_p));
+            }
+            1 => {
+                g.canvas.camera_target_x = g
+                    .canvas
+                    .camera_target_x
+                    .wrapping_add(1i32.wrapping_mul(a_i));
+            }
+            2 => {
+                g.canvas.camera_target_y = g
+                    .canvas
+                    .camera_target_y
+                    .wrapping_add(1i32.wrapping_mul(a_p));
+            }
+            3 => {
+                g.canvas.camera_target_x = g
+                    .canvas
+                    .camera_target_x
+                    .wrapping_sub(1i32.wrapping_mul(a_i));
+            }
+            _ => {}
+        }
+    }
+    // f166q = ((f166q*100)+(f168F*28)) >> 7;  f167c = ((f167c*100)+(f169f*28)) >> 7;
+    g.canvas.camera_x = ishr(
+        g.canvas
+            .camera_x
+            .wrapping_mul(100)
+            .wrapping_add(g.canvas.camera_target_x.wrapping_mul(28)),
+        7,
+    );
+    g.canvas.camera_y = ishr(
+        g.canvas
+            .camera_y
+            .wrapping_mul(100)
+            .wrapping_add(g.canvas.camera_target_y.wrapping_mul(28)),
+        7,
+    );
+    if g.canvas.player_state[11] != 0 {
+        // In-level clamp: top margin 3 tiles; centre a sub-screen map.
+        let lo_x = 0i32.wrapping_mul(a_p).wrapping_neg();
+        if g.canvas.camera_x < lo_x {
+            g.canvas.camera_x = lo_x;
+        }
+        let lo_y = 3i32.wrapping_mul(a_p).wrapping_neg();
+        if g.canvas.camera_y < lo_y {
+            g.canvas.camera_y = lo_y;
+        }
+        let hi_x = a_r.wrapping_add(0).wrapping_mul(a_i).wrapping_sub(ac);
+        if g.canvas.camera_x > hi_x {
+            g.canvas.camera_x = hi_x;
+        }
+        let hi_y = a_f.wrapping_add(3).wrapping_mul(a_p).wrapping_sub(l);
+        if g.canvas.camera_y > hi_y {
+            g.canvas.camera_y = hi_y;
+        }
+        if a_r.wrapping_add(0).wrapping_mul(a_i) < ac {
+            g.canvas.camera_x = ishr(a_r.wrapping_mul(a_i), 1).wrapping_sub(ishr(ac, 1));
+        }
+        if a_f.wrapping_add(6).wrapping_mul(a_p) < l {
+            g.canvas.camera_y = ishr(a_f.wrapping_mul(a_p), 1).wrapping_sub(ishr(l, 1));
+        }
+        return;
+    }
+    // Overworld clamp: top margin is the HUD plate height (hud_top_margin).
+    let lo_x = 0i32.wrapping_mul(a_p).wrapping_neg();
+    if g.canvas.camera_x < lo_x {
+        g.canvas.camera_x = lo_x;
+    }
+    let lo_y = 0i32
+        .wrapping_mul(a_p)
+        .wrapping_neg()
+        .wrapping_sub(g.canvas.hud_top_margin);
+    if g.canvas.camera_y < lo_y {
+        g.canvas.camera_y = lo_y;
+    }
+    let hi_x = a_r.wrapping_add(0).wrapping_mul(a_i).wrapping_sub(ac);
+    if g.canvas.camera_x > hi_x {
+        g.canvas.camera_x = hi_x;
+    }
+    let hi_y = a_f.wrapping_add(5).wrapping_mul(a_p).wrapping_sub(l);
+    if g.canvas.camera_y > hi_y {
+        g.canvas.camera_y = hi_y;
+    }
+    if a_r.wrapping_add(0).wrapping_mul(a_i) < ac {
+        g.canvas.camera_x = ishr(a_r.wrapping_mul(a_i), 1).wrapping_sub(ishr(ac, 1));
+    }
+    if a_f.wrapping_add(5).wrapping_mul(a_p) < l {
+        g.canvas.camera_y = ishr(a_f.wrapping_mul(a_p), 1).wrapping_sub(ishr(l, 1));
+    }
 }
 
 /// `c.z:()V` — `alloc_core_arrays`. The New-Game character reset (the first
@@ -1087,15 +1224,73 @@ mod tests {
     }
 
     #[test]
-    fn build_camera_is_a_collapsed_noop() {
-        // The camera-follow is collapsed this increment (D40); the frame runs.
+    fn update_camera_follows_the_player_and_tracks_movement() {
+        // Hermetic camera-follow (inc-25): the target centres on the player and the
+        // live camera eases toward it, clamped to the map. A large map so the clamp
+        // does not force-centre.
         let mut g = Game::default();
         class_init_all(&mut g);
-        g.canvas.camera_x = 123;
-        g.canvas.camera_y = 456;
+        g.world.tile_w = 16; // a.i
+        g.world.tile_h = 16; // a.p
+        g.world.dim0 = 100; // a.r
+        g.world.dim1 = 100; // a.F
+        g.canvas.screen_width = 176; // aC
+        g.canvas.screen_height = 208; // l
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 13; // in a level (w[11] != 0)
+        g.canvas.combat_target = -1; // ae: no lock
+        g.canvas.player_state[30] = 2; // facing down
+        g.canvas.player_state[4] = 40 << 12; // deep in the map (tile<<12)
+        g.canvas.player_state[5] = 40 << 12;
+        g.canvas.camera_x = 0;
+        g.canvas.camera_y = 0;
+
         update_camera(&mut g);
-        assert_eq!(g.canvas.camera_x, 123);
-        assert_eq!(g.canvas.camera_y, 456);
+        // f168F = ((w[4]*a.i)>>12) - (aC>>1) = 640 - 88 = 552.
+        assert_eq!(
+            g.canvas.camera_target_x,
+            (((40i32 << 12) * 16) >> 12) - (176 >> 1)
+        );
+        // The live camera eases toward the target (was 0), so it advances.
+        assert!(
+            g.canvas.camera_x > 0 && g.canvas.camera_y > 0,
+            "the camera eases toward the player: ({}, {})",
+            g.canvas.camera_x,
+            g.canvas.camera_y
+        );
+
+        // R3: move the player right and the target tracks it.
+        let target_before = g.canvas.camera_target_x;
+        g.canvas.player_state[4] = 60 << 12;
+        update_camera(&mut g);
+        assert!(
+            g.canvas.camera_target_x > target_before,
+            "the camera target tracks the moving player"
+        );
+    }
+
+    #[test]
+    fn update_camera_centres_a_sub_screen_map() {
+        // A map narrower/shorter than the screen is force-centred (the clamp's last
+        // two arms), independent of where the player stands.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.tile_w = 16;
+        g.world.tile_h = 16;
+        g.world.dim0 = 4; // 4*16 = 64 < 176 ⇒ centre x
+        g.world.dim1 = 4; // (4+6)*16 = 160 < 208 ⇒ centre y
+        g.canvas.screen_width = 176;
+        g.canvas.screen_height = 208;
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 13;
+        g.canvas.combat_target = -1;
+        g.canvas.player_state[4] = 3 << 12;
+        g.canvas.player_state[5] = 3 << 12;
+
+        update_camera(&mut g);
+        // f166q = (a.r*a.i >> 1) - (aC >> 1) = 32 - 88 = -56.
+        assert_eq!(g.canvas.camera_x, ((4 * 16) >> 1) - (176 >> 1));
+        assert_eq!(g.canvas.camera_y, ((4 * 16) >> 1) - (208 >> 1));
     }
 
     // ---- the New-Game character reset (c.z / c.l), increment 24 ----

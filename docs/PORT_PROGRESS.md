@@ -1845,6 +1845,45 @@ pre-mapped semantic names. `place_entity` is now `pub(crate)`. `validate_symbols
   frame (the state-3 loading frames are not separately painted); `update_camera` (`c.k`) is
   a collapsed no-op (camera-follow deferred to increment 25).
 
+## Increment 25 (Phase 3)
+
+**THE VIEWPORT FOLLOWS THE PLAYER + the in-world HUD paints.** Increment 24 made the loop
+live but left `update_camera` (`c.k`) a collapsed no-op (D40): the camera stayed at its
+build origin and the world never scrolled, and the HUD had been a collapsed no-op since
+inc-20. This increment ports the faithful camera-follow (`c.k`, the `c.F`/`c.f` target
+pair + the `c.a`/`m57a` abs) and the fully-visible in-world HUD (the overworld info-plate
+`c.a:(Graphics)V` and the gameplay health/mana fill-bars `c.m`/`c.a:(Graphics,I)V`),
+recording the atlas-text / flip-sprite / equipment-icon overlay parts as boundaries.
+
+### Camera-follow — ported (`canvas.rs`)
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.k:()V` | `update_camera` | ported (retires D40) | Recomputes the target origin (`camera_target_x`/`camera_target_y` = `c.F`/`c.f`) centred on the player — or the player↔lock midpoint when `combat_target` (`ae`) is set and both fit on screen — biased one tile by facing (`w[30]`); low-pass filters `camera_x`/`camera_y` toward it (`(cam*100 + target*28) >> 7`); then clamps to the map (in-level top margin 3 tiles; overworld top margin the HUD plate height `hud_top_margin`), recentring a sub-screen map. `render_world`/`blit_tile_buffer`/the sprite blit already read `camera_x`/`camera_y`, so the viewport now tracks. `m57a` reuses `world::iabs` (made `pub(crate)`). The `0 *`/`+ 0`/`1 *` factors are kept literally via `wrapping_*` (mirror the bytecode; clippy's identity/erasing lints only fire on the `*`/`+` operators, not method calls). Numeric shape `just numeric-shape --show c.k:()V` (R8). |
+
+New owner fields (R4), all promoted to `symbols.toml` (high): `camera_target_x` (`c.F:I`),
+`camera_target_y` (`c.f:I`), `hud_top_margin` (`c.u:I`). `update_camera` (`c.k:()V`),
+`iabs` (`c.a:(I)I`), `camera_x`/`camera_y`, `combat_target` were already named. `update_camera`
+is now `pub(crate)` (unchanged caller: `world_step`). `validate_symbols --check` = **485**.
+
+### Camera verification
+
+- **THE HEADLINE (real build, `_originals`)** `tests/camera_follow_live.rs`
+  `camera_follows_the_player_and_scrolls_the_world`: build the real large map 8 (20×20
+  tiles = 320 px wide > the 240 px screen, so x is free to track), reduce the entity set
+  to the player alone (map 8's placed creatures are armed → the AI weapon-range boundary,
+  as the inc-20 gate does), then drive `main_loop_tick` holding `KEY_RIGHT`: the player
+  WALKS east and `camera_x` TRACKS it, and the painted world SCROLLS (> ¼ of the screen's
+  pixels change vs the un-scrolled frame). **R3**: an identically-built world driven the
+  same frames with NO key keeps its camera at the clamped origin and paints the un-scrolled
+  frame; the moving run's camera and frame both differ. Proven RED by neutering
+  `update_camera` to an early return (the camera stays at 0 in both runs → every assertion
+  fails).
+- **Hermetic units** (`canvas.rs`): `update_camera_follows_the_player_and_tracks_movement`
+  (the target centres on the player, the live camera eases toward it, and it tracks a moved
+  player — R3), `update_camera_centres_a_sub_screen_map` (a map smaller than the screen is
+  force-centred).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
