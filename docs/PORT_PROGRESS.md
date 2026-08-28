@@ -2088,6 +2088,74 @@ both **high** confidence with the ported evidence. `validate_symbols --check` = 
   `first-ingame-frame`, `hud_live`, `numeric-shape`, `symbols`, `originals-verify` all green (the
   info-plate is inert/degenerate on the common frame; measured metrics keep the menu/HUD pixels).
 
+## Increment 28 (Phase 3)
+
+**THE PAUSE + MESSAGE-BOX SCREENS — the first overlay screens.** The text layer
+(inc 26/27) unblocked the word-wrapped overlay panels. This increment builds the two
+simplest ones and retires their `render_frame` / `c.paint` overlay boundaries, so the
+composed paint reaches them and the pause key no longer panics. Recorded (later
+increments): the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) overlays, dialogue
+(`c.g` `run_script_action`), and the inventory/character/settings screens.
+
+### The MESSAGE BOX — ported (`world_paint.rs` paint, `canvas.rs` open, `input.rs` dismiss)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.l:(Graphics)V` | `paint_message_box` | ported (+1 boundary) | Full-screen clip, `paint_dialog_frame`, the header (`f209h`, region 8, font 2), and — for a plain box (`!f207A`) — the word-wrapped body (`f208c`, region 7, font 2). The `f207A` `@1`/`@x` numeric substitution is a boundary. |
+| `c.g:(Graphics)V` | `paint_dialog_frame` | ported | The bevelled panel: dark backing (`F[6]`), header band (`F[8]`) + body well (`F[3]`) inset fills, `F[5]` outlines, corner sprites (152, one transform-2 mirrored → D23 no-op), `f207A` chevrons (149), soft-key indicators (135) when `L`/`aB` ≠ 106. Shape has the two `idiv` sprite gaps + `>>16 & 255` (byte) glyph height. |
+| `c.a:(String,String,II)V` | `show_message_box` | ported | Word-wraps body (font 2) to `f208c`, keeps `f209h`, computes the panel geometry (`f213a` height clamped `[l/4, 2l/3]`; `f214j` top centred), activates regions 8 (header) + 7 (body), sets soft-key ids `L`/`aB`, clears `f207A`, raises `f206t`. |
+| `c.b:(IIII)V` | `show_message_box_localized` | ported | The by-id variant: resolve body/header via `localized_text` (`m9a`) then `show_message_box`. |
+| `c.af:()V` | `message_box_input` | ported (+1 boundary) | The `Y` arm while `f206t`: the LEFT (`a(80)`, `soft_key_left_action`) / RIGHT (`a(85)`, `soft_key_right_action`) soft keys clear `f206t`/`f207A` and run `menu_action(action)` when action ≠ 106; then `reset_key_release_state`. The `f207A` numeric-quantity entry is a boundary. |
+
+Retires the two `c.l` PAINT boundaries (`c.paint` + the `render_world` HUD tail) and
+the `af` INPUT boundary.
+
+### The PAUSE screen — ported (`world_paint.rs`, `canvas.rs`, `input.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.n:(Graphics)V` | `paint_pause_overlay` | ported | The paused screen `render_frame` shows: a full-screen `F[3]` fill + the about block (`boot_about_text`, region 3, word-wrapped, font 1). Retires the `render_frame` pause boundary (`c.f` now paints it + returns). Shape `[]`. |
+| `c.I:()V` | `enter_pause` | ported | `if (game_state > 3) paused = true`; then `pause_all_sounds` (`test_context(1)`) else `stop_all_sounds`. Takes a `&dyn Clock`. |
+| `c.a:()V` (m135a) | `resume` | ported | `paused = false`; `resume_all_sounds`; `cheat_code_accum = 0`. Takes a `&dyn Clock`. |
+| `c.Y:()V` pause arm | `process_input_actions` | ported | `a(90)` toggles `paused` → `enter_pause`/`resume`. Now takes a `&dyn Clock` (D40). Retires the pause-toggle input boundary. |
+| `c.Y:()V` paused arm | cheat accumulator | ported (+ `c.d` boundary) | The paused tick accumulates `cheat_code_accum = (e << 4) + button` from fresh presses; `check_cheat_code` (`c.d`) is collapsed to no-match. Retires the paused-input boundary so pause runs. |
+| `c.d:()Z` | `check_cheat_code` | boundary (collapsed no-op) | The cheat matcher's effects (god-mode `v` toggle, HP/stat grants via `apply_stat_delta`, Nokia `startVibra`) — collapsed to `false` (no cheat applied); the paused input still accumulates the code. Consistent with D36 (god-mode dormant-false). |
+
+### New owner fields (R4) + symbols
+
+`GameCanvas` gained the message-box + pause homes (behavioral, D-note, not yet
+`symbols.toml`): `message_box_body` (`c.c:[String`), `message_box_header`
+(`c.h:String`), `message_box_height` (`c.a:I`), `message_box_top` (`c.j:I`),
+`soft_key_left_action` (`c.L:I`) / `soft_key_right_action` (`c.aB:I`, init -1),
+`cheat_code_accum` (`c.e:J`). `class_init_c` sets `L = aB = -1`. Newly in
+`symbols.toml` (**503** members): `paint_message_box`/`paint_dialog_frame`/
+`paint_pause_overlay`, `show_message_box`/`show_message_box_localized`,
+`message_box_input`, `resume`, `check_cheat_code` (`enter_pause` was already mapped).
+
+### Increment 28 verification
+
+- **THE MESSAGE-BOX HEADLINE (real `_originals`)** `tests/message_box.rs`: a box opened
+  over the constructed map-71 world paints — through the true `c.f → c.d → l(graphics)`
+  entry — its bevelled panel (a big block of the panel rect differs from the no-box world
+  frame) and its word-wrapped body glyphs (F[5] ink > the same box blanked to spaces).
+  **R3** proven red by neutering `paint_message_box`.
+- **THE PAUSE HEADLINE (real `_originals`, live loop)** `tests/game_loop_live.rs`
+  `the_pause_key_opens_the_pause_overlay_and_resumes`: New Game → in-world, then the PAUSE
+  key (device 48 → action 90) through `main_loop_tick` paints the UNIFORM pause overlay
+  (≤ 2 colours vs the ≥ 3-colour world) with no boundary panic; a second press resumes to
+  a varied world frame. **R3** proven red by neutering `paint_pause_overlay`.
+- **Message-box dismiss + pause toggle** (`input.rs`, hermetic): the LEFT soft key
+  (device -6 → action 80) dismisses an open box after the two-tick edge latency (R3
+  control: `L = 106` leaves it open); the pause key (device 48 → action 90) enters pause
+  and a second press resumes, no panic.
+- **Native host pause smoke** (`apps/gothic-linux/tests/headless_smoke.rs`): the
+  windowless `GameHost` presses the pause key in-world → the uniform pause overlay paints,
+  a second press resumes to a real frame, no panic. (`Digit0` already maps to 48 — no
+  keymap change.)
+- **Regression** — `cargo test --workspace`, `clippy -D warnings`, `fmt --check`,
+  `numeric-shape`, `symbols` (503), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2422,6 +2490,26 @@ observable result is unchanged for valid inputs.
   exact source row-order / anchor handling is pinned against the reference before implementation,
   never guessed (R10). Omitted, not painted. A map whose tiles all use orientation 0 renders in
   full; oriented tiles leave their cell black until D23/D38 are pinned.
+- **D43 — message-box + pause screen state as behavioral homes (increment 28).** The
+  message-box screen adds `GameCanvas` homes not yet in `symbols.toml`:
+  `message_box_body` (`c.c:[String`), `message_box_header` (`c.h:String`),
+  `message_box_height` (`c.a:I`), `message_box_top` (`c.j:I`), `soft_key_left_action`
+  (`c.L:I`) / `soft_key_right_action` (`c.aB:I`), and `cheat_code_accum` (`c.e:J`). Each is
+  a real `(obf, descriptor)` `c` member with clear semantics from `show_message_box` /
+  `paint_message_box` / the paused input arm, but the obf letters (`c`/`h`/`a`/`j`) are
+  heavily shared; following the D21/D24/D26 precedent they get behavioral homes here and
+  promote once a broader review pins them. The screen METHODS (high confidence) are in
+  `symbols.toml`. The soft-key `f207A` field is the already-named `pause_key_armed`
+  (`c.A:Z`) — it doubles as the message box's numeric-entry mode flag (one owner, R4).
+- **D44 — the paused cheat matcher is collapsed (increment 28).** `check_cheat_code`
+  (`c.d:()Z`) compares the paused accumulator (`cheat_code_accum`, `e`) against magic
+  constants and applies the cheat effect — god-mode `v` toggle, HP/stat grants via
+  `apply_stat_delta`, and a Nokia `DeviceControl.startVibra` buzz. The vibra is a host call
+  (unmodeled) and the effects are a cheat-only path, so `c.d` is collapsed to **no match**
+  (returns `false`): the paused input still ACCUMULATES the code (`(e << 4) + button`, ported
+  faithfully) but applies no cheat. The D26/D29 subsystem-collapse pattern; god-mode staying
+  dormant-false is consistent with D36. This is what lets the paused input arm run each tick
+  without a boundary panic, so the pause screen works through the live loop.
 
 ## Verification (this increment)
 
@@ -2485,21 +2573,25 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 27 finished the TEXT LAYER: the multi-line **word-wrap** (`HG.a`, retiring the
-`draw_text_line` `& 32` boundary), the measured **font-metrics** builder (`HG.d`), and the
-overworld **info-plate** HUD text + the HUD **number** (int→string→glyph) rendering over the world
-frame — so every text region (single- or multi-line) now lays out and paints. Text + wrap render.
-**Increment 28 = the pause / message-box / dialogue / inventory SCREENS** (now that text + wrap
-render), in order:
+Increment 28 landed the first OVERLAY SCREENS: the MESSAGE BOX (`c.l`/`c.g` paint,
+`c.a(String,String,II)` open, `c.af` soft-key dismiss) and the PAUSE screen (`c.n`
+overlay paint, `c.I`/`c.a`=m135a enter/resume, the `c.Y` pause-toggle + paused
+cheat-accumulator arms), retiring the `render_frame` pause boundary, both `c.l` paint
+boundaries, and the `af` + pause-toggle + paused-input input boundaries. The pause key
+now works through the live loop (the native host opens pause without a panic).
+**Increment 29 = the DIALOGUE + remaining SCREENS**, in order:
 
-1. **The pause / message-box / dialogue / inventory SCREENS** the `main_loop_tick` input sub-arms
-   and the `c.paint`/`render_world`-tail overlay boundaries reach: `render_frame`'s pause overlay
-   (`c.n`), the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) / message-box (`c.l`) overlays, and
-   `Y`'s `af`/`U`/`B`/`y()`/`ae` handlers + `menu_action`'s Continue/settings/inventory arms. Each is
-   a `draw_text_line`/word-wrap region region now that the layout renders — build the screens, then
-   the deep panel `c.a:(Graphics,ZZZI)V` (the `"" + w[46]` count, an inc-27 boundary) lands with the
-   inventory screen. **Sequence the dialogue screen with `run_script_action` (`c.g`)** — the
-   trigger-script interpreter (dialogue/event scripting), the gateway to the story beats.
+1. **The DIALOGUE screen + `run_script_action` (`c.g:([II)V`)** — the trigger-script
+   interpreter (the `run_scripts`/`c.L` driver already dispatches to it for an armed slot),
+   the gateway to the story beats; it opens the conversation UI (`in_conversation`, the `c.Y`
+   `U` handler) whose panel is another `draw_text_line`/word-wrap region now that the layout
+   renders.
+2. **The INVENTORY / character screens** — the `c.Y` per-screen menu arms
+   (`current_menu_id` 19/21/23/24/25) + `menu_action`'s inventory/container/settings arms, and
+   the deep item panel `c.a:(Graphics,ZZZI)V` (the `"" + w[46]` count, an inc-27 boundary).
+3. **The remaining in-world overlays** — the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`)
+   overlays and the info/map handlers (`c.Y`'s `y()`/`ae`, `info_overlay_open`/`map_overlay_open`).
+   These reuse the message-box / menu-model machinery this increment ports.
 2. **The info-plate LAYOUT builder `c.m:()V`** (`build_info_plate`, an inc-27 boundary): compute
    `hud_top_margin` + activate region 11 from the plate sprites + `font_metrics`, wired into
    `finish_build_level` so the overworld banner shows on region entry (its paint is already ported).
