@@ -41,12 +41,14 @@ use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::level_load_task::{configure_map_load, run};
 use gothic_game_xlat::model::{advance_model_anim, render_model, set_anim_entity};
 use gothic_game_xlat::npc::{init_entities_after_load, update_npcs};
+use gothic_game_xlat::shell_paint::load_palette;
 use gothic_game_xlat::shell_sound::init_audio;
-use gothic_game_xlat::sprite::init_sprite_atlas;
+use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame_default};
 use gothic_game_xlat::world::{
     alloc_entity_spatial_grid, build_entity_table, player_move_tick, read_map_section,
     read_pack_header,
 };
+use gothic_game_xlat::world_paint::render_frame;
 use gothic_game_xlat::Game;
 use gothic_jvm::VirtualClock;
 use gothic_me::graphics::Graphics;
@@ -579,6 +581,50 @@ fn live_b_run_constructs_the_world_and_completes_the_load() {
             .step_by(3)
             .any(|&c| c & 0xC000 != 0),
         "the live build stamped no occupancy bits into c.S (register_in_occupancy_grid)"
+    );
+
+    // (e) THE TERRAIN IS REAL (inc 40-B): the finish_build_level terrain staging
+    // (`rebuild_occupancy_region`, c.a:(IIIIZ)V at progress 95) stamped every
+    // unwalkable base tile's four half-tile sub-cells with the wall value 0x8000 —
+    // the collision data can_occupy_tile (the NPC move/A* gate) reads. Both
+    // counted, so neither side of the pin is vacuous: the map must HAVE walls,
+    // and it must have clear open ground (an always-stamp cheat dies here).
+    let dim0 = g.world.dim0;
+    let occ_at = |row: i32, col: i32| -> i32 {
+        g.canvas.tile_render[(row * dim0 * 2 * 3 + col * 3 + 2) as usize]
+    };
+    let mut wall_cells = 0usize;
+    let mut clear_open_cells = 0usize;
+    for (ty, trow) in g.world.tile_map.iter().enumerate() {
+        for (tx, &tile) in trow.iter().enumerate() {
+            let walkable = tile & 0x8000 != 0 && tile & 255 != 255;
+            for (row, col) in [
+                (2 * ty, 2 * tx),
+                (2 * ty, 2 * tx + 1),
+                (2 * ty + 1, 2 * tx),
+                (2 * ty + 1, 2 * tx + 1),
+            ] {
+                let occ = occ_at(row as i32, col as i32) & 0xC000;
+                if !walkable {
+                    assert_eq!(
+                        occ, 0x8000,
+                        "unwalkable tile ({tx},{ty}) sub-cell ({col},{row}) carries no \
+                         terrain wall — the finish_build_level terrain staging did not run"
+                    );
+                    wall_cells += 1;
+                } else if occ == 0 {
+                    clear_open_cells += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        wall_cells > 0,
+        "map {k} has no unwalkable tile — the wall assertion proved nothing"
+    );
+    assert!(
+        clear_open_cells > 0,
+        "no clear open cell on map {k} — the terrain pass stamped everything"
     );
 }
 
@@ -1776,5 +1822,109 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
         g2.canvas.npc_entities[0][13] & 2,
         0,
         "without firing the target never despawns (R3)"
+    );
+}
+
+/// THE INCREMENT-40-B HEADLINE — the game ENTERS the live-built map. The real
+/// `LevelLoadTask` (`b.run`) drives map 71 from 0→100% through the TRUE build path
+/// — `finish_build_level`'s terrain staging (`rebuild_occupancy_region`,
+/// `c.a:(IIIIZ)V` at progress 95) now runs for real, so the constructed world
+/// carries real terrain data — and the state-6 in-world frame then paints REAL
+/// tiles through the true `c.f` → `c.d` render with NO elevation neutralization:
+/// the live `build_level` ran `build_vertical_runs` (`c.V`), so the elevated-tile
+/// chain walks real, terminated runs (the first-ingame gates had to force the
+/// terminator because they bypass `build_level`; this gate must not).
+///
+/// R3, two-sided in-test: the same booted game with the world-render guard closed
+/// (a fullscreen menu id ≤ 17) paints a BLANK frame — the non-blank assertions
+/// bite on exactly the world render.
+#[test]
+fn live_b_run_builds_real_terrain_and_the_game_enters() {
+    require_unzip();
+    let jar = en_jar();
+    let d_bytes = d_pack_bytes();
+    let d_i8 = to_i8(&d_bytes);
+    let k: u16 = 71;
+
+    // The real render boot: master data + sprite atlas + palette over /a, /i, /c.
+    let mut g = fresh_game();
+    for m in ["a", "i", "c"] {
+        let bytes = to_i8(&read_member(&jar, m));
+        g.shell.resources.insert(format!("/{m}"), bytes);
+    }
+    assert!(!load_master_data(&mut g), "load_master_data over real /a");
+    init_sprite_atlas(&mut g);
+    g.canvas.color_palette = load_palette(&mut g);
+    g.canvas.screen_width = 240;
+    g.canvas.screen_height = 320;
+    init_audio(&mut g);
+
+    // The live load task over the real "d" (the inc-11/12 live path).
+    g.shell.resources.insert("d".to_string(), d_i8);
+    g.canvas.player_state[12] = 1;
+    g.canvas.player_state[11] = k as i32;
+    configure_map_load(&mut g, k as i32, 10, 20, false);
+    run(&mut g, &VirtualClock::new(0));
+    assert_eq!(g.canvas.game_state, 6, "b.run must reach set_state(6)");
+    assert_eq!(g.level_load_task.progress_percent, 100);
+    assert!(
+        !g.canvas.tile_render.is_empty(),
+        "no c.S grid after the live build"
+    );
+
+    // The two tile-layer pages (the batch preloader `c.a(true,50,75)` is a
+    // documented collapse — sprites load lazily/explicitly).
+    let tile0 = (g.world.level_origin & 0xFFFF) as i16 as i32;
+    let tile1 = ((g.world.level_origin & (-65536)) >> 16) as i16 as i32;
+    load_sprite_frame_default(&mut g, tile0);
+    load_sprite_frame_default(&mut g, tile1);
+
+    // In-world paint, HUD suppressed exactly as the first-ingame gates do (the
+    // world-render guard still passes: overlay flag + menu id > 17).
+    g.shell.hud_overlay_active = true;
+    g.shell.current_menu_id = 18;
+    g.canvas.quick_menu_open = false;
+    g.shell.menu_flags = 0;
+
+    let mut frame = Image::create_mutable(240, 320);
+    {
+        let mut gfx = Graphics::new(&mut frame);
+        render_frame(&mut g, &mut gfx);
+    }
+    let colors: std::collections::HashSet<u32> = frame.pixels().iter().copied().collect();
+    let white = frame.pixels().iter().filter(|&&p| p == 0xFFFF_FFFF).count();
+    let non_black = frame.pixels().iter().filter(|&&p| p != 0xFF00_0000).count();
+    eprintln!(
+        "map {k} entered: colours={}, white={white}, non-black={non_black}",
+        colors.len()
+    );
+    assert_eq!(white, 0, "white pixels — the in-world paint was skipped");
+    assert!(
+        colors.len() >= 10,
+        "only {} distinct colours — no real tile world painted",
+        colors.len()
+    );
+    // Map 71 is a small 6x6-tile level (a 96x96-px region, ~53% covered — the
+    // inc-19 measurement), so the painted-pixel floor is 3 000: far above a blank
+    // frame's 0, comfortably below the observed ~4 860.
+    assert!(
+        non_black > 3_000,
+        "only {non_black} painted pixels — the entered world is blank"
+    );
+
+    // R3 control: the guard closed (fullscreen menu id ≤ 17) paints NO world —
+    // the same assertions must fail on this frame.
+    g.shell.current_menu_id = 10;
+    let mut blank = Image::create_mutable(240, 320);
+    {
+        let mut gfx = Graphics::new(&mut blank);
+        render_frame(&mut g, &mut gfx);
+    }
+    let blank_colors: std::collections::HashSet<u32> = blank.pixels().iter().copied().collect();
+    assert!(
+        blank_colors.len() < 10,
+        "the guard-closed control frame painted a world ({} colours) — the \
+         non-blank assertions are vacuous",
+        blank_colors.len()
     );
 }
