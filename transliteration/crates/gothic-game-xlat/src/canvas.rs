@@ -235,7 +235,7 @@ pub fn load_sprite_frame(_g: &mut Game, _i2: i32) -> bool {
 /// (`ByteArrayOutputStream`, `DataOutputStream`, `ByteArrayInputStream`,
 /// `DataInputStream`) shared by save/load. `load_save_times` nulls them on both
 /// the success tail and the catch of each slot read (R4: one owner per handle).
-fn clear_serialization_streams(g: &mut Game) {
+pub(crate) fn clear_serialization_streams(g: &mut Game) {
     g.shell.save_buffer = None; // f1a
     g.shell.save_out = None; // f2a
     g.shell.load_buffer = None; // f3a

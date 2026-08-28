@@ -38,6 +38,7 @@
 //! [`stubs`].
 
 pub mod background_ticker;
+pub mod campaign_save;
 pub mod canvas;
 pub mod class_init;
 pub mod game;
