@@ -2728,7 +2728,30 @@ its declaration exists — no reader/writer) and its descriptor DUPLICATES
 `quest_table`'s real `c.s:[[I`. The save wire correctly uses the live
 `quest_table`; `persistent_state` is a latent R4/R14 hazard (a mislabeled mirror
 of a wire owner) that should be removed. Left untouched here to keep the `Game`
-struct off lane-a's merge path.
+struct off lane-a's merge path. **RESOLVED in Increment 35-B (below).**
+
+## Increment 35-B (Phase 3)
+
+Two independent hygiene items, both OFF `canvas.rs` (lane-a's merge path).
+
+### Part 1 — the dead `c.s:[[I` mirror `persistent_state` removed (R4/R14)
+
+Proven dead before removal: a whole-`transliteration/` grep for `persistent_state`
+found ONLY its declaration at `game.rs` — no reader, no writer, and no allocation
+(`GameCanvas` derives `Default`, so the field defaulted to an empty `Vec`;
+`alloc_core_arrays` (`c.z`) allocates only `quest_table = new int[19][4]`, and the
+save/load wire (`campaign_save.rs`) serializes only `quest_table`). Its descriptor
+`c.s:[[I` DUPLICATED the live `quest_table`'s real `c.s:[[I` — a mislabeled mirror
+of a wire owner (the old `symbols.toml` evidence even wrongly claimed it was
+"serialized in the save payload").
+
+Removed: the `GameCanvas::persistent_state` field (`game.rs`) and its
+`symbols.toml` `[[classes.c.field]] s:[[I persistent_state` entry (confidence
+medium). The live `quest_table` (`c.s:[[I`, the 19-row opcode-80/81 table) and
+`enemies_killed_mask` (`c.s:[I`) were left untouched. `canvas.rs`/`class_init.rs`
+needed no change (neither referenced the field). `validate_symbols --check` drops
+**532 → 531** named members (one removed member; the gate stays green, and its
+`--self-test` still goes red).
 
 ## Recorded deviations
 
