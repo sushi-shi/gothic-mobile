@@ -7,6 +7,7 @@ members = [
     "transliteration/crates/gothic-jvm",
     "transliteration/crates/gothic-me",
     "transliteration/crates/gothic-game-xlat",
+    "apps/gothic-linux",
 ]
 
 [workspace.package]
@@ -31,6 +32,14 @@ anyhow = "1"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 png = "0.17"
 sha2 = "0.10"
+# Native host (apps/gothic-linux). `winit` owns the OS window + keyboard event
+# loop; `softbuffer` blits our CPU ARGB framebuffer straight to the window (2D
+# only — no wgpu/shaders). Default features are kept as upstream ships them
+# (winit needs its platform backends; softbuffer its display backends) so the
+# host builds on a bare Linux box via dlopen'd X11/Wayland — but the headless
+# smoke never opens a window, so no display is required to test the game logic.
+winit = "0.30"
+softbuffer = "0.4"
 
 [profile.release]
 opt-level = 3

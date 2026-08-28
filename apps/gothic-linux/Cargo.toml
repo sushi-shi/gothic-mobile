@@ -1,0 +1,36 @@
+[package]
+name = "gothic-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The NATIVE HOST: a desktop window that plays the strict transliteration.
+#
+# It is deliberately thin. All game behavior lives in `gothic-game-xlat` (the
+# transliteration) driven through the `gothic-me` device runtime; this crate only
+# (1) constructs the game from a real `_originals` JAR, (2) runs its frame loop and
+# routes input through the `gothic-me` serial paint/input queue (R9), and (3)
+# presents the resulting ARGB framebuffer.
+#
+# The game-driving core [`host::GameHost`] carries NO windowing so it is unit-
+# testable headless (the R3 smoke drives it with no display). `winit` + `softbuffer`
+# (CPU blit — no wgpu/shaders) are the only windowing deps and are used solely by
+# the `shell` module.
+
+[dependencies]
+# The game and its device runtime (consumed as public APIs; never edited here —
+# the other lane owns gothic-game-xlat).
+gothic-game-xlat = { path = "../../transliteration/crates/gothic-game-xlat" }
+gothic-me = { path = "../../transliteration/crates/gothic-me" }
+
+# Read the JAR members in-process (no `unzip` subprocess at runtime); deflate is
+# the only codec the JARs use (matches the content importer).
+zip = { workspace = true }
+
+# Windowing + CPU framebuffer presentation (the `shell` module only).
+winit = { workspace = true }
+softbuffer = { workspace = true }
+
+[[bin]]
+name = "gothic-linux"
+path = "src/main.rs"
