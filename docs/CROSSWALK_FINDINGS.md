@@ -203,6 +203,29 @@ is a semantic change, not a nicety.* Model uncaught JVM exceptions as what
 they are (a crash) — or you invent a recovery path retail never had, and later
 layers get built on it.
 
+## G-10 — `HG.r:(I)V` `allocate_audio_player`: the failure sweep's re-read comparand self-limits; the port hoisted it
+
+**Node discrepancy.** On a failed allocation the sweep clears every channel
+row whose file id matches — but the bytecode (offsets 382-388) RE-READS
+`sound_channels[channel][1]` each iteration. Clearing the channel's own row
+flips the comparand to -1, so rows AFTER it with the original file id are
+left mapped (and the already-cleared -1 rows "match" harmlessly). The Rust
+hoisted the comparand into a local and cleared every matching row.
+
+**Why it matters.** With shared-file channels on both sides of the failing
+one, retail leaves the later channels allocated (they keep playing through
+their player); the port unmapped them — different channel state feeding every
+later arbitration.
+
+**Fix.** The comparison now re-reads the owner cell per iteration; regression
+test `failed_alloc_clear_is_self_limiting_like_the_bytecode` proven red on
+the pre-fix code.
+
+**Lesson.** *A loop that mutates the table it scans is defined by its exact
+read schedule.* Hoisting a "loop-invariant" global read is only safe when the
+loop provably never writes it — in obfuscated code, check the bytecode's
+getstatic/aaload placement before lifting anything out of a loop.
+
 Bytecode-over-decompiler note (no G number — the PORT was right): the `/ldf`
 mode-3 map count IS `(byte)`-cast (`i2b` at offset 80). CFR prints a bare
 `int` read, which would accept 128..255 — trusting it would have introduced a
