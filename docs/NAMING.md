@@ -599,6 +599,30 @@ Port bottom-up so a callee is always already ported; consult
   D25 tooltip render stays a documented skip). No new symbols (`pick_object_kind`/`_style`
   already named inc-38-B); `validate_symbols --check` = **564** (unchanged by this increment;
   the count is inc-39-A's).
+- **Increment 40-A — the spinner INPUT side + `menu_action(15)` quickslot USE.** The
+  QUANTITY-SPINNER is now fully interactive and the LAST inventory-action boundary is
+  retired. `message_box_input` (`c.af:()V`)'s `f207A` branch is PORTED: the `+`/`-` step
+  (`a(116)`/`a(117)`) WRAPS `spinner_value` around `[spinner_min, spinner_max]`, the digit
+  keys accumulate `spinner_input_buffer` (`Integer.parseInt` + clamp), and `a(95)` clears;
+  `paint_message_box` (`c.l`)'s `f207A` branch substitutes the `@1` price
+  (`spinner_base_value × spinner_value`) and `@x` count into a transient body copy
+  (`[iadd, imul, iadd, iadd, iadd]`); `show_quantity_box`'s previously-collapsed
+  range/base/buffer writes + the `@1`/`@x` line scan (`[iinc]`) now have readers.
+  `menu_action(15)` (`HG.q(15)`) is PORTED: `build_quickslot_name` (`c.f:()V`, NEW method,
+  HIGH) rebuilds `quickslot_info_text` from the active-quickslot binding
+  (`player_state[40]`/`[39]`/`[31+slot]`) — the localized `429` empty line when unbound,
+  else the display name (`def_e`/`def_p`/`def_r`/`def_h`/`def_u` name + `def_g` affix
+  prefix/suffix for a weapon) — then raises `info_overlay_open` (`c.r`, `f137r`). SEVEN NEW
+  field owners (HIGH), each resolved by **descriptor** (R10) against overloaded obf letters:
+  `spinner_min` (`c.ar:I`), `spinner_max` (`c.K:I`, split from `level_bitmask_k` `c.K:[I`),
+  `spinner_base_value` (`c.W:I`), `spinner_input_buffer` (`c.b:Ljava/lang/String;`),
+  `spinner_price_line` (`c.T:I`), `spinner_count_line` (`c.ay:I`), and `quickslot_info_text`
+  (`c.a:Ljava/lang/String;`, jadx `f145a`, init null → `Option<String>`; its only reader is
+  the boundaried `c.i` info painter — a write-only R7/R14 field like the inc-39-B render
+  readers). `validate_symbols --check` = **572** named members (564 after inc-39-A, +8 here).
+  **Boundary retired:** the whole inventory-action set (`menu_action` 13/15/22/…) + the
+  spinner INPUT side are now closed. **Still a boundary:** the `c.i` info-overlay painter
+  (the sole `quickslot_info_text` reader) and the affix/quick-item wheel screens.
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

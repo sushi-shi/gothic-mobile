@@ -2103,11 +2103,11 @@ increments): the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) overlays, dia
 
 | Source | Semantic | Status | Notes |
 | --- | --- | --- | --- |
-| `c.l:(Graphics)V` | `paint_message_box` | ported (+1 boundary) | Full-screen clip, `paint_dialog_frame`, the header (`f209h`, region 8, font 2), and — for a plain box (`!f207A`) — the word-wrapped body (`f208c`, region 7, font 2). The `f207A` `@1`/`@x` numeric substitution is a boundary. |
+| `c.l:(Graphics)V` | `paint_message_box` | ported | Full-screen clip, `paint_dialog_frame`, the header (`f209h`, region 8, font 2), and — for a plain box (`!f207A`) — the word-wrapped body (`f208c`, region 7, font 2). The `f207A` `@1`/`@x` numeric substitution (price/count) is ported (inc-40-A). |
 | `c.g:(Graphics)V` | `paint_dialog_frame` | ported | The bevelled panel: dark backing (`F[6]`), header band (`F[8]`) + body well (`F[3]`) inset fills, `F[5]` outlines, corner sprites (152, one transform-2 mirrored → D23 no-op), `f207A` chevrons (149), soft-key indicators (135) when `L`/`aB` ≠ 106. Shape has the two `idiv` sprite gaps + `>>16 & 255` (byte) glyph height. |
 | `c.a:(String,String,II)V` | `show_message_box` | ported | Word-wraps body (font 2) to `f208c`, keeps `f209h`, computes the panel geometry (`f213a` height clamped `[l/4, 2l/3]`; `f214j` top centred), activates regions 8 (header) + 7 (body), sets soft-key ids `L`/`aB`, clears `f207A`, raises `f206t`. |
 | `c.b:(IIII)V` | `show_message_box_localized` | ported | The by-id variant: resolve body/header via `localized_text` (`m9a`) then `show_message_box`. |
-| `c.af:()V` | `message_box_input` | ported (+1 boundary) | The `Y` arm while `f206t`: the LEFT (`a(80)`, `soft_key_left_action`) / RIGHT (`a(85)`, `soft_key_right_action`) soft keys clear `f206t`/`f207A` and run `menu_action(action)` when action ≠ 106; then `reset_key_release_state`. The `f207A` numeric-quantity entry is a boundary. |
+| `c.af:()V` | `message_box_input` | ported | The `Y` arm while `f206t`: the LEFT (`a(80)`, `soft_key_left_action`) / RIGHT (`a(85)`, `soft_key_right_action`) soft keys clear `f206t`/`f207A` and run `menu_action(action)` when action ≠ 106; then `reset_key_release_state`. The `f207A` numeric-quantity entry (`+`/`-` wrap + digit parse/clamp) is ported (inc-40-A). |
 
 Retires the two `c.l` PAINT boundaries (`c.paint` + the `render_world` HUD tail) and
 the `af` INPUT boundary.
@@ -2397,7 +2397,7 @@ So the `c.Y` inventory arm's category scalar is `HG.a:I` (the `int`), NOT `menus
 
 | Source | Semantic | Boundary | Notes |
 | --- | --- | --- | --- |
-| `HG.q:(I)V` 13/15/22/27 | DROP / TRADE / EXAMINE dispatch | mixed | 27 (`build_item_detail_page`, inc-37) and **13 (the soft EQUIP-key DROP → `remove_item_slot`, inc-38-A)** are ported; **15** (`c.f()` active-quickslot use + info overlay) and **22** (TRADE/sell/give, branches on the interaction target `a.d[c.ai]`) stay precise boundaries. |
+| `HG.q:(I)V` 13/15/22/27 | DROP / TRADE / EXAMINE dispatch | **all ported** | 27 (`build_item_detail_page`, inc-37), **13** (DROP → `remove_item_slot`, inc-38-A + the stackable spinner, inc-39-A), **22** (TRADE/sell/give, inc-39-A), and **15** (`c.f()` active-quickslot USE → `build_quickslot_name`, inc-40-A) are all ported — the inventory-action dispatch is closed. |
 | `c.a:(IIZ)Z`, `c.a:(IIZ)V` | can-equip / apply-equip | equip sim | The weapon/off-hand/spell/ammo equip effect. |
 | `c.Y` menu 21/23/24/25 | container/shop + settings-page nav | menu subsystem | The container/shop (21) and settings pages (23 `stats_page`, 25 `HG.h`) still reach unported content builders. |
 
@@ -3214,7 +3214,7 @@ inventory owner, retiring the `remove_item_slot` boundary.
 | Arm | Semantic | Status | Notes |
 | --- | --- | --- | --- |
 | `q(13)` | soft EQUIP-key DROP | **ported** | Reads the row's item (`c.a[HG.a][HG.c]`). The non-stackable branch (`item[3] & 0x100 == 0`) drops it via `remove_item_slot(cat, ref, 1, false, true)` then rebuilds the list (menu 19/21) or pops back. The stackable `0x100` branch opens the quantity-spinner confirm box (arm 26) — the 7-arg opener `c.a:(String,String,IIIII)V` is unported, a precise sub-boundary. |
-| `q(15)` | soft DROP-key | boundary | `HG.l=0; HG.v=0; HG.j=-1; c.f(); c.r=1` — closes the overlay and USES the ACTIVE quickslot item. `c.f:()V` is the unported quickslot subsystem (the `a`/`e`/`p`/`r`/`h`/`u` item-model tables). |
+| `q(15)` | soft DROP-key | **ported (inc-40-A)** | `HG.l=0; HG.v=0; HG.j=-1; c.f(); c.r=1` — closes the menu overlay, rebuilds the active-quickslot info text (`build_quickslot_name`, `c.f:()V`, over the `def_e`/`def_p`/`def_r`/`def_h`/`def_u` name tables + `def_g` affixes), and raises `info_overlay_open`. |
 | `q(22)` | soft EQUIP-key TRADE | boundary | The sell/give flow (`menu_flags & 1` set). Branches on the interaction target `a.d[c.ai]` — the unported 3×3 interaction probe `c.c:(II)V` — and reaches the give-transfer `c.a:(Z)V` + the value/quantity confirm boxes (arms 23/24/25/29). |
 
 ### `c.a:(IIIZZ)I` — `remove_item_slot` (`canvas.rs`)
@@ -3550,6 +3550,75 @@ inc-38-B); `validate_symbols --check` = **559**.
 - **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
   `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**564**), `originals-verify`,
   `native-smoke`, `first-ingame-frame` all green.
+
+## Increment 40-A (Phase 3)
+
+**THE SPINNER INPUT SIDE + `menu_action(15)` QUICKSLOT USE.** Increment 39-A wired the
+quantity-spinner OUTPUT (the confirm arms read `spinner_value`) but left its INPUT
+(the `+`/`-`/digit entry + the `@1`/`@x` price/quantity render) and the last inventory
+action (`menu_action(15)`, the active-quickslot USE) as boundaries. Both are now PORTED —
+the spinner is fully interactive and the whole inventory-action set is closed.
+
+### The quantity-spinner INPUT/render (`input.rs` / `world_paint.rs` / `canvas.rs`)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `c.af:()V` | `message_box_input` | **ported (boundary retired)** | The `f207A` branch: `a(116)`/`a(117)` (`+`/`-`) step `spinner_value` WRAPPING around `[spinner_min, spinner_max]` (`+` past max → min, `-` below min → max); the digit keys (`a(118)`=0, `a(101..104)`=1..4, `a(115)`=5, `a(105..108)`=6..9) append to `spinner_input_buffer`, reparsed (`Integer.parseInt`, 0 on failure) and clamped to the range; `a(95)` clears. shape `[iadd, isub]` (the `f216O++`/`--`). |
+| `c.l:(Graphics)V` | `paint_message_box` | **ported (boundary retired)** | The `f207A` branch substitutes `@1` → `spinner_base_value × spinner_value` (price) at `spinner_price_line` and `@x` → `spinner_value` (count) at `spinner_count_line`, into a TRANSIENT body clone (Java's in-place mutate-then-restore); `substitute_spinner_placeholder` mirrors the `indexOf`/`lastIndexOf('@')` splice. shape `[iadd, imul, iadd, iadd, iadd]`. |
+| `c.a:(String,String,IIIII)V` | `show_quantity_box` | **updated (readers landed)** | The previously-collapsed range/base/buffer writes (`spinner_min`/`spinner_max`/`spinner_base_value`/`spinner_input_buffer`) + the `@1`/`@x` body-line scan (`spinner_price_line`/`spinner_count_line`) are now WRITTEN — the `af` entry and the `c.l` render read them. shape `[iinc]` (the scan loop). |
+| `c.a:(String,String,II)V` | `show_message_box` | **updated** | Its `spinner_count_line`/`spinner_price_line` = -1 reset (was collapsed) is now a real write — a plain box clears the placeholder indices so it never substitutes. |
+
+### `menu_action(15)` + the quickslot name (`shell_menu.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `HG.q:(I)V` case 15 | DROP-key quickslot USE | **ported (boundary retired)** | `hud_overlay_active=false; menu_flags=0; menu_selected_index=-1; c.f(); info_overlay_open=true` — the close prefix (mirrors case 11) then rebuild the info text + raise the overlay (`c.r`/`f137r`). |
+| `c.f:()V` | `build_quickslot_name` | **ported (NEW method, HIGH)** | Rebuilds `quickslot_info_text` (`f145a`) from the active-quickslot binding `player_state[40]`/`[39]`/`[31+slot]`: the localized `429` line when unbound, else the display name — `localized(def_table[row[4]][0])` for the binding's category (0 `def_e`, 1 `def_p`, 2 `def_r`, 3 `def_h`, 4 `def_u`), wrapped for a weapon (category 0) with the `def_g` affix prefix/suffix (columns 6/7's high short; `def_g[gi][1]==0` ⇒ prefix, else suffix). A category outside 0..4 is a Java NPE (null def table), mirrored as a panic. shape `[ishl, iand, iadd, iand, i2s, iadd, iand, ishr, i2s, (iand ishr i2s)×3, iinc]`. |
+
+**New owners (R4):** seven NEW field owners, each descriptor-disambiguated (R10) from
+overloaded obf letters — `spinner_min` (`c.ar:I`), `spinner_max` (`c.K:I`, split from
+`level_bitmask_k` `c.K:[I`), `spinner_base_value` (`c.W:I`), `spinner_input_buffer`
+(`c.b:Ljava/lang/String;`), `spinner_price_line` (`c.T:I`), `spinner_count_line`
+(`c.ay:I`), and `quickslot_info_text` (`c.a:Ljava/lang/String;`, `f145a`). The last is a
+write-only field (its only reader is the boundaried `c.i` info painter) — the same
+R7/R14 hygiene the inc-39-B render readers landed. No mirrors; `spinner_value` (inc-39-A)
+is the one owner the `+`/`-` entry and the render both read.
+
+### Increment 40-A verification
+
+- **THE SPINNER INPUT** (`tests/drop_trade.rs`, real `_originals`)
+  `spinner_plus_minus_steps_and_wraps_within_the_ported_range`: a stackable object's DROP
+  opens the spinner (min 1, max 4); pressing `+` through the REAL controller
+  (`process_input_actions` → `message_box_input`) climbs 1→2→3→4, `+` at the max WRAPS to
+  the min, `-` at the min WRAPS to the max, `-` steps down — all without touching the
+  stack. The existing `stackable_drop_spinner_drops_the_chosen_count` now drives its count
+  to 3 via two real `+` presses before the DROP confirm.
+- **THE QUICKSLOT USE** `menu_action_15_builds_the_active_quickslot_name_over_the_one_owner`:
+  a named weapon bound to the active quickslot (`w[40]`/`w[39]`/`w[31]`) → `menu_action(15)`
+  builds `quickslot_info_text` = the item's localized name over the ONE inventory owner and
+  raises `info_overlay_open`; clearing the occupancy bit yields the localized `429` line.
+- **THE RENDER** (`tests/message_box.rs`) `quantity_box_paints_the_running_count`: the same
+  `@x@@` quantity box painted through the true `render_frame` → `paint_message_box` entry at
+  `spinner_value` 1 vs 8 differs by 17 panel pixels (the count glyph) — proving the `@x`
+  substitution renders.
+- **R3 negative controls** (performed, RED, reverted, tree clean): neutering the `+` step
+  (`wrapping_add(0)`) turns the "+ steps up" assertion RED; neutering the `@x` substitution
+  in `paint_message_box` makes count 1 and 8 paint identically (`changed 0`, RED); neutering
+  `build_quickslot_name`'s name write turns the quickslot-name assertion RED (`None != Some`).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**572**, +8:
+  `spinner_min`, `spinner_max`, `spinner_base_value`, `spinner_input_buffer`,
+  `spinner_price_line`, `spinner_count_line`, `quickslot_info_text`, `build_quickslot_name`),
+  `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
+### Inc-40-A recommendation
+
+The inventory-action set (`menu_action` 13/15/22/23/24/25/26/29) and the quantity-spinner
+(open + `+`/`-`/digit input + `@1`/`@x` render + confirm) are now fully CLOSED. The only
+residual around this surface is the `c.i` info-overlay PAINTER — the sole reader of
+`quickslot_info_text` (`f145a`) — and the quick-item wheel screen (`c.B` handler / the
+`f242j` quick-menu). Porting `c.i` would retire the last write-only field here; the
+quick-item wheel is a larger self-contained screen for a later increment.
 
 ## Recorded deviations
 
