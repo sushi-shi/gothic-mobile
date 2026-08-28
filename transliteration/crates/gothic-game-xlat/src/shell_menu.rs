@@ -369,11 +369,17 @@ pub fn append_info_lines(g: &mut Game, str1: &str, str2: &str, z2: bool) {
 /// ([`crate::canvas::apply_item_stat_effect`], `c.c:([IZ)V`), reading `w[27]`/`w[28]`,
 /// then reverting — under a `m9a(68)` header, plus (when `z2`) the requirement line.
 ///
-/// **Sub-boundary:** the WEAPON (64) combat-stat cluster
-/// (`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/`a(IIII)`) is deep unported
-/// combat math — recorded as a boundary, so this builds the ARMOUR half end to end and
-/// panics if given a weapon (deferred to inc-37). R8: the shared requirement/modifier
-/// arithmetic (widen-before-op shorts, `wrapping_*`) is transliterated exactly.
+/// For a WEAPON (64) the same temp-equip probe drives the six combat-stat lines — Maximum
+/// / Minimum damage (`m9a(290)`/`m9a(291)` = [`crate::npc::damage_hi`]/[`damage_lo`]), Hit
+/// chance (`m9a(289)` = [`crate::npc::hit_chance`]), Speed (`m9a(287)` = `c.v`), Range
+/// (`m9a(69)` = `c.k`·10/4096) and Critical hits (`m9a(288)` = [`crate::npc::crit_chance`])
+/// — each shown WITH this weapon wielded and its signed delta vs the currently-equipped
+/// weapon ([`crate::npc::equipped_weapon`], `c.a:()[I`). The offence middle argument reads
+/// `c.a(iL, c.w)` ([`crate::npc::offense_by_type`]) — the FAITHFUL bytecode quirk keeps the
+/// equipped block's min/max-damage offence on THIS weapon's class `iL` (local slot 4),
+/// while Hit-chance/Critical use the equipped weapon's class `l2`. Increment 37 retired the
+/// former sub-boundary. R8: the shared requirement/modifier arithmetic and the combat math
+/// (widen-before-op shorts, `wrapping_*`, arithmetic `>>`/`/`) are transliterated exactly.
 pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
     // boolean z2 = true;
     let mut z2 = true;
@@ -429,11 +435,109 @@ pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
             }
         }
     }
-    // WEAPON (64) combat-stat cluster — a documented SUB-BOUNDARY (deep combat math).
+    // WEAPON (64): the six combat-stat values WITH this weapon wielded and their delta
+    // vs the currently-equipped weapon — computed by temporarily removing the equipped
+    // weapon's effect (`c.m69a(0, w[42], false)`), applying this item's (`c.c(iArr,
+    // true)`), reading the cluster over the ONE owner, then reverting (`c.c(iArr, false)`,
+    // `c.m69a(0, w[42], true)`) and reading the equipped weapon's cluster (`c.a()`).
     if (item[3] & 64) != 0 {
-        boundary!(
-            "build_item_compare_lines: weapon combat-stat cluster (c.l/m102a/c(III)/m104a/v/m107c/o/n/k/a(IIII)) — deep combat math, deferred to inc-37"
-        )
+        let w42 = g.canvas.player_state[42];
+        crate::canvas::apply_equip_effect(g, 0, w42, false); // c.m69a(0, w[42], false)
+        crate::canvas::apply_item_stat_effect(g, item, true); // c.c(iArr, true)
+        // --- this weapon (iArr temp-equipped) ---
+        let il = crate::npc::weapon_class(g, Some(item)); // iL = c.l(iArr)
+        let w14 = (g.canvas.player_state[14] & 0xFFFF) as i16 as i32;
+        let w15 = (g.canvas.player_state[15] & 0xFFFF) as i16 as i32;
+        let w26 = (g.canvas.player_state[26] & 0xFFFF) as i16 as i32;
+        let off = crate::npc::offense_by_type(g, il, &g.canvas.player_state); // c.a(iL, w)
+        let i_c = crate::npc::damage_hi(w14, off, crate::npc::weapon_damage(g, Some(item))); // c.c(III)
+        let i_104 = crate::npc::damage_lo(w14, off, crate::npc::weapon_damage(g, Some(item))); // c.a(III)
+        let i_v = crate::npc::weapon_speed(g, Some(item)); // c.v(iArr)
+        let i_107 = crate::npc::hit_chance(off, w15); // c.c(iM102a, w15)
+        let i_a = crate::npc::crit_chance(
+            crate::npc::weapon_crit_bonus(g, Some(item)).wrapping_add(w26),
+            w14,
+            w15,
+            off,
+        ); // c.a(c.o(iArr) + w26, w14, w15, iM102a)
+        let i_k = crate::npc::weapon_range(g, Some(item)).wrapping_mul(10) / 4096; // c.k(iArr)*10/4096
+        crate::canvas::apply_item_stat_effect(g, item, false); // c.c(iArr, false)
+        crate::canvas::apply_equip_effect(g, 0, w42, true); // c.m69a(0, w[42], true)
+        // --- the equipped weapon (c.a()) ---
+        let equipped = crate::npc::equipped_weapon(g); // c.a()
+        let eq = equipped.as_deref();
+        let l2 = crate::npc::weapon_class(g, eq); // c.l(c.a())
+        let w14b = (g.canvas.player_state[14] & 0xFFFF) as i16 as i32;
+        let w15b = (g.canvas.player_state[15] & 0xFFFF) as i16 as i32;
+        let w26b = (g.canvas.player_state[26] & 0xFFFF) as i16 as i32;
+        let off_eq = crate::npc::offense_by_type(g, l2, &g.canvas.player_state); // iM102a2 = c.a(l2, w)
+        // FAITHFUL bytecode quirk (local slot 4 reused): iC2/iM104a2 read `c.a(iL, w)` —
+        // THIS weapon's class `iL`, NOT the equipped `l2` — for their offence middle arg
+        // (verified against `HG.a([I[I)V` @ offsets 656/687 `iload 4`).
+        let off_il = crate::npc::offense_by_type(g, il, &g.canvas.player_state); // c.a(iL, w)
+        let i_c2 = crate::npc::damage_hi(w14b, off_il, crate::npc::weapon_damage(g, eq));
+        let i_104_2 = crate::npc::damage_lo(w14b, off_il, crate::npc::weapon_damage(g, eq));
+        let i_v2 = crate::npc::weapon_speed(g, eq);
+        let i_107_2 = crate::npc::hit_chance(off_eq, w15b);
+        let i_a2 = crate::npc::crit_chance(
+            crate::npc::weapon_crit_bonus(g, eq).wrapping_add(w26b),
+            w14b,
+            w15b,
+            off_eq,
+        );
+        let i_k2 = crate::npc::weapon_range(g, eq).wrapping_mul(10) / 4096;
+        // The six value+signed-delta lines, in bytecode order (290/291/289/287/69/288).
+        let hdr = format!("\n{}", crate::shell_localization::localized_text(g, 290));
+        append_info_lines(
+            g,
+            &hdr,
+            &format!("{i_c}{}", format_signed_delta(i_c.wrapping_sub(i_c2))),
+            false,
+        );
+        let l291 = crate::shell_localization::localized_text(g, 291);
+        append_info_lines(
+            g,
+            &l291,
+            &format!("{i_104}{}", format_signed_delta(i_104.wrapping_sub(i_104_2))),
+            false,
+        );
+        let l289 = crate::shell_localization::localized_text(g, 289);
+        append_info_lines(
+            g,
+            &l289,
+            &format!("{i_107}{}", format_signed_delta(i_107.wrapping_sub(i_107_2))),
+            false,
+        );
+        let l287 = crate::shell_localization::localized_text(g, 287);
+        append_info_lines(
+            g,
+            &l287,
+            &format!("{i_v}{}", format_signed_delta(i_v.wrapping_sub(i_v2))),
+            false,
+        );
+        let l69 = crate::shell_localization::localized_text(g, 69);
+        append_info_lines(
+            g,
+            &l69,
+            &format!("{i_k}{}", format_signed_delta(i_k.wrapping_sub(i_k2))),
+            false,
+        );
+        let l288 = crate::shell_localization::localized_text(g, 288);
+        append_info_lines(
+            g,
+            &l288,
+            &format!("{i_a}{}", format_signed_delta(i_a.wrapping_sub(i_a2))),
+            false,
+        );
+        if z2 {
+            let kind = (def[10] & 0xFFFF) as i16 as i32;
+            let val = ishr(def[10] & (0xFFFF_0000u32 as i32), 16) as i16 as i32;
+            let rlabel = format!(
+                "\n{}",
+                crate::shell_localization::localized_text(g, 64i32.wrapping_add(kind))
+            );
+            append_info_lines(g, &rlabel, &format!("{val}"), false);
+        }
     }
     // ARMOUR (128): the armour/protection value + delta vs the currently-worn armour.
     if (item[3] & 128) != 0 {
@@ -486,7 +590,7 @@ pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
 /// its type name, its value ([`crate::world::entity_value`], `m9a(252)`), and the
 /// [`build_item_compare_lines`] stat cluster; a rune/spell (256) shows its attribute bonus and
 /// value; a scroll (1024) / potion (512) shows its type name. Reached from `menu_layout`
-/// case 24. The WEAPON stat cluster is a documented sub-boundary (see
+/// case 24. The WEAPON stat cluster is ported end to end (increment 37, see
 /// [`build_item_compare_lines`]). Shape `[iand, iadd, iand, iand, iand, iadd, iand, iadd, iand]`.
 pub fn build_item_detail_page(g: &mut Game, _i2: i32) {
     g.shell.info_lines.clear(); // f29a.removeAllElements()
