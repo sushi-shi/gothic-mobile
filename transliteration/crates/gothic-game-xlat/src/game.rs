@@ -708,14 +708,21 @@ pub struct GameCanvas {
     /// `c.*` terrain/sim builders) is a recorded boundary this increment, so it is
     /// empty on the tested New-Game path (contributing zero rows). Distinct from
     /// the `c.j: Z` input flag ([`quick_menu_open`](Self::quick_menu_open)).
+    /// (G-16: ONE static — after the build these rows are ALSO the live
+    /// projectile records the sim ticks; the dormant split `projectiles` owner
+    /// is deleted.)
     pub table_j: Vec<Vec<i32>>,
     /// `c.o: [[I` (init null) — a level-build entity table appended to `a.d` after
     /// `table_j`. Not filled by the placement decode (boundary builder); empty on
     /// the tested path. Its `a.o` rows carry flags `0x40000|8|0x8000|0x10000`.
+    /// (G-16: ONE static — also the live particle-FX records; the dormant split
+    /// `particles` owner is deleted.)
     pub table_o: Vec<Vec<i32>>,
     /// `c.f244v: [[I` (init null) — a level-build entity table appended to `a.d`
     /// after `table_o`. Not filled by the placement decode (boundary builder);
     /// empty on the tested path. Its `a.o` rows carry flags `0x4000|8`.
+    /// (G-16: ONE static — also the active spell/ability casts; the dormant
+    /// split `active_spells` owner is deleted.)
     pub table_v: Vec<Vec<i32>>,
     /// `c.S: [I` (init null) — the tile render / occupancy grid, allocated by
     /// `build_level` as `new int[dim1*2 * dim0*2 * 3]` when `a.rebuild_tiles`. Each
@@ -857,13 +864,6 @@ pub struct GameCanvas {
     /// 8 slots by `class_init_c` (Java `f188b = new byte[8][][][]`).
     pub models: Vec<Option<Model>>,
 
-    // --- live sim ---
-    /// `c.j: [[I` — live projectiles.
-    pub projectiles: Vec<Vec<i32>>,
-    /// `c.o: [[I` — live particle FX.
-    pub particles: Vec<Vec<i32>>,
-    /// `c.v: [[I` — active spell casts.
-    pub active_spells: Vec<Vec<i32>>,
     /// `c.k: [[I` — active script-action slots.
     pub active_scripts: Vec<Vec<i32>>,
     // NOTE (increment 29, R4): the trigger/event table `c.t: [[I` is owned solely by

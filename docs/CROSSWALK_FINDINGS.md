@@ -316,6 +316,54 @@ unported map-load marking, not a claim about retail). En route, the
 progress ladder, frame-bit loads, index close), so the live build loads its
 marked pages exactly as retail.
 
+## G-15 — `symbols.toml`: one bytecode member, two accepted names — the ledger was not injective
+
+**Node discrepancy.** The naming authority held 20 duplicate claims: two
+entries mapping the same `(class, obfuscated name, descriptor)` member to
+DIFFERENT canonical names (e.g. `c.b:([I)I` was both `occupancy_tile` and
+`entity_combat_tile`; `c.j:[[I` was both `projectiles` and `table_j`).
+Nothing validated injectivity, so both names looked equally authoritative and
+downstream work picked whichever it found first.
+
+**Fix.** `tools/java/validate_symbols.py` now tracks every
+`(kind, obf, descriptor)` per class and fails on a second claim (proven red
+with an injected duplicate). All 20 duplicates were adjudicated — the
+Rust-used name kept, evidence text merged into the surviving entry — leaving
+559 injective entries.
+
+**Lesson.** *A naming ledger must be injective per member and a gate must
+enforce it.* Every duplicate is a fork in the road: half the port walks one
+name, half the other, and the two halves stop finding each other — which is
+exactly how the G-16 duplicate owners were born. Add the duplicate-member
+check on day one, not after the ledger has grown by accretion.
+
+## G-16 — duplicate Rust owners for one original static (R4 splits the G-15 forks created)
+
+**Node discrepancy.** Four of the G-15 name forks had matured into real R4
+violations:
+
+* `c.j`/`c.o`/`c.v` (`int[][]`) each had TWO Rust fields — the live
+  `table_j`/`table_o`/`table_v` owners plus dormant
+  `projectiles`/`particles`/`active_spells` duplicates with zero code
+  references. Had the combat port started from the dormant trio, the build
+  writes and the projectile/particle/spell reads would have used
+  unsynchronized mirrors of one original static.
+* `c.b:([I)I` was transliterated TWICE — `occupancy_tile` (2 callers) and
+  `entity_combat_tile` (16 callers), byte-identical math — two audit surfaces
+  for one bytecode body.
+
+**Fix.** The dormant field trio deleted (their real roles folded into the
+`table_j`/`table_o`/`table_v` doc comments: after the build those rows ARE
+the live projectile/particle/spell records); `occupancy_tile` deleted and its
+callers redirected to `entity_combat_tile`; the `gamecanvas-static-owner`
+group re-locked without the ghosts.
+
+**Lesson.** *Every duplicate name becomes a duplicate owner eventually.*
+When a naming fork is found, don't just fix the ledger — grep the port for
+BOTH names, because each may have accreted its own field or function by the
+time the fork is noticed. The declaration-group inventory hashes are what
+made the ghosts visible as `rust_only` residue rather than silent spares.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

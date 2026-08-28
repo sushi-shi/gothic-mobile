@@ -537,21 +537,9 @@ evidence = "getResourceAsStream wrapped in DataInputStream; throws NullPointerEx
 confidence = "high"
 [[classes.HG.method]]
 obf = "a"
-descriptor = "()[I"
-semantic = "load_color_table"
-evidence = "reads resource \"c\" as readInt count + ints; the HG constructor assigns the result to c.F (the color palette)."
-confidence = "high"
-[[classes.HG.method]]
-obf = "a"
 descriptor = "()[Ljavax/microedition/lcdui/Font;"
 semantic = "load_fonts"
 evidence = "reads resource \"f\": a short count then per-font style/size bitflags decoded into 3 Font.getFont() faces (c.f100a)."
-confidence = "high"
-[[classes.HG.method]]
-obf = "d"
-descriptor = "()V"
-semantic = "calibrate_font_metrics"
-evidence = "renders \"(Fg)\" per font to an offscreen Image, scans the RGB for the glyph bounding box, and packs left/top/height offsets into c.f[3]."
 confidence = "high"
 [[classes.HG.method]]
 obf = "g"
@@ -953,12 +941,6 @@ confidence = "high"
 # --- methods: HUD / menu / dialogue presentation ---------------------------
 [[classes.HG.method]]
 obf = "a"
-descriptor = "(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;"
-semantic = "wrap_text_to_width"
-evidence = "word-wraps a string to pixel width using TEXT_BREAK_CHARS and Font metrics; returns the wrapped lines (used for every panel)."
-confidence = "high"
-[[classes.HG.method]]
-obf = "a"
 descriptor = "(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;"
 semantic = "wrap_localized_text"
 evidence = "wrap_text_to_width variant that first resolves a localized_text id."
@@ -1017,13 +999,6 @@ descriptor = "([SISS)V"
 semantic = "set_menu_entry"
 evidence = "writes one 4-field entry [label,icon,kind,target] into a menu short[] at an offset."
 confidence = "medium"
-[[classes.HG.method]]
-obf = "a"
-descriptor = "(IIIIII)V"
-semantic = "schedule_animation"
-evidence = "the (a,b,c,d,e,f) scheduler-add called e.g. a(0,len+1,388,5,101,-1) from load_promo_url; registers a timed UI animation."
-confidence = "medium"
-
 # --- methods: game-context register ----------------------------------------
 [[classes.HG.method]]
 obf = "a"
@@ -1657,12 +1632,6 @@ semantic = "placement_markers"
 evidence = "6-col marker placement table filled by read_placement_markers (a.n), sized exactly count; distinct from font_metrics (c.f:[I) and scroll_region_table (c.f:[S)."
 confidence = "low"
 [[classes.c.field]]
-obf = "t"
-descriptor = "[[I"
-semantic = "trigger_table"
-evidence = "7-col trigger table filled by read_placement_triggers (a.k): an opcode byte selects a variable-width operand read; distinct from level_bitmask_t (c.t:[I) and def_g_count_type0 (c.t:I)."
-confidence = "medium"
-[[classes.c.field]]
 obf = "b"
 descriptor = "[[B"
 semantic = "placement_blobs"
@@ -1702,19 +1671,19 @@ confidence = "low"
 obf = "j"
 descriptor = "[[I"
 semantic = "table_j"
-evidence = "a level-build entity table appended to the master table a.d by build_entity_table (a.o) after the placement tables (rows flagged 0x800|8|0x10000); filled by a build_level c.* builder, not the placement decode. Distinct from the input flag c.j:Z (quick_menu_open)."
+evidence = "a level-build entity table appended to the master table a.d by build_entity_table (a.o) after the placement tables (rows flagged 0x800|8|0x10000); filled by a build_level c.* builder, not the placement decode. Distinct from the input flag c.j:Z (quick_menu_open). ONE static with its live role: after the build these rows are the live projectile records the sim ticks (the deduped G-15/G-16 twin claim)."
 confidence = "low"
 [[classes.c.field]]
 obf = "o"
 descriptor = "[[I"
 semantic = "table_o"
-evidence = "a level-build entity table appended to a.d after table_j (rows flagged 0x40000|8|0x8000|0x10000); filled by a build_level c.* builder, not the placement decode."
+evidence = "a level-build entity table appended to a.d after table_j (rows flagged 0x40000|8|0x8000|0x10000); filled by a build_level c.* builder, not the placement decode. ONE static with its live role: the live particle-FX records (deduped twin claim)."
 confidence = "low"
 [[classes.c.field]]
 obf = "v"
 descriptor = "[[I"
 semantic = "table_v"
-evidence = "a level-build entity table appended to a.d after table_o (rows flagged 0x4000|8); filled by a build_level c.* builder, not the placement decode."
+evidence = "a level-build entity table appended to a.d after table_o (rows flagged 0x4000|8); filled by a build_level c.* builder, not the placement decode. ONE static with its live role: the active spell/ability casts (deduped twin claim)."
 confidence = "low"
 [[classes.c.field]]
 obf = "S"
@@ -1727,12 +1696,6 @@ obf = "b"
 descriptor = "([IZ)V"
 semantic = "register_in_occupancy_grid"
 evidence = "stamps an entity's tile occupancy/collision bits into c.S; guarded by `if (S == null) return;`. Called by link_entity (a.a:([I)V)."
-confidence = "medium"
-[[classes.c.method]]
-obf = "b"
-descriptor = "([I)I"
-semantic = "occupancy_tile"
-evidence = "the occupancy-grid anchor tile of an entity, packed lo|hi<<16; bit-0x10 rows use a fixed (-1024,-2048) sub-tile offset, others offset by the def bbox origin (entity_descriptor col 2), then (iArr[4]+off)>>11 into grid tile units. Called by register_in_occupancy_grid (c.b:([IZ)V)."
 confidence = "medium"
 [[classes.c.method]]
 obf = "a"
@@ -1799,12 +1762,6 @@ obf = "b"
 descriptor = "(IIII)V"
 semantic = "show_message_box_localized"
 evidence = "the by-id variant of show_message_box: resolves the body/header from the localized text table (HG.m9a) then opens the box via c.a(String,String,II). Distinct from the (IIII)V descriptor sibling render_tiles_to_buffer (c.c)."
-confidence = "high"
-[[classes.c.method]]
-obf = "a"
-descriptor = "()V"
-semantic = "resume"
-evidence = "m135a — leaves the paused state: y=false, resume_all_sounds (HG.f, shifting each channel's expiry by the pause gap), and zeroes the paused cheat-code accumulator (e=0). Paired with enter_pause (c.I). Numeric shape []."
 confidence = "high"
 [[classes.c.method]]
 obf = "f"
@@ -1952,12 +1909,6 @@ obf = "a"
 descriptor = "(I)Ljava/lang/String;"
 semantic = "dialogue_text"
 evidence = "the DIALOGUE-table text lookup: for a dialogue-table id (selector ((n>>16)&0xFF)-1 in {0,1,2}) decodes the .lng bytes from a lazy per-id cache (or the 'lol :D' missing-slot sentinel); otherwise falls back to localized_text (HG.a). The decoded string equals the pre-decoded language table slot."
-confidence = "high"
-[[classes.c.method]]
-obf = "a"
-descriptor = "(IIIII)V"
-semantic = "set_scroll_region_view"
-evidence = "sets scroll region n's current view bounds (cols 6..9 of its 11-short record: x,y,w,h). The conversation paint (c.t/c.s) sets the text/choice region this way each frame. Shape [imul,iadd,i2s]×4."
 confidence = "high"
 [[classes.c.method]]
 obf = "b"
@@ -2298,24 +2249,6 @@ confidence = "high"
 
 # --- fields: live sim (projectiles / particles / spells / scripts) ---------
 [[classes.c.field]]
-obf = "j"
-descriptor = "[[I"
-semantic = "projectiles"
-evidence = "live projectile records (spawned, moved by update_projectiles, drawn by the projectile renderer)."
-confidence = "high"
-[[classes.c.field]]
-obf = "o"
-descriptor = "[[I"
-semantic = "particles"
-evidence = "live particle-FX records ticked by update_particles."
-confidence = "high"
-[[classes.c.field]]
-obf = "v"
-descriptor = "[[I"
-semantic = "active_spells"
-evidence = "active spell/ability casts ticked by update_spells."
-confidence = "medium"
-[[classes.c.field]]
 obf = "k"
 descriptor = "[[I"
 semantic = "active_scripts"
@@ -2325,7 +2258,7 @@ confidence = "medium"
 obf = "t"
 descriptor = "[[I"
 semantic = "triggers"
-evidence = "the trigger/event table (region enter/leave/inside and exact triggers) scanned by dispatch_trigger."
+evidence = "the trigger/event table (region enter/leave/inside and exact triggers) scanned by dispatch_trigger. ONE static: also the dispatch_trigger scan table (deduped twin claim trigger_table)."
 confidence = "medium"
 [[classes.c.field]]
 obf = "s"
@@ -2642,12 +2575,6 @@ semantic = "free_tile_buffer"
 evidence = "releases the offscreen tile buffer."
 confidence = "high"
 [[classes.c.method]]
-obf = "n"
-descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
-semantic = "render_pause"
-evidence = "draws the pause overlay."
-confidence = "high"
-[[classes.c.method]]
 obf = "h"
 descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
 semantic = "render_splash"
@@ -2802,12 +2729,6 @@ semantic = "mark_sprite_request"
 evidence = "sets the load-request bits in sprite_load_flags (f178j) for sprite i2 frame i3 (bit 0 the sprite, bit 1+i3 the frame); called by init_sprite_atlas's persistent-preload pass."
 confidence = "high"
 [[classes.c.method]]
-obf = "a"
-descriptor = "(ZII)V"
-semantic = "schedule_preloads"
-evidence = "compacts the sprite_load_flags-requested sprites, packs each id into the high 16 bits, and insertion-sorts them by page id so the loading screen fetches pages in stream order; called once at the end of init_sprite_atlas."
-confidence = "medium"
-[[classes.c.method]]
 obf = "n"
 descriptor = "(I)Z"
 semantic = "load_png_asset"
@@ -2831,12 +2752,6 @@ descriptor = "(ZII)V"
 semantic = "load_flagged_sprites"
 evidence = "sorts the flagged sprites and loads each via load_sprite_frame, stepping b.PROGRESS_PERCENT."
 confidence = "high"
-[[classes.c.method]]
-obf = "g"
-descriptor = "(II)V"
-semantic = "flag_sprite_load"
-evidence = "marks a sprite/frame for loading in sprite_load_flags."
-confidence = "medium"
 [[classes.c.method]]
 obf = "G"
 descriptor = "()V"
@@ -2864,12 +2779,6 @@ semantic = "load_game"
 evidence = "reads the payload back in the same field order via HG.read_int_array (a:[[[I reallocated new int[6][15][], s:[[I new int[19][]) after discarding the leading readLong timestamp; a truncated/corrupt record fails to false (the caught exception), never a clamp. Ported: gothic_game_xlat::campaign_save::load_game."
 confidence = "high"
 [[classes.c.method]]
-obf = "ac"
-descriptor = "()V"
-semantic = "read_save_timestamps"
-evidence = "reads only the slot timestamps for the load menu."
-confidence = "high"
-[[classes.c.method]]
 obf = "o"
 descriptor = "(I)Z"
 semantic = "save_slot_exists"
@@ -2877,12 +2786,6 @@ evidence = "whether a save slot exists (HG.save_slot_openable)."
 confidence = "high"
 
 # --- methods: world / camera / entity update -------------------------------
-[[classes.c.method]]
-obf = "Z"
-descriptor = "()V"
-semantic = "update_player"
-evidence = "player tick: death check, stamina/xp, movement from the input flags, collision, attack, targeting, animation, interaction probe."
-confidence = "high"
 [[classes.c.method]]
 obf = "w"
 descriptor = "()V"
@@ -3120,24 +3023,11 @@ semantic = "damage_min"
 evidence = "jadx c.a(int,int,int); the lower damage bound = (n + n2 + 2*n3) * 80 / 200. Paired with damage_max inside roll_melee_damage's HG.b span."
 confidence = "high"
 [[classes.c.method]]
-obf = "r"
-descriptor = "([I)I"
-semantic = "entity_tile_x"
-evidence = "the tile X of an entity from its fixed-point position."
-confidence = "medium"
-[[classes.c.method]]
 obf = "t"
 descriptor = "([I)I"
 semantic = "entity_tile_y"
 evidence = "the tile Y of an entity from its fixed-point position."
 confidence = "medium"
-[[classes.c.method]]
-obf = "a"
-descriptor = "([I[I)J"
-semantic = "squared_distance"
-evidence = "squared distance between two entities (long to avoid overflow)."
-confidence = "medium"
-
 # The z8 combat/target tree — melee attack + damage (Phase-3 inc 17).
 [[classes.c.method]]
 obf = "a"
@@ -3261,13 +3151,6 @@ descriptor = "(Z)I"
 semantic = "menu_header_height"
 evidence = "jadx m70a: derives the menu title-bar/content-top height from sprite_meta[1629] and the font-2 glyph height ((byte)((font_metrics[2]>>16)&255)), optionally adding a header band."
 confidence = "low"
-[[classes.c.method]]
-obf = "S"
-descriptor = "()V"
-semantic = "engine_build"
-evidence = "the boot engine-build op (boot_engine case 1): initialises the renderer/world/camera state, reaching the c simulation. A recorded boundary (a later engine/render increment)."
-confidence = "low"
-
 # menu layout tables + canvas dimensions (Phase-3 inc 5).
 [[classes.c.field]]
 obf = "f"
@@ -3355,7 +3238,7 @@ confidence = "high"
 obf = "p"
 descriptor = "([I)I"
 semantic = "p_field"
-evidence = "an entity's world-object state id (col 6 low half) when it carries the 0x4 def-linked flag and the id is in 0..=17, else -1."
+evidence = "an entity's world-object state id (col 6 low half) when it carries the 0x4 def-linked flag and the id is in 0..=17, else -1. Also read as the current animation frame index for a modeled (col3 & 4) entity (deduped twin claim anim_frame)."
 confidence = "medium"
 [[classes.c.method]]
 obf = "g"
@@ -3396,7 +3279,7 @@ confidence = "high"
 obf = "b"
 descriptor = "([I)I"
 semantic = "entity_combat_tile"
-evidence = "jadx c.b(int[] iArr): an entity's combat/target tile position packed lo|hi in double-resolution tile units ((iArr[4]+off) >> 11). The player (col3 & 16) uses a fixed sprite anchor (-1024,-2048); every other entity reads the sprite offset from its descriptor (entity_descriptor(iArr)[2]). The col-22 waypoint acquire_target stores and move_toward_target steps toward. Distinct from the a.b:([I)I combat_position (>> 12, single-resolution)."
+evidence = "jadx c.b(int[] iArr): an entity's combat/target tile position packed lo|hi in double-resolution tile units ((iArr[4]+off) >> 11). The player (col3 & 16) uses a fixed sprite anchor (-1024,-2048); every other entity reads the sprite offset from its descriptor (entity_descriptor(iArr)[2]). The col-22 waypoint acquire_target stores and move_toward_target steps toward. Distinct from the a.b:([I)I combat_position (>> 12, single-resolution). Also the occupancy-grid anchor tile (deduped twin claim occupancy_tile; one method, one name)."
 confidence = "high"
 
 [[classes.c.method]]
@@ -3467,13 +3350,6 @@ obf = "f"
 descriptor = "([II)V"
 semantic = "set_anim"
 evidence = "jadx m95f(int[], int): select the composed-model animation PART iP (col-6 low), resetting the anim time (col-6 high) and stream index iU (col-7 low) — a no-op for a model-less row (col3 & 4 == 0) or one already on part i2. The pose render_model draws; the per-tick advance is advance_model_anim. Reached from move_toward_target's FAR branch and init_entities_after_load (increment 22 owns it in model.rs, R4)."
-confidence = "high"
-
-[[classes.c.method]]
-obf = "p"
-descriptor = "([I)I"
-semantic = "anim_frame"
-evidence = "jadx c.p(int[]): the entity's current animation frame index (col 6 low short) when it has a model (col3 & 4) and the frame is in [0,17], else -1. Read by set_anim."
 confidence = "high"
 
 [[classes.c.method]]

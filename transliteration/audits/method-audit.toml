@@ -1337,10 +1337,10 @@ rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
 java_count = 100
-rust_count = 165
+rust_count = 162
 java_inventory_sha256 = "ec34be3cf3d77e24527a3308495fcc54088324c628a58da527a8b40719da2779"
-rust_inventory_sha256 = "ed013e9e59710d2638d9c677c1138cb33609b0d2383df063a27932ecf012d9fb"
-reason = "85 of the 100 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project's return value, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands. The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas/request/index, text, and def tables map with their exact nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
+rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
+reason = "85 of the 100 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project's return value, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant projectiles/particles/active_spells duplicates; table_j/table_o/table_v are the sole owners of those statics). The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas/request/index, text, and def tables map with their exact nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1360,7 +1360,6 @@ java_unpaired = [
   "travel_resume_regs",
 ]
 rust_only = [
-  "active_spells",
   "attack_cooldown",
   "auto_target_suppressed",
   "boot_about_text",
@@ -1413,7 +1412,6 @@ rust_only = [
   "message_box_top",
   "models",
   "npc_defs",
-  "particles",
   "pick_object_style",
   "placement_category_0",
   "placement_category_1",
@@ -1423,7 +1421,6 @@ rust_only = [
   "placement_markers",
   "placement_objects",
   "probe_scan_priority",
-  "projectiles",
   "quickslot_info_text",
   "screen_header_sprite",
   "sim_frozen",

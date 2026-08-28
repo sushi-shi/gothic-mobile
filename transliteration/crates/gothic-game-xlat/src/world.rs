@@ -1550,6 +1550,9 @@ pub(crate) fn can_target(g: &Game, i2: usize, target: &[i32]) -> bool {
 ///
 /// R8: `row[4] + s2` is an `int` add (wrap) before the arithmetic `>> 11`; the two
 /// halves are re-narrowed to signed shorts by [`pack_lo_hi`].
+/// (G-16: `c.b:([I)I` had been transliterated TWICE — this fn and a private
+/// `occupancy_tile` with byte-identical math; the twin is deleted and its two
+/// occupancy-registration callers now share this one owner.)
 pub(crate) fn entity_combat_tile(g: &Game, row: &[i32]) -> i32 {
     let (s2, s3) = if row[3] & 16 != 0 {
         (-1024i32, -2048i32)
@@ -1605,30 +1608,6 @@ pub(crate) fn link_entity(g: &mut Game, er: EntityRef) {
     register_in_occupancy_grid(g, er, false);
 }
 
-/// `c.b:([I)I` (jadx `int b(int[])`) — the occupancy anchor tile of an entity,
-/// packed `lo | hi<<16`. Bit-`0x10` rows use a fixed `(-1024, -2048)` sub-tile
-/// offset; every other row offsets by its def bounding-box origin (col 2 of
-/// [`entity_descriptor`]). The `(iArr[4]+off) >> 11` narrows the fixed-point anchor
-/// into occupancy-grid tile units. R8 shape `[iand,iand,i2s,iand,ishr,i2s,iadd,
-/// iadd,ishr,i2s,iand,ishr,i2s,ishl,iand,ior]`: each `(short)` is `as i16 as i32`,
-/// `>> 11` is `ishr`, the `iArr[4]+s2` widen-add is `wrapping_add`.
-fn occupancy_tile(g: &Game, row: &[i32]) -> i32 {
-    let (s2, s3);
-    if row[3] & 16 != 0 {
-        s2 = -1024i32;
-        s3 = -2048i32;
-    } else {
-        // a(iArr): the def descriptor — always present for a row that reaches here
-        // (bit 0x10 clear ⇒ a def-flag bit is set), matching the Java non-null deref.
-        let desc = entity_descriptor(g, row).expect("occupancy_tile: entity has no def row");
-        s2 = (desc[2] & 0xFFFF) as i16 as i32;
-        s3 = ((desc[2] & MASK_HI) >> 16) as i16 as i32;
-    }
-    let lo = ((row[4].wrapping_add(s2) >> 11) as i16 as i32) & 0xFFFF;
-    let hi = (((row[5].wrapping_add(s3) >> 11) as i16 as i32) << 16) & MASK_HI;
-    lo | hi
-}
-
 /// The occupancy write both branches share: clear bits 14–15 of `S[idx].col2`
 /// (`& -49153` = `& ~0xC000`) then OR in the flag value (`flag & 0xC000`).
 fn stamp_occupancy_cell(s: &mut [i32], idx: usize, flag: i32) {
@@ -1672,7 +1651,7 @@ pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) 
     let dim0x2 = dim0.wrapping_mul(2);
 
     if i2 & 16 != 0 {
-        let ib = occupancy_tile(g, &row);
+        let ib = entity_combat_tile(g, &row);
         let s2 = (ib & 0xFFFF) as i16 as i32;
         let s3 = ((ib & MASK_HI) >> 16) as i16 as i32;
         let i3 = s2 + 1;
@@ -1698,7 +1677,7 @@ pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) 
             let desc = entity_descriptor(g, &row).expect("register: 0x20 entity has no def row");
             (desc[2], desc[3])
         };
-        let ib2 = occupancy_tile(g, &row);
+        let ib2 = entity_combat_tile(g, &row);
         let s4 = (ib2 & 0xFFFF) as i16 as i32;
         let s5 = ((ib2 & MASK_HI) >> 16) as i16 as i32;
         let i10 = s4 + (((d3 & 0xFFFF) as i16 as i32 - (d2 & 0xFFFF) as i16 as i32) >> 11);

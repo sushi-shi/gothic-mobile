@@ -72,6 +72,7 @@ def validate(ledger: dict, real: dict) -> list[str]:
         if cinfo.get("confidence") not in CONFIDENCES:
             problems.append(f"class {cls} confidence not in {CONFIDENCES}")
         seen: dict[str, int] = {}
+        seen_members: dict[tuple[str, str, str], int] = {}
         for kind in ("field", "method"):
             for entry in cinfo.get(kind, []):
                 obf = entry.get("obf")
@@ -91,9 +92,21 @@ def validate(ledger: dict, real: dict) -> list[str]:
                     )
                 if sem:
                     seen[sem] = seen.get(sem, 0) + 1
+                key = (kind, obf, desc)
+                seen_members[key] = seen_members.get(key, 0) + 1
         dups = sorted(n for n, c in seen.items() if c > 1)
         if dups:
             problems.append(f"class {cls}: duplicate semantic names {dups}")
+        # One member, one name: two entries claiming the same (obf, descriptor)
+        # mean the ledger is not a function — the exact defect behind G-15
+        # (schedule_animation vs insert_menu_row both naming HG.a:(IIIIII)V).
+        member_dups = sorted(
+            f"{k}:{o}:{d}" for (k, o, d), c in seen_members.items() if c > 1
+        )
+        if member_dups:
+            problems.append(
+                f"class {cls}: multiple entries claim one member: {member_dups}"
+            )
     return problems
 
 
