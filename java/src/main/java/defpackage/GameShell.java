@@ -1203,6 +1203,78 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:(I)I");
     }
 
+    // -----------------------------------------------------------------------
+    // Menu surface the input controller (c.Y) drives — bodies pending.
+    // -----------------------------------------------------------------------
+
+    /** {@code HG.a:S} — the current menu/screen id (-1 none). */
+    public static short current_menu_id = -1;
+
+    /** {@code HG.a:I} (int) — the inventory screen's active category 0..5. */
+    public static int inventory_category;
+
+    /** {@code HG.c:I} — the selected row's resolved item slot index. */
+    public static int selected_item_ref;
+
+    /** {@code HG.b:[I} — the item/entity row the info/detail screen shows. */
+    public static int[] info_subject_item;
+
+    /** {@code HG.d:Ljava/lang/String;} — the info/detail screen's title text. */
+    public static String info_title;
+
+    /** {@code HG.B:I} — the shop/container row index handed to the take/buy action (low). */
+    public static int shop_row_B;
+
+    /** {@code HG.m:I} (int) — the stats screen's page 0..3. */
+    public static int stats_page;
+
+    /** {@code HG.h:I} (int) — the settings screen's page 1..2 (behavioral name, low). */
+    public static int settings_page_h;
+
+    /** {@code HG.s:I} — field 1 of the FIRST menu row when it is an action override (-1 none). */
+    public static int menu_row2_f1 = -1;
+
+    /** {@code HG.E:I} — field 1 of the FIRST row-3 action override (-1 none). */
+    public static int menu_row3_f1 = -1;
+
+    /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
+    public static boolean screen_tabs_visible;
+
+    /** {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher. NOT YET RECOVERED. */
+    public static void menu_action(int action) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.q:(I)V");
+    }
+
+    /** {@code HG.i:()V} — {@code select_menu_row}. NOT YET RECOVERED. */
+    public static void select_menu_row() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:()V");
+    }
+
+    /** {@code HG.n:()V} — {@code menu_back}. NOT YET RECOVERED. */
+    public static void menu_back() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:()V");
+    }
+
+    /** {@code HG.o:()V} — {@code navigate_up}. NOT YET RECOVERED. */
+    public static void navigate_up() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:()V");
+    }
+
+    /** {@code HG.e:()V} — {@code navigate_down}. NOT YET RECOVERED. */
+    public static void navigate_down() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:()V");
+    }
+
+    /** {@code HG.a:(I)V} — rebuild the given menu's rows (behavioral name). NOT YET RECOVERED. */
+    public static void rebuild_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)V");
+    }
+
+    /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
+    public static int random_in_range(int lo, int hi) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(II)I");
+    }
+
     /** {@code HG.g:(I)V} — {@code set_menu_state}. */
     public static void set_menu_state(int state) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.g:(I)V");

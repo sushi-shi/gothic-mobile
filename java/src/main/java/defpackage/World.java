@@ -120,6 +120,24 @@ public final class World {
         System.gc();
     }
 
+    /** {@code a.d:[[I} — the master entity table ({@code entities[i]} is entity i). */
+    public static int[][] entities;
+
+    /** {@code a.a:([I)Ljava/lang/String;} — {@code entity_display_name}. NOT YET RECOVERED. */
+    public static String entity_display_name(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)Ljava/lang/String;");
+    }
+
+    /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
+    public static void cycle_menu_slot_back() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:()V");
+    }
+
+    /** {@code a.g:()V} — cycle the menu-21 sub-slot forward (behavioral name). NOT YET RECOVERED. */
+    public static void cycle_menu_slot_forward() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.g:()V");
+    }
+
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */
     public static void alloc_entity_spatial_grid() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:()V");
