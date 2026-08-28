@@ -279,7 +279,7 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                                     input_boundary!("Y a(50) world quick-menu open");
                                 }
                             } else {
-                                menu_input_arm(g);
+                                menu_input_arm(g, clock);
                             }
                         } else {
                             input_boundary!("Y map/quest overlay handler (ae)");
@@ -294,7 +294,7 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                 conversation_input(g, clock); // U()
             }
         } else {
-            message_box_input(g); // af()
+            message_box_input(g, clock); // af()
         }
     } else {
         // Paused: accumulate a cheat code from fresh button presses
@@ -317,10 +317,11 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
 }
 
 /// The `hud_overlay_active` arm of `process_input_actions` (`c.Y`, jadx lines
-/// 18638–18795): move the menu selection and activate rows. Ported for the
-/// top-level menu; the per-screen inventory/settings arms
-/// (`current_menu_id` ∈ {19,21,23,24,25}) reach unported sims and are boundaries.
-fn menu_input_arm(g: &mut Game) {
+/// 18638–18795): move the menu selection and activate rows. The top-level nav and
+/// the **inventory arm (menu 19)** are ported; the remaining per-screen arms
+/// (`current_menu_id` ∈ {21,23,24,25} — container/shop + settings pages) reach
+/// unported sims and stay boundaries.
+fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
     // if (f40a >= 0 && f41j >= 0) { directional nav on the current row's kind }
     if g.shell.current_menu_id >= 0 && g.shell.menu_selected_index >= 0 {
         let s7 = g.shell.menus[g.shell.current_menu_id as usize]
@@ -343,9 +344,9 @@ fn menu_input_arm(g: &mut Game) {
             }
         }
     }
-    // Per-screen arms (inventory/settings) — unported sims (D26).
+    // Per-screen arms. The inventory (menu 19) is ported this increment.
     if g.shell.current_menu_id == 19 {
-        input_boundary!("Y menu 19 (inventory category) nav");
+        inventory_input_arm(g, clock);
     } else if g.shell.current_menu_id == 21 {
         input_boundary!("Y menu 21 (container/shop) nav");
     } else if g.shell.current_menu_id == 24 {
@@ -359,17 +360,17 @@ fn menu_input_arm(g: &mut Game) {
     // overrides (menu_row3_f1 / menu_row2_f1, init -1 -> the default select/back).
     if is_action(g, 80) {
         if g.shell.menu_row3_f1 >= 0 {
-            crate::shell_menu::menu_action(g, g.shell.menu_row3_f1);
+            crate::shell_menu::menu_action(g, g.shell.menu_row3_f1, clock);
         } else {
-            crate::shell_menu::select_menu_row(g);
+            crate::shell_menu::select_menu_row(g, clock);
         }
     }
     if is_action(g, 65) {
-        crate::shell_menu::select_menu_row(g);
+        crate::shell_menu::select_menu_row(g, clock);
     }
     if is_action(g, 85) {
         if g.shell.menu_row2_f1 >= 0 {
-            crate::shell_menu::menu_action(g, g.shell.menu_row2_f1);
+            crate::shell_menu::menu_action(g, g.shell.menu_row2_f1, clock);
         } else {
             crate::shell_menu::menu_back(g);
         }
@@ -383,6 +384,102 @@ fn menu_input_arm(g: &mut Game) {
             crate::shell_menu::set_menu_state(g, 21);
         }
     }
+}
+
+/// The `current_menu_id == 19` inventory arm of `process_input_actions` (`c.Y`):
+/// LEFT/RIGHT (`a(61)`/`a(62)`) cycle the inventory CATEGORY
+/// ([`crate::game::GameShell::inventory_category`], `HG.a:I`) with wraparound 0..=5,
+/// reset the selection, and rebuild the list; then — when the game context permits
+/// (`test_context(6)`, `HG.b(6)`) — the four soft actions USE (110) / EQUIP (111) /
+/// EXAMINE (112) / DROP (114) resolve the selected row's item over the ONE owner
+/// ([`resolve_selected_item`]) and dispatch via `menu_action`. USE (`HG.q(14)`) is
+/// ported (a consumable decrements the one owner). EQUIP (`HG.q(13|22)`), EXAMINE
+/// (`HG.q(27)`) and DROP (`HG.q(15)`) reach the equip-effect / detail / info-overlay
+/// subsystems and stay `menu_action` boundaries.
+fn inventory_input_arm(g: &mut Game, clock: &dyn Clock) {
+    let cmid = g.shell.current_menu_id; // f40a
+                                        // category LEFT: if (a(61)) { a:I--; if (<0) =5; j=-1; a((int)f40a); }
+    if is_action(g, 61) {
+        g.shell.inventory_category = g.shell.inventory_category.wrapping_sub(1);
+        if g.shell.inventory_category < 0 {
+            g.shell.inventory_category = 5;
+        }
+        g.shell.menu_selected_index = -1; // HG.j = -1
+        crate::shell_menu::build_menu_strings(g, cmid); // a((int) f40a)
+    }
+    // category RIGHT: if (a(62)) { a:I++; if (>=6) =0; j=-1; a((int)f40a); }
+    if is_action(g, 62) {
+        g.shell.inventory_category = g.shell.inventory_category.wrapping_add(1);
+        if g.shell.inventory_category >= 6 {
+            g.shell.inventory_category = 0;
+        }
+        g.shell.menu_selected_index = -1;
+        crate::shell_menu::build_menu_strings(g, cmid);
+    }
+    // if (HG.b(6)) { the four soft actions }
+    if !crate::shell_sound::test_context(g, 6) {
+        return;
+    }
+    let category = g.shell.inventory_category;
+    // USE (110): gated (category 2 needs def_r[slot[4]][3] != 0) → HG.q(14).
+    if is_action(g, 110) && g.shell.menu_selected_index >= 0 {
+        resolve_selected_item(g);
+        let mut z = true;
+        if category == 2 {
+            let slot4 = g.shell.info_subject_item.as_ref().unwrap()[4];
+            if g.canvas.def_r[slot4 as usize][3] == 0 {
+                z = false;
+            }
+        }
+        if z {
+            crate::shell_menu::menu_action(g, 14, clock); // HG.q(14)
+        }
+    }
+    // EQUIP (111): i = -1 for cat 5/4 or no map (w[11]==0); else 22 if (v&1) else 13.
+    if is_action(g, 111) {
+        let i = if category == 5 || category == 4 || g.canvas.player_state[11] == 0 {
+            -1 // the three Java branches that all fall to i = -1
+        } else if (g.shell.menu_flags & 1) != 0 {
+            22
+        } else {
+            13
+        };
+        if g.shell.menu_selected_index >= 0 && i >= 0 {
+            resolve_selected_item(g);
+            crate::shell_menu::menu_action(g, i, clock); // HG.q(13|22) — boundary
+        }
+    }
+    // EXAMINE (112): set info_title = entity_display_name(slot) → HG.q(27).
+    if is_action(g, 112) && g.shell.menu_selected_index >= 0 {
+        resolve_selected_item(g);
+        let slot = g.shell.info_subject_item.clone().unwrap();
+        g.shell.info_title = crate::shell_menu::entity_display_name(g, &slot); // HG.d = a.a(HG.b)
+        crate::shell_menu::menu_action(g, 27, clock); // HG.q(27) — boundary
+    }
+    // DROP (114): gated (not cat 1/5, not v&1, cat-2 needs def_r[slot[4]][3] != 0).
+    if is_action(g, 114) && g.shell.menu_selected_index >= 0 {
+        resolve_selected_item(g);
+        let slot4 = g.shell.info_subject_item.as_ref().unwrap()[4];
+        let cat2_blocked = category == 2 && g.canvas.def_r[slot4 as usize][3] == 0;
+        if category != 1 && category != 5 && (g.shell.menu_flags & 1) == 0 && !cat2_blocked {
+            crate::shell_menu::menu_action(g, 15, clock); // HG.q(15) — boundary
+        }
+    }
+}
+
+/// `HG.c = menus[f40a][(f41j<<2) + 3] & 0x7FFF; HG.b = inventory[a:I][HG.c]` — the
+/// c.Y inventory action preamble: resolve the selected row's item REFERENCE
+/// ([`crate::game::GameShell::selected_item_ref`], `HG.c`) and the slot record it
+/// names ([`crate::game::GameShell::info_subject_item`], `HG.b`), over the one owner.
+fn resolve_selected_item(g: &mut Game) {
+    let cmid = g.shell.current_menu_id as usize;
+    let sel = g.shell.menu_selected_index;
+    let field3 = g.shell.menus[cmid][((sel << 2) + 3) as usize] as i32;
+    g.shell.selected_item_ref = field3 & 0x7FFF; // HG.c = ... & 32767
+    let category = g.shell.inventory_category as usize;
+    g.shell.info_subject_item =
+        Some(g.canvas.inventory[category][g.shell.selected_item_ref as usize].clone());
+    // HG.b
 }
 
 /// The world case-6 arm of `process_input_actions` (`c.Y`, jadx lines
@@ -519,18 +616,18 @@ fn conversation_input(g: &mut Game, clock: &dyn Clock) {
     crate::canvas::reset_key_release_state(g); // A()
 }
 
-fn message_box_input(g: &mut Game) {
+fn message_box_input(g: &mut Game, clock: &dyn Clock) {
     // if (a(80) && L != 106) { f206t = false; f207A = false; HG.q(L); }
     if is_action(g, 80) && g.canvas.soft_key_left_action != 106 {
         g.canvas.in_message_box = false;
         g.canvas.pause_key_armed = false;
-        crate::shell_menu::menu_action(g, g.canvas.soft_key_left_action);
+        crate::shell_menu::menu_action(g, g.canvas.soft_key_left_action, clock);
     }
     // if (a(85) && aB != 106) { f206t = false; f207A = false; HG.q(aB); }
     if is_action(g, 85) && g.canvas.soft_key_right_action != 106 {
         g.canvas.in_message_box = false;
         g.canvas.pause_key_armed = false;
-        crate::shell_menu::menu_action(g, g.canvas.soft_key_right_action);
+        crate::shell_menu::menu_action(g, g.canvas.soft_key_right_action, clock);
     }
     if g.canvas.pause_key_armed {
         // f207A: the numeric-quantity entry (digits 0..9, +/-, clear) that writes

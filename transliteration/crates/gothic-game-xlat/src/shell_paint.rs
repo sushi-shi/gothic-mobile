@@ -22,7 +22,7 @@
 //! subsystems and are recorded boundaries here, exactly as the menu-model
 //! increment left them.
 
-use gothic_jvm::ishr;
+use gothic_jvm::{ishr, java_div};
 
 use gothic_me::graphics::Graphics;
 
@@ -141,6 +141,166 @@ pub fn paint_menu_item(
         }
     }
     i3
+}
+
+/// `HG.a:(Graphics,String,Z,II)I` (jadx at `0x233c`) — `paint_item_row`. Draw (or
+/// measure) one inventory/character item row (row type 105) at running-y `i3`, for
+/// the item whose packed reference is `i4` (the `0x8000` bit marks a not-yet-usable
+/// item, cleared before use, R8), returning the row height `i6`. The name is
+/// (re)computed from the ONE inventory owner via [`crate::shell_menu::entity_display_name`]
+/// (menu 19: `inventory[category][ref]`); the icon is sprite `150` frame
+/// `entity_descriptor(slot)[2]`; a stackable count (category 2, `col 6 > 1`) is
+/// shown as a leading `"<count>x"`. The equip-highlight colors
+/// (`color_palette[11]/[12]`) light the currently-equipped weapon/off-hand/ammo/
+/// spell slots (`player_state[42]/[41]/[45]/[44]/[43]`). A null graphics or label is
+/// the MEASURE path (`measure_menu_height`) — returns the height only. The menu-21
+/// master-list arm (`a.d`, the unmodeled runtime instance list) is a recorded
+/// boundary. Shape `[ishr, iand, i2b, iand, ishr, idiv, idiv, iand, ishr, i2s]`.
+// The equip-highlight arms all set `color_palette[11]/[12]` but on DISTINCT
+// conditions (weapon / off-hand / ammo / spell slots); they are separate Java
+// `else if` arms, kept 1:1 (a strict transliteration, not folded).
+#[allow(clippy::too_many_arguments, clippy::if_same_then_else)]
+pub fn paint_item_row(
+    g: &mut Game,
+    gfx: Option<&mut Graphics>,
+    str1: Option<String>,
+    z2: bool,
+    i3: i32,
+    i4_in: i32,
+) -> i32 {
+    // int i5 = (byte)((c.f[1] >> 16) & 255); int i6 = i5 + 5;
+    let i5 = (ishr(g.canvas.font_metrics[1], 16) & 255) as i8 as i32;
+    let i6 = i5.wrapping_add(5);
+    let (gfx, mut str1) = match (gfx, str1) {
+        (Some(gfx), Some(s)) => (gfx, s),
+        _ => return i6, // null graphics or null label — the measure path
+    };
+    // boolean z7 = (i4 & 32768) != 0; i4 &= 32767;
+    let z7 = (i4_in & 32768) != 0;
+    let i4 = i4_in & 32767;
+    let mut i8 = pal(g, 9); // c.F[9] — the base text color
+    let mut i9 = pal(g, 10); // c.F[10] — the row background color
+    let mut i10 = 0i32; // the icon frame
+                        // int i11 = c.b[1650] / c.b[1655]; int i12 = c.b[1651] / c.b[1656];  (icon cell w/h)
+    let i11 = java_div(
+        g.canvas.sprite_meta[1650] as i32,
+        g.canvas.sprite_meta[1655] as i32,
+    )
+    .unwrap();
+    let i12 = java_div(
+        g.canvas.sprite_meta[1651] as i32,
+        g.canvas.sprite_meta[1656] as i32,
+    )
+    .unwrap();
+    if g.shell.current_menu_id == 19 {
+        let category = g.shell.inventory_category;
+        // int[] slot = c.a[category][i4];
+        let slot = g.canvas.inventory[category as usize][i4 as usize].clone();
+        // str1 = a.a(slot);
+        str1 = crate::shell_menu::entity_display_name(g, &slot).unwrap_or_default();
+        // int[] def = c.a(slot); i10 = def[2];   (entity_descriptor, astore 13)
+        // Java reads def[2] here but def[10] ONLY inside the category-3 arm — and
+        // only the category-3 def table (def_h) is wide enough to hold col 10, so
+        // the col-10 read stays gated on category == 3 (a faithful lazy read).
+        let (def2, def10) = {
+            let d = crate::world::entity_descriptor(g, &slot)
+                .expect("paint_item_row: menu-19 slot has no def row (Java NPE)");
+            (d[2], if category == 3 { d[10] } else { 0 })
+        };
+        i10 = def2;
+        // the equip-highlight color arms (checked in Java's exact order):
+        let w42 = g.canvas.player_state[42];
+        let w41 = g.canvas.player_state[41];
+        let w45 = g.canvas.player_state[45];
+        let w44 = g.canvas.player_state[44];
+        let w43 = g.canvas.player_state[43];
+        if category == 0 && i4 == w42 {
+            i8 = pal(g, 11);
+            i9 = pal(g, 12);
+        } else if category == 2 && slot[6] > 1 {
+            // str1 = "" + slot[6] + "x" + str1;  (StringBuffer(int).append("x").append(str1))
+            str1 = format!("{}{}{}", slot[6], "x", str1);
+        } else if category == 1 && i4 == w41 {
+            i8 = pal(g, 11);
+            i9 = pal(g, 12);
+        } else if category == 4 && i4 == w45 {
+            i8 = pal(g, 11);
+            i9 = pal(g, 12);
+        } else if category == 3 && def10 == 1 && w44 == i4 {
+            i8 = pal(g, 11);
+            i9 = pal(g, 12);
+        } else if category == 3 && def10 == 0 {
+            // short lo = (short)(w[43] & 65535); short hi = (short)((w[43] & -65536) >> 16);
+            let lo = (w43 & 0xFFFF) as i16 as i32;
+            let hi = ishr(w43 & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+            if lo == i4 || hi == i4 {
+                i8 = pal(g, 11);
+                i9 = pal(g, 12);
+            }
+        }
+    } else if g.shell.current_menu_id == 21 {
+        // The character/equipment master-list screen paints from the runtime
+        // instance list a.d (unmodeled) — a recorded boundary.
+        paint_boundary!("paint_item_row: menu-21 master-list (a.d) item name/icon")
+    }
+    // graphics.setFont(c.a[1]);  (font 1)
+    if let Some(Some(font)) = g.canvas.fonts.get(1) {
+        gfx.set_font(*font);
+    }
+    let f = g.shell.menu_layout_x; // F
+    let n = g.shell.menu_layout_w; // n
+    if z2 {
+        // --- the SELECTED row ---
+        gfx.set_color(i9);
+        gfx.fill_rect(f, i3, n, i5.wrapping_add(5)); // the highlight bar
+        gfx.set_color(pal(g, 5));
+        gfx.draw_rect(f, i3, n.wrapping_sub(1), i5.wrapping_add(5)); // the border
+                                                                     // int i13 = ((i5+5 - i12) >> 1) + 1;  (icon vertical centering)
+        let i13 = ishr(i5.wrapping_add(5).wrapping_sub(i12), 1).wrapping_add(1);
+        draw_sprite_frame(g, gfx, f.wrapping_add(3), i3.wrapping_add(i13), 150, i10); // the icon
+        crate::canvas::set_scroll_region_bounds(
+            g,
+            1,
+            f.wrapping_add(2).wrapping_add(i11).wrapping_add(5),
+            i3.wrapping_add(1),
+            n.wrapping_sub(i11).wrapping_sub(5).wrapping_sub(4),
+            i5.wrapping_add(5),
+            409,
+        );
+        if z7 {
+            gfx.set_color(pal(g, 16)); // dim a not-yet-usable item
+        }
+        crate::text::draw_text_line(g, gfx, &str1, 1, 1); // the name (region 1, font 1)
+        scroll_to_selected(g, i3, i6, g.shell.menu_selected_index);
+    } else {
+        // --- an unselected row (culled when off-window) ---
+        if i3 <= i6.wrapping_neg() {
+            return i6; // if (i3 <= -i6) return i6;
+        }
+        if i3 > g.canvas.screen_height {
+            return i6; // if (i3 > c.l) return i6;
+        }
+        gfx.set_color(i8);
+        gfx.fill_rect(f, i3, n, i5.wrapping_add(5));
+        gfx.set_color(pal(g, 5));
+        gfx.draw_rect(f, i3, n.wrapping_sub(1), i5.wrapping_add(5));
+        let i13 = ishr(i5.wrapping_add(5).wrapping_sub(i12), 1).wrapping_add(1);
+        draw_sprite_frame(g, gfx, f.wrapping_add(3), i3.wrapping_add(i13), 150, i10);
+        crate::canvas::set_scroll_region_bounds(
+            g,
+            0,
+            f.wrapping_add(2).wrapping_add(i11).wrapping_add(5),
+            i3.wrapping_add(1),
+            n.wrapping_sub(i11).wrapping_sub(5).wrapping_sub(4),
+            i5.wrapping_add(5),
+            281,
+        );
+        if z7 {
+            gfx.set_color(pal(g, 16));
+        }
+        crate::text::draw_text_line(g, gfx, &str1, 0, 1);
+    }
+    i6
 }
 
 /// `HG.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_menu_background`. Fill
@@ -345,10 +505,79 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                 1 => paint_boundary!("paint_menu case 1: titled label a(Graphics,String)"),
                 2..=4 => {} // decorative rows: no paint
                 5 => paint_boundary!("paint_menu case 5: submenu block c.b(Graphics, arg)"),
-                6 => paint_boundary!("paint_menu case 6: framed overlay"),
+                6 => {
+                    // A framed-overlay row: the inventory/character screen chrome
+                    // (paint_screen_chrome) + the footer hint line. Flags in field 3
+                    // pick which frame parts draw. Does not advance the running y.
+                    let i11 = g.shell.menus[g.shell.current_menu_id as usize]
+                        [(ishl2(i5).wrapping_add(3)) as usize] as i32; // menus[cmid][i7*4 + 3]
+                    let z12 = (i11 & 2) == 2 || (i11 & 1) == 1;
+                    let z13 = (i11 & 4) == 4 || (i11 & 1) == 1;
+                    let z14 = (i11 & 8) == 8 || (i11 & 1) == 1;
+                    if z12 {
+                        // c.a(graphics, z13, z14, true, c.am) — paint_screen_chrome
+                        crate::world_paint::paint_screen_chrome(
+                            g,
+                            gfx,
+                            z13,
+                            z14,
+                            true,
+                            g.canvas.screen_header_sprite,
+                        );
+                        if (g.shell.menu_flags & 1) != 0 {
+                            gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+                            gfx.set_color(pal(g, 5)); // c.F[5]
+                            let b = |k: usize| g.canvas.sprite_meta[k] as i32; // c.b[k]
+                                                                               // i15 = ((c.b[1518] + c.b[1386]) - 1) + 7;
+                            let i15 = b(1518)
+                                .wrapping_add(b(1386))
+                                .wrapping_sub(1)
+                                .wrapping_add(7);
+                            // i16 = ((c.aC - i15) - 1) - 7;
+                            let i16 = g
+                                .canvas
+                                .screen_width
+                                .wrapping_sub(i15)
+                                .wrapping_sub(1)
+                                .wrapping_sub(7);
+                            // i17 = ((byte)((c.f[2] >> 16) & 255)) + 5 + 5;
+                            let i17 = ((ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32)
+                                .wrapping_add(5)
+                                .wrapping_add(5);
+                            // i18 = ((c.l - i17) - ((c.b[1387] - i17) >> 1)) - c.b[1607];
+                            let i18 = g
+                                .canvas
+                                .screen_height
+                                .wrapping_sub(i17)
+                                .wrapping_sub(ishr(b(1387).wrapping_sub(i17), 1))
+                                .wrapping_sub(b(1607));
+                            crate::canvas::set_scroll_region_bounds(
+                                g,
+                                10,
+                                i15.wrapping_add(4),
+                                i18.wrapping_add(4),
+                                i16.wrapping_sub(8),
+                                i17.wrapping_sub(8),
+                                156,
+                            );
+                            // footer = localized_text(406) + localized_text(309);
+                            let mut footer = crate::shell_localization::localized_text(g, 406);
+                            footer.push_str(&crate::shell_localization::localized_text(g, 309));
+                            crate::text::draw_text_line(g, gfx, &footer, 10, 2);
+                        }
+                    }
+                }
                 50 => paint_boundary!("paint_menu case 50: list content a(Graphics,String[],int)"),
                 103..=104 => paint_boundary!("paint_menu case 103/104: scrolled list content"),
-                105 => paint_boundary!("paint_menu case 105: toggle-with-value row"),
+                105 => {
+                    // The inventory/character item row: paint_item_row draws the
+                    // icon + name + count directly (it culls off-window rows itself).
+                    let z11 = i5 == g.shell.menu_selected_index; // i7 == HG.j
+                    let i12 = g.shell.menus[g.shell.current_menu_id as usize]
+                        [(ishl2(i5).wrapping_add(3)) as usize] as i32; // menus[cmid][i7*4 + 3] — the item ref
+                    let i13 = paint_item_row(g, Some(gfx), Some(str_owned), z11, i_a, i12);
+                    i_a = i_a.wrapping_add(i13); // i2 += i13
+                }
                 106..=107 => {
                     // The icon-grid item overload (a different menu family); not the
                     // main menu (which is 100/101). Recorded as a boundary until an

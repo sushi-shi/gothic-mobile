@@ -903,6 +903,156 @@ pub(crate) fn take_item(g: &mut Game, n: i32, amount: i32) {
     }
 }
 
+/// `c.a:([I)Z` (jadx `a(int[])`) — `item_requirement_met`. Whether the player
+/// meets an item slot's use/equip requirement: the slot's col-8 packs the required
+/// attribute KIND in its low short (`0` → attribute 4, `1` → attribute 5; any
+/// other kind means "no requirement", returns true) and the required VALUE in its
+/// high short. The player's current attribute ([`player_stat`], `c.a:(IZ)I`, over
+/// the one `player_state` owner) must be `>=` the required value. The inventory
+/// row builder marks a slot the player cannot yet use (categories 0/1) with the
+/// `0x8000` bit. Shape `[i2s, iand, ishr, i2s]`.
+pub(crate) fn item_requirement_met(g: &Game, slot: &[i32]) -> bool {
+    let i1 = (slot[8] & 0xFFFF) as i16 as i32; // (short)(slot[8] & 65535) — required attr kind
+    let i2 = ishr(slot[8] & (0xFFFF0000u32 as i32), 16) as i16 as i32; // (short)((slot[8] & -65536) >> 16)
+    let i3 = match i1 {
+        0 => player_stat(g, 4, false), // a(4, false)
+        1 => player_stat(g, 5, false), // a(5, false)
+        _ => return true,              // default: no requirement
+    };
+    // if (i3 < i2) return false; else return true;
+    i3 >= i2
+}
+
+/// `c.t:()V` (jadx `t`) — `reconcile_category2_stacks`. Clamp the category-2
+/// (consumable/ammo) stacks in the ONE inventory owner ([`Game::inventory`],
+/// R4/R6) against the two-half ammo budget packed in `player_state[53]` (`c.w[53]`,
+/// low short = the type-26 budget, high short = the type-27 budget). For each
+/// occupied category-2 slot whose def col-6 is 26 (or 27), the held stack (col 6)
+/// beyond the remaining budget is removed by [`take_item`]; the budget half is
+/// drawn down and, on underflow, clamped and marked touched. Any untouched budget
+/// half is reset to 0 at the end. Called by [`crate::shell_menu::build_inventory_menu`]
+/// before it reads the category-2 def table. Shape `[i2s, iand, ishr, i2s, isub,
+/// iadd, i2s, iand, ior, ishl, iand, ior]`.
+pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
+    // short i1 = (short)(w[53] & 65535); short i2 = (short)((w[53] & -65536) >> 16);
+    let mut i1 = (g.canvas.player_state[53] & 0xFFFF) as i16 as i32;
+    let mut i2 = ishr(g.canvas.player_state[53] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+    let mut z3 = false; // the high (type-27) budget was touched
+    let mut z4 = false; // the low (type-26) budget was touched
+    let mut i5 = 0i32;
+    while i5 < 15 {
+        // if (a[2][i5][4] >= 0)
+        if g.canvas.inventory[2][i5 as usize][4] >= 0 {
+            // int[] iArr = c.a(a[2][i5]);  (entity_descriptor — Java NPEs on null)
+            let def6 = {
+                let slot = &g.canvas.inventory[2][i5 as usize];
+                crate::world::entity_descriptor(g, slot)
+                    .expect("c.t: category-2 slot has no def row (Java NPE)")[6]
+            };
+            let mut i7 = 0i32;
+            if def6 == 26 {
+                i7 = g.canvas.inventory[2][i5 as usize][6].wrapping_sub(i1); // a[2][i5][6] - i1
+                if i7 < 0 {
+                    i1 = i1.wrapping_add(i7); // i1 += i7
+                                              // w[53] = (w[53] & -65536) | ((short)i1 & 65535);
+                    g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
+                    g.canvas.player_state[53] |= (i1 as i16 as i32) & 0xFFFF;
+                    i1 = 0;
+                    z4 = true;
+                }
+            } else if def6 == 27 {
+                i7 = g.canvas.inventory[2][i5 as usize][6].wrapping_sub(i2); // a[2][i5][6] - i2
+                if i7 < 0 {
+                    i2 = i2.wrapping_add(i7);
+                    // w[53] = (w[53] & 65535) | (((short)i2 << 16) & -65536);
+                    g.canvas.player_state[53] &= 0xFFFF;
+                    g.canvas.player_state[53] |=
+                        ishl(i2 as i16 as i32, 16) & (0xFFFF0000u32 as i32);
+                    i2 = 0;
+                    z3 = true;
+                }
+            }
+            if i7 > 0 {
+                // int i8 = ((short)a[2][i5][4] & 65535) | 131072; a(i8, i7);
+                let i8 = ((g.canvas.inventory[2][i5 as usize][4] as i16 as i32) & 0xFFFF) | 131072;
+                take_item(g, i8, i7);
+            }
+        }
+        i5 = i5.wrapping_add(1);
+    }
+    if !z3 {
+        // w[53] = (w[53] & 65535) | 0;
+        g.canvas.player_state[53] &= 0xFFFF;
+    }
+    if !z4 {
+        // w[53] = (w[53] & -65536) | 0;
+        g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
+    }
+}
+
+/// `c.d:([I)V` (jadx `d(int[])`) — `apply_consumable_effect`. Apply a consumable
+/// item slot's effect over the ONE `player_state` owner: the item's `def_r` row
+/// (`c.r[slot[4]]`) carries the stat column (col 3) and signed magnitude (col 6),
+/// applied by the ported [`crate::world::apply_stat_delta`] (`c.a:(IIZZ[I)V`), then
+/// the use sound `request_sound(33)`. Reached by [`use_inventory_item`] case 2. Shape `[]`.
+fn apply_consumable_effect(g: &mut Game, slot: &[i32], clock: &dyn Clock) {
+    // int[] iArr = c.r[slot[4]];  (def_r indexed by the slot's def column)
+    let def = g.canvas.def_r[slot[4] as usize].clone();
+    // a(iArr[6], iArr[3], true, false, w);  (apply_stat_delta over player_state)
+    let god = g.canvas.god_mode;
+    crate::world::apply_stat_delta(def[6], def[3], true, false, &mut g.canvas.player_state, god);
+    crate::shell_sound::request_sound(g, 33, clock); // HG.m(33)
+}
+
+/// `c.d:(II)V` (jadx `d(int, int)`) — `use_inventory_item`. Use the item at slot `i4` of
+/// inventory `category` over the ONE owner ([`Game::inventory`], R4/R6). Category 2
+/// (a CONSUMABLE) is fully ported: [`apply_consumable_effect`] applies the effect,
+/// then the stack (col 6) is DECREMENTED in place when `> 1`, else the whole slot
+/// is dropped (`col 4 = -1`) and any quickslot assignment (`player_state[31..=38]`
+/// keyed to the packed `(category | ref<<16)`) is cleared/remapped. Categories 0/1
+/// (weapon / off-hand equip), 3 (spell), and 4 (ammo) reach the unported
+/// equip-effect subsystem (`c.a:(IIZ)Z`/`c.a:(IIZ)V`) and are recorded boundaries.
+/// Reached by the `c.Y` inventory USE action (`HG.q(14)` = `menu_action`). Shape
+/// `[i2s, iand, i2s, ishl, iand, ior, isub, ior]`.
+pub fn use_inventory_item(g: &mut Game, category: i32, i4: i32, clock: &dyn Clock) {
+    match category {
+        2 => {
+            // consumable: apply the effect, then adjust the stack.
+            let slot = g.canvas.inventory[2][i4 as usize].clone(); // a[2][i4]
+            apply_consumable_effect(g, &slot, clock); // d(a[2][i4])
+            if g.canvas.inventory[2][i4 as usize][6] <= 1 {
+                // The last one: drop the slot + fix any quickslot pointing at it.
+                // int i2 = ((short)category & 65535) | (((short)i4 << 16) & -65536);
+                let i2 = ((category as i16 as i32) & 0xFFFF)
+                    | (ishl(i4 as i16 as i32, 16) & (0xFFFF0000u32 as i32));
+                let mut i3 = 0i32;
+                while i3 < 8 {
+                    if i2 == g.canvas.player_state[(31 + i3) as usize] {
+                        // w[39] &= ~(1 << i3);
+                        g.canvas.player_state[39] &= !ishl(1, i3);
+                        // w[31+i3] = (w[31+i3] & 65535) | (((short)a[2][i4][4] << 16) & -65536);
+                        g.canvas.player_state[(31 + i3) as usize] &= 0xFFFF;
+                        let def_hi = ishl(g.canvas.inventory[2][i4 as usize][4] as i16 as i32, 16)
+                            & (0xFFFF0000u32 as i32);
+                        g.canvas.player_state[(31 + i3) as usize] |= def_hi;
+                    }
+                    i3 = i3.wrapping_add(1);
+                }
+                g.canvas.inventory[2][i4 as usize][4] = -1; // a[2][i4][4] = -1
+            } else {
+                // decrement the stack in place — the one owner.
+                g.canvas.inventory[2][i4 as usize][6] =
+                    g.canvas.inventory[2][i4 as usize][6].wrapping_sub(1);
+            }
+        }
+        0 | 1 | 3 | 4 => boundary!(
+            "c.d use_inventory_item: the weapon/off-hand/spell/ammo EQUIP effect \
+             (c.a:(IIZ)Z can-equip + c.a:(IIZ)V apply-equip + HG.m) — the unported equip subsystem"
+        ),
+        _ => {} // default: no-op
+    }
+}
+
 // --- the trigger-script byte reader (baload sign-extends to int, then the shifts).
 #[inline]
 fn script_rd_byte(b: &[i8], pc: &mut i32) -> i32 {

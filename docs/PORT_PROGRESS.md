@@ -2343,6 +2343,88 @@ renders untabbed. Newly in `symbols.toml` (**518** members): `item_count`, `play
   `fmt --check`, `numeric-shape`, `symbols` (518), `originals-verify`, `native-smoke`,
   `first-ingame-frame` all green.
 
+## Increment 31 (Phase 3)
+
+**THE INVENTORY ITEM LIST — the item-row render + navigation over the ONE owner.**
+Increment 30 landed the inventory data path + screen chrome but left the item LIST
+render/nav a boundary (it routes through the menu subsystem). This increment retires that
+boundary: the full "open inventory → the list paints → navigate → use updates the one
+owner" path works through the real `c.Y` controller.
+
+### The R10 disambiguation (the flagged blocker) — RESOLVED
+
+The `c.Y` inventory arm and `build_inventory_menu` (`HG.b:()V`) read an obfuscation-collided
+`HG.a` scalar. In the CFR/jadx decompile three `HG.a` members collide by obfuscated letter;
+`javap -c -p` on the baseline jar (sha `284d5a…`, `builds.toml` `handygames_en_v10`)
+disambiguates them by JVM **descriptor** at each `getstatic`/`putstatic`:
+
+| Field | Descriptor | Semantic |
+| --- | --- | --- |
+| `HG.a:S` | `S` | `current_menu_id` (already named) |
+| `HG.a:[[S` | `[[S` | `menus` (already named) |
+| **`HG.a:I`** | **`I`** | **`inventory_category`** — the collided owner the inventory arm reads (18× in `c.Y`), cycled 0..=5 by the category LEFT/RIGHT keys, selecting which `inventory[cat]` table + per-category def table are walked |
+
+So the `c.Y` inventory arm's category scalar is `HG.a:I` (the `int`), NOT `menus`/`current_menu_id`. Recorded in `symbols.toml` (MEDIUM) + `NAMING.md`.
+
+### The item-row builder + name (`shell_menu.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `HG.b:()V` | `build_inventory_menu` | **ported** | The menu-19 content builder wired into `menu_layout` case 19 (keep-selection = true). Each occupied `inventory[category]` slot (`col 4 != -1`) becomes a type-105 item row `[def[0], 12, 105, itemRef]` (the `itemRef` OR-ed with `0x8000` in categories 0/1 when `item_requirement_met` is false); each empty slot a blank type-4 row. Sets `info_title` = `localized_text(232+cat)`, `screen_tabs_visible`, `screen_header_sprite` (`c.am` = 126); category 2 first runs `reconcile_category2_stacks`. |
+| `a.a:([I)String` | `entity_display_name` | **ported** | `localized_text(entity_descriptor(slot)[0])` + the `def_g` prefix/suffix (the `0x20000` modifier flag). `entity_descriptor` (`c.a:([I)[I`) made `pub(crate)`. |
+| `c.a:([I)Z` | `item_requirement_met` | **ported** | The col-8 attribute-requirement check (`player_stat(4|5) >= required`). |
+| `c.t:()V` | `reconcile_category2_stacks` | **ported** | Clamp the category-2 stacks against the `player_state[53]` ammo budget via `take_item`. |
+
+### The item-row paint (`shell_paint.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `HG.a:(Graphics;String;ZII)I` | `paint_item_row` | **ported (+1 boundary)** | The type-105 row: icon (sprite 150 frame `entity_descriptor(slot)[2]`) + name (`entity_display_name`, recomputed from the one owner) + a stackable `"<n>x"` count + the equip-highlight colours. Wired into `paint_menu` case 105 and `measure_menu_height`. The menu-21 (`a.d` master-list) arm is a boundary. |
+| `HG.a:(Graphics)V` case 6 | `paint_menu` framed-overlay arm | **ported** | The inventory/character screen CHROME row: `paint_screen_chrome` (retired inc-30) + the footer hint. Retires the inc-6 paint-menu case-6 boundary for this screen. |
+
+### The `c.Y` category-nav + `menu_action` USE (`input.rs`, `shell_menu.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.Y` id-19 arm | `inventory_input_arm` | **ported** | LEFT/RIGHT (`a(61)`/`a(62)`) cycle `inventory_category` + rebuild; the four soft actions (USE 110 / EQUIP 111 / EXAMINE 112 / DROP 114), gated on `test_context(6)` (`HG.b(6)`), resolve the row's item (`selected_item_ref` = `HG.c:I`, `info_subject_item` = `HG.b:[I`) and dispatch `menu_action`. |
+| `HG.q:(I)V` case 14 | `menu_action` USE | **ported** | `use_inventory_item(category, ref)` + rebuild. A clock is threaded through `menu_action`/`select_menu_row`/`menu_input_arm`/`message_box_input` (D40 — the consumable effect reaches `request_sound`). |
+| `c.d:(II)V` | `use_inventory_item` | **ported (+equip boundary)** | Category 2 (consumable) applies `apply_consumable_effect` (`c.d:([I)V`, ported) then decrements the stack (or drops the slot + fixes the quickslot). Categories 0/1/3/4 (EQUIP) reach the unported `c.a:(IIZ)Z`/`c.a:(IIZ)V` equip subsystem — a boundary. |
+
+### Recorded boundaries (increment 32)
+
+| Source | Semantic | Boundary | Notes |
+| --- | --- | --- | --- |
+| `HG.q:(I)V` 13/15/22/27 | EQUIP / DROP / EXAMINE dispatch | `c` sim | 13/22 reach the equip effect; 27 (`build_item_detail_page`) and 15 (`c.f()` + info overlay) reach the item-detail / info-overlay screens. |
+| `c.a:(IIZ)Z`, `c.a:(IIZ)V` | can-equip / apply-equip | equip sim | The weapon/off-hand/spell/ammo equip effect. |
+| `c.Y` menu 21/23/24/25 | container/shop + settings-page nav | menu subsystem | The container/shop (21) and settings pages (23 `stats_page`, 25 `HG.h`) still reach unported content builders. |
+
+### New owner fields (R4) + symbols
+
+`GameShell` gained `inventory_category` (`HG.a:I`) + `selected_item_ref` (`HG.c:I`); `GameCanvas`
+gained `screen_header_sprite` (`c.am:I`, a behavioral home — low). Newly in `symbols.toml`
+(**524** members): `inventory_category`, `selected_item_ref`, `paint_item_row`,
+`apply_consumable_effect`, `item_requirement_met`, `reconcile_category2_stacks`. The
+pre-mapped `build_inventory_menu`/`entity_display_name`/`use_inventory_item` are now ported
+(Rust names aligned to the ledger).
+
+### Increment 31 verification
+
+- **The headline** (`tests/inventory_list.rs`, real `_originals`): boot in-game over the real
+  `/a`/`/i`/`/c`/`/d` + `EN.*.lng`, give the player real items in the one owner, open the
+  inventory (`set_menu_state(19)` → `build_inventory_menu`). Asserts (R3): the type-105 rows
+  build with `field0 == def[0]` (perturb: a slot's def index); `entity_display_name` resolves
+  via `localized_text` (string equality); the list paints row-fill + name ink and MORE items
+  paint strictly MORE (perturb: the empty inventory / blanking the language slots drops the
+  ink); `navigate_down`/`up` move the selection; and `use_inventory_item(2, 0)` DECREMENTS the
+  stack over the one owner.
+- **The input path** (same file): through the real `c.Y` controller — inject the resolved
+  action edge (`action_state[row] = 5`) — RIGHT/LEFT cycle `inventory_category`, and USE (110)
+  on a category-2 consumable decrements the stack via `c.Y → menu_input_arm →
+  inventory_input_arm → menu_action(14) → use_inventory_item`.
+- **Regression** — `cargo test --workspace`, `clippy --workspace -D warnings`,
+  `fmt --check`, `numeric-shape`, `symbols` (524), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
