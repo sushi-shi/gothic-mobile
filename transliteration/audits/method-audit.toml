@@ -1,0 +1,392 @@
+# The AST-crosswalk audit manifest (gate: `just port-method-audit-check`).
+#
+# Every [[body]] is one original bytecode body of the handygames_en_v10
+# baseline, hash-locked three ways: the exact Code attribute
+# (original_code_sha256, from the verified payload), javac's AST of the
+# canonical named-Java reconstruction (java_ast_sha256, from
+# java/src/main/java/defpackage/), and syn's AST of every participating Rust
+# function (ast_sha256). A crosswalked body pairs EVERY executable javac node
+# with syn nodes under shared semantic operations; every one-sided node is a
+# categorized adaptation with a reason. Findings the crosswalk surfaces are
+# logged durably in docs/CROSSWALK_FINDINGS.md.
+
+version = 1
+build = "handygames_en_v10"
+total_body_count = 515
+reviewed_body_count = 17
+semantic_reviewed_body_count = 17
+semantic_reviewed_helper_count = 0
+total_field_count = 71
+semantic_reviewed_field_count = 0
+reviewed_rust_only_count = 0
+
+# ===========================================================================
+# The campaign save/load wire — class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "o"
+java_descriptor = "(I)Z"
+java_item = "save_slot_exists(int)"
+original_code_sha256 = "b6f946340895cb268701ba03864d7fed71bbfd4dfd41f515b695532d186ba65c"
+java_ast_sha256 = "6f076b77ec81eb3ce0ecbfa59eef8982ed41f2d122d072b52c5d41025aff97fd"
+classification = "adapted"
+reason = "Reviewed against the bytecode: a bare `return HG.c(n)` delegate (iload_0, invokestatic HG.c:(I)Z, ireturn) and nothing else. Rust delegates identically to save_slot_openable over the sole Game owner."
+semantic_status = "crosswalked"
+java_node_count = 6
+rust_node_counts = [8]
+operation = [{ semantic = "delegate the slot-exists question to the shell's RMS open probe and return its boolean", java_node_ranges = [[0, 5]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:save_slot_exists", ast_sha256 = "c27038234673c4a24301094500652c4d2264fc7cf5c770fb23b52140cd4636b6" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "e"
+java_descriptor = "(I)Z"
+java_item = "save_game(int)"
+original_code_sha256 = "e37b18058aa75f10af01b012db4d6deea59c01c653e363240fd20f7d31a10f5c"
+java_ast_sha256 = "cc50004a0c04a20a4054eec732249f708bf642709d046150defc42adbad9234c"
+classification = "adapted"
+reason = "Reviewed the whole-body try/catch(Exception) with the four stream-handle nulls on BOTH arms (exception table 0..215 -> 218), the slot-3-vs-other timestamp branch and its writeLong side effect surviving a later failure, the w[11]==-1 spawn fix-up's exact i2s/iand/ishl/ior packing of b[0][3]/b[0][4] with w[11]=0 stored BEFORE the blob reads (partial write kept), the ten write_int_array calls in exact wire order, the 6x15 inventory and 19-row quest loops, and the discarded flush status. This crosswalk surfaced findings G-1/G-2 (docs/CROSSWALK_FINDINGS.md): the Rust body indexed w[11], a[i3][i4], and s[i5] unchecked and would panic where Java's aaload/iaload throws into the caught arm; every such access is now a checked JavaError that reaches the same catch -> false. Rust splits the try body into save_game_inner returning JavaResult; the closure-based write_owner_int_array clone is byte-transparent on the wire."
+semantic_status = "crosswalked"
+java_node_count = 237
+rust_node_counts = [19, 419, 11, 16, 29]
+operation = [
+  { semantic = "one whole-body try/catch: run the serialization, null all four shell stream handles on both the catch and the tail, and return caught->false / tail->true", java_node_ranges = [[0, 2], [188, 236]], rust_nodes = ["1:0"], rust_node_ranges = [{ target = 0, start = 0, end = 18 }, { target = 1, start = 415, end = 418 }, { target = 4, start = 0, end = 28 }] },
+  { semantic = "begin_save_buffer: reset/create the serialization buffer before any write", java_node_ranges = [[6, 9]], rust_node_ranges = [{ target = 1, start = 1, end = 5 }] },
+  { semantic = "slot 3 stamps the autosave timestamp, any other slot the manual timestamp; the fresh currentTimeMillis is stored to its owner then written as the 8-byte record head", java_node_ranges = [[10, 40]], rust_node_ranges = [{ target = 1, start = 6, end = 47 }, { target = 2, start = 0, end = 10 }] },
+  { semantic = "the w[11]==-1 spawn fix-up: clear the marker first, then pack placement blob 0 bytes 3 (low 16) and 4 (high 16) into w[0] with i2s/iand/ishl/ior semantics; a short table is the caught array failure", java_node_ranges = [[41, 80]], rust_node_ranges = [{ target = 1, start = 48, end = 184 }] },
+  { semantic = "the ten int[] owners serialized by write_int_array in exact wire order (w, D, n, O, K, s, t, M, J, p)", java_node_ranges = [[81, 130]], rust_node_ranges = [{ target = 1, start = 185, end = 294 }, { target = 3, start = 0, end = 15 }] },
+  { semantic = "the 6x15 inventory double loop (with Java's hoisted int counter) serializing a[i3][i4] with checked aaload semantics", java_node_ranges = [[3, 5], [131, 163]], rust_node_ranges = [{ target = 1, start = 295, end = 365 }] },
+  { semantic = "the 19-row quest loop serializing s[i5] with checked aaload semantics", java_node_ranges = [[164, 182]], rust_node_ranges = [{ target = 1, start = 366, end = 407 }] },
+  { semantic = "flush the serialized bytes into the slot's RMS record, status discarded", java_node_ranges = [[183, 187]], rust_node_ranges = [{ target = 1, start = 408, end = 414 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:save_game", ast_sha256 = "7cbef3f951636a13120aefe71f68495bfaab819cae1d992e85a230e69633dfbc" },
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:save_game_inner", ast_sha256 = "26e002c9cd1b970177248c6b9e24d1079e45afb5b90afcb2efe25df8a57d780c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:write_timestamp", ast_sha256 = "1eb23dc7937394c0189582bcc013a48ff060716c27ee95898d2cbfeb75812c57" },
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:write_owner_int_array", ast_sha256 = "8fd9d4d660adc60339afba3f387fb793ef872bf88371b80b362d468937fbaafa" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:clear_serialization_streams", ast_sha256 = "218d2c438efb4f94c5986a9dc73c4886ba47d71eebe044682c9da39d8735f68d" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "(I)Z"
+java_item = "load_game(int)"
+original_code_sha256 = "5dc4cfb620c83024dc4e5474d8705f7f0f875e2444db659fcdb47b1dda78c12a"
+java_ast_sha256 = "e6011b521c2103caf51bd57e2bd82f1a061176b94e92b137a411b7c831ebcf79"
+classification = "adapted"
+reason = "Reviewed the o(n) guard's early false, the try/catch(Exception) with the four stream-handle nulls on both arms, begin_load_buffer's possible stale/null stream (a null load stream NPEs into the catch, faithfully JavaError::NullPointer), the discarded 8-byte timestamp read, the ten read_int_array assignments in exact wire order overwriting their owners AS THEY GO (a malformed record leaves partial state, never a clamp, R10), the fresh 6x15 inventory and 19-row quest allocations before their fill loops, and both returns. Adaptation: Java's `new int[6][15][]` rows start null; the Rust owners cannot hold null, so unfilled rows are empty Vecs — observable only after a failed load, recorded in docs/CROSSWALK_FINDINGS.md (A-1)."
+semantic_status = "crosswalked"
+java_node_count = 202
+rust_node_counts = [29, 199, 29]
+operation = [
+  { semantic = "guard on the slot store existing, run the restore under one try/catch, null all four shell stream handles on both arms, and return completed/failed", java_node_ranges = [[0, 8], [152, 201]], rust_nodes = ["1:0"], rust_node_ranges = [{ target = 0, start = 0, end = 28 }, { target = 1, start = 195, end = 198 }, { target = 2, start = 0, end = 28 }] },
+  { semantic = "begin_load_buffer then read and discard the 8-byte timestamp; a missing record leaves a null/stale stream whose readLong throws into the catch", java_node_ranges = [[13, 22]], rust_node_ranges = [{ target = 1, start = 1, end = 18 }] },
+  { semantic = "the ten int[] owners restored by read_int_array in exact wire order, each assigned to its sole owner as it is read", java_node_ranges = [[23, 82]], rust_node_ranges = [{ target = 1, start = 19, end = 128 }] },
+  { semantic = "allocate the fresh 6x15 inventory then fill every slot from the wire (with Java's hoisted int counter)", java_node_ranges = [[9, 12], [83, 124]], rust_node_ranges = [{ target = 1, start = 129, end = 165 }] },
+  { semantic = "allocate the fresh 19-row quest table then fill every row from the wire", java_node_ranges = [[125, 151]], rust_node_ranges = [{ target = 1, start = 166, end = 194 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:load_game", ast_sha256 = "2dbafe2baae61bacd378cf1b1a38aed7f63a435b256396be968703351ac804b6" },
+  { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:load_game_inner", ast_sha256 = "0e18c776006c35b3a5e1b2c757f9f50a43e5303c3655290015e12d196f8a9bac" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:clear_serialization_streams", ast_sha256 = "218d2c438efb4f94c5986a9dc73c4886ba47d71eebe044682c9da39d8735f68d" },
+]
+
+# ===========================================================================
+# The RMS record layer and stream primitives — class `HG` (GameShell).
+# ===========================================================================
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "m"
+java_descriptor = "()V"
+java_item = "begin_save_buffer()"
+original_code_sha256 = "31b2fc6b02a4bb537b2ef5c8d258831b61ae8a9a52e067a7f4aa673ff248ed68"
+java_ast_sha256 = "99d6fd0b5c15456609c2959e3ac0c82b6e4cfc6d68b98b5aa40ca06494835567"
+classification = "adapted"
+reason = "Reviewed both null checks: the buffer is created once or reset in place, and the writer is created only when null so it keeps wrapping the same backing buffer. Rust's Some/None arms mirror the two ifnonnull branches exactly; the DataOutputStream-over-ByteArrayOutputStream pair is represented by one ByteSink owner plus the save_out unit marker (adaptation A-2, docs/CROSSWALK_FINDINGS.md), so null-ness of both handles is preserved observably."
+semantic_status = "crosswalked"
+java_node_count = 29
+rust_node_counts = [42]
+operation = [{ semantic = "create-or-reset the save buffer, then create the writer only when absent", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:begin_save_buffer", ast_sha256 = "1bd6f879161c2b87929830acd28b7606a3042961b6bcd4e353da2dfda8805495" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "e"
+java_descriptor = "(I)V"
+java_item = "flush_save_buffer(int)"
+original_code_sha256 = "08b745b129892d45d1f97293795692a15b50403c67c228e0a85430d6d94caf17"
+java_ast_sha256 = "6324fb7fbfb211289de723fe986c152e4cfa925ba541f36df76f053274da0028"
+classification = "adapted"
+reason = "Reviewed the non-null buffer guard, the toByteArray snapshot, the length>0 gate (an empty buffer never touches RMS), and the discarded write_save_record status. The Java `(length = (payload = ...).length) > 0` inline-assignment chain flattens to the same reads in Rust; the dead `length` local exists on both sides."
+semantic_status = "crosswalked"
+java_node_count = 32
+rust_node_counts = [32]
+operation = [{ semantic = "when the save buffer exists and holds bytes, commit them to the slot's record; status discarded", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:flush_save_buffer", ast_sha256 = "ecd52ee25a6813612bf1182cb876ada2605037907d5d90570ffc385893276c41" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "h"
+java_descriptor = "(I)V"
+java_item = "begin_load_buffer(int)"
+original_code_sha256 = "1157f53423bf91aaa9637e4c93551e4b6472c7d4e00ad279e3bba8e3217ab5fd"
+java_ast_sha256 = "7bafccda6866f7e39bbaf1ef9d3961320272e1a0c9034f9c53c90725d6a410e3"
+classification = "adapted"
+reason = "Reviewed the begin_save_buffer prologue (the original resets the WRITE buffer before every read), the record fetch, and the conditional wrap: a missing/unreadable record leaves the PREVIOUS load streams untouched (stale or null), which the load-side readers then observe exactly as retail does. Rust preserves the stale-stream behavior by only assigning on Some."
+semantic_status = "crosswalked"
+java_node_count = 29
+rust_node_counts = [42]
+operation = [{ semantic = "reset the save buffer, read the slot record, and wrap it in fresh load streams only when the record exists", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:begin_load_buffer", ast_sha256 = "5011dcbc48c23ef08707dc65f35926d93c79876da740608a0d7addecb3460b9b" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "b"
+java_descriptor = "()[I"
+java_item = "read_int_array()"
+original_code_sha256 = "15e259fe100a8dd30f11bc56d9351f63461ff6a6d603ccad428fb893c11feebe"
+java_ast_sha256 = "c1a75e616661d6a8b61285cabcc89eacceec69dffba4d7ce9c2e204b07636c49"
+classification = "adapted"
+reason = "Reviewed the signed readShort length, the allocation happening BEFORE the element reads (a negative length is Java's NegativeArraySizeException before any readInt — Rust returns the equivalent JavaError at the same position), the int element loop against the array's own length, and EOF propagating as IOException. A null load stream is Java's NPE at the readShort receiver; Rust raises NullPointer at the same first use."
+semantic_status = "crosswalked"
+java_node_count = 37
+rust_node_counts = [58]
+operation = [{ semantic = "read a signed short length, allocate (negative length fails here), then read that many big-endian ints; EOF/null-stream throw to the caller", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 57 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:read_int_array", ast_sha256 = "d76aedfcb03e4fe58a214d1170073ba540ba70f7d34e933f965d3ff73abfa635" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "([I)V"
+java_item = "write_int_array(int[])"
+original_code_sha256 = "8ff4cc68b139e12a887e4117bf0e0e72d0571f69bd53f209ed7131867c39f096"
+java_ast_sha256 = "e84069cdfafaeb4a59ea614895cff4252ffcfda073d3adbb5fbf86233c94f602"
+classification = "adapted"
+reason = "Reviewed the writeShort of the length (low 16 bits, as DataOutputStream truncates) then every element as a big-endian int against the array's own length. A ByteArrayOutputStream cannot raise IOException so the declared throws is inert; a null save writer is Java's NPE — the Rust expect can only trip in the same wired-by-begin_save_buffer-violated state (unreachable through the retail call graph)."
+semantic_status = "crosswalked"
+java_node_count = 27
+rust_node_counts = [26]
+operation = [{ semantic = "write the signed short length then every element as a big-endian int", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:write_int_array", ast_sha256 = "6cc5b5567070cd002af6d2e1503979f4cc3d79fd445e2af7f61143be7792bf50" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "c"
+java_descriptor = "(I)Z"
+java_item = "save_slot_openable(int)"
+original_code_sha256 = "dc20d4029a5d599979e2432a7ae13886a176d70db08f448c541a9724e4c1eec6"
+java_ast_sha256 = "9798d90d4abdd3e0be52f9417fbb14025600af466fcd944dcef776b72220f434"
+classification = "adapted"
+reason = "Reviewed the RECSTR+slot StringBuffer name build (fn:store_name), the open(create=false) probe whose catch returns false, the null-guarded close with its swallowed exception, and the true tail; the bytecode's dead `boolean` local is kept in the canonical Java and erased by Rust (the store model has no close, adaptation A-3 in docs/CROSSWALK_FINDINGS.md, so the close-try and the non-null store check erase with it)."
+semantic_status = "crosswalked"
+java_node_count = 47
+rust_node_counts = [17, 3]
+operation = [{ semantic = "build RECSTR+slot and probe openRecordStore(false): failure is false, success (close swallowed/erased) is true", java_node_ranges = [[0, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }, { target = 1, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:save_slot_openable", ast_sha256 = "ad64a676bfd0c95fa16f4c41c82e954ee59f4beabaa4d8a9c4ec938ac84ab2b2" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(I)[B"
+java_item = "read_save_record(int)"
+original_code_sha256 = "14abc7b0a5a2f892a40f3234c24de462b9768b69bf19b00ff4c32ccc5eb2c33a"
+java_ast_sha256 = "79494db32c94f57fed336657a709f067cfc87a030ed1f452bb150e21c63e9271"
+classification = "adapted"
+reason = "Reviewed the rms_status=-1 preset BEFORE the try (bytecode: iconst_m1 putstatic before the open), the open+getRecord(1) with status 0 only after a successful read, the whole-try catch resetting record=null/status=-1, and the null-guarded close whose failure still returns the bytes. Rust's match arms carry the same status writes; the close-less store model erases only the close try/catch (adaptation A-3)."
+semantic_status = "crosswalked"
+java_node_count = 69
+rust_node_counts = [75, 3]
+operation = [{ semantic = "preset status -1, open the slot store and read record 1 (status 0 on success, null/-1 on any failure), and return the bytes with close erased", java_node_ranges = [[0, 68]], rust_node_ranges = [{ target = 0, start = 0, end = 74 }, { target = 1, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:read_save_record", ast_sha256 = "3e84761eeee8ed0f2a71b39b8b4d5f12290618ff817daf4568a044bce7690d6b" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(I[B)I"
+java_item = "write_save_record(int,byte[])"
+original_code_sha256 = "c172d51bad718397fa6bd7b261897e4d6e92f1c521bd05cd5e218b1ffbcb13ab"
+java_ast_sha256 = "5878f6c5a6ad1dfb2e8a18258aa9b9522bb69bf32ed60f849d3965488921080e"
+classification = "adapted"
+reason = "Reviewed status=0 preset, open(create=true), the empty-store one-byte placeholder addRecord(payload,0,1) setting the added flag, the getSizeAvailable < length*2 refusal (imul, status -2) versus the full setRecord clearing the flag, the RecordStoreNotFoundException->-2 and Exception->-1 catches, and the close-guarded cleanup that deletes the whole slot when only the placeholder was ever written. The store model cannot raise the two catch classes (its open(create=true) always succeeds) and has no close, so those handlers erase with it (adaptation A-3); the added/opened flags and the delete ordering survive exactly."
+semantic_status = "crosswalked"
+java_node_count = 118
+rust_node_counts = [116, 3]
+operation = [{ semantic = "open-or-create the slot store, add the one-byte placeholder into an empty store, refuse when free space < 2x payload (status -2) else overwrite record 1, and clean the placeholder slot up after close", java_node_ranges = [[0, 117]], rust_node_ranges = [{ target = 0, start = 0, end = 115 }, { target = 1, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:write_save_record", ast_sha256 = "297181419608607906386a13028088f040ca78772ce527cd9cd4533a859ec30d" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "d"
+java_descriptor = "(I)V"
+java_item = "delete_save_slot(int)"
+original_code_sha256 = "c695daea98a2b69911bd686ac3dbad32e861152a8c5dcf0e3bcc78d44fdda343"
+java_ast_sha256 = "331426bb0df2717fa72462de6cd616fe2d6deb978082f47f78009f864d38d023"
+classification = "adapted"
+reason = "Reviewed the save_slot_openable guard's early return, the reopen, the numRecords==1-guarded deleteRecord(1), the close, the deleteRecordStore of the whole store, and the everything-swallowing catch. The Rust store model's open cannot fail after the guard and has no close, so the try/catch and close erase (adaptation A-3); the record-then-store delete order is preserved."
+semantic_status = "crosswalked"
+java_node_count = 50
+rust_node_counts = [57, 3]
+operation = [{ semantic = "when the slot store opens: delete its single record when exactly one exists, then delete the whole store; every RMS failure is swallowed", java_node_ranges = [[0, 49]], rust_node_ranges = [{ target = 0, start = 0, end = 56 }, { target = 1, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:delete_save_slot", ast_sha256 = "85439b732ef7de1bbd86bf7974d5dd35b28fe26558c3aea6ff1d122a5001678c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "g"
+java_descriptor = "([II)V"
+java_item = "run_script_action(int[],int)"
+original_code_sha256 = "d2a9bdb604cc55ffe15aacc30b8fa9bb30369739fc446a72314c9569baf26ad0"
+java_ast_sha256 = "13b84a55d0a378dfde808ba80755fc7696694be05de6c07ee95af459b5b2b0c8"
+classification = "adapted"
+reason = "The trigger byte-script VM, crosswalked arm by arm against the bytecode's two tableswitches (decode at offset 97, dispatch at 1552). Reviewed the register prologue from the slot cells, the blocked-slot ([0]==2) early return, the end-of-script flag, EVERY operand-decode case's exact byte/short/i24 reads (sign-extended baload; the (short) i2s; the i24's 0xFF0000 | sext16 OR), all ported dispatch arms (waits, the six stack-compare jumps, 26->27 fall-through compare, the five script globals, flag test/set/clear, trigger arm/disarm, dialogue/message/travel/teleport/facing, entity spawn/despawn with their sound tails and the seven story-mask suppressors, the 74->42 fall-through with its doubled off-map reposition, entity move/reposition, reward/debit, quest 80/81, marker 75, sound 73, item ops 67/68/69/70/71/72), the consumed->0 loop tail, and the epilogue that persists ONLY registers [3..6] (the stack pointer deliberately not persisted). This crosswalk surfaced G-4 (opcode 81 decoded short+i24 instead of the bytecode's byte+i24 — a script-PC desync; the unit test had been written to the wrong layout) and G-5 (the dispatch default is a silent one-byte no-op in retail, while the Rust catch-all panicked on every unlisted opcode); both fixed, see docs/CROSSWALK_FINDINGS.md. The five real-but-unported opcodes (52/54/55/66/76) are one-sided: their canonical-Java bodies are java-side adaptations and the loud script_opcode_boundary arm is the rust-side adaptation."
+semantic_status = "crosswalked"
+java_node_count = 3573
+rust_node_counts = [3269, 22, 37, 56, 92, 3]
+operation = [
+  { semantic = "the VM skeleton: load the registers from the slot cells, loop while unblocked, detect end-of-script, and persist exactly registers [3..6] back (the stack pointer intentionally re-reads [9] next entry)", java_node_ranges = [[0, 104], [3511, 3572]], rust_node_ranges = [{ target = 0, start = 0, end = 163 }, { target = 0, start = 3162, end = 3268 }] },
+  { semantic = "the operand decode: every opcode's exact byte (sign-extended), (short)-narrowed two-byte, and 0xFF0000|sext16 three-byte reads, including opcode 54's restart-PC scratch write and opcode 81's byte+i24 layout (G-4)", java_node_ranges = [[105, 1001]], rust_node_ranges = [{ target = 0, start = 164, end = 717 }, { target = 1, start = 0, end = 21 }, { target = 2, start = 0, end = 36 }, { target = 3, start = 0, end = 55 }] },
+  { semantic = "the ported dispatch arms over their one owners: waits/jumps/stack compare, script globals, progress flags, trigger arm/disarm, dialogue/choice/conversation, travel confirm, map teleport, facing, entity spawn/despawn with sound tails, 74->42 fall-through move orders, reposition, move-to-entity, door consume, rewards/debits, quest 80/81, marker 75, sound 73, and the item queries/takes", java_node_ranges = [[1002, 2478], [2561, 2701], [2728, 2937]], rust_node_ranges = [{ target = 0, start = 718, end = 3154 }, { target = 4, start = 0, end = 91 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[2479, 2560]], reason = "opcode 66 (GIVE-ITEM commit): recovered in canonical Java; the Rust keeps it a recorded boundary until the marker-direction c.c:(I[I)V subsystem is ported." },
+  { side = "java", java_node_ranges = [[2702, 2727]], reason = "opcode 52 (party/info menu open, HG.G + menu state 21): recovered in canonical Java; unported menu subsystem, a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[2938, 3152]], reason = "opcode 55 (LP-training commit): recovered in canonical Java; the training subsystem is a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[3153, 3483]], reason = "opcode 54 (LP-training menu build): recovered in canonical Java; the training subsystem is a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[3484, 3510]], reason = "opcode 76 (info-overlay close): recovered in canonical Java; unported menu subsystem, a recorded Rust boundary." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 3155, end = 3161 }, { target = 5, start = 0, end = 2 }], reason = "the loud boundary arm for exactly the five real-but-unported opcodes (52/54/55/66/76) plus the explicit `_ => {}` rendering of the original dispatch tableswitch default (retail's silent one-byte no-op, G-5); Java needs no node for an absent default." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_script_action", ast_sha256 = "77bce5cb80a8871d4e402d05c72bc823e24cda26863fc2842f5530dbcc846c84" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_byte", ast_sha256 = "b65d5d8f968399c0851683ee6df6eed41b7e5a0f6c82a1c47c2b03ac9fdc0f2f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_short", ast_sha256 = "13008f7aa334556d832c74c18c87131c002ee03015427a740c288fccf60341ac" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_i24", ast_sha256 = "6bd4209dd13c43f0fc8ef0eb5c5eef041b65688b5cd7de2a4f3c04efccaedbfa" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_move_entity", ast_sha256 = "e37e241d81adf79bb2360b9236fb81186a19da285488f2f9ec8d7d26eace226f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_opcode_boundary", ast_sha256 = "189fb66abc6bc17c7082a2f280775f76b06c78a936c99aff7e074570397c4bed" },
+]
+
+# ===========================================================================
+# The level build — class `a` (World).
+# ===========================================================================
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "c"
+java_descriptor = "(II)V"
+java_item = "build_level(int,int)"
+original_code_sha256 = "e68877438f5c06d0b9192bacada8050a32997b9bd5b8285e62cfe766e47114fc"
+java_ast_sha256 = "0b453ff4e5891139f50c48af73236b6eb24982577e06028da8caf8fba67fa9d8"
+classification = "adapted"
+reason = "The level-build driver, reviewed call for call against the bytecode: the progress-percent stores (including the doubled 50/75 stores and the dead re-store of the switch operand, both kept in the canonical Java), the conditional render-grid allocation with every third cell's low short preset to -1 (exact & 0xFFFF0000 then | 0xFFFF pair), the c.V/c.K/c.n/c.T/c.j terrain builders, a.f/a.o entity build, the spawn/NPC/render/sim tail in exact order, the whole-grid occupancy staging over the ARRAY dims (b[0].length*2 x b.length*2, not a.r/a.F), the region-music switch on the level origin's high short (3|5->4, 4|6->5, 7->6, else 3), the Q=-1 and paused=false tail stores, and System.gc. The Rust splits the tail into finish_build_level (the seam call carries n2/n3); the still-collapsed builder callees (a.l, c.a(ZII), c.m/R/v/q, c.ad, a.b()V, a.p) are separate bodies — their CALLS are paired here, their bodies are documented no-op collapses pending their subsystems. This crosswalk surfaced G-6 (the ONE c.Q:I split into hud_action_id + pending_teleport, an R4 violation — merged) and G-7 (the c.r() step collapsed to a no-op while compute_conversation_region sat ported but orphaned — wired); System.gc is the documented D7 no-op."
+semantic_status = "crosswalked"
+java_node_count = 304
+rust_node_counts = [120, 220, 6, 3]
+operation = [
+  { semantic = "progress 25 and the conditional render-grid allocation: len = F*2 * (r*2) * 3, every third cell's low short preset to -1 with the exact mask pair", java_node_ranges = [[0, 64]], rust_node_ranges = [{ target = 0, start = 0, end = 75 }] },
+  { semantic = "the terrain/collision/entity builders in exact retail order: c.V, c.K, c.n, c.T, c.j, a.f, a.o", java_node_ranges = [[65, 90]], rust_node_ranges = [{ target = 0, start = 76, end = 110 }] },
+  { semantic = "the finish tail: the progress ladder 50..100 (doubled stores kept), spawn/NPC-init/region-track/sprite/sim/render builders, the whole-grid occupancy staging, the region-music switch on the level origin's high short, Q=-1, paused=false, and the D7 System.gc no-op — the 0xFFFF0000 high-word mask literal is the shared MASK_HI constant, bound here so its value is part of this review", java_node_ranges = [[91, 303]], rust_node_ranges = [{ target = 0, start = 111, end = 119 }, { target = 1, start = 0, end = 219 }, { target = 2, start = 0, end = 5 }, { target = 3, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_level", ast_sha256 = "e69545c507f645112282380271097538b457ee459dd319aa04183bdc9ca0ad3b" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "dc95dde582c40dc3aa8dba2ae318a1a838e5fef78a1577af6ef28a39db90c50a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+# ===========================================================================
+# Inventory actions — class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II)I"
+java_item = "item_count(int,int)"
+original_code_sha256 = "2872a06159720fed07c0b7a3c6eeaa249653fcca6c9cc390b0573aa5052989d2"
+java_ast_sha256 = "e96636a4cb5ae9d5fce80c66b99d9b025c479fbca28290c46f57af72473aa86f"
+classification = "adapted"
+reason = "Reviewed the column-4 match key, the stackable category 2's first-match column-6 stack sum with its break, the one-per-row count for every other category, and the zero default. A pure read over the ONE inventory owner; the Rust iterator walk visits the same rows in the same order and its row[4] index panics exactly where Java's uncaught aaload/iaload would throw. Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 54
+rust_node_counts = [55]
+operation = [{ semantic = "count item_id in the category: category 2 returns the first matching stack's column 6, others count matching rows", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 54 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:item_count", ast_sha256 = "ebfbd541a310dec429d0c83aa93d577ce177bf527d073e335e5d053554716631" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(I[I)Z"
+java_item = "inventory_has_room(int,int[])"
+original_code_sha256 = "ce00c932e2e896bdd88d2b26349eb462d58a57014a8a63286701c8f28abcf6e5"
+java_ast_sha256 = "e7e73ae0204b2739a1b9cd5d9385dcb5860d477ed00ec00c76e91f43f178cb7f"
+classification = "adapted"
+reason = "Reviewed the category-2 merge test against the entity row's column 4, the first-free-slot (column 4 == -1) acceptance for any category, the continue ordering, and the false default. Call-shape adaptation: Java receives the whole resolved entity row and reads only its column 4; the Rust helper receives that column pre-extracted by its two callers (opcodes 66/67), byte-equivalent on every path. Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 54
+rust_node_counts = [42]
+operation = [{ semantic = "report room: a category-2 merge with an existing stack of the same id, or the first free slot in any category", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:inventory_has_room", ast_sha256 = "0007bbdc2529fd5c67b2ffeafadcabbbc97f0fed77433394c4f6f3d0575fdf88" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II)V"
+java_item = "take_item(int,int)"
+original_code_sha256 = "fe9e66713c7993469c0a903d9b3714f7fd6298a864e551c18d57044260f00e7a"
+java_ast_sha256 = "4b5c453331272394a585e67b7f0fed657c030bccad01454d2989e72764983478"
+classification = "adapted"
+reason = "Reviewed the packed-id split (category high short, id low short — the exact i2s narrowings), the item_count pre-read, category 2's three-way stack outcome on the FIRST matching row (decrement in place when held > count; remove_item_slot with the whole held count when held == count; silent return when held < count), and the one-per-row removal loop for other categories with its post-decrement continue. The Rust indexes the same rows in the same order (its mutation-during-scan behavior equals Java's because both call the same remove_item_slot at the same points). Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 146
+rust_node_counts = [192]
+operation = [{ semantic = "remove count of the packed item: category-2 stack decrement/remove on the first match, one-per-row removal elsewhere until count are gone", java_node_ranges = [[0, 145]], rust_node_ranges = [{ target = 0, start = 0, end = 191 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:take_item", ast_sha256 = "f4f8833a068159d21e8c7af285ae8060240a2a2ef28e005c9713c9a02a178872" },
+]

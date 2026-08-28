@@ -455,3 +455,48 @@ fn a_truncated_record_is_rejected_without_panicking() {
         "loading an absent slot must return false"
     );
 }
+
+// --- CROSSWALK REGRESSIONS (AST-crosswalk findings G-1/G-2) ----------------------
+
+/// `c.e:(I)Z` is one whole-body `try { … } catch (Exception) { return false; }`:
+/// EVERY array access inside it — the `w[11]` spawn-marker iaload, the
+/// `a[i3][i4]` inventory aaloads, the `s[i5]` quest aaloads — throws into that
+/// catch on a short table, and the method returns `false`. A short table is
+/// reachable through `load_game`, which restores whatever lengths the record
+/// carries (no clamp, R10). The transliteration must refuse exactly the same
+/// way — returning `false` — never panic (findings G-1/G-2 in
+/// docs/CROSSWALK_FINDINGS.md).
+#[test]
+fn save_on_short_tables_is_rejected_without_panicking() {
+    require_unzip();
+    let jar = en_jar();
+    let slot = 1;
+
+    // (a) short player_state — the `w[11]` iaload (G-1).
+    let mut g = character_on_map71(&jar);
+    g.canvas.player_state.truncate(11);
+    assert!(
+        !save_game(&mut g, slot, &VirtualClock::new(1)),
+        "a short player_state must make save_game return false, as Java's catch does"
+    );
+    assert!(
+        !save_slot_exists(&mut g, slot),
+        "the refused save must never have reached flush_save_buffer"
+    );
+
+    // (b) short inventory — the `a[i3][i4]` aaload (G-2).
+    let mut g = character_on_map71(&jar);
+    g.canvas.inventory.truncate(3);
+    assert!(
+        !save_game(&mut g, slot, &VirtualClock::new(1)),
+        "a short inventory must make save_game return false, as Java's catch does"
+    );
+
+    // (c) short quest table — the `s[i5]` aaload (G-2).
+    let mut g = character_on_map71(&jar);
+    g.canvas.quest_table.truncate(10);
+    assert!(
+        !save_game(&mut g, slot, &VirtualClock::new(1)),
+        "a short quest_table must make save_game return false, as Java's catch does"
+    );
+}

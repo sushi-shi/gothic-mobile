@@ -1,0 +1,210 @@
+# AST-crosswalk findings
+
+The three-AST crosswalk (`just port-method-audit-check`) forces every executable
+node of a reviewed body — baseline bytecode, canonical named Java, and the Rust
+transliteration — into an explicit pairing or a categorized one-sided
+adaptation. This file is the durable log of what that exhaustiveness surfaced:
+every bug, with the exact node discrepancy, why it is wrong, the fix, and a
+generalized lesson for future J2ME→Rust ports (feed these into the shared
+playbook's bug taxonomy). Adaptations that are *not* bugs but erase or reshape
+nodes are logged too, so the next reader knows they were seen and judged.
+
+Conventions: findings are `G-<n>` (genuine divergences), adaptations `A-<n>`
+(reviewed, deliberate). Each finding names the obfuscated member and the
+canonical name from `java/reconstruction/symbols.toml`.
+
+---
+
+## G-1 — `c.e:(I)Z` `save_game`: unchecked `w[11]` panics where Java's catch returns false
+
+**Node discrepancy.** Java: `if (player_state[11] == -1)` is an `iaload` inside
+the method's whole-body `try { … } catch (Exception) { …; return false; }`
+(exception table `0..215 -> 218`). A short or unpositioned `player_state`
+throws `ArrayIndexOutOfBoundsException` into that catch and the save reports
+`false`. Rust: `g.canvas.player_state[11]` — a direct `Index` node with no
+`JavaError` path — **panicked** instead.
+
+**Why it is reachable.** `load_game` (`c.d`) restores whatever array lengths
+the RMS record carries, with no clamp (correct, R10). A malformed or hostile
+record therefore installs a short `player_state`; the next save must refuse
+(`false`), not crash the process.
+
+**Fix.** Checked access returning
+`JavaError::ArrayIndexOutOfBounds` into the same caught arm
+(`transliteration/crates/gothic-game-xlat/src/campaign_save.rs`), with the
+red-first regression test
+`save_on_short_tables_is_rejected_without_panicking` in
+`tests/save_load.rs` (proven to panic before the fix).
+
+**Lesson (for future ports).** In a J2ME body, *the try/catch boundary is part
+of the method's semantics and every array access inside it is a guarded
+operation*. When transliterating, enumerate the throwing ops from the
+**bytecode** (`iaload`/`aaload`/`baload`/`arraylength`/`invoke*` on possibly
+null refs), not from the happy path: each one needs a checked path to the same
+catch. A port that checks only the accesses the *author remembered* will pass
+every happy-path oracle and still crash on the first malformed save.
+
+## G-2 — `c.e:(I)Z` `save_game`: unchecked `a[i3][i4]` / `s[i5]` loop loads panic where Java's catch returns false
+
+**Node discrepancy.** Java: the `6x15` inventory loop's
+`write_int_array(inventory[category][item])` and the 19-row quest loop's
+`write_int_array(quest_table[category])` are `aaload`s inside the same
+whole-body catch as G-1. Rust: `g.canvas.inventory[i3][i4].clone()` and
+`g.canvas.quest_table[i5].clone()` — direct `Index` nodes, panic on a short
+table.
+
+**Why it is wrong.** Same reachability as G-1: the loop bounds are the
+constants 6/15/19 while the table lengths are load-controlled data; Java
+tolerates the mismatch by catching, the port must too.
+
+**Fix + lesson.** As G-1 (same commit, same regression test). Additional
+lesson: *fixed-bound loops over data-length arrays are a divergence hotspot* —
+the loop constant comes from the code, the array length from persisted data,
+and only the exception boundary reconciles them.
+
+## G-3 — `c.e:(I)Z` doc comment asserted a single throwing op; the crosswalk disproved it
+
+**Discrepancy.** The Rust body's documentation claimed "The only op that can
+throw is the spawn fix-up's `b[0][3]`/`b[0][4]` access". The bytecode's
+exception range covers the *whole* body, and G-1/G-2 are counterexamples that
+were sitting behind that comment.
+
+**Fix.** Comment rewritten to enumerate the real throw sites.
+
+**Lesson.** A prose claim about exception behavior in a transliteration is a
+*review artifact, not evidence*. The crosswalk's rule — every node paired, the
+catch's coverage read off the exception table — is what actually verifies it.
+Write the claim after the node walk, not before.
+
+## G-4 — `c.g:([II)V` `run_script_action`: opcode 81 decoded short+i24 instead of byte+i24 — a script-PC desync
+
+**Node discrepancy.** The bytecode's operand-decode tableswitch sends opcode 81
+(quest-objective COMPLETE) to its own target whose first read is `baload;
+istore 6` — ONE byte for `n4` — followed by the 3-byte i24 for `n5`. The Rust
+decode grouped `50 | 81` together and read a SHORT for `n4`, consuming five
+operand bytes where the original consumes four.
+
+**Why it is wrong.** The script PC desyncs by one byte after every opcode 81:
+every subsequent opcode of any story script that completes a quest objective
+misparses (silent corruption, not a crash).
+
+**How it survived testing.** The unit test synthesized its opcode-81 script
+bytes to the WRONG layout (`[81, 0, 3, …]` — a short) and passed. The
+reference had been adapted to the candidate — the exact failure mode the
+crosswalk's bytecode anchor exists to catch.
+
+**Fix.** Opcode 81 gets its own decode arm (byte + i24) and the test now
+encodes the real form (`[81, 3, 0, 0, 8]`).
+
+**Lesson.** *Never trust a decode-table grouping without reading the switch
+targets in the bytecode* — decompilers and porters both love to merge cases
+that look similar, and an operand-width error is invisible to any test whose
+fixtures were written from the port instead of from the original data. When a
+VM's operand widths are ported, generate at least one fixture from a REAL
+script blob, not from hand-rolled bytes.
+
+## G-5 — `c.g:([II)V`: the dispatch default is a silent one-byte no-op; the Rust catch-all panicked
+
+**Node discrepancy.** The original dispatch `tableswitch`'s default target is
+the loop tail: an opcode with no arm consumes its byte and does nothing. The
+Rust `_ =>` arm called the `unimplemented!` boundary — conflating the five
+real-but-unported opcodes (52/54/55/66/76, which SHOULD fail loud until
+ported) with retail's silent no-op for junk opcodes.
+
+**Fix.** The boundary panic now names exactly `52 | 54 | 55 | 66 | 76`;
+`_ => {}` is the faithful retail no-op.
+
+**Lesson.** In a switch-based VM, *the default arm is real behavior* — read it
+off the exception table/switch targets, never assume "unknown = error". Keep
+"unported subsystem" and "original no-op" as two distinct, separately named
+categories.
+
+## G-6 — one static `c.Q:I` split into two unsynchronized Rust owners (R4)
+
+**Node discrepancy.** `javap -p c.class` shows exactly ONE scalar
+`public static int Q` (jadx `f253Q`). Its writers/readers: trigger-script
+opcode 75 (`Q = n4`, the quest-marker destination area), the HUD action bar
+(`Q >= 0` + `HG.a(315 + Q)`), the `Y` input handler's `a(45)`/`a(65)`
+pending-teleport arms, `build_level`'s tail and `<clinit>` (`Q = -1`). The
+Rust held it as TWO fields — `hud_action_id` (opcode 75 + HUD) and
+`pending_teleport` (input + build tail) — each documented as "distinct from"
+the other.
+
+**Why it is wrong.** Opcode 75's marker write never armed the teleport arms
+(the quest-marker teleport was inert), and a map load reset only the teleport
+half, leaving a stale HUD action id — two owners drifting through disjoint
+write paths.
+
+**Fix.** Merged into the single `hud_action_id` owner (the symbols.toml name);
+the field doc now enumerates every role.
+
+**Lesson.** *Obfuscated single-letter fields collide; disambiguate by
+descriptor from `javap`, and count the fields.* When two behavioral homes for
+"different" fields share an obf letter AND a descriptor, they are one field —
+make the split impossible by resolving every `(obf, descriptor)` against the
+class's real field table before inventing a second owner.
+
+## G-7 — `finish_build_level`'s `c.r()` collapsed to a no-op while its port sat orphaned
+
+**Node discrepancy.** The load tail calls `c.r()` —
+`compute_conversation_region`, ported in `canvas.rs` — but the Rust
+`finish_build_level` rendered that step as a `build_hud` no-op stub, and the
+ported function had ZERO callers. Every live conversation ran with a 0x0
+text region at (0,0) while a correct implementation sat unreachable.
+
+**Fix.** The load tail now calls `compute_conversation_region`; the live
+build test carries the boot-state `sprite_meta` the real path guarantees.
+
+**Lesson.** *A correct orphan is still a defect* (the reachability rule):
+whenever a body is ported, grep the collapsed/no-op stubs for its obf id — the
+call site may already exist under a placeholder name. A per-function
+reachability gate (as in the sibling project) turns this class of bug into a
+red build.
+
+---
+
+## Verified clean (crosswalked, no divergence — recorded so the review is durable)
+
+* `c.o:(I)Z` `save_slot_exists`, the nine `HG` RMS/stream primitives
+  (`m`/`e`/`h`/`b`/`a([I)`/`c`/`a(I)[B`/`a(I[B)I`/`d`) — the whole save
+  transport layer matches node for node (adaptations A-2/A-3 below).
+* `c.a:(II)I` `item_count`, `c.b:(I[I)Z` `inventory_has_room`,
+  `c.a:(II)V` `take_item` — the inventory query/take trio matches, including
+  category 2's first-match stack semantics and the silent under-count return.
+* `a.c:(II)V` `build_level` — the driver's order, progress ladder (with its
+  doubled stores), grid preset, occupancy staging over the array dims, and the
+  region-music switch all match (G-6/G-7 were found in its tail's callees).
+
+---
+
+## Reviewed adaptations (not bugs, but they erase or reshape nodes)
+
+### A-1 — `c.d:(I)Z` `load_game`: `new int[6][15][]` null rows become empty Vecs
+
+Java's fresh jagged arrays hold `null` rows until each wire read fills them; a
+failed load leaves the unfilled rows `null`. The Rust owners
+(`Vec<Vec<Vec<i32>>>`) cannot hold null, so unfilled rows are empty Vecs. The
+difference is observable only *after* a failed (returned `false`) load, and
+every later Java use of a null row would NPE where Rust sees `len == 0`.
+Accepted as the project-wide "no null arrays" representation; the crosswalk
+records it per body instead of letting it pass silently.
+
+### A-2 — `HG` stream pairs collapse to one owner plus a unit marker
+
+Java holds four handles (`ByteArrayOutputStream`+`DataOutputStream`,
+`ByteArrayInputStream`+`DataInputStream`); the Rust shell owns one
+`ByteSink`/`ByteSource` plus `save_out`/`load_in` unit markers so the
+null-ness of every handle stays observable (`begin_save_buffer`'s
+create-once-else-reset branches survive node for node).
+
+### A-3 — RMS `closeRecordStore` and its try/catch erase against the in-memory store model
+
+The transliteration's `RecordStore` model (`rms.rs`) has no open/close state
+and its `open(create=true)` cannot fail, so Java's close calls, the
+close-guarding `store != null` checks, and the `RecordStoreNotFoundException`
+/ `Exception` handlers around them erase. The *ordering* facts that survive
+those erasures are preserved and crosswalked explicitly: `write_save_record`'s
+placeholder-cleanup (`delete_save_slot`) still runs only after the store
+interaction completes, and `read_save_record` still returns bytes even when
+the close would have failed. If a real MIDP RMS backend ever replaces the
+model, these erased nodes are the checklist of behavior to restore.

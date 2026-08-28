@@ -49,6 +49,37 @@ symbols:
 symbols-canfail:
     python3 tools/java/validate_symbols.py --self-test
 
+# --- Canonical named Java (java/src/main/java) --------------------------------
+
+# Type-check the canonical named-Java reconstruction against the Java ME stubs.
+java-typecheck:
+    python3 tools/java/compile_named_java.py
+
+# Compile the canonical classes and package a deterministic, stub-free JAR.
+java-build:
+    python3 tools/java/compile_named_java.py --jar target/java/gothic-java.jar
+
+# --- AST-crosswalk method audit (Phase 3) -------------------------------------
+
+# Compare reviewed Java/Rust bodies through complete AST node crosswalks:
+# baseline bytecode (authority) + javac AST of the canonical named Java +
+# syn AST of the Rust, all hash-locked. Findings: docs/CROSSWALK_FINDINGS.md.
+port-method-audit-check:
+    python3 tools/transliteration/validate_port_method_audit.py
+
+# Prove the crosswalk gate can fail (rulebook R3): perturbed hashes/coverage go
+# red on the live validator, and a one-operator source drift breaks its digest.
+port-method-audit-canfail:
+    python3 tools/transliteration/validate_port_method_audit.py --self-test
+
+# List the bytecode bodies not yet crosswalked.
+port-method-audit-pending:
+    python3 tools/transliteration/validate_port_method_audit.py --list-pending
+
+# List gothic-game-xlat production functions without full semantic AST coverage.
+port-rust-function-audit:
+    python3 tools/transliteration/validate_port_method_audit.py --list-unmapped-rust
+
 # --- Corpus classification (Phase 1) -----------------------------------------
 
 # Fingerprint the official builds' Java and emit class inventory/deltas.
@@ -126,6 +157,9 @@ check:
     just numeric-shape-canfail
     just symbols
     just symbols-canfail
+    just java-typecheck
+    just port-method-audit-check
+    just port-method-audit-canfail
     python3 -m unittest discover -s tools/tests
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings

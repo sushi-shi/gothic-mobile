@@ -498,8 +498,8 @@ fn world_case6_input(g: &mut Game) {
     if is_action(g, 45) {
         // Menu / inventory open (soft-menu key). Both sub-arms reach the unported
         // level-load thread / menu-action dispatch.
-        if g.canvas.pending_teleport >= 0 {
-            input_boundary!("Y case6 a(45): resume level-load thread (f253Q teleport)");
+        if g.canvas.hud_action_id >= 0 {
+            input_boundary!("Y case6 a(45): resume level-load thread (Q teleport)");
         } else if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
             input_boundary!("Y case6 a(45): open in-game menu (m27g(18))");
         }
@@ -543,8 +543,8 @@ fn world_case6_input(g: &mut Game) {
             g.canvas.map_overlay_open = true;
             input_boundary!("Y case6 a(95): open map/quest overlay (c.f())");
         }
-    } else if g.canvas.pending_teleport >= 0 {
-        input_boundary!("Y case6 a(65) fire: resume level-load thread (f253Q teleport)");
+    } else if g.canvas.hud_action_id >= 0 {
+        input_boundary!("Y case6 a(65) fire: resume level-load thread (Q teleport)");
     } else {
         // a(65) fire with no teleport pending: the use/interact arm — the `f148b`
         // interaction switch (combat / pickup / dialogue / container) reaches deep

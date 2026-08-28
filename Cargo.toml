@@ -7,6 +7,7 @@ members = [
     "transliteration/crates/gothic-jvm",
     "transliteration/crates/gothic-me",
     "transliteration/crates/gothic-game-xlat",
+    "transliteration/tools/gothic-ast-audit",
     "apps/gothic-linux",
 ]
 
@@ -40,6 +41,10 @@ sha2 = "0.10"
 # smoke never opens a window, so no display is required to test the game logic.
 winit = "0.30"
 softbuffer = "0.4"
+# AST-crosswalk audit tool (transliteration/tools/gothic-ast-audit): `syn`
+# parses production Rust and `quote` serializes complete items so the manual
+# Java/Rust method audit hashes real ASTs, not source text.
+syn = { version = "3", features = ["full", "visit"] }
 
 [profile.release]
 opt-level = 3

@@ -57,6 +57,8 @@ house rule from commit 1:
 
 | Sprite `/i` seek oracle | `cargo test -p gothic-game-xlat --test sprite_oracle` | perturb `gothic-formats::pack::ImagePack` → red (independent side) |
 | `.mdl` model oracle | `cargo test -p gothic-game-xlat --test model_oracle` | perturb `gothic-formats::mdl` `part_count` → red (independent side) |
+| Canonical named-Java typecheck | `just java-typecheck` | javac fails on any ill-formed canonical source (compiler as gate) |
+| AST-crosswalk method audit | `just port-method-audit-check` | `just port-method-audit-canfail` — five manifest perturbations red on the live validator, plus one-operator Rust and canonical-Java source drifts breaking their locked digests; findings log: `docs/CROSSWALK_FINDINGS.md` |
 | Live gameplay/render gates | `cargo test --workspace` (`game_loop_live`, `camera_follow_live`, `hud_live`, `first_ingame_creatures`/`_player`, `menu_text`, `menu_input`, `message_box`, `conversation`, `level_build`, `sound_ticker`) | each ships its own perturbation/caused-by control; all drive the real `main_loop_tick`/paint path; audited SOLID (see GATE_AUDIT.md) |
 
 New gates append a row here and a can-fail proof beside them. The whole gate/oracle

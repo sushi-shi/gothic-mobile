@@ -1,0 +1,1441 @@
+package defpackage;
+
+import com.nokia.mid.ui.FullCanvas;
+import javax.microedition.lcdui.Graphics;
+
+/**
+ * The game engine — obfuscated class {@code c} of the {@code handygames_en_v10}
+ * baseline.
+ *
+ * <p>The original class extends {@code com.nokia.mid.ui.FullCanvas}, implements
+ * {@code Runnable}, and owns the ~110ms game loop, the state machine, the
+ * tile/sprite/model renderer, key input, the entity/AI/combat simulation, and
+ * the campaign-save serialization. This canonical source is recovered
+ * incrementally from the baseline bytecode (the authority) with the jadx/CFR
+ * decompiles as drafting aids; every member name comes from the reviewed ledger
+ * {@code java/reconstruction/symbols.toml} and is written verbatim (snake_case)
+ * so ledger, Java, and Rust share one name per member.
+ *
+ * <p>Recovered so far: the campaign-save wire (save/load/exists) and the
+ * constructor. Members marked {@code NOT YET RECOVERED} exist in the original;
+ * only their bodies are still pending review.
+ */
+public final class GameCanvas extends FullCanvas implements Runnable {
+
+    // -----------------------------------------------------------------------
+    // Lifecycle singletons.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.a:LHG;} — back-reference to the application shell. */
+    public static GameShell shell;
+
+    /** {@code c.aC:I} — the canvas width captured at construction. */
+    public static int screen_width;
+
+    /** {@code c.l:I} — the canvas height captured at construction. */
+    public static int screen_height;
+
+    // -----------------------------------------------------------------------
+    // The campaign-save wire — every owner below rides the save record whole,
+    // in the exact order save_game writes them.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.w:[I} — the player-state array (position, health, flags, ...). */
+    public static int[] player_state;
+
+    /** {@code c.D:[I} — campaign progress bitmask. */
+    public static int[] progress_mask_D;
+
+    /** {@code c.n:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_n;
+
+    /** {@code c.O:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_o;
+
+    /** {@code c.K:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_k;
+
+    /** {@code c.s:[I} — enemies-killed bitmask. */
+    public static int[] enemies_killed_mask;
+
+    /** {@code c.t:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_t;
+
+    /** {@code c.M:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_m;
+
+    /** {@code c.J:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_j;
+
+    /** {@code c.p:[I} — per-level campaign bitmask. */
+    public static int[] level_bitmask_p;
+
+    /** {@code c.a:[[[I} — the inventory: [6 categories][15 slots] of item stacks. */
+    public static int[][][] inventory;
+
+    /** {@code c.s:[[I} — the quest table: 19 quest records. */
+    public static int[][] quest_table;
+
+    /** {@code c.b:[[B} — the level placement blobs (spawn points and entity placement). */
+    public static byte[][] placement_blobs;
+
+    /** {@code c.d:J} — the autosave (slot 3) timestamp. */
+    public static long save_time_slot3;
+
+    /** {@code c.a:J} — the manual-save timestamp. */
+    public static long save_time_slot2;
+
+    // -----------------------------------------------------------------------
+    // The trigger byte-script interpreter's world (opcode dispatch surface).
+    // -----------------------------------------------------------------------
+
+    /** {@code c.t:[[I} — the trigger table; row {@code [1]} arms/disarms a trigger. */
+    public static int[][] triggers;
+
+    /** {@code c.k:[[I} — the four active-script slots: their cells are the VM registers. */
+    public static int[][] active_scripts;
+
+    /** {@code c.q:[[I} — runtime NPC/creature records. */
+    public static int[][] npc_entities;
+
+    /** {@code c.S:[I} — the tile render grid; non-null only while a map is live. */
+    public static int[] tile_render;
+
+    /** {@code c.a:Lb;} — the level-load task the map-teleport opcode starts. */
+    public static LevelLoadTask load_task;
+
+    /** {@code c.e:I} — the live counted-actor tally the spawn/despawn sound tails keep. */
+    public static int active_enemy_count;
+
+    /** {@code c.ad:I} — the region music track id. */
+    public static int region_music_track;
+
+    /**
+     * {@code c.o:Z} — a script gate the interpreter raises on a wait (opcode 1) and at
+     * script end, and the conversation setup (opcode 50) lowers. Behavioral name (low
+     * confidence, mirrored from the Rust owner; deliberately not in symbols.toml yet).
+     */
+    public static boolean script_gate_o;
+
+    /** {@code c.p:Z} — the scripted input lock, dropped at script end. Behavioral name (low). */
+    public static boolean scripted_input_lock;
+
+    /** {@code c.h:I} — script global variable 0 (opcodes 33/34/35). Behavioral name (low). */
+    public static int script_global_h;
+
+    /** {@code c.B:I} — script global variable 1. Behavioral name (low). */
+    public static int script_global_b;
+
+    /** {@code c.N:I} — script global variable 2. Behavioral name (low). */
+    public static int script_global_n;
+
+    /** {@code c.ak:I} — script global variable 3. Behavioral name (low). */
+    public static int script_global_ak;
+
+    /** {@code c.A:I} — script global variable 4. Behavioral name (low). */
+    public static int script_global_a;
+
+    /** {@code c.n:I} — the conversation speaker's name text id; -1 at script end. */
+    public static int conversation_name_id;
+
+    /** {@code c.n:Z} — the world redraw flag the door-consume opcode raises. */
+    public static boolean world_flag_n;
+
+    /** {@code c.az:I} — the selected conversation choice (opcode 51 branches on it). */
+    public static int conversation_choice_index;
+
+    /** {@code c.z:[I} — the blocked travel-confirm script's registers (resumed by menu OK). */
+    public static int[] travel_resume_regs;
+
+    /** {@code c.g:I} — the blocked travel-confirm script's slot index. */
+    public static int travel_resume_slot;
+
+    /** {@code c.Q:I} — the quest-marker destination area (the HUD action id). */
+    public static int hud_action_id;
+
+    /** {@code c.ax:I} — the quest-marker icon. */
+    public static int quest_marker_icon;
+
+    /** {@code c.Y:I} — the quest-marker teleport spawn X. */
+    public static int quest_marker_spawn_x;
+
+    /** {@code c.aw:I} — the quest-marker teleport spawn Y. */
+    public static int quest_marker_spawn_y;
+
+    /** {@code c.ah:I} — the LP-training opcode 54's restart PC (55 jumps back to it). */
+    public static int script_scratch_ah;
+
+    /** {@code c.r:[[I} — the 7-column {@code def_r} table ({@code a.q} fills it). */
+    public static int[][] def_r;
+
+    // The LP-training statics (opcodes 54/55). Behavioral names, LOW confidence —
+    // this subsystem is still a recorded boundary in the Rust; the names mirror the
+    // mechanical roles visible in these two opcodes only.
+
+    /** {@code c.at:I} — the training-menu outcome (-1 pending / 0 repeat-done / 1 no LP / 2 no cost item). */
+    public static int training_outcome_at;
+
+    /** {@code c.av:I} — the trained stat selector ({@code player_stat} argument). */
+    public static int training_stat_av;
+
+    /** {@code c.aq:I} — the per-tier cost factor of the training's item/gold price. */
+    public static int training_item_factor_aq;
+
+    /** {@code c.ac:I} — the training tier (1/2/3/4) derived from the current stat. */
+    public static int training_tier_ac;
+
+    /** {@code c.m:I} — how many training options opcode 54 appended. */
+    public static int training_option_count_m;
+
+    /** {@code c.v:I} — the cost item id ({@code <= 0} means the price is gold). */
+    public static int training_cost_item_v;
+
+    /** {@code c.w:Z} — set when 55 just charged a training step; 54 re-opens with prompt 472. */
+    public static boolean training_just_paid_w;
+
+    /** {@code c.an:I} — the training conversation's speaker/source id. */
+    public static int training_speaker_an;
+
+    // -----------------------------------------------------------------------
+    // Construction.
+    // -----------------------------------------------------------------------
+
+    /**
+     * {@code c.<init>:(LHG;)V} — {@code construct_canvas}. Capture the shell
+     * back-reference and the full-screen canvas extent.
+     */
+    public GameCanvas(GameShell hg) {
+        shell = hg;
+        screen_width = getWidth();
+        screen_height = getHeight();
+    }
+
+    // -----------------------------------------------------------------------
+    // Campaign save/load.
+    // -----------------------------------------------------------------------
+
+    /**
+     * {@code c.e:(I)Z} — {@code save_game}. Serialize the whole campaign into
+     * save slot {@code slot}'s RMS record and report whether it committed.
+     * Slot 3 is the autosave (timestamp {@link #save_time_slot3}); every other
+     * slot stamps {@link #save_time_slot2}.
+     *
+     * <p>Before the owners are written, a {@code player_state[11] == -1} spawn
+     * marker is resolved to a concrete position packed from placement blob 0's
+     * bytes 3 (low 16 bits) and 4 (high 16 bits). Both the try tail and the
+     * whole-body {@code catch (Exception)} null all four shell stream handles;
+     * the catch returns {@code false}, the tail {@code true}.
+     */
+    public static boolean save_game(int slot) {
+        try {
+            int category;
+            GameShell.begin_save_buffer();
+            if (slot == 3) {
+                save_time_slot3 = System.currentTimeMillis();
+                GameShell.save_out.writeLong(save_time_slot3);
+            } else {
+                save_time_slot2 = System.currentTimeMillis();
+                GameShell.save_out.writeLong(save_time_slot2);
+            }
+            if (player_state[11] == -1) {
+                player_state[11] = 0;
+                player_state[0] =
+                        (short) placement_blobs[0][3] & 0xFFFF
+                                | (short) placement_blobs[0][4] << 16 & 0xFFFF0000;
+            }
+            GameShell.write_int_array(player_state);
+            GameShell.write_int_array(progress_mask_D);
+            GameShell.write_int_array(level_bitmask_n);
+            GameShell.write_int_array(level_bitmask_o);
+            GameShell.write_int_array(level_bitmask_k);
+            GameShell.write_int_array(enemies_killed_mask);
+            GameShell.write_int_array(level_bitmask_t);
+            GameShell.write_int_array(level_bitmask_m);
+            GameShell.write_int_array(level_bitmask_j);
+            GameShell.write_int_array(level_bitmask_p);
+            for (category = 0; category < 6; ++category) {
+                for (int item = 0; item < 15; ++item) {
+                    GameShell.write_int_array(inventory[category][item]);
+                }
+            }
+            for (category = 0; category < 19; ++category) {
+                GameShell.write_int_array(quest_table[category]);
+            }
+            GameShell.flush_save_buffer(slot);
+        } catch (Exception exception) {
+            GameShell.save_buffer = null;
+            GameShell.save_out = null;
+            GameShell.load_buffer = null;
+            GameShell.load_in = null;
+            return false;
+        }
+        GameShell.save_buffer = null;
+        GameShell.save_out = null;
+        GameShell.load_buffer = null;
+        GameShell.load_in = null;
+        return true;
+    }
+
+    /**
+     * {@code c.d:(I)Z} — {@code load_game}. Restore the campaign from save
+     * slot {@code slot}'s RMS record, assigning every owner in the exact order
+     * {@link #save_game} wrote it, and report whether the restore completed.
+     *
+     * <p>A slot whose record store does not open returns {@code false} without
+     * touching anything. Otherwise the reads assign their owners as they go, so
+     * a malformed record leaves the already-read owners overwritten — the
+     * original's behavior, faithfully kept. Both the try tail and the
+     * whole-body {@code catch (Exception)} null all four shell stream handles.
+     */
+    public static boolean load_game(int slot) {
+        if (save_slot_exists(slot)) {
+            try {
+                int category;
+                GameShell.begin_load_buffer(slot);
+                GameShell.load_in.readLong();
+                player_state = GameShell.read_int_array();
+                progress_mask_D = GameShell.read_int_array();
+                level_bitmask_n = GameShell.read_int_array();
+                level_bitmask_o = GameShell.read_int_array();
+                level_bitmask_k = GameShell.read_int_array();
+                enemies_killed_mask = GameShell.read_int_array();
+                level_bitmask_t = GameShell.read_int_array();
+                level_bitmask_m = GameShell.read_int_array();
+                level_bitmask_j = GameShell.read_int_array();
+                level_bitmask_p = GameShell.read_int_array();
+                inventory = new int[6][15][];
+                for (category = 0; category < 6; ++category) {
+                    for (int item = 0; item < 15; ++item) {
+                        inventory[category][item] = GameShell.read_int_array();
+                    }
+                }
+                quest_table = new int[19][];
+                for (category = 0; category < 19; ++category) {
+                    quest_table[category] = GameShell.read_int_array();
+                }
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+                return true;
+            } catch (Exception exception) {
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code c.o:(I)Z} — {@code save_slot_exists}. A bare delegate to
+     * {@link GameShell#save_slot_openable}: true when the slot's record store
+     * opens (i.e. the slot exists).
+     */
+    public static boolean save_slot_exists(int slot) {
+        return GameShell.save_slot_openable(slot);
+    }
+
+    // -----------------------------------------------------------------------
+    // The trigger byte-script interpreter.
+    // -----------------------------------------------------------------------
+
+    /**
+     * {@code c.g:([II)V} — {@code run_script_action}: the per-trigger byte-script
+     * interpreter, a tiny stack machine driving the story beats. It executes the
+     * byte-script {@code placement_blobs[slot_regs[2]]} for the armed
+     * active-script slot {@code slot_regs} (= {@code active_scripts[slot]}),
+     * stepping opcodes until it yields (a wait / dialogue / conversation blocks
+     * the slot) or runs off the end of the script.
+     *
+     * <p>The slot's own cells are its registers: {@code [3]} the PC, {@code [4]}
+     * the pending opcode, {@code [5..8]} the decoded operands, {@code [9]} the
+     * evaluation-stack pointer (the stack lives in the same array, base 16).
+     * Each step first DECODES the opcode's operands, then EXECUTES it. On a
+     * yield only {@code [3..6]} are written back — the stack pointer is NOT
+     * persisted, so any net push/pop across a yield is deliberately lost (it
+     * re-reads {@code [9]} on the next entry, exactly as the original does).
+     * {@code [0] == 2} at the loop top means the slot is blocked on a modal.
+     */
+    public static void run_script_action(int[] slot_regs, int slot) {
+        int[] trigger = triggers[slot_regs[1]];
+        byte[] script = placement_blobs[slot_regs[2]];
+        int pc = slot_regs[3];
+        int opcode = slot_regs[4];
+        int op1 = slot_regs[5];
+        int op2 = slot_regs[6];
+        int op3 = slot_regs[7];
+        int op4 = slot_regs[8];
+        int sp = slot_regs[9];
+        boolean ended = false;
+        boolean yielded = false;
+        do {
+            if (slot_regs[0] == 2) {
+                return;
+            }
+            if (opcode == 0) {
+                if (pc >= script.length) {
+                    ended = true;
+                    break;
+                }
+                opcode = script[pc++];
+                switch (opcode) {
+                    case 1:
+                    case 4:
+                    case 5:
+                    case 33:
+                    case 46:
+                    case 72:
+                    case 73: {
+                        op1 = script[pc++];
+                        break;
+                    }
+                    case 17:
+                    case 18:
+                    case 19:
+                    case 27: {
+                        op1 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 48: {
+                        op1 = script[pc++];
+                        break;
+                    }
+                    case 20:
+                    case 21:
+                    case 22: {
+                        op1 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op2 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 2: {
+                        op1 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op2 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op3 = script[pc++];
+                        break;
+                    }
+                    case 34:
+                    case 35: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        break;
+                    }
+                    case 54: {
+                        script_scratch_ah = pc - 1;
+                        op1 = script[pc++];
+                        op2 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op3 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 51: {
+                        op1 = script[pc++];
+                        op2 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 40: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        break;
+                    }
+                    case 39: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        break;
+                    }
+                    case 41:
+                    case 45: {
+                        op1 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op2 = script[pc++];
+                        op3 = script[pc++];
+                        break;
+                    }
+                    case 49: {
+                        op1 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 50: {
+                        op1 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op2 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 53: {
+                        op1 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 44: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        op3 = script[pc++];
+                        op4 = script[pc++];
+                        break;
+                    }
+                    case 42:
+                    case 43:
+                    case 74: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        op3 = script[pc++];
+                        break;
+                    }
+                    case 36:
+                    case 37:
+                    case 38: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        break;
+                    }
+                    case 64:
+                    case 65: {
+                        op1 = script[pc++];
+                        op2 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 47:
+                    case 66:
+                    case 67: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        break;
+                    }
+                    case 68:
+                    case 69: {
+                        op1 = script[pc++];
+                        op2 = script[pc++];
+                        op3 = script[pc++];
+                        break;
+                    }
+                    case 81: {
+                        op1 = script[pc++];
+                        op2 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        break;
+                    }
+                    case 80: {
+                        op1 = script[pc++];
+                        op2 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op3 = script[pc++] << 16 & 0xFF0000
+                                | (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op4 = script[pc++];
+                        break;
+                    }
+                    case 75: {
+                        op1 = script[pc++];
+                        op2 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op3 = script[pc++];
+                        op4 = script[pc++];
+                        break;
+                    }
+                    case 55: {
+                        op1 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op2 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                        op3 = (short) (script[pc++] << 8 & 0xFF00 | script[pc++] & 0xFF);
+                    }
+                }
+            }
+            boolean consumed = true;
+            switch (opcode) {
+                case 1: {
+                    // wait one frame per remaining count; raise the input gate.
+                    if (--op1 < 0) break;
+                    consumed = false;
+                    yielded = true;
+                    script_gate_o = true;
+                    break;
+                }
+                case 17: {
+                    pc = op1;
+                    break;
+                }
+                case 18: {
+                    if (slot_regs[--sp] == 0) break;
+                    pc = op1;
+                    break;
+                }
+                case 19: {
+                    if (slot_regs[--sp] != 0) break;
+                    pc = op1;
+                    break;
+                }
+                case 20: {
+                    if (slot_regs[--sp] >= op1) break;
+                    pc = op2;
+                    break;
+                }
+                case 21: {
+                    if (slot_regs[--sp] <= op1) break;
+                    pc = op2;
+                    break;
+                }
+                case 22: {
+                    if (slot_regs[--sp] != op1) break;
+                    pc = op2;
+                    break;
+                }
+                case 23: {
+                    if (slot_regs[--sp] == op1) break;
+                    pc = op2;
+                    break;
+                }
+                case 51: {
+                    // conversation-choice branch: jump when the selection == op1.
+                    if (conversation_choice_index != op1) break;
+                    pc = op2;
+                    break;
+                }
+                case 26: {
+                    op1 = slot_regs[--sp];
+                    // deliberate fall-through into 27: pop the other side and compare.
+                }
+                case 27: {
+                    op2 = slot_regs[--sp];
+                    int sign = 0;
+                    if (op2 > op1) {
+                        sign = 1;
+                    } else if (op2 < op1) {
+                        sign = -1;
+                    }
+                    slot_regs[sp++] = sign;
+                    break;
+                }
+                case 33: {
+                    switch (op1) {
+                        case 0: {
+                            slot_regs[sp++] = script_global_h;
+                            break;
+                        }
+                        case 1: {
+                            slot_regs[sp++] = script_global_b;
+                            break;
+                        }
+                        case 2: {
+                            slot_regs[sp++] = script_global_n;
+                            break;
+                        }
+                        case 3: {
+                            slot_regs[sp++] = script_global_ak;
+                            break;
+                        }
+                        case 4: {
+                            slot_regs[sp++] = script_global_a;
+                        }
+                    }
+                    break;
+                }
+                case 34: {
+                    switch (op1) {
+                        case 0: {
+                            script_global_h = op2;
+                            break;
+                        }
+                        case 1: {
+                            script_global_b = op2;
+                            break;
+                        }
+                        case 2: {
+                            script_global_n = op2;
+                            break;
+                        }
+                        case 3: {
+                            script_global_ak = op2;
+                            break;
+                        }
+                        case 4: {
+                            script_global_a = op2;
+                        }
+                    }
+                    break;
+                }
+                case 35: {
+                    switch (op1) {
+                        case 0: {
+                            script_global_h += op2;
+                            break;
+                        }
+                        case 1: {
+                            script_global_b += op2;
+                            break;
+                        }
+                        case 2: {
+                            script_global_n += op2;
+                            break;
+                        }
+                        case 3: {
+                            script_global_ak += op2;
+                            break;
+                        }
+                        case 4: {
+                            script_global_a += op2;
+                        }
+                    }
+                    break;
+                }
+                case 47: {
+                    // consume a type-5 door: record its two mask bits, flag it consumed,
+                    // and re-probe the interaction under the player.
+                    int[] door = resolve_instance(op1, op2);
+                    if ((door[3] & 0x1000) == 0 || (byte) (door[8] & 0xFF) != 5) break;
+                    int mask = World.door_mask_read();
+                    byte bit = (byte) (door[8] >> 8 & 0xFF);
+                    mask |= 1 << bit;
+                    mark_entity_anim_dirty(door, false);
+                    door[3] = door[3] | 0x8000;
+                    register_in_occupancy_grid(door, true);
+                    world_flag_n = true;
+                    World.door_mask_write(mask |= 1 << bit + 1);
+                    probe_interaction(
+                            (short) (player_state[0] & 0xFFFF),
+                            (short) ((player_state[0] & 0xFFFF0000) >> 16));
+                    break;
+                }
+                case 3: {
+                    trigger[1] = 0;
+                    break;
+                }
+                case 4: {
+                    triggers[op1][1] = 0;
+                    break;
+                }
+                case 5: {
+                    triggers[op1][1] = 1;
+                    break;
+                }
+                case 2: {
+                    // pop a message-box dialogue line and block this slot; the menu
+                    // soft-key arms (103/104 yes-no, 105 acknowledge) re-arm it.
+                    set_dialog_context(slot, 0, 0);
+                    slot_regs[0] = 2;
+                    if (op3 == 1) {
+                        show_message_box_localized(op1, op2, 103, 104);
+                    } else {
+                        show_message_box_localized(op1, op2, 105, 105);
+                    }
+                    yielded = true;
+                    break;
+                }
+                case 45: {
+                    // MAP TELEPORT: fire the type-10 leave triggers inline, configure
+                    // the destination load, start the load task, end this script.
+                    dispatch_trigger(10, 0, 0, 0, 0, true);
+                    LevelLoadTask.configure_map_load(GameShell.canvas, op1, op2, op3, false);
+                    new Thread(load_task).start();
+                    ended = true;
+                    break;
+                }
+                case 41: {
+                    // TRAVEL-CONFIRM: stash the teleport target, open the OK/Cancel
+                    // box named after the destination, block, and record this slot as
+                    // the pending travel confirm.
+                    set_dialog_context(op1, op2, op3);
+                    String body = null;
+                    int header_id = 0;
+                    if (player_state[11] == -1) {
+                        body = GameShell.localized_text(85) + " " + GameShell.localized_text(86);
+                        header_id = World.loading_map == 2 ? 435 : 436;
+                    } else if (player_state[11] <= op1) {
+                        body = GameShell.localized_text(84);
+                        header_id = 315 + op1;
+                    } else {
+                        body = GameShell.localized_text(85);
+                        header_id = 315 + player_state[11];
+                    }
+                    show_message_box(body, GameShell.localized_text(header_id), 100, 101);
+                    slot_regs[0] = 2;
+                    travel_resume_regs = slot_regs;
+                    travel_resume_slot = slot;
+                    yielded = true;
+                    break;
+                }
+                case 46: {
+                    player_state[30] = op1;
+                    World.door_facing = op1;
+                    break;
+                }
+                case 48: {
+                    npc_entities[op1][12] = npc_entities[op1][12] & 0xFFFF0000;
+                    npc_entities[op1][12] = npc_entities[op1][12] | 0xFFFF;
+                    break;
+                }
+                case 40: {
+                    // ENTITY DESPAWN: hide, unlink if linked; a counted non-hostile
+                    // 0x20 actor decrements the tally and may restore region music.
+                    int[] gone = resolve_instance(op1, op2);
+                    gone[3] = gone[3] | 0x10000;
+                    if ((gone[3] & 2) != 0) {
+                        World.unlink_entity(gone);
+                    }
+                    if ((gone[3] & 0x20) == 0
+                            || entity_def_type_is_hostile((short) ((gone[2] & 0xFFFF0000) >> 16))
+                            || --active_enemy_count > 0
+                            || GameShell.sound_state(region_music_track) == 0) break;
+                    GameShell.stop_all_sounds();
+                    GameShell.request_sound(region_music_track);
+                    break;
+                }
+                case 39: {
+                    // ENTITY SPAWN: un-hide and link — unless a story-progress mask
+                    // says this instance was already consumed; a counted non-hostile
+                    // 0x20 actor bumps the tally and may start the battle sound.
+                    int flags;
+                    int area;
+                    int bit;
+                    int[] born = resolve_instance(op1, op2);
+                    int[] descriptor = entity_descriptor(born);
+                    int spawn = 1;
+                    if (descriptor != null && player_state[11] >= 0) {
+                        flags = born[3];
+                        area = player_state[11];
+                        bit = (short) ((born[2] & 0xFFFF0000) >> 16);
+                        if ((flags & 0x80) != 0 && (level_bitmask_m[area] & 1 << bit) != 0
+                                || (flags & 0x40) != 0 && (level_bitmask_t[area] & 1 << bit) != 0
+                                || (flags & 0x20) != 0 && (enemies_killed_mask[area] & 1 << bit) != 0
+                                || (flags & 0x100) != 0 && (level_bitmask_o[area] & 1 << bit) != 0
+                                || (flags & 0x200) != 0 && (level_bitmask_k[area] & 1 << bit) != 0
+                                || (flags & 0x400) != 0 && (level_bitmask_p[area] & 1 << bit) != 0
+                                || (flags & 0x2000) != 0 && (level_bitmask_j[area] & 1 << bit) != 0) {
+                            spawn = 0;
+                        }
+                    }
+                    if (spawn != 0) {
+                        born[3] = born[3] & 0xFFFEFFFF;
+                        if ((born[3] & 2) == 0) {
+                            World.link_entity(born);
+                        }
+                    }
+                    if ((born[3] & 0x20) == 0
+                            || entity_def_type_is_hostile((short) ((born[2] & 0xFFFF0000) >> 16))) break;
+                    ++active_enemy_count;
+                    if (GameShell.sound_state(2) == 0) break;
+                    GameShell.stop_all_sounds();
+                    GameShell.request_sound(2);
+                    break;
+                }
+                case 49: {
+                    choice_append(op1);
+                    break;
+                }
+                case 53: {
+                    conversation_name_id = op1;
+                    break;
+                }
+                case 50: {
+                    start_conversation(op1, op2, slot_regs);
+                    script_gate_o = false;
+                    yielded = true;
+                    break;
+                }
+                case 74: {
+                    // On-map: the col-13 0x20000 order bit + a cleared col-20 low short.
+                    // Off-map: the immediate reposition + type-14 trigger scan. NO
+                    // break — the original falls through into case 42's body, so the
+                    // 42 action ALWAYS runs after (doubling the off-map reposition).
+                    if (tile_render != null) {
+                        npc_entities[op1][13] = npc_entities[op1][13] | 0x20000;
+                        npc_entities[op1][20] = npc_entities[op1][20] & 0xFFFF0000;
+                        npc_entities[op1][20] = npc_entities[op1][20] | 0xFFFF;
+                    } else {
+                        reposition_npc(op1, op2, op3);
+                        dispatch_trigger(14, op1, op2, op3, 0, false);
+                    }
+                    // deliberate fall-through into case 42
+                }
+                case 42: {
+                    if (tile_render != null) {
+                        npc_entities[op1][22] = (short) (op2 * 2) & 0xFFFF
+                                | (short) (op3 * 2) << 16 & 0xFFFF0000;
+                        npc_entities[op1][13] = npc_entities[op1][13] | 0x10000;
+                        break;
+                    }
+                    reposition_npc(op1, op2, op3);
+                    dispatch_trigger(14, op1, op2, op3, 0, false);
+                    break;
+                }
+                case 43: {
+                    reposition_npc(op1, op2, op3);
+                    break;
+                }
+                case 44: {
+                    // move entity (op1,op2) to the packed position of entity (op3,op4).
+                    int[] target = resolve_instance(op3, op4);
+                    int[] mover = resolve_instance(op1, op2);
+                    if ((mover[3] & 2) != 0) {
+                        World.place_entity(
+                                mover,
+                                (short) (target[0] & 0xFFFF),
+                                (short) ((target[0] & 0xFFFF0000) >> 16));
+                        break;
+                    }
+                    mover[0] = (short) (target[0] & 0xFFFF) & 0xFFFF
+                            | (short) ((target[0] & 0xFFFF0000) >> 16) << 16 & 0xFFFF0000;
+                    break;
+                }
+                case 36: {
+                    if ((progress_mask_D[op1] & 1 << op2) != 0) {
+                        slot_regs[sp++] = 1;
+                        break;
+                    }
+                    slot_regs[sp++] = 0;
+                    break;
+                }
+                case 37: {
+                    progress_mask_D[op1] = progress_mask_D[op1] | 1 << op2;
+                    break;
+                }
+                case 38: {
+                    progress_mask_D[op1] = progress_mask_D[op1] & ~(1 << op2);
+                    break;
+                }
+                case 64: {
+                    apply_stat_delta(op1, op2, true, false, player_state);
+                    break;
+                }
+                case 65: {
+                    apply_stat_delta(op1, op2, false, false, player_state);
+                    break;
+                }
+                case 72: {
+                    slot_regs[sp++] = player_stat(op1, false);
+                    break;
+                }
+                case 66: {
+                    // GIVE ITEM: collect when the category has room, else drop the
+                    // entity into the world at the player tile after the full-box.
+                    int[] given = resolve_instance(op1, op2);
+                    if (inventory_has_room(op1, given)) {
+                        given[3] = given[3] & 0xFFFEFFFF;
+                        marker_direction(op1, given);
+                        break;
+                    }
+                    show_message_box(
+                            GameShell.localized_text(227), GameShell.localized_text(230), 101, 106);
+                    given[3] = given[3] & 0xFFFEFFFF;
+                    World.place_entity(
+                            given,
+                            (short) (player_state[0] & 0xFFFF),
+                            (short) ((player_state[0] & 0xFFFF0000) >> 16));
+                    break;
+                }
+                case 68: {
+                    int held = item_count(op1, op2);
+                    if (held >= op3) {
+                        slot_regs[sp++] = 1;
+                        break;
+                    }
+                    slot_regs[sp++] = 0;
+                    break;
+                }
+                case 70: {
+                    if (player_state[42] >= 0) {
+                        slot_regs[sp++] = 1;
+                        break;
+                    }
+                    slot_regs[sp++] = 0;
+                    break;
+                }
+                case 71: {
+                    if (player_state[41] >= 0) {
+                        slot_regs[sp++] = 1;
+                        break;
+                    }
+                    slot_regs[sp++] = 0;
+                    break;
+                }
+                case 69: {
+                    take_item((short) op2 & 0xFFFF | (short) op1 << 16 & 0xFFFF0000, op3);
+                    break;
+                }
+                case 67: {
+                    int[] wanted = resolve_instance(op1, op2);
+                    if (inventory_has_room(op1, wanted)) {
+                        slot_regs[sp++] = 1;
+                        break;
+                    }
+                    slot_regs[sp++] = 0;
+                    break;
+                }
+                case 52: {
+                    GameShell.menu_slot_G = World.first_occupied_q_slot();
+                    GameShell.info_lines.removeAllElements();
+                    GameShell.set_menu_state(21);
+                    GameShell.hud_overlay_active = true;
+                    break;
+                }
+                case 73: {
+                    GameShell.request_sound(op1);
+                    break;
+                }
+                case 80: {
+                    // QUEST objective start/advance over the one quest table.
+                    quest_table[op1][1] = op2;
+                    int span = op3 - op2;
+                    if (span > quest_table[op1][2]) {
+                        quest_table[op1][2] = span;
+                    }
+                    if ((short) (quest_table[op1][0] & 0xFFFF) == 0) {
+                        quest_table[op1][0] = quest_table[op1][0] & 0xFFFF0000;
+                        quest_table[op1][0] = quest_table[op1][0] | 1;
+                    }
+                    quest_table[op1][0] = quest_table[op1][0] & 0xFFFF;
+                    quest_table[op1][0] = quest_table[op1][0] | (short) op4 << 16 & 0xFFFF0000;
+                    break;
+                }
+                case 81: {
+                    // QUEST objective COMPLETE.
+                    quest_table[op1][0] = quest_table[op1][0] & 0xFFFF0000;
+                    quest_table[op1][0] = quest_table[op1][0] | 2;
+                    if (op2 <= quest_table[op1][2]) break;
+                    quest_table[op1][2] = op2 - quest_table[op1][1];
+                    break;
+                }
+                case 75: {
+                    // QUEST-OBJECTIVE HUD MARKER; a changed destination re-scrolls the
+                    // area label (text region 10).
+                    if (hud_action_id != op1) {
+                        set_font_slot(10, -2, 0);
+                    }
+                    hud_action_id = op1;
+                    quest_marker_icon = op2;
+                    quest_marker_spawn_x = op3;
+                    quest_marker_spawn_y = op4;
+                    break;
+                }
+                case 55: {
+                    // LP-TRAINING commit: charge the selected tier, then route by the
+                    // menu outcome (or loop back to the opcode-54 restart PC).
+                    int cost_paid;
+                    int step;
+                    int index;
+                    int lp_cost;
+                    int gain_scale;
+                    if (conversation_choice_index < training_option_count_m
+                            && training_outcome_at == -1) {
+                        gain_scale = 1;
+                        if (training_stat_av == 2 || training_stat_av == 3) {
+                            gain_scale = 2;
+                        }
+                        lp_cost = 1;
+                        for (index = 0; index < conversation_choice_index; ++index) {
+                            if (lp_cost == 1) {
+                                lp_cost = 5;
+                                continue;
+                            }
+                            lp_cost += 5;
+                        }
+                        index = lp_cost * training_tier_ac;
+                        step = lp_cost * training_item_factor_aq * training_tier_ac;
+                        apply_stat_delta(training_stat_av, lp_cost * gain_scale, true, false, player_state);
+                        apply_stat_delta(24, -index, true, false, player_state);
+                        if (training_item_factor_aq > 0) {
+                            if (training_cost_item_v > 0) {
+                                cost_paid = (short) training_cost_item_v & 0xFFFF | 0x20000;
+                                take_item(cost_paid, step);
+                            } else {
+                                add_gold(-step);
+                            }
+                        }
+                        training_just_paid_w = true;
+                    }
+                    if (training_outcome_at == 1) {
+                        pc = op2;
+                        training_just_paid_w = false;
+                    } else if (training_outcome_at == 2) {
+                        pc = op3;
+                        training_just_paid_w = false;
+                    } else if (conversation_choice_index >= training_option_count_m
+                            || training_outcome_at == 0) {
+                        pc = op1;
+                        training_just_paid_w = false;
+                    } else {
+                        pc = script_scratch_ah;
+                    }
+                    training_outcome_at = -1;
+                    training_stat_av = -1;
+                    training_cost_item_v = -1;
+                    training_item_factor_aq = 0;
+                    break;
+                }
+                case 54: {
+                    // LP-TRAINING menu: derive the tier from the trained stat, refuse
+                    // on missing LP / cost item, else append up to three step options
+                    // and open the training conversation (471; 472 after a payment).
+                    training_stat_av = op1;
+                    training_cost_item_v = op2;
+                    training_item_factor_aq = op3;
+                    int stat_now = player_stat(training_stat_av, true);
+                    int tier = 1;
+                    int stat_scale = 1;
+                    if (training_stat_av == 2 || training_stat_av == 3) {
+                        stat_scale = 2;
+                    }
+                    int base = 0;
+                    if (training_stat_av == 2) {
+                        base = 50 + player_state[18] * 10;
+                    }
+                    if (stat_now - base >= 80 * stat_scale) {
+                        tier = 4;
+                    } else if (stat_now - base >= 65 * stat_scale) {
+                        tier = 3;
+                    } else if (stat_now - base >= 50 * stat_scale) {
+                        tier = 2;
+                    }
+                    training_tier_ac = tier;
+                    if (player_state[19] < tier) {
+                        if (training_just_paid_w) {
+                            training_outcome_at = 0;
+                            break;
+                        }
+                        training_outcome_at = 1;
+                        break;
+                    }
+                    int held = 0;
+                    if (training_item_factor_aq > 0
+                            && (held = training_cost_item_v > 0
+                                    ? item_count(2, training_cost_item_v)
+                                    : player_state[46]) < training_item_factor_aq) {
+                        if (training_just_paid_w) {
+                            training_outcome_at = 0;
+                            break;
+                        }
+                        training_outcome_at = 2;
+                        break;
+                    }
+                    String cost_name = "";
+                    if (training_item_factor_aq > 0) {
+                        cost_name = GameShell.localized_text(def_r[training_cost_item_v][0]);
+                    }
+                    int step = 1;
+                    training_option_count_m = 0;
+                    for (int i = 0; i < 3; ++i) {
+                        int lp_cost = step * tier;
+                        int item_cost = step * training_item_factor_aq * tier;
+                        if (player_state[19] < lp_cost || held < item_cost) break;
+                        String option = GameShell.localized_text(training_stat_av + 29)
+                                + " +" + step * stat_scale + "\n(LP: " + lp_cost;
+                        if (training_item_factor_aq > 0) {
+                            option = option + " " + cost_name + ": " + item_cost;
+                        }
+                        option = option + " )";
+                        choice_append_string(option);
+                        ++training_option_count_m;
+                        if (step == 1) {
+                            step = 5;
+                            continue;
+                        }
+                        step += 5;
+                    }
+                    choice_append(83);
+                    start_conversation(training_speaker_an, 471, slot_regs);
+                    if (training_just_paid_w) {
+                        start_conversation(training_speaker_an, 472, slot_regs);
+                    }
+                    yielded = true;
+                    break;
+                }
+                case 76: {
+                    scripted_input_lock = true;
+                    GameShell.info_lines.removeAllElements();
+                    GameShell.hud_overlay_active = false;
+                    GameShell.menu_flags = 0;
+                    GameShell.menu_selected_index = -1;
+                }
+            }
+            if (!consumed) continue;
+            opcode = 0;
+        } while (!yielded && !ended);
+        if (ended) {
+            slot_regs[0] = 0;
+            conversation_name_id = -1;
+            script_gate_o = true;
+            scripted_input_lock = false;
+            return;
+        }
+        slot_regs[3] = pc;
+        slot_regs[4] = opcode;
+        slot_regs[5] = op1;
+        slot_regs[6] = op2;
+    }
+
+    // -----------------------------------------------------------------------
+    // Interpreter callees — declared surface, bodies NOT YET RECOVERED.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.b:(II)[I} — {@code resolve_instance}: category+index to the entity row. */
+    public static int[] resolve_instance(int category, int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
+    }
+
+    /** {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity, or null. */
+    public static int[] entity_descriptor(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)[I");
+    }
+
+    /** {@code c.b:(III)V} — {@code reposition_npc}. */
+    public static void reposition_npc(int index, int x, int y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(III)V");
+    }
+
+    /** {@code c.a:(IIIIIZ)Z} — {@code dispatch_trigger}: scan and arm matching triggers. */
+    public static boolean dispatch_trigger(int type, int x, int y, int x2, int y2, boolean run_now) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIIZ)Z");
+    }
+
+    /** {@code c.c:(III)V} — {@code set_dialog_context}: stash the M/R/ag resume context. */
+    public static void set_dialog_context(int m, int r, int ag) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(III)V");
+    }
+
+    /** {@code c.b:(IIII)V} — {@code show_message_box_localized}. */
+    public static void show_message_box_localized(int body_id, int header_id, int key1, int key2) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IIII)V");
+    }
+
+    /** {@code c.a:(Ljava/lang/String;Ljava/lang/String;II)V} — {@code show_message_box}. */
+    public static void show_message_box(String body, String header, int key1, int key2) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(String,String,II)V");
+    }
+
+    /** {@code c.f:(I)V} — {@code choice_append}: append a dialogue choice by text id. */
+    public static void choice_append(int text_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(I)V");
+    }
+
+    /** {@code c.a:(Ljava/lang/String;)V} — {@code choice_append_string}. */
+    public static void choice_append_string(String option) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Ljava/lang/String;)V");
+    }
+
+    /** {@code c.a:(II[I)V} — {@code start_conversation}: open the scrolling dialogue. */
+    public static void start_conversation(int source, int text_id, int[] slot_regs) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II[I)V");
+    }
+
+    /** {@code c.a:(IZ)I} — {@code player_stat}: read a packed player attribute. */
+    public static int player_stat(int selector, boolean hi) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)I");
+    }
+
+    /**
+     * {@code c.a:(II)I} — {@code item_count}: how many of item {@code item_id}
+     * the player holds in inventory category {@code category}. The stackable
+     * category 2 returns the FIRST matching row's stack count (column 6) and
+     * stops; every other category counts matching rows. The match key is
+     * column 4 (the item id).
+     */
+    public static int item_count(int category, int item_id) {
+        int count = 0;
+        for (int i = 0; i < inventory[category].length; ++i) {
+            if (inventory[category][i][4] != item_id) continue;
+            if (category == 2) {
+                count += inventory[category][i][6];
+                break;
+            }
+            ++count;
+        }
+        return count;
+    }
+
+    /**
+     * {@code c.b:(I[I)Z} — {@code inventory_has_room}: whether category
+     * {@code category} can accept the resolved item row {@code entity} (whose
+     * column 4 is the item id). The stackable category 2 reports room when an
+     * existing row already holds the id (the stack merges); ANY category
+     * reports room at the first free slot (column 4 == -1). A pure read.
+     */
+    public static boolean inventory_has_room(int category, int[] entity) {
+        int[][] rows = inventory[category];
+        for (int i = 0; i < rows.length; ++i) {
+            if (category == 2 && rows[i][4] == entity[4]) {
+                return true;
+            }
+            if (rows[i][4] != -1) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@code c.a:(II)V} — {@code take_item}: remove {@code count} of the packed
+     * item (category in the high short of {@code packed_id}, item id in the
+     * low). Category 2 decrements the first matching stack in place when more
+     * than {@code count} is held, removes the whole slot when exactly
+     * {@code count} is held, and does nothing when less is held; every other
+     * category removes matching one-per-row slots until {@code count} are gone.
+     */
+    public static void take_item(int packed_id, int count) {
+        short category = (short) ((packed_id & 0xFFFF0000) >> 16);
+        short item_id = (short) (packed_id & 0xFFFF);
+        int held = item_count(category, item_id);
+        if (category == 2) {
+            for (int i = 0; i < inventory[category].length; ++i) {
+                if (inventory[category][i][4] != item_id) continue;
+                if (held > count) {
+                    inventory[category][i][6] = inventory[category][i][6] - count;
+                    return;
+                }
+                if (held == count) {
+                    remove_item_slot(category, i, held, true, false);
+                }
+                return;
+            }
+        } else {
+            for (int i = 0; i < inventory[category].length; ++i) {
+                if (inventory[category][i][4] != item_id) continue;
+                remove_item_slot(category, i, 1, true, false);
+                if (--held != 0) continue;
+                return;
+            }
+        }
+    }
+
+    /** {@code c.a:(IIIZZ)I} — {@code remove_item_slot}. */
+    public static int remove_item_slot(
+            int category, int slot, int count, boolean unequip, boolean drop) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIZZ)I");
+    }
+
+    /** {@code c.a:(IIZZ[I)V} — {@code apply_stat_delta} over the player record. */
+    public static void apply_stat_delta(int selector, int amount, boolean add, boolean silent, int[] w) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZZ[I)V");
+    }
+
+    /** {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}. */
+    public static boolean entity_def_type_is_hostile(int def_index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(I)Z");
+    }
+
+    /** {@code c.f:(III)V} — {@code set_font_slot}: reset a text region's scroll. */
+    public static void set_font_slot(int region, int a, int b) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(III)V");
+    }
+
+    /** {@code c.a:([IZ)V} — {@code mark_entity_anim_dirty}. */
+    public static void mark_entity_anim_dirty(int[] entity, boolean flag) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)V");
+    }
+
+    /** {@code c.b:([IZ)V} — {@code register_in_occupancy_grid}. */
+    public static void register_in_occupancy_grid(int[] entity, boolean flag) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([IZ)V");
+    }
+
+    /** {@code c.c:(II)V} — {@code probe_interaction} at a tile. */
+    public static void probe_interaction(int x, int y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(II)V");
+    }
+
+    /** {@code c.k:(I)Z} — {@code add_gold}: adjust {@code w[46]}, refusing a negative balance. */
+    public static boolean add_gold(int delta) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.k:(I)Z");
+    }
+
+    /**
+     * {@code c.c:(I[I)V} — the give-item collect path's marker/direction helper
+     * (behavioral name, low confidence; still a recorded boundary in the Rust).
+     */
+    public static void marker_direction(int category, int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I[I)V");
+    }
+
+    // -----------------------------------------------------------------------
+    // Level-build surface (driven by World.build_level) — bodies pending.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.y:Z} — the simulation pause flag the level build clears. */
+    public static boolean paused;
+
+    /** {@code c.V:()V} — {@code build_vertical_runs}: the tile occlusion-run builder. */
+    public static void build_vertical_runs() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.V:()V");
+    }
+
+    /** {@code c.K:()V} — {@code alloc_camera_tile_buffer}. */
+    public static void alloc_camera_tile_buffer() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.K:()V");
+    }
+
+    /** {@code c.n:()V} — {@code build_table_j}. */
+    public static void build_table_j() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.n:()V");
+    }
+
+    /** {@code c.T:()V} — {@code build_table_o}. */
+    public static void build_table_o() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.T:()V");
+    }
+
+    /** {@code c.j:()V} — {@code build_table_v}. */
+    public static void build_table_v() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:()V");
+    }
+
+    /** {@code c.f:(II)V} — {@code teleport_player} to the spawn tile. */
+    public static void teleport_player(int spawn_x, int spawn_y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)V");
+    }
+
+    /** {@code c.e:()V} — {@code init_entities_after_load}: the NPC/AI init pass. */
+    public static void init_entities_after_load() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()V");
+    }
+
+    /** {@code c.a:(ZII)V} — {@code load_flagged_sprites}: the staged sprite load. */
+    public static void load_flagged_sprites(boolean flagged, int from_percent, int to_percent) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(ZII)V");
+    }
+
+    /** {@code c.m:()V} — particle-FX table init (behavioral name, low). */
+    public static void build_particles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
+    }
+
+    /** {@code c.R:()V} — projectile table init (behavioral name, low). */
+    public static void build_projectiles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.R:()V");
+    }
+
+    /** {@code c.v:()V} — active-spell table init (behavioral name, low). */
+    public static void build_spells() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.v:()V");
+    }
+
+    /** {@code c.q:()V} — script/action-slot init (behavioral name, low). */
+    public static void build_scripts() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.q:()V");
+    }
+
+    /** {@code c.r:()V} — {@code compute_conversation_region} (see crosswalk G-7). */
+    public static void compute_conversation_region() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:()V");
+    }
+
+    /** {@code c.ad:()V} — {@code snap_camera_to_player}. */
+    public static void snap_camera_to_player() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ad:()V");
+    }
+
+    /** {@code c.a:(IIIIZ)V} — {@code rebuild_occupancy_region} over a cell rectangle. */
+    public static void rebuild_occupancy_region(int x, int y, int w, int h, boolean full) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIZ)V");
+    }
+
+    // -----------------------------------------------------------------------
+    // FullCanvas / Runnable surface — NOT YET RECOVERED.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.paint:(Ljavax/microedition/lcdui/Graphics;)V} — NOT YET RECOVERED. */
+    protected void paint(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.paint");
+    }
+
+    /** {@code c.run:()V} — NOT YET RECOVERED. */
+    public void run() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.run:()V");
+    }
+}

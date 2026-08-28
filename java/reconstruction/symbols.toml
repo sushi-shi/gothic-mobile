@@ -2054,6 +2054,12 @@ semantic = "level_bitmask_t"
 evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x40-flagged instance on t[w11] & 1<<bit. Distinct `[I` static from the trigger_table c.t:[[I and def_g_count_type0 c.t:I."
 confidence = "medium"
 [[classes.c.field]]
+obf = "n"
+descriptor = "[I"
+semantic = "level_bitmask_n"
+evidence = "1-D per-level campaign bitmask; save-wire position 3: c.e:(I)Z writes it via HG.a:([I)V between progress_mask_D and level_bitmask_o, and c.d:(I)Z restores it at the same position. Distinct `[I` static from the 2-D map arrays."
+confidence = "medium"
+[[classes.c.field]]
 obf = "O"
 descriptor = "[I"
 semantic = "level_bitmask_o"

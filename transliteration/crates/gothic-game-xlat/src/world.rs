@@ -4251,7 +4251,7 @@ fn build_table_v(g: &mut Game) {
 /// player spawn position, NPC combat state, and — the one observable here —
 /// `active_enemy_count`, which the b.run music tail reads to pick combat-vs-region
 /// music) are deferred to their own increments. The modeled scalars (progress, the
-/// region-music zone, `pending_teleport`, `paused`) are ported.
+/// region-music zone, `hud_action_id`, `paused`) are ported.
 ///
 /// **Retired from the collapse (increment 40-B):** the progress-95 TERRAIN staging
 /// `c.a(0, 0, b[0].length*2, b.length*2, true)` is now the ported
@@ -4274,7 +4274,10 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 84;
     build_scripts(g); // c.q()
     g.level_load_task.progress_percent = 86;
-    build_hud(g); // c.r()
+    // c.r() — `compute_conversation_region`: ported in canvas.rs but previously an
+    // ORPHAN (no caller) while this step was a "build_hud" no-op collapse — every
+    // live conversation ran with a 0x0 region (crosswalk finding G-7). Wired.
+    crate::canvas::compute_conversation_region(g); // c.r()
     g.level_load_task.progress_percent = 88;
     center_camera(g); // c.ad()
     g.level_load_task.progress_percent = 90;
@@ -4298,7 +4301,7 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
         7 => 6,
         _ => 3,
     };
-    g.canvas.pending_teleport = -1; // c.f253Q = -1
+    g.canvas.hud_action_id = -1; // Q = -1 (jadx f253Q — the ONE c.Q:I, G-6)
     g.canvas.paused = false; // c.y = false
                              // System.gc() — a no-op (D7).
 }
@@ -4363,7 +4366,8 @@ pub(crate) fn build_npc_states_for_test(g: &mut Game) {
 }
 /// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
 fn build_region_track(_g: &mut Game) {}
-/// `c.a:(ZII)V` — a progress-driven sprite/render staging pass. Collapsed (render).
+/// `c.a:(ZII)V` — `load_flagged_sprites` (symbols.toml), the progress-driven
+/// sprite staging pass. Collapsed (render).
 fn build_render_progress(_g: &mut Game) {}
 /// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
 fn build_particles(_g: &mut Game) {}
@@ -4373,10 +4377,8 @@ fn build_projectiles(_g: &mut Game) {}
 fn build_spells(_g: &mut Game) {}
 /// `c.q:()V` — script/action-slot init. Collapsed (script sim).
 fn build_scripts(_g: &mut Game) {}
-/// `c.r:()V` — HUD/overlay build. Collapsed (render).
-fn build_hud(_g: &mut Game) {}
-/// `c.ad:()V` — centre the camera on the player (`f166q/f167c` + `k()`). Collapsed
-/// (unmodeled render camera).
+/// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
+/// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
 fn center_camera(_g: &mut Game) {}
 /// `a.m47b:()V` — world nav-graph build. Collapsed (unmodeled nav).
 fn build_world_nav(_g: &mut Game) {}
@@ -5453,12 +5455,18 @@ mod tests {
         let mut g = setup_small_world();
         g.world.tile_map = vec![vec![0i32; 4]; 4]; // 4x4 floor grid for c.V
         g.world.rebuild_tiles = false; // c.S stays null -> occupancy early-returns
+                                       // The boot state c.r() (compute_conversation_region, wired by G-7) reads:
+                                       // the sprite-meta table with non-zero divisor slots, as load_master_data
+                                       // guarantees on the real path.
+        g.canvas.sprite_meta = vec![0i16; 1624];
+        g.canvas.sprite_meta[1622] = 1;
+        g.canvas.sprite_meta[1623] = 1;
         g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5
         build_level(&mut g, 10, 20);
         // The load-bar reached 100 and the tail scalars were set.
         assert_eq!(g.level_load_task.progress_percent, 100);
         assert_eq!(g.canvas.region_music_track, 5); // zone 4 -> 5
-        assert_eq!(g.canvas.pending_teleport, -1);
+        assert_eq!(g.canvas.hud_action_id, -1);
         assert!(!g.canvas.paused);
         // c.V transformed the tile grid (every floor cell capped to the max run).
         assert_eq!(g.world.tile_map[0][0], 0x70000000u32 as i32);

@@ -161,6 +161,28 @@ the pause/message/inventory screens + `run_script_action` (dialogue/quests), ran
 combat, save/load, endings; then the reference-gated flip blits (D23/D38), Phase 4
 (modern engine), Phase 5 (packaging).
 
+## 2026-08-28 — the AST-crosswalk audit + the canonical named-Java tree (ast-crosswalk branch)
+
+Ported the sibling project's three-AST method audit and stood up the canonical
+Java it crosswalks against:
+
+- `java/src/main/java/defpackage/` — the reviewed, readable, COMPILABLE
+  de-obfuscation (GameShell/GameCanvas/World/LevelLoadTask so far; names
+  verbatim from symbols.toml; bytecode-verified; `just java-typecheck`).
+- `just port-method-audit-check` — every reviewed body hash-locked to the
+  baseline Code attribute + the canonical javac AST + the Rust syn AST, with
+  EVERY node paired under a semantic operation or categorized as an adaptation.
+  Can-fail proven (`-canfail`): five manifest perturbations + one-operator
+  Rust/Java source drifts all red. In `just check`.
+- First batch crosswalked: 17/515 bodies — the whole campaign-save wire
+  (c.e/c.d/c.o + nine HG RMS/stream primitives), the trigger byte-script VM
+  `c.g:([II)V`, the level build `a.c:(II)V`, and the inventory trio.
+- SEVEN findings, all fixed and logged with generalized lessons in
+  `docs/CROSSWALK_FINDINGS.md`: save-path panics where retail catches
+  (G-1/G-2/G-3), the opcode-81 operand-width desync with its test written to
+  the bug (G-4), the unknown-opcode retail no-op (G-5), the split `c.Q` owner
+  (G-6, R4), and the orphaned `compute_conversation_region` (G-7).
+
 ## Older next-notes (superseded)
 
 - Phase 3 increment 3: class `a`'s `d`-pack loader (`read_pack_header`,
