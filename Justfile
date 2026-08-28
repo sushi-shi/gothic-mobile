@@ -28,9 +28,11 @@ originals-verify-canfail:
 decompile build="":
     python3 tools/java/decompile.py {{build}}
 
-# Regenerate each method's numeric-opcode shape from the class bytes, then
-# verify a second regeneration is byte-identical (R8; the authority is the
-# immutable bytecode, so this is generated fresh each run from _originals).
+# Regenerate each method's numeric-opcode shape from the class bytes, then verify a
+# second regeneration is byte-identical (R8). NOTE (gate-audit): the correctness
+# teeth is the extraction itself asserting NON-EMPTY shapes (proven able to fail by
+# `numeric-shape-canfail`); the `--check` re-run is a determinism/reproducibility
+# check, not the correctness proof — kept because reproducibility matters.
 numeric-shape:
     python3 tools/java/validate_numeric_shape.py
     python3 tools/java/validate_numeric_shape.py --check

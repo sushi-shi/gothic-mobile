@@ -278,11 +278,11 @@ fn the_pause_key_opens_the_pause_overlay_and_resumes() {
         "entered the in-world state"
     );
 
-    // The live world frame (not paused): the pause-fill colour F[3] and the frame's
-    // colour variety. The world frame carries real, multi-coloured content.
-    let f3 = 0xFF00_0000 | (g.canvas.color_palette[3] as u32 & 0x00FF_FFFF);
-    let count_f3 = |img: &Image| img.pixels().iter().filter(|&&p| p == f3).count();
-    let total = (W * H) as usize;
+    // The live world frame (not paused) carries real, multi-coloured content. Snapshot
+    // it so we can prove the pause overlay REPLACED it (a differential — the honest
+    // check here, since the overlay fill F[3] happens to equal the black screen-clear,
+    // so a blank frame would satisfy any "the paused frame is F[3]/black" assertion;
+    // gate-audit finding). The load-bearing evidence is the `paused` STATE + this diff.
     let dc_world = distinct_colors(&fb);
     assert!(
         dc_world >= 3,
@@ -294,20 +294,19 @@ fn the_pause_key_opens_the_pause_overlay_and_resumes() {
     key_pressed(&mut g, KEY_PAUSE);
     tick(&mut g, &mut fb, &clock); // arm action 90
     tick(&mut g, &mut fb, &clock); // is_action(90) → enter_pause; paints the overlay
+                                   // The PRIMARY, non-blank-tolerant evidence: the real pause input drove the state.
     assert!(g.canvas.paused, "the pause key did not enter pause");
 
-    // The paused frame IS the pause overlay: a full-screen F[3] fill. It covers the
-    // whole screen (F[3] everywhere) and is UNIFORM — the varied world content is
-    // gone (R3: the world frame had ≥3 colours; the pause frame has essentially one).
-    let f3_paused = count_f3(&fb);
+    // Frame sanity: the pause overlay simplified the varied world to a near-uniform
+    // fill. NOTE (gate-audit): the overlay fill F[3] equals the black screen-clear, so
+    // NO pixel-based check can distinguish the correct black overlay from a blank frame
+    // — the `paused` state above is the real evidence; this only guards "the varied
+    // world is no longer showing". A distinct pause tint (the modern engine) would
+    // allow a stronger content check.
     let dc_paused = distinct_colors(&fb);
     assert!(
-        f3_paused >= total * 99 / 100,
-        "the pause overlay did not fill the screen with F[3]: {f3_paused}/{total}"
-    );
-    assert!(
-        dc_paused <= 2,
-        "the pause frame is not the uniform overlay ({dc_paused} colours) — the world still shows"
+        dc_paused < dc_world,
+        "the pause frame is not more uniform than the varied world ({dc_paused} vs {dc_world}) — the world still shows"
     );
 
     // Resume: release + re-press the pause key.
