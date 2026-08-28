@@ -954,8 +954,10 @@ these, `build_level`/`load_map` RETURN, so a live `b.run` completes the load tas
 `move_intent_walk` (`c.f:Z`, `f156f`), `move_intent_action` (`c.c:Z`, `f157c`) — all
 **promoted to `symbols.toml`** (the four directions high confidence, walk medium,
 action low; the consumer proves each). Also the player-sim state `sim_frozen`
-(`c.s:Z`, `f246s`), `walk_anim_counter` (`c.aA:I`), `interact_substate` (`c.f148b:I`),
-`sim_scratch_v` (`c.V:I`), `melee_lock_target` (`c.C:I`), `has_combat_target`
+(`c.s:Z`, `f246s`), `walk_anim_counter` (`c.aA:I`), `interact_substate` (`c.f148b:I`)
+and `sim_scratch_v` (`c.V:I`) — **both removed in increment 39-B as unsynchronized
+mirrors of the `pick_object_kind` (`c.b:I`) / `pick_object_style` (`c.V:I`) probe owners
+(jadx: `f148b` is renamed-from `b:I`)** —, `melee_lock_target` (`c.C:I`), `has_combat_target`
 (`c.f158g:Z`), `melee_in_progress` (`c.f159i:Z`), `auto_target_suppressed`
 (`c.f160m:Z`), `attack_cooldown` (`c.f161d:I`), `pending_teleport` (`c.f253Q:I`) —
 behavioral homes (low; not `symbols.toml`), the -1 sentinels initialized in
@@ -1896,9 +1898,9 @@ other sub-plates early-return on their dormant guards.
 | `c.a:(Graphics,I)V` | `paint_mana_bar` | ported | The MANA bar: a 5-px blue (`0x8080FF`) `fillRect` scaled from `w[13]`, offset by the arg, positioned by the frame sprite dims. Numeric shape exact. |
 | `c.b:(Graphics,I)V` | `paint_status_bars` | ported + collapse | The bar FRAME: the left/right panels (`z2`/`z3`), the identity frame sprites (146/138/126, via `draw_sprite_frame`), the mirrored panels (Nokia flips → D38 no-op via `draw_sprite_frame_t`), and the two bars. The right-panel WEAPON-ICON selector (`switch(l(a()))` over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment tables (D29) — collapsed (the icon is skipped; the mana bar still paints). |
 | `c.c:(Graphics)V` | `paint_gameplay_hud` | ported + boundaries | `paint_status_bars(0)`, the `c.i`/`c.j` sub-plates (guarded), `c.k` (dormant), and the two identity sprite-136 bottom caps. |
-| `c.o:(Graphics)V` | `hud_target_marker` | guarded boundary | The sprite-137 probe pointer; dormant (`f148b < 0`, init -1). |
+| `c.o:(Graphics)V` | `hud_target_marker` | **ported (inc-39-B)** | The sprite-137 probe pointer; reads the probe key `pick_object_kind`/`pick_object_style` (dormant at `f148b < 0`, init -1). See increment 39-B. |
 | `c.e:(Graphics)V` | `hud_target_reticle` | guarded boundary | The four sprite-151 corner brackets around the lock (`ae`); early-returns when `ae == -1` (the common frame). |
-| `c.j:(Graphics)V` | `hud_interaction_prompt` | guarded boundary | The tooltip bevel box; dormant (`f148b < 0` / empty tooltip). |
+| `c.j:(Graphics)V` | `hud_interaction_prompt` | documented skip (inc-39-B) | The tooltip bevel box; gates on the SAME `pick_object_kind` owner as the marker (`f148b < 0` / empty tooltip). Its bevel + D25 tooltip text stay unported — a safe skip (decoration), the gate now reachable after the R4 consolidation. |
 | `c.k:(Graphics)V` | `hud_status_plate` | dormant no-op | The transient label plate; `f146c == null` returns (unmodeled plate-timer state, D28). |
 
 `f175b` (the HUD layout table) is the already-modeled `sprite_meta`; `f176c` is `sprite_regions`;
@@ -3478,6 +3480,77 @@ the spinner fully interactive (the confirm arms already read `spinner_value`). S
 TRADE arm 22 branches B/C reach `menu_action(19)`/the container-VIEW builder
 (`menu_layout` case 19/22) — still a boundary.
 
+## Increment 39-B (Phase 3)
+
+**TWO RENDER READERS CLOSED — the interaction MARKER + the EXAMINE title chrome.** Both
+were write-only state (good R7/R14 hygiene): the inc-38-B probe key stamped
+`pick_object_kind`/`pick_object_style` that only the unported marker `c.o` read, and the
+menu-24 detail builder resolved `info_title` that only the D50-collapsed header sub-chrome
+painted.
+
+### The interaction MARKER `c.o:(Graphics)V` — `hud_target_marker` (`world_paint.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.o:(Graphics)V` | `hud_target_marker` | **ported** | The sprite-137 pointer over the probed object `ai` (`interaction_target_id`). Gates on `f148b >= 0` (the probe KIND `pick_object_kind`, `c.b:I`), draws frame `V` (`pick_object_style`, `c.V:I`). The common branch projects the target ([`entity_project`] = `a.a(nArray,E)`), offsets by the descriptor's sprite-meta anchor (`f175b[(c.a(nArray)[1]&0xFFFF)*11+1]+5`) and — for a non-door (`col3 & 0x1000 == 0`) — the entity's packed col-5 anchor, then world-space-blits sprite 137 (`c.b`, camera-relative). Numeric shape exact (R8). |
+
+**Gate identity (jadx-resolved R10):** CFR renders the gate `if (b >= 0)` (the `c.b:I`
+scalar), which jadx confirms is `f148b` — declared `/* renamed from: b */ public static int
+f148b = -1`. So the marker gate IS `pick_object_kind` (the probe writes it 0/1/4/6/7), NOT
+the older `interact_substate` behavioral-home name, which was a SPLIT MIRROR of the same
+`c.b:I` (see R4 below).
+
+**Mascot-anchor sub-boundary (unreached):** the `col3 & 4` branch anchors the pointer via
+`m96a` (`c.a:([IZ)[S`, the unmodeled Mascot frame tables). `pick_object_at_tile` never
+stamps a `0x4` target, so this branch is a documented no-op (the D47/D50 pattern), not a
+mispaint.
+
+### The EXAMINE title chrome (D50 retired) — `paint_scroll_tab_header` (`world_paint.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.a:(Ljava/lang/String;IILGraphics)V` | `paint_scroll_tab_header` | **ported** | The `bl2` sub-chrome CFR renders as `c.a(HG.d, 2, 2, graphics)`. The `HG.d` R10 collision resolves via jadx to `a(HG.f26d, 2, 2, graphics)`: `f26d` is `info_title` (the `HG.d:String`), NOT the `HG.d:Z` tab flag — so this draws the panel TITLE via [`draw_text_line`] into scroll region 2, font 2 (the same path the pause overlay uses). Was mis-typed `c.a:(Z,I,I,Graphics)V` (a boolean tab strip) and collapsed to a no-op. |
+
+The remaining D50 sub-chrome (the portrait `c.m` and the character-screen item-slot
+indicator) stays collapsed.
+
+### R4 — the probe-key/style mirror consolidation (no second copy)
+
+jadx declares `f148b` "renamed from: b" of type `int` = `c.b:I`, and `V` = `c.V:I`. The
+older `GameCanvas` behavioral-home fields `interact_substate` (`c.f148b:I`) and
+`sim_scratch_v` (`c.V:I`) were therefore UNSYNCHRONIZED mirrors of the inc-38-B probe owners
+`pick_object_kind` (`c.b:I`) / `pick_object_style` (`c.V:I`): the `<clinit>` -1 sentinels
+were stamped onto the mirrors while the probe/marker used the other copies — so
+`pick_object_kind` defaulted to `0` (`>= 0`), which would have fired the marker before any
+probe. **Both mirrors removed; the `<clinit>` -1 now inits `pick_object_kind` /
+`pick_object_style`.** `hud_interaction_prompt` (`c.j`, `f148b < 0 || f150i empty` gate) now
+reads the same `pick_object_kind` owner; its bevel-box + D25 tooltip-text render is a
+documented SKIP (consolidation makes the gate reachable, so a panic would regress — the box
+is decoration). No `symbols.toml` change (`pick_object_kind`/`_style` already named
+inc-38-B); `validate_symbols --check` = **559**.
+
+### Increment 39-B verification
+
+- **THE TITLE HEADLINE (real `_originals`)** `tests/examine_detail.rs`
+  `examine_menu24_frame_paints_the_panel_title`: boot in-game, EXAMINE a real armour into
+  menu 24 through the true `c.Y` controller, paint the real menu-24 frame via `paint_menu`,
+  and assert the framebuffer CHANGES when `info_title` is set vs cleared (nothing else in the
+  frame differs, so the diff is the title glyphs), and that restoring the title reproduces
+  them identically.
+- **Marker (hermetic, `world_paint.rs`)** `interaction_marker_draws_from_the_probe_key_and_is_dormant_at_minus_one`:
+  a probed object (`0x100` → `def_r`) at a mid-screen tile with sprite 137 injected as a
+  solid page — `hud_target_marker` paints a real, compact, on-screen 16×16 indicator; the
+  negative control (`pick_object_kind = -1`) paints nothing.
+- **Title (hermetic, `world_paint.rs`)** `examine_title_chrome_is_load_bearing_on_info_title`:
+  `paint_scroll_tab_header` over an activated region 2 — a set title paints ink, a LONGER
+  one strictly more (load-bearing), a cleared title paints nothing (negative control).
+- **R3 negative control** proven RED then reverted (tree clean): neutering the marker blit
+  turns `active > 0` RED (`world_paint.rs` marker test); neutering the title read (drawing
+  `""`) turns `with > 0` RED (title test).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**564**), `originals-verify`,
+  `native-smoke`, `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -3880,14 +3953,18 @@ observable result is unchanged for valid inputs.
   `paint_last_drawn_row` (same obfuscated letter; Java `if (HG.d)` forces the boolean identity).
   Written by the unported tabbed-screen setup; `false` at `<clinit>`, so the base chrome renders
   untabbed. Behavioral home, not yet `symbols.toml` (the obf letter is shared).
-- **D50 — the character-screen decorative sub-chrome is collapsed (increment 30).** Inside
-  `paint_screen_chrome`, three deep sub-paints are documented no-ops (the D47 pattern — reached
-  only through unmodeled state, nothing ported reads their pixels): the portrait `c.m(Graphics)`
-  (n == 126), the scroll-tab header `c.a:(Z,I,I,Graphics)V`, and the character-screen item-slot
-  indicator (`if n==126 && hud_overlay_active && !in_conversation && current_menu_id∈{19,20}` →
-  the `7×34` slot rect + the mana bar `c.a:(Graphics,I)V`, which needs the four sprite-load guards
-  + `sprite_regions`). The frame + gold panel + scroll region paint; the sub-chrome lands with the
-  item-list menu path (increment 31).
+- **D50 — the character-screen decorative sub-chrome is collapsed (increment 30; the TITLE
+  half retired increment 39-B).** Inside `paint_screen_chrome`, the `bl2` sub-chrome renders
+  the panel TITLE (`paint_scroll_tab_header`): **ported (inc-39-B)** — the CFR `c.a(HG.d, 2,
+  2, graphics)` is jadx `a(HG.f26d, 2, 2, graphics)`, i.e. `info_title` (the `HG.d:String`,
+  the R10 collision with the `HG.d:Z` tab flag) drawn via `draw_text_line`; the "scroll-tab
+  header" name + the `c.a:(Z,I,I,Graphics)V` descriptor were a MISIDENTIFICATION. The two
+  remaining sub-paints stay documented no-ops (the D47 pattern — reached only through
+  unmodeled state, nothing ported reads their pixels): the portrait `c.m(Graphics)`
+  (n == 126) and the character-screen item-slot indicator (`if n==126 && hud_overlay_active
+  && !in_conversation && current_menu_id∈{19,20}` → the `7×34` slot rect + the mana bar
+  `c.a:(Graphics,I)V`, which needs the four sprite-load guards + `sprite_regions`). The frame
+  + gold panel + title + scroll region paint.
 - **D51 — the equip-effect scratch is call-local (increment 35-A).** `apply_item_stat_effect`
   (`c.c:([IZ)V`) fills the item's stat contributions into a seven-entry scratch buffer — the
   `c` static `int[7]` (jadx `f151h`) — which the bytecode CLEARS to `-1` at the top of every

@@ -938,13 +938,11 @@ pub struct GameCanvas {
     /// `c.aA: I` (init -1) — the walk-animation frame cadence counter `Z` decrements
     /// each moving tick (`aA--; if aA <= 0 { aA = 4 }`). Behavioral home (low).
     pub walk_anim_counter: i32,
-    /// `c.f148b: I` (init -1) — the interaction sub-state selector read by `Y`'s
-    /// `a(65)` use/interact arm (a boundary this increment). Behavioral home (low).
-    pub interact_substate: i32,
-    /// `c.V: I` (init -1) — a world-sim scratch id reset in `Z`'s level-clear branch
-    /// (a boundary this increment). Behavioral home (low). Distinct from the method
-    /// `c.V:()V` (`build_vertical_runs`), same obf letter.
-    pub sim_scratch_v: i32,
+    // The interaction probe key `c.b:I` (jadx `f148b`) and style `c.V:I` — the
+    // `<clinit>` -1 sentinels the marker/prompt gate and the probe reset consume — are
+    // owned by `pick_object_kind` / `pick_object_style` (below), NOT split off as a
+    // second mirror here (R4, increment 39-B; retires the former `interact_substate` /
+    // `sim_scratch_v` copies).
     /// `c.C: I` (init 0) — the combat-lock target `Z` records for the current melee
     /// swing (`C = combat_target` on commit; read after the melee boundary).
     /// Behavioral home (low). Distinct from the method `c.C:()V`
@@ -974,15 +972,22 @@ pub struct GameCanvas {
     /// `(ai, b)` probe-identity key [`probe_interaction`](crate::world::probe_interaction)
     /// change-detects (increment 38-B).
     pub interaction_target_id: i32,
-    /// `c.b: I` — the KIND code of the object `pick_object_at_tile` last resolved
-    /// (a small `0..7` selector chosen per the object's flag bits; part of the
-    /// `(ai, b)` probe-identity key). Read by the unported interaction marker render
-    /// `c.o:(Graphics)V`. New owner (increment 38-B); distinct from the many
-    /// same-letter `c.b` methods and the `c.b:[[I` tables.
+    /// `c.b: I` / jadx `f148b` (init -1 at `<clinit>`) — the KIND code of the object
+    /// `pick_object_at_tile` last resolved (a small `0..7` selector chosen per the
+    /// object's flag bits; part of the `(ai, b)` probe-identity key). Read by the
+    /// interaction marker render `c.o:(Graphics)V` and the prompt `c.j` (both gate
+    /// `>= 0`, dormant at `-1`), and by `Y`'s `a(65)` use/interact arm (a boundary).
+    /// New owner (increment 38-B); consolidates the former `interact_substate` mirror —
+    /// jadx declares `f148b` "renamed from: b" of type `int`, the SAME `c.b:I` owner
+    /// (R4, increment 39-B). Distinct from the many same-letter `c.b` methods and the
+    /// `c.b:[[I` tables.
     pub pick_object_kind: i32,
-    /// `c.V: I` — the STYLE code of the object `pick_object_at_tile` last resolved
-    /// (render-only; not part of the probe-change key). Read by the unported interaction
-    /// marker render `c.o:(Graphics)V`. New owner (increment 38-B).
+    /// `c.V: I` (init -1 at `<clinit>`, also reset in `Z`'s level-clear branch) — the
+    /// STYLE code of the object `pick_object_at_tile` last resolved (render-only; not
+    /// part of the probe-change key). Read by the interaction marker render
+    /// `c.o:(Graphics)V` as the sprite-137 frame index. New owner (increment 38-B);
+    /// consolidates the former `sim_scratch_v` mirror (the same `c.V:I` owner — R4,
+    /// increment 39-B). Distinct from the method `c.V:()V` (`build_vertical_runs`).
     pub pick_object_style: i32,
     /// `c.o: I` — the per-cell priority high-water mark of the
     /// [`probe_interaction`](crate::world::probe_interaction) 3×3 scan (reset to -1 at

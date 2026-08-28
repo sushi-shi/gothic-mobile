@@ -49,7 +49,9 @@ use crate::game::{EntityRef, Game};
 use crate::sprite::{
     draw_sprite_frame, draw_sprite_frame_t, draw_sprite_frame_world, load_sprite_frame_default,
 };
-use crate::world::{entity_depth_key, entity_point, entity_project, entity_row, entity_row_mut};
+use crate::world::{
+    entity_depth_key, entity_descriptor, entity_point, entity_project, entity_row, entity_row_mut,
+};
 
 /// The high 16 bits of an `int` (`0xFFFF0000`) — the mask the world reuses for the
 /// packed `lo | hi<<16` fields (`a.d[n][1]`'s z-sort link, the level-origin words).
@@ -1254,18 +1256,59 @@ fn hud_render(g: &mut Game, gfx: &mut Graphics) {
     }
 }
 
-/// `c.o:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction/target MARKER (the
-/// sprite-137 pointer over the currently-probed world object `ai`). Gated on the
-/// interaction sub-state `f148b >= 0` (init -1, dormant on the common frame), and its
-/// body reaches the unmodeled probe state (`ai`/`a(int[])`/`m96a`) — recorded as a
-/// boundary, unreached until the interaction probe lands.
-fn hud_target_marker(g: &mut Game, _gfx: &mut Graphics) {
-    // The sprite-137 interaction pointer over the probed object (`ai`) is an
-    // unmodeled VISUAL overlay. Like the still-gated tile flips (D38) it is
-    // SKIPPED, not panicked: `interact_substate >= 0` is a normal in-game state, so
-    // drawing nothing (only the pointer decoration is missing) is observably safe —
-    // a later increment lands the interaction probe and draws it.
-    let _ = g.canvas.interact_substate;
+/// `c.o:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction/target MARKER: the
+/// sprite-137 pointer over the currently-probed world object (`ai` =
+/// [`interaction_target_id`](Game)) drawn in frame `V` = [`pick_object_style`](Game).
+/// Gated on the probe key [`pick_object_kind`](Game) (`c.b`, jadx `f148b`) `>= 0` —
+/// dormant (`-1`) until the interaction probe ([`pick_object_at_tile`](crate::world::pick_object_at_tile))
+/// resolves an object. Closes the write-only probe key inc-38-B stamped (R7/R14).
+///
+/// Two branches (jadx-exact): the Mascot-animation branch (`col3 & 4`) anchors the
+/// pointer via the Mascot frame table `m96a` (a documented boundary — see below); the
+/// common object branch projects the entity ([`entity_project`], `a.a(nArray, E)`),
+/// offsets by the descriptor's sprite anchor (`f175b[s*11+1] + 5`) and — for a
+/// non-door (`col3 & 0x1000 == 0`) — the entity's packed col-5 anchor, then blits
+/// sprite 137 through the world-space [`draw_sprite_frame_world`] (`c.b`, camera-relative).
+/// Numeric shape `[imul, ishr, isub, imul, ishr, iand, i2s, imul, iadd, iadd, iand,
+/// ishr, i2s, iadd, iand, i2s, iadd, isub]`.
+fn hud_target_marker(g: &mut Game, gfx: &mut Graphics) {
+    // if (f148b >= 0) — the probe key. Dormant at -1 (no object under the probe).
+    if g.canvas.pick_object_kind < 0 {
+        return;
+    }
+    let row = entity_row(g, g.world.entities[g.canvas.interaction_target_id as usize]).clone(); // a.d[ai]
+    let a_i = g.world.tile_w; // a.i
+    let v = g.canvas.pick_object_style; // V — the sprite-137 frame index
+    if (row[3] & 4) != 0 {
+        // The Mascot-animation anchor branch (jadx):
+        //   n = m96a(nArray, true)[1] - 5;
+        //   a((nArray[4]*a.i>>12) - q, (nArray[5]*a.i>>12) - c + n, 137, V, graphics);
+        // The anchor `c.a:([IZ)[S` (`m96a`) walks the unmodeled Mascot frame tables
+        // (`a[n][n2][n3][n4][...]`). No probe target carries `0x4`
+        // ([`pick_object_at_tile`] stamps only the object/creature/door flag set), so
+        // this branch is UNREACHED — a documented no-op (the D47/D50 pattern) rather
+        // than a mispaint. A later increment lands the Mascot anchor and draws it.
+        return;
+    }
+    // a.a(nArray, E): project to [x, y, z]; n2 = E[0]*a.i>>12, n3 = (E[1]-E[2])*a.i>>12.
+    let e = entity_project(&row);
+    let mut n2 = ishr(e[0].wrapping_mul(a_i), 12);
+    let n3 = ishr(e[1].wrapping_sub(e[2]).wrapping_mul(a_i), 12);
+    // n = f175b[(short)(c.a(nArray)[1] & 0xFFFF) * 11 + 1] + 5 — the descriptor's
+    // sprite-anchor row in `sprite_meta`. A probe target always resolves a descriptor.
+    let desc1 = entity_descriptor(g, &row)
+        .map(|d| d[1])
+        .expect("interaction-marker target resolves a descriptor (c.a(nArray))");
+    let s = (desc1 & 0xFFFF) as i16 as i32;
+    let mut n = sm(g, s, 1).wrapping_add(5);
+    if (row[3] & 0x1000) == 0 {
+        // Non-door: offset by the entity's packed col-5 anchor (hi -> n, lo -> n2).
+        n = n.wrapping_add(((row[5] & MASK_HI) >> 16) as i16 as i32);
+        n2 = n2.wrapping_add((row[5] & 0xFFFF) as i16 as i32);
+    }
+    // c.b(n2, n3 - n, 137, V, graphics): the WORLD-space blit (subtracts the camera),
+    // identity transform, frame V.
+    draw_sprite_frame_world(g, gfx, n2, n3.wrapping_sub(n), 137, 0, v, 0);
 }
 
 /// `c.e:(Ljavax/microedition/lcdui/Graphics;)V` — the combat-target RETICLE: the four
@@ -1318,20 +1361,26 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
 
 /// `c.j:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction PROMPT box (the
 /// "press to use" tooltip `f150i` in a bevelled panel). Early-returns when no probe is
-/// active (`f148b < 0` or the tooltip is empty — the common frame); the drawn body is
-/// the bevel `fillRect`/`drawLine` chrome + the atlas tooltip text (D25), recorded as a
-/// boundary reached only when the probe sets a tooltip.
+/// active (`f148b < 0` or the tooltip is empty). Reads the SAME probe key
+/// [`pick_object_kind`](Game) (`c.b`, jadx `f148b`) the marker `c.o` gates on — the
+/// ONE owner (R4), not the former `interact_substate` mirror.
+///
+/// The drawn body (the bevel `fillRect`/`drawLine` chrome + the atlas tooltip text
+/// `c.a(f150i, 6, 1, graphics)`, D25) is a SEPARATE unported reader. With the probe
+/// key consolidated the gate is now reachable (a probed object with a tooltip), so
+/// this is a documented SKIP rather than a panic — the prompt box is pure decoration;
+/// drawing nothing is observably safe (the marker's prior philosophy / the reticle /
+/// D47/D50 pattern). A later increment ports the D25 tooltip text + bevel.
 fn hud_interaction_prompt(g: &mut Game, _gfx: &mut Graphics) {
-    if g.canvas.interact_substate >= 0
+    if g.canvas.pick_object_kind >= 0
         && g.canvas
             .tooltip_text
             .as_deref()
             .is_some_and(|s| !s.is_empty())
     {
-        paint_boundary!(
-            "c.j interaction prompt (f148b >= 0 && f150i non-empty): the bevel box + the atlas \
-             tooltip text (D25) — the interaction-probe state is unmodeled (a later increment)"
-        );
+        // Documented no-op: the bevel box + D25 tooltip text are unported (a later
+        // increment). Reading the key here keeps c.o and c.j on the ONE owner.
+        let _ = g.canvas.pick_object_kind;
     }
 }
 
@@ -1780,12 +1829,14 @@ fn paint_tile_cell(
 /// - `bl3` — mirror the right-edge border sprite.
 /// - `n`   — the header sprite id (`126` = the character screen).
 ///
-/// **Collapsed decorative sub-chrome (D50, the D47 pattern — fully-visible but reached
-/// only through deep unmodeled state; nothing ported reads their pixels):** the portrait
-/// `c.m(graphics)` (n == 126), the scroll-tab header `c.a(HG.d,2,2,graphics)`, and the
-/// character-screen item-slot indicator (`if n==126 && … (HG.a==19||20)` → the `7×34` slot
-/// rect + the mana bar `c.a(graphics,30)` — it needs the four sprite-load guards +
-/// `sprite_regions`, an inventory-screen sub-view). The FRAME + gold + scroll region paint.
+/// The `bl2` sub-chrome draws the panel TITLE ([`paint_scroll_tab_header`],
+/// `c.a(HG.f26d=info_title, 2, 2, graphics)` — ported, retires the D50 title boundary
+/// in increment 39-B). **Still-collapsed decorative sub-chrome (D50, the D47 pattern —
+/// fully-visible but reached only through deep unmodeled state; nothing ported reads
+/// their pixels):** the portrait `c.m(graphics)` (n == 126) and the character-screen
+/// item-slot indicator (`if n==126 && … (HG.a==19||20)` → the `7×34` slot rect + the
+/// mana bar `c.a(graphics,30)` — it needs the four sprite-load guards + `sprite_regions`,
+/// an inventory-screen sub-view). The FRAME + gold + scroll region paint.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_screen_chrome(
     g: &mut Game,
@@ -1942,7 +1993,7 @@ pub fn paint_screen_chrome(
             g.shell.menu_layout_x + 2
         };
         set_scroll_region_bounds(g, 2, n2, n7 + 1, ac.wrapping_sub(2 * n2), by + 6, 540);
-        paint_scroll_tab_header(g, gfx); // c.a(HG.d, 2, 2, graphics) — collapsed (D50)
+        paint_scroll_tab_header(g, gfx); // c.a(HG.f26d /*info_title*/, 2, 2, graphics) — the panel title
     }
     if n == 126
         && g.shell.hud_overlay_active
@@ -1963,11 +2014,21 @@ fn paint_character_portrait(_g: &mut Game, _gfx: &mut Graphics) {
     // boundary (collapsed): the portrait render, a later increment.
 }
 
-/// `c.a:(ZIILGraphics)V` — the scroll-tab header strip. Collapsed to a documented no-op
-/// (D50): the tab-strip decoration is unmodeled screen chrome; the scroll region it sits
-/// above is still activated by [`paint_screen_chrome`].
-fn paint_scroll_tab_header(_g: &mut Game, _gfx: &mut Graphics) {
-    // boundary (collapsed): the tab-strip paint, a later increment.
+/// `c.a:(Ljava/lang/String;IILGraphics)V` — the collapsed-header TITLE render, the
+/// `bl2` sub-chrome the CFR decompile renders as `c.a(HG.d, 2, 2, graphics)`. The R10
+/// `HG.d` collision (the boolean tab flag vs the `String` title) resolves via jadx,
+/// which reads `a(HG.f26d, 2, 2, graphics)`: `f26d` is [`info_title`](GameShell) (the
+/// `HG.d:String`), NOT the `HG.d:Z` tab flag — so this draws the panel TITLE string in
+/// scroll region 2 with font slot 2, the SAME text path [`crate::text::draw_text_line`]
+/// (`c.a:(String,II,Graphics)V`) the pause overlay uses. It rides after
+/// `paint_screen_chrome` activates region 2; the EXAMINE (menu 24) / inventory panels
+/// resolve `info_title` and this paints it (retires the D50 title boundary,
+/// increment 39-B). A null title draws nothing (empty string, faithful to the
+/// region font-active guard).
+fn paint_scroll_tab_header(g: &mut Game, gfx: &mut Graphics) {
+    // c.a(HG.d /* = HG.f26d, the String info_title */, 2, 2, graphics).
+    let title = g.shell.info_title.clone().unwrap_or_default();
+    crate::text::draw_text_line(g, gfx, &title, 2, 2);
 }
 
 /// The character-screen item-slot indicator (the `7×34` slot rect + the mana bar
@@ -2270,6 +2331,128 @@ mod tests {
         assert!(
             many > few,
             "more gold digits paint strictly more ink (w[46] renders) — R3: {many} !> {few}"
+        );
+    }
+
+    /// The interaction MARKER (`c.o`, `hud_target_marker`) draws sprite 137 over the
+    /// probed object when the probe key `pick_object_kind` (`c.b`, jadx `f148b`) is
+    /// `>= 0`, in frame `pick_object_style` (`V`) — closing inc-38-B's write-only probe
+    /// key (R7). R3: a probed target paints a real, LOCATED indicator; the negative
+    /// control (`pick_object_kind = -1`, the `<clinit>` dormant value) paints nothing.
+    #[test]
+    fn interaction_marker_draws_from_the_probe_key_and_is_dormant_at_minus_one() {
+        // A probed object (flag 0x100 -> def_r) at tile (5, 7), mid-screen at cam (0,0);
+        // sprite 137 is a solid-green page so the marker blit is visible and countable.
+        fn paint_marker(kind: i32) -> Image {
+            let mut g = world_with_sprite(137, 16, 16);
+            // def_r[0]: descriptor[1] = 0 -> sprite-anchor row 0 in sprite_meta (n = 5).
+            g.canvas.def_r = vec![vec![0i32; 6]];
+            let mut ent = vec![0i32; 12];
+            ent[3] = 0x100; // object -> def_r
+            ent[4] = 0; // def_r index
+            ent[0] = 5 | (7 << 16); // packed tile (5, 7)
+            ent[5] = 0; // no col-5 anchor offset
+            g.canvas.placement_objects = vec![ent];
+            g.world.entities = vec![EntityRef {
+                src: EntitySource::Object,
+                row: 0,
+            }];
+            g.canvas.interaction_target_id = 0; // ai
+            g.canvas.pick_object_kind = kind; // b (>= 0 active, -1 dormant)
+            g.canvas.pick_object_style = 0; // V -> frame 0
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                hud_target_marker(&mut g, &mut gfx);
+            }
+            fb
+        }
+
+        // Active probe (kind 0): the sprite-137 marker paints a located indicator.
+        let fb = paint_marker(0);
+        let active = count(&fb, GREEN);
+        assert!(
+            active > 0,
+            "the interaction marker painted no sprite-137 pixels"
+        );
+        assert!(
+            active <= 16 * 16,
+            "the marker painted {active} pixels — more than its 16x16 frame"
+        );
+        // LOCATED: the green pixels form a compact on-screen cluster (a 16x16 sprite),
+        // distinct from the background — not scattered across the frame.
+        let (mut minx, mut miny, mut maxx, mut maxy) = (i32::MAX, i32::MAX, 0i32, 0i32);
+        for y in 0..320 {
+            for x in 0..240 {
+                if fb.get(x, y) == Some(GREEN) {
+                    minx = minx.min(x);
+                    miny = miny.min(y);
+                    maxx = maxx.max(x);
+                    maxy = maxy.max(y);
+                }
+            }
+        }
+        assert!(
+            (maxx - minx) < 16 && (maxy - miny) < 16,
+            "the marker pixels are not a compact 16x16 indicator ({minx}..{maxx}, {miny}..{maxy})"
+        );
+        assert!(
+            minx >= 0 && maxx < 240 && miny >= 0 && maxy < 320,
+            "the marker painted off-screen ({minx}..{maxx}, {miny}..{maxy})"
+        );
+
+        // NEGATIVE CONTROL (R3 RED): a dormant probe key (-1) paints nothing.
+        assert_eq!(
+            count(&paint_marker(-1), GREEN),
+            0,
+            "a dormant probe (pick_object_kind = -1) must paint no marker"
+        );
+    }
+
+    /// The EXAMINE/inventory panel TITLE chrome (`paint_scroll_tab_header`,
+    /// `c.a(HG.f26d, 2, 2, graphics)`) draws `info_title` (`f26d`) into scroll region 2
+    /// with font 2 — the reader the D50 collapse left write-only. R3: a set title paints
+    /// ink and a LONGER one paints strictly more; the negative control (title cleared)
+    /// paints nothing (the frame is unchanged from the no-title state).
+    #[test]
+    fn examine_title_chrome_is_load_bearing_on_info_title() {
+        fn paint_title(title: Option<&str>) -> usize {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.canvas.screen_width = 240;
+            g.canvas.screen_height = 320;
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g.shell.info_title = title.map(|s| s.to_string());
+            // Activate region 2 the way paint_screen_chrome's bl2 sub-chrome does
+            // (x, y, w, h, flags 540); the region fits both titles (no marquee).
+            set_scroll_region_bounds(&mut g, 2, 4, 4, 200, 40, 540);
+            let mut img = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut img);
+                paint_scroll_tab_header(&mut g, &mut gfx);
+            }
+            // The unpainted page is white; any title ink is non-white.
+            img.pixels().iter().filter(|&&p| p != WHITE).count()
+        }
+
+        let with = paint_title(Some("EXAMINE ITEM"));
+        let longer = paint_title(Some("EXAMINE ITEM WITH A LONGER NAME"));
+        let cleared = paint_title(None);
+
+        assert!(
+            with > 0,
+            "the panel title painted no ink (info_title unread)"
+        );
+        assert!(
+            longer > with,
+            "a longer title must paint strictly more ink (load-bearing on info_title) — R3: {longer} !> {with}"
+        );
+        // NEGATIVE CONTROL (R3 RED): a cleared title paints nothing — the frame is
+        // identical to the pre-port collapsed no-op.
+        assert_eq!(
+            cleared, 0,
+            "a cleared info_title must paint no title glyphs (negative control)"
         );
     }
 }
