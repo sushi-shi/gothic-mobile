@@ -3009,6 +3009,332 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     // -----------------------------------------------------------------------
+    // The depth-sorted world render.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.e:[[I} — the {@code def_e} exit-class def table (behavioral name, mirrored). */
+    public static int[][] def_e;
+
+    /** {@code c.p:[[I} — the {@code def_p} def table (behavioral name, mirrored). */
+    public static int[][] def_p;
+
+    /** {@code c.h:[[I} — the {@code def_h} def table (behavioral name, mirrored). */
+    public static int[][] def_h;
+
+    /** {@code c.u:[[I} — the {@code def_u} marker def table (behavioral name, mirrored). */
+    public static int[][] def_u;
+
+    /** {@code c.w:[[I} — the {@code def_w} creature def table (behavioral name, mirrored). */
+    public static int[][] def_w;
+
+    /** {@code c.E:[I} — the shared 3-slot projection scratch (behavioral name, low). */
+    public static int[] projection_scratch_e;
+
+    /** {@code c.y:I} — the frame counter driving the shared marker animation. */
+    public static int frame_counter;
+
+    /**
+     * {@code c.a:([IZLjavax/microedition/lcdui/Graphics;)V} — {@code render_entity}.
+     * Draw one entity row: pick its def row + sprite anchor/frame/transform from
+     * the flag-selected def table (0x40/0x80/0x100/0x2000/0x400/0x1000/0x200),
+     * project it, lazily load the frame page, and blit world-space; the behind
+     * pass ({@code behind}) draws only a creature's shadow sprite (-8 + 185).
+     * The model path (0x10/0x20) and the 0x800/0x4000/0x40000 overlays follow.
+     */
+    public static void render_entity(int[] entity, boolean behind, Graphics graphics) {
+        int[] descriptor = null;
+        short anchor_x = 0;
+        int anchor_y = 0;
+        short frame = 0;
+        int transform = 0;
+        if ((entity[3] & 0x100000) != 0) {
+            return;
+        }
+        if ((entity[3] & 0x40) != 0) {
+            descriptor = def_e[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x80) != 0) {
+            descriptor = def_p[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x100) != 0) {
+            descriptor = def_r[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x2000) != 0) {
+            descriptor = def_h[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x400) != 0) {
+            descriptor = def_u[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+            frame = (short) (frame_counter % sprite_meta[1223]);
+        } else if ((entity[3] & 0x1000) != 0) {
+            descriptor = def_w[entity[4]];
+            transform = entity[7];
+            if (!behind) {
+                frame = (short) (entity[10] & 0xFFFF);
+                anim_advance(entity);
+            }
+        } else if ((entity[3] & 0x200) != 0) {
+            descriptor = def_c[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        }
+        if (descriptor != null) {
+            World.entity_project(entity, projection_scratch_e);
+            int screen_x = projection_scratch_e[0] * World.tile_cell_width >> 12;
+            int screen_y =
+                    (projection_scratch_e[1] - projection_scratch_e[2]) * World.tile_cell_width >> 12;
+            int sprite = descriptor[1] & 0xFFFF;
+            short slot = (short) ((descriptor[1] & 0xFFFF0000) >> 16);
+            if ((entity[3] & 0x80000) != 0) {
+                sprite = 112;
+            }
+            if (sprite != -1) {
+                if (behind) {
+                    if ((entity[3] & 0x1000) != 0) {
+                        sprite -= 8;
+                        sprite += 185;
+                    } else {
+                        return;
+                    }
+                }
+                if (!load_sprite_frame_default(sprite)) {
+                    return;
+                }
+                draw_sprite_frame_world(
+                        screen_x + anchor_x, screen_y + anchor_y, sprite, slot, frame, transform, graphics);
+            } else {
+                graphics.setColor(0xFF0000);
+                graphics.drawString(
+                        GameShell.localized_text(descriptor[0]), screen_x - camera_x, screen_y - camera_y, 20);
+            }
+        }
+        if (!((entity[3] & 0x10) == 0 && (entity[3] & 0x20) == 0 || behind)) {
+            render_model(entity, graphics);
+        }
+        if ((entity[3] & 0x800) != 0 && !behind) {
+            paint_entity_blob(entity, graphics);
+        }
+        if ((entity[3] & 0x4000) != 0 && !behind) {
+            paint_entity_effect(entity, graphics);
+        }
+        if ((entity[3] & 0x40000) != 0 && !behind) {
+            paint_entity_overlay(entity, graphics);
+        }
+    }
+
+    /**
+     * {@code c.d:(Ljavax/microedition/lcdui/Graphics;)V} — {@code render_world}.
+     * The depth-sorted world render: cull the viewport, blit the base tile
+     * background, thread every visible entity onto the main or elevated depth
+     * list (the z-link lives in column 1's high half), then draw the behind
+     * pass, the main pass interleaved with each row's elevated-tile chains, and
+     * the elevated list; the no-menu HUD tail follows.
+     */
+    public static void render_world(Graphics graphics) {
+        if ((GameShell.hud_overlay_active && GameShell.current_menu_id > 17
+                        || !GameShell.hud_overlay_active)
+                && !in_conversation
+                && GameShell.menu_flags == 0) {
+            int n;
+            int col;
+            int row;
+            int depth;
+            int cursor;
+            int view_left = camera_x / World.tile_cell_width;
+            int view_top = camera_y / World.tile_cell_height;
+            int view_right = screen_width / World.tile_cell_width + 2 + view_left;
+            int view_bottom = screen_height / World.tile_cell_height + 2 + view_top;
+            if (view_left < 0) {
+                view_left = 0;
+            }
+            if (view_top < 0) {
+                view_top = 0;
+            }
+            if (view_right > World.tile_grid_width) {
+                view_right = World.tile_grid_width;
+            }
+            if (view_bottom > World.tile_grid_height) {
+                view_bottom = World.tile_grid_height;
+            }
+            int wide_left = view_left - 6;
+            int wide_top = view_top;
+            int wide_right = view_right + 6;
+            int wide_bottom = view_bottom + 7;
+            if (wide_left < 0) {
+                wide_left = 0;
+            }
+            if (wide_top < 0) {
+                wide_top = 0;
+            }
+            if (wide_right > World.tile_grid_width) {
+                wide_right = World.tile_grid_width;
+            }
+            if (wide_bottom > World.tile_grid_height) {
+                wide_bottom = World.tile_grid_height;
+            }
+            graphics.setClip(0, 0, screen_width, screen_height);
+            int main_head = -1;
+            int raised_head = -1;
+            int main_hint = -1;
+            int raised_hint = -1;
+            blit_tile_buffer(graphics);
+            for (cursor = wide_top; cursor < wide_bottom; ++cursor) {
+                depth = main_hint;
+                row = raised_hint;
+                for (col = wide_left; col < wide_right; ++col) {
+                    n = World.entity_spatial_grid[cursor][col];
+                    while (n != -1) {
+                        World.entities[n][1] = World.entities[n][1] & 0xFFFF;
+                        World.entities[n][1] = World.entities[n][1] | 0xFFFF0000;
+                        boolean raised = false;
+                        if ((World.entities[n][3] & 0x1000) != 0 && World.entities[n][6] != 0) {
+                            if (zsort_try_insert(raised_head, n, row)) {
+                                raised_head = n;
+                            }
+                            raised = true;
+                            raised_hint = n;
+                        }
+                        if (!raised) {
+                            if (zsort_try_insert(main_head, n, depth)) {
+                                main_head = n;
+                            }
+                            main_hint = n;
+                        }
+                        n = (short) (World.entities[n][1] & 0xFFFF);
+                    }
+                }
+            }
+            cursor = main_head;
+            while (cursor != -1) {
+                render_entity(World.entities[cursor], true, graphics);
+                cursor = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+            }
+            depth = Integer.MAX_VALUE;
+            cursor = main_head;
+            if (cursor != -1) {
+                depth = World.entity_depth_key(World.entities[cursor]);
+            }
+            for (row = wide_top; row < wide_bottom; ++row) {
+                while (cursor != -1 && depth <= (row + 1) * 4096) {
+                    render_entity(World.entities[cursor], false, graphics);
+                    short next = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+                    cursor = next;
+                    if (next == -1) {
+                        depth = Integer.MAX_VALUE;
+                        continue;
+                    }
+                    depth = World.entity_depth_key(World.entities[cursor]);
+                }
+                for (col = wide_left; col < wide_right; ++col) {
+                    n = World.tile_map[row][col] >> 12 & 7;
+                    while (n != 7) {
+                        if (col >= view_left
+                                && row - n >= view_top
+                                && col < view_right
+                                && row - n < view_bottom) {
+                            render_tile(col, row - n, 1, graphics);
+                        }
+                        n = World.tile_map[row - n][col] >> 28 & 7;
+                    }
+                }
+            }
+            while (cursor != -1) {
+                render_entity(World.entities[cursor], false, graphics);
+                cursor = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+            }
+            cursor = raised_head;
+            while (cursor != -1) {
+                render_entity(World.entities[cursor], true, graphics);
+                render_entity(World.entities[cursor], false, graphics);
+                cursor = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+            }
+        }
+        if (!GameShell.hud_overlay_active) {
+            if (combat_target == -1) {
+                hud_target_marker(graphics);
+            }
+            hud_target_reticle(graphics);
+            paint_gameplay_hud(graphics);
+            if (in_conversation) {
+                paint_conversation(graphics);
+            } else if (quick_menu_open) {
+                paint_quick_item_overlay(graphics);
+            }
+            if (in_message_box) {
+                paint_message_box(graphics);
+            }
+        }
+        graphics.setClip(0, 0, screen_width, screen_height);
+    }
+
+    // Render callees — separate original bodies, pending recovery.
+
+    /** {@code c.g:([I)V} — {@code anim_advance}. NOT YET RECOVERED. */
+    public static void anim_advance(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:([I)V");
+    }
+
+    /** {@code c.l:(I)Z} — {@code load_sprite_frame_default}. NOT YET RECOVERED. */
+    public static boolean load_sprite_frame_default(int sprite) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:(I)Z");
+    }
+
+    /** {@code c.b:(III)Z} — {@code zsort_try_insert}. NOT YET RECOVERED. */
+    public static boolean zsort_try_insert(int head, int node, int hint) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(III)Z");
+    }
+
+    /** {@code c.p:(Ljavax/microedition/lcdui/Graphics;)V} — {@code blit_tile_buffer}. NOT YET RECOVERED. */
+    public static void blit_tile_buffer(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:(Graphics)V");
+    }
+
+    /** {@code c.o:(Ljavax/microedition/lcdui/Graphics;)V} — {@code hud_target_marker}. NOT YET RECOVERED. */
+    public static void hud_target_marker(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.o:(Graphics)V");
+    }
+
+    /** {@code c.e:(Ljavax/microedition/lcdui/Graphics;)V} — {@code hud_target_reticle}. NOT YET RECOVERED. */
+    public static void hud_target_reticle(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(Graphics)V");
+    }
+
+    /** {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}. NOT YET RECOVERED. */
+    public static void paint_gameplay_hud(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
+    }
+
+    /** {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — the quick-item overlay paint (behavioral name). NOT YET RECOVERED. */
+    public static void paint_quick_item_overlay(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(Graphics)V");
+    }
+
+    /** {@code c.d:([ILjavax/microedition/lcdui/Graphics;)V} — {@code render_model}. NOT YET RECOVERED. */
+    public static void render_model(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:([I,Graphics)V");
+    }
+
+    /** {@code c.c:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x800 blob overlay (behavioral name). NOT YET RECOVERED. */
+    public static void paint_entity_blob(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:([I,Graphics)V");
+    }
+
+    /** {@code c.e:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x4000 effect overlay (behavioral name). NOT YET RECOVERED. */
+    public static void paint_entity_effect(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:([I,Graphics)V");
+    }
+
+    /** {@code c.l:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x40000 overlay (behavioral name). NOT YET RECOVERED. */
+    public static void paint_entity_overlay(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:([I,Graphics)V");
+    }
+
+    // -----------------------------------------------------------------------
     // FullCanvas / Runnable surface — NOT YET RECOVERED.
     // -----------------------------------------------------------------------
 

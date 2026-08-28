@@ -157,6 +157,19 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:(III)V");
     }
 
+    /** {@code a.a:[[I} — the entity spatial grid: per-tile linked-list heads into {@code entities}. */
+    public static int[][] entity_spatial_grid;
+
+    /** {@code a.a:([I[I)V} — {@code entity_project}: project a row into {@code [x, y, z]}. NOT YET RECOVERED. */
+    public static void entity_project(int[] entity, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[I)V");
+    }
+
+    /** {@code a.c:([I)I} — {@code entity_depth_key}. NOT YET RECOVERED. */
+    public static int entity_depth_key(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
+    }
+
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */
     public static void alloc_entity_spatial_grid() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:()V");
