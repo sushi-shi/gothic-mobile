@@ -384,6 +384,25 @@ Port bottom-up so a callee is always already ported; consult
   boundary. **Still boundaries:** the entity spawn/despawn/move sim
   (39/40/42/43/44/47/74), give/has-item 66/67, LP-training 54, the quest-marker HUD 75,
   and the travel-confirm box 41 (unblocked by 45's subsystem but not yet ported).
+- **Increment 34 — the travel-confirm box (opcode 41 + `menu_action` 100/101).** Two new
+  HIGH-confidence resolved FIELD identities in `symbols.toml`, both from the `c.<clinit>`
+  declarations (`public static int[] z; public static int g;`) and the case-100/101 usage,
+  each disambiguated by descriptor from a heavy obf collision: `c.g:I`
+  `travel_resume_slot` (the pending-confirm slot index — DISTINCT from `c.g:J`
+  `last_tick_ms`, `c.g:[S` `font_slots`, `c.g:[[I` `def_g`, `c.g:Ljava/lang/String;`
+  `boot_about_text`, `c.g:(I)I` `msqrt`, and `c.g:([II)V` `run_script_action`), and
+  `c.z:[I` `travel_resume_regs` (the blocked slot's register-array reference — DISTINCT
+  from `c.z:()V` `alloc_core_arrays` and `c.z:I` `conversation_region_h`).
+  `validate_symbols --check` = **532** named members. **R4:** `z` is a pure ALIAS of
+  `active_scripts[g]` (set/cleared in lockstep), so the transliteration folds both into
+  ONE `GameCanvas::travel_resume_slot` owner (-1 = no pending; `z` derived); it is
+  TRANSIENT UI state, NOT save-wire. No new METHODS — opcode 41 reuses `set_dialog_context`
+  (`c.c:(III)V`), `show_message_box` (`c.a:(Ljava/lang/String;Ljava/lang/String;II)V`),
+  and `localized_text` (`HG.a:(I)…`); the OK arm reuses `run_script_action`,
+  `dispatch_trigger`, and `configure_map_load`. **Boundaries retired:** opcode 41 in
+  `run_script_action`, and the `menu_action` 100/101 arms. **Still a boundary:** the
+  `menu_action` case 102 sibling-confirm OK arm (a different, unported box arms it —
+  opcode 41's box arms 100/101, NOT 102).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

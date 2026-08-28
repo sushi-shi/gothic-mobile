@@ -2577,6 +2577,74 @@ the 8-arg arity as `c.a:(IIIIIZ)Z` + the injected clock).
   `fmt --check`, `numeric-shape`, `symbols`, `originals-verify`, `native-smoke`,
   `first-ingame-frame` all green.
 
+## Increment 34 (Phase 3)
+
+**THE TRAVEL-CONFIRM BOX — the door/travel flow end to end.** Increment 33 landed
+opcode 45 (the map-teleport subsystem) and left opcode **41** a precise boundary. This
+increment retires it: a script hits 41 → a travel-confirm message box opens and blocks
+the slot → **OK** resumes the deferred script and fires the same map-teleport as 45 →
+**Cancel** dismisses with no teleport. The `menu_action` (`HG.q`) OK/Cancel arms 100/101
+are ported alongside, retiring the last `menu_action` boundary those two arms crossed.
+
+### `run_script_action` — opcode 41 (`canvas.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| opcode 41 (`c.g:([II)V` case 41) | travel-confirm box | **ported** | `set_dialog_context(n4,n5,n6)` (M/R/ag = dest map / spawn x / spawn y); build the confirm prompt from the localized destination name (`w[11]` selects `HG.a(84)`/`(85)`/`(85)+" "+(86)`, header `315+n4` / `315+w[11]` / `a.s==2?435:436`); `show_message_box(string, HG.a(n10), 100, 101)` (the String variant `c.a:(Ljava/lang/String;Ljava/lang/String;II)V`); block the slot (`[0]=2`); record the pending resume slot (`z=nArray; g=n`); yield. |
+
+The operand DECODE for 41 (short + byte + byte, shared with 45) was already ported
+(inc-29), so the arm decoded correctly before this increment's panic.
+
+### `menu_action` — the travel-confirm resume (`shell_menu.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `HG.q:(I)V` case 100 | travel-confirm **OK** | **ported** | `z[0]=1` (re-arm) → `run_script_action(z,g)` (RESUME the deferred script) → clear `z/g` → `dispatch_trigger(10,…,true)` + `configure_map_load(M,R,ag,false)` + arm the load task — the same map-teleport as opcode 45. |
+| `HG.q:(I)V` case 101 | travel-confirm **Cancel** | **ported** | `if z!=null { z[0]=0; z=null; g=-1; }` (free the slot, NO resume) + `t=false` (dismiss). No teleport. |
+| `HG.q:(I)V` case 102 | sibling-confirm OK | boundary | a DISTINCT confirm's OK arm (`configure_map_load(M,R,ag,true)`, no resume). A different, still-unported box arms it; not opcode 41's box. |
+
+**The soft-key numbers (bytecode, R10).** Opcode 41's box arms soft keys **100 (OK,
+LEFT) / 101 (Cancel, RIGHT)** — `c.a(string, header, 100, 101)`. The inc-33
+recommendation's "100/102" was imprecise: case 102 is a separate sibling confirm's OK
+arm (it teleports with the `use_saved_spawn=true` flag), NOT opcode 41's Cancel. The
+real Cancel is case **101** (dismiss, free the slot, no teleport). Ported per the
+bytecode, not the doc name.
+
+### R4 — one owner for the `z`/`g` resume statics
+
+Java carries the pending confirm as two `c` statics: `c.z:[I` (a reference to the
+blocked slot's register array) and `c.g:I` (the slot index). They are always set
+together (`z=nArray; g=n`, where `nArray == active_scripts[n]`) and cleared together
+(`z=null; g=-1`), so `z` is a pure ALIAS of `active_scripts[g]` — never independent
+state. The transliteration folds them into ONE new owner `GameCanvas::travel_resume_slot:
+i32` (init -1 = no pending; `z==null` is `slot==-1`, `z` derives as
+`active_scripts[travel_resume_slot]`). TRANSIENT session/UI state — NOT save-wire (lane-b
+owns the save wire). Both obf identities are now in `symbols.toml` (`c.g:I` →
+`travel_resume_slot`, `c.z:[I` → `travel_resume_regs`, the derived alias), disambiguated
+by descriptor from the many collided `c.g`/`c.z` members. The M/R/ag teleport context
+reuses the one `dialog_resume_slot`/`_r`/`_ag` owner (shared with opcode 2's dialogue
+resume — one owner, dual purpose, R4).
+
+### Increment 34 verification
+
+- **THE TRAVEL-CONFIRM HEADLINE (real `_originals`)** `tests/travel_confirm.rs`
+  `a_travel_confirm_ok_teleports_and_resumes_while_cancel_does_not`: a real New-Game
+  character on the real map-71 build runs `[41 dest=5 spawn(4,6), 34 global0=77]` through
+  the TRUE dispatch. Opcode 41 opens the box (`in_message_box`, soft keys 100/101, slot
+  blocked `[0]=2`, `travel_resume_slot=0`, M/R/ag = 5/4/6) with NO teleport yet.
+  **OK** (LEFT soft key `a(80)` → `message_box_input` → `menu_action(100)`): the box
+  dismisses, the deferred opcode 34 RUNS (global **0→77**, proving the resume), the slot
+  retires, and the load task arms for **map 5 ≠ 71** (a genuine level change) with spawn
+  (4,6). **Cancel** (RIGHT soft key `a(85)` → `menu_action(101)`): the box dismisses, the
+  global stays **0** (no resume), the slot frees, and the load task stays **idle** (no
+  teleport, pending map at -1). **R3**: the OK-vs-Cancel contrast `assert_ne!`s both the
+  resume (global) and the teleport (load task); two demonstrated perturbations — OK not
+  resuming (global stays 0) and Cancel teleporting (load task armed) — each turn the gate
+  red, then reverted.
+- **Regression** — `cargo test --workspace`, `clippy --workspace -D warnings`,
+  `fmt --check`, `numeric-shape` (incl. `--check`), `symbols`, `originals-verify`,
+  `native-smoke`, `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -3067,21 +3135,24 @@ CHANGES THE MAP on the real world (`tests/campaign_trigger.rs`). The entity
 spawn/despawn/move sim (39/40/42/43/44/47/74), give/has-item 66/67, LP-training 54,
 the quest-marker HUD 75, and the travel-confirm box 41 stay precise boundaries.
 
-**Increment 34** should tackle one of:
-1. **The travel-confirm box (opcode 41) + `menu_action` 100/102** — now UNBLOCKED (45's
-   map-teleport subsystem exists). Port the String message-box variant
-   (`c.a:(Ljava/lang/String;Ljava/lang/String;II)V`), the `z`/`g` resume statics, and
-   the OK-arm `menu_action` 100/102 (`c.g(z,g)` resume + the same `a.a(…)` map-teleport)
-   — completing the door/travel flow end to end.
-2. **The entity SPAWN sim (39/43/…)** — port `entity_instance_row` (`c.b:(II)[I`, a pure
+**Increment 34 LANDED the travel-confirm box** (opcode 41 + `menu_action` 100/101): a
+script hits 41 → the confirm box opens and blocks the slot → OK resumes the deferred
+script and fires the same map-teleport as opcode 45 → Cancel dismisses with no teleport
+(`tests/travel_confirm.rs`). The `z`/`g` resume statics fold into the one
+`travel_resume_slot` owner (`z` aliases `active_scripts[g]`, R4). NOTE the bytecode arms
+soft keys **100/101** (not the recommendation's "100/102"): 102 is a separate sibling
+confirm's OK arm and stays a boundary.
+
+**Increment 35** should tackle one of:
+1. **The entity SPAWN sim (39/43/…)** — port `entity_instance_row` (`c.b:(II)[I`, a pure
    per-category lookup over `q`/`i`/`n`/`l`/`y`/`x`/`d`/`f`) and the reposition
    `c.b:(III)V` (unlink/place/relink, reusing the ported link helpers), model the 1-D
    story-progress masks `M/t/s/O/K/p/J` as the spawn-suppression owner, and record the
    `HG` sound tail (`e`/`ad`) as a boundary — so a script can make an NPC appear.
-3. **save/load** (the RMS payload round-trip through a real slot) or **the EQUIP/EXAMINE
+2. **save/load** (the RMS payload round-trip through a real slot) or **the EQUIP/EXAMINE
    item actions** (`menu_action` 13/22/27/15 → `c.a:(IIZ)Z`/`c.a:(IIZ)V` + the
    item-detail screens, the inc-31 boundaries).
-4. **Endings + a full-campaign acceptance test** — chain the ported opcodes across
+3. **Endings + a full-campaign acceptance test** — chain the ported opcodes across
    several real maps (teleport → arrive → reward → quest → next map) and assert the
    campaign reaches an end state, once the load task can pump a real map to completion
    (currently `finish_build_level`'s terrain builders are a boundary).

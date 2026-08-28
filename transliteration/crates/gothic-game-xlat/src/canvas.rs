@@ -1144,8 +1144,15 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// option ([`choice_append`]); 51 branches on the selection (`if az == n4 goto n5`, over
 /// the one [`Game::conversation_choice_index`] owner); 2 pops a message-box dialogue line
 /// and blocks the slot ([`set_dialog_context`] + [`show_message_box_localized`]) — the
-/// `menu_action` soft-key arms (103/104/105) resume it. Opcode 41 (the travel-confirm box,
-/// its OK arm the map-teleport) and 55 (LP-training) stay boundaries.
+/// `menu_action` soft-key arms (103/104/105) resume it. Opcode 55 (LP-training) stays a
+/// boundary.
+///
+/// **Travel-confirm ported (increment 34):** 41 opens the TRAVEL-CONFIRM box — stash the
+/// teleport target into the one M/R/ag owner ([`set_dialog_context`]), build the confirm
+/// prompt from the localized destination name, open the STRING message box
+/// ([`show_message_box`]) with the OK/Cancel soft keys 100/101, block the slot, and record
+/// it as the pending [`Game::travel_resume_slot`]; the `menu_action` 100 (OK) arm resumes
+/// the slot and fires the same map-teleport as opcode 45, 101 (Cancel) frees it.
 ///
 /// **Campaign opcodes ported (increment 33):** 45 the MAP TELEPORT — fire the type-10
 /// leave triggers ([`dispatch_trigger`] bl=true, now threading the clock), configure the
@@ -1160,11 +1167,9 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// (39/40/42/43/44/47/74 — the per-category instance tables `c.b:(II)[I`, the reposition
 /// `c.b:(III)V`, the 1-D story-progress masks `M/t/s/O/K/p/J`, and the `HG` sound/`e`/`ad`
 /// counters), the give/has-item 66/67 (the deep `c.b:(I[I)Z` add over the instance tables +
-/// the `a.d` world link), the LP-training 54, the quest-objective HUD marker 75 (`c.f`/`c.g`
-/// region write + the obf-collided `Q`), and the travel-confirm box 41 (the String
-/// message-box variant + the `menu_action` 100/102 OK-arm resume — unblocked by 45's
-/// map-teleport subsystem, still a boundary).
-fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
+/// the `a.d` world link), the LP-training 54, and the quest-objective HUD marker 75
+/// (`c.f`/`c.g` region write + the obf-collided `Q`).
+pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
     let trigger_idx = g.canvas.active_scripts[slot][1] as usize;
@@ -1454,6 +1459,40 @@ fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 crate::level_load_task::configure_map_load(g, n4, n5, n6, false); // a.a(HG.a, n4,n5,n6,false)
                 g.canvas.load_task_active = true; // new Thread(a).start()
                 bl = true;
+            }
+            41 => {
+                // TRAVEL-CONFIRM box — the door/travel flow's confirm gate. Stash the
+                // teleport target (dest map `n4`, spawn `(n5, n6)`) into the ONE M/R/ag
+                // resume-context owner (`set_dialog_context`), build the confirm prompt
+                // from the localized destination name (chosen by the player's current
+                // area `w[11]`), open the STRING message box with the OK/Cancel soft
+                // keys (100/101), BLOCK this slot (`[0]=2`), record it as the pending
+                // travel-confirm resume slot (Java `z = nArray; g = n;` — the one
+                // `travel_resume_slot` owner, R4), and yield. `menu_action` 100 (OK)
+                // resumes this slot and fires the same map-teleport as opcode 45; 101
+                // (Cancel) frees the slot with no teleport. The box soft keys are
+                // 100/101 — NOT 102 (case 102 is a distinct sibling confirm's OK arm).
+                set_dialog_context(g, n4, n5, n6); // c.c(n4, n5, n6): M=n4, R=n5, ag=n6
+                let w11 = g.canvas.player_state[11]; // w[11]
+                let (body, header_id) = if w11 == -1 {
+                    // no destination area known: name both waypoints; the header id
+                    // depends on the map currently loading (`a.s`).
+                    let a85 = crate::shell_localization::localized_text(g, 85); // HG.a(85)
+                    let a86 = crate::shell_localization::localized_text(g, 86); // HG.a(86)
+                    let hid = if g.world.loading_map == 2 { 435 } else { 436 }; // a.s == 2 ? 435 : 436
+                    (format!("{a85} {a86}"), hid)
+                } else if w11 <= n4 {
+                    let a84 = crate::shell_localization::localized_text(g, 84); // HG.a(84)
+                    (a84, 315i32.wrapping_add(n4)) // 315 + n4
+                } else {
+                    let a85 = crate::shell_localization::localized_text(g, 85); // HG.a(85)
+                    (a85, 315i32.wrapping_add(w11)) // 315 + w[11]
+                };
+                let header = crate::shell_localization::localized_text(g, header_id); // HG.a(n10)
+                show_message_box(g, &body, &header, 100, 101); // c.a(string, HG.a(n10), 100, 101)
+                g.canvas.active_scripts[slot][0] = 2; // nArray[0] = 2 (block)
+                g.canvas.travel_resume_slot = n; // z = nArray; g = n
+                bl2 = true;
             }
             46 => {
                 // set the player facing NOW (`w[30]`) and stash the door-facing

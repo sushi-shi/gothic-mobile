@@ -894,10 +894,16 @@ pub fn menu_back(g: &mut Game) {
 /// (Java `new Thread(c.a).start()`), which [`crate::canvas::main_loop_tick`] pumps to
 /// completion (D6). The back / close arms (`6`/`11`) are ported too.
 ///
+/// **Ported arms:** New Game (`1`), Play (`31`), USE item (`14`), back/close (`6`/`11`),
+/// the message-box dialogue resume (`103`/`104`/`105`, increment 32), and — increment 34 —
+/// the TRAVEL-CONFIRM box arms `100` (OK: resume the blocked slot + fire the map-teleport)
+/// and `101` (Cancel: free the slot, no teleport, dismiss).
+///
 /// Every other arm — Continue / map-change (`30`/`39`, saved-spawn), the settings /
-/// inventory / container / dialogue actions, the exit (`2`) — reaches the unported `c`
-/// world/inventory simulation or a screen this increment does not model, so it stays a
-/// precise boundary. Reached only by an action row (101/105/106/109) or a soft key.
+/// inventory / container / other confirm actions (incl. the sibling confirm OK `102`), the
+/// exit (`2`) — reaches the unported `c` world/inventory simulation or a screen this
+/// increment does not model, so it stays a precise boundary. Reached only by an action row
+/// (101/105/106/109) or a soft key.
 pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
     match i2 {
         // case 14 — USE the selected item (over the one owner). c.d applies the
@@ -959,6 +965,37 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         105 => {
             let m = g.canvas.dialog_resume_slot as usize; // c.M
             g.canvas.active_scripts[m][0] = 1; // k[M][0] = 1 (re-arm)
+        }
+        // case 100 — the travel-confirm OK arm (opcode 41's box). Re-arm the blocked
+        // resume slot (`[0]=1`) and RESUME its script ([`crate::canvas::run_script_action`],
+        // Java `c.g(c.z, c.g)` — z aliases `active_scripts[travel_resume_slot]`, R4): the
+        // deferred script continues past opcode 41. Clear the pending-resume owner, then
+        // fire the SAME map-teleport as opcode 45 over the one M/R/ag owner: the type-10
+        // leave triggers, the destination map load, and the load task.
+        100 => {
+            let slot = g.canvas.travel_resume_slot as usize; // c.g (z == active_scripts[slot])
+            g.canvas.active_scripts[slot][0] = 1; // c.z[0] = 1 (re-arm)
+            crate::canvas::run_script_action(g, slot as i32, clock); // c.g(c.z, c.g)
+            g.canvas.travel_resume_slot = -1; // c.z = null; c.g = -1
+            crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock); // c.a(10,0,0,0,0,true)
+            let m = g.canvas.dialog_resume_slot; // c.M — dest map
+            let r = g.canvas.dialog_resume_r; // c.R — spawn x
+            let ag = g.canvas.dialog_resume_ag; // c.ag — spawn y
+            crate::level_load_task::configure_map_load(g, m, r, ag, false); // c.a.a(HG.a, M, R, ag, false)
+            g.canvas.load_task_active = true; // new Thread(c.a).start()
+        }
+        // case 101 — the travel-confirm Cancel arm (opcode 41's box, RIGHT soft key). If a
+        // resume is pending, FREE the blocked slot (`[0]=0` — no resume) and clear the
+        // pending-resume owner; then dismiss the box. NO teleport. Java
+        // `if (c.z != null) { c.z[0]=0; c.z=null; c.g=-1; } c.t = false;`. (Case 102, the
+        // sibling confirm's OK arm, stays a boundary — a different box arms it.)
+        101 => {
+            if g.canvas.travel_resume_slot != -1 {
+                let slot = g.canvas.travel_resume_slot as usize;
+                g.canvas.active_scripts[slot][0] = 0; // c.z[0] = 0 (free, no resume)
+                g.canvas.travel_resume_slot = -1; // c.z = null; c.g = -1
+            }
+            g.canvas.in_message_box = false; // c.t = false
         }
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
