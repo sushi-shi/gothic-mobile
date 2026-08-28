@@ -75,10 +75,12 @@ pub fn save_slot_exists(g: &mut Game, slot: i32) -> bool {
 ///
 /// The Java body is one `try { … } catch (Exception)`; BOTH arms null the four
 /// serialization stream handles ([`clear_serialization_streams`]) and the method
-/// returns `true` on the try tail, `false` from the catch. The only op that can
-/// throw is the spawn fix-up's `b[0][3]`/`b[0][4]` access (a short/empty
-/// `placement_blobs` → the caught array-index exception → `false`); the
-/// `ByteArrayOutputStream` writes cannot raise `IOException`.
+/// returns `true` on the try tail, `false` from the catch. Every array access in
+/// the try can throw into that catch: the `w[11]` guard/store, the spawn fix-up's
+/// `b[0][3]`/`b[0][4]`, and the `a[i3][i4]`/`s[i5]` loop loads — a short table
+/// (e.g. restored from a malformed record) is the caught array-index exception →
+/// `false`, never a panic. The `ByteArrayOutputStream` writes cannot raise
+/// `IOException`.
 pub fn save_game(g: &mut Game, slot: i32, clock: &dyn Clock) -> bool {
     let result = save_game_inner(g, slot, clock);
     // try tail AND catch: HG.f1a = f2a = f3a = f4a = null.
@@ -102,7 +104,20 @@ fn save_game_inner(g: &mut Game, slot: i32, clock: &dyn Clock) -> Result<(), Jav
     //                                     | ((short)b[0][4] << 16 & 0xFFFF0000); }
     // The spawn fix-up: pack the first placement blob's tile coords into w[0] when
     // the record has not been positioned yet. `b` is `c.b:[[B` (placement_blobs).
-    if g.canvas.player_state[11] == -1 {
+    // The `w[11]` iaload itself throws into the whole-body catch when
+    // `player_state` is short (crosswalk finding G-1): checked access, no panic.
+    let ps_len = g.canvas.player_state.len() as i32;
+    let w11 = *g
+        .canvas
+        .player_state
+        .get(11)
+        .ok_or(JavaError::ArrayIndexOutOfBounds {
+            index: 11,
+            length: ps_len,
+        })?;
+    if w11 == -1 {
+        // Java stores w[11] = 0 BEFORE reading the placement blob, so a failing
+        // b[0] access leaves the cleared marker behind (partial write, faithful).
         g.canvas.player_state[11] = 0;
         let plen = g.canvas.placement_blobs.len() as i32;
         let row0 = g
@@ -141,16 +156,45 @@ fn save_game_inner(g: &mut Game, slot: i32, clock: &dyn Clock) -> Result<(), Jav
     write_owner_int_array(g, |g| &g.canvas.level_bitmask_p); // p:[I
 
     // for (i3 = 0; i3 < 6; i3++) for (i4 = 0; i4 < 15; i4++) HG.a(a[i3][i4]);
+    // The a[i3]/a[i3][i4] aaloads throw into the whole-body catch when the
+    // inventory is short (crosswalk finding G-2): checked access, no panic.
     for i3 in 0..6usize {
         for i4 in 0..15usize {
-            let row = g.canvas.inventory[i3][i4].clone(); // a:[[[I
+            let cats = g.canvas.inventory.len() as i32;
+            let cat = g
+                .canvas
+                .inventory
+                .get(i3)
+                .ok_or(JavaError::ArrayIndexOutOfBounds {
+                    index: i3 as i32,
+                    length: cats,
+                })?;
+            let slots = cat.len() as i32;
+            let row = cat
+                .get(i4)
+                .ok_or(JavaError::ArrayIndexOutOfBounds {
+                    index: i4 as i32,
+                    length: slots,
+                })?
+                .clone(); // a:[[[I
             write_int_array(g, &row);
         }
     }
 
     // for (i5 = 0; i5 < 19; i5++) HG.a(s[i5]);
+    // The s[i5] aaload throws into the whole-body catch when the quest table is
+    // short (crosswalk finding G-2): checked access, no panic.
     for i5 in 0..19usize {
-        let row = g.canvas.quest_table[i5].clone(); // s:[[I
+        let quests = g.canvas.quest_table.len() as i32;
+        let row = g
+            .canvas
+            .quest_table
+            .get(i5)
+            .ok_or(JavaError::ArrayIndexOutOfBounds {
+                index: i5 as i32,
+                length: quests,
+            })?
+            .clone(); // s:[[I
         write_int_array(g, &row);
     }
 

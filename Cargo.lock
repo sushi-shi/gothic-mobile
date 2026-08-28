@@ -572,6 +572,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gothic-ast-audit"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn 3.0.4",
+]
+
+[[package]]
 name = "gothic-canvas"
 version = "0.1.0"
 
