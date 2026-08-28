@@ -46,7 +46,11 @@ def run_javac(sources: list[Path], destination: Path, class_path: Path | None = 
     if class_path is not None:
         command.extend(["-classpath", str(class_path)])
     command.extend(map(str, sources))
-    subprocess.run(command, check=True)
+    # cwd under git-ignored _temp/ so a dropped javac argfile never lands in
+    # the repo root.
+    scratch = ROOT / "_temp"
+    scratch.mkdir(exist_ok=True)
+    subprocess.run(command, check=True, cwd=scratch)
 
 
 def compile_source(emit_classes: Path | None = None) -> None:

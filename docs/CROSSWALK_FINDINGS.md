@@ -251,6 +251,22 @@ macros, const blocks, attribute-gated items) must map to at least one node,
 or exhaustiveness quietly excludes it. The sibling project's emitter shares
 this hole.
 
+**Back-port recipe for stalker** (`transliteration/tools/stalker-ast-audit/
+src/main.rs`, `impl Visit for BodyNodes`): add
+
+```rust
+fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+    if let syn::Stmt::Macro(statement) = node {
+        self.push("MACRO", statement.mac.to_token_stream());
+    }
+    visit::visit_stmt(self, node);
+}
+```
+
+then re-run `just port-method-audit-check`: any body whose node count grows
+contains a previously invisible statement macro and needs its crosswalk
+extended (the counts are ratcheted, so the gate itself lists them).
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
