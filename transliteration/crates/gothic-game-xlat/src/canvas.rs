@@ -2824,6 +2824,88 @@ mod tests {
         run_one_script(&mut g, &[47, 0, 0]); // decode n4/n5 → catch-all boundary(47)
     }
 
+    /// A creature row (category 6) with 32 columns, initialized alive and unlinked.
+    fn creature_row() -> Vec<i32> {
+        let mut r = vec![0i32; 32];
+        r[12] = (100 & 0xFFFF) | (100 << 16); // alive
+        r
+    }
+
+    #[test]
+    fn interpreter_opcode_43_repositions_a_static_npc() {
+        // Opcode 43 (`c.b(III)` = reposition_npc) moves NPC 0 to tile (3, 4). A
+        // non-`0x20` (non-movable) row skips the patrol-path (`m81b`) tail, so the
+        // observable move — the packed col 0 + the sub-tile centres cols 4/5 — lands.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.canvas.npc_entities = vec![creature_row()]; // row[3] = 0 (unlinked, not 0x20)
+        run_one_script(&mut g, &[43, 0, 3, 4]);
+        assert_eq!(
+            g.canvas.npc_entities[0][0],
+            (3 & 0xFFFF) | (4 << 16),
+            "opcode 43 did not pack the new tile into col 0"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][4],
+            3 * 4096 + 2048,
+            "opcode 43 did not set the sub-tile x centre"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][5],
+            4 * 4096 + 2048,
+            "opcode 43 did not set the sub-tile y centre"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn interpreter_opcode_43_reaches_the_patrol_boundary_for_a_movable_actor() {
+        // A `0x20` movable actor's reposition reaches the `m81b` patrol-path commit
+        // over the unmodeled `f123b` table — a precise recorded boundary (increment
+        // 17). The reposition itself is ported; only the patrol tail panics.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        let mut row = creature_row();
+        row[3] = 0x20; // movable actor
+        g.canvas.npc_entities = vec![row];
+        run_one_script(&mut g, &[43, 0, 3, 4]);
+    }
+
+    #[test]
+    fn interpreter_opcode_44_copies_the_target_position() {
+        // Opcode 44 moves entity (6,0) to the packed position of entity (6,1). An
+        // unlinked mover just copies the `(short)`-narrowed target col 0.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+        ];
+        let mut target = creature_row();
+        target[0] = (3 & 0xFFFF) | (4 << 16); // target at packed tile (3, 4)
+        g.canvas.npc_entities = vec![creature_row(), target]; // mover 0 unlinked, target 1
+        run_one_script(&mut g, &[44, 6, 0, 6, 1]);
+        assert_eq!(
+            g.canvas.npc_entities[0][0],
+            (3 & 0xFFFF) | (4 << 16),
+            "opcode 44 did not copy the target's packed position onto the mover"
+        );
+    }
+
     #[test]
     fn interpreter_map_teleport_arms_the_load_task_for_the_new_map() {
         // Opcode 45 (MAP TELEPORT): configure the destination map load over the ported
