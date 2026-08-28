@@ -1305,6 +1305,18 @@ evidence = "writes an entity's fixed-point reference point (x,y) into the out ar
 confidence = "medium"
 [[classes.a.method]]
 obf = "a"
+descriptor = "([I[I)V"
+semantic = "entity_project"
+evidence = "the render projection: entity_point (a.c) into out[0..1] plus out[2] = the elevation (col6*4096 for a 0x1000 row, else 0). render_entity reads it as screen = x*a.i>>12, (y-z)*a.i>>12. Increment 20."
+confidence = "high"
+[[classes.a.method]]
+obf = "c"
+descriptor = "([I)I"
+semantic = "entity_depth_key"
+evidence = "the render z-sort key: a 0x1000 row keys on entity_point[1] + entity_descriptor(row)[4]; every other entity on entity_bbox[3] (the y1 edge). Smaller = drawn farther back. Used by zsort_link. Increment 20."
+confidence = "high"
+[[classes.a.method]]
+obf = "a"
 descriptor = "([III)V"
 semantic = "place_entity"
 evidence = "places an entity at tile (i2,i3): unlinks first if already linked (0x2), writes the packed position to col 0, then links it into the spatial grid when the tile is in bounds."
@@ -2519,6 +2531,24 @@ obf = "a"
 descriptor = "([I)[I"
 semantic = "entity_descriptor"
 evidence = "resolves an entity/item record to its definition row (col 0 name id, col 4 value); used by a.entity_display_name / a.entity_value. Flag-bit dispatch resolved (R4): 32 npc_defs, 64 def_e, 128 def_p, 256 def_r, 512 def_c, 4096 def_w, 8192 def_h, 1024 def_u."
+confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "(III)Z"
+semantic = "zsort_try_insert"
+evidence = "the render z-sort insert with a previous-node hint (n=list head, n2=node, n3=prev): if the hint fits, splice within its sublist via zsort_link(n3,n2); else insert from the head zsort_link(n,n2). Returns whether n2 became the new head. Used by render_world's grid walk (increment 20)."
+confidence = "high"
+[[classes.c.method]]
+obf = "d"
+descriptor = "(II)Z"
+semantic = "zsort_link"
+evidence = "the sorted-list insert: link node n2 into the depth list from head n, ordered ascending by entity_depth_key (a.c([I)I); the next link lives in the high 16 bits of a.d[node][1]. Returns whether n2 became the head. Increment 20."
+confidence = "high"
+[[classes.c.method]]
+obf = "g"
+descriptor = "([I)V"
+semantic = "anim_advance"
+evidence = "steps an entity's packed animation state (col10): start-up phase counter (bits 24-31) up to 2, then advance the frame index (bits 0-15) against the sprite frame count (sprite_meta[def_w[col4][1]*11+5]), loop (0x20000) or stop (0x10000) at the last frame, and stamp the redraw phase. Called by render_entity for a 0x1000 row (jadx m99g). Increment 20."
 confidence = "high"
 [[classes.c.method]]
 obf = "h"

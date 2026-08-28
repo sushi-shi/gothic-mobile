@@ -236,6 +236,21 @@ Port bottom-up so a callee is always already ported; consult
   combat tile the leash and give-up arms return to. Boundaries: the anim-driven approach
   sub-branch (`c.a([IZ)`/`c.f`), the leash-arm `m81b` patrol re-eval, the def-flag-0x200 item
   drop, and the still-deferred ranged/projectile attack (proven reachable, no fully-visible slice).
+- **`c` sprite-animation ENTITY render transliterated** (increment 20): the depth-sorted
+  per-entity render that inc-19 left as D37. Names accepted (all HIGH): `render_entity`
+  (`c.a:([IZLGraphics)V`, the flag-dispatched def-cache descriptor → projected sprite blit, the
+  bool = the behind/main pass), `render_tile` (`c.a:(IIILGraphics)V`, the elevated identity-tile
+  blit; flip orientations reference-gated), `zsort_try_insert` (`c.b:(III)Z`, the depth-list insert
+  with a prev-hint), `zsort_link` (`c.d:(II)Z`, the sorted insert keyed by `entity_depth_key`),
+  `anim_advance` (`c.g:([I)V`, jadx `m99g`, the packed-`col10` frame stepper), `entity_project`
+  (`a.a:([I[I)V`, the `[x,y,z]` render projection = `entity_point` + elevation), and
+  `entity_depth_key` (`a.c:([I)I`, the z-sort key). The descriptor tables `render_entity` reads are
+  the EXISTING `def_*` caches (`def_e`/`def_p`/`def_r`/`def_h`/`def_u`/`def_w`/`def_c`) — no new
+  fields. **D37 is RESOLVED for the sprite path**; the split-off **D39** is the composed-character
+  MODEL render `render_model` (`c.d:([I,Graphics)V`) for the player (`0x10`) and creatures/NPCs
+  (`0x20`), collapsed to a documented no-op (unmodeled M3G/Mascot character). The raised-terrain
+  elevation chain (bits 12–14/28–30) is written by the collapsed terrain builder (a boundary), so
+  the headline neutralizes it to the terminator; `render_tile`'s own logic is proven hermetically.
 - **`c` in-world PAINT transliterated** (increment 19): the state-6 render + the offscreen tile
   cache. The forward-declared render names are now CONFIRMED to HIGH by the port —
   `render_frame` (`c.f:(LGraphics)V`, the clear + `game_state` dispatch), `render_world`
