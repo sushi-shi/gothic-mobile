@@ -1067,7 +1067,12 @@ fn attacker_stat_i(g: &Game, row: &[i32]) -> i32 {
 /// `c.a:(I[I)I` — the attacker's OFFENCE for damage-type `n`. Player: `w[20..24] + w[51]`
 /// (or `10 + w[51]` unarmed); creature: `def[17..20]` (0 for type 4, 10 for the unarmed
 /// type 5). Only type 5 is reached on the unarmed melee path.
-fn offense_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
+///
+/// `pub(crate)` (increment 37): the EXAMINE weapon combat-stat cluster
+/// ([`crate::shell_menu::build_item_compare_lines`]) reads it as `c.a(iL, c.w)`, passing
+/// `c.w` itself as `row` — the player flag `w[3] & 0x10` selects the player arm and the
+/// values come from `c.w[20..24]/[51]` (the ONE owner).
+pub(crate) fn offense_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
     if (row[3] & 0x10) != 0 {
         let w = &g.canvas.player_state;
         return match n {
@@ -1140,28 +1145,40 @@ fn attack_cooldown(n: i32, n2: i32, n3: i32) -> i32 {
     5000 / n4
 }
 
-/// `c.a:(III)I` — the min damage curve: `(n + n2 + 2·n3) · 80 / 200`.
-fn damage_lo(n: i32, n2: i32, n3: i32) -> i32 {
+/// `c.a:(III)I` (jadx `m104a`) — `damage_min`, the min damage curve: `(n + n2 + 2·n3) ·
+/// 80 / 200`. `pub(crate)` (increment 37): the EXAMINE weapon cluster shows it as the
+/// "Minimum damage" line (`m9a(291)`).
+pub(crate) fn damage_lo(n: i32, n2: i32, n3: i32) -> i32 {
     let t = n.wrapping_add(n2).wrapping_add(n3.wrapping_shl(1));
     let n5 = (-20i32).wrapping_mul(t);
     t.wrapping_mul(100).wrapping_add(n5) / 200
 }
 
-/// `c.c:(III)I` — the max damage curve: `(n + n2 + 2·n3) · 100 / 200`.
-fn damage_hi(n: i32, n2: i32, n3: i32) -> i32 {
+/// `c.c:(III)I` (jadx `c`) — `damage_max`, the max damage curve: `(n + n2 + 2·n3) · 100 /
+/// 200`. `pub(crate)` (increment 37): the EXAMINE weapon cluster shows it as the "Maximum
+/// damage" line (`m9a(290)`).
+pub(crate) fn damage_hi(n: i32, n2: i32, n3: i32) -> i32 {
     let t = n.wrapping_add(n2).wrapping_add(n3.wrapping_shl(1));
     t.wrapping_mul(100) / 200
 }
 
-/// `c.a:(II)Z` — the hit roll: `((200 + 2·n + n2) >> 2) > HG.e(100)`.
+/// `c.c:(II)I` (jadx `m107c`) — `hit_chance`, the to-hit / accuracy percentage
+/// `(200 + (n<<1) + n2) >> 2` (arithmetic shift). Compared against `HG.e(100)` by
+/// [`hit_roll`], and shown directly as the EXAMINE weapon "Hit chance" line (`m9a(289)`).
+/// R8 shape `[ishl, iadd, iadd, ishr]`.
+pub(crate) fn hit_chance(n: i32, n2: i32) -> i32 {
+    (200i32.wrapping_add(n.wrapping_shl(1)).wrapping_add(n2)) >> 2
+}
+
+/// `c.a:(II)Z` — the hit roll: `hit_chance(n, n2) > HG.e(100)`.
 fn hit_roll(g: &mut Game, n: i32, n2: i32) -> bool {
-    let chance = (200i32.wrapping_add(n.wrapping_shl(1)).wrapping_add(n2)) >> 2; // c.c(II)
-    chance > crate::shell_random::random_below(g, 100)
+    hit_chance(n, n2) > crate::shell_random::random_below(g, 100)
 }
 
 /// `c.a:(IIII)I` — the crit chance: `(30·n + 2·n2 + 2·n3 + 3·n4) / 30`. Java `int`
-/// division truncates toward zero, matching Rust `/`. No RNG.
-fn crit_chance(n: i32, n2: i32, n3: i32, n4: i32) -> i32 {
+/// division truncates toward zero, matching Rust `/`. No RNG. `pub(crate)` (increment
+/// 37): the EXAMINE weapon cluster shows it as the "Critical hits" line (`m9a(288)`).
+pub(crate) fn crit_chance(n: i32, n2: i32, n3: i32, n4: i32) -> i32 {
     let t = n
         .wrapping_mul(30)
         .wrapping_add(n2.wrapping_mul(2))
@@ -1174,6 +1191,80 @@ fn crit_chance(n: i32, n2: i32, n3: i32, n4: i32) -> i32 {
 /// (`bl`) rolls it (the `z8` creature tree never sets `bl`).
 fn crit_roll(g: &mut Game, n: i32, n2: i32, n3: i32, n4: i32) -> bool {
     crit_chance(n, n2, n3, n4) > crate::shell_random::random_below(g, 100)
+}
+
+// The five weapon-stat accessors `c.{l,v,o,n,k}:([I)I` — each returns one column of the
+// weapon's `def_e` row (`e[row[4]][col]`), or a fixed bare-fists default when `row` is
+// null (`None`, the Java null the equipped-weapon getter `equipped_weapon` returns when no
+// weapon is worn). All read-only, `pub(crate)` for the EXAMINE weapon combat-stat cluster
+// (`build_item_compare_lines`). Increment 37. R8 shape `[]`.
+
+/// `c.l:([I)I` (jadx `l`) — `weapon_class`. The weapon CLASS of a weapon slot
+/// (`def_e[row[4]][15]`) — the `m9a(class+73)` "One-handed / Two-handed / Bow" type label
+/// and the [`offense_by_type`] damage-type selector — or `5` (the bare-fists class) when
+/// `row` is null.
+pub(crate) fn weapon_class(g: &Game, row: Option<&[i32]>) -> i32 {
+    match row {
+        None => 5,
+        Some(r) => g.canvas.def_e[r[4] as usize][15],
+    }
+}
+
+/// `c.v:([I)I` (jadx `v`) — `weapon_speed`. A weapon slot's SPEED stat
+/// (`def_e[row[4]][12]`, the EXAMINE "Speed" line `m9a(287)`); `100` (fists) when `row`
+/// is null.
+pub(crate) fn weapon_speed(g: &Game, row: Option<&[i32]>) -> i32 {
+    match row {
+        None => 100,
+        Some(r) => g.canvas.def_e[r[4] as usize][12],
+    }
+}
+
+/// `c.o:([I)I` (jadx `o`) — `weapon_crit_bonus`. A weapon slot's CRIT contribution
+/// (`def_e[row[4]][14]`, the first term `o + w[26]` of the "Critical hits" [`crit_chance`]);
+/// `0` (fists) when `row` is null.
+pub(crate) fn weapon_crit_bonus(g: &Game, row: Option<&[i32]>) -> i32 {
+    match row {
+        None => 0,
+        Some(r) => g.canvas.def_e[r[4] as usize][14],
+    }
+}
+
+/// `c.n:([I)I` (jadx `n`) — `weapon_damage`. A weapon slot's DAMAGE stat
+/// (`def_e[row[4]][11]`, the `n3` term of the min/max damage curves
+/// [`damage_lo`]/[`damage_hi`]); `2` (fists) when `row` is null.
+pub(crate) fn weapon_damage(g: &Game, row: Option<&[i32]>) -> i32 {
+    match row {
+        None => 2,
+        Some(r) => g.canvas.def_e[r[4] as usize][11],
+    }
+}
+
+/// `c.k:([I)I` (jadx `k`) — `weapon_range`. A weapon slot's RANGE stat
+/// (`def_e[row[4]][13]`, the EXAMINE "Range" line `m9a(69)` shown as `k·10/4096`, and the
+/// `acquire_target` weapon-range consumer); `1024` (fists) when `row` is null.
+pub(crate) fn weapon_range(g: &Game, row: Option<&[i32]>) -> i32 {
+    match row {
+        None => 1024,
+        Some(r) => g.canvas.def_e[r[4] as usize][13],
+    }
+}
+
+/// `c.a:()[I` (jadx `a`) — `equipped_weapon`. The player's currently-equipped weapon slot
+/// from the ONE inventory owner (`inventory[0][w[42]]` = `c.a[0][w[42]]`, R4/R6), or
+/// `None` (Java null) when no weapon is equipped (`w[42] == -1`) or that slot was vacated
+/// (`col-4 == -1`). Read-only; cloned so callers can hold it across the temp-equip probe.
+/// Increment 37. R8 shape `[]`.
+pub(crate) fn equipped_weapon(g: &Game) -> Option<Vec<i32>> {
+    let i2 = g.canvas.player_state[42];
+    if i2 == -1 {
+        return None;
+    }
+    let slot = &g.canvas.inventory[0][i2 as usize];
+    if slot[4] == -1 {
+        return None;
+    }
+    Some(slot.clone())
 }
 
 /// `c.b:(II)I` — the four-way facing from a `(dx, dy)` delta: 1 = east, 3 = west,

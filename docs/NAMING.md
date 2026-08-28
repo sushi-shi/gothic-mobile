@@ -490,6 +490,23 @@ Port bottom-up so a callee is always already ported; consult
   named members. **Boundaries retired:** the `script_opcode_boundary` for 39/40/42/43/44/74.
   **Still boundaries:** opcode 47 (the entity CULL/consume — `a.b():I`/`a.a(I):V`/`c.c(II):V`)
   and the `m81b` patrol-path commit (opcode 43's live-creature reposition tail).
+- **Increment 37 — the EXAMINE WEAPON combat-stat cluster (retiring the inc-36-A weapon
+  sub-boundary).** `build_item_compare_lines`'s WEAPON (`0x40`) arm now shows the six
+  combat-stat lines with the examined weapon temp-equipped and their signed delta vs the
+  equipped weapon. Five NEW `symbols.toml` members (MEDIUM), each a `def_e` weapon-stat
+  column accessor `c.{v,o,n,k}:([I)I` + the zero-arg equipped-weapon getter, named from
+  their EXAMINE display labels (decoded from `EN.MAIN.lng`): `weapon_speed` (`c.v`, col 12,
+  "Speed" `m9a(287)`), `weapon_crit_bonus` (`c.o`, col 14, "Critical hits" `m9a(288)`),
+  `weapon_damage` (`c.n`, col 11, "Max/Min damage" `m9a(290)/291`), `weapon_range` (`c.k`,
+  col 13, "Range" `m9a(69)`), and `equipped_weapon` (`c.a:()[I`, HIGH — `inventory[0][w[42]]`).
+  The remaining cluster methods were ALREADY named and are REUSED (widened to `pub(crate)`):
+  `weapon_class` (`c.l`), `offense_by_type` (`c.a:(I[I)I`), `damage_min`/`damage_max`
+  (`c.a:(III)I`/`c.c:(III)I`), `crit_chance` (`c.a:(IIII)I`), and `hit_chance` (`c.c:(II)I`,
+  extracted from `hit_roll`). `validate_symbols --check` = **551** named members (546 after
+  inc-37-B spawn, +5 here). **R8 quirk preserved (verified vs `HG.a([I[I)V` bytecode):** the
+  equipped block's min/max-damage offence middle arg reuses THIS weapon's class `iL` (local
+  slot 4), not the equipped `l2` — the min/max lines use `c.a(iL,w)`, hit/crit use
+  `c.a(l2,w)`. **Sub-boundary retired.**
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).

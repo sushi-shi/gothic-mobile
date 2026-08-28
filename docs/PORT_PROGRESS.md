@@ -2968,7 +2968,7 @@ stat-delta-vs-equipped lines.
 | EXAMINE dispatch | `HG.q:(I)V` case 27 | `q` | `menu_action` case 27 | push `(current_menu_id, menu_selected_index)`, `set_menu_state(24)`. Retires the inc-35-A boundary. |
 | menu-24 content builder | `HG.f:(I)V` | `f` | `build_item_detail_page` | title = `entity_display_name(info_subject_item)`; per-flag lines. Wired into `menu_layout` case 24. |
 | one label/value line | `HG.a:(String,String,Z)V` | `a` | `append_info_lines` | word-wraps the label (the already-ported `word_wrap`, `HG.a:(String,Font,II)[String`) into `info_lines`/`info_values`; `z2` sets `info_value_cursor`. |
-| weapon/armour stat-delta | `HG.a:([I[I)V` | `a` | `build_item_compare_lines` | requirement (`item_requirement_met`, the `c.m64a` call site) + modifier + **armour** delta lines. **Weapon combat cluster a sub-boundary (see below).** |
+| weapon/armour stat-delta | `HG.a:([I[I)V` | `a` | `build_item_compare_lines` | requirement (`item_requirement_met`, the `c.m64a` call site) + modifier + **armour** delta lines. (Weapon combat cluster ported in **inc-37**, below.) |
 | signed delta suffix | `HG.b:(I)Ljava/lang/String;` | `m15b` | `format_signed_delta` | `" (+N)"` / `" (N)"`. |
 | item value | `a.a:([I)I` | `m51a` | `entity_value` (`world.rs`) | base `def[4]` + affix markup. |
 | detail-line paint | `HG.a:(Graphics,I)I` | `a` | `paint_detail_lines` (`shell_paint.rs`) | draws `info_lines`/`info_values` (label LEFT / value RIGHT), value in `color_palette[16]` at the `info_value_cursor` else `[5]`. Wired into `paint_menu` + `measure_menu_height` case 108. |
@@ -2996,18 +2996,16 @@ pass). `f31b`/`f27d` are promoted to `symbols.toml` this increment; the four men
 methods and `entity_value` were pre-mapped (Rust names aligned to the symbols semantics,
 the inc-31 convention).
 
-### Left as a sub-boundary — the WEAPON combat-stat cluster (recommended inc-37)
+### The WEAPON combat-stat cluster — RETIRED (increment 37, below)
 
 `build_item_compare_lines`'s ARMOUR (`0x80`) half is ported end to end (the armour /
 protection value + delta vs the worn armour, over the one owner via `apply_equip_effect` +
-`apply_item_stat_effect`). The WEAPON (`0x40`) half is the deep combat-math cluster
-(`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/`a(IIII)`) — a `boundary!` inside the
-weapon arm, so `build_item_detail_page`'s weapon branch reaches it while the armour/rune/
-scroll/potion branches render fully. **Inc-37 recommendation:** port that combat cluster to
-retire the weapon stat-delta (the same math the HUD/attack path will need), then EXAMINE a
-weapon end to end. (The **title render** — `f26d` painted by `paint_screen_chrome`'s
-`c.a(HG.d,2,2,graphics)` — rides the inc-30 collapsed header sub-chrome (D50); the name is
-resolved into `info_title` here, its chrome render is a separate pre-existing boundary.)
+`apply_item_stat_effect`). The WEAPON (`0x40`) half — the combat-math cluster
+(`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/`a(IIII)`) — was a `boundary!` inside
+the weapon arm through inc-36-A; **increment 37 ported it end to end** (see below). (The
+**title render** — `f26d` painted by `paint_screen_chrome`'s `c.a(HG.d,2,2,graphics)` — rides
+the inc-30 collapsed header sub-chrome (D50); the name is resolved into `info_title` here, its
+chrome render is a separate pre-existing boundary.)
 
 ### Increment 36-A verification
 
@@ -3131,6 +3129,73 @@ distinct from `conversation_name_id`) and re-stamps occupancy via the ported
 (`c.b:(I)V` over `f123b`) shared by `reposition_npc` and the `c.m80g` pathfinding
 success — retiring both opcode 43's live-creature reposition tail and the inc-17
 pathfinding boundary at once.
+
+## Increment 37 (Phase 3)
+
+**THE EXAMINE WEAPON COMBAT-STAT CLUSTER — retiring the inc-36-A weapon sub-boundary.**
+Increment 36-A ported `build_item_compare_lines` (`HG.a:([I[I)V`) but left the WEAPON
+(`0x40`) arm a `boundary!`. This increment ports it: the six combat-stat lines shown WITH
+the examined weapon temp-equipped and their signed delta vs the currently-equipped weapon.
+
+### The ported methods
+
+| Method | Obf | jadx | Ported fn (`npc.rs`) | Notes |
+| --- | --- | --- | --- | --- |
+| weapon class | `c.l:([I)I` | `l` | `weapon_class` | `def_e[row[4]][15]`; `5` (fists) when `row` is null. The `offense_by_type` type selector + `m9a(class+73)` label. |
+| weapon speed | `c.v:([I)I` | `v` | `weapon_speed` | `def_e[row[4]][12]`; `100` (fists). EXAMINE "Speed" line `m9a(287)`. |
+| weapon crit | `c.o:([I)I` | `o` | `weapon_crit_bonus` | `def_e[row[4]][14]`; `0` (fists). First `crit_chance` term `o + w[26]`. |
+| weapon damage | `c.n:([I)I` | `n` | `weapon_damage` | `def_e[row[4]][11]`; `2` (fists). The `n3` term of `damage_min/max`. |
+| weapon range | `c.k:([I)I` | `k` | `weapon_range` | `def_e[row[4]][13]`; `1024` (fists). "Range" line `m9a(69)` as `k*10/4096`. |
+| hit chance | `c.c:(II)I` | `m107c` | `hit_chance` | `(200 + (n<<1) + n2) >> 2`. Extracted from `hit_roll`; "Hit chance" line `m9a(289)`. |
+| equipped weapon | `c.a:()[I` | `a` | `equipped_weapon` | `inventory[0][w[42]]` or `None` (`w[42]==-1` / vacated slot). |
+| offence-by-type | `c.a:(I[I)I` | `m102a` | `offense_by_type` | REUSED (inc-17); widened to `pub(crate)`. Called `c.a(iL, c.w)`. |
+| min/max damage | `c.a:(III)I` / `c.c:(III)I` | `m104a` / `c` | `damage_lo` / `damage_hi` | REUSED (inc-17); `pub(crate)`. "Minimum/Maximum damage" `m9a(291)/m9a(290)`. |
+| crit chance | `c.a:(IIII)I` | — | `crit_chance` | REUSED (inc-23); `pub(crate)`. "Critical hits" line `m9a(288)`. |
+
+The weapon arm follows the bytecode exactly: `apply_equip_effect(0, w[42], false)` +
+`apply_item_stat_effect(item, true)` (temp-equip this weapon), read the six values over the
+ONE `player_state` owner, then `apply_item_stat_effect(item, false)` +
+`apply_equip_effect(0, w[42], true)` (revert) and read the equipped weapon's (`c.a()`)
+values, emitting `value + format_signed_delta(value - equipped)` per line.
+
+### R8 — verified against `HG.a([I[I)V` bytecode (javap on the baseline jar, sha `284d5a…`)
+
+- **The `iL` local-slot reuse quirk (load-bearing, preserved).** In the equipped block the
+  min/max-damage offence middle argument is `c.a(iL, w)` — reusing **THIS** weapon's class
+  `iL` (local slot 4, `iload 4` @ offsets 656/687), NOT the equipped weapon's `l2` — while
+  Hit-chance/Critical use `l2` (`c.a(l2, w)`, local 13). Both CFR and jadx agree, and the raw
+  bytecode confirms it. Faithfully transliterated with `off_il` vs `off_eq`.
+- Widen-before-op shorts `(w[k] & 0xFFFF) as i16 as i32`, `wrapping_*` for the deltas and
+  `k*10`, arithmetic `>>`/`/` (positive divisors ⇒ Rust `/` == Java `idiv`). All five
+  `c.{l,v,o,n,k}` and `c.a:()[I` verified from javap (`e[row[4]][col]` + null defaults;
+  `a[0][w[42]]` with the `col-4 == -1` guard).
+
+### Increment 37 verification
+
+- **The headline** (`tests/examine_detail.rs`
+  `examine_weapon_shows_combat_stat_deltas_vs_the_equipped_weapon`, real `_originals`): a
+  fresh flagged player (`w[3] & 0x10`) with nothing worn EXAMINEs a `def_e` weapon fixture
+  (controlled stat cols + one Weapon-skill inherent effect stat 16 ⇒ `w[51] += 8`, so the
+  temp-equip perturbs the offence). Asserts all six lines' closed-form value + signed delta
+  vs the fists baseline — Maximum `9 (+7)`, Minimum `7 (+6)`, Hit chance `54 (-1)`, Speed
+  `40 (-60)`, Range `5 (+3)`, Critical `3 (+2)` — and that `w[51]` reverts to `0`.
+- **R3 negative control** proven RED twice, then reverted (tree clean): (1) skip the weapon
+  `apply_item_stat_effect(item, true)` ⇒ Maximum-damage value `9 → 5` (`"5 (+7)"`); (2) skip
+  the revert `apply_item_stat_effect(item, false)` ⇒ delta `+7 → +3` (`"9 (+3)"`).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets -D warnings`,
+  `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**551** members after the
+  inc-37-B spawn merge, incl. the five new `weapon_speed`/`weapon_crit_bonus`/`weapon_damage`/
+  `weapon_range`/`equipped_weapon`), `originals-verify`, `native-smoke`, `first-ingame-frame`
+  all green.
+
+### Inc-38 recommendation
+
+`build_item_compare_lines` is now fully ported (armour + weapon). The nearest remaining
+menu-24 boundary is the **detail-panel title chrome** — `info_title` (`f26d`) is resolved
+here but painted by `paint_screen_chrome`'s collapsed-header sub-chrome (`c.a(HG.d,2,2,g)`,
+D50), a pre-existing boundary. Recommended inc-38: port that header render so the EXAMINE
+panel title paints, then any remaining `menu_layout` content-builder boundary (cases 1/14/
+20/21/22/23/25/26).
 
 ## Recorded deviations
 

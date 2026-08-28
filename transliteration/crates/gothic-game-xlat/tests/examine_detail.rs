@@ -217,6 +217,30 @@ fn expected_stat_value(bonus: i32) -> String {
     format!("{bonus}{suffix}")
 }
 
+/// One weapon stat line's expected value string, exactly as `build_item_compare_lines`
+/// builds it: `"<value><info_delta_suffix(value - equipped)>"`.
+fn expected_delta_value(value: i32, equipped: i32) -> String {
+    let delta = value - equipped;
+    let suffix = if delta < 0 {
+        format!(" ({delta})")
+    } else {
+        format!(" (+{delta})")
+    };
+    format!("{value}{suffix}")
+}
+
+/// The value string paired with the info line whose label equals `localized_text(id)`.
+fn value_for_label(g: &mut Game, id: i32) -> String {
+    let label = localized_text(g, id);
+    let idx = g
+        .shell
+        .info_lines
+        .iter()
+        .position(|l| l == &label)
+        .unwrap_or_else(|| panic!("no detail line for label id {id} ({label:?})"));
+    g.shell.info_values[idx].clone()
+}
+
 #[test]
 fn examine_armour_opens_the_menu_24_detail_screen_with_name_and_stat_delta() {
     let jar = en_jar();
@@ -326,5 +350,147 @@ fn examine_armour_opens_the_menu_24_detail_screen_with_name_and_stat_delta() {
     assert!(
         full_ink > blank_ink,
         "the value column is not load-bearing on info_values: {full_ink} <= {blank_ink}"
+    );
+}
+
+/// THE INCREMENT-37 HEADLINE — EXAMINE a WEAPON shows the six combat-stat lines with the
+/// signed delta vs the equipped weapon, and the temp-equip probe reverts the ONE owner.
+///
+/// Boots exactly as the armour headline (real `_originals` content). A fresh player with
+/// the player flag (`w[3] & 0x10`) and NOTHING worn (`w[41..=45] = -1`, so the equipped
+/// weapon `c.a()` is null ⇒ the bare-fists baseline: class 5, damage 2, speed 100, crit 0,
+/// range 1024). A `def_e` weapon fixture is configured with controlled stat columns and ONE
+/// inherent effect — stat 16 ("Weapon skill" ⇒ `w[51]`) magnitude 8 — so that temp-equipping
+/// it perturbs the offence (`w[51] 0→8→0`) and the probe's revert is load-bearing.
+///
+/// With `w` all zero except the injected `w[51]=8` while wielded, the six lines are closed
+/// forms of the def columns and the fists defaults (all hand-derived from `HG.a([I[I)V`):
+///   Maximum damage (`m9a 290`) = `damage_hi(0, 8, 5)  = 9`,  vs `damage_hi(0,0,2)=2`  ⇒ `9 (+7)`
+///   Minimum damage (`m9a 291`) = `damage_lo(0, 8, 5)  = 7`,  vs `damage_lo(0,0,2)=1`  ⇒ `7 (+6)`
+///   Hit chance     (`m9a 289`) = `hit_chance(8, 0)    = 54`, vs `hit_chance(10,0)=55` ⇒ `54 (-1)`
+///   Speed          (`m9a 287`) = `c.v = 40`,                 vs fists `100`           ⇒ `40 (-60)`
+///   Range          (`m9a 69`)  = `2048*10/4096 = 5`,         vs `1024*10/4096 = 2`     ⇒ `5 (+3)`
+///   Critical hits  (`m9a 288`) = `crit_chance(3,0,0,8) = 3`, vs `crit_chance(0,0,0,10)=1` ⇒ `3 (+2)`
+/// The equipped-block offence uses the FAITHFUL `iL` quirk (min/max damage read `c.a(iL,w)`
+/// with THIS weapon's class; hit/crit read the equipped class), preserved from the bytecode.
+///
+/// Revert: `w[51]` (perturbed to 8 mid-probe) is back to 0 after EXAMINE — the temp-equip
+/// reverted the ONE owner exactly (the weapon analogue of the armour `w[27]/w[28]` check).
+///
+/// ### R3 NEGATIVE CONTROL (proven RED during development, then reverted; tree clean)
+/// 1. skip `apply_item_stat_effect(g, item, true)` in the weapon arm ⇒ the this-weapon
+///    offence loses the +8 ⇒ Maximum damage VALUE becomes `damage_hi(0,0,5)=5` ⇒ the line
+///    reads `"5 (+7)"`, so the `"9 (+7)"` assert fires (`left "5 (+7)" != right "9 (+7)"` —
+///    the "skipping the weapon apply → wrong value/delta" control);
+/// 2. skip `apply_item_stat_effect(g, item, false)` (the revert) ⇒ `w[51]` stays 8 into the
+///    equipped block ⇒ `i_c2 = damage_hi(0,8,2)=6` ⇒ Maximum damage reads `"9 (+3)"`, firing
+///    the `"9 (+7)"` assert (`left "9 (+3)"`); the trailing `w[51] == 0` revert assert would
+///    likewise fire.
+///
+/// Both were reverted; the committed tree is clean.
+#[test]
+fn examine_weapon_shows_combat_stat_deltas_vs_the_equipped_weapon() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+    // A fresh player: the player entity flag (w[3] & 0x10, so offense_by_type reads the
+    // player arm w[20..24]/[51]) and NOTHING worn (fists baseline for the c.a() compare).
+    g.canvas.player_state[3] = 16 | 4 | 8;
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+
+    // A weapon def_e fixture: controlled stat columns + one inherent "Weapon skill" (stat
+    // 16 ⇒ w[51]) effect so the temp-equip perturbs the offence and the revert is real.
+    const WSKILL: i32 = 8;
+    const N: i32 = 5; // c.n weapon_damage  (def_e col 11)
+    const V: i32 = 40; // c.v weapon_speed   (def_e col 12)
+    const K: i32 = 2048; // c.k weapon_range   (def_e col 13) -> 2048*10/4096 = 5
+    const O: i32 = 3; // c.o weapon_crit    (def_e col 14)
+    assert!(g.canvas.def_e.len() > 1, "need a def_e weapon row");
+    let b_row = 1i32;
+    {
+        let row = &mut g.canvas.def_e[b_row as usize];
+        assert!(row.len() >= 16, "def_e row too short");
+        row[5] = 16 | (WSKILL << 16); // inherent effect: stat 16 (Weapon skill), +8
+        for cell in &mut row[6..=9] {
+            *cell = -1; // no other inherent effects
+        }
+        row[10] = 0; // requirement kind 0, value 0 (always met)
+        row[11] = N;
+        row[12] = V;
+        row[13] = K;
+        row[14] = O;
+        row[15] = 0; // weapon class 0 (damage type 0; m9a(73) type label)
+    }
+
+    // Give the player that weapon in category-0 slot 0 (flag 0x40 -> def_e).
+    g.canvas.inventory[0][0][4] = b_row;
+    g.canvas.inventory[0][0][3] = 64; // the def_e (weapon) flag bit
+    g.canvas.inventory[0][0][6] = -1; // no socketed rune
+    g.canvas.inventory[0][0][7] = -1; // no socketed rune
+    g.canvas.inventory[0][0][8] = 0; // requirement pack (kind 0, value 0 -> always met)
+    g.shell.context_register[6] = 1; // test_context(6) -> the item actions are enabled
+
+    open_inventory(&mut g, 0);
+    assert!(
+        g.shell.menu_selected_index >= 0,
+        "the weapon list built no selectable row"
+    );
+
+    // Snapshot the perturbed owner column before the probe.
+    assert_eq!(
+        g.canvas.player_state[51], 0,
+        "precondition: the offence bonus w[51] starts at 0"
+    );
+
+    // --- EXAMINE (112) through the real c.Y controller -> menu_action(27) -> menu 24 ---
+    fire_action(&mut g, 112);
+    process_input_actions(&mut g, &clock);
+
+    assert_eq!(
+        g.shell.current_menu_id, 24,
+        "EXAMINE did not enter the menu-24 item-detail screen"
+    );
+
+    // The six combat-stat lines, value + signed delta vs the equipped (fists) weapon.
+    assert_eq!(
+        value_for_label(&mut g, 290),
+        expected_delta_value(9, 2),
+        "Maximum damage line wrong (damage_hi(0,8,5)=9 vs fists damage_hi(0,0,2)=2)"
+    );
+    assert_eq!(
+        value_for_label(&mut g, 291),
+        expected_delta_value(7, 1),
+        "Minimum damage line wrong (damage_lo(0,8,5)=7 vs fists damage_lo(0,0,2)=1)"
+    );
+    assert_eq!(
+        value_for_label(&mut g, 289),
+        expected_delta_value(54, 55),
+        "Hit chance line wrong (hit_chance(8,0)=54 vs fists hit_chance(10,0)=55)"
+    );
+    assert_eq!(
+        value_for_label(&mut g, 287),
+        expected_delta_value(V, 100),
+        "Speed line wrong (c.v=40 vs fists 100)"
+    );
+    assert_eq!(
+        value_for_label(&mut g, 69),
+        expected_delta_value(5, 2),
+        "Range line wrong (2048*10/4096=5 vs fists 1024*10/4096=2)"
+    );
+    assert_eq!(
+        value_for_label(&mut g, 288),
+        expected_delta_value(3, 1),
+        "Critical hits line wrong (crit_chance(3,0,0,8)=3 vs fists crit_chance(0,0,0,10)=1)"
+    );
+
+    // The examine temp-equip reverted the ONE owner exactly: the offence column w[51]
+    // (perturbed to 8 while the weapon was wielded) is back to its base 0.
+    assert_eq!(
+        g.canvas.player_state[51], 0,
+        "build_item_compare_lines did not revert the one owner (w[51]) after the weapon probe"
     );
 }
