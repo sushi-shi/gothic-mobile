@@ -2753,6 +2753,52 @@ needed no change (neither referenced the field). `validate_symbols --check` drop
 **532 → 531** named members (one removed member; the gate stays green, and its
 `--self-test` still goes red).
 
+### Part 2 — the sprite MIRROR blits ported (retires the mirror half of D23)
+
+The `c.a` private sprite draw (`draw_sprite`) painted only the identity transform;
+every non-zero transform was skipped. Verified against the `c.a`
+(`IIIIIIIILjavax/microedition/lcdui/Graphics;`) bytecode switch (R8), the MIRROR
+family is now ported:
+
+- **transform 0** identity (Nokia manip 0) — unchanged;
+- **transform 2** horizontal flip (manip `8192` = `FLIP_HORIZONTAL`) — and the
+  destination is MIRRORED about the anchor to `x - frame_w - off_x` (the `n6==2`
+  block; the other cases keep `x + off_x`);
+- **transform 1** vertical flip (manip `8372` = `FLIP_HORIZONTAL | ROTATE_180`);
+- **transform 3** both (manip `180` = `ROTATE_180`).
+
+The mirror is implemented in the shared 2D blit primitive
+(`gothic_me::graphics::Graphics::blit_transformed`, one owner reused by
+`draw_image` and the new `draw_image_flipped`; native and WASM share it, R14): a
+flip reads the source columns (`flip_h`) and/or rows (`flip_v`) from the far end.
+`draw_sprite` computes the per-orientation destination anchor and whole-atlas
+drawImage offset exactly as the `clipRect` / `drawImage` / `setClip` sequence in
+`c.a`, then blits the atlas mirrored under a clip that exposes only the frame.
+
+**Still gated (a precise, written boundary):** the ROTATION transforms (`4..7`,
+manip `90/270/16654/16474`) transpose the frame (an `s`/`s7` swap) and the scale
+block (`i8|i9 != 0`) — their transpose/anchor is pinned against the reference
+before implementation, never guessed. The TILE flip/rotate orientations
+(`render_tile` / `render_tiles_to_buffer`, D38) and the model-part flip
+(`model.rs`, `b4 < 0`) are a DIFFERENT draw method and were NOT touched — they
+stay reference-gated.
+
+**Pixel gate (R3 + a two-implementation flavor)** `tests/sprite_flip.rs`: an
+asymmetric reference atlas is blitted with each mirror transform; the painted
+frame is located by scanning its target for painted pixels (NOT by trusting the
+port's placement formula) and asserted pixel-exact against an INDEPENDENT in-test
+column/row reversal of the identity blit. Proven RED two ways: an in-file
+`red_proof_*` test perturbs one expected column and confirms the comparator
+catches it, and — verified live — perturbing one cell of the identity reference
+turns the main gate's hflip assertion RED (then reverted).
+
+**Coverage gap (named):** the pixel gate synthesizes the atlas and region row, so
+it isolates the blit ARITHMETIC; it does not drive the live frame-region loader,
+and it cannot see the rotation transforms (still gated). A solid-colour frame
+cannot reveal a mirror, so `world_paint`'s `render_entity` test only proves the
+render path REACHES the ported flip (paints on-screen) — the exact reversal lives
+in `sprite_flip.rs`.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2900,6 +2946,18 @@ observable result is unchanged for valid inputs.
   divider decoration in `paint_menu_background` (two `transform = 2` draws); the
   non-mirrored twin and all other frame sprites paint. Retire when the Nokia blit
   semantics are pinned.
+  - **Increment 35-B — the MIRROR family retired.** The pure-flip cases are now
+    ported against the `c.a` switch (R8): `transform 2` horizontal (manip 8192),
+    `1` vertical (8372 = `FLIP_HORIZONTAL | ROTATE_180`), `3` both (180), via the
+    shared `Graphics::blit_transformed` mirror (native + WASM). `transform 2`
+    mirrors the destination about the anchor (`x - frame_w - off_x`); 1/3 keep
+    `x + off_x`. Gated by `tests/sprite_flip.rs` (pixel-exact vs an independent
+    mirror). **Still gated:** the ROTATION cases (`transform 4..7`, manip
+    90/270/16654/16474, which transpose the frame) and the `i8|i9` scale block —
+    those need the transpose/anchor pinned before implementation. The mirrored
+    menu divider, dialog/conversation corners, HUD plate corners, and the
+    character-facing entity sprites now paint. (The TILE flip/rotate D38 and the
+    model-part flip are a different draw method, untouched.)
 - **D24 — paint scroll-state as behavioral homes (increment 6).** `paint_menu`
   writes six `HG` statics (`f48i`/`f49n`/`f50g` bools, `f52o`/`f51d`/`D` ints)
   tracking whether the content scrolls past the window and which rows drew. They
@@ -3334,10 +3392,13 @@ increment 19 landed the tile world + player; increments 13–18 built the AI/NPC
   Closes the last of the D29 model/equipment tail.
 - **The raised-terrain elevation builder** so the elevated-tile pass (`render_tile`) renders real
   raised terrain instead of the neutralized stub (both in-world headlines force the terminator).
-- **The flip/rotate blits (retires D38/D23).** Pin the Nokia `DirectGraphics` FLIP_*/ROTATE_*
-  pixel semantics against the reference, then paint the oriented tiles (`render_tile` `by2` 1–7),
-  a creature's facing transform (`render_entity`'s `col7`), and the mirrored menu-frame dividers.
-  Gate against browser pixels per docs/RENDERING_TESTS.md.
+- **The remaining flip/rotate blits (finishes retiring D38/D23).** The SPRITE mirror family
+  (`draw_sprite` transforms 1/2/3 — horizontal/vertical/both) is ported in inc-35-B; a creature's
+  facing transform and the mirrored menu/dialog/HUD corners now paint. What remains: the sprite
+  ROTATIONS (`draw_sprite` transforms 4..7, which transpose the frame) and the scale block; the
+  oriented TILES (`render_tile` / `render_tiles_to_buffer` `by2`/`b3` 1–7, D38); and the model-part
+  flip (`model.rs` `b4 < 0`). Pin each Nokia manipulation against the reference, then paint. Gate
+  against browser pixels per docs/RENDERING_TESTS.md.
 - **The AI/NPC sim — the last `z8`/`c.w` remnants.** The still-deferred boundaries the ported flow
   now reaches: the anim-driven approach sub-branch (`c.a([IZ)` frame gate + `c.f` facing — shares
   the sprite-anim table above) and the leash-arm patrol re-eval `c.b(i)`=`m81b`; the `c.m80g`
@@ -3368,9 +3429,11 @@ increment 19 landed the tile world + player; increments 13–18 built the AI/NPC
   renderer `c.a(String,…)`/`c.r` — paint the menu LABELS (currently deferred),
   unblocking the list/measured menu screens (save slots, settings, dialogue) and
   the `f44c` word-wrap. Gate against browser pixels per docs/RENDERING_TESTS.md.
-- **The reference-gated sprite blits (retires D23).** Pin the Nokia
-  `DirectGraphics` flip/rotate/scale pixel semantics against the reference, then
-  paint the mirrored menu-frame dividers and any transformed sprites.
+- **The reference-gated sprite ROTATION/scale blits (finishes retiring D23).** The
+  MIRROR half (`draw_sprite` transforms 1/2/3) is ported in inc-35-B and the
+  mirrored menu-frame dividers now paint. Remaining: pin the Nokia `DirectGraphics`
+  ROTATE_* (transforms 4..7) and scale pixel semantics against the reference, then
+  paint the rotated/scaled sprites.
 
 `try_load_map` (the procedural generator) and `map_exists` are their own larger
 subsystems; sequence them after `c`'s core so their `c.*` callees already exist.

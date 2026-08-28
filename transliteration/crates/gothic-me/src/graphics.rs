@@ -254,6 +254,34 @@ impl<'a> Graphics<'a> {
         self.blit(img, tlx + self.tx, tly + self.ty, region);
     }
 
+    /// `DirectGraphics.drawImage(img, x, y, anchor, manipulation)` for the pure
+    /// MIRROR manipulations — `FLIP_HORIZONTAL` (0x2000), the vertical mirror
+    /// `FLIP_HORIZONTAL | ROTATE_180` (0x2000 | 180 = 8372), and their
+    /// composition `ROTATE_180` (180 = both). A pure flip leaves the bounding
+    /// box `w×h` unchanged, so the anchor resolves exactly as
+    /// [`Graphics::draw_image`]; only the source read order reverses (R8: the
+    /// mirror reads the source columns/rows from the far end). The transposing
+    /// manipulations (`ROTATE_90` / `ROTATE_270`, which swap `w↔h`) are NOT
+    /// handled here — they remain a pinned boundary (see [`crate::direct`]).
+    pub fn draw_image_flipped(
+        &mut self,
+        img: &Image,
+        x: i32,
+        y: i32,
+        anchor: i32,
+        flip_h: bool,
+        flip_v: bool,
+    ) {
+        let (tlx, tly) = anchor_top_left(x, y, img.width(), img.height(), anchor);
+        let region = Rect {
+            x: 0,
+            y: 0,
+            w: img.width(),
+            h: img.height(),
+        };
+        self.blit_transformed(img, tlx + self.tx, tly + self.ty, region, flip_h, flip_v);
+    }
+
     /// `drawString(str, x, y, anchor)` — resolve the pen origin from the current
     /// font's metrics and the MIDP text anchor, translate it, and paint the
     /// string's glyphs in the current color, clipped.
@@ -307,19 +335,42 @@ impl<'a> Graphics<'a> {
     }
 
     /// Internal source-over blit of a source sub-rectangle to target-space
-    /// (`dx`, `dy`), clipped to the current clip and both images' bounds.
+    /// (`dx`, `dy`), clipped to the current clip and both images' bounds. The
+    /// identity (un-mirrored) case; [`Graphics::blit_transformed`] owns the
+    /// pixel loop.
     fn blit(&mut self, src: &Image, dx: i32, dy: i32, region: Rect) {
+        self.blit_transformed(src, dx, dy, region, false, false);
+    }
+
+    /// The shared 2D blit primitive: source-over a source sub-rectangle to
+    /// target-space (`dx`, `dy`), reading the source columns (`flip_h`) and/or
+    /// rows (`flip_v`) in REVERSE to mirror the sprite. Clipped to the current
+    /// clip and both images' bounds. One owner reused by `drawImage` and the
+    /// `DirectGraphics` mirror manipulations, so native and WASM share it (R14).
+    fn blit_transformed(
+        &mut self,
+        src: &Image,
+        dx: i32,
+        dy: i32,
+        region: Rect,
+        flip_h: bool,
+        flip_v: bool,
+    ) {
         for row in 0..region.h {
             let ty = dy + row;
             if ty < self.clip.y || ty >= self.clip.y + self.clip.h {
                 continue;
             }
+            // A vertical mirror reads the source row from the far end (R8).
+            let src_row = if flip_v { region.h - 1 - row } else { row };
             for col in 0..region.w {
                 let tx = dx + col;
                 if tx < self.clip.x || tx >= self.clip.x + self.clip.w {
                     continue;
                 }
-                if let Some(px) = src.get(region.x + col, region.y + row) {
+                // A horizontal mirror reads the source column from the far end.
+                let src_col = if flip_h { region.w - 1 - col } else { col };
+                if let Some(px) = src.get(region.x + src_col, region.y + src_row) {
                     let idx = (ty * self.target.width() + tx) as usize;
                     let cur = self.target.pixels()[idx];
                     self.target.pixels_mut()[idx] = source_over(px, cur);

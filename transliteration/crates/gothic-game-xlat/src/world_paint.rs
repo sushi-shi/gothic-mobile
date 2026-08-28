@@ -172,9 +172,9 @@ pub fn paint(g: &mut Game, gfx: &mut Graphics) {
 /// (`152`, one identity + one mirrored). When the panel captures a number
 /// (`pause_key_armed`, jadx `f207A`) it also draws the up/down chevrons (`149`);
 /// the two soft-key indicators (`135`) draw when their action id is set (`≠ 106`).
-/// The mirrored corner (transform 2) and any unloaded decorative sprite are
-/// reference-gated / dormant (D23) — [`draw_sprite_frame`] no-ops them, so the
-/// panel fills + outlines always paint. Numeric shape (R8, `just numeric-shape
+/// The mirrored corner (transform 2) now paints the ported horizontal-mirror blit
+/// (D23); an unloaded decorative sprite stays dormant — [`draw_sprite_frame`]
+/// no-ops it, so the panel fills + outlines always paint. Numeric shape (R8, `just numeric-shape
 /// --show c.g:(Ljavax/microedition/lcdui/Graphics;)V`): the two `idiv` sprite-gap
 /// divisions + the `>>16 & 255` `(byte)` glyph height + the inset offsets.
 fn paint_dialog_frame(g: &mut Game, gfx: &mut Graphics) {
@@ -217,7 +217,7 @@ fn paint_dialog_frame(g: &mut Game, gfx: &mut Graphics) {
         h.wrapping_sub(i2.wrapping_add(i3)),
     );
     // a(1, f214j+1, 152, 0, g); a(aC-1, f214j+1, 152, 0, 0, 2, g) — the two corners
-    // (the second mirrored, transform 2 → D23 no-op).
+    // (the second mirrored, transform 2 → ported horizontal flip).
     draw_sprite_frame(g, gfx, 1, top.wrapping_add(1), 152, 0);
     draw_sprite_frame_t(g, gfx, w.wrapping_sub(1), top.wrapping_add(1), 152, 0, 0, 2);
     if g.canvas.pause_key_armed {
@@ -520,7 +520,7 @@ fn paint_conversation_reading(g: &mut Game, gfx: &mut Graphics) {
 
 /// `c.a:(Graphics,ILjava/lang/String;)V` — `paint_conversation_header`, the speaker
 /// name bar: an `F[8]` fill + `F[6]`/`F[5]` bevel rects across the bottom, the two
-/// corner sprites (152, one transform-2 mirrored → D23 no-op), then the name `string`
+/// corner sprites (152, one transform-2 mirrored → ported horizontal flip), then the name `string`
 /// centred in scroll region 10 (font 2). Numeric shape (R8): the `b[1518]+b[1386]-1`
 /// width, the `(b[1387]+b[1607]-n4) >> 1` vertical inset.
 fn paint_conversation_header(g: &mut Game, gfx: &mut Graphics, _portrait: i32, string: &str) {
@@ -788,8 +788,8 @@ fn zsort_link(g: &mut Game, head: i32, node: i32) -> bool {
 /// sprite (`id - 8 + 185`) and returns for everything else; the main pass
 /// (`bl = false`) draws the frame and, for `0x1000`, advances the animation via
 /// [`anim_advance`] (`c.g`). Blits through [`draw_sprite_frame_world`] (`c.b`), so a
-/// non-identity transform (a creature's facing `col7`) is reference-gated inside the
-/// blit (R10/D23) and the base orientation shows where the flip is unmodeled.
+/// creature's facing `col7` MIRROR transform (1/2/3) is now painted by the ported
+/// flip inside the blit (`draw_sprite`, D23); a rotation (4-7) stays gated (R10).
 ///
 /// The MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) — fall
 /// through to `c.d([I,Graphics)` (the composed M3G/Mascot character), a documented
@@ -1057,8 +1057,8 @@ pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
 /// (`draw_text_line(location_banner, region 11, font 2)`) which now renders glyphs
 /// through the ported text chain + the substitute face. The plate corner sprites
 /// (`155`/`152`) paint in their identity orientations; the two mirrored corners
-/// (transforms 2/3) are the reference-gated Nokia flips (D38 — skipped, not
-/// panicked, exactly like the other in-world sprite flips).
+/// (transforms 2/3) now paint the ported Nokia MIRROR blits (the horizontal flip
+/// 8192 and the both-flip 180, ported in `draw_sprite` this increment — D23/D38).
 ///
 /// Boundaries: the plate rectangle height (`hud_top_margin`, `c.u`) and the region-11
 /// activation are produced by the plate-layout builder `c.m:()V`
@@ -1118,24 +1118,25 @@ fn hud_render(g: &mut Game, gfx: &mut Graphics) {
 /// boundary, unreached until the interaction probe lands.
 fn hud_target_marker(g: &mut Game, _gfx: &mut Graphics) {
     // The sprite-137 interaction pointer over the probed object (`ai`) is an
-    // unmodeled VISUAL overlay. Like the D38 sprite/tile flips it is SKIPPED, not
-    // panicked: `interact_substate >= 0` is a normal in-game state, so drawing
-    // nothing (only the pointer decoration is missing) is observably safe — a later
-    // increment lands the interaction probe and draws it. See D38.
+    // unmodeled VISUAL overlay. Like the still-gated tile flips (D38) it is
+    // SKIPPED, not panicked: `interact_substate >= 0` is a normal in-game state, so
+    // drawing nothing (only the pointer decoration is missing) is observably safe —
+    // a later increment lands the interaction probe and draws it.
     let _ = g.canvas.interact_substate;
 }
 
 /// `c.e:(Ljavax/microedition/lcdui/Graphics;)V` — the combat-target RETICLE: the four
-/// sprite-151 corner brackets (Nokia orientations, D38) around the locked target
+/// sprite-151 corner brackets (Nokia orientations) around the locked target
 /// `combat_target` (`ae`). Early-returns when nothing is locked (`ae == -1`, the
-/// common frame); the drawn body needs the target bbox (`m96a`) and the reference-gated
-/// corner flips — recorded as a boundary, reached only with a live lock.
+/// common frame); the drawn body needs the target bbox (`m96a`, still unmodeled) —
+/// recorded as a boundary, reached only with a live lock.
 fn hud_target_reticle(g: &mut Game, _gfx: &mut Graphics) {
     // The four sprite-151 corner brackets around the locked target are an unmodeled
-    // VISUAL overlay whose body needs the target bbox (`m96a`) and the reference-gated
-    // corner flips (D38). Locking a target (`combat_target != -1`) is a NORMAL
-    // gameplay state, so this is SKIPPED, not panicked (matching D38): drawing no
-    // reticle is observably safe — a later increment lands the bbox + flip blits.
+    // VISUAL overlay whose body needs the target bbox (`m96a`). Locking a target
+    // (`combat_target != -1`) is a NORMAL gameplay state, so this is SKIPPED, not
+    // panicked: drawing no reticle is observably safe — a later increment lands the
+    // bbox (the mirror corner flips the brackets need are now ported in
+    // `draw_sprite`; any rotation orientation stays gated).
     let _ = g.canvas.combat_target;
 }
 
@@ -1205,8 +1206,9 @@ fn hud_status_plate(_g: &mut Game, _gfx: &mut Graphics) {
 /// selects which sides draw (`z2` = left, `i2 ∈ {0,1}`; `z3` = right, `i2 ∈ {0,2}`).
 /// The left panel draws the frame sprites (146/138/126, identity) then the HEALTH bar
 /// ([`paint_health_bar`], `c.m`); the right panel draws its frame then the MANA bar
-/// ([`paint_mana_bar`], `c.a(graphics,0)`). The mirrored panel sprites use Nokia
-/// orientations (D38 → no-op). The right-panel WEAPON-ICON selector (`switch(l(a()))`
+/// ([`paint_mana_bar`], `c.a(graphics,0)`). The mirrored panel sprites (transform
+/// 2) now paint the ported Nokia horizontal-mirror blit (`draw_sprite`, D23/D38).
+/// The right-panel WEAPON-ICON selector (`switch(l(a()))`
 /// over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment/weapon-def tables (D29) —
 /// collapsed, so the icon is skipped while the mana bar still paints. Numeric shape is
 /// carried by the two bar methods; this frame is control flow + sprite blits.
@@ -1231,13 +1233,13 @@ fn paint_status_bars(g: &mut Game, gfx: &mut Graphics, i2: i32) {
         }
         paint_health_bar(g, gfx); // c.m(graphics)
     }
-    // a(aC, l, 146, 0, 0, 2, graphics); — the mirrored cap (orientation 2 ⇒ D38 no-op).
+    // a(aC, l, 146, 0, 0, 2, graphics); — the mirrored cap (transform 2 ⇒ ported horizontal flip).
     if load_sprite_frame_default(g, 146) {
         draw_sprite_frame_t(g, gfx, ac, l, 146, 0, 0, 2);
     }
     if z3 {
         let i7 = l.wrapping_sub(sprite_meta_at(g, 1607));
-        // a(aC, i7, 138, 0, 0, 2, graphics); — mirrored (D38 no-op).
+        // a(aC, i7, 138, 0, 0, 2, graphics); — mirrored (transform 2 ⇒ ported horizontal flip).
         if load_sprite_frame_default(g, 138) {
             draw_sprite_frame_t(g, gfx, ac, i7, 138, 0, 0, 2);
         }
@@ -1954,8 +1956,10 @@ mod tests {
 
     /// A creature/exit-class (`0x1000` → `def_w`) entity paints its sprite frame over
     /// the background; the hidden flag (`0x100000`) suppresses it (proven-red); and a
-    /// non-identity facing transform (`col7`) gates the blit (the D38/D23 flip
-    /// boundary — the base identity orientation paints, a flipped one does not).
+    /// horizontal facing transform (`col7 = 2`) now paints the MIRROR blit (the D38
+    /// flip, ported in `draw_sprite`) — the render path reaches the ported mirror.
+    /// The exact column reversal is pinned by `tests/sprite_flip.rs` (a solid frame
+    /// can't reveal it here); ROTATION transforms remain gated.
     #[test]
     fn render_entity_paints_the_sprite_and_gates_hidden_and_flipped() {
         let sprite = 5i32;
@@ -2015,19 +2019,25 @@ mod tests {
             "the hidden frame must stay the unpainted background"
         );
 
-        // Non-identity facing (col7 = 2): the flip blit is reference-gated (R10/D23);
-        // the base orientation is unmodeled, so nothing paints here — proving we do
-        // NOT guess flipped pixels.
+        // Horizontal facing (col7 = 2): the mirror blit is now ported (D38), so the
+        // flipped entity PAINTS its frame (mirrored about the anchor). A solid-green
+        // frame can't reveal the column reversal — tests/sprite_flip.rs pins that
+        // against an asymmetric atlas; this only proves the render path reaches the
+        // ported flip and stays on-screen.
         let (mut g, er) = make(0x1000, 2);
         let mut flipped = Image::create_mutable(240, 320);
         {
             let mut gfx = Graphics::new(&mut flipped);
             render_entity(&mut g, &mut gfx, er, false);
         }
-        assert_eq!(
-            count(&flipped, GREEN),
-            0,
-            "a non-identity transform must be reference-gated (no guessed flip pixels)"
+        let flip_painted = count(&flipped, GREEN);
+        assert!(
+            flip_painted > 0,
+            "a horizontal-flip (col7 = 2) entity must now paint the mirror blit (D38)"
+        );
+        assert!(
+            flip_painted <= 16 * 16,
+            "the flipped entity painted {flip_painted} pixels — more than its 16×16 frame"
         );
     }
 

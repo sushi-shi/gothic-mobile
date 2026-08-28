@@ -576,9 +576,9 @@ pub fn draw_sprite_frame(g: &Game, gfx: &mut Graphics, x: i32, y: i32, sprite: i
 /// (`- f166q` / `- f167c`) then forwards to [`draw_sprite`] (via the `c.a` 6-int
 /// overload, `i8 = i9 = 0`). The in-world paint (`c.q`/`c.d`) draws the player
 /// and entities through this. `frame` is the frame index (`* 7` stride) and
-/// `transform` the Nokia manipulation (identity only here; a non-zero transform
-/// is reference-gated inside `draw_sprite`, R10/D23). `i5` is the ignored scale
-/// slot. Shape `[isub, isub]` (the two camera subtractions).
+/// `transform` the Nokia manipulation; a MIRROR transform (1/2/3) is painted by
+/// the ported flip inside `draw_sprite`, a rotation (4-7) stays gated (R10/D23).
+/// `i5` is the ignored scale slot. Shape `[isub, isub]` (the two camera subtractions).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_sprite_frame_world(
     g: &Game,
@@ -606,7 +606,8 @@ pub fn draw_sprite_frame_world(
 
 /// `c.a:(IIIIIILjavax/microedition/lcdui/Graphics;)V` — the 7-arg entry: `x, y,
 /// sprite, i5, frame, transform`. Used by the menu background for a mirrored
-/// divider (`transform = 2`), which is reference-gated.
+/// divider (`transform = 2`), now painted by the ported horizontal flip in
+/// `draw_sprite`.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_sprite_frame_t(
     g: &Game,
@@ -621,20 +622,26 @@ pub fn draw_sprite_frame_t(
     draw_sprite(g, gfx, x, y, sprite, i5, frame, transform, 0, 0);
 }
 
-/// `c.a:(IIIIIIIILjavax/microedition/lcdui/Graphics;)V` — the private draw. Only
-/// the identity transform (`transform == 0`, `i8 == i9 == 0`) is painted, via a
-/// plain `drawImage` of the atlas clipped to the frame's rectangle — which is
-/// exactly what `DirectGraphics.drawImage(img, x, y, TOP|LEFT, 0)` does (manip 0 =
-/// no flip/rotate). The scale block (`i8|i9 != 0`) and every non-zero transform
-/// (`FLIP_*`/`ROTATE_*`, which pass a non-zero Nokia manipulation) are
-/// **REFERENCE-GATED** (R10, D23): their exact row order / anchor handling must be
-/// pinned against the reference before implementation, never guessed, so they are
-/// omitted here rather than painted wrong. The identity path covers the main
-/// menu's item buttons, its non-mirrored frame corners, and the footer arrows.
+/// `c.a:(IIIIIIIILjavax/microedition/lcdui/Graphics;)V` — the private draw. Clips
+/// to the frame's destination rectangle, then blits the whole atlas so only the
+/// frame's source sub-rectangle shows — exactly what
+/// `DirectGraphics.drawImage(img, x, y, TOP|LEFT, manip)` does. The MIRROR
+/// transforms are ported against the `c.a` switch (R8): `transform == 0` identity
+/// (manip 0); `2` horizontal flip (manip 8192, with the destination mirrored
+/// about the anchor to `x - frame_w - off_x`); `1` vertical flip (manip 8372 =
+/// `FLIP_HORIZONTAL | ROTATE_180`); `3` both (manip 180). The ROTATION transforms
+/// (`4..7`, manip 90/270/16654/16474, which transpose the frame via an `s`/`s7`
+/// swap) and the scale block (`i8|i9 != 0`) remain **REFERENCE-GATED** (R10, D23):
+/// their exact transpose / anchor handling is pinned against the reference before
+/// implementation, never guessed, so they are omitted rather than painted wrong.
+/// The identity path covers the main menu's item buttons, its non-mirrored frame
+/// corners, and the footer arrows; the horizontal flip covers the mirrored menu
+/// divider and the character-facing entity sprites (D38).
 ///
 /// Numeric shape (identity path): `[imul, iadd, ... iadd, ineg, iadd]` — the
 /// `i10 = frame*7` stride, the `x + off5` / `y + off6` placement, and the
-/// `- srcX` / `- srcY` atlas offsets, all short-widened.
+/// `- srcX` / `- srcY` atlas offsets, all short-widened. A flip negates an
+/// `img_dim - src - frame` span in place of the plain `- src` (the mirror anchor).
 #[allow(clippy::too_many_arguments)]
 fn draw_sprite(
     g: &Game,
@@ -680,24 +687,20 @@ fn draw_sprite(
         return;
     }
 
-    // The scale block and any non-identity transform are reference-gated (R10).
-    if i8 != 0 || i9 != 0 || transform != 0 {
-        // Omitted, not guessed: the Nokia manipulated blit's pixel semantics are
-        // pinned against the reference before implementation (D23). The identity
-        // draws below still paint.
+    // The scale block (`i8|i9 != 0`) is reference-gated (R10): its Nokia pixel
+    // semantics are pinned against the reference before implementation. Omitted,
+    // not guessed.
+    if i8 != 0 || i9 != 0 {
         return;
     }
 
-    // Identity transform: clip to the frame's destination rectangle, then blit the
-    // whole atlas so only the frame's source sub-rectangle shows.
-    let src_x = regions[(i10 + 1) as usize] as i32;
-    let src_y = regions[(i10 + 2) as usize] as i32;
-    let frame_w = regions[(i10 + 3) as usize] as i32;
-    let frame_h = regions[(i10 + 4) as usize] as i32;
-    let off_x = regions[(i10 + 5) as usize] as i32;
-    let off_y = regions[(i10 + 6) as usize] as i32;
-    let dest_x = x.wrapping_add(off_x); // i27
-    let dest_y = y.wrapping_add(off_y); // i28
+    // The frame's atlas rectangle and placement offset (short -> i32, R8).
+    let src_x = regions[(i10 + 1) as usize] as i32; // c[n3][n9+1]
+    let src_y = regions[(i10 + 2) as usize] as i32; // c[n3][n9+2]
+    let frame_w = regions[(i10 + 3) as usize] as i32; // c[n3][n9+3] (short s)
+    let frame_h = regions[(i10 + 4) as usize] as i32; // c[n3][n9+4] (short s7)
+    let off_x = regions[(i10 + 5) as usize] as i32; // c[n3][n9+5]
+    let off_y = regions[(i10 + 6) as usize] as i32; // c[n3][n9+6]
 
     let img = match g
         .canvas
@@ -707,11 +710,79 @@ fn draw_sprite(
         .and_then(|row| row.first())
         .and_then(|slot| slot.as_ref())
     {
-        Some(img) => img,
+        Some(img) => img, // a[n3][0]
         None => return,
     };
+    let img_w = img.width(); // a[n3][0].getWidth()  (n21 / n34)
+    let img_h = img.height(); // a[n3][0].getHeight() (n22 / n35)
 
-    // Save the clip, blit under a clip that exposes only the frame, restore it.
+    // The `c.a` transform switch (R8). `(dest_x, dest_y)` is the clip rect's
+    // top-left; `(draw_off_x, draw_off_y)` is the whole-atlas drawImage offset
+    // that lands the frame in that rect; `flip_*` selects the Nokia mirror
+    // manipulation. Transform 2 (horizontal flip) MIRRORS the destination about
+    // the anchor (`x - frame_w - off_x`, the n6==2 block); the others keep
+    // `x + off_x` (the common block). Rotations 4..7 (n15 = 90/270/16654/16474)
+    // transpose the frame (an s/s7 swap) and remain a pinned boundary (R10) —
+    // omitted, not guessed.
+    let (dest_x, dest_y, draw_off_x, draw_off_y, flip_h, flip_v) = match transform {
+        // case 0: identity — n30 = -src_x, n31 = -src_y, n29 = 0.
+        0 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            src_x.wrapping_neg(),
+            src_y.wrapping_neg(),
+            false,
+            false,
+        ),
+        // case 1: vertical mirror — n31 = -(img_h - src_y - frame_h), n29 = 8372
+        // (FLIP_HORIZONTAL | ROTATE_180).
+        1 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            src_x.wrapping_neg(),
+            img_h
+                .wrapping_sub(src_y)
+                .wrapping_sub(frame_h)
+                .wrapping_neg(),
+            false,
+            true,
+        ),
+        // case 2: horizontal mirror — n19 = x - frame_w - off_x; n17 = -(img_w -
+        // src_x - frame_w), n18 = -src_y; n16 = 8192 (FLIP_HORIZONTAL).
+        2 => (
+            x.wrapping_sub(frame_w).wrapping_sub(off_x),
+            y.wrapping_add(off_y),
+            img_w
+                .wrapping_sub(src_x)
+                .wrapping_sub(frame_w)
+                .wrapping_neg(),
+            src_y.wrapping_neg(),
+            true,
+            false,
+        ),
+        // case 3: both — n30 = -(img_w - src_x - frame_w), n31 = -(img_h - src_y
+        // - frame_h), n29 = 180 (ROTATE_180).
+        3 => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            img_w
+                .wrapping_sub(src_x)
+                .wrapping_sub(frame_w)
+                .wrapping_neg(),
+            img_h
+                .wrapping_sub(src_y)
+                .wrapping_sub(frame_h)
+                .wrapping_neg(),
+            true,
+            true,
+        ),
+        // Rotations (4..7): the frame is transposed — a pinned boundary.
+        _ => return,
+    };
+
+    // Save the clip, blit the atlas under a clip that exposes only the frame's
+    // destination rectangle, restore it (the `clipRect` / `drawImage` /
+    // `setClip` sequence in `c.a`).
     let (cx, cy, cw, ch) = (
         gfx.clip_x(),
         gfx.clip_y(),
@@ -719,11 +790,22 @@ fn draw_sprite(
         gfx.clip_height(),
     );
     gfx.clip_rect(dest_x, dest_y, frame_w, frame_h);
-    gfx.draw_image(
-        img,
-        dest_x.wrapping_sub(src_x),
-        dest_y.wrapping_sub(src_y),
-        TOP_LEFT,
-    );
+    if flip_h || flip_v {
+        gfx.draw_image_flipped(
+            img,
+            dest_x.wrapping_add(draw_off_x),
+            dest_y.wrapping_add(draw_off_y),
+            TOP_LEFT,
+            flip_h,
+            flip_v,
+        );
+    } else {
+        gfx.draw_image(
+            img,
+            dest_x.wrapping_add(draw_off_x),
+            dest_y.wrapping_add(draw_off_y),
+            TOP_LEFT,
+        );
+    }
     gfx.set_clip(cx, cy, cw, ch);
 }
