@@ -599,6 +599,21 @@ Port bottom-up so a callee is always already ported; consult
   D25 tooltip render stays a documented skip). No new symbols (`pick_object_kind`/`_style`
   already named inc-38-B); `validate_symbols --check` = **564** (unchanged by this increment;
   the count is inc-39-A's).
+- **Increment 40-B — the `finish_build_level` terrain staging.** `c.a:(IIIIZ)V` is
+  named **`rebuild_occupancy_region`** (high): the progress-95 `build_level` pass over a
+  `c.S` cell window — clear occupancy bits 14–15, optionally reset the resident
+  world-object short to −1, stamp `0x8000` terrain walls by the `tile_walkable` rule
+  (`a.b[i7>>1][i6>>1]`: bit `0x8000` clear or low byte `0xFF`), and re-register resident
+  entities via `scan_entities(mask 4144)` + `register_in_occupancy_grid` (the `0x1000`
+  blocker stamps the cell directly). Bytecode-verified: ONE caller in the five classes
+  (`a.c:(II)V` at progress 95, whole grid); the jadx body loses the temp-list walk's
+  loop exit — pinned by `javap`. The doc placeholder name `build_render_grid` (a D29
+  no-op since inc-12) is superseded. New field name: `a.e:[I` = **`scratch_e`** (high) —
+  jadx `f58e`, the `int[4]` cell bbox, THIRD `a.e` beside `door_facing` (`a.e:I`) and
+  the `a.e:[[I` def table (JVM fields disambiguate by descriptor, R10). Its `c.a:(ZII)V`
+  sibling at progress 50→75 keeps its two ledger names (`schedule_preloads` — the ported
+  compact/sort — and `load_flagged_sprites` — the collapsed batch-load loop, lazily
+  substituted). `validate_symbols --check` = **566** (+2).
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
