@@ -560,6 +560,23 @@ Port bottom-up so a callee is always already ported; consult
   the `col13 & 64` patrol flag, then `m81b`); porting `m81b` supplies the final stamp and
   fully closes `reposition_npc`, but the surrounding `f123b` BUILD remains a (now narrower,
   message-updated) boundary — see the inc-39 recommendation.
+- **Increment 39-B — the interaction MARKER + the EXAMINE title chrome (two render
+  readers).** `hud_target_marker` (`c.o:(Graphics)V`) was already named (a guarded
+  boundary since inc-25); now PORTED — the sprite-137 pointer over the probed object,
+  gating on the probe key `pick_object_kind` (`c.b:I`, jadx `f148b`) `>= 0` and drawing
+  frame `pick_object_style` (`c.V:I`) via the world-space blit. The `paint_scroll_tab_header`
+  no-op was **mis-typed** `c.a:(Z,I,I,Graphics)V` (a boolean tab strip); jadx resolves the
+  `HG.d` collision — the call is `c.a(HG.f26d, 2, 2, graphics)`, i.e. `draw_text_line`
+  (`c.a:(String,II,Graphics)V`) drawing the `info_title` STRING (`f26d`). Ported; the
+  menu-24 EXAMINE frame now paints the panel title (retires the D50 title boundary).
+  **R4 consolidation:** jadx declares `f148b` "renamed from: b" of type `int` — the SAME
+  `c.b:I` owner the inc-38-B `pick_object_kind` names, so the older behavioral-home mirrors
+  `interact_substate` (`c.f148b:I`) and `sim_scratch_v` (`c.V:I`) were UNSYNCHRONIZED copies
+  of `pick_object_kind`/`pick_object_style`; removed, and the `<clinit>` -1 sentinels moved
+  onto the one owner (they were on the wrong field, so the marker would have fired at the
+  default 0 before any probe). `hud_interaction_prompt` (`c.j`) now reads the same key (its
+  D25 tooltip render stays a documented skip). No new symbols (`pick_object_kind`/`_style`
+  already named inc-38-B); `validate_symbols --check` = **559**.
 - **`c` scratch/layout fields**: the quick-item wheel layout ints and several
   cursor/scroll ints are unnamed (low value until their screens are ported). The
   conversation/message state machine is now named (increments 28–29).
