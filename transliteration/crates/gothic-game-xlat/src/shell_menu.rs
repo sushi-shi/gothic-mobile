@@ -737,16 +737,71 @@ pub fn menu_back(g: &mut Game) {
     g.shell.menu_selected_index = i_int_value;
 }
 
-/// `HG.q:(I)V` (jadx `q(int)`) — `menu_action` (boundary). The menu-action
-/// dispatch behind row activation and the soft keys: New Game / Continue / Exit
-/// (`case 1/2/5` spawn the level-load thread and transition `game_state`), the
-/// music/settings/inventory actions, etc. Nearly every arm reaches the unported
-/// `c` world/inventory simulation or a `set_state` lifecycle transition, so the
-/// whole dispatch is deferred to the menu-action increment (increment 8). Reached
-/// only by an action row (101/105/106/109) or a soft-key override.
-pub fn menu_action(_g: &mut Game, _i2: i32) -> ! {
+/// `HG.q:(I)V` (jadx `q(int)`) — `menu_action`. The menu-action dispatch behind row
+/// activation and the soft keys. **Case 1 — New Game — is ported** (the headline of
+/// this increment): clear the menu overlay (`game_in_progress = true`,
+/// `hud_overlay_active = false`, `menu_flags = 0`, `menu_selected_index = -1`), reset
+/// the key-release edges ([`crate::canvas::reset_key_release_state`], `c.A`), reset the
+/// character ([`crate::canvas::alloc_core_arrays`] `c.z` +
+/// [`crate::canvas::init_new_game_player`] `c.l`), configure the fresh-map load
+/// (`configure_map_load(map = 13, spawn = (7, 3), use_saved_spawn = false)`), and
+/// **spawn the load task** — modeled by arming [`crate::game::Canvas::load_task_active`]
+/// (Java `new Thread(c.a).start()`), which [`crate::canvas::main_loop_tick`] pumps to
+/// completion (D6). The back / close arms (`6`/`11`) are ported too.
+///
+/// Every other arm — Continue / map-change (`30`/`39`, saved-spawn), the settings /
+/// inventory / container / dialogue actions, the exit (`2`) — reaches the unported `c`
+/// world/inventory simulation or a screen this increment does not model, so it stays a
+/// precise boundary. Reached only by an action row (101/105/106/109) or a soft key.
+pub fn menu_action(g: &mut Game, i2: i32) {
+    match i2 {
+        // case 1 — New Game.
+        1 => {
+            g.shell.game_in_progress = true; // HG.e = true
+            g.shell.hud_overlay_active = false; // HG.l = false
+            g.shell.menu_flags = 0; // HG.v = 0
+            g.shell.menu_selected_index = -1; // HG.j = -1
+            crate::canvas::reset_key_release_state(g); // c.A()
+            crate::canvas::alloc_core_arrays(g); // c.z()
+            crate::canvas::init_new_game_player(g); // c.l()
+            crate::level_load_task::configure_map_load(g, 13, 7, 3, false); // c.a.a(HG.a, 13, 7, 3, false)
+            g.canvas.load_task_active = true; // new Thread(c.a).start()
+        }
+        // case 31 — the main-menu "Play" row: resume from a save if one exists, else
+        // start a New Game. With a save slot (2 or 3) openable, push the screen stack
+        // and open the load-game submenu (`set_menu_state(1)`); otherwise fall through
+        // to New Game (`menu_action(1)`).
+        31 => {
+            if crate::shell_serialization::save_slot_openable(g, 2)
+                || crate::shell_serialization::save_slot_openable(g, 3)
+            {
+                g.shell.screen_stack.push(g.shell.current_menu_id as i32); // HG.a.push(HG.a)
+                g.shell.screen_stack.push(g.shell.menu_selected_index); // HG.a.push(HG.j)
+                set_menu_state(g, 1); // HG.g(1)
+            } else {
+                menu_action(g, 1); // HG.q(1) — New Game
+            }
+        }
+        // case 6 — back one screen.
+        6 => menu_back(g), // HG.n()
+        // case 11 — close the menu overlay (clear + reset keys).
+        11 => {
+            g.shell.hud_overlay_active = false; // HG.l = false
+            g.shell.menu_flags = 0; // HG.v = 0
+            g.shell.menu_selected_index = -1; // HG.j = -1
+            crate::canvas::reset_key_release_state(g); // c.A()
+        }
+        _ => menu_action_boundary(i2),
+    }
+}
+
+/// The un-ported `menu_action` arms: Continue / map-change (`30`/`39`), settings /
+/// inventory / container / dialogue actions, exit (`2`), and the rest — each reaches
+/// the unported `c` world/inventory simulation or an unmodeled screen (a later
+/// increment). A precise boundary carrying the requested action id.
+fn menu_action_boundary(_i2: i32) -> ! {
     boundary!(
-        "menu_action (HG.q:(I)V): New Game / Continue / settings dispatch — reaches the c sim"
+        "menu_action (HG.q:(I)V): Continue/map-change/settings/inventory/dialogue/exit arm — reaches the c sim / an unmodeled screen"
     )
 }
 
@@ -896,5 +951,44 @@ mod tests {
         let before = g.shell.menus[0].len();
         insert_menu_row(&mut g, 0, 99, 0, 0, 0, 0);
         assert_eq!(g.shell.menus[0].len(), before);
+    }
+
+    #[test]
+    fn menu_action_new_game_arms_the_load_task_and_builds_the_character() {
+        // Case 1 (New Game) clears the menu overlay, resets the character to the
+        // starting map/HP, configures the fresh-map load (map 13, spawn (7,3)), and
+        // arms the load-task pump.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.shell.hud_overlay_active = true;
+        g.shell.menu_selected_index = 4;
+
+        menu_action(&mut g, 1);
+
+        assert!(g.shell.game_in_progress, "HG.e set");
+        assert!(!g.shell.hud_overlay_active, "menu overlay cleared");
+        assert_eq!(g.shell.menu_selected_index, -1);
+        assert!(
+            g.canvas.load_task_active,
+            "the load task is armed (thread spawn)"
+        );
+        assert_eq!(g.level_load_task.map_id, 13);
+        assert_eq!(g.level_load_task.spawn_x, 7);
+        assert_eq!(g.level_load_task.spawn_y, 3);
+        assert!(!g.level_load_task.use_saved_spawn, "New Game = fresh spawn");
+        assert_eq!(g.canvas.player_state[11], 13, "start map 13");
+        assert!(
+            (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0,
+            "HP > 0"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary")]
+    fn menu_action_continue_is_still_a_boundary() {
+        // A non-New-Game arm (Continue / map-change 30) reaches the recorded boundary.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        menu_action(&mut g, 30);
     }
 }

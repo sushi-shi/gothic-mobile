@@ -177,6 +177,11 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.scroll_region_table = vec![0i16; 165];
     // static short[] g = new short[45] (f108g) — 15 font slots × 3 shorts.
     g.canvas.font_offset_table = vec![0i16; 45];
+    // static int[][] k = new int[4][20] (jadx f201k) — active_scripts: the 4 active
+    // trigger/script slots the trigger-fire (`c.a:(IIIIIZ)Z`) arms and `run_active_triggers`
+    // (`c.L`) drives. Allocated at <clinit>; elements default 0, so slot col-0 (the
+    // "active" flag) is 0 (idle) until a trigger fires.
+    g.canvas.active_scripts = vec![vec![0i32; 20]; 4];
     // aC/l (screen_width/height) are set by the c(HG) constructor from
     // getWidth()/getHeight(), not <clinit>; they default 0 (a host/test supplies).
 
