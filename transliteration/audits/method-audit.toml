@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 47
-semantic_reviewed_body_count = 47
+reviewed_body_count = 56
+semantic_reviewed_body_count = 56
 semantic_reviewed_helper_count = 0
 total_field_count = 150
 semantic_reviewed_field_count = 0
@@ -916,4 +916,189 @@ operation = [{ semantic = "the ~110ms ticker loop: fire due in-game expiries, dr
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/background_ticker.rs", item = "fn:run", ast_sha256 = "8488844281e01feac2b5db638e64a73b5e53356cc6ad2762a708fbb620ef5b3a" },
   { file = "transliteration/crates/gothic-game-xlat/src/background_ticker.rs", item = "fn:run_tick", ast_sha256 = "2438e1505c2ff8a0c632a1d97d49e2ad5045317fb091f6295a6d45e97260af90" },
+]
+
+# ===========================================================================
+# The input machine — class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "Y"
+java_descriptor = "()V"
+java_item = "process_input_actions()"
+original_code_sha256 = "ea83c2eaefb4c16c8f61871fb4da44a1170140f01cf121dd0bbb5beb525528f6"
+java_ast_sha256 = "4fe594ad896defb09b54a08ca290139e750d7167286df95b6a9efbbcb4378c29"
+classification = "adapted"
+reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleport and interact guards, the complete movement-intent mapping, the a(95) map-overlay open), and process_key_edges at the end. The five still-unported menu screens (21/24/23/25), the a(50)/a(45)/a(65) deep arms, the three modal handler calls, and the a(95) c.f() call are one-sided: canonical-Java adaptations against the loud input_boundary! macros (now visible nodes, G-12). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/check_cheat_code — a structural split, each fully paired. Verified clean — no new divergence; noted: the a(45)/a(65) teleport arms' callees are all ported now, so those boundaries are retire-able."
+semantic_status = "crosswalked"
+java_node_count = 2228
+rust_node_counts = [247, 306, 385, 73, 257, 2]
+operation = [
+  { semantic = "the rust-ported controller: pause toggle + cheat accumulation, the modal-lock routing chain, the menu nav/inventory/activation arms, the world guards + movement mapping + map-overlay open, and the final edge fold", java_node_ranges = [[0, 98], [102, 108], [112, 118], [122, 581], [892, 1004], [1021, 1037], [1100, 1103], [2085, 2220], [2224, 2227]], rust_node_ranges = [
+      { target = 0, start = 0, end = 153 }, { target = 0, start = 155, end = 166 }, { target = 0, start = 168, end = 170 }, { target = 0, start = 172, end = 174 }, { target = 0, start = 176, end = 246 },
+      { target = 1, start = 0, end = 128 }, { target = 1, start = 130, end = 138 }, { target = 1, start = 140, end = 148 }, { target = 1, start = 150, end = 158 }, { target = 1, start = 160, end = 305 },
+      { target = 2, start = 0, end = 384 }, { target = 3, start = 0, end = 72 },
+      { target = 4, start = 0, end = 8 }, { target = 4, start = 38, end = 240 },
+      { target = 5, start = 0, end = 1 } ] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[99, 101]], reason = "the quick-item modal handler call (c.B) — a recorded Rust boundary until that screen is ported." },
+  { side = "java", java_node_ranges = [[109, 111]], reason = "the info/stats overlay handler call (c.y) — a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[119, 121]], reason = "the map/quest overlay handler call (c.ae) — a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[582, 742]], reason = "the menu-21 container/shop arm (examine/take + the tab cycle) — a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[743, 777]], reason = "the menu-24 detail-screen arm — a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[778, 834]], reason = "the menu-23 stats paging arm — a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[835, 891]], reason = "the menu-25 settings paging arm — a recorded Rust boundary." },
+  { side = "java", java_node_ranges = [[1005, 1020]], reason = "the a(50) in-game menu open (menu 14) — a recorded Rust boundary; every callee is now ported, retire-able." },
+  { side = "java", java_node_ranges = [[1038, 1099]], reason = "the a(45) arm bodies (quest-marker teleport / in-game menu 18 open) — recorded Rust boundaries; every callee is now ported, retire-able." },
+  { side = "java", java_node_ranges = [[1104, 2084]], reason = "the a(65) fire arm: the quest-marker teleport and the deep pick/talk/door/shop interaction switch — recorded Rust boundaries (the f148b interaction subsystem)." },
+  { side = "java", java_node_ranges = [[2221, 2223]], reason = "the a(95) build_quickslot_name (c.f) call — the Rust sets the overlay flag then hits the boundary." },
+  { side = "rust", rust_nodes = ["0:154", "0:167", "0:171", "0:175", "1:129", "1:139", "1:149", "1:159", "4:241"], rust_node_ranges = [{ target = 4, start = 9, end = 37 }, { target = 4, start = 242, end = 256 }], reason = "the loud input_boundary! macros (and, in world_case6_input, their guard scaffolding) that render every unported arm as a precise panic — visible as nodes since G-12." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_input_actions", ast_sha256 = "2a299d7e4de22798cc873edd604e722c7f0b7636bcd68397447fab1f147fd014" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:menu_input_arm", ast_sha256 = "7c78dc28b4731f30b35408382472e22a0eb3d8a2a44815d8c0e654b2fa01863a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:inventory_input_arm", ast_sha256 = "20e5b48f38b91072d0c5eccdb24c8f85b96988cff658350faf4b9d011010a6ed" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:resolve_selected_item", ast_sha256 = "a4773f361f0cc62c66eaf4fc1054171674d344341b5196fece4544d1a14c60c6" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:world_case6_input", ast_sha256 = "8600f5a10e5cbbf6c01d87f4d61926b471c932c2b956ee97f9d7161bf19d5734" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "25229d97179e4e3d59a9f594a246209c625ab912592d0979c7a853bd08281cab" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "keyPressed"
+java_descriptor = "(I)V"
+java_item = "keyPressed(int)"
+original_code_sha256 = "40454f53d8a6b5e7c1c2ed50c46d4d1f760a7c7309b12bba504c12c4054c548c"
+java_ast_sha256 = "3cbaeadd9ac7f1db310f768039d1812cae7abcbec55a3868bbfc0b70033cebf2"
+classification = "adapted"
+reason = "Reviewed the A()/P() prologue, the full 19-case Nokia-code switch (softkeys -7/-6, arrows -1..-4, fire -5, digits, star/pound), the dead boolean local (kept), the b2 >= 0 guard, the boot/intro attract-timer reset with its early return, the map-load ignore, and the 20/0 edge stamps. An unmapped code leaves -1 and is dropped."
+semantic_status = "crosswalked"
+java_node_count = 208
+rust_node_counts = [93]
+operation = [{ semantic = "reconcile the prior edges, map the Nokia code to a button, and stamp the fresh press (boot/intro reset the attract timer; map-load ignores)", java_node_ranges = [[0, 207]], rust_node_ranges = [{ target = 0, start = 0, end = 92 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:key_pressed", ast_sha256 = "649ac1c2924a207834d3e7d91c34a4721ddbfbcf03a1058d23ec54edbf9010dc" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "keyReleased"
+java_descriptor = "(I)V"
+java_item = "keyReleased(int)"
+original_code_sha256 = "44f0244b32df2927a61c72885f4ffdf5300824119ccfe7fd2df65b081a96c53b"
+java_ast_sha256 = "2cd345aae1c69664ea57d4a4065e343528dbe6695d944bb4720abd9b33b8e7d7"
+classification = "adapted"
+reason = "Reviewed all 19 cases and their direct key_up_state stores; the per-case returns flatten to the same single store per event."
+semantic_status = "crosswalked"
+java_node_count = 193
+rust_node_counts = [37]
+operation = [{ semantic = "stamp the release edge (10) for the mapped button; an unmapped code hits no case", java_node_ranges = [[0, 192]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:key_released", ast_sha256 = "ad442d34e457bbc0416033a88392bc5e90fe9191d3c8e9a460a692f583cfbd9f" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "keyRepeated"
+java_descriptor = "(I)V"
+java_item = "keyRepeated(int)"
+original_code_sha256 = "149488d869cbef080602a371ab0d39d97af103fb726aaeb02ccd36c06f494e5d"
+java_ast_sha256 = "8c49df7c83758b27d5a8e59c14b15056fb1c03e82ad9c4230ccdeac04b6f141c"
+classification = "adapted"
+reason = "Reviewed: an empty body on both sides — the game synthesizes repeat through the edge machine's row[1]==15 flag."
+semantic_status = "crosswalked"
+java_node_count = 1
+rust_node_counts = [1]
+operation = [{ semantic = "the empty device-repeat handler", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:key_repeated", ast_sha256 = "8c5a20fa104b40abad7d7aab8cf526354797f6d28a393879ac8a603c44be2f03" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "A"
+java_descriptor = "()V"
+java_item = "reset_key_release_state()"
+original_code_sha256 = "ef8452572616422d50a2cf596150d2bb9b0ffc36299fb225a33d1034fb26b660"
+java_ast_sha256 = "d4d168c239d4cdb81da1af192f054091d1c8f6a22f4cd12099e9d31309c38370"
+classification = "adapted"
+reason = "Reviewed the 20-iteration constant store loop."
+semantic_status = "crosswalked"
+java_node_count = 19
+rust_node_counts = [15]
+operation = [{ semantic = "mark every button released (up-state 10)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reset_key_release_state", ast_sha256 = "3269dd3c12576a77de5a12d9402a673082f78c26d566256cf353da4861750e72" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "P"
+java_descriptor = "()V"
+java_item = "process_key_edges()"
+original_code_sha256 = "639b631ddd7de42d83d9b3b572092841a2e8db58905d2441f7f91ed6f4c7b5bc"
+java_ast_sha256 = "799e041da59d6916c263210e599ce87934fce912dfd24829e28d30528afc1129"
+classification = "adapted"
+reason = "Reviewed all three passes and the exact sentinels {0,10,20,30,40}: the retire condition (down 30 with up 10 or 40), the per-row fold through action_row_index with its dead locals (kept in the canonical Java), the ternary fold, and the 20->30 promotion. The al row count is the derived fn:action_row_count view of the one action_key_map owner (R4)."
+semantic_status = "crosswalked"
+java_node_count = 180
+rust_node_counts = [226, 8]
+operation = [{ semantic = "retire consumed press-release pairs, fold each action row's buttons into action_state (fresh 5 / held 10 / else 0), promote fresh to held", java_node_ranges = [[0, 179]], rust_node_ranges = [{ target = 0, start = 0, end = 225 }, { target = 1, start = 0, end = 7 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_key_edges", ast_sha256 = "4be1d64eb1a56c68e75dfda616c2a8b5bf28a7d20be38ebebe55dac71282bca2" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:action_row_count", ast_sha256 = "9cd81f86f4984711f8dbdcff9e5ac84d442f62af779c11ce620511bb7683d8ef" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(I)I"
+java_item = "action_row_index(int)"
+original_code_sha256 = "009adb773637acc931fe55bebf63ff3e52102286e107045c16a0194c29541582"
+java_ast_sha256 = "30a07e6d657ef4a754203e784ae8c7665f09369bf25ca5d9e1890a2783764bc0"
+classification = "adapted"
+reason = "Reviewed the downward scan (a later duplicate wins) and the -1 default."
+semantic_status = "crosswalked"
+java_node_count = 41
+rust_node_counts = [51]
+operation = [{ semantic = "the LAST row whose field-0 action id matches, else -1", java_node_ranges = [[0, 40]], rust_node_ranges = [{ target = 0, start = 0, end = 50 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:action_row_index", ast_sha256 = "a7acda6c0856f2f34426aa660943da5a944937aa8ec09a285d82695ac3f63e65" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(I)Z"
+java_item = "is_action(int)"
+original_code_sha256 = "c1b1f4e9b4ba594fea6159c7c5abadfa676bace4d9aae7c92121d2646d88a99b"
+java_ast_sha256 = "bdde21b9373f973c9e443172099c40a1cb8af65a78c9ae8050d445e0479cb9eb"
+classification = "adapted"
+reason = "Reviewed the unmapped -1 early false, the inline-assignment fresh test, and the held/auto-repeat arm with its intermediate booleans (kept in the canonical Java)."
+semantic_status = "crosswalked"
+java_node_count = 72
+rust_node_counts = [74]
+operation = [{ semantic = "a fresh edge (5), or a held (10) row marked auto-repeat (row[1]==15)", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:is_action", ast_sha256 = "e3626c90d02c91d8c6a5fb988393240accf3be8a730f33a86c397b6d6494da0e" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "C"
+java_descriptor = "()V"
+java_item = "clear_action_state()"
+original_code_sha256 = "0d8bdb1289c9a336bd50abb76214adb702172da7cb6cd741bb1e703be88b627d"
+java_ast_sha256 = "28f0c8c8a58a1115023eb1f0a4ac66f59d45d8f72c8b5d5ac432f9029b222594"
+classification = "adapted"
+reason = "Reviewed the length-bound constant store loop."
+semantic_status = "crosswalked"
+java_node_count = 24
+rust_node_counts = [22]
+operation = [{ semantic = "zero every action_state entry", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:clear_action_state", ast_sha256 = "9252371d8da4f088ee8b1616143a451de48a30592a9c7acb132042854e5a9999" },
 ]
