@@ -76,6 +76,105 @@ were sitting behind that comment.
 catch's coverage read off the exception table — is what actually verifies it.
 Write the claim after the node walk, not before.
 
+## G-4 — `c.g:([II)V` `run_script_action`: opcode 81 decoded short+i24 instead of byte+i24 — a script-PC desync
+
+**Node discrepancy.** The bytecode's operand-decode tableswitch sends opcode 81
+(quest-objective COMPLETE) to its own target whose first read is `baload;
+istore 6` — ONE byte for `n4` — followed by the 3-byte i24 for `n5`. The Rust
+decode grouped `50 | 81` together and read a SHORT for `n4`, consuming five
+operand bytes where the original consumes four.
+
+**Why it is wrong.** The script PC desyncs by one byte after every opcode 81:
+every subsequent opcode of any story script that completes a quest objective
+misparses (silent corruption, not a crash).
+
+**How it survived testing.** The unit test synthesized its opcode-81 script
+bytes to the WRONG layout (`[81, 0, 3, …]` — a short) and passed. The
+reference had been adapted to the candidate — the exact failure mode the
+crosswalk's bytecode anchor exists to catch.
+
+**Fix.** Opcode 81 gets its own decode arm (byte + i24) and the test now
+encodes the real form (`[81, 3, 0, 0, 8]`).
+
+**Lesson.** *Never trust a decode-table grouping without reading the switch
+targets in the bytecode* — decompilers and porters both love to merge cases
+that look similar, and an operand-width error is invisible to any test whose
+fixtures were written from the port instead of from the original data. When a
+VM's operand widths are ported, generate at least one fixture from a REAL
+script blob, not from hand-rolled bytes.
+
+## G-5 — `c.g:([II)V`: the dispatch default is a silent one-byte no-op; the Rust catch-all panicked
+
+**Node discrepancy.** The original dispatch `tableswitch`'s default target is
+the loop tail: an opcode with no arm consumes its byte and does nothing. The
+Rust `_ =>` arm called the `unimplemented!` boundary — conflating the five
+real-but-unported opcodes (52/54/55/66/76, which SHOULD fail loud until
+ported) with retail's silent no-op for junk opcodes.
+
+**Fix.** The boundary panic now names exactly `52 | 54 | 55 | 66 | 76`;
+`_ => {}` is the faithful retail no-op.
+
+**Lesson.** In a switch-based VM, *the default arm is real behavior* — read it
+off the exception table/switch targets, never assume "unknown = error". Keep
+"unported subsystem" and "original no-op" as two distinct, separately named
+categories.
+
+## G-6 — one static `c.Q:I` split into two unsynchronized Rust owners (R4)
+
+**Node discrepancy.** `javap -p c.class` shows exactly ONE scalar
+`public static int Q` (jadx `f253Q`). Its writers/readers: trigger-script
+opcode 75 (`Q = n4`, the quest-marker destination area), the HUD action bar
+(`Q >= 0` + `HG.a(315 + Q)`), the `Y` input handler's `a(45)`/`a(65)`
+pending-teleport arms, `build_level`'s tail and `<clinit>` (`Q = -1`). The
+Rust held it as TWO fields — `hud_action_id` (opcode 75 + HUD) and
+`pending_teleport` (input + build tail) — each documented as "distinct from"
+the other.
+
+**Why it is wrong.** Opcode 75's marker write never armed the teleport arms
+(the quest-marker teleport was inert), and a map load reset only the teleport
+half, leaving a stale HUD action id — two owners drifting through disjoint
+write paths.
+
+**Fix.** Merged into the single `hud_action_id` owner (the symbols.toml name);
+the field doc now enumerates every role.
+
+**Lesson.** *Obfuscated single-letter fields collide; disambiguate by
+descriptor from `javap`, and count the fields.* When two behavioral homes for
+"different" fields share an obf letter AND a descriptor, they are one field —
+make the split impossible by resolving every `(obf, descriptor)` against the
+class's real field table before inventing a second owner.
+
+## G-7 — `finish_build_level`'s `c.r()` collapsed to a no-op while its port sat orphaned
+
+**Node discrepancy.** The load tail calls `c.r()` —
+`compute_conversation_region`, ported in `canvas.rs` — but the Rust
+`finish_build_level` rendered that step as a `build_hud` no-op stub, and the
+ported function had ZERO callers. Every live conversation ran with a 0x0
+text region at (0,0) while a correct implementation sat unreachable.
+
+**Fix.** The load tail now calls `compute_conversation_region`; the live
+build test carries the boot-state `sprite_meta` the real path guarantees.
+
+**Lesson.** *A correct orphan is still a defect* (the reachability rule):
+whenever a body is ported, grep the collapsed/no-op stubs for its obf id — the
+call site may already exist under a placeholder name. A per-function
+reachability gate (as in the sibling project) turns this class of bug into a
+red build.
+
+---
+
+## Verified clean (crosswalked, no divergence — recorded so the review is durable)
+
+* `c.o:(I)Z` `save_slot_exists`, the nine `HG` RMS/stream primitives
+  (`m`/`e`/`h`/`b`/`a([I)`/`c`/`a(I)[B`/`a(I[B)I`/`d`) — the whole save
+  transport layer matches node for node (adaptations A-2/A-3 below).
+* `c.a:(II)I` `item_count`, `c.b:(I[I)Z` `inventory_has_room`,
+  `c.a:(II)V` `take_item` — the inventory query/take trio matches, including
+  category 2's first-match stack semantics and the silent under-count return.
+* `a.c:(II)V` `build_level` — the driver's order, progress ladder (with its
+  doubled stores), grid preset, occupancy staging over the array dims, and the
+  region-music switch all match (G-6/G-7 were found in its tail's callees).
+
 ---
 
 ## Reviewed adaptations (not bugs, but they erase or reshape nodes)

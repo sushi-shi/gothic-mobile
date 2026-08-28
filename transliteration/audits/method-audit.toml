@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 14
-semantic_reviewed_body_count = 14
+reviewed_body_count = 17
+semantic_reviewed_body_count = 17
 semantic_reviewed_helper_count = 0
 total_field_count = 71
 semantic_reviewed_field_count = 0
@@ -331,4 +331,62 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "dc95dde582c40dc3aa8dba2ae318a1a838e5fef78a1577af6ef28a39db90c50a" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+# ===========================================================================
+# Inventory actions — class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II)I"
+java_item = "item_count(int,int)"
+original_code_sha256 = "2872a06159720fed07c0b7a3c6eeaa249653fcca6c9cc390b0573aa5052989d2"
+java_ast_sha256 = "e96636a4cb5ae9d5fce80c66b99d9b025c479fbca28290c46f57af72473aa86f"
+classification = "adapted"
+reason = "Reviewed the column-4 match key, the stackable category 2's first-match column-6 stack sum with its break, the one-per-row count for every other category, and the zero default. A pure read over the ONE inventory owner; the Rust iterator walk visits the same rows in the same order and its row[4] index panics exactly where Java's uncaught aaload/iaload would throw. Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 54
+rust_node_counts = [55]
+operation = [{ semantic = "count item_id in the category: category 2 returns the first matching stack's column 6, others count matching rows", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 54 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:item_count", ast_sha256 = "ebfbd541a310dec429d0c83aa93d577ce177bf527d073e335e5d053554716631" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(I[I)Z"
+java_item = "inventory_has_room(int,int[])"
+original_code_sha256 = "ce00c932e2e896bdd88d2b26349eb462d58a57014a8a63286701c8f28abcf6e5"
+java_ast_sha256 = "e7e73ae0204b2739a1b9cd5d9385dcb5860d477ed00ec00c76e91f43f178cb7f"
+classification = "adapted"
+reason = "Reviewed the category-2 merge test against the entity row's column 4, the first-free-slot (column 4 == -1) acceptance for any category, the continue ordering, and the false default. Call-shape adaptation: Java receives the whole resolved entity row and reads only its column 4; the Rust helper receives that column pre-extracted by its two callers (opcodes 66/67), byte-equivalent on every path. Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 54
+rust_node_counts = [42]
+operation = [{ semantic = "report room: a category-2 merge with an existing stack of the same id, or the first free slot in any category", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:inventory_has_room", ast_sha256 = "0007bbdc2529fd5c67b2ffeafadcabbbc97f0fed77433394c4f6f3d0575fdf88" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II)V"
+java_item = "take_item(int,int)"
+original_code_sha256 = "fe9e66713c7993469c0a903d9b3714f7fd6298a864e551c18d57044260f00e7a"
+java_ast_sha256 = "4b5c453331272394a585e67b7f0fed657c030bccad01454d2989e72764983478"
+classification = "adapted"
+reason = "Reviewed the packed-id split (category high short, id low short — the exact i2s narrowings), the item_count pre-read, category 2's three-way stack outcome on the FIRST matching row (decrement in place when held > count; remove_item_slot with the whole held count when held == count; silent return when held < count), and the one-per-row removal loop for other categories with its post-decrement continue. The Rust indexes the same rows in the same order (its mutation-during-scan behavior equals Java's because both call the same remove_item_slot at the same points). Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 146
+rust_node_counts = [192]
+operation = [{ semantic = "remove count of the packed item: category-2 stack decrement/remove on the first match, one-per-row removal elsewhere until count are gone", java_node_ranges = [[0, 145]], rust_node_ranges = [{ target = 0, start = 0, end = 191 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:take_item", ast_sha256 = "f4f8833a068159d21e8c7af285ae8060240a2a2ef28e005c9713c9a02a178872" },
 ]

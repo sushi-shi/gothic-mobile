@@ -71,3 +71,32 @@ A class is done when its behavior assertions pass, its fields match the referenc
 trace, and every deviation is recorded — not when it compiles. Compilation is not
 equivalence. The reference trace comes from a JVM/emulator capture (FreeJ2ME-Plus)
 and/or the reviewed decompiled Java (open decision #4).
+
+## The AST-crosswalk method audit
+
+Every reviewed transliterated body is locked three ways by
+`just port-method-audit-check` (manifest:
+`transliteration/audits/method-audit.toml`):
+
+1. the baseline **bytecode** body — the exact Code-attribute sha256, read
+   straight from the verified `_originals` payload (the authority);
+2. **javac's AST** of the canonical named-Java reconstruction
+   (`java/src/main/java/defpackage/` — see `java/README.md`); and
+3. **syn's AST** of every participating Rust function
+   (`transliteration/tools/gothic-ast-audit`).
+
+A `semantic_status = "crosswalked"` body must pair EVERY executable javac node
+with syn nodes under shared semantic operations; every one-sided node is a
+categorized `adaptation` with a written reason. A changed operator, cast,
+literal, branch, loop, call, or exception boundary on either side invalidates
+the hash and the gate goes red until the review is redone. The point is
+exhaustiveness: a node that nobody explicitly decided about cannot exist.
+`just port-method-audit-pending` lists what remains;
+`just port-rust-function-audit` inventories candidate functions from the
+reverse direction; every bug the crosswalk surfaces is logged durably in
+`docs/CROSSWALK_FINDINGS.md`.
+
+The canonical named Java is itself a first-class deliverable: a reviewed,
+readable, compilable de-obfuscation of the original game (names verbatim from
+`java/reconstruction/symbols.toml`), grown incrementally with the crosswalk —
+the bytecode stays the authority wherever the decompiles disagree.

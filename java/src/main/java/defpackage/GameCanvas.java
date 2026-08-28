@@ -1221,19 +1221,83 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)I");
     }
 
-    /** {@code c.a:(II)I} — {@code item_count}: how many of an item the player holds. */
+    /**
+     * {@code c.a:(II)I} — {@code item_count}: how many of item {@code item_id}
+     * the player holds in inventory category {@code category}. The stackable
+     * category 2 returns the FIRST matching row's stack count (column 6) and
+     * stops; every other category counts matching rows. The match key is
+     * column 4 (the item id).
+     */
     public static int item_count(int category, int item_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II)I");
+        int count = 0;
+        for (int i = 0; i < inventory[category].length; ++i) {
+            if (inventory[category][i][4] != item_id) continue;
+            if (category == 2) {
+                count += inventory[category][i][6];
+                break;
+            }
+            ++count;
+        }
+        return count;
     }
 
-    /** {@code c.b:(I[I)Z} — {@code inventory_has_room} for the resolved item row. */
+    /**
+     * {@code c.b:(I[I)Z} — {@code inventory_has_room}: whether category
+     * {@code category} can accept the resolved item row {@code entity} (whose
+     * column 4 is the item id). The stackable category 2 reports room when an
+     * existing row already holds the id (the stack merges); ANY category
+     * reports room at the first free slot (column 4 == -1). A pure read.
+     */
     public static boolean inventory_has_room(int category, int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I[I)Z");
+        int[][] rows = inventory[category];
+        for (int i = 0; i < rows.length; ++i) {
+            if (category == 2 && rows[i][4] == entity[4]) {
+                return true;
+            }
+            if (rows[i][4] != -1) continue;
+            return true;
+        }
+        return false;
     }
 
-    /** {@code c.a:(II)V} — {@code take_item}: remove a packed item stack. */
+    /**
+     * {@code c.a:(II)V} — {@code take_item}: remove {@code count} of the packed
+     * item (category in the high short of {@code packed_id}, item id in the
+     * low). Category 2 decrements the first matching stack in place when more
+     * than {@code count} is held, removes the whole slot when exactly
+     * {@code count} is held, and does nothing when less is held; every other
+     * category removes matching one-per-row slots until {@code count} are gone.
+     */
     public static void take_item(int packed_id, int count) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II)V");
+        short category = (short) ((packed_id & 0xFFFF0000) >> 16);
+        short item_id = (short) (packed_id & 0xFFFF);
+        int held = item_count(category, item_id);
+        if (category == 2) {
+            for (int i = 0; i < inventory[category].length; ++i) {
+                if (inventory[category][i][4] != item_id) continue;
+                if (held > count) {
+                    inventory[category][i][6] = inventory[category][i][6] - count;
+                    return;
+                }
+                if (held == count) {
+                    remove_item_slot(category, i, held, true, false);
+                }
+                return;
+            }
+        } else {
+            for (int i = 0; i < inventory[category].length; ++i) {
+                if (inventory[category][i][4] != item_id) continue;
+                remove_item_slot(category, i, 1, true, false);
+                if (--held != 0) continue;
+                return;
+            }
+        }
+    }
+
+    /** {@code c.a:(IIIZZ)I} — {@code remove_item_slot}. */
+    public static int remove_item_slot(
+            int category, int slot, int count, boolean unequip, boolean drop) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIZZ)I");
     }
 
     /** {@code c.a:(IIZZ[I)V} — {@code apply_stat_delta} over the player record. */
