@@ -435,6 +435,35 @@ pub fn show_message_box_localized(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i
     show_message_box(g, &body, &header, i4, i5);
 }
 
+/// `c.I:()V` — `enter_pause`. Enter the paused state: while in a real screen
+/// (`game_state > 3` — the menu/world states), latch `paused` (the `Y` toggle has
+/// already flipped it; `hideNotify` reaches here too), then quiet the audio —
+/// [`crate::shell_sound::pause_all_sounds`] (`HG.p`) when a music context is active
+/// (`test_context(1)`), else [`crate::shell_sound::stop_all_sounds`] (`HG.k`).
+/// Numeric shape `[]` (pure control flow). Threads a `&dyn Clock` for the pause
+/// timestamp `pause_all_sounds` records (D9).
+pub fn enter_pause(g: &mut Game, clock: &dyn Clock) {
+    if g.canvas.game_state > 3 {
+        g.canvas.paused = true; // if (I > 3) y = true;
+    }
+    if crate::shell_sound::test_context(g, 1) {
+        crate::shell_sound::pause_all_sounds(g, clock); // HG.p()
+    } else {
+        crate::shell_sound::stop_all_sounds(g); // HG.k()
+    }
+}
+
+/// `c.a:()V` (jadx `m135a`) — `resume`. Leave the paused state: clear `paused`,
+/// resume the paused audio ([`crate::shell_sound::resume_all_sounds`], `HG.f` —
+/// shifting each channel's expiry by the pause gap), and zero the paused cheat-code
+/// accumulator (`e = 0`). Numeric shape `[]`. Threads a `&dyn Clock` for the resume
+/// gap `resume_all_sounds` computes (D9).
+pub fn resume(g: &mut Game, clock: &dyn Clock) {
+    g.canvas.paused = false; // y = false
+    crate::shell_sound::resume_all_sounds(g, clock); // HG.f()
+    g.canvas.cheat_code_accum = 0; // e = 0L
+}
+
 /// `c.run:()V` (one iteration) — the main-loop tick body, and the single frame-drive
 /// entry the native host runs each frame. In order: service the input controller
 /// `process_input_actions` (`c.Y`, which sets the movement-intent flags in its world
@@ -473,7 +502,7 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
         g.canvas.load_task_active = false;
     }
 
-    crate::input::process_input_actions(g); // c.Y()
+    crate::input::process_input_actions(g, clock); // c.Y()
     if !g.canvas.paused {
         update_by_state(g); // this.ag()
     }

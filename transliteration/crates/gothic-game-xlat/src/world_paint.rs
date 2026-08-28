@@ -80,15 +80,15 @@ fn sm(g: &Game, i: i32, k: i32) -> i32 {
 const A_F56B: i32 = 0;
 
 /// `c.f:(Ljavax/microedition/lcdui/Graphics;)V` — `render_frame`. The first paint
-/// call: clear to black, then render the current state. Increment 19 ports the
-/// in-world arm (`game_state == 6`); the loading-screen arms (states 1/2/3) and the
-/// paused pause-overlay (`c.n`) are recorded boundaries their own increments own.
-/// Java's `synchronized (a.a)` world lock is a no-op under the single-threaded
-/// serial model (R9).
+/// call: when paused, paint the pause overlay ([`paint_pause_overlay`], `c.n`) and
+/// return; otherwise clear to black and render the current state. Increment 19 ports
+/// the in-world arm (`game_state == 6`); the loading-screen arms (states 1/2/3) are
+/// recorded boundaries their own increments own. Java's `synchronized (a.a)` world
+/// lock is a no-op under the single-threaded serial model (R9).
 pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {
-        // if (y) { c.n(graphics); return; }
-        paint_boundary!("render_frame: pause overlay c.n(graphics)");
+        paint_pause_overlay(g, gfx); // if (y) { c.n(graphics); return; }
+        return;
     }
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
     gfx.set_color(0);
@@ -106,6 +106,34 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
         }
         _ => {} // Java: the switch has no default arm — falls through and returns.
     }
+}
+
+/// `c.n:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_pause_overlay`. The paused
+/// screen `render_frame` shows in place of the world: a full-screen `F[3]` fill,
+/// then the about/credits block (`boot_about_text`, jadx `f131g`) drawn centred +
+/// word-wrapped into scroll region 3 (flags 44 = centre | vcentre | wrap), font 1.
+/// The pen colour is `F[0]` (set before the region activation). Numeric shape `[]`
+/// (pure control flow — every rect/region arg is a constant or a field). The about
+/// text is empty until `boot_engine` builds it (its own boundary), so a pause before
+/// that shows the fill with no text — faithful.
+fn paint_pause_overlay(g: &mut Game, gfx: &mut Graphics) {
+    gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height); // (0,0,aC,l)
+    gfx.set_color(g.canvas.color_palette[3]); // F[3]
+    gfx.fill_rect(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_color(g.canvas.color_palette[0]); // F[0]
+                                              // c(3, 0, 0, aC, l, 44) — activate region 3 over the whole screen.
+    crate::canvas::set_scroll_region_bounds(
+        g,
+        3,
+        0,
+        0,
+        g.canvas.screen_width,
+        g.canvas.screen_height,
+        44,
+    );
+    // a(f131g, 3, 1, graphics) — the about block, centred + word-wrapped in region 3.
+    let about = g.canvas.boot_about_text.clone().unwrap_or_default();
+    crate::text::draw_text_line(g, gfx, &about, 3, 1);
 }
 
 /// `c.paint:(Ljavax/microedition/lcdui/Graphics;)V` — the MIDlet canvas paint, the

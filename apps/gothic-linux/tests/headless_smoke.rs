@@ -128,6 +128,51 @@ fn new_game_walks_live_and_the_world_advances() {
     );
 }
 
+/// THE PAUSE SMOKE — the native host opens the pause overlay and resumes, no panic.
+/// In-world, pressing the PAUSE key (device 48 → button 5 → action 90) enters pause:
+/// `main_loop_tick` paints the uniform pause overlay (`c.n`) in place of the varied
+/// world frame, with NO boundary panic (the retired `c.n` boundary + the ported
+/// paused input arm). A second press resumes to a real world frame.
+#[test]
+fn the_pause_key_opens_the_overlay_and_resumes_no_panic() {
+    const KEY_PAUSE: i32 = 48; // '0' → button 5 → action 90 (also Digit0 in the keymap)
+    let mut host = ingame_host();
+    assert_eq!(host.game_state(), 6, "starts in the in-world state");
+
+    // The live world frame is varied.
+    assert!(
+        analyze(host.frame()).distinct >= 3,
+        "the world frame is not varied before pausing"
+    );
+
+    // Press the pause key: arm the edge, then fire → enter pause (no panic).
+    host.tick(&[InputEvent::Press(KEY_PAUSE)]);
+    host.tick(&[]);
+
+    // The paused frame is the uniform pause overlay (a full-screen fill), unlike the
+    // varied world frame (R3): the overlay replaced the world.
+    let paused = analyze(host.frame());
+    assert!(
+        paused.distinct <= 2,
+        "the pause overlay did not replace the world ({} colours)",
+        paused.distinct
+    );
+
+    // Resume: release + re-press → a real varied world frame returns, still no panic.
+    host.tick(&[InputEvent::Release(KEY_PAUSE)]);
+    host.tick(&[InputEvent::Press(KEY_PAUSE)]);
+    host.tick(&[]);
+    assert_eq!(
+        host.game_state(),
+        6,
+        "still in-world after resume (no boundary)"
+    );
+    assert!(
+        analyze(host.frame()).is_real_frame(),
+        "the world frame did not return after resume"
+    );
+}
+
 /// R3 caused-by control: a *frozen* in-game host (constructed, never driven) neither
 /// repaints nor walks — so the very assertions the live test makes (the frame
 /// changes; the player moves) are RED without the loop. The change is caused by

@@ -5055,9 +5055,10 @@ mod tests {
         // (Y) sets move_intent_right, then the movement tick (Z) advances the player.
         let mut g = setup_walk_world();
         let x0 = g.canvas.player_state[4];
+        let clock = gothic_jvm::VirtualClock::new(0);
         crate::input::key_pressed(&mut g, -4); // RIGHT: records button 2
         crate::input::process_key_edges(&mut g); // arm action 30
-        crate::input::process_input_actions(&mut g); // Y: world case-6 sets intent
+        crate::input::process_input_actions(&mut g, &clock); // Y: world case-6 sets intent
         assert!(
             g.canvas.move_intent_right,
             "the key set the movement intent"

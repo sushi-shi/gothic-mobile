@@ -25,6 +25,8 @@
 //! plus `(e<<4)+i` in the paused cheat arm (a recorded boundary here);
 //! `action_row_index` is `[iinc]`; `is_action` is `[]`.
 
+use gothic_jvm::Clock;
+
 use crate::game::Game;
 
 /// A control-flow arm that reaches an unported subsystem (the world sim, a
@@ -232,24 +234,30 @@ pub fn clear_action_state(g: &mut Game) {
 /// runs before the state update: a pause-toggle probe, then a nest of modal locks
 /// selecting exactly one input arm, then `process_key_edges` at the END.
 ///
-/// **This increment ports the top-level MENU arm** (`hud_overlay_active` true):
-/// directional nav (`navigate_up`/`navigate_down`) and row activation
-/// (`select_menu_row`/`menu_back`) for the main-menu row kinds. The other arms —
-/// the world case-6 gameplay dispatch, the dialogue/message/conversation/
-/// quick-menu handlers (`af`/`U`/`B`/`y()`/`ae`), the paused cheat-code entry, and
-/// the pause lifecycle (`enter_pause`/`resume`) — reach the unported `c`
-/// simulation and stay precise boundaries (D26). The per-screen menu arms
-/// (`current_menu_id` 19/21/23/24/25: inventory/settings) are boundaries too.
+/// **Ported arms:** the top-level MENU arm (`hud_overlay_active` true — directional
+/// nav + row activation), the world case-6 movement mapping, the PAUSE toggle
+/// (`a(90)` → [`crate::canvas::enter_pause`] / [`crate::canvas::resume`]), and the
+/// message-box dismiss ([`message_box_input`], `af`). The remaining arms — the
+/// dialogue/conversation/quick-menu/info/map handlers (`U`/`B`/`y()`/`ae`), the
+/// paused cheat-code entry, and the per-screen inventory/settings menu arms
+/// (`current_menu_id` 19/21/23/24/25) — reach the unported `c` simulation and stay
+/// precise boundaries (D26).
 ///
-/// The nest is reproduced faithfully so the guard order and short-circuits match;
-/// with every lock `false` at `<clinit>` and `hud_overlay_active` `true`, the menu
-/// arm is what runs. Shape `[]` (the ported arms are control flow + is_action).
-pub fn process_input_actions(g: &mut Game) {
+/// The nest is reproduced faithfully so the guard order and short-circuits match.
+/// Takes a `&dyn Clock` (D40 pattern): the pause toggle's sound pause/resume
+/// (`HG.p`/`HG.f`) reaches `System.currentTimeMillis()` through it. Shape `[]` (the
+/// ported arms are control flow + is_action).
+pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
     // if (a(90) && (!f207A || (f207A && y))) { y = !y; if (y) I() else m135a(); }
     if is_action(g, 90)
         && (!g.canvas.pause_key_armed || (g.canvas.pause_key_armed && g.canvas.paused))
     {
-        input_boundary!("Y pause toggle: enter_pause / resume (a(90))");
+        g.canvas.paused = !g.canvas.paused; // y = !y
+        if g.canvas.paused {
+            crate::canvas::enter_pause(g, clock); // I()
+        } else {
+            crate::canvas::resume(g, clock); // m135a()
+        }
     }
     if !g.canvas.paused {
         if !g.canvas.in_message_box {
@@ -289,7 +297,21 @@ pub fn process_input_actions(g: &mut Game) {
             message_box_input(g); // af()
         }
     } else {
-        input_boundary!("Y paused cheat-code entry ((e<<4)+button)");
+        // Paused: accumulate a cheat code from fresh button presses
+        // (`e = (e << 4) + i7`), and reset it when a code matches (`if (d()) e = 0`).
+        // Numeric shape `[lshl, i2l, ladd]` (R8) — long-wrapping, faithful.
+        for i7 in 0..20usize {
+            if g.canvas.key_down_state[i7] == 20 {
+                g.canvas.cheat_code_accum = g
+                    .canvas
+                    .cheat_code_accum
+                    .wrapping_shl(4)
+                    .wrapping_add(i7 as i64);
+                if check_cheat_code(g) {
+                    g.canvas.cheat_code_accum = 0; // e = 0L
+                }
+            }
+        }
     }
     process_key_edges(g); // P()
 }
@@ -463,6 +485,20 @@ fn message_box_input(g: &mut Game) {
     crate::canvas::reset_key_release_state(g); // A()
 }
 
+/// `c.d:()Z` — `check_cheat_code`. The paused cheat-code matcher: compares the
+/// accumulated code (`cheat_code_accum`, jadx `e`) against the magic constants and,
+/// on a match, applies the cheat effect (god-mode toggle `v`, HP/stat grants via
+/// `apply_stat_delta`, …) plus a Nokia `DeviceControl.startVibra` buzz, returning
+/// `true` so the caller resets the code. The effects reach the Nokia vibra HOST call
+/// (unmodeled) and the cheat-only stat/god-mode paths; collapsed to **no match**
+/// (returns `false`) so the paused input still ACCUMULATES the code but applies no
+/// cheat — the D26/D29 subsystem-collapse pattern (a later increment; the god-mode
+/// `v` staying dormant-false is consistent with D36). No panic, so the pause loop
+/// runs. Boundary shape `[lcmp ×N, iand, ior]` (the constant compares + HP mask).
+fn check_cheat_code(_g: &mut Game) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,12 +627,12 @@ mod tests {
         // two-tick latency the world case-6 arm sets move_intent_down and no other.
         let mut g = world_state6();
         key_pressed(&mut g, B_DOWN); // records button 3 press
-        process_input_actions(&mut g); // tick 1: arms the edges (no flag yet)
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0)); // tick 1: arms the edges (no flag yet)
         assert!(
             !g.canvas.move_intent_down,
             "not armed until the edge pass completes"
         );
-        process_input_actions(&mut g); // tick 2: is_action(20) fires -> flag set
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0)); // tick 2: is_action(20) fires -> flag set
         assert!(g.canvas.move_intent_down, "DOWN sets move_intent_down");
         // R3: a DOWN key must not set any orthogonal intent.
         assert!(!g.canvas.move_intent_up, "DOWN must not set move_intent_up");
@@ -609,8 +645,8 @@ mod tests {
         // The UP key (device -1 -> button 0) fires action 15 (move up).
         let mut g = world_state6();
         key_pressed(&mut g, B_UP);
-        process_input_actions(&mut g);
-        process_input_actions(&mut g);
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0));
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert!(g.canvas.move_intent_up, "UP sets move_intent_up");
         assert!(
             !g.canvas.move_intent_down,
@@ -622,8 +658,8 @@ mod tests {
     fn world_case6_no_key_leaves_intent_clear() {
         // A control: ticking the world arm with no key pressed sets no intent.
         let mut g = world_state6();
-        process_input_actions(&mut g);
-        process_input_actions(&mut g);
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0));
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert!(!g.canvas.move_intent_up);
         assert!(!g.canvas.move_intent_down);
         assert!(!g.canvas.move_intent_left);
@@ -641,14 +677,37 @@ mod tests {
         g.canvas.soft_key_right_action = 106; // aB = none
 
         key_pressed(&mut g, -6); // left soft key down
-        process_input_actions(&mut g); // arms the edge (no dismiss yet)
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0)); // arms the edge (no dismiss yet)
         assert!(g.canvas.in_message_box, "dismissed before the edge armed");
-        process_input_actions(&mut g); // is_action(80) fires -> dismiss
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0)); // is_action(80) fires -> dismiss
 
         assert!(
             !g.canvas.in_message_box,
             "the left soft key did not dismiss the message box"
         );
+    }
+
+    #[test]
+    fn the_pause_key_toggles_pause_through_the_input_path() {
+        // The PAUSE key (device 48 -> button 5 -> action 90) enters pause, and a
+        // second press resumes — both through the real controller, no boundary panic
+        // (the paused cheat-code arm accumulates but never matches).
+        let mut g = world_state6();
+        let clock = gothic_jvm::VirtualClock::new(0);
+
+        key_pressed(&mut g, 48); // pause key down
+        process_input_actions(&mut g, &clock); // arm action 90
+        assert!(!g.canvas.paused, "not paused until the edge fires");
+        process_input_actions(&mut g, &clock); // is_action(90) -> enter pause
+        assert!(g.canvas.paused, "the pause key did not enter pause");
+
+        // Resume: release then re-press the pause key.
+        key_released(&mut g, 48);
+        process_input_actions(&mut g, &clock); // retire the held button
+        key_pressed(&mut g, 48);
+        process_input_actions(&mut g, &clock); // arm
+        process_input_actions(&mut g, &clock); // fire -> resume
+        assert!(!g.canvas.paused, "the pause key did not resume");
     }
 
     #[test]
@@ -661,8 +720,8 @@ mod tests {
         g.canvas.soft_key_right_action = 106;
 
         key_pressed(&mut g, -6);
-        process_input_actions(&mut g);
-        process_input_actions(&mut g);
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0));
+        process_input_actions(&mut g, &gothic_jvm::VirtualClock::new(0));
 
         assert!(
             g.canvas.in_message_box,

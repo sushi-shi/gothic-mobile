@@ -251,6 +251,85 @@ fn new_game_walks_live_through_main_loop_tick() {
     );
 }
 
+/// THE PAUSE HEADLINE (real `_originals`, through the live loop): New Game → the
+/// in-world state, then the PAUSE key (device 48 → button 5 → action 90) enters
+/// pause — `main_loop_tick` paints the pause overlay (`c.n`: a full-screen `F[3]`
+/// fill) in place of the world, WITH NO boundary panic — and a second press resumes,
+/// returning the world frame. R3: the paused frame is F[3]-dominated where the world
+/// frame is not.
+#[test]
+fn the_pause_key_opens_the_pause_overlay_and_resumes() {
+    require_unzip();
+    let jar = baseline_jar();
+    let mut g = boot_to_main_menu(&jar);
+    let clock = VirtualClock::new(0);
+    let mut fb = Image::create_mutable(W, H);
+
+    // New Game → enter the world (as in the walk headline).
+    key_pressed(&mut g, KEY_FIRE);
+    tick(&mut g, &mut fb, &clock);
+    tick(&mut g, &mut fb, &clock);
+    key_released(&mut g, KEY_FIRE);
+    for _ in 0..3 {
+        tick(&mut g, &mut fb, &clock);
+    }
+    assert_eq!(
+        g.canvas.game_state, INGAME_STATE,
+        "entered the in-world state"
+    );
+
+    // The live world frame (not paused): the pause-fill colour F[3] and the frame's
+    // colour variety. The world frame carries real, multi-coloured content.
+    let f3 = 0xFF00_0000 | (g.canvas.color_palette[3] as u32 & 0x00FF_FFFF);
+    let count_f3 = |img: &Image| img.pixels().iter().filter(|&&p| p == f3).count();
+    let total = (W * H) as usize;
+    let dc_world = distinct_colors(&fb);
+    assert!(
+        dc_world >= 3,
+        "the world frame is blank ({dc_world} colours)"
+    );
+
+    // Press the pause key: arm the edge, then fire → enter pause.
+    const KEY_PAUSE: i32 = 48; // '0' → button 5 → action 90
+    key_pressed(&mut g, KEY_PAUSE);
+    tick(&mut g, &mut fb, &clock); // arm action 90
+    tick(&mut g, &mut fb, &clock); // is_action(90) → enter_pause; paints the overlay
+    assert!(g.canvas.paused, "the pause key did not enter pause");
+
+    // The paused frame IS the pause overlay: a full-screen F[3] fill. It covers the
+    // whole screen (F[3] everywhere) and is UNIFORM — the varied world content is
+    // gone (R3: the world frame had ≥3 colours; the pause frame has essentially one).
+    let f3_paused = count_f3(&fb);
+    let dc_paused = distinct_colors(&fb);
+    assert!(
+        f3_paused >= total * 99 / 100,
+        "the pause overlay did not fill the screen with F[3]: {f3_paused}/{total}"
+    );
+    assert!(
+        dc_paused <= 2,
+        "the pause frame is not the uniform overlay ({dc_paused} colours) — the world still shows"
+    );
+
+    // Resume: release + re-press the pause key.
+    key_released(&mut g, KEY_PAUSE);
+    tick(&mut g, &mut fb, &clock);
+    key_pressed(&mut g, KEY_PAUSE);
+    tick(&mut g, &mut fb, &clock); // arm
+    tick(&mut g, &mut fb, &clock); // fire → resume; repaints the world
+    assert!(!g.canvas.paused, "the pause key did not resume");
+    assert_eq!(
+        g.canvas.game_state, INGAME_STATE,
+        "still in-world after resume (no boundary)"
+    );
+
+    // The varied world frame is back — no longer the uniform overlay.
+    let dc_resumed = distinct_colors(&fb);
+    assert!(
+        dc_resumed >= 3,
+        "the world frame did not return after resume ({dc_resumed} colours)"
+    );
+}
+
 /// Stand an idle, unarmed creature adjacent to the player over the current world, so
 /// the ported AI acquire runs (and, in range, the melee sim) without reaching the
 /// unported weapon path (`col14 = -1`). Mirrors `level_build`'s inc-17 injection.

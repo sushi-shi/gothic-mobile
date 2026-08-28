@@ -676,9 +676,10 @@ fn live_player_walks_on_the_real_world() {
     // (1) The player WALKS right over the real walkable neighbour.
     place_lone_player(&mut g, tx, ty, dim0, dim1);
     let x0 = g.canvas.player_state[4];
+    let clock = gothic_jvm::VirtualClock::new(0);
     key_pressed(&mut g, -4); // RIGHT (device -4 -> button 2 -> action 30)
     process_key_edges(&mut g); // arm the edge
-    process_input_actions(&mut g); // Y: world case-6 sets move_intent_right
+    process_input_actions(&mut g, &clock); // Y: world case-6 sets move_intent_right
     assert!(
         g.canvas.move_intent_right,
         "the RIGHT key set the movement intent"
@@ -698,7 +699,7 @@ fn live_player_walks_on_the_real_world() {
     let x1 = g.canvas.player_state[4];
     key_pressed(&mut g, -4);
     process_key_edges(&mut g);
-    process_input_actions(&mut g);
+    process_input_actions(&mut g, &clock);
     move_tick_catching(&mut g);
     assert_eq!(
         g.canvas.player_state[4], x1,

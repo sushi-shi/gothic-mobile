@@ -185,7 +185,8 @@ fn pump(dev: &mut Canvas, g: &mut Game, fb: &mut Image) {
 /// One run-loop input tick: the controller reconciles edges (`Y(); … P();`) and
 /// the loop schedules a repaint — `run()` does `Y(); …; repaint()`.
 fn input_tick(dev: &mut Canvas, g: &mut Game) {
-    process_input_actions(g);
+    let clock = gothic_jvm::VirtualClock::new(0);
+    process_input_actions(g, &clock);
     dev.request_repaint();
 }
 
@@ -289,9 +290,10 @@ fn a_non_navigation_key_does_not_move_the_selection() {
 
     // A valid key that no menu-nav action listens for ('1' -> button 6) is routed
     // and ticked, but the selection must not move.
+    let clock = gothic_jvm::VirtualClock::new(0);
     key_pressed(&mut g, 49); // '1'
-    process_input_actions(&mut g);
-    process_input_actions(&mut g);
+    process_input_actions(&mut g, &clock);
+    process_input_actions(&mut g, &clock);
     assert_eq!(
         g.shell.menu_selected_index, sel0,
         "a non-navigation key moved the selection"
@@ -309,9 +311,10 @@ fn ticks_without_a_routed_key_do_not_move_the_selection() {
     let sel0 = g.shell.menu_selected_index;
 
     // No key routed — just run the controller.
-    process_input_actions(&mut g);
-    process_input_actions(&mut g);
-    process_input_actions(&mut g);
+    let clock = gothic_jvm::VirtualClock::new(0);
+    process_input_actions(&mut g, &clock);
+    process_input_actions(&mut g, &clock);
+    process_input_actions(&mut g, &clock);
     assert_eq!(
         g.shell.menu_selected_index, sel0,
         "the selection moved with no key routed — the gate would not isolate input"
