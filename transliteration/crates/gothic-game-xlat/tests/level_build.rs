@@ -33,20 +33,24 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gothic_formats::dpack::{DPack, MapId};
-use gothic_game_xlat::canvas::load_master_data;
+use gothic_game_xlat::canvas::{load_master_data, set_state};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::input::{key_pressed, process_input_actions, process_key_edges};
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::level_load_task::{configure_map_load, run};
+use gothic_game_xlat::model::{advance_model_anim, render_model, set_anim_entity};
 use gothic_game_xlat::npc::{init_entities_after_load, update_npcs};
 use gothic_game_xlat::shell_sound::init_audio;
+use gothic_game_xlat::sprite::init_sprite_atlas;
 use gothic_game_xlat::world::{
     alloc_entity_spatial_grid, build_entity_table, player_move_tick, read_map_section,
     read_pack_header,
 };
 use gothic_game_xlat::Game;
 use gothic_jvm::VirtualClock;
+use gothic_me::graphics::Graphics;
+use gothic_me::Image;
 
 /// Maps sampled across the directory (first, second, middle, last).
 const SAMPLE_MAPS: [u16; 4] = [0, 1, 71, 143];
@@ -1458,5 +1462,143 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
     assert_eq!(
         g2.canvas.npc_entities[0][22], -1,
         "m80g gave up (col20 < 0) and cleared the waypoint — divert, not a panic"
+    );
+}
+
+/// Boot the FULL renderable stack — the `/a` master data, the `/i` sprite atlas, the
+/// `/c` palette, the eight `1NN.mdl` model files, and the `d` pack — then build a real
+/// creature-bearing map via `b.run`. The build's `finish_build_level` →
+/// `init_entities_after_load` sets every creature up as a MODEL entity by the REAL build
+/// path (`init_model_entity` / `c.e`), with NO by-hand model setup. Fails loudly without
+/// `_originals`.
+fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
+    let mut g = Game::default();
+    class_init_all(&mut g);
+    g.canvas.player_state = vec![0i32; 55];
+    g.shell
+        .resources
+        .insert("/a".into(), to_i8(&read_member(jar, "a")));
+    g.shell
+        .resources
+        .insert("/i".into(), to_i8(&read_member(jar, "i")));
+    g.shell
+        .resources
+        .insert("/c".into(), to_i8(&read_member(jar, "c")));
+    g.shell
+        .resources
+        .insert("d".into(), to_i8(&read_member(jar, "d")));
+    for fid in 100..=107 {
+        g.shell.resources.insert(
+            format!("/{fid}.mdl"),
+            to_i8(&read_member(jar, &format!("{fid}.mdl"))),
+        );
+    }
+    set_state(&mut g, 1, &VirtualClock::new(0)); // load_master_data (/a)
+    init_audio(&mut g);
+    init_sprite_atlas(&mut g); // /i
+    g.canvas.player_state[12] = 1;
+    g.canvas.player_state[11] = k as i32;
+    configure_map_load(&mut g, k as i32, 10, 20, false);
+    run(&mut g, &VirtualClock::new(0));
+    assert_eq!(
+        g.canvas.game_state, 6,
+        "the world must build + the load complete"
+    );
+    g
+}
+
+/// THE INCREMENT-22 HEADLINE — a composed character animates its WALK CYCLE straight off
+/// a live New-Game build, via the REAL build path (D29 model-init retired).
+///
+/// Build a real creature-bearing map: `init_entities_after_load` (`c.e`) binds each
+/// creature to its `.mdl` model and seeds its pose — no by-hand model setup. Then
+/// (A) assert a creature is a loaded MODEL entity via the build path; (B) render its
+/// composed figure (paints pixels); (C) put it in the walk pose and advance the animation
+/// each tick with [`advance_model_anim`] — exactly what `update_npcs`' trailing per-frame
+/// advance runs — so the stream-entry index `iU` (`col7` low) steps forward across the
+/// cycle; (D) the rendered pose changes as the cycle advances. Fails loudly without
+/// `_originals`.
+#[test]
+fn live_creature_is_a_model_entity_and_walks_on_the_real_world() {
+    require_unzip();
+    let jar = en_jar();
+    let k: u16 = 1; // a real creature-bearing map (19 creatures, all model slot 2 / 102.mdl)
+    let mut g = build_real_world_with_models(&jar, k);
+
+    // (A) The build path set every creature up as a MODEL entity — no by-hand setup.
+    assert!(
+        !g.canvas.npc_entities.is_empty(),
+        "map {k} built no creatures — nothing to render"
+    );
+    let idx = g
+        .canvas
+        .npc_entities
+        .iter()
+        .position(|row| {
+            (row[3] & 4) != 0 && {
+                let iq = ((row[7] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32;
+                iq >= 0
+                    && (iq as usize) < g.canvas.models.len()
+                    && g.canvas.models[iq as usize].is_some()
+            }
+        })
+        .expect("a real creature bound a loaded .mdl via the build path (D29 model-init retired)");
+    let iq = ((g.canvas.npc_entities[idx][7] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32;
+    assert!(
+        g.canvas.models[iq as usize].is_some(),
+        "creature {idx}'s model slot {iq} loaded a real .mdl from _originals"
+    );
+
+    // Center the camera on the creature so render_model paints it into the framebuffer.
+    let er = EntityRef {
+        src: EntitySource::Npc,
+        row: idx,
+    };
+    g.canvas.screen_width = 240;
+    g.canvas.screen_height = 320;
+    let (wx, wy) = (g.canvas.npc_entities[idx][4], g.canvas.npc_entities[idx][5]);
+    g.canvas.camera_x = (wx.wrapping_mul(g.world.tile_w) >> 12) - 120;
+    g.canvas.camera_y = (wy.wrapping_mul(g.world.tile_w) >> 12) - 160;
+
+    let render_px = |g: &Game| -> usize {
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_model(g, &mut gfx, er);
+        }
+        // Any painted (opaque, non-background) pixel.
+        fb.pixels()
+            .iter()
+            .filter(|&&p| (p >> 24) != 0 && p != 0xFFFF_FFFF)
+            .count()
+    };
+
+    // (B) The composed character paints straight off the real build.
+    let before = render_px(&g);
+    assert!(
+        before > 0,
+        "the real build's model creature painted no pixels"
+    );
+
+    // (C) Move it: put it in the WALK pose (part 4) and advance the walk cycle each tick.
+    // advance_model_anim is exactly what update_npcs' trailing per-frame advance runs.
+    set_anim_entity(&mut g, er, 4);
+    let iu_start = g.canvas.npc_entities[idx][7] & 0xFFFF;
+    let mut iu_max = iu_start;
+    for _ in 0..8 {
+        advance_model_anim(&g.canvas.models, &mut g.canvas.npc_entities[idx], true);
+        iu_max = iu_max.max(g.canvas.npc_entities[idx][7] & 0xFFFF);
+    }
+    assert!(
+        iu_max > iu_start,
+        "the walk-cycle stepper did not advance iU (col7 low) on the real model \
+         (start {iu_start}, max {iu_max})"
+    );
+
+    // (D) The rendered pose changed as the cycle advanced.
+    let after = render_px(&g);
+    assert_ne!(
+        before, after,
+        "the rendered walk frame did not change as the stepper advanced the cycle"
     );
 }

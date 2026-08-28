@@ -49,6 +49,21 @@ pub const F185D: [i16; 16] = [
     100, 1, 101, 0, 102, 0, 103, 0, 104, 0, 105, 0, 106, 0, 107, 0,
 ];
 
+/// `c.f187a: [[B` — the per-model-slot animation-state map (8 slots × 7 columns; each
+/// column a direction/state → frame index). Verbatim from the recovered `c.<clinit>`
+/// literal. Read by the spawn-init `set_ie(row, f187a[0][0])` (= 0, the ported path) and
+/// by `m76b` (`f187a[iQ][0..4]`, the armed-weapon anim — a recorded boundary).
+pub const F187A: [[i8; 7]; 8] = [
+    [0, 1, 1, 3, 3, 2, 0],
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 1, 1, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 1, 1, 0, 0],
+    [0, 0, 0, 1, 1, 0, 0],
+];
+
 /// The high 16 bits of an `int` (`0xFFFF0000`) — the packed-field mask.
 const MASK_HI: i32 = 0xFFFF0000u32 as i32;
 
@@ -66,6 +81,15 @@ fn model_ip(row: &[i32]) -> i32 {
         }
     }
     -1
+}
+
+/// `c.g:([I)I` — the animation-time counter `g` (`col6` high), signed. `-1` off-model.
+/// The per-tick advance ([`advance_model_anim`]) reads and re-stamps this via [`set_g1`].
+fn model_g(row: &[i32]) -> i32 {
+    if (row[3] & 4) == 0 {
+        return -1;
+    }
+    ((row[6] & MASK_HI) >> 16) as i16 as i32
 }
 
 /// `c.u:([I)I` — the stream-entry index `iU` (`col7` low). `-1` off-model.
@@ -129,6 +153,43 @@ fn channel_get(row: &[i32], i2: i32) -> i32 {
         return 0;
     }
     (row[(9 + (i2 >> 2)) as usize] >> ((i2 & 3) << 3)) & 255
+}
+
+/// `c.c:([III)V` — write channel byte `i2` (0..8, packed 4-per-int across `col9`/`col10`)
+/// to `i3 & 255`. Out of range is a no-op. The primitive the group-A/B/C setters call.
+/// R8: `255 << (i5<<3)` is an `int` shift (the top-byte mask goes negative faithfully).
+fn channel_set(row: &mut [i32], i2: i32, i3: i32) {
+    if !(0..8).contains(&i2) {
+        return;
+    }
+    let i4 = (i2 >> 2) as usize;
+    let i5 = i2 & 3;
+    let idx = 9 + i4;
+    row[idx] &= 255i32.wrapping_shl((i5 << 3) as u32) ^ -1; // & ((255 << (i5<<3)) ^ -1)
+    row[idx] |= (i3 & 255).wrapping_shl((i5 << 3) as u32);
+}
+
+/// `c.e:([II)V` — set the model FRAME index `iE` (`col8` low) to `i2` and RESET the
+/// dependent counters (state `iS = 0`, anim-time `g = 0`, stream index `iU = 0`). A no-op
+/// off-model (`col3 & 4 == 0`). The spawn-init calls it with `f187a[0][0]` (= 0).
+fn set_ie(row: &mut [i32], i2: i32) {
+    if (row[3] & 4) == 0 {
+        return;
+    }
+    row[8] &= MASK_HI;
+    row[8] |= (i2 as i16 as i32) & 0xFFFF;
+    set_is(row, 0); // i(iArr, 0)
+    set_g1(row, 0); // a(iArr, 0)
+    set_iu(row, 0); // c(iArr, 0)
+}
+
+/// `c.i:([II)V` — set the model STATE index `iS` (`col8` high) to `i2`. A no-op off-model.
+fn set_is(row: &mut [i32], i2: i32) {
+    if (row[3] & 4) == 0 {
+        return;
+    }
+    row[8] &= 0xFFFF;
+    row[8] |= ((i2 as i16 as i32) << 16) & MASK_HI;
 }
 
 /// The model at slot `iq`, or `None` (Java `f188b[iQ] == null`).
@@ -281,6 +342,188 @@ pub fn set_anim(row: &mut [i32], i2: i32) {
 /// [`set_anim`] on an entity handle (resolves the mutable row, then writes it).
 pub fn set_anim_entity(g: &mut Game, er: EntityRef, i2: i32) {
     set_anim(entity_row_mut(g, er), i2);
+}
+
+/// `c.a:([IZ)Z` — `advance_model_anim`. The per-tick WALK-CYCLE stepper: advance the
+/// model animation TIME (`col6` high, `g`) by one and walk the current part's frame
+/// stream (`streams[iE][iP]`, 5 bytes per entry, byte 0 = the entry's duration) until
+/// the accumulated duration passes the new time, re-stamping the stream-entry index
+/// `iU` (`col7` low) — the value [`render_model`] reads to pick this tick's pose frame.
+/// Returns `true` when the animation reached/passed its end this tick (a moving character
+/// then re-selects its pose via [`set_anim`]); with `z2` (loop) the counters wrap to the
+/// start on that end. A no-op — returns `true` immediately — off-model (`col3 & 4 == 0`),
+/// out of the 8 model slots, on an unloaded slot, or with `iP` outside `0..17`, matching
+/// the Java guard.
+///
+/// Takes the model arena and the row by DISJOINT `g.canvas` field borrows (the row lives
+/// in an entity table, the models beside it), so the reachable caller passes
+/// `&g.canvas.models` and `&mut g.canvas.<table>[i]`. Numeric shape `[iadd, iadd, iadd]`
+/// (the `iG+1` time bump, the `i5 += 5` stream stride, the `i6 += byte` duration
+/// accumulate; the byte widens sign-extended, R8).
+///
+/// Java has no `try/catch` here, but a real model's animated part carries a non-empty
+/// stream; an empty/short stream (which would `AIOOBE` in Java) is treated as "end
+/// reached" (`true`) — the same degrade-not-panic leniency [`render_model`] applies (R10).
+pub fn advance_model_anim(models: &[Option<Model>], row: &mut [i32], z2: bool) -> bool {
+    let mut z3 = false;
+    let ig = model_g(row); // g(iArr): col6 high (anim time)
+    let ip = model_ip(row); // p(iArr): col6 low (part)
+                            // iQ = q(iArr): col7 high, bounded by the model-arena length (Java `f188b.length`).
+    let iq = if (row[3] & 4) != 0 {
+        let s2 = ((row[7] & MASK_HI) >> 16) as i16 as i32;
+        if s2 >= 0 && (s2 as usize) < models.len() {
+            s2
+        } else {
+            -1
+        }
+    } else {
+        -1
+    };
+    // Java: if (iQ < 0 || iQ >= 8 || f188b[iQ] == null || iP < 0 || iP >= 17) return true;
+    if !(0..8).contains(&iq) || !(0..17).contains(&ip) {
+        return true;
+    }
+    let model = match models.get(iq as usize).and_then(|m| m.as_ref()) {
+        Some(m) => m,
+        None => return true, // f188b[iQ] == null
+    };
+
+    let ie = model_ie(row); // e(iArr): col8 low (frame)
+    let mut i2 = ie;
+    if ie == -1 || i2 >= model.streams.len() as i32 {
+        i2 = 0;
+    }
+    // The current part's frame stream. A missing frame/part or an empty stream would
+    // AIOOBE in Java (no catch); degrade to "end reached" instead of panicking (R10).
+    if i2 < 0 || (i2 as usize) >= model.streams.len() {
+        return true;
+    }
+    let frame = &model.streams[i2 as usize];
+    if (ip as usize) >= frame.len() {
+        return true;
+    }
+    let part = &frame[ip as usize];
+    if part.is_empty() {
+        return true;
+    }
+
+    let mut i3 = ig.wrapping_add(1);
+    let mut i4 = 0i32;
+    let mut i5 = 0i32;
+    let mut i6 = part[0] as i32; // f188b[iQ][i2][iP][0] — sign-extended byte
+    while i6 < i3 {
+        i5 = i5.wrapping_add(5);
+        if i5 >= part.len() as i32 {
+            if z2 {
+                i3 = 1;
+                i4 = 0;
+            }
+            z3 = true;
+            break;
+        }
+        i6 = i6.wrapping_add(part[i5 as usize] as i32); // += f188b[iQ][i2][iP][i5]
+        i4 += 1;
+    }
+    set_g1(row, i3); // a(iArr, i3): col6 high = new time
+    set_iu(row, i4); // c(iArr, i4): col7 low = new stream-entry index iU
+    z3
+}
+
+/// `c.b:([III)V` — write group-A channel `i2 = i3` (bounded by the matrix count `h`). A
+/// no-op off-model. Phased borrow: read the model counts (shared), then write the row.
+/// The `(i2 >= 0 || i2 < iH)` disjunction is faithful (always true for `i2 >= 0`).
+fn chan_a_set(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
+    let row = entity_row(g, er);
+    if model_iq(g, row) == -1 {
+        return;
+    }
+    let ih = model_h(g, row);
+    if i2 >= 0 || i2 < ih {
+        channel_set(entity_row_mut(g, er), i2, i3);
+    }
+}
+
+/// `c.d:([III)V` — write group-B channel `i2 = i3` (offset by `h`, bounded by `j`/`f`).
+fn chan_b_set(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
+    let row = entity_row(g, er);
+    if model_iq(g, row) == -1 {
+        return;
+    }
+    let ij = model_j(g, row);
+    if i2 < 0 || i2 >= ij {
+        return;
+    }
+    let bound = model_f(g, row, i2);
+    if i3 < 0 || i3 >= bound {
+        return;
+    }
+    let off = model_h(g, row).wrapping_add(i2);
+    channel_set(entity_row_mut(g, er), off, i3);
+}
+
+/// `c.a:([III)V` — write group-C channel `i2 = i3` (offset by `h + j`, bounded by
+/// `m93a`/`m94a`).
+fn chan_c_set(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
+    let row = entity_row(g, er);
+    if model_iq(g, row) == -1 {
+        return;
+    }
+    let count = model_m93a(g, row);
+    if i2 < 0 || i2 >= count {
+        return;
+    }
+    let bound = model_m94a(g, row, i2);
+    if i3 < 0 || i3 >= bound {
+        return;
+    }
+    let off = model_h(g, row)
+        .wrapping_add(model_j(g, row))
+        .wrapping_add(i2);
+    channel_set(entity_row_mut(g, er), off, i3);
+}
+
+/// `c.e` (`m75e`) spawn-init MODEL tail — the per-creature model binding + channel setup
+/// (retires the D29 model-tail collapse for the VISIBLE part). Given a creature `er`
+/// (its `col3` model flag already stamped by [`crate::world::build_entity_table`]) and its
+/// def row `def` (`f112a[col11]`): bind the model slot (`(1 + def[1].lo) - 134`), seed the
+/// frame/state (`iE = f187a[0][0] = 0`, `iS = 0`), and write the group-A/B/C variant
+/// channels from `def[1].hi`/`def[4]`. The equipment roll (`a.b`), the armed-weapon range
+/// override + `m76b` (both over the unmodeled `f113e`/`c.i` weapon tables), and the final
+/// walk-pose `set_anim` are handled by the caller — the first two collapsed (D29), the pose
+/// visible. Faithful to c.java 11352–11380. Numeric shape `[iand, i2s, iand, ishr, i2s,
+/// iand, i2b, ishr, iand, i2b, ishr, iand, i2b, iadd, isub, imul, isub]` (the def unpack +
+/// the model-slot `(1+s3)-134` + the `i8 = (i8*-1)-1` negate).
+pub fn init_model_entity(g: &mut Game, er: EntityRef, def: &[i32]) {
+    let s3 = (def[1] & 0xFFFF) as i16 as i32; // (short)(def[1] & 0xFFFF)
+    let s4 = ((def[1] & MASK_HI) >> 16) as i16 as i32; // (short)((def[1] & -65536) >> 16)
+    let b2 = (def[4] & 0xFF) as i8 as i32; // (byte)(def[4] & 0xFF)
+    let b3 = ((def[4] >> 8) & 0xFF) as i8 as i32; // (byte)((def[4] >> 8) & 0xFF)
+    let mut i8 = ((def[4] >> 16) & 0xFF) as i8 as i32; // (byte)((def[4] >> 16) & 0xFF)
+
+    set_model(g, er, (1 + s3) - 134); // d(q, (1 + s3) - 134)
+    set_ie(entity_row_mut(g, er), F187A[0][0] as i32); // e(q, f187a[0][0])
+    set_is(entity_row_mut(g, er), 0); // i(q, 0)
+
+    let ih = model_h(g, entity_row(g, er)); // iH = h(q)
+    if model_h(g, entity_row(g, er)) > 0 {
+        chan_a_set(g, er, 0, s4); // b(q, 0, s4)
+    }
+    if def[4] != -1 {
+        if ih >= 1 {
+            chan_a_set(g, er, 1, b2); // b(q, 1, b2)
+        }
+        if i8 < 0 {
+            i8 = i8.wrapping_neg().wrapping_sub(1); // (i8 * -1) - 1
+            if model_m93a(g, entity_row(g, er)) > 0 {
+                chan_c_set(g, er, 0, 1); // a(q, 0, 1)
+            }
+        } else if ih >= 2 {
+            chan_a_set(g, er, 2, b3); // b(q, 2, b3)
+        }
+        if model_f(g, entity_row(g, er), 0) > 0 {
+            chan_b_set(g, er, 0, i8); // d(q, 0, i8)
+        }
+    }
 }
 
 // ===========================================================================
@@ -845,6 +1088,42 @@ mod tests {
         }
     }
 
+    /// A one-frame, one-state, one-part model whose part 0 slot 0 has a TWO-entry frame
+    /// stream (durations `[1, 1]`) selecting region record 0 (an 8×8 green sub-rect) on
+    /// stream entry `iU = 0` and record 1 (a 4×4 sub-rect) on `iU = 1` — so advancing the
+    /// walk cycle paints a visibly different frame (64 px vs 16 px).
+    fn two_frame_model() -> Model {
+        // part 0: entry0 `[dur=1, b4=0, -1,-1,-1]`, entry1 `[dur=1, b4=1, -1,-1,-1]`.
+        let mut parts: Vec<Vec<i8>> = vec![Vec::new(); 17];
+        parts[0] = vec![1, 0, -1, -1, -1, 1, 1, -1, -1, -1];
+        let streams = vec![parts];
+
+        let mut attach_row = vec![-1i8; 68];
+        attach_row[0] = 0; // (part 0, slot 0) → sprite 0
+        let attach = vec![vec![attach_row]];
+
+        // sprite 0 meta: s5=-1, s2=-1, s3=1, s4=-1 (no live channels).
+        let meta = vec![0, -1, -1, 1, 0, -1];
+
+        // sprite 0 regions: record 0 = 8×8 at (0,0); record 1 = 4×4 at (0,0). Record k
+        // starts at byte k*7; render_model reads [ax, ay, w, h, offx, offy] from k*7+1.
+        let regions = vec![vec![0i8, 0, 0, 8, 8, 0, 0, 0, 0, 0, 4, 4, 0, 0]];
+
+        let img = Image::from_argb(16, 16, vec![GREEN; 16 * 16]);
+        let images = vec![vec![Some(img)]];
+
+        Model {
+            streams,
+            attach,
+            meta,
+            blobs: Vec::new(),
+            matrices: Vec::new(),
+            tail: Vec::new(),
+            regions,
+            images,
+        }
+    }
+
     /// A player-shaped model entity (`col3 = 0x10 | 4`) at fixed-point tile (5, 5),
     /// model slot 0, part 0, frame 0, all channels 0.
     fn model_world(col3: i32, model: Model) -> (Game, EntityRef) {
@@ -965,5 +1244,144 @@ mod tests {
             3,
             "set_anim off-model must not change the part"
         );
+    }
+
+    /// THE HEADLINE (hermetic): a model-bound character advances its WALK CYCLE across
+    /// ticks — [`advance_model_anim`] steps the stream-entry index `iU` (`col7` low) that
+    /// [`render_model`] consumes, so the painted frame changes between poses. R3: the
+    /// no-step control proves the frame change is caused by the stepper (a static pose
+    /// paints the same frame forever), and stepping advances `iU` 0 → 1.
+    #[test]
+    fn walking_character_animates_the_walk_cycle() {
+        // Render helper: paint the entity's current model pose and count green pixels.
+        fn frame_pixels(g: &Game, er: EntityRef) -> usize {
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                render_model(g, &mut gfx, er);
+            }
+            count(&fb, GREEN)
+        }
+
+        // --- control: a character that never steps its anim paints the SAME frame ---
+        {
+            let (g, er) = model_world(0x10 | 4, two_frame_model());
+            let a = frame_pixels(&g, er);
+            let b = frame_pixels(&g, er);
+            assert_eq!(a, 64, "the iU=0 pose paints the 8×8 (64 px) frame");
+            assert_eq!(a, b, "without stepping, the painted frame must not change");
+        }
+
+        // --- the walk: stepping the anim advances iU and changes the painted frame ---
+        let (mut g, er) = model_world(0x10 | 4, two_frame_model());
+        assert_eq!(
+            g.canvas.placement_objects[0][7] & 0xFFFF,
+            0,
+            "starts at iU=0"
+        );
+        let before = frame_pixels(&g, er);
+        assert_eq!(before, 64, "the walk starts on the iU=0 (8×8) pose");
+
+        // Advance the walk cycle each tick until iU leaves 0 (the durations [1,1] flip it
+        // to 1 by the second tick). advance_model_anim is the c.a([IZ)Z sim stepper.
+        let mut ticks = 0;
+        while (g.canvas.placement_objects[0][7] & 0xFFFF) == 0 && ticks < 8 {
+            advance_model_anim(&g.canvas.models, &mut g.canvas.placement_objects[0], true);
+            ticks += 1;
+        }
+        assert_eq!(
+            g.canvas.placement_objects[0][7] & 0xFFFF,
+            1,
+            "the stepper must advance iU to the next walk frame (col7 low = 1)"
+        );
+
+        let after = frame_pixels(&g, er);
+        assert_eq!(after, 16, "the iU=1 pose paints the 4×4 (16 px) frame");
+        assert_ne!(
+            before, after,
+            "the rendered walk frame must CHANGE as the stepper advances the cycle"
+        );
+    }
+
+    /// `init_model_entity` (the `c.e` spawn-init MODEL tail) binds the model slot from the
+    /// def, seeds the frame/state, and writes the group-A variant channels — hermetically
+    /// (no `_originals`). This locks the ported spawn-init the real build now runs.
+    #[test]
+    fn init_model_entity_binds_the_slot_and_writes_channels() {
+        use crate::game::EntitySource;
+
+        // A model at slot 0 with one channel-group-A matrix (so h() == 1 and the two
+        // chan_a writes land) plus a minimal renderable part.
+        let mut parts: Vec<Vec<i8>> = vec![Vec::new(); 17];
+        parts[0] = vec![1, 0, -1, -1, -1];
+        let mut attach_row = vec![-1i8; 68];
+        attach_row[0] = 0;
+        let model = Model {
+            streams: vec![parts],
+            attach: vec![vec![attach_row]],
+            meta: vec![0, -1, -1, 1, 0, -1],
+            blobs: Vec::new(),
+            matrices: vec![vec![vec![0i32]]], // h() == 1
+            tail: Vec::new(),                 // j() == 0 ⇒ chan_b skipped
+            regions: vec![vec![0i8, 0, 0, 8, 8, 0, 0]],
+            images: vec![vec![Some(Image::from_argb(16, 16, vec![GREEN; 256]))]],
+        };
+
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.models[0] = Some(model); // pre-placed ⇒ set_model won't try to load.
+
+        // A creature row (col3 = 0x20 | 4). The def selects slot 0 via (1 + def[1].lo) -
+        // 134 = 0 ⇒ def[1].lo = 133; def[1].hi = 7 (→ channel 0); def[4].0 = 5 (→ channel 1).
+        let mut row = vec![0i32; 32];
+        row[3] = 0x20 | 4;
+        g.canvas.npc_entities = vec![row];
+        let er = EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        };
+        let mut def = vec![0i32; 32];
+        def[1] = (133 & 0xFFFF) | (7 << 16); // s3 = 133 → slot 0; s4 = 7
+        def[4] = 5; // b2 = 5, b3 = 0, i8 = 0
+
+        init_model_entity(&mut g, er, &def);
+
+        let out = &g.canvas.npc_entities[0];
+        assert_eq!(
+            (out[7] & MASK_HI) >> 16,
+            0,
+            "the model slot iQ was not bound to 0"
+        );
+        assert_eq!(out[8] & 0xFFFF, 0, "iE (frame) seeded to 0");
+        assert_eq!((out[8] & MASK_HI) >> 16, 0, "iS (state) seeded to 0");
+        assert_eq!(out[9] & 0xFF, 7, "group-A channel 0 = def[1].hi (s4)");
+        assert_eq!((out[9] >> 8) & 0xFF, 5, "group-A channel 1 = def[4].0 (b2)");
+
+        // A model-less creature (col3 & 4 clear): init binds nothing.
+        g.canvas.npc_entities[0] = vec![0i32; 32];
+        g.canvas.npc_entities[0][3] = 0x20;
+        init_model_entity(&mut g, er, &def);
+        assert_eq!(
+            g.canvas.npc_entities[0][7], 0,
+            "an off-model creature binds no model slot"
+        );
+    }
+
+    #[test]
+    fn advance_model_anim_is_a_noop_off_model() {
+        // A model-less row (col3 & 4 clear): the stepper returns true (end reached) and
+        // must not touch col6/col7 (the iQ/iP guard fires before any write).
+        let mut row = vec![0i32; 12];
+        row[3] = 0x20; // model flag clear
+        row[6] = 3 | (7 << 16);
+        row[7] = 9 | (2 << 16);
+        let saved = row.clone();
+        let models: Vec<Option<Model>> = vec![None];
+        let end = advance_model_anim(&models, &mut row, true);
+        assert!(
+            end,
+            "off-model advance reports end-of-cycle (Java `return true`)"
+        );
+        assert_eq!(row, saved, "off-model advance must not mutate the row");
     }
 }
