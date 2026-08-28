@@ -444,7 +444,8 @@ pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
         let w42 = g.canvas.player_state[42];
         crate::canvas::apply_equip_effect(g, 0, w42, false); // c.m69a(0, w[42], false)
         crate::canvas::apply_item_stat_effect(g, item, true); // c.c(iArr, true)
-        // --- this weapon (iArr temp-equipped) ---
+
+        // This weapon's cluster (iArr temp-equipped).
         let il = crate::npc::weapon_class(g, Some(item)); // iL = c.l(iArr)
         let w14 = (g.canvas.player_state[14] & 0xFFFF) as i16 as i32;
         let w15 = (g.canvas.player_state[15] & 0xFFFF) as i16 as i32;
@@ -463,7 +464,8 @@ pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
         let i_k = crate::npc::weapon_range(g, Some(item)).wrapping_mul(10) / 4096; // c.k(iArr)*10/4096
         crate::canvas::apply_item_stat_effect(g, item, false); // c.c(iArr, false)
         crate::canvas::apply_equip_effect(g, 0, w42, true); // c.m69a(0, w[42], true)
-        // --- the equipped weapon (c.a()) ---
+
+        // The equipped weapon's cluster (c.a()).
         let equipped = crate::npc::equipped_weapon(g); // c.a()
         let eq = equipped.as_deref();
         let l2 = crate::npc::weapon_class(g, eq); // c.l(c.a())
@@ -471,6 +473,7 @@ pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
         let w15b = (g.canvas.player_state[15] & 0xFFFF) as i16 as i32;
         let w26b = (g.canvas.player_state[26] & 0xFFFF) as i16 as i32;
         let off_eq = crate::npc::offense_by_type(g, l2, &g.canvas.player_state); // iM102a2 = c.a(l2, w)
+
         // FAITHFUL bytecode quirk (local slot 4 reused): iC2/iM104a2 read `c.a(iL, w)` —
         // THIS weapon's class `iL`, NOT the equipped `l2` — for their offence middle arg
         // (verified against `HG.a([I[I)V` @ offsets 656/687 `iload 4`).
@@ -498,14 +501,20 @@ pub fn build_item_compare_lines(g: &mut Game, item: &[i32], def: &[i32]) {
         append_info_lines(
             g,
             &l291,
-            &format!("{i_104}{}", format_signed_delta(i_104.wrapping_sub(i_104_2))),
+            &format!(
+                "{i_104}{}",
+                format_signed_delta(i_104.wrapping_sub(i_104_2))
+            ),
             false,
         );
         let l289 = crate::shell_localization::localized_text(g, 289);
         append_info_lines(
             g,
             &l289,
-            &format!("{i_107}{}", format_signed_delta(i_107.wrapping_sub(i_107_2))),
+            &format!(
+                "{i_107}{}",
+                format_signed_delta(i_107.wrapping_sub(i_107_2))
+            ),
             false,
         );
         let l287 = crate::shell_localization::localized_text(g, 287);
