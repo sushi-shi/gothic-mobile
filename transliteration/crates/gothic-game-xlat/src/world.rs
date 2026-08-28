@@ -2539,8 +2539,8 @@ fn los_clear(
 
 /// `c.m57a:(I)I` — `iabs`, the AI's integer absolute value (`i2 > 0 ? i2 : -i2`).
 /// `wrapping_neg` for the `i32::MIN` edge (Java `-i2` wraps); the movement deltas that
-/// reach it are bounded.
-fn iabs(i2: i32) -> i32 {
+/// reach it are bounded. Also the `m57a` in [`crate::canvas::update_camera`] (`c.k`).
+pub(crate) fn iabs(i2: i32) -> i32 {
     if i2 > 0 {
         i2
     } else {

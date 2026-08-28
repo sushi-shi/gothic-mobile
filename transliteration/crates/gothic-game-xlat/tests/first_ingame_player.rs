@@ -141,7 +141,12 @@ fn preload_tiles(g: &mut Game) {
 
 fn in_world_state(g: &mut Game) {
     g.canvas.game_state = 6;
-    g.shell.hud_overlay_active = false;
+    // Suppress the in-world HUD tail (inc-25) while keeping the world render identical
+    // (overlay flag set + menu id > 17 ⇒ the guard still selects the world render, the
+    // `!hud_overlay_active` HUD tail is skipped). This gate isolates the composed
+    // character render; the HUD has its own headline (hud_live.rs).
+    g.shell.hud_overlay_active = true;
+    g.shell.current_menu_id = 18;
     g.canvas.quick_menu_open = false;
     g.shell.menu_flags = 0;
 }

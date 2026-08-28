@@ -45,7 +45,9 @@ use gothic_jvm::{ishr, java_div, java_rem};
 use gothic_me::graphics::{Graphics, TOP_LEFT};
 
 use crate::game::{EntityRef, Game};
-use crate::sprite::{draw_sprite_frame_world, load_sprite_frame_default};
+use crate::sprite::{
+    draw_sprite_frame, draw_sprite_frame_t, draw_sprite_frame_world, load_sprite_frame_default,
+};
 use crate::world::{entity_depth_key, entity_point, entity_project, entity_row, entity_row_mut};
 
 /// The high 16 bits of an `int` (`0xFFFF0000`) — the mask the world reuses for the
@@ -318,8 +320,23 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
             n5 = link_next(g, n5);
         }
     }
-    // The HUD tail (`c.o`/`c.e`/`c.c`/`c.u`/`c.b`/`c.l`): collapsed no-ops
-    // (unmodeled; nothing ported reads their pixels).
+    // The HUD tail (jadx-exact): `if (!HG.f39l) { if (ae==-1) o(g); e(g); c(g);
+    // if (f221q) u(g) else if (f242j) b(g); if (f206t) l(g); }` then setClip.
+    if !g.shell.hud_overlay_active {
+        if g.canvas.combat_target == -1 {
+            hud_target_marker(g, gfx); // c.o(graphics)
+        }
+        hud_target_reticle(g, gfx); // c.e(graphics)
+        paint_gameplay_hud(g, gfx); // c.c(graphics)
+                                    // The quick-menu (`c.u`) / quick-item (`c.b(graphics)`) / message-box (`c.l`)
+                                    // OVERLAY screens — unported and dormant on the common in-world frame.
+        if g.canvas.quick_menu_open {
+            paint_boundary!("render_world tail: quick-menu/quick-item overlay c.u/c.b(graphics)");
+        }
+        if g.canvas.in_message_box {
+            paint_boundary!("render_world tail: message-box overlay c.l(graphics)");
+        }
+    }
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
 }
 
@@ -649,12 +666,235 @@ pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
 }
 
-/// `c.a:(Ljavax/microedition/lcdui/Graphics;)V` — the in-world HUD render (health
-/// bar, radar, item bar, …). Collapsed to a documented no-op (the D6/D28
-/// subsystem-collapse pattern): the HUD subsystem is unmodeled and no ported
-/// observable reads its pixels. Restored with the HUD increment. Recorded here so
-/// the frame paints the world and player.
+/// `c.a:(Ljavax/microedition/lcdui/Graphics;)V` — the OVERWORLD info-plate HUD (the
+/// top level-name banner). Its plate rectangle height (`hud_top_margin`, `f252u`) is
+/// computed by the plate-layout builder `c.m:()V` from the level-name string
+/// (`HG.m9a(315)`) and the menu font metrics + the plate sprite dims — the bitmap
+/// glyph/word-wrap + font-metrics layer that is still the D22/D25 text boundary. The
+/// plate fill (`fillRect`/`drawRect` with palette `F[19..21]`) is fully visible but
+/// degenerate until that builder runs (`f252u == 0`), and the plate TEXT
+/// (`a(String,…)`), the corner sprites (Nokia flips, D38) and the action bar are all
+/// deep — so the overworld plate stays a documented no-op this increment (the ported
+/// GAMEPLAY HUD is the health/mana bars on the `render_world` path). Kept a no-op (not
+/// a boundary) so the `c.q` overworld frame still paints the world + player.
 fn hud_render(_g: &mut Game, _gfx: &mut Graphics) {}
+
+/// `c.o:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction/target MARKER (the
+/// sprite-137 pointer over the currently-probed world object `ai`). Gated on the
+/// interaction sub-state `f148b >= 0` (init -1, dormant on the common frame), and its
+/// body reaches the unmodeled probe state (`ai`/`a(int[])`/`m96a`) — recorded as a
+/// boundary, unreached until the interaction probe lands.
+fn hud_target_marker(g: &mut Game, _gfx: &mut Graphics) {
+    if g.canvas.interact_substate >= 0 {
+        paint_boundary!(
+            "c.o HUD marker (f148b >= 0): the sprite-137 pointer over the probed object ai \
+             — the interaction-probe state is unmodeled (a later increment)"
+        );
+    }
+}
+
+/// `c.e:(Ljavax/microedition/lcdui/Graphics;)V` — the combat-target RETICLE: the four
+/// sprite-151 corner brackets (Nokia orientations, D38) around the locked target
+/// `combat_target` (`ae`). Early-returns when nothing is locked (`ae == -1`, the
+/// common frame); the drawn body needs the target bbox (`m96a`) and the reference-gated
+/// corner flips — recorded as a boundary, reached only with a live lock.
+fn hud_target_reticle(g: &mut Game, _gfx: &mut Graphics) {
+    if g.canvas.combat_target != -1 {
+        paint_boundary!(
+            "c.e HUD reticle (ae != -1): the four sprite-151 corner brackets (m96a bbox + \
+             the Nokia orientation flips, D38) around the locked combat target"
+        );
+    }
+}
+
+/// `c.c:(Ljavax/microedition/lcdui/Graphics;)V` — the GAMEPLAY HUD chrome: the
+/// health/mana bar frame ([`paint_status_bars`], `c.b(graphics,0)`), then the
+/// interaction sub-plates (`c.i`/`c.j`), the status plate (`c.k`), and the two
+/// bottom sprite-136 caps. The bars + the identity panel/cap sprites paint; the deep
+/// sub-plates are guarded boundaries (dormant on the common frame).
+fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
+    paint_status_bars(g, gfx, 0); // c.b(graphics, 0)
+                                  // if (f136h || f137r) i(graphics); else if (ae == -1) j(graphics);
+    if g.canvas.map_overlay_open || g.canvas.info_overlay_open {
+        paint_boundary!(
+            "c.i HUD (map/info overlay open): the quick-item ring / info readout — unported"
+        );
+    } else if g.canvas.combat_target == -1 {
+        hud_interaction_prompt(g, gfx); // c.j(graphics)
+    }
+    hud_status_plate(g, gfx); // c.k(graphics)
+    gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+    // a(f175b[1606] >> 1, l, 136, 2, graphics);  a(aC - (f175b[1606] >> 1), l, 136, 1, graphics);
+    let cap_off = ishr(sprite_meta_at(g, 1606), 1); // f175b[1606] >> 1
+    let l = g.canvas.screen_height;
+    if load_sprite_frame_default(g, 136) {
+        draw_sprite_frame(g, gfx, cap_off, l, 136, 2);
+        draw_sprite_frame(
+            g,
+            gfx,
+            g.canvas.screen_width.wrapping_sub(cap_off),
+            l,
+            136,
+            1,
+        );
+    }
+}
+
+/// `c.j:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction PROMPT box (the
+/// "press to use" tooltip `f150i` in a bevelled panel). Early-returns when no probe is
+/// active (`f148b < 0` or the tooltip is empty — the common frame); the drawn body is
+/// the bevel `fillRect`/`drawLine` chrome + the atlas tooltip text (D25), recorded as a
+/// boundary reached only when the probe sets a tooltip.
+fn hud_interaction_prompt(g: &mut Game, _gfx: &mut Graphics) {
+    if g.canvas.interact_substate >= 0
+        && g.canvas
+            .tooltip_text
+            .as_deref()
+            .is_some_and(|s| !s.is_empty())
+    {
+        paint_boundary!(
+            "c.j interaction prompt (f148b >= 0 && f150i non-empty): the bevel box + the atlas \
+             tooltip text (D25) — the interaction-probe state is unmodeled (a later increment)"
+        );
+    }
+}
+
+/// `c.k:(Ljavax/microedition/lcdui/Graphics;)V` — the transient STATUS plate (a
+/// bevelled bar with a label `f146c` and a fill gauge, e.g. a channel/cast readout).
+/// `c.java` early-returns when no plate label is set (`f146c == null`, the common
+/// frame). The label (`f146c`) + its gauge extents (`aa`/`ao`/`Z`/`f147p`) are the
+/// unmodeled plate-timer state — collapsed to that dormant no-op (D28/D36 pattern);
+/// nothing ported sets the label, so the plate is inert.
+fn hud_status_plate(_g: &mut Game, _gfx: &mut Graphics) {
+    // f146c == null ⇒ return; the plate-timer state is unmodeled (dormant no-op).
+}
+
+/// `c.b:(Ljavax/microedition/lcdui/Graphics;I)V` — the health/mana bar FRAME. `i2`
+/// selects which sides draw (`z2` = left, `i2 ∈ {0,1}`; `z3` = right, `i2 ∈ {0,2}`).
+/// The left panel draws the frame sprites (146/138/126, identity) then the HEALTH bar
+/// ([`paint_health_bar`], `c.m`); the right panel draws its frame then the MANA bar
+/// ([`paint_mana_bar`], `c.a(graphics,0)`). The mirrored panel sprites use Nokia
+/// orientations (D38 → no-op). The right-panel WEAPON-ICON selector (`switch(l(a()))`
+/// over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment/weapon-def tables (D29) —
+/// collapsed, so the icon is skipped while the mana bar still paints. Numeric shape is
+/// carried by the two bar methods; this frame is control flow + sprite blits.
+fn paint_status_bars(g: &mut Game, gfx: &mut Graphics, i2: i32) {
+    let z2 = i2 == 0 || i2 == 1;
+    let z3 = i2 == 0 || i2 == 2;
+    gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+    let l = g.canvas.screen_height;
+    let ac = g.canvas.screen_width;
+    if z2 {
+        // a(0, l, 146, 0, g); a(0, l - f175b[1607], 138, 0, g); a(f175b[1518], .., 126, 0, g);
+        if load_sprite_frame_default(g, 146) {
+            draw_sprite_frame(g, gfx, 0, l, 146, 0);
+        }
+        let i5 = l.wrapping_sub(sprite_meta_at(g, 1607));
+        if load_sprite_frame_default(g, 138) {
+            draw_sprite_frame(g, gfx, 0, i5, 138, 0);
+        }
+        let px = sprite_meta_at(g, 1518); // 0 + f175b[1518]
+        if load_sprite_frame_default(g, 126) {
+            draw_sprite_frame(g, gfx, px, i5, 126, 0);
+        }
+        paint_health_bar(g, gfx); // c.m(graphics)
+    }
+    // a(aC, l, 146, 0, 0, 2, graphics); — the mirrored cap (orientation 2 ⇒ D38 no-op).
+    if load_sprite_frame_default(g, 146) {
+        draw_sprite_frame_t(g, gfx, ac, l, 146, 0, 0, 2);
+    }
+    if z3 {
+        let i7 = l.wrapping_sub(sprite_meta_at(g, 1607));
+        // a(aC, i7, 138, 0, 0, 2, graphics); — mirrored (D38 no-op).
+        if load_sprite_frame_default(g, 138) {
+            draw_sprite_frame_t(g, gfx, ac, i7, 138, 0, 0, 2);
+        }
+        // switch (l(a())) { ... } the weapon-icon selector + a(i8, i7, i3, 0, graphics)
+        // over the unmodeled equipment tables (w[53]/w[45]/f111a, D29) — COLLAPSED: the
+        // weapon-slot icon is skipped this increment; the mana bar below still paints.
+        paint_mana_bar(g, gfx, 0); // a(graphics, 0)
+    }
+}
+
+/// `c.m:(Ljavax/microedition/lcdui/Graphics;)V` — the HEALTH bar: a 5-px-wide red
+/// (`0xFF0000`) `fillRect` at the bottom-left of the frame, its height scaled from the
+/// player's HP (`w[12]` low/high shorts) over a 32-px track. Guarded on the frame
+/// sprites (146/139) being loaded, since the track offset reads their region heights
+/// (`f176c[146][4]`/`f176c[139][4]`). Numeric shape `just numeric-shape --show
+/// c.m:(Ljavax/microedition/lcdui/Graphics;)V` (R8).
+fn paint_health_bar(g: &mut Game, gfx: &mut Graphics) {
+    // if (l(146) && l(139)) { ... }
+    if load_sprite_frame_default(g, 146) && load_sprite_frame_default(g, 139) {
+        let h146 = region_height(g, 146);
+        let h139 = region_height(g, 139);
+        let i3 = g.canvas.screen_height.wrapping_sub(h146).wrapping_sub(h139);
+        let s2 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+        let s3 = (ishr(g.canvas.player_state[12] & (0xFFFF0000u32 as i32), 16)) as i16 as i32;
+        let i4 = if s3 == 0 {
+            32
+        } else {
+            java_div(32i32.wrapping_mul(s2), s3).unwrap()
+        };
+        gfx.set_color(16711680); // 0xFF0000, red
+        gfx.fill_rect(
+            33,
+            i3.wrapping_add(2).wrapping_add(32).wrapping_sub(i4),
+            5,
+            i4,
+        );
+    }
+}
+
+/// `c.a:(Ljavax/microedition/lcdui/Graphics;I)V` — the MANA/energy bar: a 5-px-wide
+/// blue (`0x8080FF`) `fillRect` at the bottom-right of the frame, its height scaled
+/// from `w[13]` over a 32-px track, offset by `i2`. Guarded on the frame sprites
+/// (138/126/146/139) being loaded (its position reads their region widths/heights).
+/// Numeric shape `just numeric-shape --show c.a:(Ljavax/microedition/lcdui/Graphics;I)V`.
+fn paint_mana_bar(g: &mut Game, gfx: &mut Graphics, i2: i32) {
+    // if (l(138) && l(126) && l(146) && l(139)) { ... }
+    if load_sprite_frame_default(g, 138)
+        && load_sprite_frame_default(g, 126)
+        && load_sprite_frame_default(g, 146)
+        && load_sprite_frame_default(g, 139)
+    {
+        let w138 = region_width(g, 138);
+        let w126 = region_width(g, 126);
+        let h146 = region_height(g, 146);
+        let h139 = region_height(g, 139);
+        let i3 = g.canvas.screen_width.wrapping_sub(w138).wrapping_sub(w126);
+        let i4 = g.canvas.screen_height.wrapping_sub(h146).wrapping_sub(h139);
+        let s2 = (g.canvas.player_state[13] & 0xFFFF) as i16 as i32;
+        let s3 = (ishr(g.canvas.player_state[13] & (0xFFFF0000u32 as i32), 16)) as i16 as i32;
+        let i5 = if s3 == 0 {
+            32
+        } else {
+            java_div(32i32.wrapping_mul(s2), s3).unwrap()
+        };
+        gfx.set_color(8421631); // 0x8080FF, blue
+        gfx.fill_rect(
+            i3.wrapping_add(2).wrapping_add(i2),
+            i4.wrapping_add(2).wrapping_add(32).wrapping_sub(i5),
+            5,
+            i5,
+        );
+    }
+}
+
+/// `f175b[i]` — a `sprite_meta` short (the HUD layout table), widened to `i32` (R8).
+fn sprite_meta_at(g: &Game, i: usize) -> i32 {
+    g.canvas.sprite_meta[i] as i32
+}
+
+/// `f176c[sprite][4]` — sprite `sprite`'s frame-0 region HEIGHT (the caller guarantees
+/// the frame is loaded via `load_sprite_frame_default`).
+fn region_height(g: &Game, sprite: usize) -> i32 {
+    g.canvas.sprite_regions[sprite].as_ref().unwrap()[4] as i32
+}
+
+/// `f176c[sprite][3]` — sprite `sprite`'s frame-0 region WIDTH.
+fn region_width(g: &Game, sprite: usize) -> i32 {
+    g.canvas.sprite_regions[sprite].as_ref().unwrap()[3] as i32
+}
 
 /// `c.p:(Ljavax/microedition/lcdui/Graphics;)V` — `blit_tile_buffer`. Refresh the
 /// offscreen tile cache (`c.E`), then blit it to the screen up to four times

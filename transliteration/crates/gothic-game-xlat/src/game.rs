@@ -708,6 +708,24 @@ pub struct GameCanvas {
     pub camera_x: i32,
     /// `c.c: I` — camera pixel Y.
     pub camera_y: i32,
+    /// `c.F: I` (jadx `f168F`) — the camera-follow **target** pixel X: where the
+    /// smoothed camera (`camera_x`) is easing toward. [`crate::canvas::update_camera`]
+    /// (`c.k`) recomputes it each frame from the player (or the player↔combat-target
+    /// midpoint) and low-pass filters `camera_x` toward it. Distinct field from the
+    /// `c.F: [I` palette (`color_palette`) and the `c.F:()V` method, same letter.
+    pub camera_target_x: i32,
+    /// `c.f: I` (jadx `f169f`) — the camera-follow **target** pixel Y (see
+    /// [`Self::camera_target_x`]). Distinct from the many other `c.f` members.
+    pub camera_target_y: i32,
+    /// `c.u: I` (jadx `f252u`, static, init 0) — the in-world HUD **top-banner
+    /// height** in pixels. The overworld info-plate builder (`c.m:()V`) computes it
+    /// from the loaded plate sprites + the level-name font height; the overworld
+    /// HUD render (`c.a:(Graphics)V`) draws the plate to this height, and the
+    /// overworld camera clamp in [`crate::canvas::update_camera`] uses it as the
+    /// top scroll margin so the world does not scroll under the plate. `0` until the
+    /// plate builder runs. Distinct from `c.u: [[I` (`def_u`) and the `c.u: Z` move
+    /// flag, same letter.
+    pub hud_top_margin: i32,
     /// `c.a: Ljavax/microedition/lcdui/Image;` (jadx `f132a`) — the offscreen tile
     /// cache. A mutable `gothic-me` Image `alloc_camera_tile_buffer` (`c.K`) sizes
     /// to `cache_cols*tile_w × cache_rows*tile_h`; `blit_tile_region` (`c.c`) paints
