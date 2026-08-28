@@ -409,7 +409,7 @@ pub struct EntityPredicates {
 /// decrement, so `j` marks a hostile that counts toward the map's live-enemy total.
 /// Faithful order: the def col-27 read precedes the col-11 sign guard (a negative col
 /// 11 AIOOBEs the def load, as in Java).
-fn entity_def_type_is_hostile(g: &Game, i2: usize) -> bool {
+pub(crate) fn entity_def_type_is_hostile(g: &Game, i2: usize) -> bool {
     let row = &g.canvas.npc_entities[i2];
     let i3 = g.canvas.npc_defs[row[11] as usize][27];
     if row[11] >= 0 {

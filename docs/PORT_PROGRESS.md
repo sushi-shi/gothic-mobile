@@ -3028,6 +3028,110 @@ resolved into `info_title` here, its chrome render is a separate pre-existing bo
   three new `paint_detail_lines`/`info_value_cursor`/`screen_tabs_visible`),
   `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
 
+## Increment 37-B (Phase 3)
+
+**THE ENTITY SPAWN / DESPAWN / MOVE SCRIPT OPCODES — a campaign script makes an
+NPC/object/item APPEAR, DISAPPEAR, or MOVE.** Increments 29/30/32/33 built the
+trigger-script interpreter and its control-flow / dialogue / inventory / campaign
+opcodes and left the entity-sim opcodes (`39/40/42/43/44/47/74`) a single precise
+`script_opcode_boundary`. This increment ports the SPAWN / DESPAWN / MOVE family over
+the ONE owning per-category instance tables + the `a.d` world link, retiring those
+boundaries; opcode `47` (the entity CULL/consume) stays a precise boundary.
+
+### `run_script_action` — the entity-sim opcodes (`canvas.rs`)
+
+| Opcodes | Action | Status |
+| --- | --- | --- |
+| 39 | ENTITY SPAWN — resolve the instance (`c.b:(II)[I`), un-hide (`col3 & ~0x10000`) + `link_entity` (`a.a:([I)V`), UNLESS a story-progress mask suppresses it; then the `e++` / region-sound tail | **ported** |
+| 40 | ENTITY DESPAWN — set `col3 \| 0x10000` + `unlink_entity` (`a.b:([I)V`); the `e--` / zero-count region-sound tail | **ported** |
+| 42 | MOVE — the live `c.S != null` pending-waypoint order (`q[n]` col-22 target + col-13 `0x10000`); the `S == null` off-map path via `reposition_npc` + a type-14 `dispatch_trigger` | **ported** |
+| 43 | reposition an NPC (`reposition_npc` = `c.b:(III)V`) | **ported** (+ the `m81b` patrol tail a boundary) |
+| 44 | MOVE entity `(n4,n5)` to the packed position of entity `(n6,n7)` (`place_entity` for a linked mover, else a col-0 copy) | **ported** |
+| 74 | order-flag block (`col13 \| 0x20000`, `col20` low = -1) then the `case 42:` FALL-THROUGH | **ported** |
+| 47 | entity CULL/consume — the deep `a.b():I` / `a.a(I):V` area door-mask + `c.c(II):V` region recompute | boundary |
+
+The operand DECODE for all seven was already ported (inc-29), so opcode 47 still
+decodes correctly before its precise panic.
+
+### The instance resolver + the story-mask gate (R10, resolved by descriptor)
+
+- **`resolve_instance`** (`c.b:(II)[I`, jadx `m54b`) — the per-category instance-table
+  resolver, a `0..7` switch over the ONE owning `[[I` table each (R4): `0→c.i`
+  (`Cat0`), `1→c.n` (`Cat1`), `2→c.f115l` (`Object`), `3→c.f121y` (`Cat2`), `4→c.f122f`
+  (`Marker`), `5→c.f116d` (`Item`), `6→c.q` (`Npc`), `7→c.f118x` (`Exit`), default
+  `null`. It returns an [`EntityRef`], so the ported `link_entity`/`unlink_entity`/
+  `place_entity`/`register_in_occupancy_grid` mutate the one owner. Disambiguated by the
+  `(II)[I` descriptor from `c.a:(II)[I` (`pick_object_at_tile`).
+- **The opcode-39 story-mask gate** reads the seven 1-D `[I` masks by descriptor —
+  `0x80→M` (`level_bitmask_m`), `0x40→t` (`level_bitmask_t`), `0x20→s`
+  (`enemies_killed_mask`), `0x100→O` (`level_bitmask_o`), `0x200→K` (`level_bitmask_k`),
+  `0x400→p` (`level_bitmask_p`), `0x2000→J` (`level_bitmask_j`) — each distinct from the
+  same-letter 2-D `[[I` instance tables and the scalar/boolean fields. **Polarity from
+  the `javap -c` bytecode** (`c.g:([II)V` offsets 3000–3153): suppress iff any `(flags &
+  bit) != 0 && (mask[w11] & 1<<n11) != 0` — the jadx decompile's inverted empty-body
+  form (`(i13 & 128) == 0 … {}`) is wrong; CFR + the bytecode agree.
+
+### `reposition_npc` (`c.b:(III)V`) + its `m81b` boundary
+
+`reposition_npc` (jadx `m100b`) resolves NPC `i2` (category 6), unlinks/moves (packed
+col 0 + sub-tile centres cols 4/5 = `tile*4096 + 2048`)/relinks, and for a `0x20`
+movable actor clears the col-13 patrol bits + zeroes col 24, then commits the patrol
+path via **`commit_patrol_path`** (`c.b:(I)V`, jadx `m81b`) — the patrol build over the
+unmodeled `f123b` table, an increment-17 boundary (shared with the `c.m80g` pathfinding
+success). The observable reposition is ported; only the `0x20` patrol tail panics
+precisely. So opcode 43 (and the off-map `S == null` paths of 42/74) reposition a
+non-`0x20` entity fully but reach the boundary for a live movable creature.
+
+### R4/R5 — one owner, no new state
+
+Every mutated datum is an EXISTING owner: the per-category instance rows (`entity_row`
+over `a.d`, R4), the `entity_spatial_grid` link, the `tile_render` occupancy, and the
+seven story masks (already on the save wire since inc-34-B — kept there, no new save
+state). `active_enemy_count` (`c.e`) and `region_music_track` (`c.ad`) are the existing
+runtime tally/region fields the sound tail drives. No mirrors were introduced.
+
+### New owners (`symbols.toml`, **546** members)
+
+`resolve_instance` (`c.b:(II)[I`), `reposition_npc` (`c.b:(III)V`), `commit_patrol_path`
+(`c.b:(I)V`, boundary), and field entries for the six 1-D `level_bitmask_{m,t,o,k,p,j}`
+masks (`c.M/t/O/K/p/J:[I`).
+
+### Increment 37-B verification
+
+- **THE ENTITY SPAWN/DESPAWN HEADLINE (real `_originals`)** `tests/entity_spawn.rs`
+  `a_trigger_script_spawns_despawns_and_gates_an_entity_over_the_real_world`: a real
+  New-Game character on the real map-71 build runs entity-sim scripts through the TRUE
+  dispatch (`run_scripts → run_script_action`) over a controlled hidden creature in the
+  ONE `npc_entities` owner. `[39 6 0]` SPAWN LINKS it (`0x2` set, `0x10000` cleared,
+  back in its tile's spatial-grid list); `[40 6 0]` DESPAWN unlinks + hides it. The
+  **story-mask R3 control** sets `enemies_killed_mask[71]` bit 0 and proves the spawn is
+  SUPPRESSED (stays unlinked) — the mask read is load-bearing.
+- **THE MOVE HEADLINE** same file `a_trigger_script_moves_an_entity_over_the_one_owner`:
+  opcode 42 (S != null) writes the col-22 double-resolution target + the col-13 move
+  bit over the one owner; opcode 74 proves its own `0x20000`/col-20 block PLUS the
+  `case 74 → case 42` fall-through.
+- **R3 negative control** (performed, reverted, tree clean): neutering opcode 39's
+  `link_entity` turns the SPAWN assertion RED (`opcode 39 did not LINK`, line 208).
+- **The interpreter unit tests** (`canvas.rs`, hermetic): opcode 43 repositions a
+  non-`0x20` NPC (col 0/4/5); opcode 43 reaches the `m81b` patrol boundary for a `0x20`
+  actor (should-panic); opcode 44 copies the target position; the interpreter boundary
+  test now targets opcode 47 (the last unmodeled entity opcode).
+- **Regression** — `cargo test --workspace`, `clippy --workspace --all-targets
+  -D warnings`, `fmt --all --check`, `numeric-shape` (+`--check`), `symbols` (**546**
+  members), `originals-verify`, `native-smoke`, `first-ingame-frame` all green.
+
+### Increment 38 recommendation
+
+Port **opcode 47** (the entity CULL/consume) — its three deep helpers `a.b():I`
+(read the area door/consumed mask), `a.a(I):V` (`m32a`, set two adjacent mask bits
+`b`/`b+1`), and `c.c(II):V` (recompute the region/occupancy at the player tile `w[0]`)
+— to retire the last entity-opcode boundary. It also sets `c.n:Z` (a redraw flag,
+distinct from `conversation_name_id`) and re-stamps occupancy via the ported
+`register_in_occupancy_grid`. Alternatively, close the `m81b` patrol-path commit
+(`c.b:(I)V` over `f123b`) shared by `reposition_npc` and the `c.m80g` pathfinding
+success — retiring both opcode 43's live-creature reposition tail and the inc-17
+pathfinding boundary at once.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated

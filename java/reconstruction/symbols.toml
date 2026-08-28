@@ -1972,7 +1972,50 @@ confidence = "medium"
 obf = "s"
 descriptor = "[I"
 semantic = "enemies_killed_mask"
-evidence = "per-level enemies-killed bitmask; serialized alongside the other progress masks."
+evidence = "per-level enemies-killed bitmask; serialized alongside the other progress masks. The spawn opcode 39 gates a 0x20 (movable-actor) instance on it (flag 0x20 -> s[w11] & 1<<bit)."
+confidence = "medium"
+# The six remaining 1-D story-progress masks the spawn opcode 39 (c.g:([II)V) reads
+# to SUPPRESS an already-consumed instance. Each is a distinct `[I` static resolved by
+# javap descriptor at its getstatic (constant-pool #78/#322/#83/#74/#299/#71 = Field
+# X:[I) — the single obf letters collide with the 2-D `[[I` instance/placement tables
+# and with scalar/boolean fields of the same letter. Indexed by the current area
+# player_state[11]; on the save wire (inc-34-B). The flag->mask pairing (col-3 bit ->
+# mask) is 0x80->M, 0x40->t, 0x20->s, 0x100->O, 0x200->K, 0x400->p, 0x2000->J.
+[[classes.c.field]]
+obf = "M"
+descriptor = "[I"
+semantic = "level_bitmask_m"
+evidence = "1-D per-area story-progress bitmask; spawn opcode 39 suppresses a 0x80-flagged instance when M[w11] & 1<<bit. Distinct `[I` static from the dialog_resume_slot c.M:I. On the save wire."
+confidence = "medium"
+[[classes.c.field]]
+obf = "t"
+descriptor = "[I"
+semantic = "level_bitmask_t"
+evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x40-flagged instance on t[w11] & 1<<bit. Distinct `[I` static from the trigger_table c.t:[[I and def_g_count_type0 c.t:I."
+confidence = "medium"
+[[classes.c.field]]
+obf = "O"
+descriptor = "[I"
+semantic = "level_bitmask_o"
+evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x100-flagged instance on O[w11] & 1<<bit. On the save wire (inc-34-B)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "K"
+descriptor = "[I"
+semantic = "level_bitmask_k"
+evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x200-flagged instance on K[w11] & 1<<bit. On the save wire (inc-34-B)."
+confidence = "medium"
+[[classes.c.field]]
+obf = "p"
+descriptor = "[I"
+semantic = "level_bitmask_p"
+evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x400-flagged instance on p[w11] & 1<<bit. Distinct `[I` static from the placement_category_1 c.p... collisions. On the save wire."
+confidence = "medium"
+[[classes.c.field]]
+obf = "J"
+descriptor = "[I"
+semantic = "level_bitmask_j"
+evidence = "1-D per-area story-progress bitmask; spawn opcode 39 gates a 0x2000-flagged instance on J[w11] & 1<<bit. On the save wire (inc-34-B)."
 confidence = "medium"
 
 # --- fields: rendering (palette, fonts, camera, tile buffer, sprites) ------
@@ -2780,6 +2823,24 @@ descriptor = "(II)[I"
 semantic = "pick_object_at_tile"
 evidence = "returns the world-object record at a tile via the spatial grid."
 confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "(II)[I"
+semantic = "resolve_instance"
+evidence = "jadx m54b(int cat, int id): the per-category instance-table resolver. A switch 0..7 returns one row of the ONE owning table each (R4): 0->c.i, 1->c.n, 2->c.f115l, 3->c.f121y, 4->c.f122f, 5->c.f116d, 6->c.q, 7->c.f118x (the same 2-D [[I tables a.d/entity_row alias), default null. Disambiguated by the (II)[I descriptor from c.a:(II)[I (pick_object_at_tile). The spawn/despawn/move opcodes 39/40/42/43/44/74 resolve their target instance through it. Ported: gothic_game_xlat::world::resolve_instance (increment 37-B)."
+confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "(III)V"
+semantic = "reposition_npc"
+evidence = "jadx m100b(int i2, int x, int y): reposition NPC i2 (category 6) to tile (x,y). Unlinks (a.b) if linked (0x2), writes the packed col 0 + sub-tile centres cols 4/5 (x*4096+2048), relinks (a.a); for a 0x20 movable actor clears the col-13 patrol bits 0x40/0x200, zeroes col 24, then the m81b patrol-path commit (a boundary). Reached by script opcodes 42/43/74. Distinct (III)V descriptor from the a-class placement/scaled-coord siblings. Ported: gothic_game_xlat::world::reposition_npc (increment 37-B)."
+confidence = "high"
+[[classes.c.method]]
+obf = "b"
+descriptor = "(I)V"
+semantic = "commit_patrol_path"
+evidence = "jadx m81b(int): builds a repositioned/pursuing creature's patrol path over the unmodeled f123b patrol table + the c.S occupancy grid, turning it into a col13 & 0x40 patrol follower. Reached by reposition_npc (c.b:(III)V) and the c.m80g pathfinding success. A precise recorded boundary (increment 17); its (I)V descriptor distinguishes it from the many other c.b:(I)V members. Boundary: gothic_game_xlat::world::reposition_waypoint_boundary (increment 37-B)."
+confidence = "medium"
 [[classes.c.method]]
 obf = "i"
 descriptor = "(I)Z"

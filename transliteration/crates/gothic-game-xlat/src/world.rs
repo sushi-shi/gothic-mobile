@@ -1585,7 +1585,10 @@ pub(crate) fn place_entity(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
 /// linked (`0x2`), splice the previous head into col 1's low half, set `f59a[y][x]`
 /// to this entity's running index (col 2 low half), then stamp the `c.S` occupancy
 /// grid ([`register_in_occupancy_grid`]).
-fn link_entity(g: &mut Game, er: EntityRef) {
+///
+/// `pub(crate)`: the spawn script opcode 39 (`c.g:([II)V`) links a resolved instance
+/// directly (`a.a(nArray8)`) after un-hiding it (increment 37-B).
+pub(crate) fn link_entity(g: &mut Game, er: EntityRef) {
     let pos = entity_row(g, er)[0];
     let lo = (pos & 0xFFFF) as i16 as i32; // s2 (tile x)
     let hi = ((pos & MASK_HI) >> 16) as i16 as i32; // s3 (tile y)
@@ -1787,6 +1790,88 @@ pub(crate) fn unlink_entity(g: &mut Game, er: EntityRef) {
         r[1] |= 65535;
     }
     register_in_occupancy_grid(g, er, true); // c.b(iArr, true)
+}
+
+/// `c.b:(II)[I` (jadx `m54b`) — resolve a per-category instance-table entry to its
+/// owning [`EntityRef`]. The eight categories select the ONE owning table each
+/// (R4 — the same rows [`entity_row`]/`a.d` alias), disambiguated by descriptor
+/// against the `2-D int[][]` statics (the single obf letters collide with the `1-D`
+/// story masks + scalars): `0 → c.i` (`Cat0`), `1 → c.n` (`Cat1`), `2 → c.f115l`
+/// (`Object`), `3 → c.f121y` (`Cat2`), `4 → c.f122f` (`Marker`), `5 → c.f116d`
+/// (`Item`), `6 → c.q` (`Npc`), `7 → c.f118x` (`Exit`). `default → null` (`None`).
+/// The row index is not bounds-checked here — an out-of-range `id` AIOOBEs on the
+/// downstream [`entity_row`] deref exactly as the Java `i[i3]` throws (R8; the
+/// spawn/despawn/move opcodes never guard it). Increment 37-B.
+pub(crate) fn resolve_instance(category: i32, id: i32) -> Option<EntityRef> {
+    let src = match category {
+        0 => EntitySource::Cat0,   // c.i
+        1 => EntitySource::Cat1,   // c.n
+        2 => EntitySource::Object, // c.f115l
+        3 => EntitySource::Cat2,   // c.f121y
+        4 => EntitySource::Marker, // c.f122f
+        5 => EntitySource::Item,   // c.f116d
+        6 => EntitySource::Npc,    // c.q
+        7 => EntitySource::Exit,   // c.f118x
+        _ => return None,          // default: null
+    };
+    Some(EntityRef {
+        src,
+        row: id as usize,
+    })
+}
+
+/// `c.b:(III)V` (jadx `m100b`) — reposition NPC `i2` (category 6) to tile `(i3, i4)`.
+/// If the entity is currently linked (`0x2`) it is [`unlink_entity`]'d, moved
+/// (packed tile in col 0, sub-tile centre `tile*4096 + 2048` in cols 4/5), and
+/// [`link_entity`]'d back at the new tile; otherwise the columns are written in
+/// place with no world relink. For a `0x20` movable actor it then clears the col-13
+/// patrol bits (`0x40`, `0x200`), zeroes the col-24 patrol cursor, and re-evaluates
+/// the waypoint path (`m81b`) — the patrol-path commit over the unmodeled `f123b`
+/// patrol table, an increment-17 boundary. R8: the sub-tile arithmetic is
+/// `wrapping_mul`/`wrapping_add` on `int`, and col 0 is the `(short)`-narrowed
+/// [`pack_lo_hi`]. Reached by script opcodes 42/43/74 (the `S == null` off-map path
+/// of 42/74; opcode 43 unconditionally). Increment 37-B.
+pub(crate) fn reposition_npc(g: &mut Game, i2: i32, i3: i32, i4: i32) {
+    let er = resolve_instance(6, i2).expect("m100b: category 6 (npc) always resolves");
+    let linked = entity_row(g, er)[3] & 2 != 0;
+    if linked {
+        unlink_entity(g, er); // a.b(iArrM54b)
+    }
+    {
+        let r = entity_row_mut(g, er);
+        r[0] = pack_lo_hi(i3, i4);
+        r[4] = i3.wrapping_mul(4096).wrapping_add(2048);
+        r[5] = i4.wrapping_mul(4096).wrapping_add(2048);
+    }
+    if linked {
+        link_entity(g, er); // a.a(iArrM54b)
+    }
+    if entity_row(g, er)[3] & 32 != 0 {
+        {
+            let r = entity_row_mut(g, er);
+            r[13] &= -65; // clear the 0x40 patrol-follower bit
+            r[13] &= -513; // clear the 0x200 patrol bit
+            r[24] = 0; // reset the patrol cursor
+        }
+        // m81b((short)(iArrM54b[2] >> 16)) — the patrol/waypoint path commit over the
+        // unmodeled f123b patrol table + occupancy (the increment-17 c.m80g boundary
+        // shares this callee). The reposition above (the observable move) is ported.
+        reposition_waypoint_boundary();
+    }
+}
+
+/// `c.b:(I)V` (jadx `m81b`) — the patrol/waypoint path commit that [`reposition_npc`]
+/// (and the `c.m80g` pathfinding success) reach for a `0x20` movable actor. A precise
+/// recorded boundary (R10): it builds the creature's patrol path over the unmodeled
+/// `f123b` patrol table + the occupancy grid (increment 17). Panics rather than
+/// half-run, so a script that repositions a live creature off-map is never silently
+/// dropped.
+fn reposition_waypoint_boundary() -> ! {
+    unimplemented!(
+        "boundary: c.b(I)=m81b patrol-path commit over the unmodeled f123b patrol \
+         table (increment 17); the observable reposition (c.b(III) col 0/4/5 + \
+         relink) is ported"
+    )
 }
 
 // ===========================================================================
