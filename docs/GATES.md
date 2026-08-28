@@ -55,4 +55,11 @@ house rule from commit 1:
 | First in-game frame | `just first-ingame-frame` | New Game → world → paint; 23 distinct colours / ~53% painted; proven red on all-white (skipped) and all-black (clear-only) controls; fails if `_originals` absent |
 | Native host headless loop | `just native-smoke` | drives `GameHost` from real `_originals` (no display) → menu 42 colours / preview 29 colours; proven red on a blank frame; `--exit-after-frames` exits 0; fails if `_originals` absent |
 
-New gates append a row here and a can-fail proof beside them.
+| Sprite `/i` seek oracle | `cargo test -p gothic-game-xlat --test sprite_oracle` | perturb `gothic-formats::pack::ImagePack` → red (independent side) |
+| `.mdl` model oracle | `cargo test -p gothic-game-xlat --test model_oracle` | perturb `gothic-formats::mdl` `part_count` → red (independent side) |
+| Live gameplay/render gates | `cargo test --workspace` (`game_loop_live`, `camera_follow_live`, `hud_live`, `first_ingame_creatures`/`_player`, `menu_text`, `menu_input`, `message_box`, `conversation`, `level_build`, `sound_ticker`) | each ships its own perturbation/caused-by control; all drive the real `main_loop_tick`/paint path; audited SOLID (see GATE_AUDIT.md) |
+
+New gates append a row here and a can-fail proof beside them. The whole gate/oracle
+surface was adversarially audited 2026-08-28 (27 SOLID, 0 vacuous, 0 tautological;
+the four two-implementation oracles proven genuinely independent) — see
+`docs/GATE_AUDIT.md`.
