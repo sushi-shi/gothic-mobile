@@ -2156,6 +2156,120 @@ the `af` INPUT boundary.
   `numeric-shape`, `symbols` (503), `originals-verify`, `native-smoke`,
   `first-ingame-frame` all green.
 
+## Increment 29 (Phase 3)
+
+**THE TRIGGER-SCRIPT INTERPRETER + the CONVERSATION screen — the story beats.** The
+overlay-screen work (inc 28) unblocked the modal panels. This increment ports
+`run_script_action` (`c.g:([II)V`), the per-trigger byte-script stack machine that
+`run_scripts` (`c.L`) already dispatches to for an armed slot, and the scrolling
+conversation UI it opens. So an armed trigger now EXECUTES its script — setting flags,
+toggling triggers, and starting dialogue — and the conversation screen paints a real
+`.lng` dialogue line that the player advances through.
+
+### `run_script_action` — the interpreter (`canvas.rs`)
+
+A tiny stack machine over the byte-script `placement_blobs[slot[2]]` (`c.b[k[n][2]]`).
+The slot's own cells are its registers: `[3]` PC, `[4]` the pending opcode, `[5..8]` the
+decoded operands, `[9]` the eval-stack pointer (base 16; the stack lives in `[16..20]`).
+Each step DECODES the opcode's operands (a fully-visible pure byte read, ported in
+FULL — R10) then EXECUTES it, looping until it yields (a wait / a dialogue blocks the
+slot) or runs off the end. `[0] == 2` at the top = the slot is blocked on a modal the
+player must dismiss (the dialogue re-arms it via `c.H`).
+
+**The opcode map** (from CFR `c.java` 7792–8540):
+
+| Opcodes | Action | Status |
+| --- | --- | --- |
+| 1 | wait N frames (raise the input gate `o`) | **ported** |
+| 17 | unconditional jump | **ported** |
+| 18/19 | pop; jump if nonzero / zero | **ported** |
+| 20/21/22/23 | pop; jump if `< / > / == / !=` n4 | **ported** |
+| 26/27 | pop/pop; push the sign compare | **ported** |
+| 33/34/35 | read / set / add script global (`c.h/B/N/ak/A:I`, selector 0..4) | **ported** |
+| 36/37/38 | test / set / clear a story flag bit (`progress_mask_d` = `c.D:[I`) | **ported** |
+| 3/4/5 | disarm self / disable / enable a trigger (`trigger_table` = `c.t`) | **ported** |
+| 53 | set the speaker name id (`conversation_name_id` = `c.n:I`) | **ported** |
+| 50 | start a scrolling conversation line (`start_conversation`, blocks the slot) | **ported** |
+| 2/41 | show a message-box dialogue line (needs the `menu_action` resume) | boundary |
+| 39/40/42/43/44/47/48/74 | entity spawn/despawn/move/link over the `q`/`a.d` sim | boundary |
+| 45 | map teleport (`configure_map_load` + arm the load task; needs the clock) | boundary |
+| 46 | set the player facing (`w[30]`) + the door-facing global `a.e` | boundary |
+| 49 | append a dialogue choice line (`c.f`, the choice subsystem) | boundary |
+| 51/55 | the `az` compare / the LP-training reposition | boundary |
+| 52/76 | open a container menu (`HG.g(21)`) / end the conversation menu | boundary |
+| 54 | LP (learning-point) training (reward + item tables) | boundary |
+| 64/65 | reward / stat grant (`c.a(IIZZ[I)`, the unmodeled reward table, D42) | boundary |
+| 66/67/68/69/70/71/72 | inventory / item queries (unmodeled inventory) | boundary |
+| 73 | play a sound (`HG.m`) | boundary |
+| 75 | set the quest objective + HUD marker (`Q/ax/Y/aw`) | boundary |
+| 80/81 | quest table (`s = new int[19][4]`, unmodeled) updates | boundary |
+
+Every boundary opcode is a precise `script_opcode_boundary(opcode)` (R10) — it panics
+naming the opcode if a real script executes it, so nothing is silently dropped. The
+whole operand-DECODE switch is ported regardless (fully visible), so a boundaried opcode
+decodes correctly before the panic.
+
+### The CONVERSATION screen — ported
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.a:(II[I)V` | `start_conversation` | ported (+1 boundary) | Word-wraps `dialogue_text(n2)` into `conversation_text` (`c.b:[String`), configures the text region (9), opens `in_conversation` (`c.q`), blocks the slot (`[0]=2`), sets the speaker (`an`), arms the grace timer. The interaction-initiated speaker-name branch (`c.a(a.d[ai])[0]`, `b==1`) is a boundary — never on the script path (opcode 53 presets the name). |
+| `c.a:(I)Ljava/lang/String;` | `dialogue_text` | ported | The DIALOGUE-table lookup; modeled via `localized_text` (D46). |
+| `c.r:()V` | `compute_conversation_region` | ported | The text region from the portrait-frame sprites + margins. |
+| `c.H:()V` | `conversation_advance` | ported | Re-arm the slot (`[0]=1`), close the conversation, clear the choices. The `if(e)` interaction tail is dormant (`e` constant-false). |
+| `c.u:(Graphics)V` | `paint_conversation` | ported (+1 boundary) | Reading mode: `c.t` + the speaker name bar + the scroll chevrons (160/136/149). Choice mode (`B`) → `c.s` boundary. The backdrop `c.a(Graphics,ZZZI)` is collapsed (D47). |
+| `c.t:(Graphics)V` | `paint_conversation_reading` | ported | The wrapped line in region 9 (font 2) + the continuation chevron (154). |
+| `c.a:(Graphics,ILjava/lang/String;)V` | `paint_conversation_header` | ported | The speaker name bar (F[8]/F[6]/F[5], corners 152, name in region 10). |
+| `c.U:()V` | `conversation_input` | ported (+2 boundaries) | FIRE/soft → `c.H`; UP/DOWN scroll `g[29]`; RIGHT enters the (boundaried) choice list. The choice-mode scroll arms are boundaries. |
+| `c.a:(IIIII)V` / `c.b:(II)V` | `set_scroll_region_view` / `set_scroll_region_pad` | ported | The region view-bounds (cols 6..9) / pad (col 10) setters the paint uses. |
+
+The `c.paint` (`c.f → HG.a → if(q) c.u`) and the `render_world` HUD tail
+(`if(q) c.u else if(j) c.b`) both had the `q` (`in_conversation`) guard **mismapped to
+`quick_menu_open`** in the port — the conversation overlay was gated by the wrong flag.
+Fixed: both tails now paint the conversation under `in_conversation` and keep the
+quick-item (`c.b`) arm a boundary.
+
+### R4 fix — the one trigger table
+
+`c.t:[[I` (the trigger/event table) had been split into an **unpopulated `triggers`
+mirror** (read by `run_scripts`/`dispatch_trigger`/the interpreter) and the map-load-filled
+`trigger_table` (`c.f200t`). So real-map triggers never reached the interpreter. The
+`triggers` mirror is REMOVED; the consumers now read the single `trigger_table` owner
+(the Java `c.t`). Confirmed against the bytecode: `a.k` (`read_placement_triggers`) writes
+`c.t`, and `c.a(IIIIIZ)Z` (`dispatch_trigger`) scans `c.t` — one field.
+
+### New owner fields (behavioral homes, D-note, NOT `symbols.toml`)
+
+Script interpreter: `script_global_h/b/n/ak/a` (`c.h/B/N/ak/A:I`, the 5 globals),
+`script_gate_o` (`c.o:Z`), `conversation_name_id` (`c.n:I`), `script_scratch_ah`
+(`c.ah:I`). Conversation: `conversation_text` (`c.b:[String`), `conversation_choices`
+(the `String[]` view of the `HG.a` Object-Vector — D45), `conversation_choice_mode`
+(`c.B:Z`), `conversation_scroll_i` (`c.i:I`), `conversation_content_height` (`c.G:I`),
+`conversation_speaker` (`c.an:I`), `conversation_region_x/y/w/h` (`c.aj/au/r/z:I`),
+`conversation_slot` (`c.c:[I`), `conversation_advance_after` (`c.b:J`),
+`conversation_choice_index` (`c.az:I`), `interaction_mode_b` (`c.b:I`). Their obf letters
+are heavily shared; promote once a broader review pins them. The 10 conversation/interpreter
+METHODS (high confidence) are in `symbols.toml` (**513** members).
+
+### Increment 29 verification
+
+- **THE CONVERSATION HEADLINE (real `_originals`)** `tests/conversation.rs`: a trigger
+  byte-script `[53 set-name, 50 line-1, 50 line-2]` run through the true dispatch
+  (`run_scripts` → `run_script_action`) opens the conversation, blocks its slot, and
+  word-wraps a real `DIALOGUE_MISC.lng` line to **12 lines**; the line paints glyphs
+  through the true `c.f → c.d → c.u` entry (F[5] ink **4351 vs 718** blanked, **R3**);
+  the FIRE key advances through the real `c.Y → c.U → c.H` input path (re-arming the
+  slot) and the driver then shows a DIFFERENT next line. Fails loudly if `_originals`
+  is absent.
+- **The interpreter unit tests** (`canvas.rs`, hermetic): a set-flag script sets and
+  (control) clears a `progress_mask_d` bit; a global/flag-test/branch script exercises
+  the PC + eval stack end to end with an **R3** jump-taken control; the trigger-toggle
+  opcodes flip a row over the one `trigger_table` owner; and opcode 64 reaches a precise
+  boundary.
+- **Regression** — `cargo test --workspace`, `clippy --workspace -D warnings`,
+  `fmt --check`, `numeric-shape`, `symbols` (513), `originals-verify`, `native-smoke`,
+  `first-ingame-frame` all green.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2510,6 +2624,30 @@ observable result is unchanged for valid inputs.
   faithfully) but applies no cheat. The D26/D29 subsystem-collapse pattern; god-mode staying
   dormant-false is consistent with D36. This is what lets the paused input arm run each tick
   without a boundary panic, so the pause screen works through the live loop.
+- **D45 — the conversation choice Vector is a typed view (increment 29).** Java stores
+  heterogeneous objects in the one `Vector` `HG.a`/`c.a` — a `String` per menu label, a
+  `String[]` per dialogue choice. Rust cannot hold a heterogeneous `Vec`, so the `String[]`
+  elements get a typed view `conversation_choices: Vec<Vec<String>>` and the `String` ones
+  stay `info_lines`. The two are never live at once (a conversation vs a menu screen), so the
+  split is observably safe; it is empty for a choiceless narration line (the headline path).
+  Same necessity as D27's `EntityRef` (Rust cannot express the Java aliasing directly).
+- **D46 — `dialogue_text` modeled via `localized_text` (increment 29).** `c.a:(I)Ljava/lang/String;`
+  decodes a dialogue string from a lazy per-id byte cache for a dialogue-table id (selector
+  1..3), else falls back to `HG.a` (`localized_text`). The lazily-decoded bytes are the SAME
+  `.lng` bytes the eager `language_strings` table already holds decoded, so `dialogue_text(n)`
+  returns `localized_text(g, n)` (with the dialogue path's `"lol :D"` missing-slot sentinel).
+  Observable string identical for a present slot; the lazy Hashtable cache is the eager table.
+- **D47 — the conversation backdrop is collapsed (increment 29).** `c.a:(Graphics,ZZZI)V` — the
+  full-screen decorative frame (an `F[3]` fill, the border sprites 146/138/147, the bevel rects,
+  the speaker portrait, and its `c.m`/`c.a(Z)` reaches) — is collapsed to a documented no-op
+  (`paint_conversation_backdrop`, the D6/D28 subsystem-collapse pattern). Unmodeled HUD chrome
+  whose pixels nothing ported reads; the conversation TEXT + name bar still paint over the world
+  frame beneath, so the dialogue line renders (the headline asserts the line glyphs).
+- **D48 — the dialogue CHOICE subsystem is a boundary (increment 29).** The choice-list mode
+  (`conversation_choice_mode`/`c.B`) — the choice paint `c.s`, the choice-mode scroll/select arms
+  of `c.U`, and the choice-append opcode 49 (`c.f`) — reaches the unported choice-selection
+  subsystem and is a recorded boundary. A choiceless narration line never sets `B` (the headline
+  path), so the reading-mode conversation runs fully. Increment 30 lands the choice list.
 
 ## Verification (this increment)
 
@@ -2573,31 +2711,32 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 28 landed the first OVERLAY SCREENS: the MESSAGE BOX (`c.l`/`c.g` paint,
-`c.a(String,String,II)` open, `c.af` soft-key dismiss) and the PAUSE screen (`c.n`
-overlay paint, `c.I`/`c.a`=m135a enter/resume, the `c.Y` pause-toggle + paused
-cheat-accumulator arms), retiring the `render_frame` pause boundary, both `c.l` paint
-boundaries, and the `af` + pause-toggle + paused-input input boundaries. The pause key
-now works through the live loop (the native host opens pause without a panic).
-**Increment 29 = the DIALOGUE + remaining SCREENS**, in order:
+Increment 29 landed the TRIGGER-SCRIPT INTERPRETER (`run_script_action`, `c.g:([II)V`)
+and the CONVERSATION screen. An armed trigger now executes its byte-script — the control
+flow (wait/jumps/compare), the 5 script globals (33/34/35), the story flags (36/37/38 over
+`progress_mask_d`), the trigger enable/disable (3/4/5), and the dialogue-start (53 speaker
+name + 50 start-conversation). The scrolling conversation (`c.u`/`c.t` paint, the `c.Y` `U`
+handler → `c.H` advance) shows a real `.lng` line and advances to the next. The remaining
+opcodes (entity spawn/despawn, reward, inventory, quest, teleport, choices) are precise
+`script_opcode_boundary`s. An R4 fix consolidated the split `triggers`/`trigger_table` onto
+the one `c.t` owner. **Increment 30 = the SCREENS + the remaining opcodes**, in order:
 
-1. **The DIALOGUE screen + `run_script_action` (`c.g:([II)V`)** — the trigger-script
-   interpreter (the `run_scripts`/`c.L` driver already dispatches to it for an armed slot),
-   the gateway to the story beats; it opens the conversation UI (`in_conversation`, the `c.Y`
-   `U` handler) whose panel is another `draw_text_line`/word-wrap region now that the layout
-   renders.
+1. **The dialogue CHOICE list (D48)** — the choice paint `c.s`, the `c.U` choice-mode
+   scroll/select arms, the choice-append opcode 49 (`c.f`, `c.a(String)`), and the message-box
+   dialogue opcodes 2/41 (with the `menu_action` 103/104/105 resume that re-arms a blocked
+   slot). Completes the conversation UI.
 2. **The INVENTORY / character screens** — the `c.Y` per-screen menu arms
-   (`current_menu_id` 19/21/23/24/25) + `menu_action`'s inventory/container/settings arms, and
-   the deep item panel `c.a:(Graphics,ZZZI)V` (the `"" + w[46]` count, an inc-27 boundary).
-3. **The remaining in-world overlays** — the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`)
-   overlays and the info/map handlers (`c.Y`'s `y()`/`ae`, `info_overlay_open`/`map_overlay_open`).
-   These reuse the message-box / menu-model machinery this increment ports.
-2. **The info-plate LAYOUT builder `c.m:()V`** (`build_info_plate`, an inc-27 boundary): compute
-   `hud_top_margin` + activate region 11 from the plate sprites + `font_metrics`, wired into
-   `finish_build_level` so the overworld banner shows on region entry (its paint is already ported).
-   Pairs with the interaction tooltip `c.j` once the interaction-probe state lands.
-3. **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** selector
-   and **auto-target** (D41), after the screens.
+   (`current_menu_id` 19/21/23/24/25) + `menu_action`'s inventory/container/settings arms, the
+   deep item panel `c.a:(Graphics,ZZZI)V` (the `"" + w[46]` count, an inc-27 boundary), and the
+   script inventory opcodes 64/65/66/67/68/69/70/71/72 (give/take/query over the item table).
+3. **The remaining script opcodes / campaign triggers** — the entity spawn/despawn/move
+   (39/40/42/43/44/47/48/74 over the `q`/`a.d` sim), the map-teleport 45 (thread the clock
+   through `dispatch_trigger` for the immediate inline run), the facing 46 (`a.e`), the reward
+   54/64/65 (shared with the D42 stat-grant front), and the quest table 75/80/81. Each retires a
+   `script_opcode_boundary` as its subsystem lands.
+4. **The info-plate LAYOUT builder `c.m:()V`** (`build_info_plate`, an inc-27 boundary), and
+   **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** +
+   **auto-target** (D41), after the screens.
 
 Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
 (`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC

@@ -807,8 +807,11 @@ pub struct GameCanvas {
     pub active_spells: Vec<Vec<i32>>,
     /// `c.k: [[I` — active script-action slots.
     pub active_scripts: Vec<Vec<i32>>,
-    /// `c.t: [[I` — the trigger/event table.
-    pub triggers: Vec<Vec<i32>>,
+    // NOTE (increment 29, R4): the trigger/event table `c.t: [[I` is owned solely by
+    // [`Self::trigger_table`] (`c.f200t`, filled by `read_placement_triggers`/`a.k`).
+    // A former `triggers` mirror here was never populated by the map load, so
+    // real-map triggers never reached `run_scripts`/`dispatch_trigger`; it is
+    // removed and those consumers now read `trigger_table` — the single Java `c.t`.
 
     // --- input ---
     /// `c.d: [[B` — action→keys table (41 actions).
@@ -978,6 +981,94 @@ pub struct GameCanvas {
     /// Behavioral name (low). Distinct from the `c.g:[[I` def table and the
     /// `c.g:(…)` methods.
     pub boot_about_text: Option<String>,
+
+    // --- trigger-script interpreter (run_script_action / c.g:([II)V) ---
+    // The five script-accessible global variables the interpreter's read/set/add
+    // opcodes (33/34/35) select by index 0..4, plus the `o` gate. Each is a real,
+    // distinct `c` int/bool static (`<clinit>` default 0/false); their exact roles
+    // are unresolved (they are read/written only by the byte-scripts + the paint /
+    // conversation layer), so — per the D21/D24/D26 precedent — they get behavioral
+    // homes here (low confidence, NOT symbols.toml) until a broader review pins them.
+    /// `c.h: I` — script global variable 0. Distinct from `c.h: Z` (map_overlay_open)
+    /// and the boot text `c.g`, same obf letter family.
+    pub script_global_h: i32,
+    /// `c.B: I` — script global variable 1. Distinct from `c.B: Z`.
+    pub script_global_b: i32,
+    /// `c.N: I` — script global variable 2.
+    pub script_global_n: i32,
+    /// `c.ak: I` — script global variable 3.
+    pub script_global_ak: i32,
+    /// `c.A: I` — script global variable 4. Distinct from `c.A: Z`
+    /// ([`Self::pause_key_armed`], jadx `f207A`), same obf letter.
+    pub script_global_a: i32,
+    /// `c.o: Z` — a script gate the interpreter raises on a wait (opcode 1) and at
+    /// script end, and the conversation setup (opcode 50) consults / lowers. Behavioral
+    /// home (low). Distinct from `c.o: I`/`c.o: [I`/`c.o:()V`, same obf letter.
+    pub script_gate_o: bool,
+    /// `c.n: I` — the current conversation speaker's name text id (`localized_text`
+    /// argument), reset to -1 at script end. Distinct from the D36 boolean `c.n`
+    /// (force-flee, modeled as the constant false) and `c.n: [[I`, same obf letter.
+    pub conversation_name_id: i32,
+    /// `c.ah: I` — a script scratch the interpreter's operand-decode writes for the
+    /// LP-training opcode 54 (`ah = pc - 1`, the restart address opcode 55 jumps to).
+    /// Both 54 and 55 are recorded boundaries; the decode write is ported for
+    /// faithful PC bookkeeping. Behavioral home (low).
+    pub script_scratch_ah: i32,
+
+    // --- the CONVERSATION screen (the scrolling dialogue: c.a(II[I) start /
+    //     c.u/c.t paint / the c.Y `U` handler / c.H advance, increment 29). The
+    //     conversation shows a speaker portrait + word-wrapped dialogue line and,
+    //     when the script has offered choices, a selectable list. Opcode 50 opens it
+    //     (blocking its script slot); advancing re-arms the slot so the script runs
+    //     the next line. New owner homes (behavioral, D-note, NOT symbols.toml). ---
+    /// `c.b: [Ljava/lang/String;` — the current dialogue line, `word_wrap`ped to the
+    /// region width. Distinct from `c.b: [[B` (the script pool / placement_blobs),
+    /// `c.b: [[I`, `c.b: I`, `c.b: J`, same obf letter.
+    pub conversation_text: Vec<String>,
+    /// The `String[]` elements of the Java Object-Vector `HG.a`/`c.a` — the dialogue
+    /// CHOICES (each a word-wrapped line block). Java stores heterogeneous objects in
+    /// one `Vector` (a `String` per menu label, a `String[]` per dialogue choice);
+    /// Rust cannot, so this typed view holds the `String[]` elements and
+    /// [`Self::info_lines`](GameShell::info_lines) the `String` ones. The two are
+    /// never live at once (a conversation vs a menu screen). Empty for a choiceless
+    /// narration line — the increment-29 headline path.
+    pub conversation_choices: Vec<Vec<String>>,
+    /// `c.B: Z` — the choice-list mode (`false` = read the line, `true` = pick a
+    /// choice). Distinct from `c.B: I` (script global 1), same obf letter.
+    pub conversation_choice_mode: bool,
+    /// `c.az: I` — the selected choice / scroll line index. `0` for a narration line.
+    /// Distinct from the script-compare static `c.az` read by opcodes 51/55 (same
+    /// obf letter — those opcodes are boundaries this increment).
+    pub conversation_choice_index: i32,
+    /// `c.i: I` — the vertical sub-pixel scroll offset of the text window. Distinct
+    /// from `c.i: Ljava/lang/String;`/`c.i:(…)` methods, same obf letter.
+    pub conversation_scroll_i: i32,
+    /// `c.G: I` — the total pixel height of the scrolled content. Distinct from
+    /// `c.G:()V` (`reset_sprite_caches`), same obf letter.
+    pub conversation_content_height: i32,
+    /// `c.an: I` — the speaker portrait sprite id (opcode 50's first operand).
+    pub conversation_speaker: i32,
+    /// `c.aj: I` / `c.au: I` — the text region's top-left (`compute_conversation_region`,
+    /// `c.r`). `au` distinct from `c.au`(?)/methods.
+    pub conversation_region_x: i32,
+    pub conversation_region_y: i32,
+    /// `c.r: I` — the text region width. Distinct from `c.r: Z` (`info_overlay_open`)
+    /// and `c.r: [[I` (`def_r`), same obf letter.
+    pub conversation_region_w: i32,
+    /// `c.z: I` — the text region (window) height. Distinct from `c.z: [I` (the
+    /// message-box resume slot) and `c.z:()V`, same obf letter.
+    pub conversation_region_h: i32,
+    /// `c.c: [I` — a reference to the owning active-script slot (Java `c = nArray`),
+    /// modeled as the slot index (the row lives in [`Self::active_scripts`], one
+    /// owner, R4). `None` = no conversation. Distinct from the many other `c.c`.
+    pub conversation_slot: Option<usize>,
+    /// `c.b: J` — the earliest wall-clock ms at which a fire press may advance
+    /// (`now + 500`, or `-1` for no delay). Distinct from the other `c.b` members.
+    pub conversation_advance_after: i64,
+    /// `c.b: I` — the interaction mode the conversation setup consults (`== 1` +
+    /// an interaction target derives the speaker name). `0` on the script path.
+    /// Behavioral home (low). Distinct from the other `c.b` members.
+    pub interaction_mode_b: i32,
 }
 
 // ===========================================================================
