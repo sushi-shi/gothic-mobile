@@ -304,6 +304,18 @@ behavior, not absence* — the same class as G-5, but on the RENDER path where
 the divergence is visible garbage vs. an invisible sprite. When porting a
 switch, trace the default's target offset before writing `_ => return`.
 
+**The tile twin (same batch):** the shared tile blit's orientation switch has
+the same drawing default — and its selector is a FOUR-bit map nibble, so
+values 8..15 are real map data, making the divergence reachable from shipped
+content. Fixed in `blit_tile_oriented` alongside `render_tile`'s guard-order
+fix (the page check now precedes the coordinate math; the one remaining
+lenient arm — a still-absent page row — is a RECORDED COMPENSATION for the
+unported map-load marking, not a claim about retail). En route, the
+`build_render_progress` no-op collapse was retired: `c.a:(ZII)V`
+`load_flagged_sprites` is ported whole (compaction, page-order sort, the
+progress ladder, frame-bit loads, index close), so the live build loads its
+marked pages exactly as retail.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
