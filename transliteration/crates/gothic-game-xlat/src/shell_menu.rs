@@ -18,7 +18,7 @@
 //!   the device `Font`);
 //! * the font-MEASURE rows in `measure_menu_height` (same `Font` metrics).
 
-use gothic_jvm::{ishl, ishr, java_div, JavaError};
+use gothic_jvm::{ishl, ishr, java_div, Clock, JavaError};
 
 use crate::game::Game;
 
@@ -835,7 +835,7 @@ pub fn navigate_up(g: &mut Game) {
 /// The action rows (101/105/106/109 → `menu_action`) and the settings-radio row
 /// (102) reach the unported menu-action dispatch (`HG.q:(I)V`) and the context
 /// register — recorded boundaries (D26/increment-8 menu-action path).
-pub fn select_menu_row(g: &mut Game) {
+pub fn select_menu_row(g: &mut Game, clock: &dyn Clock) {
     let cur = g.shell.current_menu_id as i32;
     let length = java_div(g.shell.menus[cur as usize].len() as i32, 4).unwrap();
     if g.shell.menu_selected_index < 0 || g.shell.menu_selected_index >= length {
@@ -852,7 +852,7 @@ pub fn select_menu_row(g: &mut Game) {
             set_menu_state(g, s2); // m27g((int) s2)
         }
         101 | 105 | 106 | 109 => {
-            menu_action(g, s2); // q(s2) — boundary
+            menu_action(g, s2, clock); // q(s2)
         }
         102 => {
             boundary!("select_menu_row: settings-radio toggle (102) — context register + c(s2,1)")
@@ -898,8 +898,24 @@ pub fn menu_back(g: &mut Game) {
 /// inventory / container / dialogue actions, the exit (`2`) — reaches the unported `c`
 /// world/inventory simulation or a screen this increment does not model, so it stays a
 /// precise boundary. Reached only by an action row (101/105/106/109) or a soft key.
-pub fn menu_action(g: &mut Game, i2: i32) {
+pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
     match i2 {
+        // case 14 — USE the selected item (over the one owner). c.d applies the
+        // effect (category 2 = consumable, ported) and adjusts the stack, then the
+        // inventory/container screen rebuilds its list (else pops back).
+        14 => {
+            crate::canvas::use_item(
+                g,
+                g.shell.inventory_category,
+                g.shell.selected_item_ref,
+                clock,
+            ); // c.d(a:I, HG.c)
+            if g.shell.current_menu_id == 19 || g.shell.current_menu_id == 21 {
+                build_menu_strings(g, g.shell.current_menu_id); // a((int) f40a)
+            } else {
+                menu_back(g); // n()
+            }
+        }
         // case 1 — New Game.
         1 => {
             g.shell.game_in_progress = true; // HG.e = true
@@ -924,7 +940,7 @@ pub fn menu_action(g: &mut Game, i2: i32) {
                 g.shell.screen_stack.push(g.shell.menu_selected_index); // HG.a.push(HG.j)
                 set_menu_state(g, 1); // HG.g(1)
             } else {
-                menu_action(g, 1); // HG.q(1) — New Game
+                menu_action(g, 1, clock); // HG.q(1) — New Game
             }
         }
         // case 6 — back one screen.
@@ -1108,7 +1124,7 @@ mod tests {
         g.shell.hud_overlay_active = true;
         g.shell.menu_selected_index = 4;
 
-        menu_action(&mut g, 1);
+        menu_action(&mut g, 1, &gothic_jvm::VirtualClock::new(0));
 
         assert!(g.shell.game_in_progress, "HG.e set");
         assert!(!g.shell.hud_overlay_active, "menu overlay cleared");
@@ -1134,6 +1150,6 @@ mod tests {
         // A non-New-Game arm (Continue / map-change 30) reaches the recorded boundary.
         let mut g = Game::default();
         class_init_all(&mut g);
-        menu_action(&mut g, 30);
+        menu_action(&mut g, 30, &gothic_jvm::VirtualClock::new(0));
     }
 }

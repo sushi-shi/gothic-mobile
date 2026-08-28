@@ -339,3 +339,71 @@ fn inventory_list_builds_paints_navigates_and_use_updates_the_one_owner() {
     open_inventory(&mut g, 2);
     let _ = paint(&mut g);
 }
+
+/// Simulate a fresh action-key edge this tick: set `action_state[row] = 5` so the
+/// next `process_input_actions` sees `is_action(action_id)` fire (the device-key
+/// map + `process_key_edges` are exercised by the menu_input gate; here we inject
+/// the resolved action directly).
+fn fire_action(g: &mut Game, action_id: i32) {
+    let row = gothic_game_xlat::input::action_row_index(g, action_id);
+    assert!(row >= 0, "action {action_id} is not mapped");
+    g.canvas.action_state[row as usize] = 5;
+}
+
+/// THE INPUT-PATH — the real `c.Y` controller drives category nav + USE.
+#[test]
+fn inventory_navigates_and_uses_through_the_c_y_controller() {
+    use gothic_game_xlat::input::process_input_actions;
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    // --- category nav: c.Y RIGHT/LEFT cycle inventory_category --------------------
+    empty_inventory(&mut g);
+    let def_e = g.canvas.def_e.clone();
+    let items = named_items(&mut g, &def_e, 1);
+    assert_eq!(items.len(), 1, "need one named category-0 item");
+    g.canvas.inventory[0][0][4] = items[0].0;
+    g.canvas.inventory[0][0][3] = 64;
+    g.canvas.inventory[0][0][8] = 0;
+    open_inventory(&mut g, 0);
+    assert_eq!(g.shell.inventory_category, 0);
+    fire_action(&mut g, 62); // RIGHT
+    process_input_actions(&mut g, &clock);
+    assert_eq!(
+        g.shell.inventory_category, 1,
+        "c.Y RIGHT did not cycle the inventory category"
+    );
+    fire_action(&mut g, 61); // LEFT
+    process_input_actions(&mut g, &clock);
+    assert_eq!(
+        g.shell.inventory_category, 0,
+        "c.Y LEFT did not cycle the category back"
+    );
+
+    // --- USE through c.Y: press 110 on a category-2 consumable → the stack drops ---
+    let def_r = g.canvas.def_r.clone();
+    // A normal (non-ammo) consumable whose def_r col-3 != 0 so the USE gate passes.
+    let potion = def_r
+        .iter()
+        .position(|r| r[6] != 26 && r[6] != 27 && r[3] != 0)
+        .expect("no non-ammo def_r consumable with col-3 != 0") as i32;
+    empty_inventory(&mut g);
+    g.canvas.inventory[2][0][4] = potion;
+    g.canvas.inventory[2][0][3] = 256; // def_r flag bit
+    g.canvas.inventory[2][0][6] = 5; // stack of 5
+    g.shell.context_register[6] = 1; // test_context(6) → the item actions are enabled
+    open_inventory(&mut g, 2);
+    assert!(
+        g.shell.menu_selected_index >= 0,
+        "the consumable list built no selectable row"
+    );
+    let before = g.canvas.inventory[2][0][6];
+    fire_action(&mut g, 110); // USE
+    process_input_actions(&mut g, &clock);
+    assert_eq!(
+        g.canvas.inventory[2][0][6],
+        before - 1,
+        "c.Y USE (→ HG.q(14) → c.d) did not decrement the stack over the one owner"
+    );
+}
