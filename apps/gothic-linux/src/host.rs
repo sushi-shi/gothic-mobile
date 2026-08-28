@@ -313,10 +313,13 @@ fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
 
     game.canvas.screen_width = W;
     game.canvas.screen_height = H;
-    // Device-runtime metrics the boot's font/canvas init would supply (placeholders
-    // per DEVICE_RUNTIME.md; the menu paint reads (font_metrics[2] >> 16) & 255).
+    // The device fonts the boot's font init (`HG.m2a`) would supply, then the
+    // MEASURED per-font metrics from the ported builder `HG.d` (`build_font_metrics`)
+    // — it renders "(Fg)" with each font over the loaded palette and scans the glyph
+    // box, so text layout uses metrics consistent with the substitute glyph face
+    // (DEVICE_RUNTIME.md), not a hand-picked placeholder.
     game.canvas.fonts = vec![Some(Font::get_default_font()); 3];
-    game.canvas.font_metrics = vec![0, 0, 12 << 16];
+    gothic_game_xlat::shell_text::build_font_metrics(&mut game);
 
     Ok(game)
 }

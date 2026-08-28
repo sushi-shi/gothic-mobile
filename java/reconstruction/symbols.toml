@@ -599,6 +599,18 @@ evidence = "jadx g(int): sums the pixel heights of the menu rows (font-measured 
 confidence = "high"
 [[classes.HG.method]]
 obf = "a"
+descriptor = "(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;"
+semantic = "word_wrap"
+evidence = "jadx HG.java:154: the greedy multi-line line-breaker. Cuts str at the earliest separator in the char[] {\\n, space, ,?-:;/.!}, hard-breaks a token wider than width n, and returns the lines; n2>0 reserves an n2-space indent. Called by draw_text_line's & 32 arm. Ported inc-27."
+confidence = "high"
+[[classes.HG.method]]
+obf = "d"
+descriptor = "()V"
+semantic = "build_font_metrics"
+evidence = "jadx HG.java:415: allocates font_metrics (c.f = new int[3]) and, for each of the three fonts, renders the probe \"(Fg)\" at (7,7) over F[0] in F[3], scans the ink bounding box, and packs [x_off, y_off, line_height] into font_metrics[i] bytes 0/1/2. Called by the boot font init and (in the port) by the host/first_ingame boot. Ported inc-27."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
 descriptor = "()[I"
 semantic = "load_palette"
 evidence = "jadx m1a: reads the /c pack (int count + that many 0xAARRGGBB ints) into the color_palette (c.F) array; swallows a missing/short pack."

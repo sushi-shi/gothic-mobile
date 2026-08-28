@@ -22,6 +22,7 @@ use gothic_game_xlat::canvas::load_master_data;
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::shell_menu::set_menu_state;
 use gothic_game_xlat::shell_paint::{load_palette, paint_menu};
+use gothic_game_xlat::shell_text::word_wrap;
 use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame};
 use gothic_game_xlat::Game;
 
@@ -235,5 +236,71 @@ fn main_menu_label_glyphs_render_in_the_text_colour() {
         text_in_content >= printable_glyphs * 3,
         "only {text_in_content} glyph pixels inside the menu content rect \
          [{lx},{ly} {lw}x{lh}] — text did not land where the labels are"
+    );
+}
+
+/// THE WORD-WRAP HEADLINE (real `_originals`): the ported `HG.a(String,Font,int,
+/// int)` breaks a KNOWN long string (built from the decoded `EN.MAIN.lng` menu
+/// labels) into the lines that fit a chosen pixel width. Asserts the wrap invariant
+/// (every produced line fits the target width) plus width-sensitivity, and is
+/// proven RED by a wrong (too-large) width: at 3× the width the same call yields a
+/// line that overruns the target, so the break math genuinely depends on the width.
+#[test]
+fn word_wrap_breaks_the_real_menu_text_at_the_width() {
+    require_unzip();
+    let jar = baseline_jar();
+    let g = boot_to_main_menu(&jar);
+
+    // A real long string from `_originals`: join the decoded menu labels.
+    let labels: Vec<String> = g
+        .shell
+        .menu_item_strings
+        .as_ref()
+        .map(|rows| rows.iter().flatten().cloned().collect())
+        .unwrap_or_default();
+    let text = labels.join(" ");
+    let font = g.canvas.fonts[2].expect("menu font injected");
+
+    let full = font.string_width(&text);
+    // The longest whitespace/separator token — the width must admit it unbroken.
+    let longest_token = text
+        .split([' ', '\n', ',', '?', '-', ':', ';', '/', '.', '!'])
+        .map(|w| font.string_width(w))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        full > longest_token && longest_token > 0,
+        "the decoded menu text {text:?} is too short/degenerate to wrap"
+    );
+    // A width between the longest token and the whole string forces a break yet
+    // never hard-breaks a token.
+    let width = (full / 2).max(longest_token + font.char_width(' '));
+
+    let lines = word_wrap(&text, font, width, 0);
+    // It wrapped into multiple lines.
+    assert!(
+        lines.len() > 1,
+        "word_wrap did not break {text:?} at width {width} (full {full}): {lines:?}"
+    );
+    // THE EXPECTED-BREAK INVARIANT: every line fits the target width.
+    for line in &lines {
+        assert!(
+            font.string_width(line) <= width,
+            "line {line:?} ({}) overruns the wrap width {width}",
+            font.string_width(line)
+        );
+    }
+    // R3 width-sensitivity: at a width wider than the whole string it is ONE line.
+    let wide = word_wrap(&text, font, full + 100, 0);
+    assert_eq!(wide.len(), 1, "a wide width should not wrap: {wide:?}");
+
+    // R3 RED proof: run the SAME wrap with a WRONG (3×) width, then measure the
+    // lines against the CORRECT target — at least one overruns it. So the assertion
+    // above is load-bearing on the width argument (a wrong width fails it).
+    let wrong = word_wrap(&text, font, width.wrapping_mul(3), 0);
+    let overruns_at_wrong_width = wrong.iter().any(|l| font.string_width(l) > width);
+    assert!(
+        overruns_at_wrong_width,
+        "a 3× width produced no line wider than the target — width is not load-bearing"
     );
 }

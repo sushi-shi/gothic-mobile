@@ -2016,6 +2016,78 @@ evidence. No new symbols — `validate_symbols --check` = **493**.
 - **Regression** — `first_frame`, `menu_input`, `native-smoke`, `first-ingame-frame` stay green
   (the menu now carries label pixels on top of the inc-6 chrome).
 
+## Increment 27 (Phase 3)
+
+**THE TEXT LAYER IS COMPLETE — word-wrap, measured font-metrics, and HUD/info-plate
+text.** Increment 26 made `drawString` paint glyphs and wired the menu labels. This
+increment finishes the text infrastructure so the inc-28 screens can be built: the
+multi-line **word-wrap** (the list/settings/dialogue unblock), the **font-metrics
+builder** (measured, not a placeholder), and the overworld **info-plate** HUD text +
+the HUD **number** (int→string→glyph) rendering over the world frame.
+
+### HG — the text-layout helpers (`shell_text.rs`, new module)
+
+| Source | Semantic | Status | Notes / numeric shape (R8) |
+| --- | --- | --- | --- |
+| `HG.a:(String,Font,I,I)[String` (HG.java:154) | `word_wrap` | ported | The greedy multi-line line-breaker: cut at the earliest separator in `[C a = {\n, space, ,?-:;/.!}`, hard-break a token wider than the width, assemble `new String[n7+1]` via `\n`-split + `trim`; the `n2>0` indent path is ported (unused by the region draw, which passes 0). Faithful over a `Vec<char>` UTF-16-unit proxy with Java `trim` (`<= 0x20`). Retires the `draw_text_line` `& 32` boundary. |
+| `HG.d:()V` (HG.java:415) | `build_font_metrics` | ported | Allocate `font_metrics = new int[3]`; per font render `"(Fg)"` at `(7,7)` over `F[0]` in `F[3]`, `getRGB` the frame, scan for the ink bbox (`n7`/`n8`/`n9`), pad a short ink to the line (`n5`), pack `[7-n7, 7-n8+n5, n9-n8(+2n5)]` into bytes 0/1/2. `(byte)` truncation preserved. Shape uses `idiv` (`% n2` via `n6 - n2*(n6/n2)`) + the mask writes. |
+
+**Wired.** `draw_text_line`'s `& 32` arm now calls `word_wrap(str, fonts[i3], f107f[i2*11+2], 0)`
+then `draw_text_lines` (retires the inc-26 word-wrap boundary). The host/native boot and the
+text/HUD tests call `build_font_metrics` in place of the `[0,0,12<<16]` placeholder, so text
+layout uses **measured** metrics; because the builder and `drawString` share the substitute
+face, the measured `y_off` vertically centres the TOP-anchored ink in the line (aligning the
+inc-26 TOP-anchored placement).
+
+### c — the overworld info-plate HUD (`world_paint.rs`)
+
+| Source | Semantic | Status | Notes |
+| --- | --- | --- | --- |
+| `c.a:(Graphics)V` (c.java:10927) | info-plate paint (`hud_render`) | ported (+2 boundaries) | The plate bevel/fill rects (`F[21]/F[20]/F[19]`) + the level-name TEXT `draw_text_line(location_banner, region 11, font 2)` render; the identity corner sprites (`152`@`(1,1)`, `155`) paint, the two mirrored corners (transforms 2/3) are D38 flips (skipped). Replaces the inc-25 `hud_render` no-op in `render_overworld`. Boundaries: the `Q>=0 && !r && !h` action bar (`hud_action_id` init -1), and the plate LAYOUT builder `c.m:()V` (below). Degenerate on the common frame (`hud_top_margin==0`, region 11 inactive) — no regression. |
+| `c.m:()V` (c.java:10889) | `build_info_plate` | boundary | Sets `location_banner = localized_text(315)` and computes `hud_top_margin` (`c.u`) + activates region 11 (`set_scroll_region_bounds`/`set_font_slot`) from the plate sprite dims + `font_metrics[2]`. One of `finish_build_level`'s ~12 collapsed builders (called from `a.m` @ a.java:422) — recorded, wired when that boundary lands. The headline test drives its ported primitives directly. |
+| `c.j:(Graphics)V` | interaction tooltip | boundary (unchanged) | The bevel box + tooltip text; needs the unmodeled interaction-probe state (`f148b`/`f150i`). Recorded (already guarded in `paint_gameplay_hud`). |
+
+### HUD number (int→string)
+
+The in-world HUD number is `graphics.drawString("" + w[46], …)` — a raw `drawString` of the
+Java decimal string, inside the deep panel `c.a:(Graphics,ZZZI)V` (c.java:3835, a menu-chrome
+boundary), so no reachable common-frame number exists to wire yet. The int→string is the
+standard decimal (`format!`, identical to Java `"" + n`), and the substitute face maps digits
+`0..9`; the headline proves the full int→string→glyph path renders over the world frame through
+the ported region-text chain. The `w[46]` panel stays a recorded boundary.
+
+### `class_init` (R4)
+
+`c.<clinit>: Q = -1` (`hud_action_id`) added — the info-plate action-bar guard reads it; it was
+defaulting `0` and would have falsely fired the (boundary) action bar. Sits with the sibling
+`-1` sentinels (`f148b`/`V`/`f161d`/`f253Q`).
+
+### symbols.toml
+
+`word_wrap` (`HG.a:(LString;LFont;II)[LString;`) and `build_font_metrics` (`HG.d:()V`) added,
+both **high** confidence with the ported evidence. `validate_symbols --check` = **495**.
+
+### Increment 27 verification
+
+- **THE WORD-WRAP HEADLINE (real `_originals`)** `tests/menu_text.rs`
+  `word_wrap_breaks_the_real_menu_text_at_the_width`: boot the real EN.MAIN menu, join the
+  decoded labels, and assert `word_wrap` breaks the string into lines that each FIT the target
+  width (the expected-break invariant) with width-sensitivity (a wide width = one line). **R3**:
+  the same wrap at 3× the width overruns the target, so the break math is load-bearing on the
+  width. Unit tests (`shell_text.rs`) pin the break to expected lines (proven RED by a
+  wrong-width perturbation), the hard-break of an over-wide token, and a newline break.
+- **THE HUD-NUMBER HEADLINE (real `_originals`)** `tests/first_ingame_frame.rs`
+  `a_hud_number_renders_its_digits_over_the_world_frame`: over the constructed map-71 world, the
+  info-plate renders a decimal number (via the ported region-text path + measured
+  `build_font_metrics`) whose digit glyphs land in the top banner strip. **R3**: a control blanks
+  the digits to equal-length spaces (identical layout, zero ink) and gets strictly fewer F[18]
+  pixels — the delta IS the digits; and the frame under the banner is the real world.
+- **`build_font_metrics` unit tests** (`shell_text.rs`): the measured shape for the substitute
+  face (x_off 0, centred y_off within the line, padded height), proven against a perturbation.
+- **Regression** — the full workspace test suite, `native-smoke`, `first-frame`,
+  `first-ingame-frame`, `hud_live`, `numeric-shape`, `symbols`, `originals-verify` all green (the
+  info-plate is inert/degenerate on the common frame; measured metrics keep the menu/HUD pixels).
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2413,26 +2485,27 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 26 landed the bitmap-TEXT layer: `gothic-me`'s `draw_string` now paints a substitute
-5×7 glyph face and the `c.a(String,…)` text chain is ported and wired into the menu label paint,
-so the main-menu labels render real glyphs (retiring D25). **Increment 27 should tackle, in order:**
+Increment 27 finished the TEXT LAYER: the multi-line **word-wrap** (`HG.a`, retiring the
+`draw_text_line` `& 32` boundary), the measured **font-metrics** builder (`HG.d`), and the
+overworld **info-plate** HUD text + the HUD **number** (int→string→glyph) rendering over the world
+frame — so every text region (single- or multi-line) now lays out and paints. Text + wrap render.
+**Increment 28 = the pause / message-box / dialogue / inventory SCREENS** (now that text + wrap
+render), in order:
 
-1. **The remaining TEXT consumers + word-wrap.** The HUD numbers (`drawString(HG.m9a(n),…)` in the
-   in-world paint), the interaction tooltip (`c.j`), and the overworld info-plate (`c.a:(Graphics)V`
-   + the `c.m:()V` plate-metrics builder) all draw through the SAME `drawString` primitive now that
-   it paints — so they need only their (deeper, unported) host paint methods, plus **`HG.d()`**, the
-   font-metrics builder that measures `font_metrics` by rendering "(Fg)" and scanning the pixels (now
-   faithful with real glyphs — currently the tests/host inject a placeholder). Then the multi-line
-   **word-wrap** `HG.a(String,Font,int)` (`HG.java:222`) unblocks the list/measured menu screens
-   (save slots, settings, dialogue) and the `f44c` list content.
-2. **The pause / message-box / dialogue / inventory SCREENS** the `main_loop_tick` input sub-arms and
-   the `c.paint`/`render_world`-tail overlay boundaries reach: `render_frame`'s pause overlay (`c.n`),
-   the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) / message-box (`c.l`) overlays, and `Y`'s
-   `af`/`U`/`B`/`y()`/`ae` handlers + `menu_action`'s Continue/settings/inventory arms — all now able
-   to render their text.
-3. **`run_script_action` (`c.g`)** — the trigger-script interpreter (dialogue/event scripting), the
-   gateway to the story beats; pairs with the dialogue screen. Then **RANGED / armed player combat**
-   (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** selector and **auto-target** (D41).
+1. **The pause / message-box / dialogue / inventory SCREENS** the `main_loop_tick` input sub-arms
+   and the `c.paint`/`render_world`-tail overlay boundaries reach: `render_frame`'s pause overlay
+   (`c.n`), the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) / message-box (`c.l`) overlays, and
+   `Y`'s `af`/`U`/`B`/`y()`/`ae` handlers + `menu_action`'s Continue/settings/inventory arms. Each is
+   a `draw_text_line`/word-wrap region region now that the layout renders — build the screens, then
+   the deep panel `c.a:(Graphics,ZZZI)V` (the `"" + w[46]` count, an inc-27 boundary) lands with the
+   inventory screen. **Sequence the dialogue screen with `run_script_action` (`c.g`)** — the
+   trigger-script interpreter (dialogue/event scripting), the gateway to the story beats.
+2. **The info-plate LAYOUT builder `c.m:()V`** (`build_info_plate`, an inc-27 boundary): compute
+   `hud_top_margin` + activate region 11 from the plate sprites + `font_metrics`, wired into
+   `finish_build_level` so the overworld banner shows on region entry (its paint is already ported).
+   Pairs with the interaction tooltip `c.j` once the interaction-probe state lands.
+3. **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** selector
+   and **auto-target** (D41), after the screens.
 
 Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
 (`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC
