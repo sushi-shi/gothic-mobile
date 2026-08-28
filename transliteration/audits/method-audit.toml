@@ -13,10 +13,10 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 58
-semantic_reviewed_body_count = 58
+reviewed_body_count = 61
+semantic_reviewed_body_count = 61
 semantic_reviewed_helper_count = 0
-total_field_count = 156
+total_field_count = 163
 semantic_reviewed_field_count = 0
 reviewed_rust_only_count = 0
 
@@ -276,7 +276,7 @@ java_method = "g"
 java_descriptor = "([II)V"
 java_item = "run_script_action(int[],int)"
 original_code_sha256 = "d2a9bdb604cc55ffe15aacc30b8fa9bb30369739fc446a72314c9569baf26ad0"
-java_ast_sha256 = "13b84a55d0a378dfde808ba80755fc7696694be05de6c07ee95af459b5b2b0c8"
+java_ast_sha256 = "c1f1f09914dfdf85365423ad4639e7e57059e2bc2698c1e43bab05d4b65a459e"
 classification = "adapted"
 reason = "The trigger byte-script VM, crosswalked arm by arm against the bytecode's two tableswitches (decode at offset 97, dispatch at 1552). Reviewed the register prologue from the slot cells, the blocked-slot ([0]==2) early return, the end-of-script flag, EVERY operand-decode case's exact byte/short/i24 reads (sign-extended baload; the (short) i2s; the i24's 0xFF0000 | sext16 OR), all ported dispatch arms (waits, the six stack-compare jumps, 26->27 fall-through compare, the five script globals, flag test/set/clear, trigger arm/disarm, dialogue/message/travel/teleport/facing, entity spawn/despawn with their sound tails and the seven story-mask suppressors, the 74->42 fall-through with its doubled off-map reposition, entity move/reposition, reward/debit, quest 80/81, marker 75, sound 73, item ops 67/68/69/70/71/72), the consumed->0 loop tail, and the epilogue that persists ONLY registers [3..6] (the stack pointer deliberately not persisted). This crosswalk surfaced G-4 (opcode 81 decoded short+i24 instead of the bytecode's byte+i24 — a script-PC desync; the unit test had been written to the wrong layout) and G-5 (the dispatch default is a silent one-byte no-op in retail, while the Rust catch-all panicked on every unlisted opcode); both fixed, see docs/CROSSWALK_FINDINGS.md. The five real-but-unported opcodes (52/54/55/66/76) are one-sided: their canonical-Java bodies are java-side adaptations and the loud script_opcode_boundary arm is the rust-side adaptation."
 semantic_status = "crosswalked"
@@ -929,7 +929,7 @@ java_method = "Y"
 java_descriptor = "()V"
 java_item = "process_input_actions()"
 original_code_sha256 = "ea83c2eaefb4c16c8f61871fb4da44a1170140f01cf121dd0bbb5beb525528f6"
-java_ast_sha256 = "4fe594ad896defb09b54a08ca290139e750d7167286df95b6a9efbbcb4378c29"
+java_ast_sha256 = "398ef80a1020d127b7ffb33b5b59d9f448dbbf741b89d9d148946df4fe91e995"
 classification = "adapted"
 reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleport and interact guards, the complete movement-intent mapping, the a(95) map-overlay open), and process_key_edges at the end. The five still-unported menu screens (21/24/23/25), the a(50)/a(45)/a(65) deep arms, the three modal handler calls, and the a(95) c.f() call are one-sided: canonical-Java adaptations against the loud input_boundary! macros (now visible nodes, G-12). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/check_cheat_code — a structural split, each fully paired. Verified clean — no new divergence; noted: the a(45)/a(65) teleport arms' callees are all ported now, so those boundaries are retire-able."
 semantic_status = "crosswalked"
@@ -1139,4 +1139,68 @@ operation = [{ semantic = "full-screen clip, the dialog frame, the header line, 
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_message_box", ast_sha256 = "948f2f54f999f54bc4bc8c038a362764b61335cfef7245b28bb758c58a8f7440" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:substitute_spinner_placeholder", ast_sha256 = "801829e695d294a90472b8d12b47e61c7180cc408d38c55b4bfc15dafcef23eb" },
+]
+
+# The level-load task — class `b` (LevelLoadTask), recovered whole.
+
+[[body]]
+java_class = "LevelLoadTask"
+java_raw_class = "b"
+java_method = "a"
+java_descriptor = "(Lc;IIIZ)V"
+java_item = "configure_map_load(GameCanvas,int,int,int,boolean)"
+original_code_sha256 = "348eaf2b2c7a72653f0f56d93cab1bcc99f525a21cba584d83ebd785251a502b"
+java_ast_sha256 = "b19d0dbe4ef98dd2924dd1ecf0e6836fb12b771e8e520691528c489ec7d8f8bf"
+classification = "adapted"
+reason = "Reviewed every ordered field store and the progress reset. The canvas-handle store (this.canvas = the_canvas) is the R4 collapse: run() reaches the peer sub-structs through the one Game owner, so the handle is a java-side adaptation."
+semantic_status = "crosswalked"
+java_node_count = 35
+rust_node_counts = [41]
+operation = [{ semantic = "set map/spawn, clear the deferred op, reset progress", java_node_ranges = [[0, 0], [6, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 40 }] }]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 5]], reason = "this.canvas = the_canvas — the canvas handle collapsed into the one Game owner (R4); the Rust reaches the canvas through Game." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:configure_map_load", ast_sha256 = "26d8bb2128caee7151bf49c4259e00bc50b5c982528701988c18340a95420332" },
+]
+[[body]]
+java_class = "LevelLoadTask"
+java_raw_class = "b"
+java_method = "a"
+java_descriptor = "(Lc;I)V"
+java_item = "configure_deferred_op(GameCanvas,int)"
+original_code_sha256 = "bbf69613de9c660e48520708a41701ce23fe2c4c06b352072aae21b3548e98f4"
+java_ast_sha256 = "19254b693cc826f723de760b75db43846442e187930f1c8c6419b16119dc48a8"
+classification = "adapted"
+reason = "Reviewed every ordered field store and the progress reset; the canvas-handle store is the same R4 collapse as configure_map_load."
+semantic_status = "crosswalked"
+java_node_count = 35
+rust_node_counts = [40]
+operation = [{ semantic = "set the deferred op, clear the map fields, reset progress", java_node_ranges = [[0, 0], [6, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] }]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 5]], reason = "this.canvas = the_canvas — the canvas handle collapsed into the one Game owner (R4)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:configure_deferred_op", ast_sha256 = "658ed050cd6fa528a878cbb3f39533af1012c6727d27661994e488840f5c6799" },
+]
+[[body]]
+java_class = "LevelLoadTask"
+java_raw_class = "b"
+java_method = "run"
+java_descriptor = "()V"
+java_item = "run()"
+original_code_sha256 = "074aa9eef23cbf1ed7ed530a4889e8b726ca9b7a606ff793d6a3d1e98340ae14"
+java_ast_sha256 = "07265ce0fe7a244c5d476384897e2fe6f8f3709a7e39a8b4eea14b35b5bda253"
+classification = "adapted"
+reason = "Reviewed the deferred-op vs load branch, state 3, the saved-spawn unpack computed BEFORE try_load_map (the exact iand/i2s/iand/ishr/i2s widen-narrow order), the try_load_map fallback to load_map(0, saved), the plain load, the combat-vs-region music tail (active_enemy_count > 0 selects sound 2; else the region track — each gated on sound_state != 0 with stop-all first), state 6, and progress 100 on both exits. Thread.yield, the synchronized(load_lock) monitor, and both System.gc calls are single-threaded/host no-ops (java-side adaptations); the canvas receiver on set_state/boot_engine is the R4-collapsed handle. The injected clock reaches request_sound (D9)."
+semantic_status = "crosswalked"
+java_node_count = 157
+rust_node_counts = [212]
+operation = [{ semantic = "the one-shot load: boot branch or state 3 -> map load (saved-spawn fallback) -> music tail -> state 6; progress 100", java_node_ranges = [[0, 21], [35, 79], [84, 156]], rust_node_ranges = [{ target = 0, start = 0, end = 211 }] }]
+adaptation = [
+  { side = "java", java_node_ranges = [[22, 34]], reason = "Thread.yield + the synchronized(load_lock) monitor header + the first System.gc — single-threaded/host no-ops (recorded deviations; the monitor object is a java-only field)." },
+  { side = "java", java_node_ranges = [[80, 83]], reason = "the second System.gc before the saved-spawn fallback — a host no-op (D7)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:run", ast_sha256 = "d637c3b21a6afaa2152c5e4ecc62031f9b001d8e5aaace912cfc8ab00950fe51" },
 ]

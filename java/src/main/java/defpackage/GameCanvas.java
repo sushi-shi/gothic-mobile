@@ -724,7 +724,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     // MAP TELEPORT: fire the type-10 leave triggers inline, configure
                     // the destination load, start the load task, end this script.
                     dispatch_trigger(10, 0, 0, 0, 0, true);
-                    LevelLoadTask.configure_map_load(GameShell.canvas, op1, op2, op3, false);
+                    load_task.configure_map_load(GameShell.canvas, op1, op2, op3, false);
                     new Thread(load_task).start();
                     ended = true;
                     break;
@@ -2011,7 +2011,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     if (is_action(45)) {
                         if (hud_action_id >= 0) {
                             dispatch_trigger(10, 0, 0, 0, 0, true);
-                            LevelLoadTask.configure_map_load(
+                            load_task.configure_map_load(
                                     GameShell.canvas,
                                     hud_action_id,
                                     quest_marker_spawn_x,
@@ -2029,7 +2029,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     if (is_action(65)) {
                         if (hud_action_id >= 0) {
                             dispatch_trigger(10, 0, 0, 0, 0, true);
-                            LevelLoadTask.configure_map_load(
+                            load_task.configure_map_load(
                                     GameShell.canvas,
                                     hud_action_id,
                                     quest_marker_spawn_x,
@@ -2466,6 +2466,16 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:([Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_lines}. NOT YET RECOVERED. */
     public static void draw_text_lines(String[] rows, int region, int font, Graphics graphics) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([String,II,Graphics)V");
+    }
+
+    /** {@code c.i:(I)V} — {@code boot_engine} (instance). NOT YET RECOVERED. */
+    public final void boot_engine(int op) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)V");
+    }
+
+    /** {@code c.g:(I)V} — {@code set_state} (instance): drive the state machine. NOT YET RECOVERED. */
+    public final void set_state(int state) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)V");
     }
 
     /** {@code c.run:()V} — NOT YET RECOVERED. */

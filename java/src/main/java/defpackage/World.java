@@ -138,6 +138,16 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.g:()V");
     }
 
+    /** {@code a.a:(III)Z} — {@code try_load_map}: the generated-map load attempt. NOT YET RECOVERED. */
+    public static boolean try_load_map(int map, int x, int y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(III)Z");
+    }
+
+    /** {@code a.c:(III)V} — {@code load_map}: open + parse + build the map. NOT YET RECOVERED. */
+    public static void load_map(int map, int x, int y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:(III)V");
+    }
+
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */
     public static void alloc_entity_spatial_grid() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:()V");
