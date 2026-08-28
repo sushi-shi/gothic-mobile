@@ -291,9 +291,26 @@ Port bottom-up so a callee is always already ported; consult
   interaction-probe / flip-sprite boundaries). `f175b` is confirmed to be the already-named
   `sprite_meta` (the HUD reads it as a layout table); `f176c` is `sprite_regions`. The overworld
   info-plate (`c.a:(Graphics)V`) is left unnamed/no-op pending its font-layout builder (`c.m:()V`).
-- **`c` scratch/layout fields**: the conversation/message state machine, the
-  quick-item wheel layout ints, and several cursor/scroll ints are unnamed
-  (low value until their screens are ported).
+- **Increment 29 — the trigger-script interpreter + the CONVERSATION screen.** Ten
+  new `c` methods accepted to `symbols.toml` (HIGH), keyed by descriptor: the
+  conversation lifecycle `start_conversation` (`c.a:(II[I)V`), `conversation_advance`
+  (`c.H:()V`), `compute_conversation_region` (`c.r:()V`), `dialogue_text` (`c.a:(I)Ljava/lang/String;`,
+  the DIALOGUE-table lookup that falls back to `localized_text`), the two region setters
+  `set_scroll_region_view` (`c.a:(IIIII)V`, cols 6..9) / `set_scroll_region_pad`
+  (`c.b:(II)V`, col 10); the input `conversation_input` (`c.U:()V`); and the paint
+  `paint_conversation` (`c.u`), `paint_conversation_reading` (`c.t`), `paint_conversation_header`
+  (`c.a:(Graphics,ILjava/lang/String;)V`). The pre-mapped `run_script_action` (`c.g:([II)V`),
+  `run_scripts` (`c.L`), `dispatch_trigger` (`c.a:(IIIIIZ)Z`), and `in_conversation` (`c.q:Z`)
+  are CONFIRMED by the port. `validate_symbols --check` = **513** named members. The
+  script globals (`c.h/B/N/ak/A:I`), the script gate (`c.o:Z`), the speaker-name id
+  (`c.n:I`), and the conversation layout/state fields (`c.b:[String`, `c.B:Z`, `c.i/G/an/aj/au/r/z:I`,
+  `c.c:[I`, `c.az:I`, `c.b:J`) stay **behavioral homes** (D-note, low) — their obf letters are
+  heavily shared; promote them once a broader field review pins them. **R4 fix:** the
+  trigger table `c.t:[[I` had been split into an unpopulated `triggers` mirror + the
+  map-load-filled `trigger_table`; consolidated onto the one owner.
+- **`c` scratch/layout fields**: the quick-item wheel layout ints and several
+  cursor/scroll ints are unnamed (low value until their screens are ported). The
+  conversation/message state machine is now named (increments 28–29).
 - **`c.c: [B` `key_up_state` — re-reviewed, the name HOLDS** (flagged inc 4,
   resolved Phase-3 increment 7): with the input machine ported, the FSM is clear —
   `keyReleased` stamps `10` (released), `keyPressed` stamps `0` (pressed/active),
