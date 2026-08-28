@@ -1,7 +1,10 @@
 package defpackage;
 
+import com.nokia.mid.ui.DirectGraphics;
+import com.nokia.mid.ui.DirectUtils;
 import com.nokia.mid.ui.FullCanvas;
 import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
 
 /**
  * The game engine — obfuscated class {@code c} of the {@code handygames_en_v10}
@@ -2345,6 +2348,369 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.h:(I)V} — the lockpick/consume interact helper (behavioral name). NOT YET RECOVERED. */
     public static void interact_target_h(int entity_index) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)V");
+    }
+
+    // -----------------------------------------------------------------------
+    // The sprite atlas + the frame-draw family (`c.a` overloads).
+    // -----------------------------------------------------------------------
+
+    /** {@code c.a:[[Ljavax/microedition/lcdui/Image;} — per-sprite decoded page images. */
+    public static Image[][] sprite_frames;
+
+    /** {@code c.c:[[S} — per-sprite frame regions: 7 shorts per frame (id, src x/y, w/h, off x/y). */
+    public static short[][] sprite_regions;
+
+    /** {@code c.b:[S} — the sprite meta table: 11 shorts per sprite (page id at +3). */
+    public static short[] sprite_meta;
+
+    /** {@code c.q:I} — the camera X (world pixels). */
+    public static int camera_x;
+
+    /** {@code c.c:I} — the camera Y (world pixels). */
+    public static int camera_y;
+
+    /** {@code c.a:(IIIILjavax/microedition/lcdui/Graphics;)V} — {@code draw_sprite_frame}: the identity blit. */
+    public static void draw_sprite_frame(int x, int y, int sprite, int frame, Graphics graphics) {
+        draw_sprite_frame_transformed(x, y, sprite, 0, frame, 0, graphics);
+    }
+
+    /**
+     * {@code c.b:(IIIIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_sprite_frame_world}: world-space blit, translated by the camera.
+     */
+    public static void draw_sprite_frame_world(
+            int x, int y, int sprite, int i4, int frame, int transform, Graphics graphics) {
+        int screen_x = x - camera_x;
+        int screen_y = y - camera_y;
+        draw_sprite_frame_transformed(screen_x, screen_y, sprite, i4, frame, transform, graphics);
+    }
+
+    /**
+     * {@code c.a:(IIIIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_sprite_frame_transformed}: the transform entry (no shear).
+     */
+    public static void draw_sprite_frame_transformed(
+            int x, int y, int sprite, int i4, int frame, int transform, Graphics graphics) {
+        draw_sprite_frame_impl(x, y, sprite, i4, frame, transform, 0, 0, graphics);
+    }
+
+    /**
+     * {@code c.a:(IIIIIIILjavax/microedition/lcdui/Graphics;)V} — the SHEARED
+     * entry (behavioral name, low): frame index scaled by 4, identity transform,
+     * the direction vector as the shear.
+     */
+    public static void draw_sprite_frame_sheared(
+            int x, int y, int sprite, int i4, int frame, int shear_x, int shear_y, Graphics graphics) {
+        draw_sprite_frame_impl(x, y, sprite, i4, frame << 2, 0, shear_x, shear_y, graphics);
+    }
+
+    /**
+     * {@code c.a:(IIIIIIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_sprite_frame_impl}: the private draw. The guard ladder runs in
+     * exact bytecode order (the {@code sprite_meta} page read happens BEFORE the
+     * sprite bounds check — an out-of-range id is an uncaught AIOOBE, G-13).
+     * Blits by clipping to the frame's destination rectangle and drawing the
+     * whole atlas so only the frame's source shows, per the Nokia manipulation:
+     * transform 2 takes the mirrored-destination block; 0/1/3 keep the common
+     * destination with mirror manipulations; 4-7 transpose (the w/h swap); an
+     * out-of-range transform falls through the switch with zero offsets and
+     * manipulation 0 and STILL DRAWS (G-14). A non-zero shear vector selects a
+     * facing-rotated frame and paints per-line 1px strips.
+     */
+    private static void draw_sprite_frame_impl(
+            int x,
+            int y,
+            int sprite,
+            int i4,
+            int frame,
+            int transform,
+            int shear_x,
+            int shear_y,
+            Graphics graphics) {
+        int stride = frame * 7;
+        if (sprite_regions == null) {
+            return;
+        }
+        if (sprite_meta == null) {
+            return;
+        }
+        if (sprite_meta[sprite * 11 + 3] == -1) {
+            return;
+        }
+        if (sprite < 0 || sprite >= sprite_regions.length) {
+            return;
+        }
+        if (sprite_regions[sprite] == null) {
+            return;
+        }
+        if (stride < 0 || stride >= sprite_regions[sprite].length) {
+            return;
+        }
+        if (sprite_frames[sprite][0] == null) {
+            return;
+        }
+        if (shear_x == 0 && shear_y == 0) {
+            switch (transform) {
+                case 2: {
+                    DirectGraphics direct = graphics instanceof DirectGraphics
+                            ? (DirectGraphics) graphics
+                            : DirectUtils.getDirectGraphics(graphics);
+                    int src_x = sprite_regions[sprite][stride + 1];
+                    int src_y = sprite_regions[sprite][stride + 2];
+                    int clip_x = graphics.getClipX();
+                    int clip_y = graphics.getClipY();
+                    int clip_w = graphics.getClipWidth();
+                    int clip_h = graphics.getClipHeight();
+                    int manip = 0;
+                    int off_u = 0;
+                    int off_v = 0;
+                    int dest_x = x - sprite_regions[sprite][stride + 3]
+                            - sprite_regions[sprite][stride + 5];
+                    int dest_y = y + sprite_regions[sprite][stride + 6];
+                    int img_w = sprite_frames[sprite][0].getWidth();
+                    int img_h = sprite_frames[sprite][0].getHeight();
+                    short w = sprite_regions[sprite][stride + 3];
+                    short h = sprite_regions[sprite][stride + 4];
+                    switch (transform) {
+                        case 0: {
+                            off_u = -src_x;
+                            off_v = -src_y;
+                            break;
+                        }
+                        case 5: {
+                            off_u = -(img_h - src_y - h);
+                            off_v = -src_x;
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 270;
+                            break;
+                        }
+                        case 3: {
+                            off_u = -(img_w - src_x - w);
+                            off_v = -(img_h - src_y - h);
+                            manip = 180;
+                            break;
+                        }
+                        case 6: {
+                            off_u = -src_y;
+                            off_v = -(img_w - src_x - w);
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 90;
+                            break;
+                        }
+                        case 2: {
+                            off_u = -(img_w - src_x - w);
+                            off_v = -src_y;
+                            manip = 8192;
+                            break;
+                        }
+                        case 7: {
+                            off_u = -(img_h - src_y - h);
+                            off_v = -(img_w - src_x - w);
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 16654;
+                            break;
+                        }
+                        case 1: {
+                            off_u = -src_x;
+                            off_v = -(img_h - src_y - h);
+                            manip = 8372;
+                            break;
+                        }
+                        case 4: {
+                            off_u = -src_y;
+                            off_v = -src_x;
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 16474;
+                        }
+                    }
+                    graphics.clipRect(dest_x, dest_y, w, h);
+                    direct.drawImage(
+                            sprite_frames[sprite][0],
+                            x - sprite_regions[sprite][stride + 3]
+                                    - sprite_regions[sprite][stride + 5]
+                                    + off_u,
+                            y + sprite_regions[sprite][stride + 6] + off_v,
+                            20,
+                            manip);
+                    graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+                    return;
+                }
+            }
+            DirectGraphics direct = graphics instanceof DirectGraphics
+                    ? (DirectGraphics) graphics
+                    : DirectUtils.getDirectGraphics(graphics);
+            int src_x = sprite_regions[sprite][stride + 1];
+            int src_y = sprite_regions[sprite][stride + 2];
+            int clip_x = graphics.getClipX();
+            int clip_y = graphics.getClipY();
+            int clip_w = graphics.getClipWidth();
+            int clip_h = graphics.getClipHeight();
+            int manip = 0;
+            int off_u = 0;
+            int off_v = 0;
+            int dest_x = x + sprite_regions[sprite][stride + 5];
+            int dest_y = y + sprite_regions[sprite][stride + 6];
+            int img_w = sprite_frames[sprite][0].getWidth();
+            int img_h = sprite_frames[sprite][0].getHeight();
+            short w = sprite_regions[sprite][stride + 3];
+            short h = sprite_regions[sprite][stride + 4];
+            switch (transform) {
+                case 0: {
+                    off_u = -src_x;
+                    off_v = -src_y;
+                    break;
+                }
+                case 5: {
+                    off_u = -(img_h - src_y - h);
+                    off_v = -src_x;
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 270;
+                    break;
+                }
+                case 3: {
+                    off_u = -(img_w - src_x - w);
+                    off_v = -(img_h - src_y - h);
+                    manip = 180;
+                    break;
+                }
+                case 6: {
+                    off_u = -src_y;
+                    off_v = -(img_w - src_x - w);
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 90;
+                    break;
+                }
+                case 2: {
+                    off_u = -(img_w - src_x - w);
+                    off_v = -src_y;
+                    manip = 8192;
+                    break;
+                }
+                case 7: {
+                    off_u = -(img_h - src_y - h);
+                    off_v = -(img_w - src_x - w);
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 16654;
+                    break;
+                }
+                case 1: {
+                    off_u = -src_x;
+                    off_v = -(img_h - src_y - h);
+                    manip = 8372;
+                    break;
+                }
+                case 4: {
+                    off_u = -src_y;
+                    off_v = -src_x;
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 16474;
+                }
+            }
+            graphics.clipRect(dest_x, dest_y, w, h);
+            direct.drawImage(
+                    sprite_frames[sprite][0],
+                    x + sprite_regions[sprite][stride + 5] + off_u,
+                    y + sprite_regions[sprite][stride + 6] + off_v,
+                    20,
+                    manip);
+            graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+            return;
+        }
+        int frame_w = sprite_regions[sprite][stride + 3];
+        int frame_h = sprite_regions[sprite][stride + 4];
+        if ((stride += facing(shear_x, shear_y) * 7) < 0
+                || stride >= sprite_regions[sprite].length) {
+            return;
+        }
+        if (iabs(shear_x) > iabs(shear_y)) {
+            int span = frame_w * shear_y / shear_x;
+            for (int i = 0; i < frame_w; ++i) {
+                int drift = i * shear_y / shear_x - (span >> 1);
+                DirectGraphics direct = graphics instanceof DirectGraphics
+                        ? (DirectGraphics) graphics
+                        : DirectUtils.getDirectGraphics(graphics);
+                int col_x = sprite_regions[sprite][stride + 1] + i;
+                short col_y = sprite_regions[sprite][stride + 2];
+                int clip_x = graphics.getClipX();
+                int clip_y = graphics.getClipY();
+                int clip_w = graphics.getClipWidth();
+                int clip_h = graphics.getClipHeight();
+                int off_u = 0;
+                int off_v = 0;
+                int dest_x = x + i - (frame_w >> 1);
+                int dest_y = y + drift - (frame_h >> 1);
+                sprite_frames[sprite][0].getWidth();
+                sprite_frames[sprite][0].getHeight();
+                short strip_h = sprite_regions[sprite][stride + 4];
+                off_u = -col_x;
+                off_v = -col_y;
+                graphics.clipRect(dest_x, dest_y, 1, strip_h);
+                direct.drawImage(
+                        sprite_frames[sprite][0],
+                        x + i - (frame_w >> 1) + off_u,
+                        y + drift - (frame_h >> 1) + off_v,
+                        20,
+                        0);
+                graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+            }
+        } else {
+            int span = frame_h * shear_x / shear_y;
+            for (int i = 0; i < frame_h; ++i) {
+                int drift = i * shear_x / shear_y - (span >> 1);
+                DirectGraphics direct = graphics instanceof DirectGraphics
+                        ? (DirectGraphics) graphics
+                        : DirectUtils.getDirectGraphics(graphics);
+                short row_x = sprite_regions[sprite][stride + 1];
+                int row_y = sprite_regions[sprite][stride + 2] + i;
+                int clip_x = graphics.getClipX();
+                int clip_y = graphics.getClipY();
+                int clip_w = graphics.getClipWidth();
+                int clip_h = graphics.getClipHeight();
+                int off_u = 0;
+                int off_v = 0;
+                int dest_x = x + drift - (frame_w >> 1);
+                int dest_y = y + i - (frame_h >> 1);
+                sprite_frames[sprite][0].getWidth();
+                sprite_frames[sprite][0].getHeight();
+                short strip_w = sprite_regions[sprite][stride + 3];
+                off_u = -row_x;
+                off_v = -row_y;
+                graphics.clipRect(dest_x, dest_y, strip_w, 1);
+                direct.drawImage(
+                        sprite_frames[sprite][0],
+                        x + drift - (frame_w >> 1) + off_u,
+                        y + i - (frame_h >> 1) + off_v,
+                        20,
+                        0);
+                graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+            }
+        }
+    }
+
+    /** {@code c.a:(I)I} — {@code iabs}: {@code n > 0 ? n : -n}. NOT YET RECOVERED. */
+    public static int iabs(int n) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)I");
+    }
+
+    /** {@code c.b:(II)I} — {@code facing}: direction vector to facing index. NOT YET RECOVERED. */
+    public static int facing(int dx, int dy) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)I");
     }
 
     // -----------------------------------------------------------------------

@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 61
-semantic_reviewed_body_count = 61
+reviewed_body_count = 65
+semantic_reviewed_body_count = 65
 semantic_reviewed_helper_count = 0
-total_field_count = 163
-semantic_reviewed_field_count = 142
+total_field_count = 168
+semantic_reviewed_field_count = 147
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1336,11 +1336,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 84
+java_count = 89
 rust_count = 165
-java_inventory_sha256 = "828f9ad0815484003db1f0cf13cd226991979753cfd10e455cbab78c911578ab"
+java_inventory_sha256 = "bc3277c5310c579064c253213b31b0fbc8c76be6b3d82ea9db94e614c48cc1bc"
 rust_inventory_sha256 = "ed013e9e59710d2638d9c677c1138cb33609b0d2383df063a27932ecf012d9fb"
-reason = "70 of the 84 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames to the pre-existing Rust spellings — a recorded naming misalignment against symbols.toml). The 14 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface (render/camera/conversation/message-box/combat owners) plus host homes — ratcheted until their canonical Java lands. The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation); every observed conversion is enumerated and both complete inventories are hash-locked."
+reason = "75 of the 89 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames to the pre-existing Rust spellings — a recorded naming misalignment against symbols.toml, N-1). The 14 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface (render/camera/conversation/message-box/combat owners) plus host homes — ratcheted until their canonical Java lands. The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas tables map with their exact short/Image nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1371,8 +1371,6 @@ rust_only = [
   "cache_rows",
   "camera_target_x",
   "camera_target_y",
-  "camera_x",
-  "camera_y",
   "color_palette",
   "container_contents",
   "conversation_advance_after",
@@ -1442,11 +1440,8 @@ rust_only = [
   "spinner_max",
   "spinner_min",
   "splash_image",
-  "sprite_frames",
   "sprite_index_stream",
   "sprite_load_flags",
-  "sprite_meta",
-  "sprite_regions",
   "table_j",
   "table_o",
   "table_v",
@@ -1457,6 +1452,7 @@ rust_only = [
 ]
 type_override = { enemies_killed_mask = "Vec<i32>", level_bitmask_j = "Vec<i32>", level_bitmask_k = "Vec<i32>", level_bitmask_m = "Vec<i32>", level_bitmask_n = "Vec<i32>", level_bitmask_o = "Vec<i32>", level_bitmask_p = "Vec<i32>", level_bitmask_t = "Vec<i32>", player_state = "Vec<i32>", progress_mask_D = "Vec<i32>", tile_render = "Vec<i32>" }
 type_map = [
+  { java = "Image[][]", rust = "Vec<Option<Vec<Option<gothic_me::Image>>>>" },
   { java = "String", rust = "String" },
   { java = "String[]", rust = "Vec<String>" },
   { java = "boolean", rust = "bool" },
@@ -1467,6 +1463,8 @@ type_map = [
   { java = "int[][]", rust = "Vec<Vec<i32>>" },
   { java = "int[][][]", rust = "Vec<Vec<Vec<i32>>>" },
   { java = "long", rust = "i64" },
+  { java = "short[]", rust = "Vec<i16>" },
+  { java = "short[][]", rust = "Vec<Option<Vec<i16>>>" },
 ]
 
 [[declaration_group]]
@@ -1512,4 +1510,85 @@ type_map = [
   { java = "boolean", rust = "bool" },
   { java = "int", rust = "i32" },
   { java = "int[][]", rust = "Vec<EntityRef>" },
+]
+
+# ===========================================================================
+# The sprite frame-draw family — class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIIILjavax/microedition/lcdui/Graphics;)V"
+java_item = "draw_sprite_frame(int,int,int,int,Graphics)"
+original_code_sha256 = "8a28405c2649442150448fddcfeda91088884f9e4f09a29ef3c60e00a509d83b"
+java_ast_sha256 = "41efeb55a16cac9734c66df592bd94e00750f729e20b16d0a984a54bd75b693f"
+classification = "adapted"
+reason = "Reviewed the identity forward (i5=0, transform=0) into the transform entry; the Rust forwards straight to the shared draw with the same zeros."
+semantic_status = "crosswalked"
+java_node_count = 11
+rust_node_counts = [20]
+operation = [{ semantic = "the 5-arg identity forward", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite_frame", ast_sha256 = "b09b324794e7d9e2f8a7691749e057e73c17bafc11d1c6afa5ec962da5f496e6" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(IIIIIILjavax/microedition/lcdui/Graphics;)V"
+java_item = "draw_sprite_frame_world(int,int,int,int,int,int,Graphics)"
+original_code_sha256 = "cb39138a9a6e9598863062ae022e34cd51d9907160878031f91ee75f3dbd3632"
+java_ast_sha256 = "dfd481f953ae3ea6cc79c1c6ae0105b6d8af00ff6e990f3f5838bfb5a2f56410"
+classification = "adapted"
+reason = "Reviewed the two camera subtractions (world -> screen) and the forward; the Rust subtracts the same camera_x/camera_y owners and forwards with i8=i9=0 (the Java path via the 6-int entry)."
+semantic_status = "crosswalked"
+java_node_count = 23
+rust_node_counts = [32]
+operation = [{ semantic = "translate world coordinates by the camera and forward", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite_frame_world", ast_sha256 = "80b5256b8031ee1a7daf733b36b482392b3265d82307f2f5a5b45bd09bc0e886" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIIIIILjavax/microedition/lcdui/Graphics;)V"
+java_item = "draw_sprite_frame_transformed(int,int,int,int,int,int,Graphics)"
+original_code_sha256 = "3812b8aec42cbb12caf1fa86385bb08aed55fffbb94d6b4e1725f7fff14f0546"
+java_ast_sha256 = "b6207cbf688934437da4ff622bce86c22005ae493e2b887fa220c8040077fe01"
+classification = "adapted"
+reason = "Reviewed the plain forward with zero shear into the private draw."
+semantic_status = "crosswalked"
+java_node_count = 13
+rust_node_counts = [22]
+operation = [{ semantic = "the transform entry: forward with zero shear", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite_frame_t", ast_sha256 = "21478c87288d1715c11af6f98285b59043a4f622eb09000fd6ad9bdff3d6161c" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIIIIIIILjavax/microedition/lcdui/Graphics;)V"
+java_item = "draw_sprite_frame_impl(int,int,int,int,int,int,int,int,Graphics)"
+original_code_sha256 = "fecfc3136b8c5c7c7fe358b79691e0d299c001a02896e952360ace407f4a7d6d"
+java_ast_sha256 = "a3cb0bebbcda36e1958bf9058d6a410811375b308d5c0c86a605d513865f3933"
+classification = "adapted"
+reason = "The shared sprite blit, crosswalked against the bytecode: the guard ladder in EXACT order (the sprite_meta page saload before the bounds check — an out-of-range id is retail's uncaught AIOOBE; finding G-13, the port had coalesced it into silent safe-gets), the shear gate, the transform-2 mirrored-destination block versus the common block, every switch arm's offset/manip/swap math (0 identity, 1/2/3 mirrors 8372/8192/180, 4-7 transposes 16474/270/90/16654 with the w/h swap), the DRAWING default (no returning default in the tableswitch — offsets and manip stay 0 and the tail still clips and draws the atlas corner; finding G-14, the port painted nothing), and the clip/blit/restore tail (duplicated per destination block in Java, shared in Rust; the DirectGraphics acquisition is the host blit dispatch, R9). Both findings carry red-first regression tests in tests/sprite_flip.rs. The per-line shear painter is a documented boundary: unreachable from every ported call site (its only caller is the un-ported sheared wrapper)."
+semantic_status = "crosswalked"
+java_node_count = 1405
+rust_node_counts = [639]
+operation = [
+  { semantic = "the guard ladder in bytecode order plus the shear gate (the port previously reordered/coalesced it — G-13)", java_node_ranges = [[0, 89]], rust_node_ranges = [{ target = 0, start = 0, end = 121 }] },
+  { semantic = "the transform dispatch: the frame/atlas reads, the mirrored (case 2) vs common destination, every live switch arm's offset/manipulation/swap, and the drawing default (G-14)", java_node_ranges = [[90, 240], [353, 375], [526, 890]], rust_node_ranges = [{ target = 0, start = 122, end = 545 }] },
+  { semantic = "the clip / whole-atlas blit / clip-restore tail — duplicated per destination block in Java, shared in Rust (the DirectGraphics manipulation is the host blit, R9)", java_node_ranges = [[469, 525], [891, 939]], rust_node_ranges = [{ target = 0, start = 546, end = 638 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[241, 352], [376, 468]], reason = "the mirrored-destination block's duplicated inner switch: every non-2 arm is dead (this block only runs when transform == 2) — kept from the original structure, no Rust counterpart by construction." },
+  { side = "java", java_node_ranges = [[940, 1404]], reason = "the per-line SHEAR painter (facing-rotated frame + 1px strip blits): a documented boundary — its only caller is the un-ported sheared wrapper, so no ported call site reaches it; the Rust returns at the shear gate." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite", ast_sha256 = "4c0f3edb2e9b2901868d1ba04cc23950030f17ce6cf3e20735f3c26cc82cb48b" },
 ]
