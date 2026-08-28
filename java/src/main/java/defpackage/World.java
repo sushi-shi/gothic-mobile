@@ -41,6 +41,15 @@ public final class World {
     /** {@code a.b:[[I} — the level tile map. */
     public static int[][] tile_map;
 
+    /** {@code a.i:I} — the tile cell width (pixels). */
+    public static int tile_cell_width;
+
+    /** {@code a.p:I} — the tile cell height (pixels). */
+    public static int tile_cell_height;
+
+    /** {@code a.b:I} — the animated-tile page column (behavioral name, low). */
+    public static int animated_page_column_b;
+
     /**
      * {@code a.c:(II)V} — {@code build_level}: the level-build driver. Steps the
      * loading-bar percent and runs the {@code c.*}/{@code a.*} builders in the

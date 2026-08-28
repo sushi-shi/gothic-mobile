@@ -1,5 +1,6 @@
 package defpackage;
 
+import java.io.DataInputStream;
 import com.nokia.mid.ui.DirectGraphics;
 import com.nokia.mid.ui.DirectUtils;
 import com.nokia.mid.ui.FullCanvas;
@@ -1388,11 +1389,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()V");
     }
 
-    /** {@code c.a:(ZII)V} — {@code load_flagged_sprites}: the staged sprite load. */
-    public static void load_flagged_sprites(boolean flagged, int from_percent, int to_percent) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(ZII)V");
-    }
-
     /** {@code c.m:()V} — particle-FX table init (behavioral name, low). */
     public static void build_particles() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
@@ -2711,6 +2707,305 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:(II)I} — {@code facing}: direction vector to facing index. NOT YET RECOVERED. */
     public static int facing(int dx, int dy) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)I");
+    }
+
+    // -----------------------------------------------------------------------
+    // Text drawing, the elevated-tile painter, and the staged sprite load.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.f:[I} — per-font packed metrics (pen dx/dy in bytes 0/1, line height in byte 2). */
+    public static int[] font_metrics;
+
+    /** {@code c.f:[S} — the scroll-region table: 11 shorts per region (rect, flags, content box, pad). */
+    public static short[] scroll_region_table;
+
+    /** {@code c.j:[I} — per-sprite load-request flags (bit 0 = requested; bits 1-15 = frames). */
+    public static int[] sprite_load_flags;
+
+    /** {@code c.a:Ljava/io/DataInputStream;} — the open {@code /i} sprite index, null when closed. */
+    public static DataInputStream sprite_index_stream;
+
+    /**
+     * {@code c.a:(Ljava/lang/String;IIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_string_clipped}. Draw one line at {@code (x, y)} in region
+     * {@code region} with font {@code font}: apply the font's packed pen offset,
+     * clip to the region rectangle (contracted against the content box when the
+     * wrap flag 256 is set), then draw — plain, drop-shadowed (512), or fully
+     * outlined (128).
+     */
+    public static void draw_string_clipped(
+            String text, int x, int y, int region, int font, Graphics graphics) {
+        int saved_color;
+        boolean drop_shadow;
+        x += (byte) (font_metrics[font] & 0xFF);
+        y += (byte) (font_metrics[font] >> 8 & 0xFF);
+        short flags = scroll_region_table[region * 11 + 4];
+        int clip_x = scroll_region_table[region * 11 + 0];
+        short clip_y = scroll_region_table[region * 11 + 1];
+        int clip_w = scroll_region_table[region * 11 + 2];
+        int clip_h = scroll_region_table[region * 11 + 3];
+        boolean wrap = (flags & 0x100) == 256;
+        boolean outline = (flags & 0x80) == 128;
+        boolean shadow = drop_shadow = (flags & 0x200) == 512;
+        if (wrap) {
+            saved_color = scroll_region_table[region * 11 + 6];
+            short content_y = scroll_region_table[region * 11 + 7];
+            int content_right = saved_color + scroll_region_table[region * 11 + 8];
+            int content_bottom = content_y + scroll_region_table[region * 11 + 9];
+            int clip_right = clip_x + clip_w;
+            int clip_bottom = clip_y + clip_h;
+            if (clip_x < saved_color) {
+                clip_x = saved_color;
+            }
+            if (clip_y < content_y) {
+                clip_y = content_y;
+            }
+            if (clip_right > content_right) {
+                clip_w = content_right - clip_x;
+            }
+            if (clip_bottom > content_bottom) {
+                clip_h = content_bottom - clip_y;
+            }
+        }
+        if (clip_w <= 0 || clip_h <= 0) {
+            return;
+        }
+        graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+        if (outline) {
+            saved_color = graphics.getColor();
+            graphics.setColor(3);
+            graphics.drawString(text, x + 2, y + 1, 20);
+            graphics.drawString(text, x + 2, y, 20);
+            graphics.drawString(text, x + 2, y - 1, 20);
+            graphics.drawString(text, x + 1, y + 1, 20);
+            graphics.drawString(text, x + 1, y - 1, 20);
+            graphics.drawString(text, x, y + 1, 20);
+            graphics.drawString(text, x, y, 20);
+            graphics.drawString(text, x, y - 1, 20);
+            graphics.setColor(saved_color);
+            graphics.drawString(text, x + 1, y, 20);
+            return;
+        }
+        if (shadow) {
+            saved_color = graphics.getColor();
+            graphics.setColor(3);
+            graphics.drawString(text, x + 2, y + 1, 20);
+            graphics.setColor(saved_color);
+            graphics.drawString(text, x + 1, y, 20);
+            return;
+        }
+        graphics.drawString(text, x + 1, y, 20);
+    }
+
+    /**
+     * {@code c.a:(IIILjavax/microedition/lcdui/Graphics;)V} — {@code render_tile}.
+     * Draw one raised tile cell of layer {@code layer} (0 = low word / 1 = high
+     * word of the level origin) at grid {@code (col, row)}, camera-offset,
+     * straight to the screen, in the cell's 4-bit orientation. The orientation
+     * switch has NO returning default: nibbles 8..15 draw the page corner
+     * (G-14); the page is checked before any coordinate math (G-13 family).
+     */
+    public static void render_tile(int col, int row, int layer, Graphics graphics) {
+        short page_sprite;
+        switch (layer) {
+            case 0: {
+                page_sprite = (short) (World.level_origin_id & 0xFFFF);
+                break;
+            }
+            case 1: {
+                page_sprite = (short) ((World.level_origin_id & 0xFFFF0000) >> 16);
+                break;
+            }
+            default: {
+                return;
+            }
+        }
+        int page_col = 0;
+        if (sprite_meta[page_sprite * 11 + 4] == 5) {
+            page_col = World.animated_page_column_b;
+        }
+        if (sprite_frames[page_sprite][page_col] == null) {
+            return;
+        }
+        int dest_x = col * World.tile_cell_width - camera_x;
+        int dest_y = row * World.tile_cell_height - camera_y;
+        byte cell = (byte) (World.tile_map[row][col] >> (layer << 4) & 0xFF);
+        byte orient = (byte) (World.tile_map[row][col] >> 8 + (layer << 4) & 0xF);
+        if (cell >= 0) {
+            short atlas_cols = sprite_meta[page_sprite * 11 + 5];
+            short atlas_rows = sprite_meta[page_sprite * 11 + 6];
+            int src_x = cell % atlas_cols * World.tile_cell_width;
+            int src_y = cell / atlas_cols % atlas_rows * World.tile_cell_height;
+            DirectGraphics direct = graphics instanceof DirectGraphics
+                    ? (DirectGraphics) graphics
+                    : DirectUtils.getDirectGraphics(graphics);
+            int u = src_x;
+            int v = src_y;
+            int clip_x = graphics.getClipX();
+            int clip_y = graphics.getClipY();
+            int clip_w = graphics.getClipWidth();
+            int clip_h = graphics.getClipHeight();
+            int manip = 0;
+            int off_u = 0;
+            int off_v = 0;
+            int dx = dest_x;
+            int dy = dest_y;
+            int img_w = sprite_frames[page_sprite][page_col].getWidth();
+            int img_h = sprite_frames[page_sprite][page_col].getHeight();
+            int tw = World.tile_cell_width;
+            int th = World.tile_cell_height;
+            switch (orient) {
+                case 0: {
+                    off_u = -u;
+                    off_v = -v;
+                    break;
+                }
+                case 5: {
+                    off_u = -(img_h - v - th);
+                    off_v = -u;
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 270;
+                    break;
+                }
+                case 3: {
+                    off_u = -(img_w - u - tw);
+                    off_v = -(img_h - v - th);
+                    manip = 180;
+                    break;
+                }
+                case 6: {
+                    off_u = -v;
+                    off_v = -(img_w - u - tw);
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 90;
+                    break;
+                }
+                case 2: {
+                    off_u = -(img_w - u - tw);
+                    off_v = -v;
+                    manip = 8192;
+                    break;
+                }
+                case 7: {
+                    off_u = -(img_h - v - th);
+                    off_v = -(img_w - u - tw);
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 16654;
+                    break;
+                }
+                case 1: {
+                    off_u = -u;
+                    off_v = -(img_h - v - th);
+                    manip = 8372;
+                    break;
+                }
+                case 4: {
+                    off_u = -v;
+                    off_v = -u;
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 16474;
+                }
+            }
+            graphics.clipRect(dx, dy, tw, th);
+            direct.drawImage(sprite_frames[page_sprite][page_col], dest_x + off_u, dest_y + off_v, 20, manip);
+            graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+        }
+    }
+
+    /**
+     * {@code c.a:(ZII)V} — {@code load_flagged_sprites}: the staged sprite load.
+     * Compact the requested sprites to the front of the flag table (packing each
+     * sprite id into the high 16 bits), insertion-sort the run by page id so the
+     * pack streams in order, ensure the {@code /i} index is open, load every
+     * flagged frame of every requested sprite (stepping the load bar across
+     * {@code [from, to)} when {@code show_progress}), close the index, and clear
+     * every flag.
+     */
+    public static void load_flagged_sprites(boolean show_progress, int from, int to) {
+        int scratch;
+        int page;
+        int bit;
+        int i;
+        int count = 0;
+        int done = 0;
+        for (i = 0; i < 273; ++i) {
+            if ((sprite_load_flags[i] & 1) == 0) continue;
+            sprite_load_flags[i] = sprite_load_flags[i] & 0xFFFF;
+            sprite_load_flags[i] = sprite_load_flags[i] | (short) i << 16 & 0xFFFF0000;
+            sprite_load_flags[count++] = sprite_load_flags[i];
+        }
+        i = 1;
+        while (true) {
+            if (i == 0) {
+                ++i;
+                continue;
+            }
+            if (i >= count) break;
+            page = sprite_meta[(short) ((sprite_load_flags[i] & 0xFFFF0000) >> 16) * 11 + 3];
+            bit = sprite_meta[(short) ((sprite_load_flags[i - 1] & 0xFFFF0000) >> 16) * 11 + 3];
+            if (page < bit) {
+                scratch = sprite_load_flags[i];
+                sprite_load_flags[i] = sprite_load_flags[i - 1];
+                sprite_load_flags[i - 1] = scratch;
+                --i;
+                continue;
+            }
+            ++i;
+        }
+        ensure_sprite_index_open();
+        for (page = 0; page < count; ++page) {
+            bit = (sprite_load_flags[page] & 0xFFFF0000) >> 16;
+            if (show_progress) {
+                LevelLoadTask.PROGRESS_PERCENT = (to - from) * done / count + from;
+            }
+            for (scratch = 0; scratch < 15; ++scratch) {
+                if ((sprite_load_flags[page] & 1 << 1 + scratch) == 0) continue;
+                load_sprite_frame(bit, scratch);
+            }
+            ++done;
+        }
+        close_sprite_index();
+        for (page = 0; page < 273; ++page) {
+            sprite_load_flags[page] = 0;
+        }
+    }
+
+    /** {@code c.h:()V} — ensure the {@code /i} index is open (behavioral name). */
+    public static void ensure_sprite_index_open() {
+        if (sprite_index_stream != null) {
+            return;
+        }
+        reopen_sprite_index();
+    }
+
+    /** {@code c.N:()V} — close the {@code /i} index and null the handle (behavioral name). */
+    public static void close_sprite_index() {
+        try {
+            sprite_index_stream.close();
+            return;
+        } catch (Exception exception) {
+            return;
+        } finally {
+            sprite_index_stream = null;
+        }
+    }
+
+    /** {@code c.u:()V} — reopen the {@code /i} index at the records start (behavioral name). NOT YET RECOVERED. */
+    public static void reopen_sprite_index() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:()V");
+    }
+
+    /** {@code c.c:(II)Z} — {@code load_sprite_frame}. NOT YET RECOVERED. */
+    public static boolean load_sprite_frame(int sprite, int frame_bit) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(II)Z");
     }
 
     // -----------------------------------------------------------------------

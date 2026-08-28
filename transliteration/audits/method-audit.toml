@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 65
-semantic_reviewed_body_count = 65
+reviewed_body_count = 70
+semantic_reviewed_body_count = 70
 semantic_reviewed_helper_count = 0
-total_field_count = 168
-semantic_reviewed_field_count = 147
+total_field_count = 175
+semantic_reviewed_field_count = 153
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1336,11 +1336,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 89
+java_count = 93
 rust_count = 165
-java_inventory_sha256 = "bc3277c5310c579064c253213b31b0fbc8c76be6b3d82ea9db94e614c48cc1bc"
+java_inventory_sha256 = "b1f90cdb84acf482967ec10b666879e19523864cdda139fa2fe0c7735f2c6826"
 rust_inventory_sha256 = "ed013e9e59710d2638d9c677c1138cb33609b0d2383df063a27932ecf012d9fb"
-reason = "75 of the 89 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames to the pre-existing Rust spellings — a recorded naming misalignment against symbols.toml, N-1). The 14 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface (render/camera/conversation/message-box/combat owners) plus host homes — ratcheted until their canonical Java lands. The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas tables map with their exact short/Image nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "79 of the 93 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames to the pre-existing Rust spellings — a recorded naming misalignment against symbols.toml, N-1). The 14 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes — ratcheted until their canonical Java lands. The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas/request/index and text tables map with their exact nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1397,7 +1397,6 @@ rust_only = [
   "dialog_resume_ag",
   "dialog_resume_r",
   "dialog_resume_slot",
-  "font_metrics",
   "font_offset_table",
   "fonts",
   "frame_counter",
@@ -1432,7 +1431,6 @@ rust_only = [
   "projectiles",
   "quickslot_info_text",
   "screen_header_sprite",
-  "scroll_region_table",
   "sim_frozen",
   "soft_key_left_action",
   "soft_key_right_action",
@@ -1440,8 +1438,6 @@ rust_only = [
   "spinner_max",
   "spinner_min",
   "splash_image",
-  "sprite_index_stream",
-  "sprite_load_flags",
   "table_j",
   "table_o",
   "table_v",
@@ -1450,8 +1446,9 @@ rust_only = [
   "tooltip_text",
   "walk_anim_counter",
 ]
-type_override = { enemies_killed_mask = "Vec<i32>", level_bitmask_j = "Vec<i32>", level_bitmask_k = "Vec<i32>", level_bitmask_m = "Vec<i32>", level_bitmask_n = "Vec<i32>", level_bitmask_o = "Vec<i32>", level_bitmask_p = "Vec<i32>", level_bitmask_t = "Vec<i32>", player_state = "Vec<i32>", progress_mask_D = "Vec<i32>", tile_render = "Vec<i32>" }
+type_override = { enemies_killed_mask = "Vec<i32>", font_metrics = "Vec<i32>", level_bitmask_j = "Vec<i32>", level_bitmask_k = "Vec<i32>", level_bitmask_m = "Vec<i32>", level_bitmask_n = "Vec<i32>", level_bitmask_o = "Vec<i32>", level_bitmask_p = "Vec<i32>", level_bitmask_t = "Vec<i32>", player_state = "Vec<i32>", progress_mask_D = "Vec<i32>", sprite_load_flags = "Vec<i32>", tile_render = "Vec<i32>" }
 type_map = [
+  { java = "DataInputStream", rust = "Option<ByteSource>" },
   { java = "Image[][]", rust = "Vec<Option<Vec<Option<gothic_me::Image>>>>" },
   { java = "String", rust = "String" },
   { java = "String[]", rust = "Vec<String>" },
@@ -1473,12 +1470,15 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 8
+java_count = 11
 rust_count = 32
-java_inventory_sha256 = "3084fc0c3084d9116654146f0ac18e3a029155dbf8e642f4c31d181b1a8669d3"
+java_inventory_sha256 = "f053d6d778a32df1aaa6d67c89a6b3b3081b43df7d9f2e0d7d9518565a8a5db0"
 rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
-reason = "All eight canonical World statics map to the sole Rust World owner; level_origin_id/tile_grid_height/tile_grid_width carry locked renames to the Rust level_origin/dim1/dim0 spellings (a recorded naming misalignment), and the master entity table a.d is the reviewed Vec<EntityRef> aliasing representation (rows alias the placement tables, R4). The 27 Rust-only fields are the d-pack scratch/tally homes and generated-map dims pending canonical recovery. Both complete inventories are hash-locked."
-rename = { level_origin_id = "level_origin", tile_grid_height = "dim1", tile_grid_width = "dim0" }
+reason = "Ten of the eleven canonical World statics map to the sole Rust World owner; five locked renames record the pre-existing Rust spellings (level_origin, tile_w/tile_h, dim0/dim1 — the N-1 misalignment set), and the master entity table a.d is the reviewed Vec<EntityRef> aliasing representation (rows alias the placement tables, R4). The unpaired animated_page_column_b is the dormant environment global the Rust models as the A_F56B constant (bound into the render_tile crosswalk). The Rust-only fields are the d-pack scratch/tally homes and generated-map dims pending canonical recovery. Both complete inventories are hash-locked."
+rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0" }
+java_unpaired = [
+  "animated_page_column_b",
+]
 rust_only = [
   "departed_level",
   "entity_spatial_grid",
@@ -1502,8 +1502,6 @@ rust_only = [
   "tally_k",
   "tally_l",
   "tally_n",
-  "tile_h",
-  "tile_w",
 ]
 type_override = { tile_map = "Vec<Vec<i32>>" }
 type_map = [
@@ -1511,6 +1509,7 @@ type_map = [
   { java = "int", rust = "i32" },
   { java = "int[][]", rust = "Vec<EntityRef>" },
 ]
+
 
 # ===========================================================================
 # The sprite frame-draw family — class `c` (GameCanvas).
@@ -1591,4 +1590,102 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite", ast_sha256 = "4c0f3edb2e9b2901868d1ba04cc23950030f17ce6cf3e20735f3c26cc82cb48b" },
+]
+
+# ===========================================================================
+# Text drawing, the tile painter, and the staged sprite load — class `c`.
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Ljava/lang/String;IIIILjavax/microedition/lcdui/Graphics;)V"
+java_item = "draw_string_clipped(String,int,int,int,int,Graphics)"
+original_code_sha256 = "dd1ea3efac94f2fac2147073c28c29ebd16c5893b23261987cc19e764613a45f"
+java_ast_sha256 = "782d58ae915da9d19ab4db676227c9fc9155b14f13f5675c9067f3e442ef2fbd"
+classification = "adapted"
+reason = "Reviewed the packed pen offsets (the two (byte) narrows of font_metrics), the region rectangle reads, the wrap-flag (256) contraction against the content box with its four exact clamps, the empty-clip early return, setClip (not clipRect), and all three draw arms: the 8-pass outline (flag 128) with its color save/restore, the drop shadow (512), and the plain +1-x draw. fn:fm and fn:sr are the widened accessor views of the two obf-collided c.f tables (font_metrics [I vs scroll_region_table [S), bound here. Verified clean — no divergence."
+semantic_status = "crosswalked"
+java_node_count = 403
+rust_node_counts = [437, 10, 18]
+operation = [{ semantic = "clip to the (wrap-contracted) region and draw plain / drop-shadowed / outlined per the region flags", java_node_ranges = [[0, 402]], rust_node_ranges = [{ target = 0, start = 0, end = 436 }, { target = 1, start = 0, end = 9 }, { target = 2, start = 0, end = 17 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/text.rs", item = "fn:draw_string_clipped", ast_sha256 = "a9a87c01f8098a18860bfc3996de650f02710dceaa220d94d3860419f6a1815f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/text.rs", item = "fn:fm", ast_sha256 = "c3ec5f91a98a676d843b65c1015415d7e7f09469960fe35edadd5c7aed111545" },
+  { file = "transliteration/crates/gothic-game-xlat/src/text.rs", item = "fn:sr", ast_sha256 = "9162ecb6471b87ef4fb32b4d10f0f89e988eb123952ab7559a002d64425aff6a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIILjavax/microedition/lcdui/Graphics;)V"
+java_item = "render_tile(int,int,int,Graphics)"
+original_code_sha256 = "20c1e2e70b1ad33e419d5ab20aef23789c1410424fff3919f54a71cab3f92911"
+java_ast_sha256 = "1f584a6d197dc2663c7d7fa3be8885bae3f77e7e3934c9a1575d03c0ab8ccfdf"
+classification = "adapted"
+reason = "Reviewed the layer switch (default returns), the animated-page column (meta-4 == 5 selects a.b — the dormant behavioral A_F56B), the page check POSITION (before any coordinate math; an out-of-range page index or short row is retail's AIOOBE panic, a null slot returns — the still-absent-row return is the RECORDED COMPENSATION for the unported map-load marking, see the fn doc), the camera placement, the (byte)/(nibble) cell extracts, the negative-cell skip, the atlas src math (rem, then div-rem), and every orientation arm's offset/manip/swap in the shared blit — including the DRAWING default for nibbles 8..15 (finding G-14's tile twin, reachable from real map data, fixed and regression-tested). The Rust splits the inline switch into fn:blit_tile_oriented, shared byte-for-byte with the cache painter; fn:sm is the widened sprite_meta accessor."
+semantic_status = "crosswalked"
+java_node_count = 536
+rust_node_counts = [237, 297, 18, 1, 3]
+operation = [{ semantic = "select the layer page, camera-place the cell, and blit its 4-bit orientation through the shared oriented tile blit", java_node_ranges = [[0, 535]], rust_node_ranges = [{ target = 0, start = 0, end = 236 }, { target = 1, start = 0, end = 296 }, { target = 2, start = 0, end = 17 }, { target = 3, start = 0, end = 0 }, { target = 4, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_tile", ast_sha256 = "5d809f11fd93b7c6da2380688fb5ed3514aa76a388d7d899353accfc8a528a97" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:blit_tile_oriented", ast_sha256 = "8c4413473640afbba414c16818b9598dc162e84828e5c43563ac61e7147b2025" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:sm", ast_sha256 = "21689faba63175dc050c5d93895d064dd446b2e72217114b59726f9a936bb091" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:A_F56B", ast_sha256 = "e2bbc38dca50e40098a033a6b0d8afddd448bc7b7ccc3c41b29428e39ea6659c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(ZII)V"
+java_item = "load_flagged_sprites(boolean,int,int)"
+original_code_sha256 = "3b38af52a079106d6cc58fb224f5a95515811c15c92ac8624c6ea509fb33a7d9"
+java_ast_sha256 = "3b03eafe3834ac1a97a8c3587def7a076f94c335fd67c78680eea23b2477e0bc"
+classification = "adapted"
+reason = "Reviewed the in-place compaction (mask to 16 bits, pack the sprite id into the high word, write through the SAME array being scanned), the gnome-style insertion sort keyed on each entry's page id (meta field 3, via the (short) high-word narrow), the ensure-open call, the per-entry progress store (to-from)*done/count+from BEFORE the frame bits, the 15-bit frame loop calling load_sprite_frame(page, bit), the done increment, the close, and the full flag clear. This body was previously the build_render_progress no-op collapse with only the compaction/sort half ported as schedule_preloads — the port is now WHOLE and the collapse retired (the live build loads its marked pages like retail). The Rust keeps the sort half as the extracted fn:schedule_preloads returning the run length."
+semantic_status = "crosswalked"
+java_node_count = 282
+rust_node_counts = [126, 225, 1]
+operation = [{ semantic = "compact + page-order-sort the requests, open the index, load every flagged frame with the exact progress ladder, close, clear the flags", java_node_ranges = [[0, 281]], rust_node_ranges = [{ target = 0, start = 0, end = 125 }, { target = 1, start = 0, end = 224 }, { target = 2, start = 0, end = 0 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:load_flagged_sprites", ast_sha256 = "6360ba85a455e6e90240ea70567c1785ce7787bc541e9d34220f58e02543a63e" },
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:schedule_preloads", ast_sha256 = "67bb19324e7246e1bacd4d688183d4233a32640e8516e305fb3ea22fddea2b4a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "const:SPRITE_SLOTS", ast_sha256 = "1021ca3dd4fc0c6bc4de2b70cf998a1df56b12591456f3886cf8b8df3250f344" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "h"
+java_descriptor = "()V"
+java_item = "ensure_sprite_index_open()"
+original_code_sha256 = "28f863b0d9417e10ac4fccdcf5a618cf449b9bd46e8bef88f9efc79119b90402"
+java_ast_sha256 = "73750c9799271975b92bb779df5afe42f7ed1abab78f4db119b810a0a580bdb1"
+classification = "adapted"
+reason = "Reviewed the null check and the c.u delegate. The Rust checks the Option and calls the ported reopen."
+semantic_status = "crosswalked"
+java_node_count = 11
+rust_node_counts = [14]
+operation = [{ semantic = "a no-op when the /i stream is open, else the reopen", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:ensure_sprite_index_open", ast_sha256 = "bc00a81db1218c79d6c1322fc8b7120e4d03bd057ddbbc028ee0d40f84d72f27" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "N"
+java_descriptor = "()V"
+java_item = "close_sprite_index()"
+original_code_sha256 = "91d3b0d8f0908075f4c7f1eb9f601b1309a0f8d0cfaf62c019043b66e783b746"
+java_ast_sha256 = "e3b3428b5dd21e9254178d3a74ffaf67a0595cfe2dd816cd773fd83b2848c88d"
+classification = "adapted"
+reason = "Reviewed the try/catch/finally: close's exception is swallowed and the handle is nulled on every path. The Rust models close-as-drop: setting the Option to None both closes and nulls (the model's close cannot fail) — the whole try/finally collapses into the one assignment."
+semantic_status = "crosswalked"
+java_node_count = 19
+rust_node_counts = [8]
+operation = [{ semantic = "close the /i stream, swallowing the failure; the finally always nulls the handle", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:close_sprite_index", ast_sha256 = "842f8e4eea74e6aa9a30b96fde74ef8e47584f2b2e5d3f052cd75826909a131d" },
 ]
