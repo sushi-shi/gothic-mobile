@@ -194,6 +194,8 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.attack_cooldown = -1; // private static int f161d = -1
     g.canvas.pending_teleport = -1; // c.<clinit>: f253Q = -1
     g.canvas.hud_action_id = -1; // c.<clinit>: Q = -1 (no HUD action prompt yet)
+    g.canvas.soft_key_left_action = -1; // c.<clinit>: L = -1 (message-box soft keys)
+    g.canvas.soft_key_right_action = -1; // c.<clinit>: aB = -1
 
     // static byte[][][][] f188b = new byte[8][][][]; (and the seven peer model
     // tables) — the eight composed-character model slots, all null (unloaded).
