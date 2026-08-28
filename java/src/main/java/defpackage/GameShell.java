@@ -1237,6 +1237,18 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.E:I} — field 1 of the FIRST row-3 action override (-1 none). */
     public static int menu_row3_f1 = -1;
 
+    /** {@code HG.t:I} — field 0 of the FIRST type-2 action-override row (-1 none). */
+    public static int menu_row2_f0 = -1;
+
+    /** {@code HG.r:I} — field 3 of the FIRST type-2 action-override row (-1 none). */
+    public static int menu_row2_f3 = -1;
+
+    /** {@code HG.y:I} — field 0 of the FIRST type-3 action-override row (-1 none). */
+    public static int menu_row3_f0 = -1;
+
+    /** {@code HG.z:I} — field 3 of the FIRST type-3 action-override row (-1 none). */
+    public static int menu_row3_f3 = -1;
+
     /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
     public static boolean screen_tabs_visible;
 
@@ -2093,9 +2105,151 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         build_menu_strings(id);
     }
 
-    /** {@code HG.a:(S)V} — {@code build_menu_strings}. NOT YET RECOVERED. */
+    /** {@code HG.a:(S)Z} — {@code menu_layout}. NOT YET RECOVERED. */
+    public static boolean menu_layout(short menu) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(S)Z");
+    }
+
+    /** {@code HG.g:(I)I} — {@code measure_menu_height}. NOT YET RECOVERED. */
+    public static int measure_menu_height(int menu) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.g:(I)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;}
+     * — {@code word_wrap}. NOT YET RECOVERED.
+     */
+    public static String[] word_wrap(
+            String text, javax.microedition.lcdui.Font font, int width, int mode) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;");
+    }
+
+    /**
+     * {@code HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;} —
+     * {@code wrap_localized_text}. NOT YET RECOVERED.
+     */
+    public static String[] wrap_localized_text(
+            int text_id, javax.microedition.lcdui.Font font, int width) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;");
+    }
+
+    /**
+     * {@code HG.a:(S)V} — {@code build_menu_strings}: (re)build menu
+     * {@code menu}'s row model — run the per-menu layout/content pass, reset
+     * the scroll baseline, size the label array, capture the type-2/type-3
+     * action-override rows, count the option rows, build the labels, fill the
+     * settings-radio flags from the context register, word-wrap the list
+     * content blocks, measure the total height, and (re)validate the
+     * selection.
+     */
     public static void build_menu_strings(short menu) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(S)V");
+        boolean keep_selection = menu_layout(menu);
+        menu_scroll_baseline = menu_layout_y;
+        short[] rows = null;
+        rows = menus[current_menu_id];
+        menu_row_count = count_menu_rows(menu);
+        if (menu_item_strings == null || menu_item_strings.length != menu_row_count) {
+            menu_item_strings = new String[menu_row_count];
+        }
+        int list_rows = 0;
+        int radio_rows = 0;
+        menu_option_count = 0;
+        menu_row3_f1 = -1;
+        menu_row2_f1 = -1;
+        menu_row3_f3 = -1;
+        menu_row2_f3 = -1;
+        menu_row3_f0 = -1;
+        menu_row2_f0 = -1;
+        for (short row = 0; row < menu_row_count; row = (short) (row + 1)) {
+            short kind = rows[(row << 2) + 2];
+            switch (kind) {
+                case 50:
+                case 103:
+                case 104: {
+                    ++list_rows;
+                    continue;
+                }
+                case 106:
+                case 107: {
+                    ++menu_option_count;
+                    menu_item_strings[row] = localized_text_by_parts(menu, row);
+                    continue;
+                }
+                case 3: {
+                    menu_row3_f1 = rows[(row << 2) + 1];
+                    menu_row3_f3 = rows[(row << 2) + 3];
+                    menu_row3_f0 = rows[(row << 2) + 0];
+                    continue;
+                }
+                case 2: {
+                    menu_row2_f1 = rows[(row << 2) + 1];
+                    menu_row2_f3 = rows[(row << 2) + 3];
+                    menu_row2_f0 = rows[(row << 2) + 0];
+                    continue;
+                }
+                case 4:
+                case 5:
+                case 6: {
+                    continue;
+                }
+                case 102: {
+                    ++radio_rows;
+                }
+                default: {
+                    menu_item_strings[row] = localized_text_by_parts(menu, row);
+                }
+            }
+        }
+        if (radio_rows > 0) {
+            if (menu_context_flags == null || menu_context_flags.length != radio_rows) {
+                menu_context_flags = new byte[radio_rows];
+            }
+            int flag = 0;
+            for (int row = 0; row < menu_row_count; ++row) {
+                short kind = rows[(row << 2) + 2];
+                if (kind == 102) {
+                    short row_arg = rows[(row << 2) + 1];
+                    menu_context_flags[flag] = context_byte_for_row(row_arg);
+                    ++flag;
+                }
+            }
+        }
+        if (list_rows > 0) {
+            menu_list_content = new String[list_rows][];
+            int block = 0;
+            for (short row = 0; row < menu_row_count; row = (short) (row + 1)) {
+                short kind = rows[(row << 2) + 2];
+                if (kind == 103 || kind == 50) {
+                    menu_list_content[block] =
+                            word_wrap(
+                                    localized_text_by_parts(menu, row),
+                                    GameCanvas.fonts[2],
+                                    menu_layout_w - 6,
+                                    0);
+                    ++block;
+                    continue;
+                }
+                if (kind != 104) {
+                    continue;
+                }
+                short text_id = rows[(row << 2) + 1];
+                menu_list_content[block] =
+                        wrap_localized_text(text_id, GameCanvas.fonts[2], menu_layout_w - 8 - 8);
+                ++block;
+            }
+        }
+        menu_total_height = measure_menu_height(menu);
+        if (!keep_selection) {
+            menu_selected_index = default_menu_index(menu);
+        }
+        if (menu_selected_index < 0
+                || menu_selected_index * 4 + 2 >= menus[menu].length
+                || menus[menu][menu_selected_index * 4 + 2] <= 99
+                || menus[menu][menu_selected_index * 4 + 2] >= 200) {
+            menu_selected_index = default_menu_index(menu);
+        }
     }
 
     /**

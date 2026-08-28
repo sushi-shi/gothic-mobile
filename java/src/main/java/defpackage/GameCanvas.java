@@ -2771,6 +2771,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.f:[I} — per-font packed metrics (pen dx/dy in bytes 0/1, line height in byte 2). */
     public static int[] font_metrics;
 
+    /** {@code c.a:[Ljavax/microedition/lcdui/Font;} — the device font per slot. */
+    public static javax.microedition.lcdui.Font[] fonts;
+
     /** {@code c.f:[S} — the scroll-region table: 11 shorts per region (rect, flags, content box, pad). */
     public static short[] scroll_region_table;
 

@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 88
-semantic_reviewed_body_count = 88
+reviewed_body_count = 89
+semantic_reviewed_body_count = 89
 semantic_reviewed_helper_count = 0
-total_field_count = 206
-semantic_reviewed_field_count = 182
+total_field_count = 211
+semantic_reviewed_field_count = 187
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1257,11 +1257,11 @@ java_class = "GameShell"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameShell"
 naming = "exact"
-java_count = 77
+java_count = 81
 rust_count = 86
-java_inventory_sha256 = "92c1db6e435db3bb49927aea8208c9657e202a38cca8f4c1392003600ccba3a7"
+java_inventory_sha256 = "97aee1d3a5985edff5aa05e7c40e257b98abf61de8da22dad57a260e2f110ae5"
 rust_inventory_sha256 = "089843ee47839cb872047988f7110bce3779b4f731d05c29c0e94fcc5468af5f"
-reason = "71 of the 77 canonical GameShell statics map name-for-name to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu-nav recovery moved the whole menu model home: the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, and the four paint scroll cursors. The six java-unpaired members are the singleton/canvas handles (R4 collapse), the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), and quest_detail_row (menu_action case 28 recovered; the quest screens are Rust boundaries). The 15 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), the info/detail and split-row homes, and the paint emit cursors whose canonical Java is still pending - ratcheted until recovered. Every observed type conversion is enumerated; both complete inventories are hash-locked."
+reason = "75 of the 81 canonical GameShell statics map name-for-name to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu recovery moved the whole menu model home: the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, the four paint scroll cursors, and - with build_menu_strings - the full row2/row3 action-override scratch sextet. The six java-unpaired members are the singleton/canvas handles (R4 collapse), the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), and quest_detail_row (menu_action case 28 recovered; the quest screens are Rust boundaries). The 11 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), the info/detail homes, and the paint emit cursors whose canonical Java is still pending - ratcheted until recovered. Every observed type conversion is enumerated; both complete inventories are hash-locked."
 rename = { ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types" }
 java_unpaired = [
   "canvas",
@@ -1276,10 +1276,6 @@ rust_only = [
   "info_value_cursor",
   "info_values",
   "media",
-  "menu_row2_f0",
-  "menu_row2_f3",
-  "menu_row3_f0",
-  "menu_row3_f3",
   "paint_last_drawn_row",
   "paint_row_emitted",
   "resources",
@@ -1355,8 +1351,12 @@ type_map = [
 #   menu_layout_y: int -> i32
 #   menu_list_content: String[][] -> Option<Vec<Vec<Option<String>>>>
 #   menu_option_count: int -> i32
+#   menu_row2_f0: int -> i32
 #   menu_row2_f1: int -> i32
+#   menu_row2_f3: int -> i32
+#   menu_row3_f0: int -> i32
 #   menu_row3_f1: int -> i32
+#   menu_row3_f3: int -> i32
 #   menu_row_count: int -> i32
 #   menu_scroll_baseline: int -> i32
 #   menu_selected_index: int -> i32
@@ -1392,11 +1392,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 104
+java_count = 105
 rust_count = 162
-java_inventory_sha256 = "350d37647db7adc9d1c2a99f85f88d755533fe2f3b7253f52daac90b83df55ff"
+java_inventory_sha256 = "97a35e8022461fddc8edbeacc5ca28d01216213c682b811ac0a711f506b99e6c"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "89 of the 104 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The menu_action recovery added the dialog-resume trio (M/R/ag) and container_contents, each pairing name-for-name (container_contents joins the save-wire non-nullable Vec<i32> override family). The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project's return value, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant projectiles/particles/active_spells duplicates; table_j/table_o/table_v are the sole owners of those statics). The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas/request/index, text, and def tables map with their exact nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "90 of the 105 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The menu recovery added the dialog-resume trio (M/R/ag), container_contents (joining the save-wire non-nullable Vec<i32> override family), and the device font table (Font[] -> Vec<Option<gothic_me::Font>>, the nullable-slot representation). The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project's return value, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant projectiles/particles/active_spells duplicates; table_j/table_o/table_v are the sole owners of those statics). The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas/request/index, text, and def tables map with their exact nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1445,7 +1445,6 @@ rust_only = [
   "def_g_count_type0",
   "def_g_count_type1",
   "font_offset_table",
-  "fonts",
   "god_mode",
   "has_combat_target",
   "hud_top_margin",
@@ -1503,6 +1502,7 @@ type_map = [
   { java = "int[]", rust = "Vec<i8>" },
   { java = "int[][]", rust = "Vec<Vec<i32>>" },
   { java = "int[][][]", rust = "Vec<Vec<Vec<i32>>>" },
+  { java = "javax.microedition.lcdui.Font[]", rust = "Vec<Option<gothic_me::Font>>" },
   { java = "long", rust = "i64" },
   { java = "short[]", rust = "Vec<i16>" },
   { java = "short[][]", rust = "Vec<Option<Vec<i16>>>" },
@@ -1532,6 +1532,7 @@ type_map = [
 #   dialog_resume_slot: int -> i32
 #   enemies_killed_mask: int[] -> Vec<i32>
 #   font_metrics: int[] -> Vec<i32>
+#   fonts: javax.microedition.lcdui.Font[] -> Vec<Option<gothic_me::Font>>
 #   frame_counter: int -> i32
 #   game_state: int -> i32
 #   hud_action_id: int -> i32
@@ -2252,4 +2253,36 @@ adaptation = [
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "482b28167ce5d2fd6d6f28dbdf3b0893c1b0b8fd52751c20ab95f0702e1027e9" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action_boundary", ast_sha256 = "058acdbf83e37361f0fc648043568deec3aac11e186fffa149b9df144c68abfb" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(S)V"
+java_item = "build_menu_strings(short)"
+original_code_sha256 = "e7daa6b53c286ef00c73d11f7441ea19ee2985d76b0c579f8d57e75a245102e5"
+java_ast_sha256 = "ac733ed797bd54150743f9c2667ac9c3832cf64b58ac9d1993f6e3dea808189c"
+classification = "adapted"
+reason = "The menu row-model builder, crosswalked against the bytecode: the menu_layout gate (its boolean preserves the selection), the baseline reset, the count/realloc, the six action-override scratch captures (types 2/3 -> the row2/row3 f0/f1/f3 sextet), the 12-way lookupswitch with 102 FALLING INTO the default label path and 109 sharing it, 106/107's option count + label, 50/103/104 counting list rows, 4/5/6 decorative no-ops, the radio-flag fill via context_byte_for_row, the height measure, and the two-stage selection validation (the || short-circuits before the array read). The row-source binding reads menus[current_menu_id] while the label lookups use the s2 ARGUMENT - the Rust indexes menus[s2] throughout; value-identical because every caller (set_menu_state after the id store, the menu_action rebuild arms passing the current id) has them equal. The list-content word-wrap block is recovered in canonical Java against the loud Rust boundary (device Font metrics, a later increment)."
+semantic_status = "crosswalked"
+java_node_count = 500
+rust_node_counts = [680]
+operation = [
+  { semantic = "the layout pass and the scroll-baseline reset", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }] },
+  { semantic = "the row count", java_node_ranges = [[22, 27]], rust_node_ranges = [{ target = 0, start = 18, end = 34 }] },
+  { semantic = "the label-array realloc (null or wrong length)", java_node_ranges = [[28, 44]], rust_node_ranges = [{ target = 0, start = 35, end = 65 }] },
+  { semantic = "the list/radio counters, the option count, and the six scratch resets", java_node_ranges = [[45, 80]], rust_node_ranges = [{ target = 0, start = 66, end = 117 }] },
+  { semantic = "the row loop: the 12-way kind dispatch building labels, counts, and the override captures", java_node_ranges = [[81, 240]], rust_node_ranges = [{ target = 0, start = 118, end = 420 }] },
+  { semantic = "the settings-radio flag fill (realloc + per-102-row context_byte_for_row)", java_node_ranges = [[241, 318]], rust_node_ranges = [{ target = 0, start = 421, end = 555 }] },
+  { semantic = "the total-height measure", java_node_ranges = [[436, 441]], rust_node_ranges = [{ target = 0, start = 564, end = 577 }] },
+  { semantic = "the default-selection reset when the layout did not keep it", java_node_ranges = [[442, 452]], rust_node_ranges = [{ target = 0, start = 578, end = 596 }] },
+  { semantic = "the selection validation: out of range or non-selectable snaps to the default", java_node_ranges = [[453, 499]], rust_node_ranges = [{ target = 0, start = 597, end = 679 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[11, 21]], reason = "the dead null init (aconst_null astore_2) and the rows binding from menus[current_menu_id] - the Rust indexes menus[s2] inline at every use (value-identical: s2 == current_menu_id at every call site)." },
+  { side = "java", java_node_ranges = [[319, 435]], reason = "the list-content build (103/50 rows word-wrapped via word_wrap, 104 rows via wrap_localized_text, both against fonts[2] and the panel width) - recovered in canonical Java; a recorded Rust boundary (device Font metrics)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 556, end = 563 }], reason = "the i2>0 guard and the loud boundary! macro rendering the unported list-content build (G-12 visible nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_menu_strings", ast_sha256 = "a8160ef1d0b576944c5f3b003734747dc29eef1f002c02205bb18ff9ffc51018" },
 ]
