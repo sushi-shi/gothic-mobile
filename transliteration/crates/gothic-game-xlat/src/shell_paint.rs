@@ -10,16 +10,13 @@
 //! ## What paints and what is gated
 //! The main menu (`current_menu_id == 0`, rows of type 100/101) draws: a full
 //! background fill + frame (`paint_menu_background`), a highlight bar behind the
-//! selected row (`paint_menu_item`), and the selection/scroll sprites
+//! selected row (`paint_menu_item`), the label **text** (`crate::text::draw_text`
+//! — the ported `c.a(String,…)` chain, glyphs painted by the substitute face,
+//! increment 26, retiring D25), and the selection/scroll sprites
 //! (`paint_menu_footer`), all through the identity-transform `draw_sprite_frame`
-//! and `fillRect`/`drawRect`. Two things are deliberately NOT painted. First, the
-//! **bitmap-atlas TEXT** (`c.a(String,…)` via the row label and `c.r`): the
-//! word-wrap / glyph-atlas text subsystem is a D22 text-metrics boundary
-//! (`draw_menu_text`), so the labels' positions are computed but the glyphs are
-//! deferred (as `Graphics::draw_string` already defers system-font glyphs).
-//! Second, the **mirrored/rotated sprite draws** (`draw_sprite_frame_t` with a
-//! non-zero transform): reference-gated Nokia blits (R10/D23), omitted not
-//! guessed.
+//! and `fillRect`/`drawRect`. The **mirrored/rotated sprite draws**
+//! (`draw_sprite_frame_t` with a non-zero transform) are still deliberately NOT
+//! painted: reference-gated Nokia blits (R10/D23), omitted not guessed.
 //!
 //! Every other menu screen's row types (list/measured/framed/submenu) reach those
 //! subsystems and are recorded boundaries here, exactly as the menu-model
@@ -107,17 +104,6 @@ pub fn scroll_to_selected(g: &mut Game, i2: i32, i3: i32, i4: i32) {
     }
 }
 
-/// The atlas / word-wrap TEXT draw (`c.a(String,I,I,Graphics)` and `c.r`). The
-/// glyph-atlas renderer is a D22 text-metrics boundary: the label's box is placed
-/// (the caller drew its highlight/scroll region), but the glyphs are deferred,
-/// the same discipline as `Graphics::draw_string` (system-font glyphs unrecovered)
-/// — never guessed. No-op here; recorded so the frame paints everything else.
-#[inline]
-fn draw_menu_text_deferred(_g: &Game, _gfx: &mut Graphics, _str: &str, _region: i32) {
-    // Deferred: bitmap-atlas glyph rasterization (D22/D25). Positions computed by
-    // the caller; glyphs painted by a later text increment.
-}
-
 /// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZ)I` (jadx at
 /// `0x92d`) — `paint_menu_item`. Draw one 100/101 label row at running-y `i2`,
 /// returning its height. A selected row gets a highlight bar (`fillRect`
@@ -146,12 +132,12 @@ pub fn paint_menu_item(
             gfx.fill_rect(f, i2, n, b2.wrapping_add(2)); // highlight bar
             gfx.set_color(pal(g, 5)); // F[5]
             crate::canvas::set_scroll_region_bounds(g, 1, f, i2, n, b2, 284);
-            draw_menu_text_deferred(g, gfx, str, 1); // c.a(str, 1, 2, graphics)
+            crate::text::draw_text(g, gfx, str, 1, 2); // c.a(str, 1, 2, graphics)
             scroll_to_selected(g, i2, i3, g.shell.menu_selected_index); // a(i2, i3, f41j)
         } else if i2 > -i3 && i2 <= g.canvas.screen_height {
             gfx.set_color(pal(g, 5)); // F[5]
             crate::canvas::set_scroll_region_bounds(g, 0, f, i2, n, b2, 284);
-            draw_menu_text_deferred(g, gfx, str, 0); // c.a(str, 0, 2, graphics)
+            crate::text::draw_text(g, gfx, str, 0, 2); // c.a(str, 0, 2, graphics)
         }
     }
     i3

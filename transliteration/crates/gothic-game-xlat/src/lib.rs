@@ -57,6 +57,7 @@ pub mod shell_serialization;
 pub mod shell_sound;
 pub mod sprite;
 pub mod stubs;
+pub mod text;
 pub mod world;
 pub mod world_paint;
 

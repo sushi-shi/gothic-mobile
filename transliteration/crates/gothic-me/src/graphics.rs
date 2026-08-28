@@ -113,6 +113,13 @@ impl<'a> Graphics<'a> {
         self.color
     }
 
+    /// `getColor()` — the current color as the MIDP `0x00RRGGBB` int (the low 24
+    /// bits), matching what `setColor(int)` consumes. Used by the text draw to
+    /// save/restore the color around a shadow pass.
+    pub fn get_color(&self) -> i32 {
+        (self.color & 0x00FF_FFFF) as i32
+    }
+
     /// `translate(dx, dy)` — cumulative, like MIDP.
     pub fn translate(&mut self, dx: i32, dy: i32) {
         self.tx += dx;
