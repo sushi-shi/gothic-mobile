@@ -666,18 +666,65 @@ pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
 }
 
-/// `c.a:(Ljavax/microedition/lcdui/Graphics;)V` — the OVERWORLD info-plate HUD (the
-/// top level-name banner). Its plate rectangle height (`hud_top_margin`, `f252u`) is
-/// computed by the plate-layout builder `c.m:()V` from the level-name string
-/// (`HG.m9a(315)`) and the menu font metrics + the plate sprite dims — the bitmap
-/// glyph/word-wrap + font-metrics layer that is still the D22/D25 text boundary. The
-/// plate fill (`fillRect`/`drawRect` with palette `F[19..21]`) is fully visible but
-/// degenerate until that builder runs (`f252u == 0`), and the plate TEXT
-/// (`a(String,…)`), the corner sprites (Nokia flips, D38) and the action bar are all
-/// deep — so the overworld plate stays a documented no-op this increment (the ported
-/// GAMEPLAY HUD is the health/mana bars on the `render_world` path). Kept a no-op (not
-/// a boundary) so the `c.q` overworld frame still paints the world + player.
-fn hud_render(_g: &mut Game, _gfx: &mut Graphics) {}
+/// `c.a:(Ljavax/microedition/lcdui/Graphics;)V` (c.java:10927) — the OVERWORLD
+/// info-plate HUD (the top level-name banner). Paint the plate rectangle (the outer
+/// bevel `F[21]`/`F[20]` + the `F[19]` fill), then the level-name TEXT
+/// (`draw_text_line(location_banner, region 11, font 2)`) which now renders glyphs
+/// through the ported text chain + the substitute face. The plate corner sprites
+/// (`155`/`152`) paint in their identity orientations; the two mirrored corners
+/// (transforms 2/3) are the reference-gated Nokia flips (D38 — skipped, not
+/// panicked, exactly like the other in-world sprite flips).
+///
+/// Boundaries: the plate rectangle height (`hud_top_margin`, `c.u`) and the region-11
+/// activation are produced by the plate-layout builder `c.m:()V`
+/// ([`crate::shell_text`] notes it), which is one of `finish_build_level`'s collapsed
+/// builders (recorded). Until it runs, `hud_top_margin == 0` and region 11 is
+/// inactive, so the plate paints degenerately (the negative-height rects draw
+/// nothing and `draw_text_line` early-returns) — faithful: no banner shows until a
+/// region is entered. The action bar (`if (Q >= 0 && !r && !h)`, `hud_action_id`
+/// init -1) is a guarded boundary, dormant on the common frame.
+fn hud_render(g: &mut Game, gfx: &mut Graphics) {
+    let ac = g.canvas.screen_width; // aC
+    let l = g.canvas.screen_height; // l
+    let u = g.canvas.hud_top_margin; // u (f252u)
+    gfx.set_clip(0, 0, ac, l);
+    gfx.set_color(g.canvas.color_palette[21]); // F[21]
+    gfx.draw_rect(0, 0, ac.wrapping_sub(1), u.wrapping_sub(1));
+    gfx.set_color(g.canvas.color_palette[20]); // F[20]
+    gfx.draw_rect(1, 1, ac.wrapping_sub(3), u.wrapping_sub(3));
+    gfx.set_color(g.canvas.color_palette[19]); // F[19]
+    gfx.fill_rect(2, 2, ac.wrapping_sub(4), u.wrapping_sub(4));
+    gfx.set_color(g.canvas.color_palette[18]); // F[18]
+    let banner = g.canvas.location_banner.clone().unwrap_or_default(); // c.d
+    crate::text::draw_text_line(g, gfx, &banner, 11, 2); // c.a(d, 11, 2, graphics)
+    gfx.set_clip(0, 0, ac, l);
+    // if (l(155) && l(152)) { the four bevel corner sprites }
+    if load_sprite_frame_default(g, 155) && load_sprite_frame_default(g, 152) {
+        let b1672 = sprite_meta_at(g, 1672);
+        let b1673 = sprite_meta_at(g, 1673);
+        draw_sprite_frame(g, gfx, 1, 1, 152, 0); // identity
+        draw_sprite_frame_t(g, gfx, ac.wrapping_sub(1), 1, 152, 0, 0, 2); // flip (D38)
+        draw_sprite_frame_t(g, gfx, 0, u.wrapping_sub(b1673), 155, 0, 0, 0); // identity
+        draw_sprite_frame_t(
+            g,
+            gfx,
+            ac.wrapping_sub(b1672).wrapping_sub(1),
+            u.wrapping_sub(b1673).wrapping_sub(1),
+            152,
+            0,
+            0,
+            3,
+        ); // flip (D38)
+    }
+    // if (Q >= 0 && !r && !h) { the interaction action bar } — hud_action_id init -1.
+    if g.canvas.hud_action_id >= 0 && !g.canvas.info_overlay_open && !g.canvas.map_overlay_open {
+        paint_boundary!(
+            "c.a(graphics) info-plate action bar (Q >= 0): the interaction icon (ax) + the \
+             action-name text a(graphics, ax, HG.a(315+Q)) — the interaction-probe state is \
+             unmodeled (a later increment)"
+        );
+    }
+}
 
 /// `c.o:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction/target MARKER (the
 /// sprite-137 pointer over the currently-probed world object `ai`). Gated on the

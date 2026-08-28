@@ -26,10 +26,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gothic_game_xlat::canvas::load_master_data;
+use gothic_game_xlat::canvas::{load_master_data, set_font_slot, set_scroll_region_bounds};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::shell_paint::load_palette;
+use gothic_game_xlat::shell_text::build_font_metrics;
 use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame_default};
 use gothic_game_xlat::world::{
     alloc_camera_tile_buffer, alloc_entity_spatial_grid, build_entity_table, read_map_section,
@@ -38,8 +39,9 @@ use gothic_game_xlat::world::{
 use gothic_game_xlat::world_paint::{render_frame, render_overworld};
 use gothic_game_xlat::Game;
 
+use gothic_jvm::ishr;
 use gothic_me::graphics::Graphics;
-use gothic_me::Image;
+use gothic_me::{Font, Image};
 
 const W: i32 = 240;
 const H: i32 = 320;
@@ -321,5 +323,127 @@ fn simple_render_path_paints_the_player() {
     assert!(
         changed < (W * H) as usize,
         "the player 'sprite' repainted the whole frame — not a sprite region"
+    );
+}
+
+/// THE HUD-TEXT/NUMBER HEADLINE (real `_originals`): a HUD number renders its
+/// DIGITS as glyphs over the in-world frame. The overworld info-plate
+/// (`c.a(Graphics)`, now ported) draws its banner through the region-text chain
+/// (`draw_text_line` → `draw_string_clipped` → `draw_string`) with the measured
+/// `build_font_metrics` (`HG.d`). Feed the banner a decimal number — exactly the
+/// int→string the HUD number consumers form (`drawString("" + n, …)`) — and assert
+/// its digit glyphs land in the top banner strip over the constructed map-71 world.
+///
+/// R3: a control paints the SAME plate with the number blanked to equal-length
+/// spaces (identical layout, zero glyph ink) and gets strictly fewer info-plate
+/// text-colour pixels — the delta IS the digits. The info-plate builder `c.m` (a
+/// `finish_build_level` boundary) is simulated here via its ported primitives
+/// (`set_scroll_region_bounds` / `set_font_slot`), the state it would leave behind.
+#[test]
+fn a_hud_number_renders_its_digits_over_the_world_frame() {
+    require_unzip();
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    build_map71(&mut g, &to_i8(&read_member(&jar, "d")));
+    preload_world_sprites(&mut g);
+    alloc_camera_tile_buffer(&mut g);
+
+    // The device-runtime font setup the boot would supply, then the MEASURED
+    // metrics from the ported HG.d builder (over the substitute face).
+    g.canvas.fonts = vec![Some(Font::get_default_font()); 3];
+    build_font_metrics(&mut g);
+
+    // Overworld frame state (the c.q path, w[11] == 0), player mid-screen.
+    g.canvas.player_state[3] = 0;
+    g.canvas.player_state[0] = 5 | (7 << 16);
+    g.canvas.player_state[11] = 0;
+    g.canvas.game_state = 6;
+    g.shell.hud_overlay_active = false;
+    g.canvas.quick_menu_open = false;
+    g.shell.menu_flags = 0;
+
+    // Simulate the info-plate builder `c.m()`: activate region 11 with the plate
+    // geometry + flags (156 = centre|vcentre|scroll|shadow) and set the banner
+    // height `c.u`, exactly the state it leaves for the paint.
+    let font_h = (ishr(g.canvas.font_metrics[2], 16) & 0xFF) as i8 as i32; // (byte)(f[2]>>16)
+    let region_h = font_h.max(8);
+    set_scroll_region_bounds(&mut g, 11, 4, 4, W - 8, region_h, 156);
+    set_font_slot(&mut g, 11, -2, 0);
+    g.canvas.hud_top_margin = region_h + 8; // c.u
+
+    // A HUD number: the int → decimal string (Java `"" + n`) the readouts draw.
+    let number: i32 = 1234567;
+    let digits = format!("{number}");
+    let ndigits = digits.chars().count();
+
+    let text_color = 0xFF00_0000 | (g.canvas.color_palette[18] as u32 & 0x00FF_FFFF); // F[18]
+
+    // Paint A: the number banner over the world.
+    g.canvas.location_banner = Some(digits.clone());
+    let mut with = Image::create_mutable(W, H);
+    {
+        let mut gfx = Graphics::new(&mut with);
+        render_overworld(&mut g, &mut gfx);
+    }
+    let ink_with = count(&with, text_color);
+
+    // Control: the SAME plate with the number blanked to equal-length spaces —
+    // identical layout, zero glyph ink (R3 red control).
+    g.canvas.location_banner = Some(" ".repeat(ndigits));
+    let mut blank = Image::create_mutable(W, H);
+    {
+        let mut gfx = Graphics::new(&mut blank);
+        render_overworld(&mut g, &mut gfx);
+    }
+    let ink_blank = count(&blank, text_color);
+
+    assert!(
+        ink_with > ink_blank,
+        "no digit ink over the world: F[18] pixels with={ink_with} <= blanked={ink_blank}"
+    );
+    let digit_ink = ink_with - ink_blank;
+    assert!(
+        digit_ink >= ndigits * 4,
+        "digit ink {digit_ink} too small for {ndigits} digits (expected >= {})",
+        ndigits * 4
+    );
+
+    // The digits land in the TOP BANNER STRIP (over the world, not the whole frame):
+    // every added F[18] pixel is inside the plate height.
+    let strip = g.canvas.hud_top_margin + font_h + 4;
+    let mut in_strip = 0usize;
+    let mut outside = 0usize;
+    for y in 0..H {
+        for x in 0..W {
+            if with.get(x, y) == Some(text_color) && blank.get(x, y) != Some(text_color) {
+                if y < strip {
+                    in_strip += 1;
+                } else {
+                    outside += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        in_strip >= ndigits * 3,
+        "only {in_strip} digit pixels in the top banner strip (y < {strip})"
+    );
+    assert_eq!(
+        outside, 0,
+        "digit ink escaped the banner strip: {outside} px below"
+    );
+
+    // And the frame under the banner is the real WORLD (tiles/player painted), not
+    // a blank proxy — the number renders OVER a live in-world frame.
+    let world_pixels = (strip..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = with.get(x, y);
+            p != Some(0xFFFF_FFFF) && p != Some(BLACK)
+        })
+        .count();
+    assert!(
+        world_pixels > 0,
+        "no world content under the banner — the number did not render over the world frame"
     );
 }
