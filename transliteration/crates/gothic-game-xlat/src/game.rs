@@ -435,6 +435,12 @@ pub struct World {
     /// `a.f63d: [I` (`new int[2]`) — a blocking entity's box centre in the move
     /// driver's slide resolution.
     pub scratch_f63d: [i32; 2],
+    /// `a.e: [I` (`new int[4]`, jadx `f58e`) — the half-tile cell bounding box
+    /// `rebuild_occupancy_region` (`c.a:(IIIIZ)V`) hands to `scan_entities`
+    /// (`a.a:([II)I`). Its ONLY writer/reader pair (write-before-read within the
+    /// cell loop, never read stale). Distinct static from the `a.e:I`
+    /// `door_facing` int and the `a.e:[[I` def table (obf collision).
+    pub scratch_e: [i32; 4],
 
     // --- `"d"`-pack loader statics (the tile-table geometry) ---
     /// `a.r: I` (init -1) — tile grid width (`dim0`); (re)set by `read_int_table`.

@@ -4252,6 +4252,12 @@ fn build_table_v(g: &mut Game) {
 /// `active_enemy_count`, which the b.run music tail reads to pick combat-vs-region
 /// music) are deferred to their own increments. The modeled scalars (progress, the
 /// region-music zone, `pending_teleport`, `paused`) are ported.
+///
+/// **Retired from the collapse (increment 40-B):** the progress-95 TERRAIN staging
+/// `c.a(0, 0, b[0].length*2, b.length*2, true)` is now the ported
+/// [`rebuild_occupancy_region`] — the live build stamps the real terrain walls +
+/// entity footprints into the ONE `c.S` occupancy grid. (Increment 16 had already
+/// restored the NPC-init columns of `c.m75e`; increment 22 its model tail.)
 fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 50; // b.f96a = 50 (twice)
     teleport_player(g, n2, n3); // c.m71f(i2, i3)
@@ -4276,7 +4282,11 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 93;
     build_world_paths(g); // a.p()
     g.level_load_task.progress_percent = 95;
-    build_render_grid(g); // c.a(0, 0, b[0].length*2, b.length*2, true)
+    // c.a(0, 0, b[0].length * 2, b.length * 2, true) — the terrain/occupancy staging
+    // over the WHOLE cell grid (the array dims, not a.r/a.F, faithfully).
+    let cols2 = (g.world.tile_map[0].len() as i32).wrapping_mul(2);
+    let rows2 = (g.world.tile_map.len() as i32).wrapping_mul(2);
+    rebuild_occupancy_region(g, 0, 0, cols2, rows2, true);
     g.level_load_task.progress_percent = 97;
     g.level_load_task.progress_percent = 100; // b.f96a = 100
                                               // switch ((short)((N & -65536) >> 16)) — the level-origin high word selects the
@@ -4372,8 +4382,115 @@ fn center_camera(_g: &mut Game) {}
 fn build_world_nav(_g: &mut Game) {}
 /// `a.p:()V` — world path/region build. Collapsed (unmodeled).
 fn build_world_paths(_g: &mut Game) {}
-/// `c.a:(IIIIZ)V` — stage the render grid over the whole tile map. Collapsed (render).
-fn build_render_grid(_g: &mut Game) {}
+/// `c.a:(IIIIZ)V` — `rebuild_occupancy_region`, the `build_level` TERRAIN staging
+/// (increment 40-B, retiring the D29 `build_render_grid` no-op). Over the half-tile
+/// cell window `[i2, i4) × [i3, i5)` of the ONE `c.S` occupancy/render grid
+/// ([`GameCanvas::tile_render`](crate::game::GameCanvas::tile_render)), per cell:
+///
+/// 1. clear the occupancy bits 14–15 of the `+2` slot (`&= -49153`; the Java's
+///    following `|= 0` is an identity, dropped as in [`build_vertical_runs`]);
+/// 2. when `z2`, reset the resident world-object short (the `+2` slot's high 16
+///    bits) to `-1` (`&= 65535; |= -65536` — no object on this cell);
+/// 3. stamp the TERRAIN wall: an unwalkable base tile (`a.b[i7>>1][i6>>1]` with
+///    bit `0x8000` clear or low byte `0xFF` — the same rule as [`tile_walkable`])
+///    blocks all four of its sub-cells with `0x8000`;
+/// 4. otherwise re-register the resident entities: build the cell's fixed-point
+///    bbox in the `a.e:[I` scratch ([`crate::game::World::scratch_e`], obf-collision
+///    distinct from `door_facing`), [`scan_entities`] (`a.a([II)I`) with the flag
+///    mask `4144` (`0x1000|0x20|0x10`), and walk the returned temp list (col-1 HIGH
+///    half): a `0x1000` blocker without the passable flag `0x8000` stamps `0x8000`
+///    directly; a `0x20`/`0x10` entity without `0x8000` re-stamps its footprint via
+///    [`register_in_occupancy_grid`] (`c.b([IZ)V`, `z2 = false`) unless the cell is
+///    already fully blocked.
+///
+/// The faithful `S == null` early-return guards the un-rebuilt path. Its ONE
+/// caller is `build_level`'s tail ([`finish_build_level`], progress 95) over the
+/// whole map — verified against the bytecode (`javap`: the only `c.a:(IIIIZ)V`
+/// invocation in the five classes). This is the pass that makes the live-built
+/// world carry REAL terrain-collision data: [`can_occupy_tile`]
+/// (`c.a:(IIIIZZ)Z`, the NPC move/A* gate) reads exactly these wall bits.
+///
+/// R8: index math via [`occupancy_index`] (`i7*a.r*2*3 + i6*3 + 2`, `wrapping_*`);
+/// the `<< 11` cell bbox and the `(short)` next-link narrow (`as i16 as i32`).
+/// Numeric shape `[imul×8, iadd, iadd, iand, …, ishl, ishl, iadd, ishl, ishl,
+/// iadd, iand, …, ishr, i2s, iinc, iinc]` (bytecode-checked).
+pub(crate) fn rebuild_occupancy_region(
+    g: &mut Game,
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+    z2: bool,
+) {
+    if g.canvas.tile_render.is_empty() {
+        return; // if (S == null) return;
+    }
+    let dim0 = g.world.dim0; // a.r
+    let dim1 = g.world.dim1; // a.F
+    let mut i2 = i2;
+    let mut i3 = i3;
+    let mut i4 = i4;
+    let mut i5 = i5;
+    if i2 < 0 {
+        i2 = 0;
+    }
+    if i3 < 0 {
+        i3 = 0;
+    }
+    if i4 > dim0.wrapping_mul(2) {
+        i4 = dim0.wrapping_mul(2);
+    }
+    if i5 > dim1.wrapping_mul(2) {
+        i5 = dim1.wrapping_mul(2);
+    }
+    let mut i6 = i2; // the cell column (bytecode local 5)
+    while i6 < i4 {
+        let mut i7 = i3; // the cell row (bytecode local 6)
+        while i7 < i5 {
+            let idx = occupancy_index(i7, i6, dim0); // (i7*a.r*2*3)+(i6*3)+2
+            g.canvas.tile_render[idx] &= -49153; // clear bits 14-15 (then `|= 0`, an identity)
+            if z2 {
+                g.canvas.tile_render[idx] &= 65535;
+                g.canvas.tile_render[idx] |= -65536; // resident world-object short = -1
+            }
+            let base = g.world.tile_map[(i7 >> 1) as usize][(i6 >> 1) as usize];
+            if (base & 32768) == 0 || (base & 255) == 255 {
+                // The unwalkable base tile blocks the sub-cell (the terrain wall).
+                g.canvas.tile_render[idx] &= -49153;
+                g.canvas.tile_render[idx] |= 32768;
+            } else {
+                // a.e[0]=i6<<11; a.e[2]=(i6<<11)+2048; a.e[1]=i7<<11; a.e[3]=(i7<<11)+2048
+                g.world.scratch_e = [
+                    i6.wrapping_shl(11),
+                    i7.wrapping_shl(11),
+                    i6.wrapping_shl(11).wrapping_add(2048),
+                    i7.wrapping_shl(11).wrapping_add(2048),
+                ];
+                let e = g.world.scratch_e;
+                let mut ia = scan_entities(g, &e, 4144); // a.a(a.e, 4144)
+                while ia != -1 {
+                    let er = g.world.entities[ia as usize];
+                    let flags = entity_row(g, er)[3]; // a.d[i14][3]
+                    if (flags & 4096) != 0 {
+                        if (flags & 32768) == 0 {
+                            g.canvas.tile_render[idx] &= -49153;
+                            g.canvas.tile_render[idx] |= 32768;
+                        }
+                    } else if (g.canvas.tile_render[idx] & 49152) != 32768
+                        && ((flags & 32) != 0 || (flags & 16) != 0)
+                        && (flags & 32768) == 0
+                    {
+                        register_in_occupancy_grid(g, er, false); // b(a.d[i14], false)
+                    }
+                    // i14 = (short)((a.d[i14][1] & -65536) >> 16) — the temp-list next.
+                    ia = ((entity_row(g, er)[1] & MASK_HI) >> 16) as i16 as i32;
+                }
+            }
+            i7 = i7.wrapping_add(1);
+        }
+        i6 = i6.wrapping_add(1);
+    }
+}
 
 /// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The guard, the
 /// `w[11] != map` transition, the progress/`w[11]` writes, and the `a.a()`/`a.q()`
