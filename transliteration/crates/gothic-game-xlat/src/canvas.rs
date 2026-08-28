@@ -840,6 +840,27 @@ pub(crate) fn item_count(g: &Game, category: i32, item_id: i32) -> i32 {
     n3
 }
 
+/// `c.b:(I[I)Z` — `inventory_has_room`. Whether inventory `category` can accept the
+/// resolved item whose row col-4 id is `item_id`, over the ONE inventory owner
+/// ([`Game::inventory`] = `c.a:[[[I`, R4/R6). A pure read (no mutation): the stackable
+/// category `2` reports room if an existing row already holds `item_id` (the stack
+/// merges); ANY category reports room at the first FREE slot (col-4 `== -1`); with no
+/// free slot and no matching stack it returns false. Reached from `run_script_action`
+/// opcode 67 (has-item) and the give-item opcode 66 gate. Shape `[iconst]` (the
+/// early-return flags).
+pub(crate) fn inventory_has_room(g: &Game, category: i32, item_id: i32) -> bool {
+    for row in g.canvas.inventory[category as usize].iter() {
+        if category == 2 && row[4] == item_id {
+            return true;
+        }
+        if row[4] != -1 {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
 /// `c.a:(IZ)I` — `player_stat`. Read a player attribute from the packed player record
 /// ([`Game::player_state`] = `c.w:[I`, the ONE owner) selected by `selector` (0..=25). The
 /// `hi` flag picks the high short of a two-value pack (the four stat pairs, current-vs-max);
@@ -1822,12 +1843,23 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// over the one `player_state` owner ([`crate::world::apply_stat_delta`]); 80/81 the QUEST
 /// objective start/advance/complete over the one [`Game::quest_table`] owner (R6).
 ///
-/// Every remaining opcode is a precise boundary (R10): the entity SPAWN/despawn/move sim
-/// (39/40/42/43/44/47/74 — the per-category instance tables `c.b:(II)[I`, the reposition
-/// `c.b:(III)V`, the 1-D story-progress masks `M/t/s/O/K/p/J`, and the `HG` sound/`e`/`ad`
-/// counters), the give/has-item 66/67 (the deep `c.b:(I[I)Z` add over the instance tables +
-/// the `a.d` world link), the LP-training 54, and the quest-objective HUD marker 75
-/// (`c.f`/`c.g` region write + the obf-collided `Q`).
+/// **Sound / has-item / quest-marker ported (increment 41-A):** 73 PLAYS a sound over
+/// the one sound owner ([`crate::shell_sound::request_sound`], `HG.m(n4)`); 67 the
+/// HAS-ITEM query resolves the item instance ([`crate::world::resolve_instance`]) and
+/// pushes whether inventory category `n4` has room ([`inventory_has_room`],
+/// `c.b:(I[I)Z`, a pure read over the one inventory owner); 75 the QUEST-OBJECTIVE
+/// MARKER sets the destination area (`Q` = [`Game::hud_action_id`]), icon (`ax`), and
+/// teleport spawn (`Y`/`aw`) over their one owners, resetting text-region 10's scroll
+/// ([`set_font_slot`], `c.f(10, -2, 0)`) when the destination area changes.
+///
+/// The remaining `run_script_action` opcodes are precise, documented boundaries (R10)
+/// whose action reaches a still-unported subsystem: the LP-TRAINING pair 54/55 (the
+/// training-menu interaction — the `c.a(an, 471/472, nArray)` menu open, `c.f(83)`, and
+/// the `w`/`at`/`av`/`v`/`aq`/`ac`/`m`/`ah`/`an` training statics), and the GIVE-ITEM
+/// commit 66 (the collected path needs the unported marker-direction `c.c:(I[I)V`; the
+/// inventory-full path drops the entity into the world via the ported `a.a` after the
+/// `HG.a(227/230)` box). The `_` catch-all names the opcode at runtime so nothing is
+/// silently dropped.
 pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
@@ -2376,6 +2408,53 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                     crate::world::probe_interaction(g, px, py); // c.c(px, py)
                 }
             }
+            73 => {
+                // PLAY SOUND `n4` over the ONE sound owner (`HG.m(n4)` =
+                // [`request_sound`](crate::shell_sound::request_sound)). Unlike the
+                // entity spawn/despawn music tails there is no `HG.k()` stop-all first
+                // — a bare enqueue/play, context- and flag-gated inside `request_sound`.
+                crate::shell_sound::request_sound(g, n4, clock); // HG.m(n4)
+            }
+            67 => {
+                // HAS-ITEM / has-room query: resolve the item instance (`c.b(n4,n5)` =
+                // [`crate::world::resolve_instance`]) and push whether inventory
+                // category `n4` can accept it — a free slot, or (category 2) an existing
+                // stack — over the ONE inventory owner ([`inventory_has_room`],
+                // `c.b:(I[I)Z`, a pure read). No mutation. (The GIVE arm 66 that COMMITS
+                // the pickup stays a precise boundary — its collect path needs the
+                // unported marker-direction `c.c:(I[I)V`.)
+                let er = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 67 has-item: category 0..7 resolves");
+                let col4 = crate::world::entity_row(g, er)[4];
+                let has_room = inventory_has_room(g, n4, col4); // c.b(n4, c.b(n4,n5))
+                g.canvas.active_scripts[slot][n8 as usize] = if has_room { 1 } else { 0 };
+                n8 = n8.wrapping_add(1);
+            }
+            75 => {
+                // QUEST-OBJECTIVE HUD MARKER: set the destination area (`Q` =
+                // [`Game::hud_action_id`], the obf-collided scalar the `Q >= 0` action
+                // bar and the `HG.a(315 + Q)` area-name render also read), the marker
+                // icon (`ax`), and the objective teleport spawn (`Y`, `aw`) — each over
+                // its ONE owner. When the destination area CHANGES, reset text-region
+                // 10's scroll (`c.f(10, -2, 0)` = [`set_font_slot`]) so the new label
+                // re-scrolls from the start.
+                if g.canvas.hud_action_id != n4 {
+                    set_font_slot(g, 10, -2, 0); // if (Q != n4) c.f(10, -2, 0)
+                }
+                g.canvas.hud_action_id = n4; // Q = n4
+                g.canvas.quest_marker_icon = n5; // ax = n5
+                g.canvas.quest_marker_spawn_x = n6; // Y = n6
+                g.canvas.quest_marker_spawn_y = n7; // aw = n7
+            }
+            // Precise, documented boundaries (R10) — the remaining `run_script_action`
+            // opcodes whose action reaches a still-unported subsystem:
+            //   54/55 — LP (learning-point) TRAINING: the training-menu interaction
+            //     (`c.a(an, 471/472, nArray)` menu open, `c.f(83)`, the `w`/`at`/`av`/
+            //     `v`/`aq`/`ac`/`m`/`ah`/`an` training statics, the `c.k` gold path).
+            //   66 — GIVE-ITEM commit: the collected path needs the unported
+            //     marker-direction `c.c:(I[I)V`; the inventory-full path drops the
+            //     entity into the world (`a.a`, ported) after the `HG.a(227/230)` box.
+            // The catch-all names the opcode at runtime so nothing is silently dropped.
             _ => script_opcode_boundary(n3),
         }
         if bl3 {
@@ -3275,11 +3354,12 @@ mod tests {
     #[test]
     #[should_panic(expected = "boundary")]
     fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 66 decodes its two operand bytes (increment 29) but has no execution
-        // arm, so it reaches the precise `script_opcode_boundary` — proving an UNSEEN
-        // opcode still panics precisely rather than being silently dropped (R10).
-        // (The entity-sim family 39/40/42/43/44/74 landed in increment 37-B and the
-        // CULL/consume opcode 47 in increment 38-B; opcodes 54/55/66/67/73/75 remain.)
+        // Opcode 66 (GIVE-ITEM commit) decodes its two operand bytes (increment 29)
+        // but stays a precise boundary — its collect path needs the unported
+        // marker-direction `c.c:(I[I)V` — so it reaches `script_opcode_boundary`,
+        // proving a still-unported opcode panics precisely rather than being silently
+        // dropped (R10). (Sound 73, has-item 67, and the quest-marker 75 landed in
+        // increment 41-A; the LP-training pair 54/55 remain boundaries.)
         let mut g = Game::default();
         class_init_all(&mut g);
         run_one_script(&mut g, &[66, 0, 0]); // decode n4/n5 → catch-all boundary(66)

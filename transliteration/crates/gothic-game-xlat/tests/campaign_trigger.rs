@@ -85,11 +85,12 @@ fn to_i8(bytes: &[u8]) -> Vec<i8> {
     bytes.iter().map(|&b| b as i8).collect()
 }
 
-/// A real character (`alloc_core_arrays` + `init_new_game_player`) standing on the
-/// real map 71 — the character's owners (player_state, quest_table, inventory) are
-/// preserved; only the tile/entity world is built for map 71 (NOT the player_state
-/// reset `build_map71` does, so the character survives the build).
-fn character_on_map71(jar: &Path) -> Game {
+/// A real New-Game character built from the real master data: the player record, the
+/// six-category inventory, and the quest table (19x4), with the starting stats (HP
+/// 50/50, gold 50, w[11] = 13). No tile/entity world is built — the character owners
+/// (`player_state`, `inventory`, `quest_table`) are all that the pure-query opcodes
+/// need.
+fn real_character(jar: &Path) -> Game {
     let mut g = Game::default();
     class_init_all(&mut g);
     for m in ["a", "i", "c"] {
@@ -101,10 +102,16 @@ fn character_on_map71(jar: &Path) -> Game {
         !load_master_data(&mut g),
         "load_master_data failed on real /a"
     );
-    // A real New-Game character: the player record, the six-category inventory, the
-    // quest table (19x4), and the starting stats (HP 50/50, gold 50, w[11] = 13).
     alloc_core_arrays(&mut g); // c.z()
     init_new_game_player(&mut g); // c.l()
+    g
+}
+
+/// A real New-Game character (see [`real_character`]) standing on the real map 71 — the
+/// character's owners are preserved; only the tile/entity world is built for map 71
+/// (NOT the player_state reset `build_map71` does, so the character survives the build).
+fn character_on_map71(jar: &Path) -> Game {
+    let mut g = real_character(jar);
 
     // Build the real map-71 tile world + entity table over the character (no
     // player_state reset).
@@ -282,5 +289,174 @@ fn a_trigger_script_rewards_flags_a_quest_and_changes_the_map() {
     assert_eq!(
         c.level_load_task.map_id, -1,
         "R3: no opcode 45 must leave the pending map at its -1 sentinel"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Increment 41-A — sound (73), has-item (67), and quest-marker (75) opcodes.
+// ---------------------------------------------------------------------------
+
+const MARKER_AREA: i32 = 7; // Q  — the quest-objective destination area
+const MARKER_ICON: i32 = 3; // ax — the marker icon/sprite id
+const MARKER_SPAWN_X: i32 = 4; // Y  — the objective teleport spawn X
+const MARKER_SPAWN_Y: i32 = 6; // aw — the objective teleport spawn Y
+
+/// Build a script exercising the increment-41-A opcodes. `sound` plays a sound (73,
+/// id 2); `has_item` appends the has-item query over inventory/instance category 0,
+/// id 0 (67); `marker` appends the quest-objective marker set (75). With `marker=false`
+/// the marker owners are never written — the R3 control that isolates opcode 75.
+fn inc41_script(sound: bool, has_item: bool, marker: bool) -> Vec<i8> {
+    let mut s: Vec<i8> = Vec::new();
+    if sound {
+        // 73: play sound id 2 (byte) — the id the spawn music tail also uses.
+        s.push(73);
+        s.push(2);
+    }
+    if has_item {
+        // 67: has-item over inventory/instance category 0, instance id 0 (two bytes).
+        s.push(67);
+        s.push(0);
+        s.push(0);
+    }
+    if marker {
+        // 75: set the marker — area (byte), icon (short), spawn X/Y (bytes).
+        s.push(75);
+        s.push(MARKER_AREA as i8);
+        s.extend_from_slice(&short_bytes(MARKER_ICON));
+        s.push(MARKER_SPAWN_X as i8);
+        s.push(MARKER_SPAWN_Y as i8);
+    }
+    s
+}
+
+/// Seed a single instance-table row so opcode 67's `resolve_instance(0, 0)` (category
+/// 0 -> `placement_category_0`) resolves. The row's contents are irrelevant to the
+/// has-room read for a non-stackable category; only the row's existence matters.
+fn seed_category0_instance(g: &mut Game) {
+    g.canvas.placement_category_0 = vec![vec![-1i32; 9]];
+}
+
+/// THE INCREMENT-41-A HEADLINE — one scripted trigger plays a sound, gates on a held
+/// item, and drops a quest-objective marker, each observable over its ONE owner, run
+/// through the TRUE `run_scripts`/`run_script_action` dispatch on a real New-Game
+/// character.
+#[test]
+fn a_trigger_script_plays_a_sound_gates_an_item_and_sets_the_quest_marker() {
+    require_unzip();
+    let jar = en_jar();
+
+    // Preconditions: a real New-Game character, marker owners cleared, inventory free.
+    let mut g = real_character(&jar);
+    seed_category0_instance(&mut g);
+    assert_eq!(g.canvas.hud_action_id, -1, "Q starts at its -1 sentinel");
+    assert_eq!(g.canvas.quest_marker_icon, -1, "ax starts at -1");
+    assert_eq!(g.canvas.quest_marker_spawn_x, -1, "Y starts at -1");
+    assert_eq!(g.canvas.quest_marker_spawn_y, -1, "aw starts at -1");
+    assert_eq!(
+        g.canvas.font_offset_table[30], 0,
+        "text-region 10's scroll starts at 0 (c.f untouched)"
+    );
+    assert_eq!(
+        g.canvas.inventory[0][0][4], -1,
+        "the New-Game inventory category 0 is all free (col-4 == -1)"
+    );
+
+    // Run the real dispatch: play sound 2, query has-item cat0/id0, set the marker.
+    run_campaign(&mut g, inc41_script(true, true, true));
+
+    // (73) SOUND — the arm dispatched (no boundary) and the script ran off the end.
+    assert_eq!(
+        g.canvas.active_scripts[0][0], 0,
+        "the script ran to completion (opcode 73/67/75 all dispatched, no boundary)"
+    );
+
+    // (67) HAS-ITEM — a free slot in the one inventory owner pushes 1 (room). The eval
+    // stack base is slot index 16 (`active_scripts[0][9]`).
+    assert_eq!(
+        g.canvas.active_scripts[0][16], 1,
+        "opcode 67 did not push 1 for a category with a free slot"
+    );
+
+    // (75) QUEST MARKER — each field landed over its ONE owner.
+    assert_eq!(
+        g.canvas.hud_action_id, MARKER_AREA,
+        "opcode 75 did not set Q (dest area)"
+    );
+    assert_eq!(
+        g.canvas.quest_marker_icon, MARKER_ICON,
+        "opcode 75 did not set ax (icon)"
+    );
+    assert_eq!(
+        g.canvas.quest_marker_spawn_x, MARKER_SPAWN_X,
+        "opcode 75 did not set Y (spawn x)"
+    );
+    assert_eq!(
+        g.canvas.quest_marker_spawn_y, MARKER_SPAWN_Y,
+        "opcode 75 did not set aw (spawn y)"
+    );
+    // The destination area changed (-1 -> 7), so c.f(10,-2,0) reset region 10's scroll.
+    assert_eq!(
+        g.canvas.font_offset_table[30], -2,
+        "opcode 75 did not reset region 10's scroll on a destination change"
+    );
+    assert_eq!(g.canvas.font_offset_table[31], 0, "region 10 scroll y");
+    assert_eq!(
+        g.canvas.font_offset_table[32], 0,
+        "region 10 scroll counter"
+    );
+
+    eprintln!(
+        "inc41 trigger: has_item push {}, marker Q/ax/Y/aw = {}/{}/{}/{}, region10 x {}",
+        g.canvas.active_scripts[0][16],
+        g.canvas.hud_action_id,
+        g.canvas.quest_marker_icon,
+        g.canvas.quest_marker_spawn_x,
+        g.canvas.quest_marker_spawn_y,
+        g.canvas.font_offset_table[30],
+    );
+
+    // (67) HAS-ITEM, the NO-ROOM branch — fill category 0 so every slot is occupied
+    // (col-4 != -1); the same query now pushes 0 over the one owner.
+    let mut full = real_character(&jar);
+    seed_category0_instance(&mut full);
+    for row in full.canvas.inventory[0].iter_mut() {
+        row[4] = 99; // occupied
+    }
+    run_campaign(&mut full, inc41_script(false, true, false));
+    assert_eq!(
+        full.canvas.active_scripts[0][16], 0,
+        "opcode 67 did not push 0 for a full category over the one inventory owner"
+    );
+
+    // R3 CONTROL — the same driver over a script WITHOUT opcode 75 (sound + has-item
+    // only) leaves every marker owner at its -1 sentinel and never resets region 10's
+    // scroll, proving the marker write is caused by opcode 75 and not the harness.
+    let mut c = real_character(&jar);
+    seed_category0_instance(&mut c);
+    run_campaign(&mut c, inc41_script(true, true, false));
+    assert_eq!(
+        c.canvas.hud_action_id, -1,
+        "R3: no opcode 75 must leave Q at -1"
+    );
+    assert_eq!(
+        c.canvas.quest_marker_icon, -1,
+        "R3: no opcode 75 must leave ax at -1"
+    );
+    assert_eq!(
+        c.canvas.quest_marker_spawn_x, -1,
+        "R3: no opcode 75 must leave Y at -1"
+    );
+    assert_eq!(
+        c.canvas.quest_marker_spawn_y, -1,
+        "R3: no opcode 75 must leave aw at -1"
+    );
+    assert_eq!(
+        c.canvas.font_offset_table[30], 0,
+        "R3: no opcode 75 must leave region 10's scroll unchanged"
+    );
+    // The has-item query still fires without the marker (67 is independent of 75).
+    assert_eq!(
+        c.canvas.active_scripts[0][16], 1,
+        "R3: opcode 67 still pushes 1 for a free category without opcode 75"
     );
 }

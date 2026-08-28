@@ -197,6 +197,9 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.attack_cooldown = -1; // private static int f161d = -1
     g.canvas.pending_teleport = -1; // c.<clinit>: f253Q = -1
     g.canvas.hud_action_id = -1; // c.<clinit>: Q = -1 (no HUD action prompt yet)
+    g.canvas.quest_marker_icon = -1; // c.<clinit>: ax = -1 (no quest-objective marker)
+    g.canvas.quest_marker_spawn_x = -1; // c.<clinit>: Y = -1
+    g.canvas.quest_marker_spawn_y = -1; // c.<clinit>: aw = -1
     g.canvas.soft_key_left_action = -1; // c.<clinit>: L = -1 (message-box soft keys)
     g.canvas.soft_key_right_action = -1; // c.<clinit>: aB = -1
     g.canvas.spinner_count_line = -1; // c.<clinit>: ay = -1 (no @x quantity line yet)
