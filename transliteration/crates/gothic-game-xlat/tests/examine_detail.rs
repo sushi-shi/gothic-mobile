@@ -494,3 +494,73 @@ fn examine_weapon_shows_combat_stat_deltas_vs_the_equipped_weapon() {
         "build_item_compare_lines did not revert the one owner (w[51]) after the weapon probe"
     );
 }
+
+/// Boot in-game, seed a clean armour into the ONE inventory owner, and EXAMINE it
+/// through the real `c.Y` controller so the shell sits on the menu-24 item-detail
+/// screen with `info_title` = the item's localized name. Returns the ready state.
+fn examine_first_armour_to_menu24(jar: &Path) -> Game {
+    let clock = VirtualClock::new(0);
+    let mut g = boot_ingame(jar);
+    empty_inventory(&mut g);
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+    let def_p = g.canvas.def_p.clone();
+    let armour = def_p
+        .iter()
+        .position(|r| (5..=9).all(|c| r[c] == -1) && (r[11] != 0 || r[12] != 0 || r[13] != 0))
+        .expect("no clean armour def_p row") as i32;
+    g.canvas.inventory[1][0][4] = armour;
+    g.canvas.inventory[1][0][3] = 128; // def_p (armour) flag
+    g.canvas.inventory[1][0][8] = 0; // requirement always met
+    g.shell.context_register[6] = 1; // item actions enabled
+    open_inventory(&mut g, 1);
+    fire_action(&mut g, 112); // EXAMINE
+    process_input_actions(&mut g, &clock);
+    assert_eq!(g.shell.current_menu_id, 24, "EXAMINE did not open menu 24");
+    assert!(
+        g.shell.info_title.is_some(),
+        "menu 24 resolved no info_title"
+    );
+    g
+}
+
+/// THE TITLE-CHROME HEADLINE (increment 39-B) — the menu-24 EXAMINE frame now PAINTS the
+/// panel title. `paint_scroll_tab_header` (`c.a(HG.f26d, 2, 2, graphics)`) draws
+/// `info_title` into scroll region 2; the D50 collapse left it a no-op. R3: the painted
+/// frame CHANGES when `info_title` is set vs cleared — the title glyphs are load-bearing.
+/// Negative control: clearing `info_title` leaves the frame identical to a no-title paint.
+#[test]
+fn examine_menu24_frame_paints_the_panel_title() {
+    let jar = en_jar();
+    let mut g = examine_first_armour_to_menu24(&jar);
+
+    // Paint the real menu-24 frame with the title set, then with it cleared (nothing
+    // else in the frame changes, so any pixel difference is the title chrome).
+    let with_title = paint(&mut g);
+    let title = g.shell.info_title.take();
+    assert!(title.is_some(), "precondition: info_title was set");
+    let no_title = paint(&mut g);
+
+    let diff = with_title
+        .pixels()
+        .iter()
+        .zip(no_title.pixels())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        diff > 0,
+        "clearing info_title did not change the menu-24 frame — the title chrome \
+         (paint_scroll_tab_header) did not paint the panel title"
+    );
+
+    // The removed pixels are the title glyphs: restoring the title paints them back
+    // identically (idempotent, load-bearing purely on info_title).
+    g.shell.info_title = title;
+    let restored = paint(&mut g);
+    assert_eq!(
+        with_title.pixels(),
+        restored.pixels(),
+        "restoring info_title did not reproduce the same title glyphs"
+    );
+}

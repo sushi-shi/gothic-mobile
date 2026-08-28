@@ -192,8 +192,8 @@ pub fn class_init_c(g: &mut Game) {
     // intent flags + sim_frozen + the combat bools default false; melee_lock_target
     // (C) defaults 0 — all matching Rust's zero default, so only the -1s are set.
     g.canvas.walk_anim_counter = -1; // private static int aA = -1
-    g.canvas.interact_substate = -1; // static int f148b = -1
-    g.canvas.sim_scratch_v = -1; // static int V = -1
+    g.canvas.pick_object_kind = -1; // static int b (jadx f148b) = -1 — probe key dormant
+    g.canvas.pick_object_style = -1; // static int V = -1
     g.canvas.attack_cooldown = -1; // private static int f161d = -1
     g.canvas.pending_teleport = -1; // c.<clinit>: f253Q = -1
     g.canvas.hud_action_id = -1; // c.<clinit>: Q = -1 (no HUD action prompt yet)
