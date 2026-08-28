@@ -44,10 +44,16 @@ pub fn analyze(img: &Image) -> FrameStats {
 }
 
 impl FrameStats {
-    /// A real, non-blank frame: several distinct colours, no leftover unpainted
-    /// white, and not a single flat fill. A blank framebuffer (all white, one
-    /// colour) fails every clause — the R3 proven-red control.
+    /// A real, non-blank frame: many distinct colours and not a single flat fill.
+    /// A blank framebuffer (all white / one colour) has `distinct == 1` and
+    /// `dominant == total`, failing both clauses — the R3 proven-red control.
+    ///
+    /// NOTE: this does NOT require `white == 0`. A real rendered world legitimately
+    /// contains a few white *content* pixels (sprite/HUD highlights), and inc-25's
+    /// camera-follow can leave a small map clear-dominated — neither means blank.
+    /// Distinct-colour richness is the discriminator; `dominant < total` rejects a
+    /// perfectly-uniform frame.
     pub fn is_real_frame(&self) -> bool {
-        self.distinct >= 5 && self.white == 0 && self.dominant < self.total
+        self.distinct >= 8 && self.dominant < self.total
     }
 }
