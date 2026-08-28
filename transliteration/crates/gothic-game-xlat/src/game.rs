@@ -1010,8 +1010,28 @@ pub struct GameCanvas {
     pub probe_scan_priority: i32,
     /// `c.ae: I` — locked combat target index.
     pub combat_target: i32,
-    /// `c.Q: I` — context action id for the HUD prompt.
+    /// `c.Q: I` — context action id for the HUD prompt. Also the quest-objective
+    /// marker's DESTINATION AREA: trigger-script opcode 75 writes it (`Q = n4`), the
+    /// `HG.a(315 + Q)` action-bar label render reads it, and the objective map load
+    /// `a.a(HG.a, Q, Y, aw, false)` teleports to it — one obf-collided scalar `c.Q: I`
+    /// (distinct from `c.Q: [[I`, `container_contents`). See [`quest_marker_icon`].
     pub hud_action_id: i32,
+    /// `c.ax: I` (`<clinit>` -1) — the active QUEST-OBJECTIVE marker icon/sprite id.
+    /// Set by trigger-script opcode 75 (`ax = n5`) alongside the destination area
+    /// ([`hud_action_id`] = `Q`) and the objective teleport spawn
+    /// ([`quest_marker_spawn_x`]/[`quest_marker_spawn_y`]); read by the HUD action-bar
+    /// paint (`c.l(ax)` + `c.a(graphics, ax, HG.a(315 + Q))`, the `Q >= 0` arm). New
+    /// owner (increment 41-A), obf `ax`.
+    pub quest_marker_icon: i32,
+    /// `c.Y: I` (`<clinit>` -1) — the active QUEST-OBJECTIVE teleport spawn X. Set by
+    /// opcode 75 (`Y = n6`); consumed by the objective "travel there" map load
+    /// (`a.a(HG.a, Q, Y, aw, false)`). New owner (increment 41-A), obf `Y` (the scalar
+    /// field, distinct from the `c.Y` input-handler methods).
+    pub quest_marker_spawn_x: i32,
+    /// `c.aw: I` (`<clinit>` -1) — the active QUEST-OBJECTIVE teleport spawn Y. Set by
+    /// opcode 75 (`aw = n7`); consumed with [`quest_marker_spawn_x`] by the objective
+    /// map load `a.a(HG.a, Q, Y, aw, false)`. New owner (increment 41-A), obf `aw`.
+    pub quest_marker_spawn_y: i32,
     /// `c.am: I` (`<clinit>` 0) — the current screen's HEADER sprite id: the frame
     /// `paint_menu` hands `paint_screen_chrome` as `n` (`126` = the character
     /// portrait header). Set to `126` by [`crate::shell_menu::build_inventory_menu`]
