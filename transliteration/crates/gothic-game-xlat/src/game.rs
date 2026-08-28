@@ -974,10 +974,6 @@ pub struct GameCanvas {
     /// `c.f161d: I` (init -1) — the melee/attack cooldown counter `Z` decrements each
     /// tick; `< 0` re-arms the step commit. Behavioral home (low).
     pub attack_cooldown: i32,
-    /// `c.f253Q: I` (init -1) — the pending map-teleport target `Y`'s `a(45)`/`a(65)`
-    /// arms and `Z`'s post-move exit scan consult (all boundaries this increment).
-    /// Behavioral home (low). Distinct from `c.Q: I` (`hud_action_id`), obf `Q`.
-    pub pending_teleport: i32,
 
     // --- HUD / dialogue / target / audio ---
     /// `c.ai: I` — world-object id under the interaction probe. Set to the running
@@ -1011,7 +1007,11 @@ pub struct GameCanvas {
     /// `c.ae: I` — locked combat target index.
     pub combat_target: i32,
     /// `c.Q: I` — context action id for the HUD prompt. Also the quest-objective
-    /// marker's DESTINATION AREA: trigger-script opcode 75 writes it (`Q = n4`), the
+    /// marker's DESTINATION AREA and pending-teleport target: trigger-script opcode
+    /// 75 writes it (`Q = n4`), the `Y` handler's `a(45)`/`a(65)` arms and `Z`'s
+    /// post-move exit scan consult it, `build_level`'s tail and `<clinit>` reset it
+    /// to -1 — ONE scalar (jadx `f253Q`; a split second owner `pending_teleport`
+    /// was crosswalk finding G-6, R4), and the
     /// `HG.a(315 + Q)` action-bar label render reads it, and the objective map load
     /// `a.a(HG.a, Q, Y, aw, false)` teleports to it — one obf-collided scalar `c.Q: I`
     /// (distinct from `c.Q: [[I`, `container_contents`). See [`quest_marker_icon`].
