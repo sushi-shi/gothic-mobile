@@ -215,9 +215,13 @@ pub fn allocate_audio_player(g: &mut Game, i2: i32) {
     // if (f13a[f14a[i2][2]] == null) { clear matching channels; retry <=2 }
     let resolved = g.shell.sound_channels[i2 as usize][2];
     if g.shell.sound_players[resolved as usize].is_none() {
-        let want = g.shell.sound_channels[i2 as usize][1];
+        // `if (a[i7][1] != a[i2][1]) continue;` — the bytecode RE-READS a[i2][1]
+        // every iteration (offsets 382-388), so once the loop clears row i2
+        // itself the comparand becomes -1 and rows AFTER i2 keep their stale
+        // file mapping (crosswalk finding G-10; hoisting the comparand cleared
+        // them all). Faithfully self-limiting.
         for i7 in 0..u as usize {
-            if g.shell.sound_channels[i7][1] == want {
+            if g.shell.sound_channels[i7][1] == g.shell.sound_channels[i2 as usize][1] {
                 g.shell.sound_channels[i7][2] = -1;
                 g.shell.sound_channels[i7][1] = -1;
                 g.shell.sound_channels[i7][0] = -1;
@@ -1079,5 +1083,36 @@ mod tests {
         // The channel was resumed (request_sound re-queued/played it) and its
         // expiry advanced by the 2000 ms pause gap.
         assert_eq!(g.shell.sound_expiry_ms[ch], before.wrapping_add(2000));
+    }
+
+    #[test]
+    fn failed_alloc_clear_is_self_limiting_like_the_bytecode() {
+        // G-10 (docs/CROSSWALK_FINDINGS.md): the retry-clear loop compares each
+        // row against a RE-READ a[i2][1]; clearing row i2 itself flips the
+        // comparand to -1, so rows AFTER i2 keep their stale file mapping.
+        let mut g = Game::default();
+        crate::class_init::class_init_all(&mut g);
+        g.shell.sound_bank = Some(vec![vec![0, 7, 0, 0, 0, 0, 0, 0]; 3]);
+        g.shell.sound_channel_count = 3;
+        g.shell.sound_players = vec![None; 3];
+        g.shell.sound_channels = vec![vec![-1; 4]; 3];
+        g.shell.sound_channels[0][1] = 7;
+        g.shell.sound_channels[2][1] = 7;
+        // Pre-spend the retry budget so the recursive r() stays out of the way.
+        g.shell.audio_alloc_retry = 2;
+        // No "/07.mid" resource: the alloc fails and the clear loop runs.
+        allocate_audio_player(&mut g, 1);
+        assert_eq!(
+            g.shell.sound_channels[0][1], -1,
+            "the row BEFORE i2 with the shared file is cleared"
+        );
+        assert_eq!(
+            g.shell.sound_channels[1][1], -1,
+            "row i2 itself is cleared"
+        );
+        assert_eq!(
+            g.shell.sound_channels[2][1], 7,
+            "the row AFTER i2 keeps its mapping — the re-read comparand is -1 by then"
+        );
     }
 }

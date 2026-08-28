@@ -24,6 +24,12 @@ public interface Player {
 
     void setLoopCount(int count);
 
+    long setMediaTime(long now) throws MediaException;
+
+    long getMediaTime();
+
+    long getDuration();
+
     void addPlayerListener(PlayerListener playerListener);
 
     void removePlayerListener(PlayerListener playerListener);
