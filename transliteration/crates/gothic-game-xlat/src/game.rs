@@ -900,6 +900,14 @@ pub struct GameCanvas {
     pub quick_menu_open: bool,
     /// `c.r: Z` (jadx `f137r`) — an info/stats overlay is open (`Y` handler `y()`).
     pub info_overlay_open: bool,
+    /// `c.a: Ljava/lang/String;` (jadx `f145a`, init null) — the ACTIVE-QUICKSLOT info
+    /// text: the display name (optional affix prefix + item name + affix suffix, or the
+    /// localized `429` "empty" line) built by [`crate::shell_menu::build_quickslot_name`]
+    /// (`c.f:()V`) when `menu_action(15)` opens the quickslot info overlay
+    /// (`info_overlay_open`). `None` until first built (the boundaried `c.i` info painter
+    /// is its only reader). Distinct from the many other `c.a` homes — same obf letter,
+    /// resolved by descriptor. New owner (inc-40-A).
+    pub quickslot_info_text: Option<String>,
     /// `c.h: Z` (jadx `f136h`) — a map/quest overlay is open (`Y` handler `ae`).
     pub map_overlay_open: bool,
     /// `c.A: Z` (jadx `f207A`) — the pause-key arming guard read by `Y`'s
@@ -1051,6 +1059,38 @@ pub struct GameCanvas {
     /// Distinct from `c.O: [I` (the per-level `level_bitmask`) — SAME obf letter,
     /// resolved by descriptor (`I` vs `[I`, R10).
     pub spinner_value: i32,
+    /// `c.ar: I` (jadx `ar`, init 0) — the QUANTITY-SPINNER range MINIMUM. Latched by
+    /// [`crate::canvas::show_quantity_box`] (`= i4`); the `+`/`-` entry
+    /// ([`crate::input::message_box_input`], `af`) wraps `spinner_value` UP past
+    /// `spinner_max` back to this, and a typed value below it clamps to it. New owner
+    /// (inc-40-A).
+    pub spinner_min: i32,
+    /// `c.K: I` (jadx `f215K`, init 0) — the QUANTITY-SPINNER range MAXIMUM. The `+`
+    /// entry wraps `spinner_value` back to `spinner_min` once it exceeds this; a `-`
+    /// below `spinner_min` wraps to this; a typed value above it clamps to it.
+    /// Distinct from `c.K: [I` (`level_bitmask_k`) — SAME obf letter, resolved by
+    /// descriptor (`I` vs `[I`, R10). New owner (inc-40-A).
+    pub spinner_max: i32,
+    /// `c.W: I` (jadx `f217W`, init 0) — the QUANTITY-SPINNER per-unit BASE VALUE. The
+    /// `paint_message_box` `f207A` `@1` (price) placeholder renders `spinner_base_value
+    /// × spinner_value`. Set by [`crate::canvas::show_quantity_box`] (`= i6`, the sell
+    /// value on a TRADE, 0 on a plain drop). New owner (inc-40-A).
+    pub spinner_base_value: i32,
+    /// `c.b: Ljava/lang/String;` (jadx `f210b`, init "") — the QUANTITY-SPINNER digit
+    /// INPUT buffer. The `af` numeric entry appends digits (`0`..`9`) here and
+    /// `Integer.parseInt`s it into `spinner_value`; the `+`/`-` step and the clear
+    /// (`a(95)`) reset it to "". Distinct from `c.b: [Ljava/lang/String;` and the other
+    /// `c.b` homes — same obf letter, resolved by descriptor. New owner (inc-40-A).
+    pub spinner_input_buffer: String,
+    /// `c.T: I` (jadx `f218T`, init -1) — the body line index carrying the `@1` (price)
+    /// placeholder, scanned by [`crate::canvas::show_quantity_box`]; `paint_message_box`
+    /// substitutes `spinner_base_value * spinner_value` there. `-1` = no `@1` line.
+    /// Distinct from `c.T: [I`, same obf letter. New owner (inc-40-A).
+    pub spinner_price_line: i32,
+    /// `c.ay: I` (jadx `ay`, init -1) — the body line index carrying the `@x` (count)
+    /// placeholder; `paint_message_box` substitutes `spinner_value` there. `-1` = no
+    /// `@x` line. New owner (inc-40-A).
+    pub spinner_count_line: i32,
     /// `c.M: I` — the message-box dialogue RESUME slot: the active-script slot that a
     /// dialogue message box (opcode 2/41) blocked, so its `menu_action` soft-key arms
     /// (103/104/105) can push the answer onto that slot's eval stack and re-arm it.

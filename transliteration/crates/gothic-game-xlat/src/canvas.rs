@@ -552,12 +552,13 @@ pub fn menu_header_height(g: &Game, z2: bool) -> i32 {
 /// c.a:(Ljava/lang/String;Ljava/lang/String;II)V`): the `(screen-5)-5` width, the
 /// `>>16 & 255` `(byte)` glyph height, the `screen/4` / `(screen*2)/3` clamps.
 ///
-/// The `@x`/`@1` placeholder-index resets (`ay`/`f218T` = -1) belong to the
-/// `pause_key_armed` numeric-substitution boundary (unmodeled shop-quantity state)
-/// and are collapsed here — a plain box never reads them.
+/// The `@x`/`@1` placeholder-line resets (`spinner_count_line`/`spinner_price_line` =
+/// -1) are the numeric-spinner state now read by `paint_message_box`'s `f207A`
+/// substitution (inc-40-A); a plain box clears them so it never substitutes.
 pub fn show_message_box(g: &mut Game, body: &str, header: &str, i2: i32, i3: i32) {
     g.canvas.pause_key_armed = false; // f207A = false
-                                      // ay = -1; f218T = -1; — the numeric-prompt placeholder indices (boundary).
+    g.canvas.spinner_count_line = -1; // ay = -1 (the @x quantity placeholder line)
+    g.canvas.spinner_price_line = -1; // f218T = -1 (the @1 price placeholder line)
     let font2 = g.canvas.fonts[2].expect("fonts[2] populated (HG.m2a / injected)"); // f100a[2]
     let width = g.canvas.screen_width.wrapping_sub(5).wrapping_sub(5); // (aC - 5) - 5
     g.canvas.message_box_body = crate::shell_text::word_wrap(body, font2, width, 0);
@@ -617,14 +618,14 @@ pub fn show_message_box_localized(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i
 /// [`show_message_box`] (`body`/`header`, confirm arm `i2`, cancel arm `i3`), then arms the
 /// numeric-spinner state on top: raise `pause_key_armed` (`f207A`, the `Y`/`af` numeric-
 /// entry + `paint_message_box` `@1`/`@x`-substitution guard), latch the value range
-/// `[i4, i5]` (`ar`/`f215K`) with the current value seeded to the MINIMUM (`f216O = ar`), and
-/// stash the per-unit base value `i6` (`f217W`). The Java also scans `f208c` for the
-/// `@1`/`@x` placeholder line indices (`T`/`ay`); those, the `+`/`-` entry step, and the
-/// `@x` price render live ONLY in the boundaried numeric-entry (`af`) + `paint_message_box`
-/// `f207A` branch, so they are COLLAPSED here exactly as [`show_message_box`] already
-/// collapses the `ay`/`T` resets — the confirm arms read only `spinner_value` (`f216O`). The
-/// two range/base latches (`ar`/`f215K`/`f217W`) have no ported reader either and are folded
-/// into this one behavioral write of `spinner_value`. Numeric shape `[]` (assignments only).
+/// `[i4, i5]` (`spinner_min`/`spinner_max`) with the current value seeded to the MINIMUM
+/// (`spinner_value = spinner_min`), clear the digit buffer (`spinner_input_buffer`), stash
+/// the per-unit base value `i6` (`spinner_base_value`), and scan the word-wrapped body
+/// (`message_box_body`) for the `@1` (price) and `@x` (count) placeholder LINE indices
+/// (`spinner_price_line`/`spinner_count_line`). The range/base/placeholder state is now
+/// read by the ported `+`/`-` entry ([`crate::input::message_box_input`], `af`) and the
+/// `paint_message_box` `f207A` substitution (inc-40-A). Numeric shape `[iinc]` (the scan
+/// loop counter).
 ///
 /// Reached by `menu_action(13)` (the stackable-DROP count prompt → confirm arm 26) and
 /// `menu_action(22)` (the TRADE sell/give value+quantity prompts → arms 23/25/29).
@@ -636,17 +637,25 @@ pub fn show_quantity_box(
     i2: i32,
     i3: i32,
     i4: i32,
-    _i5: i32,
-    _i6: i32,
+    i5: i32,
+    i6: i32,
 ) {
     show_message_box(g, body, header, i2, i3); // c.a(str, str2, i2, i3)
     g.canvas.pause_key_armed = true; // f207A = true
-                                     // ar = i4; f215K = i5; f217W = i6; f210b = ""; — the spinner range / base /
-                                     // input buffer, read only by the boundaried `af` +/- entry and the
-                                     // `paint_message_box` f207A @x render (collapsed, same as show_message_box's
-                                     // ay/T resets). The `f208c` @1/@x placeholder-index scan is likewise the
-                                     // render boundary's state.
+    g.canvas.spinner_min = i4; // ar = i4 (range minimum)
+    g.canvas.spinner_max = i5; // f215K = i5 (range maximum)
     g.canvas.spinner_value = i4; // f216O = ar (the spinner starts at the minimum)
+    g.canvas.spinner_input_buffer = String::new(); // f210b = "" (empty digit buffer)
+    g.canvas.spinner_base_value = i6; // f217W = i6 (per-unit price base)
+                                      // for (i7 = 0; i7 < f208c.length; i7++) — scan the body lines for the @1 (price)
+                                      // and @x (count) placeholders, latching their indices for paint_message_box.
+    for i7 in 0..g.canvas.message_box_body.len() {
+        if g.canvas.message_box_body[i7].contains("@1") {
+            g.canvas.spinner_price_line = i7 as i32; // f218T = i7
+        } else if g.canvas.message_box_body[i7].contains("@x") {
+            g.canvas.spinner_count_line = i7 as i32; // ay = i7
+        }
+    }
 }
 
 /// `c.c:(III)V` — `set_dialog_context`. Stash the message-box dialogue RESUME context

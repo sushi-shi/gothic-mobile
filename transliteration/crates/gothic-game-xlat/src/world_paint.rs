@@ -266,11 +266,12 @@ fn paint_dialog_frame(g: &mut Game, gfx: &mut Graphics) {
 /// (`message_box_header`, region 8, font 2), and — for a plain box
 /// (`!pause_key_armed`) — the word-wrapped body (`message_box_body`, region 7,
 /// font 2). The `pause_key_armed` (jadx `f207A`) numeric-prompt branch substitutes
-/// the running quantity into the `@1`/`@x` placeholders before drawing; it reaches
-/// the unmodeled shop-quantity state (`f216O`/`f217W`/`f218T`/`ay`) and is a
-/// recorded boundary (R10) — a plain message box never sets `pause_key_armed`.
-/// Numeric shape (R8): the empty plain path; the `imul`/`iadd` are the boundary
-/// substitution.
+/// the running quantity into the `@1` (price = `spinner_base_value * spinner_value`)
+/// and `@x` (count = `spinner_value`) placeholder body lines before drawing, then
+/// leaves the owner's body unchanged (Java mutates `f208c` in place and restores the
+/// two rows). Ported inc-40-A. Numeric shape (R8): `[iadd, imul, iadd, iadd, iadd]`
+/// — the two `substring` `iIndexOf + 1` offsets, the price `imul`, and the
+/// `i2 + 1` / `i3 + 1` tail offsets.
 fn paint_message_box(g: &mut Game, gfx: &mut Graphics) {
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height); // (0,0,aC,l)
     paint_dialog_frame(g, gfx); // g(graphics)
@@ -281,11 +282,46 @@ fn paint_message_box(g: &mut Game, gfx: &mut Graphics) {
         crate::text::draw_text_lines(g, gfx, &body, 7, 2); // a(f208c, 7, 2, graphics)
         return;
     }
-    // The f207A numeric-substitution branch: rewrite the `@1`/`@x` placeholder rows
-    // of `f208c` with `f217W * f216O` / `f216O`, draw, then restore. Reaches the
-    // shop-quantity state (unmodeled this increment); reached only by a numeric
-    // prompt, never a plain message box (R10).
-    paint_boundary!("paint_message_box f207A numeric-substitution branch (@1/@x quantity)");
+    // The f207A numeric-substitution branch: rewrite the `@1`/`@x` placeholder rows of
+    // a transient copy of `f208c` with `f217W * f216O` (price) / `f216O` (count), draw
+    // that, and leave the owner untouched (Java's in-place mutate-then-restore).
+    let mut body = g.canvas.message_box_body.clone();
+    if g.canvas.spinner_price_line >= 0 {
+        // f218T line: substitute the total price f217W * f216O.
+        let idx = g.canvas.spinner_price_line as usize;
+        let base = g.canvas.spinner_base_value;
+        let price = base.wrapping_mul(g.canvas.spinner_value);
+        body[idx] = substitute_spinner_placeholder(&body[idx], "@1", price);
+    }
+    if g.canvas.spinner_count_line >= 0 {
+        // ay line: substitute the count f216O.
+        let idx = g.canvas.spinner_count_line as usize;
+        let count = g.canvas.spinner_value;
+        body[idx] = substitute_spinner_placeholder(&body[idx], "@x", count);
+    }
+    crate::text::draw_text_lines(g, gfx, &body, 7, 2); // a(f208c, 7, 2, graphics)
+}
+
+/// Substitute the numeric-spinner `value` into a body line at its `@1`/`@x` marker,
+/// mirroring `paint_message_box` (`c.l`): the text before the marker
+/// (`substring(0, indexOf(marker))`), the `value`, then the text after the run of
+/// `@` padding — `substring(i2 + 1)` where `i2` is `lastIndexOf('@')`, or
+/// `indexOf(marker) + 1` when the marker's own `@` is the last one. Every consumed
+/// character (`@`, `1`, `x`) is ASCII, so the byte offsets `find`/`rfind` return are
+/// char boundaries the slices split cleanly on.
+fn substitute_spinner_placeholder(line: &str, marker: &str, value: i32) -> String {
+    let idx = line
+        .find(marker)
+        .expect("the scanned placeholder line still contains its marker"); // indexOf(marker)
+    let last_at = line
+        .rfind('@')
+        .expect("the scanned placeholder line still contains '@'"); // lastIndexOf('@')
+    let i2 = if (last_at as i32) <= (idx as i32) {
+        idx + 1 // iIndexOf + 1
+    } else {
+        last_at
+    };
+    format!("{}{}{}", &line[..idx], value, &line[i2 + 1..])
 }
 
 /// `c.d:(Ljavax/microedition/lcdui/Graphics;)V` — `render_world`, the
