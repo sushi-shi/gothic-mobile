@@ -1884,6 +1884,66 @@ is now `pub(crate)` (unchanged caller: `world_step`). `validate_symbols --check`
   player — R3), `update_camera_centres_a_sub_screen_map` (a map smaller than the screen is
   force-centred).
 
+### The in-world HUD — ported (`world_paint.rs`)
+
+The `render_world` HUD tail (`c.d`'s `if (!HG.f39l) { … }`) is wired (retires the inc-20
+collapse): on the common in-world frame it reduces to the health/mana bar frame, since the
+other sub-plates early-return on their dormant guards.
+
+| Source | Semantic (Rust) | Status | Notes |
+| --- | --- | --- | --- |
+| `c.m:(Graphics)V` | `paint_health_bar` | ported | The HEALTH bar: a 5-px red (`0xFF0000`) `fillRect` whose height is the player's HP (`w[12]` low/high shorts) over a 32-px track, positioned by the frame sprite heights (`f176c[146][4]`/`[139][4]`). Numeric shape exact (R8). |
+| `c.a:(Graphics,I)V` | `paint_mana_bar` | ported | The MANA bar: a 5-px blue (`0x8080FF`) `fillRect` scaled from `w[13]`, offset by the arg, positioned by the frame sprite dims. Numeric shape exact. |
+| `c.b:(Graphics,I)V` | `paint_status_bars` | ported + collapse | The bar FRAME: the left/right panels (`z2`/`z3`), the identity frame sprites (146/138/126, via `draw_sprite_frame`), the mirrored panels (Nokia flips → D38 no-op via `draw_sprite_frame_t`), and the two bars. The right-panel WEAPON-ICON selector (`switch(l(a()))` over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment tables (D29) — collapsed (the icon is skipped; the mana bar still paints). |
+| `c.c:(Graphics)V` | `paint_gameplay_hud` | ported + boundaries | `paint_status_bars(0)`, the `c.i`/`c.j` sub-plates (guarded), `c.k` (dormant), and the two identity sprite-136 bottom caps. |
+| `c.o:(Graphics)V` | `hud_target_marker` | guarded boundary | The sprite-137 probe pointer; dormant (`f148b < 0`, init -1). |
+| `c.e:(Graphics)V` | `hud_target_reticle` | guarded boundary | The four sprite-151 corner brackets around the lock (`ae`); early-returns when `ae == -1` (the common frame). |
+| `c.j:(Graphics)V` | `hud_interaction_prompt` | guarded boundary | The tooltip bevel box; dormant (`f148b < 0` / empty tooltip). |
+| `c.k:(Graphics)V` | `hud_status_plate` | dormant no-op | The transient label plate; `f146c == null` returns (unmodeled plate-timer state, D28). |
+
+`f175b` (the HUD layout table) is the already-modeled `sprite_meta`; `f176c` is `sprite_regions`;
+the screen-space HUD blits reuse `draw_sprite_frame` (`c.a:(IIIILGraphics)V`) and
+`draw_sprite_frame_t` (`c.a:(IIIIIILGraphics)V`, flips → D38). The OVERWORLD info-plate
+(`c.a:(Graphics)V`, `render_overworld`'s `hud_render`) stays a documented no-op: its plate
+height (`hud_top_margin`, `f252u`) needs the font-metrics plate builder `c.m:()V` + the level-name
+string, the D22/D25 text layer.
+
+Eight HUD methods promoted to `symbols.toml` (`paint_health_bar`/`paint_mana_bar`/
+`paint_status_bars`/`paint_gameplay_hud`/`hud_target_marker`/`hud_target_reticle`/
+`hud_interaction_prompt`/`hud_status_plate`). `validate_symbols --check` = **493**.
+
+### HUD verification
+
+- **THE HEADLINE (real build, `_originals`)** `tests/hud_live.rs`:
+  `the_hud_frame_sprites_paint_over_the_world` — over the real map 8 through the true
+  `render_frame` → `render_world`, the HUD status-frame sprites (146/138/126, real atlas)
+  paint: the HUD frame carries more distinct colours than, and > 200 changed pixels vs, the
+  same world with the HUD suppressed. `the_health_bar_scales_with_player_hp` — the ported
+  health bar paints red and its red-pixel count grows with HP (full > partial > 0), zero in
+  the no-HUD control. **R3**: the no-HUD control is the SAME world with the game's overlay flag
+  set (menu id > 17: the world still renders, the `!hud_overlay_active` HUD tail is skipped);
+  proven RED by neutering `paint_status_bars` (both assertions fail).
+- **A recorded limit (R10):** the bars gate on the HUD frame sprite **139** (a flag-2 sprite),
+  which the boot renderer build (`engine_build`, a boundary) provides but this port's
+  `&4`-gated atlas loader leaves unloaded; the health-bar gate injects that one frame to
+  exercise the ported bar logic. On the LIVE New-Game path (`game_loop_live`, map 13) the
+  panels paint but the bars stay unpainted until 139 is available — a precise boundary, not a
+  guess.
+
+### Deviations this increment (25)
+
+- **The camera-follow (`c.k`) retires D40** — no new deviation; the faithful follow replaces the
+  inc-24 collapse.
+- **HUD weapon-icon collapse (D29):** `paint_status_bars`' right-panel weapon-slot icon selector
+  reads the unmodeled equipment/weapon-def tables (`w[53]`/`w[45]`/`f111a`) — collapsed (skipped);
+  the mana bar still paints.
+- **HUD sprite 139 (engine_build boundary):** the health/mana bars gate on a flag-2 HUD frame
+  sprite the collapsed boot renderer build would load; unloaded in the ported state (the panels
+  still paint). Recorded, not guessed (R10).
+- **The overworld info-plate (`c.a:(Graphics)V`) stays a no-op** — its plate height needs the
+  `c.m:()V` font-metrics layout + the level-name text (D22/D25); the ported HUD is the gameplay
+  health/mana bars.
+
 ## Recorded deviations
 
 Every entry is a faithful modeling choice, not a behavior change; the transliterated
@@ -2276,18 +2336,25 @@ count-perturbation and distinct-map mismatch.
 
 ## Next increment
 
-Increment 24 made the GAME LOOP RUNTIME-LIVE: `main_loop_tick` drives a full frame end-to-end,
-New Game (menu → `b.run`) constructs and enters map 13, and the player walks / a creature
-fights through the loop with no boundary on the common path. **Increment 25 should tackle,
-in order:** (1) **`update_camera` (`c.k`)** — the faithful 78-line camera-follow (its `c.F`/`c.f`
-target pair + `c.a` abs), so the view tracks the player (collapsed to a no-op in inc-24, D40);
-(2) **the HUD** (`c.a:(Graphics)V` + the overlay chrome `c.b(Graphics,I)`/`c.i`/`c.l`/`c.u`,
-collapsed no-ops in the paint since inc-20) — the health/action bars over the world; (3) the
-**pause / message-box / dialogue / inventory screens** the `main_loop_tick` input sub-arms and
-the `c.paint` overlay boundaries reach (`Y`'s `af`/`U`/`B`/`y()`/`ae` handlers, `menu_action`'s
-Continue/settings/inventory arms, and `render_frame`'s pause overlay). The `c.g` trigger-script
-interpreter (`run_script_action`) — the dialogue/event scripting the armed triggers run — is the
-gateway to the game's story beats and pairs naturally with the dialogue screen.
+Increment 25 landed the CAMERA-FOLLOW + the in-world HUD: `update_camera` (`c.k`) makes the
+viewport track the player (retiring D40) and the gameplay HUD health/mana bars + status-frame
+sprites paint over the world (`c.c`/`c.b`/`c.m`/`c.a(Graphics,I)`), retiring the inc-20 HUD
+collapse. **Increment 26 should tackle, in order:**
+
+1. **The pause / message-box / dialogue / inventory SCREENS** the `main_loop_tick` input sub-arms
+   and the `c.paint`/`render_world`-tail overlay boundaries reach: `render_frame`'s pause overlay
+   (`c.n`, `render_pause`), the quick-menu (`c.u`) / quick-item (`c.b(Graphics)`) / message-box
+   (`c.l`) overlays, and `Y`'s `af`/`U`/`B`/`y()`/`ae` handlers + `menu_action`'s
+   Continue/settings/inventory arms. Pairs with the **bitmap-atlas TEXT** (D22/D25: the word-wrap
+   `HG.a(String,Font,I)` + the glyph renderer `c.a(String,…)`), which also unblocks the ported HUD
+   text — the overworld info-plate label (`c.a:(Graphics)V` + `c.m:()V`), the interaction tooltip
+   (`c.j`), and the status plate (`c.k`) — and the menu labels.
+2. **`run_script_action` (`c.g`)** — the trigger-script interpreter (the dialogue/event scripting
+   the armed triggers run), the gateway to the story beats; pairs with the dialogue screen.
+3. **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon**
+   selector and the **auto-target acquisition** (D41) — all needing the weapon/spell/`f111a`
+   equipment tables (also the HUD sprite **139** / `engine_build` boot renderer build so the bars
+   load their frame on the live path, not just the injected gate).
 
 Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
 (`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC

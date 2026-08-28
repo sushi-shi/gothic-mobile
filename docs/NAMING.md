@@ -278,6 +278,19 @@ Port bottom-up so a callee is always already ported; consult
   `color_palette`; `c.f` also names `font_metrics`/`scroll_region_table`/the attract timer;
   `c.u:[[I` is `def_u` and `c.u:Z` the move-down flag). `iabs` was made `pub(crate)` to
   serve the camera as well as the AI.
+- **Increment 25 — the in-world HUD.** Eight `c` render methods named (the health/mana bar
+  frame + the interaction sub-plates), each keyed by its `(Graphics)`/`(Graphics,I)` descriptor:
+  `paint_health_bar` (`c.m:(Graphics)V`, HIGH — the red HP `fillRect`), `paint_mana_bar`
+  (`c.a:(Graphics,I)V`, HIGH — the blue `fillRect`; distinct from the overworld plate
+  `c.a:(Graphics)V` and the atlas blits `c.a:(IIII…)V`), `paint_status_bars`
+  (`c.b:(Graphics,I)V`, HIGH — the bar FRAME; distinct from `draw_sprite_frame_world`
+  `c.b:(IIIIIILGraphics)V`), `paint_gameplay_hud` (`c.c:(Graphics)V`, HIGH; distinct from
+  `render_tiles_to_buffer` `c.c:(IIII)V`), and the guarded sub-plates `hud_target_marker`
+  (`c.o`), `hud_target_reticle` (`c.e`), `hud_interaction_prompt` (`c.j`), `hud_status_plate`
+  (`c.k`) — all `(Graphics)V`, MEDIUM (their dormant guards are exact; their bodies reach the
+  interaction-probe / flip-sprite boundaries). `f175b` is confirmed to be the already-named
+  `sprite_meta` (the HUD reads it as a layout table); `f176c` is `sprite_regions`. The overworld
+  info-plate (`c.a:(Graphics)V`) is left unnamed/no-op pending its font-layout builder (`c.m:()V`).
 - **`c` scratch/layout fields**: the conversation/message state machine, the
   quick-item wheel layout ints, and several cursor/scroll ints are unnamed
   (low value until their screens are ported).

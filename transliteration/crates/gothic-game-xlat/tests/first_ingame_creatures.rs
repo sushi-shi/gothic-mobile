@@ -168,7 +168,12 @@ fn preload_tiles(g: &mut Game) {
 
 fn in_world_state(g: &mut Game) {
     g.canvas.game_state = 6;
-    g.shell.hud_overlay_active = false;
+    // Render the WORLD while suppressing the in-world HUD tail (inc-25): with the
+    // overlay flag set and a menu id > 17 the world-render guard still passes, so the
+    // tile + entity render is byte-identical, while `!hud_overlay_active` skips the HUD.
+    // This gate isolates the entity render; the HUD has its own headline (hud_live.rs).
+    g.shell.hud_overlay_active = true;
+    g.shell.current_menu_id = 18;
     g.canvas.quick_menu_open = false;
     g.shell.menu_flags = 0;
 }

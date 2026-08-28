@@ -175,10 +175,13 @@ fn first_ingame_frame_paints_the_tile_world() {
     preload_world_sprites(&mut g);
     alloc_camera_tile_buffer(&mut g); // c.K()
 
-    // State 6, world-render branch of c.d's guard (the in-world HUD-menu id is
-    // unmodeled; force the overlay off ⇒ `!HG.l` selects the world render).
+    // State 6, world-render branch of c.d's guard. Suppress the in-world HUD tail
+    // (inc-25): with the overlay flag set and a menu id > 17 the guard still selects the
+    // world render (byte-identical tiles + entities), while `!hud_overlay_active` skips
+    // the HUD. This gate isolates the tile-world render; the HUD has its own headline.
     g.canvas.game_state = 6;
-    g.shell.hud_overlay_active = false;
+    g.shell.hud_overlay_active = true;
+    g.shell.current_menu_id = 18;
     g.canvas.quick_menu_open = false;
     g.shell.menu_flags = 0;
 
