@@ -556,6 +556,20 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)Z");
     }
 
+    /** {@code a.a:(IIIII[I)I} — {@code los_clear_default}: the non-scanning raycast forwarder. */
+    public static int los_clear_default(int x0, int y0, int x1, int y1, int mask, int[] out) {
+        return los_clear(x0, y0, x1, y1, mask, out, false);
+    }
+
+    /**
+     * {@code a.a:(IIIII[IZ)I} — {@code los_clear}: the path-clearance raycast from
+     * {@code (x0, y0)} to {@code (x1, y1)}: -2 clear, -1 tile-walled, else the blocking
+     * entity index; {@code out} takes the hit point. NOT YET RECOVERED.
+     */
+    public static int los_clear(int x0, int y0, int x1, int y1, int mask, int[] out, boolean scan) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IIIII[IZ)I");
+    }
+
     /** {@code a.c:([I)I} — {@code entity_depth_key}. NOT YET RECOVERED. */
     public static int entity_depth_key(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");

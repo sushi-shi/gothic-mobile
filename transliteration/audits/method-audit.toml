@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 136
-semantic_reviewed_body_count = 136
+reviewed_body_count = 137
+semantic_reviewed_body_count = 137
 semantic_reviewed_helper_count = 0
-total_field_count = 261
-semantic_reviewed_field_count = 230
+total_field_count = 264
+semantic_reviewed_field_count = 231
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,21 +1374,23 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 144
+java_count = 147
 rust_count = 162
-java_inventory_sha256 = "33d0365fa34e4a8059c72363d05af6b10ac4f38d2e53de4e3267149dce74d9bd"
+java_inventory_sha256 = "942f02e017460a22bad33f04bc5ad2d0baffff4c0aa81e1d95266eeece61bdd5"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "120 of the 144 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; dist_scratch_v/dist_scratch_y join the java_unpaired side - the Rust collapses the shared dist_sq operand scratch into per-call locals (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "121 of the 147 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
   "boot_menu_at",
   "dialogue_from_world_e",
+  "dist_scratch_q",
   "dist_scratch_v",
   "dist_scratch_y",
   "hint_flag_h",
   "interact_result_j",
   "load_task",
+  "los_scratch_e",
   "projection_scratch_e",
   "shell",
   "slide_fallback_used",
@@ -1419,7 +1421,6 @@ rust_only = [
   "conversation_slot",
   "conversation_speaker",
   "conversation_text",
-  "creature_aux",
   "def_g",
   "def_g_count_type0",
   "def_g_count_type1",
@@ -3410,4 +3411,32 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attack_decision", ast_sha256 = "93f081ee7f790a4cca8550a3220b56ae83080c57e95fee95d0062c1769be63e0" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "e"
+java_descriptor = "(I)V"
+java_item = "move_toward_target(int)"
+original_code_sha256 = "f49aac7546b8c8ca93ca514e02ab776fb230c83faad52b50b2e5a2c12238b025"
+java_ast_sha256 = "32ee48bf633b1a65f9135ebd8a7795f4aa1b14ee04010e9ae5e9dceedffa1684"
+classification = "adapted"
+reason = "The straight-line/patrol mover, crosswalked against the bytecode - closing the last m77e boundaries (batch 5): the target is the col22 centre or, for a col13 & 0x40 follower, the col24 creature_aux waypoint offset back by the descriptor anchor; a NON-follower whose line is clipped (los_clear_default mask 4128, the a.a:(IIIII[I)I forwarder) diverts to pathfind_divert; NEAR moves straight (move_entity) then either walks the patrol (footprint-stamp clear over in_range bounds, col24 step, exhaust -> drop flag + commit_patrol_path + the col0-args trigger 14, or the next-waypoint occupy probe re-pathing when blocked) or clears col22 and fires the scripted-order (0x10000) arrival trigger - the trigger args here are the SINGLE-res col0 halves, unlike m80g's halved double-res; FAR takes one normalized step with the revert on a blocked tile. G-22 lives in that revert: the bytecode (offset 1116) invokes c.b:([IZ)V register_in_occupancy_grid where the port had wired the same-letter c.b:(IZ)V acquire_target - fixed and logged. The Rust inverts the near/far condition (far-first, both arms terminal) and holds the scratch vectors as locals (D6); the clock threads the triggers (D9)."
+semantic_status = "crosswalked"
+java_node_count = 1189
+rust_node_counts = [1439, 3]
+operation = [
+  { semantic = "the locals and the target derivation: the col22 centre, or the follower's col24 creature_aux waypoint minus the descriptor anchor - the 0xFFFF0000 high-word mask literal is the shared MASK_HI constant, bound here", java_node_ranges = [[0, 154]], rust_node_ranges = [{ target = 0, start = 0, end = 208 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "the los clearance gate (skipped for a follower) -> pathfind_divert", java_node_ranges = [[155, 184]], rust_node_ranges = [{ target = 0, start = 209, end = 256 }] },
+  { semantic = "the def speed and the position/delta/target scratch (D6: the c.v/c.y/c.q globals are Rust locals)", java_node_ranges = [[185, 230]], rust_node_ranges = [{ target = 0, start = 257, end = 285 }] },
+  { semantic = "the near/far split condition (the Rust inverts to far-first; both arms terminal)", java_node_ranges = [[231, 245]], rust_node_ranges = [{ target = 0, start = 286, end = 303 }] },
+  { semantic = "the direct NEAR move (move_entity to the target centre)", java_node_ranges = [[246, 254]], rust_node_ranges = [{ target = 0, start = 777, end = 788 }] },
+  { semantic = "the patrol-follow arrival: the footprint-stamp clear, the col24 step, the exhaust (drop 0x40 + commit + col0 trigger 14) or the next-waypoint probe (re-path when blocked)", java_node_ranges = [[255, 706]], rust_node_ranges = [{ target = 0, start = 789, end = 1341 }] },
+  { semantic = "the plain arrival: col22 = -1 and the scripted-order (0x10000) col0-args trigger 14", java_node_ranges = [[707, 793]], rust_node_ranges = [{ target = 0, start = 1342, end = 1438 }] },
+  { semantic = "the FAR step: unlink, normalize_step, advance, the occupy gate, the G-22 revert (register_in_occupancy_grid false + link + idle anim + re-path) or link + the col27 facing latch + the walk anim", java_node_ranges = [[794, 1188]], rust_node_ranges = [{ target = 0, start = 304, end = 776 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:move_toward_target", ast_sha256 = "d89aa5ac9d3b260bcb4c9529291c132e6b31ef9942a3563b9eac17edf223f051" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]

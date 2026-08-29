@@ -3592,30 +3592,31 @@ fn m80g(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) -> bool {
     true
 }
 
-/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
-/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported:** the
-/// col-22 target centre (double-resolution tile → fixed point, `<<11`), the [`los_clear`]
-/// path-clearance gate, the speed `entity_descriptor(row)[9]`, and the [`dist_sq`]
-/// near/far split:
+/// `c.m77e:(I)V` (`c.e:(I)V` = `move_toward_target`) — move NPC `i2` toward its target:
+/// the `col 22` waypoint centre (double-resolution tile → fixed point, `<<11`), or — for
+/// a patrol follower (`col13 & 64`, batch 5) — the `col 24` waypoint of its
+/// `creature_aux` row (`f123b`, built by [`m80g`]) offset back by the descriptor anchor.
+/// A non-follower whose straight line is clipped ([`los_clear`] mask 4128) diverts to the
+/// `m80g` A* re-path; a follower skips the los gate. Then the [`dist_sq`] near/far split
+/// over the def speed (`desc[9]`):
 ///
-/// * **NEAR** (target within one step): the direct [`move_entity`] to it (which resolves
-///   the tile/occupancy collision) then the `col 22` clear.
-/// * **FAR** (increment 16): a single speed-length step along the [`normalize_step`]
-///   delta — unlink, advance `col4`/`col5`, update `col0`, gate the new tile on
-///   [`can_occupy_tile`] (`c.a(IIIIZZ)`), then, on success, re-[`link_entity`], latch the
-///   [`facing`] (`m87b`) into `col 27`, and [`set_anim`] (`m95f`) the walk frame. The
-///   `col 22` waypoint is kept, so a distant target is pursued over multiple tiles. On a
-///   blocked step it REVERTS, re-[`acquire_target`]s, and diverts to the `c.m80g`
-///   pathfinding boundary (increment 16 batch 3).
+/// * **NEAR** (within one step): the direct [`move_entity`]. A patrol follower then
+///   clears its footprint stamps at the current tile, steps `col 24`, and either walks
+///   out the path (drop the flag, [`commit_patrol_path`], the col0-args arrival trigger
+///   14) or checks the next waypoint ([`can_occupy_tile`]), re-pathing via `m80g` when
+///   blocked. A plain mover clears `col 22` and fires the trigger-14 arrival for a
+///   scripted (0x10000) order — the args are the SINGLE-res `col 0` halves.
+/// * **FAR**: a single speed-length step along the [`normalize_step`] delta — unlink,
+///   advance `col4`/`col5`, update `col0`, gate the new tile on [`can_occupy_tile`],
+///   then re-[`link_entity`], latch the [`facing`] into `col 27`, and [`set_anim`] the
+///   walk frame. On a blocked step it REVERTS, unstamps its occupancy
+///   ([`register_in_occupancy_grid`] — G-22: the bytecode wire is `c.b:([IZ)V`, not the
+///   same-letter `c.b:(IZ)V` acquire_target), re-links, idles the anim, and diverts to
+///   `m80g`.
 ///
-/// **Boundaries:** the `col13 & 64` patrol-path branch (`f123b` waypoint arrays,
-/// unmodeled); the `los_clear != -2` pathfinding divert (`c.m80g`, still a boundary); the
-/// reached-target trigger 14 (`c.a(14,…)`). For a real modeled creature `m95f` writes its
-/// own frame counters (no unmodeled model-page table is touched here). R8: `i12*i12` is an
-/// `int` product (wrap) widened for the `long` compare; the far step is `wrapping_add`/
-/// `wrapping_sub` of the clamped `normalize_step`.
-///
-/// Reached from [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
+/// R8: `i12*i12` is an `int` product (wrap) widened for the `long` compare; the far step
+/// is `wrapping_add`/`wrapping_sub` of the clamped `normalize_step`. Reached from
+/// [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
 /// (col13 & 0x200) == 0`.
 pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) {
     let er = EntityRef {
@@ -3624,26 +3625,38 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm
     };
     let row = &g.canvas.npc_entities[i2];
     let flag64 = (row[13] & 64) != 0;
-    let i3 = (((row[22] & 0xFFFF) as i16 as i32) << 11) + 2048;
-    let i4 = ((((row[22] & MASK_HI) >> 16) as i16 as i32) << 11) + 2048;
+    let mut i3 = (((row[22] & 0xFFFF) as i16 as i32) << 11) + 2048;
+    let mut i4 = ((((row[22] & MASK_HI) >> 16) as i16 as i32) << 11) + 2048;
+    let desc = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+        .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")
+        .clone();
     if flag64 {
-        // The patrol-path target offset reads `f123b[i2][col24]` (waypoint arrays) —
-        // unmodeled; the whole patrol branch is deferred.
-        boundary!("c.m77e patrol path: f123b waypoint arrays (increment 15)")
+        // The patrol-path target: the col-24 waypoint of the creature_aux row (f123b,
+        // built by m80g), offset back by the descriptor's sprite anchor (desc[2]).
+        // RETIRED boundary (batch 5): creature_aux is modeled.
+        let n3 = g.canvas.npc_entities[i2][24] as usize;
+        let wp = g.canvas.creature_aux[i2][n3];
+        i3 = ((wp & 0xFFFF) as i16 as i32) << 11;
+        i4 = (((wp & MASK_HI) >> 16) as i16 as i32) << 11;
+        i3 -= (desc[2] & 0xFFFF) as i16 as i32;
+        i4 -= ((desc[2] & MASK_HI) >> 16) as i16 as i32;
     }
+    let row = &g.canvas.npc_entities[i2];
     let i8 = row[4];
     let i9 = row[5];
     let i10 = i3;
     let i11 = i4;
     // The pathfinding gate: a clipped line to the target diverts to `c.m80g`.
+    // A patrol follower (col13 & 0x40) SKIPS the los gate — it walks its path.
     let mut f173e = [0i32; 2];
-    if los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2 {
+    if (g.canvas.npc_entities[i2][13] & 64) == 0
+        && los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2
+    {
         m80g(g, i2, clock);
         return;
     }
-    // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
-    let i12 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
-        .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")[9];
+    // i12 = iArrA[9] — the creature-def speed (the descriptor read above).
+    let i12 = desc[9];
     // f170v = current pos; f171y = delta to target; f172q = target pos.
     let f170v = [i8, i9];
     let f171y = [i10.wrapping_sub(i8), i11.wrapping_sub(i9)];
@@ -3668,15 +3681,17 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm
         if (g.canvas.npc_entities[i2][13] & 64) == 0
             && !can_occupy_tile(g, i2, 0, s2, s3, true, false)
         {
-            // The stepped-onto tile is blocked — REVERT the position, re-acquire, re-link,
-            // idle-animate, then divert to the m80g pathfinding detour.
+            // The stepped-onto tile is blocked — REVERT the position, unstamp the
+            // occupancy, re-link, idle-animate, then divert to the m80g detour.
             g.canvas.npc_entities[i2][4] = g.canvas.npc_entities[i2][4].wrapping_sub(step[0]);
             g.canvas.npc_entities[i2][5] = g.canvas.npc_entities[i2][5].wrapping_sub(step[1]);
             g.canvas.npc_entities[i2][0] = pack_lo_hi(
                 g.canvas.npc_entities[i2][4] >> 12,
                 g.canvas.npc_entities[i2][5] >> 12,
             );
-            crate::npc::acquire_target(g, i2, false); // b(q[i2], false)
+            // G-22: the bytecode invokes c.b:([IZ)V (register_in_occupancy_grid) here —
+            // the earlier port miswired the same-letter c.b:(IZ)V (acquire_target).
+            register_in_occupancy_grid(g, er, false); // b(q[i2], false)
             link_entity(g, er); // a.a(q[i2])
             let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
             crate::model::set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
@@ -3699,11 +3714,78 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm
     }
     // NEAR (target within one step): move directly through the collision chain.
     move_entity(g, er, i10, i11, 0);
-    if (g.canvas.npc_entities[i2][13] & 64) == 0 {
-        g.canvas.npc_entities[i2][22] = -1;
-        if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
-            boundary!("c.m77e reached-target trigger 14 (c.a(14,…)) (increment 15)")
+    if (g.canvas.npc_entities[i2][13] & 64) != 0 {
+        // The patrol-follow arrival (RETIRED boundary, batch 5): clear this creature's
+        // footprint stamps at the CURRENT tile, step col24, and either finish the path
+        // (drop the follower flag, commit, arrival trigger) or head for the next
+        // waypoint (re-pathing when it is blocked).
+        let dim0 = g.world.dim0;
+        let dim1 = g.world.dim1;
+        let n9 = ((g.canvas.npc_entities[i2][0] & 0xFFFF) as i16 as i32).wrapping_mul(2);
+        let n10 = (((g.canvas.npc_entities[i2][0] & MASK_HI) >> 16) as i16 as i32).wrapping_mul(2);
+        let n11 =
+            n9 + ((((desc[3] & 0xFFFF) as i16 as i32) - ((desc[2] & 0xFFFF) as i16 as i32)) >> 11);
+        let n12 = n10
+            + (((((desc[3] & MASK_HI) >> 16) as i16 as i32)
+                - (((desc[2] & MASK_HI) >> 16) as i16 as i32))
+                >> 11);
+        let mut iy = n10;
+        while iy <= n12 {
+            let mut jx = n9;
+            while jx <= n11 {
+                // c.a(0, a.F*2, i) / c.a(0, a.r*2, j) bounds + the owner-byte match.
+                if (0..dim1.wrapping_mul(2)).contains(&iy)
+                    && (0..dim0.wrapping_mul(2)).contains(&jx)
+                {
+                    let idx = (iy * dim0 * 2 * 3 + jx * 3 + 2) as usize;
+                    if ((g.canvas.tile_render[idx] >> 16) & 0xFF) as i8 as i32 == i2 as i32 {
+                        g.canvas.tile_render[idx] &= 0xFFFF;
+                        g.canvas.tile_render[idx] |= 0xFFFF0000u32 as i32;
+                    }
+                }
+                jx += 1;
+            }
+            iy += 1;
         }
+        g.canvas.npc_entities[i2][24] += 1;
+        if g.canvas.npc_entities[i2][24] >= g.canvas.creature_aux[i2].len() as i32 {
+            // The path is walked out: drop the waypoint + follower flag, clear the
+            // remaining stamps, and fire the arrival trigger for a scripted order.
+            g.canvas.npc_entities[i2][22] = -1;
+            g.canvas.npc_entities[i2][13] &= !0x40;
+            commit_patrol_path(g, i2 as i32); // c.b(n)
+            if (g.canvas.npc_entities[i2][13] & 0x10000) == 0 {
+                return;
+            }
+            g.canvas.npc_entities[i2][13] &= !0x10000;
+            g.canvas.npc_entities[i2][13] &= !0x20000;
+            let t2 = (g.canvas.npc_entities[i2][0] & 0xFFFF) as i16 as i32;
+            let t3 = ((g.canvas.npc_entities[i2][0] & MASK_HI) >> 16) as i16 as i32;
+            let _ = crate::canvas::dispatch_trigger(g, 14, i2 as i32, t2, t3, 0, false, clock);
+            return;
+        }
+        let wp = g.canvas.creature_aux[i2][g.canvas.npc_entities[i2][24] as usize];
+        let w9 = (wp & 0xFFFF) as i16 as i32;
+        let w10 = ((wp & MASK_HI) >> 16) as i16 as i32;
+        register_in_occupancy_grid(g, er, true); // b(q[i2], true)
+        if !can_occupy_tile(g, i2, 1, w9, w10, true, false) {
+            // The next waypoint is blocked: re-aim at the path's end and re-path.
+            g.canvas.npc_entities[i2][22] =
+                g.canvas.creature_aux[i2][g.canvas.creature_aux[i2].len() - 1];
+            m80g(g, i2, clock); // c.g(i2)
+        }
+        register_in_occupancy_grid(g, er, false); // b(q[i2], false)
+        return;
+    }
+    g.canvas.npc_entities[i2][22] = -1;
+    if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+        // The reached-target trigger for a scripted move order (RETIRED boundary,
+        // batch 5): args are the SINGLE-res col0 tile halves.
+        g.canvas.npc_entities[i2][13] &= !0x10000;
+        g.canvas.npc_entities[i2][13] &= !0x20000;
+        let t2 = (g.canvas.npc_entities[i2][0] & 0xFFFF) as i16 as i32;
+        let t3 = ((g.canvas.npc_entities[i2][0] & MASK_HI) >> 16) as i16 as i32;
+        let _ = crate::canvas::dispatch_trigger(g, 14, i2 as i32, t2, t3, 0, false, clock);
     }
 }
 

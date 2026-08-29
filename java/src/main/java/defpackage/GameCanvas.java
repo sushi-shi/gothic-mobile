@@ -1578,6 +1578,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.y:[I} (1-D) — {@code dist_scratch_y}: the second dist_sq operand. */
     public static int[] dist_scratch_y = new int[2];
 
+    /** {@code c.q:[I} (1-D) — {@code dist_scratch_q}: the third scratch vector (target pos / step out). */
+    public static int[] dist_scratch_q = new int[2];
+
+    /** {@code c.e:[I} (1-D) — {@code los_scratch_e}: the los_clear hit-point out vector. */
+    public static int[] los_scratch_e = new int[2];
+
+    /** {@code c.b:[[I} — {@code creature_aux}: the per-creature patrol waypoint rows (f123b; null = none). */
+    public static int[][] creature_aux;
+
     /** {@code c.ae:I} — the current combat target (-1 none). */
     public static int combat_target;
 
@@ -4322,9 +4331,184 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I)J");
     }
 
-    /** {@code c.e:(I)V} — {@code move_toward_target}. NOT YET RECOVERED. */
+    /**
+     * {@code c.e:(I)V} — {@code move_toward_target}: move creature {@code index}
+     * toward its target — the col-22 waypoint centre, or (a {@code col13 & 0x40}
+     * patrol follower) the col-24 waypoint of its {@code creature_aux} path offset
+     * back by the descriptor anchor. A non-follower whose straight line is clipped
+     * (los mask 4128) diverts to {@code pathfind_divert}. NEAR (within one def-speed
+     * step): {@code move_entity} straight there; a follower then clears its
+     * footprint stamps, steps col 24, and either walks out the path (drop the flag,
+     * commit, the col0-args trigger 14) or probes the next waypoint, re-pathing when
+     * blocked; a plain mover clears col 22 and fires the scripted-order (0x10000)
+     * arrival trigger. FAR: one normalized step — unlink, advance, re-gate the tile,
+     * link, latch the facing, walk-animate; a blocked step reverts, unstamps the
+     * occupancy, re-links, idles, and diverts to the re-path.
+     */
     public static void move_toward_target(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(I)V");
+        int t;
+        int tx = ((short) (npc_entities[index][22] & 0xFFFF) << 11) + 2048;
+        int ty = ((short) ((npc_entities[index][22] & 0xFFFF0000) >> 16) << 11) + 2048;
+        int[] descriptor = entity_descriptor(npc_entities[index]);
+        if ((npc_entities[index][13] & 0x40) != 0) {
+            t = npc_entities[index][24];
+            tx = (short) (creature_aux[index][t] & 0xFFFF) << 11;
+            ty = (short) ((creature_aux[index][t] & 0xFFFF0000) >> 16) << 11;
+            tx -= (short) (descriptor[2] & 0xFFFF);
+            ty -= (short) ((descriptor[2] & 0xFFFF0000) >> 16);
+        }
+        t = npc_entities[index][4];
+        int sy = npc_entities[index][5];
+        int dx = tx;
+        int dy = ty;
+        if ((npc_entities[index][13] & 0x40) == 0
+                && World.los_clear_default(t, sy, dx, dy, 4128, los_scratch_e) != -2) {
+            pathfind_divert(index);
+            return;
+        }
+        int speed = descriptor[9];
+        dist_scratch_v[0] = t;
+        dist_scratch_v[1] = sy;
+        dist_scratch_y[0] = dx - t;
+        dist_scratch_y[1] = dy - sy;
+        dist_scratch_q[0] = dx;
+        dist_scratch_q[1] = dy;
+        if (dist_sq(dist_scratch_v, dist_scratch_q) <= (long) (speed * speed)) {
+            World.move_entity(npc_entities[index], dx, dy, 0);
+            if ((npc_entities[index][13] & 0x40) != 0) {
+                int fx = (short) (npc_entities[index][0] & 0xFFFF) * 2;
+                int fy = (short) ((npc_entities[index][0] & 0xFFFF0000) >> 16) * 2;
+                int fx2 = fx + ((short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11);
+                int fy2 = fy
+                        + ((short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                        - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                                >> 11);
+                for (int i = fy; i <= fy2; ++i) {
+                    for (int j = fx; j <= fx2; ++j) {
+                        if (!in_range(0, World.tile_grid_height * 2, i)
+                                || !in_range(0, World.tile_grid_width * 2, j)
+                                || (byte) (tile_render[i * World.tile_grid_width * 2 * 3 + j * 3 + 2] >> 16
+                                                & 0xFF)
+                                        != index) {
+                            continue;
+                        }
+                        int c1 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                        tile_render[c1] = tile_render[c1] & 0xFFFF;
+                        int c2 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                        tile_render[c2] = tile_render[c2] | 0xFFFF0000;
+                    }
+                }
+                int[] step = npc_entities[index];
+                step[24] = step[24] + 1;
+                if (npc_entities[index][24] >= creature_aux[index].length) {
+                    npc_entities[index][22] = -1;
+                    int[] done = npc_entities[index];
+                    done[13] = done[13] & 0xFFFFFFBF;
+                    commit_patrol_path(index);
+                    if ((npc_entities[index][13] & 0x10000) == 0) {
+                        return;
+                    }
+                    int[] fired = npc_entities[index];
+                    fired[13] = fired[13] & 0xFFFEFFFF;
+                    int[] fired2 = npc_entities[index];
+                    fired2[13] = fired2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(
+                            14,
+                            index,
+                            (short) (npc_entities[index][0] & 0xFFFF),
+                            (short) ((npc_entities[index][0] & 0xFFFF0000) >> 16),
+                            0,
+                            false);
+                    return;
+                }
+                fx = (short) (creature_aux[index][npc_entities[index][24]] & 0xFFFF);
+                fy = (short) ((creature_aux[index][npc_entities[index][24]] & 0xFFFF0000) >> 16);
+                register_in_occupancy_grid(npc_entities[index], true);
+                if (!can_occupy_tile(index, 1, fx, fy, true, false)) {
+                    npc_entities[index][22] = creature_aux[index][creature_aux[index].length - 1];
+                    pathfind_divert(index);
+                }
+                register_in_occupancy_grid(npc_entities[index], false);
+                return;
+            }
+            npc_entities[index][22] = -1;
+            if ((npc_entities[index][13] & 0x10000) == 0) {
+                return;
+            }
+            int[] arrived = npc_entities[index];
+            arrived[13] = arrived[13] & 0xFFFEFFFF;
+            int[] arrived2 = npc_entities[index];
+            arrived2[13] = arrived2[13] & 0xFFFDFFFF;
+            dispatch_trigger(
+                    14,
+                    index,
+                    (short) (npc_entities[index][0] & 0xFFFF),
+                    (short) ((npc_entities[index][0] & 0xFFFF0000) >> 16),
+                    0,
+                    false);
+            return;
+        }
+        if ((npc_entities[index][3] & 2) != 0) {
+            World.unlink_entity(npc_entities[index]);
+        }
+        normalize_step(dist_scratch_y, speed, dist_scratch_q);
+        int[] moved = npc_entities[index];
+        moved[4] = moved[4] + dist_scratch_q[0];
+        int[] moved2 = npc_entities[index];
+        moved2[5] = moved2[5] + dist_scratch_q[1];
+        int tile = entity_combat_tile(npc_entities[index]);
+        short cx = (short) (tile & 0xFFFF);
+        short cy = (short) ((tile & 0xFFFF0000) >> 16);
+        npc_entities[index][0] =
+                (short) (npc_entities[index][4] >> 12) & 0xFFFF
+                        | (short) (npc_entities[index][5] >> 12) << 16 & 0xFFFF0000;
+        if ((npc_entities[index][13] & 0x40) == 0 && !can_occupy_tile(index, 0, cx, cy, true, false)) {
+            int[] revert = npc_entities[index];
+            revert[4] = revert[4] - dist_scratch_q[0];
+            int[] revert2 = npc_entities[index];
+            revert2[5] = revert2[5] - dist_scratch_q[1];
+            npc_entities[index][0] =
+                    (short) (npc_entities[index][4] >> 12) & 0xFFFF
+                            | (short) (npc_entities[index][5] >> 12) << 16 & 0xFFFF0000;
+            register_in_occupancy_grid(npc_entities[index], false);
+            World.link_entity(npc_entities[index]);
+            set_anim(npc_entities[index], 0 + (short) (npc_entities[index][27] & 0xFFFF));
+            pathfind_divert(index);
+            return;
+        }
+        World.link_entity(npc_entities[index]);
+        int face = facing(dist_scratch_y[0], dist_scratch_y[1]);
+        if ((short) ((npc_entities[index][27] & 0xFFFF0000) >> 16) == face) {
+            int[] latch = npc_entities[index];
+            latch[27] = latch[27] & 0xFFFF0000;
+            int[] latch2 = npc_entities[index];
+            latch2[27] = latch2[27] | (short) face & 0xFFFF;
+        }
+        int[] latch3 = npc_entities[index];
+        latch3[27] = latch3[27] & 0xFFFF;
+        int[] latch4 = npc_entities[index];
+        latch4[27] = latch4[27] | (short) face << 16 & 0xFFFF0000;
+        face = (short) (npc_entities[index][27] & 0xFFFF);
+        set_anim(npc_entities[index], 4 + face);
+    }
+
+    /** {@code c.a:(III)Z} — {@code in_range}: {@code lo <= v < hi}. */
+    public static boolean in_range(int lo, int hi, int v) {
+        return v >= lo && v < hi;
+    }
+
+    /** {@code c.a:([II[I)V} — {@code normalize_step}: the clamped speed-length step along a delta. NOT YET RECOVERED. */
+    public static void normalize_step(int[] delta, int speed, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([II[I)V");
+    }
+
+    /**
+     * {@code c.g:(I)Z} — {@code pathfind_divert}: the A* re-path a blocked straight-line
+     * move diverts to; builds the {@code creature_aux} patrol path on success.
+     * NOT YET RECOVERED.
+     */
+    public static boolean pathfind_divert(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)Z");
     }
 
     /** {@code c.h:(III)V} — {@code spawn_heal_effect} (behavioral name, low). NOT YET RECOVERED. */
