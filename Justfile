@@ -80,6 +80,14 @@ port-method-audit-pending:
 port-rust-function-audit:
     python3 tools/transliteration/validate_port_method_audit.py --list-unmapped-rust
 
+# The generic per-node crosswalk verifier (schema 2) adopted from the shared
+# J2ME kit. Its four per-node teeth — exhaustive coverage, coarse-blanket
+# rejection, operator-realization parity, literal/index parity — are the ones
+# reconciled into the live gothic gate above. This runs its self-contained
+# self-test over the bundled fixtures, proving every tooth can fail (R3).
+crosswalk-selftest-check:
+    python3 tools/ast/validate_crosswalk.py --self-test
+
 # --- Corpus classification (Phase 1) -----------------------------------------
 
 # Fingerprint the official builds' Java and emit class inventory/deltas.
@@ -217,6 +225,7 @@ check:
     just java-typecheck
     just port-method-audit-check
     just port-method-audit-canfail
+    just crosswalk-selftest-check
     just java-me-frames-canfail
     python3 -m unittest discover -s tools/tests
     cargo fmt --all --check
