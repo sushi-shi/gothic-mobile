@@ -77,19 +77,7 @@
 
 use crate::game::{EntityRef, EntitySource, Game};
 
-/// A recorded boundary: a translated path whose deep callees pull in the `c`
-/// simulation (increment 14+). Panics if executed, exactly like [`crate::stubs`].
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — deep `c` AI/behavior simulation (increment 14+); \
-             the update_npcs iteration + guard skeleton and the per-entity \
-             timer slice that front it are ported"
-        ))
-    };
-}
+// The npc boundary! macro retired batch 8 — every z8 arm is ported.
 
 /// Per-tick outcome of [`update_npcs`], a faithful decomposition of the `void`
 /// Java method (like the `d.run` → `run_tick` split): the loop's observable frame
@@ -1801,12 +1789,14 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
         return;
     }
 
-    // Block 4: the def-flag-0x200 low-HP panic response. The RNG gate is ported — a very
-    // low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one (z11, <50%)
-    // a 25% chance; a hit reaches the carried-item DROP LOOP — a real unported body
-    // (the inventory walk + the drop-entity spawn), not an "unmodeled tables" gap:
-    // its def lookups (entity_descriptor) and placement tables are all modeled now
-    // (the G-28 sweep corrected this label).
+    // Block 4: the def-flag-0x200 low-HP PANIC HEAL (batch 8 — the boundary and its
+    // successive mislabels retire: the "drop loop" was retail's carried-POTION drink).
+    // A very low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one
+    // (z11, <50%) a 25%; a hit walks the two carried slots (col 17/18: kind LOW |
+    // placement_objects index HIGH) for a kind-2 carried item whose descriptor is a
+    // HEAL (def col6 == 0, col3 > 0), drinks it (apply_stat_delta on ITSELF), clears
+    // the slot, refreshes the target plate, spawns the heal column, sets the col-21
+    // cooldown to 20, and — having drunk — `continue`s the entity loop.
     if (g.canvas.npc_defs[def_id][13] & 0x200) != 0 {
         // `bl11 = (bl10 && HG.e(100) < 60) || (bl9 && HG.e(100) < 25)` — the `||`
         // short-circuit matches Java's if/else-if draw order exactly (the second roll is
@@ -1814,10 +1804,43 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
         let bl11 = (p.z12 && crate::shell_random::random_below(g, 100) < 60)
             || (p.z11 && crate::shell_random::random_below(g, 100) < 25);
         if bl11 {
-            boundary!(
-                "z8 def-flag-0x200 panic drop — the c.l item-def lookup (c.a) + the \
-                 dropped-item entity spawn over the unmodeled item tables (increment 18)"
-            );
+            let mut drank = false;
+            for i5 in 0..2usize {
+                let slot = g.canvas.npc_entities[i6][17 + i5];
+                let s9 = ((slot & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                let kind = (slot & 0xFFFF) as i16 as i32;
+                if kind == 2 && s9 >= 0 {
+                    // iArrA = a(l[s9]) — the carried object's descriptor.
+                    let obj = g.canvas.placement_objects[s9 as usize].clone();
+                    let desc = crate::world::entity_descriptor(g, &obj)
+                        .expect("the carried object resolves a def row")
+                        .clone();
+                    if desc[6] == 0 && desc[3] > 0 {
+                        // a(desc[6], desc[3], true, false, q[i6]) — the self-heal.
+                        let god = g.canvas.god_mode;
+                        crate::world::apply_stat_delta(
+                            desc[6],
+                            desc[3],
+                            true,
+                            false,
+                            &mut g.canvas.npc_entities[i6],
+                            god,
+                        );
+                        g.canvas.npc_entities[i6][17 + i5] = -1; // the slot empties
+                        drank = true;
+                        let ae = g.canvas.combat_target;
+                        crate::world::set_target_plate(g, ae); // m63d(ae)
+                        let (x, y) = (g.canvas.npc_entities[i6][4], g.canvas.npc_entities[i6][5]);
+                        let id = (g.canvas.npc_entities[i6][2] & 0xFFFF) as i16 as i32;
+                        crate::canvas::spawn_heal_effect(g, x, y, id); // h(x, y, id)
+                        g.canvas.npc_entities[i6][21] = 20;
+                        break;
+                    }
+                }
+            }
+            if drank {
+                return; // goto 3006 — the entity loop continues
+            }
         }
     }
 
@@ -2947,19 +2970,45 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "def-flag-0x200 panic drop")]
-    fn low_hp_panic_drop_reaches_the_item_boundary() {
-        // Block 4: a def-flag-0x200 creature at critical HP (z12, <20%) rolls the panic
-        // response; a successful roll reaches the item-drop loop, a recorded boundary (the
-        // unmodeled item-def tables + dropped-entity spawn).
+    fn low_hp_panic_heal_drinks_the_carried_potion() {
+        // Block 4 (batch 8 — the ported PANIC HEAL): a def-flag-0x200 creature at
+        // critical HP (z12, <20%) rolls the 60% response; the hit walks its two
+        // carried slots, finds the kind-2 carried HEAL (def col6 == 0, col3 > 0),
+        // drinks it into its OWN col-12 HP, empties the slot, spawns the heal
+        // column, and cools down (col21 = 20) — then continues the entity loop.
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
-        g.canvas.npc_defs[0][13] = 0x200; // the def carries the panic-drop flag
+        g.canvas.npc_defs[0][13] = 0x200; // the def carries the panic flag
         g.canvas.npc_entities[0][12] = (5 & 0xFFFF) | (100 << 16); // 5/100 HP ⇒ z12 (<20%)
         g.canvas.npc_entities[0][13] = 0; // no 0x80/0x200/8 ⇒ blocks 1/2/3 fall through
-        g.canvas.npc_entities[0][20] = -1; // bl5 false so the z8 tree is not the panicker
+        g.canvas.npc_entities[0][20] = -1; // bl5 false: the z8 tree is not the actor
         g.canvas.npc_entities[0][13] |= 0x20000; // suppress the !bl5 acquire scan
-        g.shell.rng = crate::jrandom::JavaRandom::with_seed(1); // first HG.e(100) = 23 (< 60) ⇒ the roll hits
-        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0)); // reaches the boundary!(...) on a successful drop roll
+                                                 // The carried slot 17: kind 2 | placement_objects row 0; its def_r heal (30).
+        g.canvas.npc_entities[0][17] = 2; // kind 2 LOW | placement_objects row 0 HIGH
+        let mut obj = vec![0i32; 8];
+        obj[3] = 0x100; // def-flag: def_r
+        obj[4] = 0; // -> def_r row 0
+        g.canvas.placement_objects = vec![obj];
+        let mut potion = vec![0i32; 8];
+        potion[3] = 30; // the heal magnitude
+        potion[6] = 0; // kind 0: HP
+        g.canvas.def_r = vec![potion];
+        crate::world::build_table_o(&mut g); // the heal column spawns into the arena
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(1); // first HG.e(100) = 23 (< 60)
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32,
+            35,
+            "the creature drank the 30-point heal (5 -> 35)"
+        );
+        assert_eq!(g.canvas.npc_entities[0][17], -1, "the carried slot emptied");
+        assert_eq!(g.canvas.npc_entities[0][21], 20, "the drink cooldown armed");
+        assert!(
+            g.canvas
+                .table_o
+                .iter()
+                .any(|r| r[11] == 9 && (r[3] & 0x10000) == 0),
+            "the kind-9 heal column spawned"
+        );
     }
 
     #[test]
