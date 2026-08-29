@@ -1612,14 +1612,33 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.q:Z} — a conversation is open. */
     public static boolean in_conversation;
 
-    /** {@code c.j:Z} — a quick-item modal is open (behavioral name, mirrored). */
-    public static boolean quick_menu_open;
+    /**
+     * {@code c.j:Z} — {@code lockpick_open}: the LOCKPICK minigame modal is open
+     * (raised by {@code interact_target_h}, consumed by {@code lockpick_input};
+     * nee the N-3 mislabel quick_menu_open).
+     */
+    public static boolean lockpick_open;
 
-    /** {@code c.r:Z} — the info/stats overlay is open (behavioral name, mirrored). */
-    public static boolean info_overlay_open;
+    /**
+     * {@code c.r:Z} — {@code quickslot_assign_open}: the quickslot ASSIGN
+     * overlay is open (raised by {@code menu_action(15)}, consumed by
+     * {@code quickslot_assign_input}; nee the N-3 mislabel info_overlay_open).
+     */
+    public static boolean quickslot_assign_open;
 
-    /** {@code c.h:Z} — the map/quest overlay is open (behavioral name, mirrored). */
-    public static boolean map_overlay_open;
+    /**
+     * {@code c.h:Z} — {@code quickslot_use_open}: the quickslot USE overlay is
+     * open (raised by the world {@code a(95)} arm, consumed by
+     * {@code quickslot_use_input}; nee the N-3 mislabel map_overlay_open).
+     */
+    public static boolean quickslot_use_open;
+
+    /**
+     * {@code c.z:Z} — {@code quickslot_digit_pick}: a digit action (101..108)
+     * picked a quickslot directly in {@code navigate_selection} — the overlay
+     * handlers treat it as an activation edge.
+     */
+    public static boolean quickslot_digit_pick;
 
     /** {@code c.f:Z} — movement intent: walk modifier. */
     public static boolean move_intent_walk;
@@ -2039,12 +2058,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             message_box_input();
         } else if (in_conversation) {
             conversation_input();
-        } else if (quick_menu_open && !scripted_input_lock) {
-            quick_menu_input();
-        } else if (info_overlay_open && !scripted_input_lock) {
-            info_overlay_input();
-        } else if (map_overlay_open && !scripted_input_lock) {
-            map_overlay_input();
+        } else if (lockpick_open && !scripted_input_lock) {
+            lockpick_input();
+        } else if (quickslot_assign_open && !scripted_input_lock) {
+            quickslot_assign_input();
+        } else if (quickslot_use_open && !scripted_input_lock) {
+            quickslot_use_input();
         } else if (GameShell.hud_overlay_active) {
             int entry_kind;
             if (GameShell.current_menu_id >= 0 && GameShell.menu_selected_index >= 0) {
@@ -2508,7 +2527,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         move_intent_action = true;
                     }
                     if (is_action(95) && (short) (player_state[12] & 0xFFFF) > 0) {
-                        map_overlay_open = true;
+                        quickslot_use_open = true;
                         build_quickslot_name();
                     }
                     break;
@@ -2613,19 +2632,157 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
 
-    /** {@code c.B:()V} — the quick-item menu input (behavioral name). NOT YET RECOVERED. */
-    public static void quick_menu_input() {
+    /**
+     * {@code c.B:()V} — {@code lockpick_input}: the LOCKPICK minigame input —
+     * 61/62 walk the pattern bits (a wrong step resets the progress and burns a
+     * pick with sound 32), 85 closes; completing the pattern opens the door
+     * (trigger 12, the type-5 hide, the door-mask bit, sound 9, the re-probe);
+     * running out of picks shows the 239 box. Unported with
+     * {@code interact_target_h} (the shared lockpick state; nee the N-3
+     * mislabel quick_menu_input). NOT YET RECOVERED.
+     */
+    public static void lockpick_input() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.B:()V");
     }
 
-    /** {@code c.y:()V} — the info/stats overlay input (behavioral name). NOT YET RECOVERED. */
-    public static void info_overlay_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.y:()V");
+    /**
+     * {@code c.y:()V} — {@code quickslot_assign_input}: the quickslot ASSIGN
+     * overlay handler — navigate the 2x4 grid, bind the selected inventory
+     * item on fire/digit-pick (deduping the binding from the other slots),
+     * close on 95/85/assigned with the 19/21 list rebuild else back.
+     */
+    public static void quickslot_assign_input() {
+        int slot = navigate_selection(player_state[40]);
+        boolean assigned = false;
+        if (is_action(65) || quickslot_digit_pick) {
+            int binding = (short) GameShell.inventory_category & 0xFFFF
+                    | (short) GameShell.selected_item_ref << 16 & 0xFFFF0000;
+            player_state[31 + slot] = binding;
+            player_state[39] = player_state[39] | 1 << slot;
+            for (int other = 0; other < 8; ++other) {
+                if (other != slot && binding == player_state[31 + other]) {
+                    player_state[31 + other] = -1;
+                    player_state[39] = player_state[39] & ~(1 << other);
+                }
+            }
+            assigned = true;
+        }
+        if (is_action(95) || is_action(85) || assigned) {
+            quickslot_assign_open = false;
+            reset_key_release_state();
+            if (GameShell.current_menu_id == 19 || GameShell.current_menu_id == 21) {
+                GameShell.build_menu_strings(GameShell.current_menu_id);
+            } else {
+                GameShell.menu_back();
+            }
+            GameShell.hud_overlay_active = true;
+        }
+        player_state[40] = slot;
+        build_quickslot_name();
     }
 
-    /** {@code c.ae:()V} — the map/quest overlay input (behavioral name). NOT YET RECOVERED. */
-    public static void map_overlay_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ae:()V");
+    /**
+     * {@code c.ae:()V} — {@code quickslot_use_input}: the quickslot USE overlay
+     * handler — 95/85 closes; fire (65) closes and USES the active slot before
+     * the nav; a digit pick closes and uses the newly navigated slot.
+     */
+    public static void quickslot_use_input() {
+        int slot = player_state[40];
+        if (is_action(95) || is_action(85)) {
+            quickslot_use_open = false;
+            reset_key_release_state();
+        }
+        if (is_action(65)) {
+            quickslot_use_open = false;
+            use_inventory_item(active_quickslot_category(), active_quickslot_index());
+            reset_key_release_state();
+        }
+        player_state[40] = navigate_selection(slot);
+        build_quickslot_name();
+        if (quickslot_digit_pick) {
+            quickslot_use_open = false;
+            use_inventory_item(active_quickslot_category(), active_quickslot_index());
+            reset_key_release_state();
+        }
+    }
+
+    /**
+     * {@code c.d:(I)I} — {@code navigate_selection}: the 2x4 quickslot-grid
+     * navigation — 61/62 step within the row, 55/60 jump between rows, and the
+     * digit actions 101..108 pick a slot directly, setting
+     * {@code quickslot_digit_pick} (cleared on entry).
+     */
+    public static int navigate_selection(int slot) {
+        quickslot_digit_pick = false;
+        if (is_action(61) && (slot < 4 && slot > 0 || slot > 4)) {
+            --slot;
+        }
+        if (is_action(62) && (slot < 3 || slot >= 4 && slot < 7)) {
+            ++slot;
+        }
+        if (is_action(55) && slot >= 4) {
+            slot -= 4;
+        }
+        if (is_action(60) && slot < 4) {
+            slot += 4;
+        }
+        if (is_action(101)) {
+            slot = 0;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(102)) {
+            slot = 1;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(103)) {
+            slot = 2;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(104)) {
+            slot = 3;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(105)) {
+            slot = 4;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(106)) {
+            slot = 5;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(107)) {
+            slot = 6;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(108)) {
+            slot = 7;
+            quickslot_digit_pick = true;
+        }
+        return slot;
+    }
+
+    /**
+     * {@code c.d:()I} — {@code active_quickslot_category}: the active
+     * quickslot's bound inventory category, or -1 when unbound.
+     */
+    public static int active_quickslot_category() {
+        int slot = player_state[40];
+        if ((player_state[39] & 1 << slot) == 0) {
+            return -1;
+        }
+        return (short) (player_state[31 + slot] & 0xFFFF);
+    }
+
+    /**
+     * {@code c.c:()I} — {@code active_quickslot_index}: the active quickslot's
+     * bound inventory index, or -1 when unbound.
+     */
+    public static int active_quickslot_index() {
+        int slot = player_state[40];
+        if ((player_state[39] & 1 << slot) == 0) {
+            return -1;
+        }
+        return (short) ((player_state[31 + slot] & 0xFFFF0000) >> 16);
     }
 
     /**
@@ -4147,8 +4304,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             paint_gameplay_hud(graphics);
             if (in_conversation) {
                 paint_conversation(graphics);
-            } else if (quick_menu_open) {
-                paint_quick_item_overlay(graphics);
+            } else if (lockpick_open) {
+                paint_lockpick_overlay(graphics);
             }
             if (in_message_box) {
                 paint_message_box(graphics);
@@ -4194,8 +4351,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
     }
 
-    /** {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — the quick-item overlay paint (behavioral name). NOT YET RECOVERED. */
-    public static void paint_quick_item_overlay(Graphics graphics) {
+    /** {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — the LOCKPICK overlay paint (nee the N-3 mislabel paint_quick_item_overlay). NOT YET RECOVERED. */
+    public static void paint_lockpick_overlay(Graphics graphics) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(Graphics)V");
     }
 
@@ -5712,7 +5869,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 pick_object_kind = -1;
                 pick_object_style = -1;
                 hint_flag_h = false;
-                info_overlay_open = false;
+                quickslot_assign_open = false;
                 sim_frozen = false;
                 for (row = 0; row < table_v.length; ++row) {
                     if ((byte) (table_v[row][6] >> 16 & 0xFF) != 0) {

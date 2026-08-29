@@ -2292,13 +2292,13 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         // case 15 — the soft DROP-key: close the menu overlay (`hud_overlay_active`,
         // `menu_flags`, `menu_selected_index`), rebuild the ACTIVE-quickslot info text
         // ([`build_quickslot_name`], `c.f()`), and raise the info overlay
-        // (`info_overlay_open`, `c.r`). Mirrors case 11's close prefix.
+        // (`quickslot_assign_open`, `c.r`). Mirrors case 11's close prefix.
         15 => {
             g.shell.hud_overlay_active = false; // HG.l = false
             g.shell.menu_flags = 0; // HG.v = 0
             g.shell.menu_selected_index = -1; // HG.j = -1
             build_quickslot_name(g); // c.f()
-            g.canvas.info_overlay_open = true; // c.f137r = true
+            g.canvas.quickslot_assign_open = true; // c.f137r = true
         }
         // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): SELL / GIVE the selected
         // item to the interaction target `a.d[c.ai]` (set by the ported 3×3 probe

@@ -2202,7 +2202,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
                 menu_flags = 0;
                 menu_selected_index = -1;
                 GameCanvas.build_quickslot_name();
-                GameCanvas.info_overlay_open = true;
+                GameCanvas.quickslot_assign_open = true;
                 return;
             }
             case 28: {

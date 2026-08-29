@@ -763,7 +763,7 @@ fn spinner_plus_minus_steps_and_wraps_within_the_ported_range() {
 /// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): neutering
 /// `build_quickslot_name`'s name write (leaving `quickslot_info_text` untouched) makes
 /// the "builds the item name" assertion fire RED (`None != Some(..)`); neutering the
-/// `info_overlay_open = true` write in `menu_action(15)` makes the overlay assertion RED.
+/// `quickslot_assign_open = true` write in `menu_action(15)` makes the overlay assertion RED.
 #[test]
 fn menu_action_15_builds_the_active_quickslot_name_over_the_one_owner() {
     let jar = en_jar();
@@ -801,7 +801,7 @@ fn menu_action_15_builds_the_active_quickslot_name_over_the_one_owner() {
         "menu_action(15) did not build the active-quickslot item name over the one owner"
     );
     assert!(
-        g.canvas.info_overlay_open,
+        g.canvas.quickslot_assign_open,
         "menu_action(15) did not raise the info overlay (f137r)"
     );
     assert!(

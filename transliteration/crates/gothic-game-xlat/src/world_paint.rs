@@ -342,7 +342,7 @@ fn substitute_spinner_placeholder(line: &str, marker: &str, value: i32) -> Strin
 ///
 /// The guard (jadx-exact): `((HG.f39l && HG.f40a > 17) || !HG.f39l) && !f221q &&
 /// HG.v == 0` — draw the world unless a fullscreen menu (`hud_overlay_active` with
-/// a menu id ≤ 17), the quick-menu (`quick_menu_open`), or a HUD state flag
+/// a menu id ≤ 17), the quick-menu (`lockpick_open`), or a HUD state flag
 /// (`menu_flags`) is up. Numeric shape `[idiv×4, iadd…, iand, ior, i2s, iinc×2,
 /// ishr, i2s, imul, …]` (the cull divisions, the `(short)` link reads, the
 /// `(n3+1)*4096` depth thresholds).
@@ -510,7 +510,7 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
     }
     // The HUD tail (jadx-exact): `if (!HG.f39l) { if (ae==-1) o(g); e(g); c(g);
     // if (q) u(g) else if (j) b(g); if (t) l(g); }` then setClip. (`q` =
-    // in_conversation, `j` = quick_menu_open, `t` = in_message_box.)
+    // in_conversation, `j` = lockpick_open, `t` = in_message_box.)
     if !g.shell.hud_overlay_active {
         if g.canvas.combat_target == -1 {
             hud_target_marker(g, gfx); // c.o(graphics)
@@ -519,7 +519,7 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
         paint_gameplay_hud(g, gfx); // c.c(graphics)
         if g.canvas.in_conversation {
             paint_conversation(g, gfx); // c.u(graphics)
-        } else if g.canvas.quick_menu_open {
+        } else if g.canvas.lockpick_open {
             // The quick-ITEM overlay (`c.b(graphics)`) — unported, dormant on the
             // common in-world frame.
             paint_boundary!("render_world tail: quick-item overlay c.b(graphics)");
@@ -1222,7 +1222,7 @@ fn anim_advance(g: &mut Game, er: EntityRef) {
 /// HG.v == 0`. True when the world (not a fullscreen menu/overlay) should paint.
 fn world_render_guard(g: &Game) -> bool {
     ((g.shell.hud_overlay_active && g.shell.current_menu_id > 17) || !g.shell.hud_overlay_active)
-        && !g.canvas.quick_menu_open
+        && !g.canvas.lockpick_open
         && g.shell.menu_flags == 0
 }
 
@@ -1301,7 +1301,10 @@ fn hud_render(g: &mut Game, gfx: &mut Graphics) {
         ); // flip (D38)
     }
     // if (Q >= 0 && !r && !h) { the interaction action bar } — hud_action_id init -1.
-    if g.canvas.hud_action_id >= 0 && !g.canvas.info_overlay_open && !g.canvas.map_overlay_open {
+    if g.canvas.hud_action_id >= 0
+        && !g.canvas.quickslot_assign_open
+        && !g.canvas.quickslot_use_open
+    {
         paint_boundary!(
             "c.a(graphics) info-plate action bar (Q >= 0): the interaction icon (ax) + the \
              action-name text a(graphics, ax, HG.a(315+Q)) — the interaction-probe state is \
@@ -1388,7 +1391,7 @@ fn hud_target_reticle(g: &mut Game, _gfx: &mut Graphics) {
 fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
     paint_status_bars(g, gfx, 0); // c.b(graphics, 0)
                                   // if (f136h || f137r) i(graphics); else if (ae == -1) j(graphics);
-    if g.canvas.map_overlay_open || g.canvas.info_overlay_open {
+    if g.canvas.quickslot_use_open || g.canvas.quickslot_assign_open {
         paint_boundary!(
             "c.i HUD (map/info overlay open): the quick-item ring / info readout — unported"
         );

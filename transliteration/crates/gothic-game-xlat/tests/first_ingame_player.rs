@@ -147,7 +147,7 @@ fn in_world_state(g: &mut Game) {
     // character render; the HUD has its own headline (hud_live.rs).
     g.shell.hud_overlay_active = true;
     g.shell.current_menu_id = 18;
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.shell.menu_flags = 0;
 }
 

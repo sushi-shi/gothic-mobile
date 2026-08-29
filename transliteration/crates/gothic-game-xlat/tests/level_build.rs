@@ -1889,7 +1889,7 @@ fn live_b_run_builds_real_terrain_and_the_game_enters() {
     // world-render guard still passes: overlay flag + menu id > 17).
     g.shell.hud_overlay_active = true;
     g.shell.current_menu_id = 18;
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.shell.menu_flags = 0;
 
     let mut frame = Image::create_mutable(240, 320);

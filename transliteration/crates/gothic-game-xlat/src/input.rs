@@ -262,9 +262,9 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
     if !g.canvas.paused {
         if !g.canvas.in_message_box {
             if !g.canvas.in_conversation {
-                if !g.canvas.quick_menu_open || g.canvas.scripted_input_lock {
-                    if !g.canvas.info_overlay_open || g.canvas.scripted_input_lock {
-                        if !g.canvas.map_overlay_open || g.canvas.scripted_input_lock {
+                if !g.canvas.lockpick_open || g.canvas.scripted_input_lock {
+                    if !g.canvas.quickslot_assign_open || g.canvas.scripted_input_lock {
+                        if !g.canvas.quickslot_use_open || g.canvas.scripted_input_lock {
                             if !g.shell.hud_overlay_active {
                                 // World / no-menu arm: the gameplay controller.
                                 if !is_action(g, 50) {
@@ -285,13 +285,13 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                                 menu_input_arm(g, clock);
                             }
                         } else {
-                            input_boundary!("Y map/quest overlay handler (ae)");
+                            quickslot_use_input(g, clock); // ae() (batch 6)
                         }
                     } else {
-                        input_boundary!("Y info/stats overlay handler (y())");
+                        quickslot_assign_input(g, clock); // y() (batch 6)
                     }
                 } else {
-                    input_boundary!("Y quick-item menu handler (B)");
+                    input_boundary!("Y lockpick minigame input (B) — the c.h lockpick subsystem");
                 }
             } else {
                 conversation_input(g, clock); // U()
@@ -560,6 +560,144 @@ fn resolve_selected_item(g: &mut Game) {
     // HG.b
 }
 
+/// `c.d:(I)I` — `navigate_selection` (batch 6): the 2x4 quickslot-grid
+/// navigation — 61/62 step within the row (the 0/4 column guards), 55/60 jump
+/// between the rows, and the digit actions 101..108 pick a slot directly,
+/// setting [`crate::game::GameCanvas::quickslot_digit_pick`] (cleared on
+/// entry). Shared by both quickslot overlay handlers.
+#[allow(clippy::manual_range_contains)] // the Java-shaped row guards pair node for node
+pub(crate) fn navigate_selection(g: &mut Game, mut slot: i32) -> i32 {
+    g.canvas.quickslot_digit_pick = false; // z = false
+    if is_action(g, 61) && ((slot < 4 && slot > 0) || slot > 4) {
+        slot -= 1;
+    }
+    if is_action(g, 62) && (slot < 3 || (slot >= 4 && slot < 7)) {
+        slot += 1;
+    }
+    if is_action(g, 55) && slot >= 4 {
+        slot -= 4;
+    }
+    if is_action(g, 60) && slot < 4 {
+        slot += 4;
+    }
+    if is_action(g, 101) {
+        slot = 0;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 102) {
+        slot = 1;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 103) {
+        slot = 2;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 104) {
+        slot = 3;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 105) {
+        slot = 4;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 106) {
+        slot = 5;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 107) {
+        slot = 6;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 108) {
+        slot = 7;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    slot
+}
+
+/// `c.d:()I` — `active_quickslot_category` (batch 6): the active quickslot's
+/// (`w[40]`) bound inventory category — -1 when the `w[39]` bound bit is
+/// clear, else the LOW short of `w[31 + slot]`.
+pub(crate) fn active_quickslot_category(g: &Game) -> i32 {
+    let slot = g.canvas.player_state[40];
+    if (g.canvas.player_state[39] & 1i32.wrapping_shl(slot as u32)) == 0 {
+        return -1;
+    }
+    (g.canvas.player_state[(31 + slot) as usize] & 0xFFFF) as i16 as i32
+}
+
+/// `c.c:()I` — `active_quickslot_index` (batch 6): the HIGH-short twin of
+/// [`active_quickslot_category`].
+pub(crate) fn active_quickslot_index(g: &Game) -> i32 {
+    let slot = g.canvas.player_state[40];
+    if (g.canvas.player_state[39] & 1i32.wrapping_shl(slot as u32)) == 0 {
+        return -1;
+    }
+    ((g.canvas.player_state[(31 + slot) as usize] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+}
+
+/// `c.y:()V` — `quickslot_assign_input` (batch 6; nee the N-3 mislabel
+/// info_overlay_input): the quickslot ASSIGN overlay — navigate the grid, bind
+/// the selected inventory item on fire/digit-pick (deduping the binding from
+/// the other seven slots), close on 95/85/assigned with the 19/21 list rebuild
+/// else back, then refresh the active slot + caption.
+pub(crate) fn quickslot_assign_input(g: &mut Game, clock: &dyn Clock) {
+    let slot = navigate_selection(g, g.canvas.player_state[40]);
+    let mut assigned = false;
+    if is_action(g, 65) || g.canvas.quickslot_digit_pick {
+        let binding = ((g.shell.inventory_category as i16 as i32) & 0xFFFF)
+            | (((g.shell.selected_item_ref as i16 as i32) << 16) & (0xFFFF0000u32 as i32));
+        g.canvas.player_state[(31 + slot) as usize] = binding;
+        g.canvas.player_state[39] |= 1i32.wrapping_shl(slot as u32);
+        for other in 0..8i32 {
+            if other != slot && binding == g.canvas.player_state[(31 + other) as usize] {
+                g.canvas.player_state[(31 + other) as usize] = -1;
+                g.canvas.player_state[39] &= !(1i32.wrapping_shl(other as u32));
+            }
+        }
+        assigned = true;
+    }
+    if is_action(g, 95) || is_action(g, 85) || assigned {
+        g.canvas.quickslot_assign_open = false; // r = false
+        crate::canvas::reset_key_release_state(g); // A()
+        if g.shell.current_menu_id == 19 || g.shell.current_menu_id == 21 {
+            crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id);
+        } else {
+            crate::shell_menu::menu_back(g); // HG.n()
+        }
+        g.shell.hud_overlay_active = true; // HG.l = true
+    }
+    g.canvas.player_state[40] = slot;
+    crate::canvas::build_quickslot_name(g); // f()
+    let _ = clock; // the Java handler reads no clock; kept for the modal-arm signature
+}
+
+/// `c.ae:()V` — `quickslot_use_input` (batch 6; nee the N-3 mislabel
+/// map_overlay_input): the quickslot USE overlay — 95/85 closes; fire (65)
+/// closes and USES the active slot BEFORE the nav; then the nav + caption
+/// refresh; a digit pick closes and uses the NEWLY navigated slot.
+pub(crate) fn quickslot_use_input(g: &mut Game, clock: &dyn Clock) {
+    let slot = g.canvas.player_state[40];
+    if is_action(g, 95) || is_action(g, 85) {
+        g.canvas.quickslot_use_open = false; // h = false
+        crate::canvas::reset_key_release_state(g);
+    }
+    if is_action(g, 65) {
+        g.canvas.quickslot_use_open = false;
+        let (cat, idx) = (active_quickslot_category(g), active_quickslot_index(g));
+        crate::canvas::use_inventory_item(g, cat, idx, clock); // d(d(), c())
+        crate::canvas::reset_key_release_state(g);
+    }
+    g.canvas.player_state[40] = navigate_selection(g, slot);
+    crate::canvas::build_quickslot_name(g); // f()
+    if g.canvas.quickslot_digit_pick {
+        g.canvas.quickslot_use_open = false;
+        let (cat, idx) = (active_quickslot_category(g), active_quickslot_index(g));
+        crate::canvas::use_inventory_item(g, cat, idx, clock);
+        crate::canvas::reset_key_release_state(g);
+    }
+}
+
 /// The shared movement-intent mapping + the a(95) overlay open — the bytecode
 /// duplicates this block in both the no-fire and fire arms of the case-6
 /// controller; the Rust shares one fn (a recorded structural split).
@@ -600,7 +738,7 @@ fn move_intent_mapping(g: &mut Game) {
         g.canvas.move_intent_action = true;
     }
     if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
-        g.canvas.map_overlay_open = true;
+        g.canvas.quickslot_use_open = true;
         crate::canvas::build_quickslot_name(g); // c.f() (batch 6)
     }
 }

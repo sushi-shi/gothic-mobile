@@ -647,6 +647,31 @@ symbols.toml so the placeholder cannot ossify.
 
 ---
 
+## N-3 — the three modal-overlay labels were wrong: lockpick + the two quickslot overlays
+
+The routing flags and handlers had carried behavioral placeholder names from the
+increment that ported `process_input_actions`' modal chain: "quick-item menu"
+(`c.j:Z` / `c.B:()V`), "info/stats overlay" (`c.r:Z` / `c.y:()V`), and
+"map/quest overlay" (`c.h:Z` / `c.ae:()V`). Reading the handler bodies proved
+all three wrong:
+
+- `c.B()` walks a bit pattern with a pick counter, opens the door on
+  completion, and shows the out-of-picks box — the **LOCKPICK minigame** input
+  (its state is `interact_target_h`'s); `c.j` is `lockpick_open`.
+- `c.y()` binds `(inventory_category, selected_item_ref)` into the navigated
+  `w[31+slot]` and dedupes — the **quickslot ASSIGN** overlay
+  (`quickslot_assign_open`, raised by `menu_action(15)`).
+- `c.ae()` uses the active slot via `use_inventory_item(active category/index)`
+  — the **quickslot USE** overlay (`quickslot_use_open`, raised by the world
+  `a(95)` arm).
+
+All six renamed on both sides plus the painter (`paint_lockpick_overlay` nee
+paint_quick_item_overlay), `c.z:Z` `quickslot_digit_pick` declared, and the two
+quickslot handlers ported (the lockpick pair stays a boundary with its
+subsystem). The N-2 lesson again, from the flag side: *a modal flag's name is a
+hypothesis until its HANDLER body is read — the open-site alone (menu 15 "info",
+a(95) "map") suggested screens that do not exist.*
+
 ## Verified clean (crosswalked, no divergence — recorded so the review is durable)
 
 * `c.o:(I)Z` `save_slot_exists`, the nine `HG` RMS/stream primitives
