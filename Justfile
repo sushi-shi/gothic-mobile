@@ -148,6 +148,13 @@ save-persistence:
 audio-gate:
     cargo test -p gothic-linux --test audio_engine
 
+# Boot audio: the REAL boot actually PLAYS the menu music. Drives a GameHost boot
+# through the sound-engine init + the "Activate sound?" default + the per-frame sound
+# ticker pump, and asserts the menu song reaches AUDIBLE PCM on the live graph (with a
+# pre-tick-silence R3 control). Catches "boots silent" the engine-only gate could not.
+boot-audio-gate:
+    cargo test -p gothic-linux --test boot_audio
+
 # The native host headless loop: drive GameHost from real _originals with no
 # display, assert a real non-blank frame + clean exit. Fails on a blank frame (R3).
 native-smoke:

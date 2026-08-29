@@ -243,6 +243,14 @@ impl GameHost {
         let mut game = boot_shared(&mut jar, restored)?;
         boot_menu(&mut game, &mut jar)?;
 
+        // The MENU MUSIC (song 0). The real boot fires `request_sound(0)` from the
+        // state-2 dispatch it reaches after sound activation / the first-run language
+        // accept; the host shortcuts straight to state 5 and skips that state, so it
+        // fires the same request here. Enqueued on the sound ticker (async) and played by
+        // the per-frame ticker pump on the first tick. Context-gated exactly like the
+        // real request, so a persisted "No sound" setting still silences it.
+        gothic_game_xlat::shell_sound::request_sound(&mut game, 0, clock.as_ref());
+
         // Load the seven MIDI music payloads (a missing one is simply skipped — the
         // track then plays nothing). Cheap: seven small files. Kept for a later
         // `enable_audio` so the engine need not re-open the JAR.
@@ -308,6 +316,19 @@ impl GameHost {
         // One full frame through the single drive entry (input → world step → paint).
         self.drive();
 
+        // D7 — pump the background SOUND ticker (`d.run`), a host-driven thread. The sim
+        // never plays music directly: `request_sound` enqueues a command on the ticker
+        // and sets `ticker_thread_started`, expecting the host to run `d.run`, which
+        // drains the queue through `play_or_defer_sound` → `start_sound` (emitting the
+        // MMAPI Start the audio engine renders). Without this pump the menu song — and
+        // every later sound — is enqueued and NEVER played: the game boots SILENT. One
+        // pass per frame is the same thread-collapse as the D6 load task; it emits audio
+        // ops only (no paint), so it cannot change a captured frame.
+        if self.game.shell.ticker_thread_started {
+            let GameHost { game, clock, .. } = self;
+            gothic_game_xlat::background_ticker::run_tick(game, clock.as_ref());
+        }
+
         // Mirror the RMS to disk if this tick changed it (a menu Save, a map-transition
         // autosave, or the settings write). Change-detected, so a normal frame is free.
         self.flush_persist();
@@ -336,6 +357,36 @@ impl GameHost {
     /// The most recently painted framebuffer (ARGB `0xAARRGGBB`).
     pub fn frame(&self) -> &Image {
         &self.fb
+    }
+
+    /// Telemetry: how many non-silent music tracks the live audio engine has actually
+    /// STARTED onto the render path (not merely selected). `0` when audio is disabled
+    /// or nothing has played yet. The boot-audio gate asserts this moves once the game
+    /// boots — i.e. the sim really fired the menu song through the ticker.
+    pub fn audio_started_count(&self) -> u64 {
+        self.audio
+            .as_ref()
+            .and_then(|d| d.engine().lock().ok().map(|e| e.started_count()))
+            .unwrap_or(0)
+    }
+
+    /// Telemetry: the music track the live audio engine currently has selected, or
+    /// `None` when audio is off / nothing is playing.
+    pub fn current_music_track(&self) -> Option<i32> {
+        self.audio
+            .as_ref()
+            .and_then(|d| d.engine().lock().ok().and_then(|e| e.current_track()))
+    }
+
+    /// Render `buf.len()` mono samples from the live audio engine (the exact graph the
+    /// cpal device pulls from). Silence when audio is off / nothing is playing. Lets a
+    /// gate assert the boot music is AUDIBLE, not merely selected.
+    pub fn render_audio(&self, buf: &mut [f32]) {
+        if let Some(d) = self.audio.as_ref() {
+            if let Ok(mut e) = d.engine().lock() {
+                e.render(buf);
+            }
+        }
     }
 
     /// Save the whole campaign into RMS slot `slot` through the sim's real save path
@@ -536,6 +587,40 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
     // context register from RMS slot 0 — a fresh (in-memory) store zeroes and
     // persists it, the retail first-boot path.
     gothic_game_xlat::shell_serialization::load_context_register(&mut game);
+
+    // "Activate sound?" — the real MIDlet's boot prompt (SOFT1 = YES) ARMS the sound
+    // context (context 1, background music) before the menu. On the all-zero default
+    // register `test_context(0)` reads "no sound", so nothing plays — and that all-zero
+    // state is exactly what a fresh profile AND a persisted "No sound" both look like.
+    // The host boots straight past the prompt, so it answers YES itself whenever the
+    // loaded register reads "no sound", matching the emulator's YES path (the oracle
+    // route dismisses the prompt with SOFT1, so the reference is ALWAYS sound-on) and the
+    // player's expectation of music on launch. A player who chose "Background music"
+    // (context 1 set) is left as loaded. The prompt is re-answered each launch, so a
+    // deliberate "No sound" is re-enabled — the faithful device re-shows the prompt too.
+    if gothic_game_xlat::shell_sound::test_context(&game, 0) {
+        gothic_game_xlat::shell_sound::set_context(&mut game, 1, 1); // a(1, 1) — YES
+        gothic_game_xlat::shell_serialization::persist_context_register(&mut game);
+    }
+
+    // The seven MIDI music payloads the sound bank references (`/00.mid`..`/06.mid`,
+    // category-0 `.mid`). They MUST be in `resources` before `init_audio`: its
+    // `build_sound_bank` keeps only rows whose file resource exists, so without them the
+    // bank drops every music row and the game is silent. This build ships music only (no
+    // SFX files), so the seven `.mid` are the whole sound set.
+    for track in MUSIC_TRACKS {
+        if let Ok(bytes) = jar.member_i8(&format!("{track:02}.mid")) {
+            game.shell
+                .resources
+                .insert(format!("/{track:02}.mid"), bytes);
+        }
+    }
+    // `engine_build`'s `HG.l()` — build the sound bank, allocate the channels, and mark
+    // the background ticker to run (D7). The host boots straight to the menu (state 5)
+    // and so skips `boot_engine`'s `engine_build`; without this call the sound engine is
+    // never initialized and NO sound EVER plays. The frame-only oracle can't see it
+    // (sound isn't captured), so it went unnoticed until a human playtest.
+    gothic_game_xlat::shell_sound::init_audio(&mut game);
 
     Ok(game)
 }
