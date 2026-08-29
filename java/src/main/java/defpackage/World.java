@@ -1,5 +1,8 @@
 package defpackage;
 
+import java.io.DataInputStream;
+import java.io.IOException;
+
 /**
  * The world/level model — obfuscated class {@code a} of the
  * {@code handygames_en_v10} baseline.
@@ -46,6 +49,30 @@ public final class World {
 
     /** {@code a.p:I} — the tile cell height (pixels). */
     public static int tile_cell_height;
+
+    /** {@code a.b:I} — {@code map_category}: the map-category selector the placement parsers consume. */
+    public static int map_category;
+
+    /** {@code a.B:I} — {@code tally_b}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_b;
+
+    /** {@code a.J:I} — {@code tally_j}: the placement-item tally ({@code read_placement_items} sizing). */
+    public static int tally_j;
+
+    /** {@code a.l:I} — {@code tally_l}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_l;
+
+    /** {@code a.K:I} — {@code tally_k}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_k;
+
+    /** {@code a.n:I} — {@code tally_n}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_n;
+
+    /** {@code a.E:I} — {@code tally_e}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_e;
+
+    /** {@code a.c:I} — {@code tally_c}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_c;
 
     /** {@code a.b:I} — the animated-tile page column (behavioral name, low). */
     public static int animated_page_column_b;
@@ -595,7 +622,298 @@ public final class World {
 
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */
     public static void alloc_entity_spatial_grid() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:()V");
+        entity_spatial_grid = new int[tile_grid_height][tile_grid_width];
+        for (int i = 0; i < entity_spatial_grid.length; ++i) {
+            for (int j = 0; j < entity_spatial_grid[i].length; ++j) {
+                entity_spatial_grid[i][j] = -1;
+            }
+        }
+    }
+
+    /**
+     * {@code a.o:(Ljava/io/DataInputStream;)V} — {@code read_pack_header}: consume the
+     * nine {@code d}-pack header sections in their retail order.
+     */
+    public static void read_pack_header(DataInputStream dis) throws IOException {
+        read_entity_defs(dis);
+        read_def_r(dis);
+        read_def_c(dis);
+        read_def_e(dis);
+        read_def_p(dis);
+        read_sprite_defs(dis);
+        read_def_h(dis);
+        read_def_u(dis);
+        read_def_g(dis);
+    }
+
+    /**
+     * {@code a.b:(Ljava/io/DataInputStream;)V} — {@code read_placement_tables}: decode
+     * the ten per-map placement tables after the tile table, in the retail order.
+     */
+    public static void read_placement_tables(DataInputStream dis) throws IOException {
+        read_placement_creatures(dis);
+        read_placement_objects(dis);
+        read_placement_items(dis);
+        read_placement_category(dis, 0);
+        read_placement_category(dis, 1);
+        read_placement_exits(dis);
+        read_placement_category(dis, 2);
+        read_placement_markers(dis);
+        read_placement_triggers(dis);
+        read_placement_blobs(dis);
+    }
+
+    /**
+     * {@code a.a:(ILjava/io/DataInputStream;)[[I} — {@code read_map_section}: derive the
+     * map category, reset the placement tallies, read the map directory (allocating the
+     * per-level bitmask tables once), then skip section by section to map {@code n},
+     * read its tile table, and decode its placement body.
+     */
+    public static int[][] read_map_section(int n, DataInputStream dis) throws IOException {
+        map_category = 0;
+        if (n == 4 || n == 15) {
+            map_category = 1;
+        }
+        if (n == 5 || n == 16) {
+            map_category = 0;
+        }
+        if (n == 6 || n == 17) {
+            map_category = 2;
+        }
+        if (n == 7 || n == 18) {
+            map_category = 3;
+        }
+        if (n == 12 || n == 48) {
+            map_category = 4;
+        }
+        if (n == 3 || n == 24) {
+            map_category = 0;
+        }
+        tally_b = 0;
+        tally_j = 0;
+        tally_l = 0;
+        tally_k = 0;
+        tally_n = 0;
+        tally_e = 0;
+        tally_c = 0;
+        dis.readShort();
+        int maps = dis.readShort();
+        if (GameCanvas.level_bitmask_n == null) {
+            GameCanvas.level_bitmask_n = new int[maps];
+            GameCanvas.level_bitmask_o = new int[maps];
+            GameCanvas.enemies_killed_mask = new int[maps];
+            GameCanvas.level_bitmask_k = new int[maps];
+            GameCanvas.level_bitmask_t = new int[maps];
+            GameCanvas.level_bitmask_m = new int[maps];
+            GameCanvas.level_bitmask_j = new int[maps];
+            GameCanvas.level_bitmask_p = new int[maps];
+        }
+        for (int i = 0; i < maps; ++i) {
+            short len = dis.readShort();
+            if (i == n) {
+                int[][] grid = read_int_table(dis, true);
+                read_placement_tables(dis);
+                return grid;
+            }
+            dis.skip(len);
+        }
+        return null;
+    }
+
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;Z)[[I} — {@code read_int_table}: read the
+     * grid dimensions then fold each of the {@code planes} packed 16-bit planes into
+     * the one int grid via {@code read_packed_int_table}.
+     */
+    public static int[][] read_int_table(DataInputStream dis, boolean stamp_origin)
+            throws IOException {
+        tile_grid_width = dis.readShort();
+        tile_grid_height = dis.readShort();
+        int planes = dis.readByte();
+        int[][] grid = null;
+        for (int i = 0; i < planes; ++i) {
+            grid = read_packed_int_table(dis, i, grid, stamp_origin);
+        }
+        return grid;
+    }
+
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;I[[IZ)[[I} — {@code read_packed_int_table}:
+     * one 16-bit plane of the tile grid — the raw (encoding 0) or RLE (encoding 1)
+     * cells OR-folded into the plane's half of each int; the header also sets the tile
+     * cell size (8 on map 0, else 16) and, with {@code stamp_origin}, the level-origin
+     * half. An unknown encoding is an {@code IOException}.
+     */
+    public static int[][] read_packed_int_table(
+            DataInputStream dis, int plane, int[][] grid, boolean stamp_origin) throws IOException {
+        int w = dis.readShort();
+        int h = dis.readShort();
+        byte origin = dis.readByte();
+        if (GameCanvas.player_state[11] == 0) {
+            tile_cell_width = 8;
+            tile_cell_height = 8;
+        } else {
+            tile_cell_width = 16;
+            tile_cell_height = 16;
+        }
+        if (stamp_origin) {
+            if (plane == 0) {
+                level_origin_id &= 0xFFFF0000;
+                level_origin_id |= (short) origin & 0xFFFF;
+            } else {
+                level_origin_id &= 0xFFFF;
+                level_origin_id |= (short) origin << 16 & 0xFFFF0000;
+            }
+        }
+        byte encoding = dis.readByte();
+        switch (encoding) {
+            case 0: {
+                if (grid == null) {
+                    grid = new int[h][w];
+                }
+                for (int i = 0; i < h; ++i) {
+                    int col = 0;
+                    while (col < w) {
+                        byte lo = dis.readByte();
+                        byte hi = dis.readByte();
+                        int v = (lo | hi << 8) << 16 * plane;
+                        int[] row = grid[i];
+                        int at = col++;
+                        row[at] = row[at] | v & 65535 << 16 * plane;
+                    }
+                }
+                break;
+            }
+            case 1: {
+                if (grid == null) {
+                    grid = new int[h][w];
+                }
+                int col = 0;
+                int rowAt = 0;
+                while (rowAt < h) {
+                    int v;
+                    int run = dis.readByte();
+                    if (run < 0) {
+                        while (++run <= 0) {
+                            v = -1 << 16 * plane;
+                            int[] row = grid[rowAt];
+                            int at = col++;
+                            row[at] = row[at] | v & 65535 << 16 * plane;
+                            if (col < w) {
+                                continue;
+                            }
+                            col = 0;
+                            ++rowAt;
+                        }
+                        continue;
+                    }
+                    while (--run >= 0) {
+                        v = dis.readByte();
+                        byte hi = dis.readByte();
+                        int packed = (v | hi << 8) << 16 * plane;
+                        int[] row = grid[rowAt];
+                        int at = col++;
+                        row[at] = row[at] | packed & 65535 << 16 * plane;
+                        if (col < w) {
+                            continue;
+                        }
+                        col = 0;
+                        ++rowAt;
+                    }
+                }
+                break;
+            }
+            default: {
+                throw new IOException();
+            }
+        }
+        return grid;
+    }
+
+    /** {@code a.i:(Ljava/io/DataInputStream;)V} — {@code read_entity_defs}. NOT YET RECOVERED. */
+    public static void read_entity_defs(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.i:(DIS)V");
+    }
+
+    /** {@code a.q:(Ljava/io/DataInputStream;)V} — {@code read_def_r}. NOT YET RECOVERED. */
+    public static void read_def_r(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:(DIS)V");
+    }
+
+    /** {@code a.d:(Ljava/io/DataInputStream;)V} — {@code read_def_c}. NOT YET RECOVERED. */
+    public static void read_def_c(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:(DIS)V");
+    }
+
+    /** {@code a.c:(Ljava/io/DataInputStream;)V} — {@code read_def_e}. NOT YET RECOVERED. */
+    public static void read_def_e(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:(DIS)V");
+    }
+
+    /** {@code a.l:(Ljava/io/DataInputStream;)V} — {@code read_def_p}. NOT YET RECOVERED. */
+    public static void read_def_p(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.l:(DIS)V");
+    }
+
+    /** {@code a.p:(Ljava/io/DataInputStream;)V} — {@code read_sprite_defs}. NOT YET RECOVERED. */
+    public static void read_sprite_defs(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.p:(DIS)V");
+    }
+
+    /** {@code a.r:(Ljava/io/DataInputStream;)V} — {@code read_def_h}. NOT YET RECOVERED. */
+    public static void read_def_h(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.r:(DIS)V");
+    }
+
+    /** {@code a.e:(Ljava/io/DataInputStream;)V} — {@code read_def_u}. NOT YET RECOVERED. */
+    public static void read_def_u(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.e:(DIS)V");
+    }
+
+    /** {@code a.m:(Ljava/io/DataInputStream;)V} — {@code read_def_g}. NOT YET RECOVERED. */
+    public static void read_def_g(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.m:(DIS)V");
+    }
+
+    /** {@code a.f:(Ljava/io/DataInputStream;)V} — {@code read_placement_creatures}. NOT YET RECOVERED. */
+    public static void read_placement_creatures(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:(DIS)V");
+    }
+
+    /** {@code a.g:(Ljava/io/DataInputStream;)V} — {@code read_placement_objects}. NOT YET RECOVERED. */
+    public static void read_placement_objects(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.g:(DIS)V");
+    }
+
+    /** {@code a.a:(Ljava/io/DataInputStream;)V} — {@code read_placement_items}. NOT YET RECOVERED. */
+    public static void read_placement_items(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(DIS)V");
+    }
+
+    /** {@code a.a:(Ljava/io/DataInputStream;I)V} — {@code read_placement_category}. NOT YET RECOVERED. */
+    public static void read_placement_category(DataInputStream dis, int category)
+            throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(DIS,I)V");
+    }
+
+    /** {@code a.h:(Ljava/io/DataInputStream;)V} — {@code read_placement_exits}. NOT YET RECOVERED. */
+    public static void read_placement_exits(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.h:(DIS)V");
+    }
+
+    /** {@code a.n:(Ljava/io/DataInputStream;)V} — {@code read_placement_markers}. NOT YET RECOVERED. */
+    public static void read_placement_markers(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.n:(DIS)V");
+    }
+
+    /** {@code a.k:(Ljava/io/DataInputStream;)V} — {@code read_placement_triggers}. NOT YET RECOVERED. */
+    public static void read_placement_triggers(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.k:(DIS)V");
+    }
+
+    /** {@code a.j:(Ljava/io/DataInputStream;)V} — {@code read_placement_blobs}. NOT YET RECOVERED. */
+    public static void read_placement_blobs(DataInputStream dis) throws IOException {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.j:(DIS)V");
     }
 
     /** {@code a.o:()V} — {@code build_entity_table}. */

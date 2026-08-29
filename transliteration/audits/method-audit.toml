@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 144
-semantic_reviewed_body_count = 144
+reviewed_body_count = 150
+semantic_reviewed_body_count = 150
 semantic_reviewed_helper_count = 0
-total_field_count = 264
-semantic_reviewed_field_count = 231
+total_field_count = 272
+semantic_reviewed_field_count = 239
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1596,11 +1596,11 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 19
+java_count = 27
 rust_count = 32
-java_inventory_sha256 = "9fdaf82ce357cb4c8f8e7c0203b15b42d95a117ec1fa5554e8a83a932a5b2455"
+java_inventory_sha256 = "8cdeea026e2386d6ae0ba346459f5e56bcb5ff7d48c4318b852952c512bd391c"
 rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
-reason = "17 of the 19 canonical World statics map to the sole Rust owners (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
+reason = "25 of the 27 canonical World statics map to the sole Rust owners (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
 rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
 java_unpaired = [
   "animated_page_column_b",
@@ -1609,17 +1609,9 @@ rust_only = [
   "departed_level",
   "gen_h",
   "gen_w",
-  "map_category",
   "placement_item_count",
   "scratch_e",
   "scratch_f60a",
-  "tally_b",
-  "tally_c",
-  "tally_e",
-  "tally_j",
-  "tally_k",
-  "tally_l",
-  "tally_n",
 ]
 type_override = { entity_spatial_grid = "Vec<Vec<i32>>", tile_map = "Vec<Vec<i32>>" }
 type_map = [
@@ -3599,4 +3591,125 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:s_node_state", ast_sha256 = "563b9efa47f13f8d6d888c5201d2131077aad9c504fe557d78eb525026dee58c" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:PLAYER", ast_sha256 = "98998ce6b815e9db8fe1582ef0766813df29bb2849eee80a9ce813bc87ff982a" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "o"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_pack_header(DataInputStream)"
+original_code_sha256 = "4f96f3b2b7b7882bbc3ba304bf50fe362a278c7de5828d08077bfc0e7f145774"
+java_ast_sha256 = "c500e6c363b37fdedcf2e57169c0fe74f617e9bb9bb90cb3d4939653b3080ba7"
+classification = "adapted"
+reason = "The d-pack header driver, crosswalked against the bytecode: the nine header sections consumed in the retail order (entity defs, r, c, e, p, sprite defs, h, u, g). The Rust threads the IOException as Result ? at each call - the plumbing nodes pair inside the one operation."
+semantic_status = "crosswalked"
+java_node_count = 37
+rust_node_counts = [77]
+operation = [
+  { semantic = "the nine ordered header-section reads (Rust: Result ? threading)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_pack_header", ast_sha256 = "ba61a30be07511476daad2131b3c02ea239e595dea60c7d795717d943fc66dbe" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "b"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_tables(DataInputStream)"
+original_code_sha256 = "c68405a087751e5a17d03837924bbcdb7ba173f7482888bfbbfa6afc4204b470"
+java_ast_sha256 = "506b1aeb341966f8be1d4e4c81bc7e20d48a35f58d3bd756c423aed09f1f6deb"
+classification = "adapted"
+reason = "The per-map placement driver, crosswalked against the bytecode: the ten placement sections in the retail order - creatures, objects, items, categories 0 and 1, exits, category 2, markers, triggers, blobs. The Rust threads IOException as Result ?."
+semantic_status = "crosswalked"
+java_node_count = 44
+rust_node_counts = [88]
+operation = [
+  { semantic = "the ten ordered placement-section reads (Rust: Result ? threading)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 87 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_tables", ast_sha256 = "fc14e12a1d30208eaafb5f446dca067ae41f5ef30255ecf9f3c93f5ad1900712" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(ILjava/io/DataInputStream;)[[I"
+java_item = "read_map_section(int,DataInputStream)"
+original_code_sha256 = "d08f280329bc3114d87e7a3680e25688985827f99a951e587bcc408512befde6"
+java_ast_sha256 = "7e68f3d5d625fe52767261469bd78b3c413ed29c63cfb18dc8b472ad1ca534f2"
+classification = "adapted"
+reason = "The map-directory walk, crosswalked against the bytecode: the map-category selector (4/15 -> 1, 6/17 -> 2, 7/18 -> 3, 12/48 -> 4, with the 5/16 and 3/24 redundant zero re-stores kept), the seven placement-tally resets, the directory header (a discarded reserved short + the map count) with the ONCE per-level bitmask allocation (eight c arrays sized by the map count, gated on level_bitmask_n null/empty), then the section-by-section skip to the target map whose tile table (read_int_table with the origin stamp) and placement body (read_placement_tables) are decoded; a map past the directory returns null/None. Rust: Result ? threading; the null grid is Option."
+semantic_status = "crosswalked"
+java_node_count = 236
+rust_node_counts = [291]
+operation = [
+  { semantic = "the whole walk: the category selector, the tally resets, the directory + once-only bitmask alloc, the skip loop and the target decode", java_node_ranges = [[0, 235]], rust_node_ranges = [{ target = 0, start = 0, end = 290 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_map_section", ast_sha256 = "51c405fa615f4c471eb23606b42c43cb5217728789a3a327f210c05876911ebd" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(Ljava/io/DataInputStream;Z)[[I"
+java_item = "read_int_table(DataInputStream,boolean)"
+original_code_sha256 = "2de01fe7ed9e73527f2d8eb74d183f0cedc009e771b864626c9e831a515bd1dd"
+java_ast_sha256 = "a26ed7908d49e4ded03d5e88bf7c54636b997d6f341157bb47f9e7d61cb4e20c"
+classification = "adapted"
+reason = "The tile-table reader, crosswalked against the bytecode: the grid dimensions land in the tile_grid_width/height statics (the Rust dim0/dim1 renames, locked in the world group), then each of the plane-count 16-bit planes is OR-folded into the one int grid by read_packed_int_table, the accumulating grid threaded null-first. Rust: Result ?; the null grid is Option."
+semantic_status = "crosswalked"
+java_node_count = 48
+rust_node_counts = [76]
+operation = [
+  { semantic = "the dims + the plane fold loop", java_node_ranges = [[0, 47]], rust_node_ranges = [{ target = 0, start = 0, end = 75 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_int_table", ast_sha256 = "6a751baa83880d6e6a70b8ca5705d5d2534ed14d6ae70d11fdfe4bbc42dc170f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(Ljava/io/DataInputStream;I[[IZ)[[I"
+java_item = "read_packed_int_table(DataInputStream,int,int[][],boolean)"
+original_code_sha256 = "c6e7117f27082875c46b0f163d140c2691a8e5d748daba660ccaa415c19459a6"
+java_ast_sha256 = "414ee747c23fb1a971f5f275ab7623cafb864a38e58d89c0cd1da680d83c1bb4"
+classification = "adapted"
+reason = "The 16-bit plane decoder, crosswalked against the bytecode: the w/h/origin header, the map-0 cell size (8, else 16) read off the player's current map (c.w[11]), the optional level-origin half stamp (plane 0 -> low short, else high), then the two encodings - 0: raw little-endian byte pairs OR-folded into the plane's half of each int; 1: RLE (a negative run emits -1 halves, a positive one literal pairs), both wrapping columns manually - and the closed-set IOException default (R10: the Rust returns Err, no panic). The half fold is (lo | hi << 8) << 16*plane masked 65535 << 16*plane on both sides."
+semantic_status = "crosswalked"
+java_node_count = 368
+rust_node_counts = [412, 3]
+operation = [
+  { semantic = "the header, the cell size, the origin stamp (MASK_HI bound), the raw and RLE decoders, and the closed-set error", java_node_ranges = [[0, 367]], rust_node_ranges = [{ target = 0, start = 0, end = 411 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_packed_int_table", ast_sha256 = "6482ae43bb57080943b4976c4b1e22bb5096e9c2f738dfb1751307a3cac716a0" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "f"
+java_descriptor = "()V"
+java_item = "alloc_entity_spatial_grid()"
+original_code_sha256 = "0b59d18ade936c96adb8a0879c9b85167527821001cf9eb06f5eeb763b183d16"
+java_ast_sha256 = "46503ca844d63de41543b577dec50d2bc53920b1cbe6da7d3a33a2add6f60785"
+classification = "adapted"
+reason = "The spatial-grid allocation, crosswalked against the bytecode: a fresh tile_grid_height x tile_grid_width grid with every linked-list head -1 (empty). The Rust allocates vec![-1; ..] directly where Java allocates zeroed and overwrites - the same end state, node-paired in one operation."
+semantic_status = "crosswalked"
+java_node_count = 44
+rust_node_counts = [26]
+operation = [
+  { semantic = "the alloc + the -1 fill (Rust: the fill is the vec! initializer)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:alloc_entity_spatial_grid", ast_sha256 = "1789b21bbd51e2d7bc1ea752320de00efaf4b2ad370924c9f9f1e5f9dd555db2" },
 ]
