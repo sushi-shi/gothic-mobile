@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 304
-semantic_reviewed_body_count = 304
+reviewed_body_count = 308
+semantic_reviewed_body_count = 308
 semantic_reviewed_helper_count = 1
 total_field_count = 391
 semantic_reviewed_field_count = 325
@@ -6734,5 +6734,81 @@ rust_node_counts = [517]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 447]], rust_node_ranges = [{ target = 0, start = 0, end = 516 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:try_load_map", ast_sha256 = "adab436552ca8c57f7d052c6989601299c2c2c529f0daf27d018df47ff2f22aa" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "c"
+java_descriptor = "([I[I)V"
+java_item = "entity_point(int[],int[])"
+original_code_sha256 = "17ae2aba3fdf287acbdb59c99f64e601d1a2747857f922276aa7ca5b2b8da2ef"
+java_ast_sha256 = "fd9a98f87e7107911b43804655e77ee31936d16745e246cac41c6104b086eabc"
+classification = "adapted"
+reason = "the entity's fixed-point reference point into out[0..1]: a movable (0x8) row reads its col4/5 pixel pair directly; a placed row unpacks col 0 (tile << 12 + 2048 both axes). The rust returns the owned [i32; 2] where retail fills the caller's out vector (D6 - every caller consumes it immediately); the branch order and the shift/mask shapes are verbatim. (The G-27 resolution re-pointed the former entity_center_y ghost here.)"
+semantic_status = "crosswalked"
+java_node_count = 155
+rust_node_counts = [158, 3]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 154]], rust_node_ranges = [{ target = 0, start = 0, end = 157 }] }]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:entity_point", ast_sha256 = "6c1cceb2f19a90d9ecc91f714cd25f11043c53681fbe0ad07bd7496161e3ebb9" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([I[I)[I"
+java_item = "weapon_stat_rows(int[],int[])"
+original_code_sha256 = "e3e4da4442c9bac08dfeaa45960bd3883d8b7ed3a129a7209965ad282559edca"
+java_ast_sha256 = "fde359596a1ec4186521b85197382a0f74911e8d46eeb27246c604e6a79cdbad"
+classification = "adapted"
+reason = "the c.R scratch fill: the weapon's base def stats plus the two affix rows (cols 6/7, each low-short magnitude applied to the def_g row named by the high short), returning the combined stat array the enchant walk reads. The rust fills a fresh Vec where retail reuses the shared c.R scratch (D6 - no caller reads a previous call's residue); the loop shapes and narrows are verbatim."
+semantic_status = "crosswalked"
+java_node_count = 109
+rust_node_counts = [111]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 108]], rust_node_ranges = [{ target = 0, start = 0, end = 110 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_stat_rows", ast_sha256 = "c5f9baabce769009311d1e814a9c0b464bc3aebdd0f696da9eaf1b3c263e8427" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([I[II)I"
+java_item = "weapon_effect_sum(int[],int[],int)"
+original_code_sha256 = "ef80d0c95a669e84f6fc7f3f7486ab18a87e011ef008d88b99c1b829397c6729"
+java_ast_sha256 = "7b223e3d2468880782524ba410a8d9d84bf46c9838a74e4e6d6943512c32bf65"
+classification = "adapted"
+reason = "the enchant-id magnitude sum over the weapon's two affix slots: each slot's def_g row (the high short) is matched on col 3 == id and its low-short magnitude accumulated; null weapon or descriptor sums 0 (the rust Options render the null args). Verbatim narrows; full-range 1:1."
+semantic_status = "crosswalked"
+java_node_count = 75
+rust_node_counts = [77]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 74]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_effect_sum", ast_sha256 = "8cae317e3cac0aaf2aec6e0b6f95c10377e636cc4fdfbfd85ae35cab9109ef6d" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([[I)V"
+java_item = "clear_placement_table(int[][])"
+original_code_sha256 = "e73a88b5484105bf85dc227060ec3c619fd18391252fd3a75e3b88e6c656df9d"
+java_ast_sha256 = "5edbed64857ba86d4b5473f7ef521fe77083c04a18fb22e88edd504f56f72173"
+classification = "adapted"
+reason = "jadx m55a: every row's every cell to -1 (the free-row sentinel free_instance_row scans for). Full-range 1:1 over the &mut slice."
+semantic_status = "crosswalked"
+java_node_count = 30
+rust_node_counts = [20]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:clear_placement_table", ast_sha256 = "f080a1b0a47682990c664db5e84b1b5a9962acf5197a768adb5d51ed707b116a" },
 ]
 
