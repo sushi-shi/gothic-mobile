@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 185
-semantic_reviewed_body_count = 185
+reviewed_body_count = 190
+semantic_reviewed_body_count = 190
 semantic_reviewed_helper_count = 1
 total_field_count = 303
 semantic_reviewed_field_count = 254
@@ -2282,7 +2282,7 @@ adaptation = [
   { side = "java", java_node_ranges = [[11, 21]], reason = "the dead null init (aconst_null astore_2) and the rows binding from menus[current_menu_id] - the Rust indexes menus[s2] inline at every use (value-identical: s2 == current_menu_id at every call site)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_menu_strings", ast_sha256 = "961ffb454d089122179e91614d8681d085e79022c96321f8bf359270b4c3b3a0" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_menu_strings", ast_sha256 = "4f312b2b3706862d061f1251989bab2d99388f0298e50c94fb45ef4e978aceae" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -2351,7 +2351,7 @@ operation = [
 adaptation = [
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:measure_menu_height", ast_sha256 = "04c3bf0c1bef401bb4577ae682cd8b3b1c9fb22bb16f418574d92f9cbaf6c3f8" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:measure_menu_height", ast_sha256 = "45220fc7f1cdb339be536593db9462b7957a4dcd14ed60b8c2df99b852d55f24" },
 ]
 
 # ===========================================================================
@@ -2520,7 +2520,7 @@ adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 8 }, { target = 0, start = 169, end = 170 }, { target = 0, start = 175, end = 176 }, { target = 0, start = 739, end = 744 }], reason = "the loud paint_boundary! arms (pause, 1, 5, 106/107 with its pattern literals) - G-12 visible nodes; Java needs no wildcard." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "8450cab883ce30b91d79972e374dc48493479d9844bc4e65c6d9ba2c82438944" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "b369e46a76432320efe07ba4d289d68191f66de8cea12ec8ea243174868d04c7" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:ishl2", ast_sha256 = "621c9ed241a757f24022b414c3c1d930970406ac767fcd9df0be0db4bacd0425" },
 ]
 
@@ -4438,4 +4438,105 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_quest_detail_menu", ast_sha256 = "9616a026c5f4d755f566799e4bd93d790ad85eefcb4e3488a8cebd52ba52f1cb" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I"
+java_item = "paint_list_block(javax.microedition.lcdui.Graphics,String[],int)"
+original_code_sha256 = "58eeb0c5c49df6ebae7e074b61d48b32ed42b0d0cc3a82c00c5c0c7c8f78134c"
+java_ast_sha256 = "1780405bbac549cdfea78cd49b99e374168c75029dbad0360458e3914be90a62"
+classification = "adapted"
+reason = "The type-50 wrapped-line block painter (batch 6, the text-metrics closure), crosswalked against the bytecode: the font-2 line height (font_metrics[2] byte 2), the centered draw (aC >> 1, anchor 17, palette 26, the byte-0/1 pen offsets) band-clipped to the menu rectangle, and the height = line x count on both the measure (null graphics) and draw paths. The Rust takes the lines as Option-of-String slices (the A-1 no-null representation)."
+semantic_status = "crosswalked"
+java_node_count = 113
+rust_node_counts = [169]
+operation = [
+  { semantic = "the line height, the centered visible-band draw loop, and the measured height", java_node_ranges = [[0, 112]], rust_node_ranges = [{ target = 0, start = 0, end = 168 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_list_block", ast_sha256 = "6790e1986afc7b111c61ff900a91089fe141ec9915e6bd80c6c0e32dab749356" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I"
+java_item = "paint_scroll_list_block(javax.microedition.lcdui.Graphics,String[],int,int,int)"
+original_code_sha256 = "45cd6da28acbb747ab5a1fee243a11021106320a5babb2fd1172170c65e0cd57"
+java_ast_sha256 = "d3dd6e042ed8ee5e0913c05a483a66cca594e73a75168d24b8b6c12808ddb453"
+classification = "adapted"
+reason = "The type-103/104 left-aligned block painter (batch 6), crosswalked against the bytecode: a null lines array measures 0; the font-2 line height; a menu id above 17 indents the pen (F+8, +5 y) else F+3; the color from the selection arg (<= 0 falls to palette 5); the band-clipped draw loop; and the height = line x count + the style pad (+5 on the deep menus, read from current_menu_id on BOTH paths)."
+semantic_status = "crosswalked"
+java_node_count = 170
+rust_node_counts = [235]
+operation = [
+  { semantic = "the null gate, the height/indent/color derivation, the draw loop, and the padded height", java_node_ranges = [[0, 169]], rust_node_ranges = [{ target = 0, start = 0, end = 234 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_scroll_list_block", ast_sha256 = "6c202d0f70dec77395d24c8a956274860017f70f83f045897f38b87789f6b728" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I"
+java_item = "paint_radio_row(javax.microedition.lcdui.Graphics,String,int,boolean,int)"
+original_code_sha256 = "4fb737dd0192123a10c1118c9973604d089e3843cd119d1969598534e3d0b3bb"
+java_ast_sha256 = "6e1176b2170d978cbaa0d2bc2beb4da2fa27dfecf5d95f58354feaf5c7c9862f"
+classification = "adapted"
+reason = "The type-102 context/settings row painter (batch 6), crosswalked against the bytecode: the font-2 row height + 5; the toggle-icon indent from the sprite_meta 1717/1721 ratio; the selected branch (palette-10 bar, the region-1 scroll text 281, the auto-scroll) vs the visible idle branch (region 0); and the sprite-156 toggle drawn from menu_context_flags[index] under the panel clip. Height on both paths."
+semantic_status = "crosswalked"
+java_node_count = 202
+rust_node_counts = [284]
+operation = [
+  { semantic = "the height, the indent ratio, the selected/idle text branches, and the toggle sprite", java_node_ranges = [[0, 201]], rust_node_ranges = [{ target = 0, start = 0, end = 283 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_radio_row", ast_sha256 = "1be58d40714535049d2251f5e55aab3ad0841579e4d4ae2d298a7ffaff1a8688" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I"
+java_item = "paint_shortcut_row(javax.microedition.lcdui.Graphics,String,int,int,boolean)"
+original_code_sha256 = "38bc36937d4b9f3bb0c47a4d1f540105fdea9678caecef1059ee90acdb529fd9"
+java_ast_sha256 = "a300e24a9b1e89f8f2f2af2ffbe44addcc4ef0a99aebcf9d2e178ca079a343c5"
+classification = "adapted"
+reason = "The type-109 boxed icon+label row painter (the quest-list rows; batch 6), crosswalked against the bytecode: the font-1 row height + 5; the sprite-150 icon at the row's index frame with the 1650/1655 x 1651/1656 sprite_meta centering; the selected branch (palette-10 fill, the outline, the region-1 scroll text 409, the auto-scroll) vs the visible idle branch (palette-9 fill, region 0, 281). Height on both paths."
+semantic_status = "crosswalked"
+java_node_count = 285
+rust_node_counts = [366]
+operation = [
+  { semantic = "the height, the clip, the icon ratios, and the selected/idle boxed branches", java_node_ranges = [[0, 284]], rust_node_ranges = [{ target = 0, start = 0, end = 365 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_shortcut_row", ast_sha256 = "6d8049df34522cef91bef8e116466ec015dcc4dc0161053f1ca493fb035bdc42" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;"
+java_item = "wrap_localized_text(int,javax.microedition.lcdui.Font,int)"
+original_code_sha256 = "c440c5f80ccef705a4988d2dae8a1500e02e952d57950de318adb30f87614fc9"
+java_ast_sha256 = "44c97ec7f2b060ef503f65c3ede425be5c8463efaab9c939c9ed45f3e790e41b"
+classification = "adapted"
+reason = "The six canned multi-line texts (batch 6), crosswalked against the bytecode: 1 - the About text ((c) 20 + the build-date chars [8]/[9] = 08, the 473/13 lines, and v + the MIDlet-Version app property: the Rust's host midlet_version surface, a null appending the Java literal null); 2/3/6 - the three controls/help label:value chains (the exact text-id sequences preserved; case 3 triple-newlines before its final pair); 4 - the quest description (col-1 + col-2, gated on the quest active); 5 - the REVERSE objective walk (newest first, blank-line separated, the active quest skipping its last id). Everything word-wraps through the ported word_wrap against the given font/width. The Rust factors the 2/3/6 chains through the canned_pairs table helper - the same strings, StringBuffer-free; the canonical keeps the verbatim chains."
+semantic_status = "crosswalked"
+java_node_count = 895
+rust_node_counts = [541, 91]
+operation = [
+  { semantic = "the six-case switch: the About build, the three canned chains (the Rust's canned_pairs tables), and the two quest-detail builders", java_node_ranges = [[0, 894]], rust_node_ranges = [{ target = 0, start = 0, end = 540 }, { target = 1, start = 0, end = 90 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:wrap_localized_text", ast_sha256 = "2123a088b67a20200e46e17f58aa358d1bd6d1baa920d5e99faae79e602dd59b" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:canned_pairs", ast_sha256 = "f108da466484fe07c972cc9fe6246cf6a8e9dfb975d3bbcd9ef1d50d287e7de6" },
 ]

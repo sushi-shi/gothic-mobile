@@ -1025,11 +1025,11 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
                     .cloned()
                     .unwrap_or_default();
                 list_i += 1;
-                i_a = i_a.wrapping_add(crate::shell_paint::paint_list_lines(g, None, &lines, 0));
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_list_block(g, None, &lines, 0));
             }
             // 102: iA += a(null, null, 0, false, 0) — the context-toggle row height.
             102 => {
-                i_a = i_a.wrapping_add(crate::shell_paint::paint_context_toggle_row(
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_radio_row(
                     g, None, None, 0, false, 0,
                 ));
             }
@@ -1046,13 +1046,13 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
                 let field3 =
                     g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(3)) as usize] as i32;
                 let b2 = (field3 & 255) as i8 as i32;
-                i_a = i_a.wrapping_add(crate::shell_paint::paint_scrolled_lines(
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_scroll_list_block(
                     g, None, &lines, 0, -1, b2,
                 ));
             }
             // 109: iA += a(null, null, 0, 0, false) — the icon-label row height.
             109 => {
-                i_a = i_a.wrapping_add(crate::shell_paint::paint_icon_label_row(
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_shortcut_row(
                     g, None, None, 0, 0, false,
                 ));
             }
@@ -1064,7 +1064,7 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
 }
 
 /// `HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;` —
-/// `canned_text_lines`: build one of the six canned multi-line texts and
+/// `wrap_localized_text`: build one of the six canned multi-line texts and
 /// word-wrap it to `i3` pixels — 1: the About text ("(c) 2008" from the build
 /// date literal, the 473/13 lines, and "v " + the host MIDlet-Version — Java's
 /// null property appends the literal "null"); 2/3/6: the three keys/controls
@@ -1074,7 +1074,7 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
 /// `col1 + col2 (- 1 when active)` down past `col1`, newest first, blank-line
 /// separated. Returns None where Java leaves null (an inactive case 4 / an
 /// empty case 5).
-fn canned_text_lines(g: &mut Game, i2: i32, font: gothic_me::Font, i3: i32) -> Option<Vec<String>> {
+fn wrap_localized_text(g: &mut Game, i2: i32, font: gothic_me::Font, i3: i32) -> Option<Vec<String>> {
     let mut lines: Option<Vec<String>> = None;
     match i2 {
         1 => {
@@ -1174,7 +1174,7 @@ fn canned_text_lines(g: &mut Game, i2: i32, font: gothic_me::Font, i3: i32) -> O
     lines
 }
 
-/// The shared label(:value) chain builder behind `canned_text_lines` cases
+/// The shared label(:value) chain builder behind `wrap_localized_text` cases
 /// 2/3/6: each pair is `label[, label2]:\nvalue`, pairs joined by a blank line
 /// (`extra` adds case 3's third newline before its final pair). A canonical/Rust
 /// factoring of the identical StringBuffer chains.
@@ -1346,7 +1346,7 @@ pub fn build_menu_strings(g: &mut Game, s2: i16) {
                     .flatten()
                     .unwrap_or(gothic_me::Font::get_default_font());
                 let w = g.shell.menu_layout_w.wrapping_sub(8).wrapping_sub(8);
-                let lines = canned_text_lines(g, arg1, font, w);
+                let lines = wrap_localized_text(g, arg1, font, w);
                 content[i6] = lines
                     .map(|v| v.into_iter().map(Some).collect())
                     .unwrap_or_default();

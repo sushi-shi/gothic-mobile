@@ -370,11 +370,11 @@ pub fn paint_detail_lines(g: &mut Game, gfx: Option<&mut Graphics>, i2: i32) -> 
 }
 
 /// `HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I` —
-/// `paint_list_lines` (row type 50): draw (or measure) a wrapped-line block at
+/// `paint_list_block` (row type 50): draw (or measure) a wrapped-line block at
 /// running-y `i2`. Height = the font-2 line height x the line count; the draw
 /// half centers each visible line (`aC >> 1`, anchor 17) in palette color 26 with
 /// the font-2 pen offsets, band-clipped to the menu rectangle.
-pub fn paint_list_lines(
+pub fn paint_list_block(
     g: &mut Game,
     gfx: Option<&mut Graphics>,
     lines: &[Option<String>],
@@ -406,11 +406,11 @@ pub fn paint_list_lines(
 }
 
 /// `HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I` —
-/// `paint_scrolled_lines` (row types 103/104): the left-aligned wrapped block.
+/// `paint_scroll_list_block` (row types 103/104): the left-aligned wrapped block.
 /// Height = the font-2 line height x the line count, plus the row's `i4` pad
 /// (+5 more on a menu id above 17, which also indents the draw). `i3` picks the
 /// palette color (<= 0 falls to 5).
-pub fn paint_scrolled_lines(
+pub fn paint_scroll_list_block(
     g: &mut Game,
     gfx: Option<&mut Graphics>,
     lines: &[Option<String>],
@@ -459,13 +459,13 @@ pub fn paint_scrolled_lines(
 }
 
 /// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I` —
-/// `paint_context_toggle_row` (row type 102): the settings/context row — the
+/// `paint_radio_row` (row type 102): the settings/context row — the
 /// label in a scroll region indented past the toggle sprite, the highlight bar
 /// and auto-scroll when selected, and the sprite-156 toggle drawn from
 /// `menu_context_flags[i3]`.
 ///
 /// Height = the font-2 line height + 5.
-pub fn paint_context_toggle_row(
+pub fn paint_radio_row(
     g: &mut Game,
     gfx: Option<&mut Graphics>,
     s: Option<&str>,
@@ -527,11 +527,11 @@ pub fn paint_context_toggle_row(
 }
 
 /// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I` —
-/// `paint_icon_label_row` (row type 109, the quest rows): the boxed icon+label
+/// `paint_shortcut_row` (row type 109, the quest rows): the boxed icon+label
 /// row — sprite-150 frame `i2` on the left, the label in a scroll region, the
 /// selected row filled with palette 10 and marker-scrolled, the idle row with 9.
 /// Height = the font-1 line height + 5.
-pub fn paint_icon_label_row(
+pub fn paint_shortcut_row(
     g: &mut Game,
     gfx: Option<&mut Graphics>,
     s: Option<&str>,
@@ -869,7 +869,7 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                         .cloned()
                         .unwrap_or_default();
                     list_i += 1;
-                    let h = paint_list_lines(g, Some(gfx), &lines, i_a);
+                    let h = paint_list_block(g, Some(gfx), &lines, i_a);
                     i_a = i_a.wrapping_add(h);
                 }
                 103..=104 => {
@@ -888,12 +888,12 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                         [(ishl2(i5).wrapping_add(3)) as usize]
                         as i32;
                     let b2 = (field3 & 255) as i8 as i32;
-                    let i_a3 = paint_scrolled_lines(g, None, &lines, i_a, -1, b2);
+                    let i_a3 = paint_scroll_list_block(g, None, &lines, i_a, -1, b2);
                     let i11 = i_a.wrapping_add(i_a3);
                     let i12 = g.shell.menu_layout_y.wrapping_add(g.shell.menu_layout_h);
                     if i11 > g.shell.menu_layout_y && i_a < i12 {
                         let color = (ishr(field3, 8) & 255) as i8 as i32;
-                        paint_scrolled_lines(g, Some(gfx), &lines, i_a, color, b2);
+                        paint_scroll_list_block(g, Some(gfx), &lines, i_a, color, b2);
                         z2_seen_list = true;
                         if g.shell.paint_row_emitted
                             && g.shell.paint_last_drawn_row < g.shell.menu_selected_index
@@ -932,7 +932,7 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     let field3 = g.shell.menus[g.shell.current_menu_id as usize]
                         [(ishl2(i5).wrapping_add(3)) as usize]
                         as i32;
-                    let h = paint_icon_label_row(g, Some(gfx), Some(&str_owned), field3, i_a, z6);
+                    let h = paint_shortcut_row(g, Some(gfx), Some(&str_owned), field3, i_a, z6);
                     i_a = i_a.wrapping_add(h);
                 }
                 _ => {
@@ -941,7 +941,7 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     // shared scroll bookkeeping.
                     let z6 = i5 == g.shell.menu_selected_index;
                     let i_a2 = if s2 == 102 {
-                        paint_context_toggle_row(g, None, Some(&str_owned), i_a, z6, ctx_i)
+                        paint_radio_row(g, None, Some(&str_owned), i_a, z6, ctx_i)
                     } else {
                         paint_menu_item(g, None, Some(&str_owned), i_a, z6)
                     }; // measure
@@ -950,7 +950,7 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     let i10 = g.shell.menu_layout_y.wrapping_add(g.shell.menu_layout_h); // A + f34f
                     if (i9 > g.shell.menu_layout_y && i_a < i10) || z6 {
                         if s2 == 102 {
-                            paint_context_toggle_row(
+                            paint_radio_row(
                                 g,
                                 Some(gfx),
                                 Some(&str_owned),

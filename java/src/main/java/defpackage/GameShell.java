@@ -2871,8 +2871,25 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      */
     public static int paint_list_block(
             javax.microedition.lcdui.Graphics graphics, String[] lines, int y) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I");
+        byte line = (byte) ((GameCanvas.font_metrics[2] >> 16) & 0xFF);
+        int count = lines.length;
+        if (graphics != null) {
+            int pen_y = y;
+            int center = GameCanvas.screen_width >> 1;
+            graphics.setColor(GameCanvas.color_palette[26]);
+            graphics.setFont(GameCanvas.fonts[2]);
+            for (String str : lines) {
+                if (pen_y >= menu_layout_y && pen_y + line <= menu_layout_y + menu_layout_h) {
+                    graphics.drawString(
+                            str,
+                            center + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) ((GameCanvas.font_metrics[2] >> 8) & 0xFF),
+                            17);
+                }
+                pen_y += line;
+            }
+        }
+        return line * count;
     }
 
     /**
@@ -2885,8 +2902,39 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int y,
             int selection,
             int style) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I");
+        int x;
+        if (lines == null) {
+            return 0;
+        }
+        byte line = (byte) ((GameCanvas.font_metrics[2] >> 16) & 0xFF);
+        int block = line * lines.length;
+        if (graphics != null) {
+            int pen_y = y;
+            int left = menu_layout_x;
+            if (current_menu_id > 17) {
+                pen_y += 5;
+                x = left + 8;
+            } else {
+                x = left + 3;
+            }
+            if (selection <= 0) {
+                graphics.setColor(GameCanvas.color_palette[5]);
+            } else {
+                graphics.setColor(GameCanvas.color_palette[selection]);
+            }
+            graphics.setFont(GameCanvas.fonts[2]);
+            for (String str : lines) {
+                if (pen_y >= menu_layout_y && pen_y + line <= menu_layout_y + menu_layout_h) {
+                    graphics.drawString(
+                            str,
+                            x + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) ((GameCanvas.font_metrics[2] >> 8) & 0xFF),
+                            20);
+                }
+                pen_y += line;
+            }
+        }
+        return current_menu_id > 17 ? block + style + 5 : block + style;
     }
 
     /**
@@ -2899,8 +2947,34 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int y,
             boolean on,
             int index) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I");
+        byte line = (byte) ((GameCanvas.font_metrics[2] >> 16) & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            int icon = GameCanvas.sprite_meta[1717] / GameCanvas.sprite_meta[1721];
+            int icon_x = 5 + menu_layout_x;
+            int icon_dy = (height >> 1) - 1;
+            int indent = icon + 10 + 0;
+            if (on) {
+                graphics.setColor(GameCanvas.color_palette[10]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 2);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(
+                        1, menu_layout_x + indent, y, menu_layout_w - indent, line, 281);
+                GameCanvas.draw_text_line(label, 1, 2, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(
+                        0, menu_layout_x + indent, y, menu_layout_w - indent, line, 281);
+                GameCanvas.draw_text_line(label, 0, 2, graphics);
+            }
+            if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+                GameCanvas.draw_sprite_frame(
+                        icon_x, y + icon_dy, 156, menu_context_flags[index], graphics);
+            }
+        }
+        return height;
     }
 
     /**
@@ -2913,8 +2987,47 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int y,
             int index,
             boolean selected) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I");
+        byte line = (byte) ((GameCanvas.font_metrics[1] >> 16) & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            graphics.setClip(menu_layout_x, menu_layout_y + 1, menu_layout_w, menu_layout_h - 2);
+            int icon = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655];
+            int text_dy =
+                    (((line + 5) - GameCanvas.sprite_meta[1651] / GameCanvas.sprite_meta[1656]) >> 1)
+                            + 1;
+            graphics.setFont(GameCanvas.fonts[1]);
+            if (selected) {
+                graphics.setColor(GameCanvas.color_palette[10]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + text_dy, 150, index, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        1,
+                        menu_layout_x + 2 + icon + 5,
+                        y + 1,
+                        ((menu_layout_w - icon) - 5) - 6,
+                        line + 5,
+                        409);
+                GameCanvas.draw_text_line(label, 1, 1, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(GameCanvas.color_palette[9]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + text_dy, 150, index, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        0,
+                        menu_layout_x + 2 + icon + 5,
+                        y + 1,
+                        ((menu_layout_w - icon) - 5) - 6,
+                        line + 5,
+                        281);
+                GameCanvas.draw_text_line(label, 0, 1, graphics);
+            }
+        }
+        return height;
     }
 
     /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
@@ -3130,8 +3243,122 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      */
     public static String[] wrap_localized_text(
             int text_id, javax.microedition.lcdui.Font font, int width) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;");
+        String[] lines = null;
+        switch (text_id) {
+            case 1: {
+                char[] date = new String("11-01-2008").toCharArray();
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append("(c) 20")
+                                        .append(date[8])
+                                        .append(date[9])
+                                        .append(",\n")
+                                        .append(localized_text(473))
+                                        .append("\n")
+                                        .append(localized_text(13))
+                                        .append("\nv ")
+                                        .append(instance.getAppProperty("MIDlet-Version"))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+            case 2: {
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append(localized_text(303)).append(", ").append(localized_text(293)).append(":\n").append(localized_text(201)).append("\n\n")
+                                        .append(localized_text(300)).append(", ").append(localized_text(297)).append(":\n").append(localized_text(195)).append("\n\n")
+                                        .append(localized_text(302)).append(", ").append(localized_text(295)).append(":\n").append(localized_text(199)).append("\n\n")
+                                        .append(localized_text(304)).append(", ").append(localized_text(296)).append(":\n").append(localized_text(203)).append("\n\n")
+                                        .append(localized_text(306)).append(", ").append(localized_text(294)).append(":\n").append(localized_text(207)).append("\n\n")
+                                        .append(localized_text(299)).append(":\n").append(localized_text(193)).append("\n\n")
+                                        .append(localized_text(301)).append(":\n").append(localized_text(197)).append("\n\n")
+                                        .append(localized_text(305)).append(":\n").append(localized_text(205)).append("\n\n")
+                                        .append(localized_text(307)).append(":\n").append(localized_text(209)).append("\n\n")
+                                        .append(localized_text(309)).append(":\n").append(localized_text(213)).append("\n\n")
+                                        .append(localized_text(308)).append(":\n").append(localized_text(189)).append("\n\n")
+                                        .append(localized_text(310)).append(":\n").append(localized_text(191)).append("\n\n")
+                                        .append(localized_text(311)).append(":\n").append(localized_text(211))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+            case 3: {
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append(localized_text(303)).append(", ").append(localized_text(293)).append(":\n").append(localized_text(200)).append("\n\n")
+                                        .append(localized_text(300)).append(", ").append(localized_text(297)).append(":\n").append(localized_text(194)).append("\n\n")
+                                        .append(localized_text(302)).append(", ").append(localized_text(295)).append(":\n").append(localized_text(198)).append("\n\n")
+                                        .append(localized_text(304)).append(", ").append(localized_text(296)).append(":\n").append(localized_text(202)).append("\n\n")
+                                        .append(localized_text(306)).append(", ").append(localized_text(294)).append(":\n").append(localized_text(206)).append("\n\n")
+                                        .append(localized_text(309)).append(":\n").append(localized_text(212)).append("\n\n")
+                                        .append(localized_text(310)).append(":\n").append(localized_text(190)).append("\n\n")
+                                        .append(localized_text(311)).append(":\n").append(localized_text(210)).append("\n\n\n")
+                                        .append(localized_text(298)).append(":\n").append(localized_text(407))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+            case 4: {
+                if ((short) (GameCanvas.quest_table[quest_detail_row][0] & 0xFFFF) == 1) {
+                    lines =
+                            word_wrap(
+                                    localized_text(
+                                            GameCanvas.quest_table[quest_detail_row][1]
+                                                    + GameCanvas.quest_table[quest_detail_row][2]),
+                                    font,
+                                    width,
+                                    0);
+                }
+                break;
+            }
+            case 5: {
+                int first = GameCanvas.quest_table[quest_detail_row][1];
+                int last = first + GameCanvas.quest_table[quest_detail_row][2];
+                if ((short) (GameCanvas.quest_table[quest_detail_row][0] & 0xFFFF) == 1) {
+                    --last;
+                }
+                String text = "";
+                for (int at = last; at > first; --at) {
+                    text =
+                            ((short) (GameCanvas.quest_table[quest_detail_row][0] & 0xFFFF) == 1
+                                            || at != last)
+                                    ? new StringBuffer().append(text).append("\n").append(localized_text(at)).toString()
+                                    : new StringBuffer().append(text).append(localized_text(at)).toString();
+                    if (at > first + 1) {
+                        text = new StringBuffer().append(text).append("\n").toString();
+                    }
+                }
+                if (text.length() > 0) {
+                    lines = word_wrap(text, font, width, 0);
+                }
+                break;
+            }
+            case 6: {
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append(localized_text(299)).append(":\n").append(localized_text(192)).append("\n\n")
+                                        .append(localized_text(301)).append(":\n").append(localized_text(196)).append("\n\n")
+                                        .append(localized_text(305)).append(":\n").append(localized_text(204)).append("\n\n")
+                                        .append(localized_text(307)).append(":\n").append(localized_text(208)).append("\n\n")
+                                        .append(localized_text(308)).append(":\n").append(localized_text(188))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+        }
+        return lines;
     }
 
     /**
