@@ -352,15 +352,21 @@ fn boot_menu(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
         return Err(HostError::LanguageTable(rc));
     }
 
-    set_menu_state(game, 0); // HG.m27g(0) — build the main-menu model
-
     // Preload the sprite frames the loading screen shows before the menu (a frame
-    // that fails to load is simply not drawn).
+    // that fails to load is simply not drawn). This MUST precede `set_menu_state(0)`:
+    // the real boot warms these sprites in `engine_build` (`boot_engine`'s case-1
+    // `l(159)` and the atlas init) BEFORE state 5 enters and calls `set_menu_state(0)`,
+    // so `menu_layout` reads the LOADED sprite dimensions (e.g. `sprite_meta[1750]` =
+    // logo-frame height 75, the main-menu Y-origin `20 + sprite_meta[1750] +
+    // sprite_meta[1486]`). Building the menu first left `sprite_meta[1750]` at the raw
+    // `/a` placeholder -1, dropping the list to y=29 over the logo (G-35).
     for i in 0..SPRITE_SLOTS {
         if (game.canvas.sprite_meta[i * 11 + 9] & 4) != 0 {
             load_sprite_frame(game, i as i32, 0);
         }
     }
+
+    set_menu_state(game, 0); // HG.m27g(0) — build the main-menu model
 
     game.canvas.game_state = MENU_STATE; // 5: keyPressed records presses; menu arm runs
     game.shell.hud_overlay_active = true; // HG.l — the composed paint draws the menu

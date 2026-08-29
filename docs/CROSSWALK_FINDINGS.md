@@ -938,35 +938,53 @@ they are logged here with the root cause located for that lane to fix. The oracl
 records each in `tools/transliteration/java-me/agreement.toml` so a fix shows up
 as an improvement that must be reviewed and re-ratcheted.
 
-## G-35 — the main-menu list is drawn over the logo header (the "Help" row is obscured, not missing) — OPEN
+## G-35 — the main-menu list is drawn over the logo header (the "Help" row is obscured, not missing) — RESOLVED (2026-08-29)
 
 **What the oracle shows.** On the settled main menu the emulator draws the five
 rows — Start / Settings / Help / About / Quit — as a clean list in the LOWER half
-of the screen, below the framed Gothic-3 logo. The port draws the same five rows
-starting near the TOP of the screen, on top of the logo, so the upper rows overlap
-the logo art and "Help" is visually lost in it (route `00-boot`/`01-main-menu`,
+of the screen, below the framed Gothic-3 logo. The port drew the same five rows
+starting near the TOP of the screen, on top of the logo, so the upper rows overlapped
+the logo art and "Help" was visually lost in it (route `00-boot`/`01-main-menu`,
 ~8000 px differ over a 240×320 frame).
 
-**Root located (verified).** It is a vertical-layout divergence, NOT a missing
-row. A host-side probe of the port at the settled menu reads `current_menu_id = 0`,
-`menu_row_count = 5` (Help IS in the model) and `menu_layout_y = 29`: the list
-baseline is placed at y=29, high over the logo, instead of below it. The menu
-Y-origin is computed in `menu_layout` (`HG.a:(S)Z`, `shell_menu.rs`) from sprite
-metadata (the main-menu arm is `A = 20 + sprite_meta[1750] + sprite_meta[1486]`,
-the full-screen-framed arm `A = menu_header_height(true) + 3`). The port lands in
-the short-header arm and the emulator does not — so either the branch predicate
-(`menus[0][2]==6 && menus[0][3]==1`, from the `/a` master-data menu table) or the
-`menu_header_height`/sprite-metadata inputs to that computation differ between the
-two runtimes. Resolving which requires reading the emulator's own `menu_layout_y`
-(the reference driver would need a menu-state probe, as stalker's does).
+**Root cause (verified — the original branch hypothesis was WRONG).** It is a
+vertical-layout divergence, NOT a missing row, and NOT a wrong `menu_layout` branch.
+The `menu_layout` transliteration (`HG.a:(S)Z`, `shell_menu.rs`) is byte-faithful:
+its predicate is `menus[0][2]==6 && menus[0][3]==1` then `current_menu_id==0`
+(bytecode offsets 17/23 vs 208/211 of `HG.a(short)`). The real `/a` main-menu row 0
+is `[403, 31, 101, -1]`, so `menus[0][2]==101` (not 6) — the predicate is FALSE and
+BOTH runtimes take the main-menu arm `A = 20 + sprite_meta[1750] + sprite_meta[1486]`.
+
+The divergence was a **boot-ORDER bug in the host shim** (`apps/gothic-linux/src/host.rs`,
+`boot_menu`), not in the transliteration. The real boot warms the logo-frame sprites in
+`engine_build` (`boot_engine`'s case-1 `l(159)` + the atlas init) BEFORE state 5 enters
+and calls `set_menu_state(0)`, so `menu_layout` reads the LOADED sprite dimensions —
+`sprite_meta[1750]` = sprite-159 (logo-frame) height 75, giving `A = 20 + 75 + 10 = 105`
+(list below the logo). The port's `boot_menu` called `set_menu_state(0)` FIRST and loaded
+the preload sprites AFTER, so `menu_layout` read the raw `/a` placeholder `sprite_meta[1750] = -1`,
+giving `A = 20 + (-1) + 10 = 29` (list high over the logo). Because the main menu never
+rebuilds on DOWN/UP navigation (`build_menu_strings` runs only on menu transitions, not
+per-paint), the stale y=29 persisted. The main menu is not re-laid-out once built, so the
+sprites MUST be loaded before it is built — exactly as the real state sequence does.
+
+**Fix.** Move the preload-sprite loop in `boot_menu` to run BEFORE `set_menu_state(0)`,
+matching the real order (`engine_build`'s `l(159)` precedes state-5's `set_menu_state(0)`).
+
+**Oracle evidence.** Port `menu_layout_y` 29 → 105 (host probe). Differing pixels vs the
+FreeJ2ME-Plus reference: `00-boot/main-menu-start` 8016 → 1603; `01-main-menu/menu-row-0-start`
+8016 → 1603; `01-main-menu/menu-row-1-settings` 7857 → 2421; `02-new-game/menu-start` 8016 → 1603.
+The residual (~1600 px) is the substituted LCDUI font (glyph shapes + a small per-row
+line-height offset), the expected text residual — the layout, logo, frame and highlight bar
+now register. Ratchet re-recorded in `java-me/agreement.toml`.
 
 **Why it matters / lesson.** A frame that "drops a row" is not evidence a row was
-dropped: the model here is complete and the divergence is pure geometry. When the
-oracle shows content shifted or occluded, read the layout ORIGIN before the item
-list — a single wrong Y-origin (a header height, a sprite dimension, a branch that
-selects the framed-vs-titled layout) relocates every row at once and reads, on a
-glance, like missing content. The layout inputs (sprite metadata, header height,
-the menu-table type/flag that picks the branch) are the checklist.
+dropped: the model here is complete and the divergence was pure geometry. And a
+byte-faithful layout method can still lay out wrong if its DATA inputs are stale —
+here a sprite dimension that is `-1` until its sprite is loaded. When a layout is
+computed once and cached (no per-frame rebuild), the ORDER in which its inputs are
+populated relative to the build is the bug surface. The crosswalk's own hypothesis
+(a wrong branch / wrong predicate) was falsified by parsing `/a` and probing the
+port: always read the real master-data row and the live inputs before blaming the branch.
 
 ## G-36 — New Game skips the opening narrative and enters the world directly — OPEN
 
