@@ -193,9 +193,34 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[II)Z");
     }
 
-    /** {@code a.c:([I)I} — the entity's center y (behavioral name). NOT YET RECOVERED. */
-    public static int entity_center_y(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
+    /**
+     * {@code a.c:([I[I)V} — {@code entity_point}: the entity's reference point
+     * into {@code out[0..1]} — the door-pair midpoint (0x800), the exact
+     * position (0x8), or the tile origin plus the packed col-5 sub-tile offset
+     * (0x1000) / the 2048 tile centre.
+     */
+    public static void entity_point(int[] entity, int[] out) {
+        if ((entity[3] & 0x800) != 0) {
+            out[0] = entity[4] + entity[6] >> 1;
+            out[1] = entity[5] + entity[7] >> 1;
+            return;
+        }
+        if ((entity[3] & 8) != 0) {
+            out[0] = entity[4];
+            out[1] = entity[5];
+            return;
+        }
+        int x = (short) (entity[0] & 0xFFFF) << 12;
+        int y = (short) ((entity[0] & 0xFFFF0000) >> 16) << 12;
+        if ((entity[3] & 0x1000) != 0) {
+            x += (short) (entity[5] & 0xFFFF);
+            y += (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else {
+            x += 2048;
+            y += 2048;
+        }
+        out[0] = x;
+        out[1] = y;
     }
 
     /** {@code a.q:()V} — {@code unload_world}: the world/canvas teardown. NOT YET RECOVERED. */

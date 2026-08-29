@@ -795,7 +795,7 @@ fn world_step(g: &mut Game, clock: &dyn Clock) {
         update_camera(g); // c.k()
         update_projectiles(g); // c.x()
         update_particles(g); // c.i()
-        update_spells(g); // c.p()
+        update_spells(g, clock); // c.p()
     }
 }
 
@@ -3084,10 +3084,294 @@ fn update_particles(g: &mut Game) {
     }
 }
 
-fn update_temp_effect_row(_g: &mut Game, _i: usize) -> ! {
-    boundary!(
-        "c.i particle body: the col-11 particle-kind switch (c.f/c.a) reaches the deep c sim (a later increment)"
-    )
+/// The live per-kind effect step (batch 7): the `col11` switch over the six
+/// stepped kinds — 8 glow-follow, 9 heal particles, 10 falling (bursting on
+/// landing), 11 rising wobble, 13 level-up particles, 14 ring-follow. The
+/// un-stepped kinds (4/6, the fixed bursts) have no arm — the Java switch
+/// falls through for them.
+fn update_temp_effect_row(g: &mut Game, i: usize) {
+    match g.canvas.table_o[i][11] {
+        8 => step_glow_effect(g, i),     // m127f
+        9 => step_heal_effect(g, i),     // m128i
+        10 => step_falling_effect(g, i), // m130c
+        11 => step_rising_effect(g, i),  // m131b
+        13 => step_levelup_effect(g, i), // m132h
+        14 => step_ring_effect(g, i),    // m125a
+        _ => {}
+    }
+}
+
+/// The shared entity-follow move: re-anchor the effect row on its `col12`
+/// entity (`a.c(a.d[ref], s); s[1] = a.c(a.d[ref]) + 1; row[4] = s[0];
+/// row[5] = s[1] + 1` — the point x and the depth key + 2). The Java threads a
+/// per-stepper 2-int scratch (`c.i/V/a/u:[I`, D6 — call-scoped here).
+fn effect_follow(g: &mut Game, i: usize) {
+    let r = g.canvas.table_o[i][12];
+    if r != -1 {
+        let target = crate::world::entity_row(g, g.world.entities[r as usize]).clone();
+        let p = crate::world::entity_point(&target);
+        let s1 = crate::world::entity_depth_key(g, &target).wrapping_add(1);
+        g.canvas.table_o[i][4] = p[0];
+        g.canvas.table_o[i][5] = s1.wrapping_add(1);
+    }
+}
+
+/// `c.f:([I)V` (jadx `m127f`) — `step_glow_effect` (kind 8): the entity follow.
+fn step_glow_effect(g: &mut Game, i: usize) {
+    effect_follow(g, i); // the ref guard is inside (iArr[12] != -1)
+}
+
+/// `c.i:([I)V` (jadx `m128i`) — `step_heal_effect` (kind 9): every particle's
+/// height rises 256, wrapping past 8192 to a fresh `random_below(256)`; then
+/// the entity follow.
+fn step_heal_effect(g: &mut Game, i: usize) {
+    let s2 = ((g.canvas.table_o[i][2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    for i2 in (0..60).step_by(6) {
+        let v = g.canvas.effect_particles[s2 as usize][i2 + 2].wrapping_add(256);
+        g.canvas.effect_particles[s2 as usize][i2 + 2] = v;
+        if g.canvas.effect_particles[s2 as usize][i2 + 2] > 8192 {
+            let r = crate::shell_random::random_below(g, 256);
+            g.canvas.effect_particles[s2 as usize][i2 + 2] = r as i16;
+        }
+    }
+    effect_follow(g, i);
+}
+
+/// `c.c:([I)V` (jadx `m130c`) — `step_falling_effect` (kind 10): while the
+/// height (`col6`) is non-negative, fall 2048; crossing zero spawns the
+/// directed kind-6 burst at the pre-fall point with the fall delta.
+fn step_falling_effect(g: &mut Game, i: usize) {
+    if g.canvas.table_o[i][6] < 0 {
+        return;
+    }
+    let i2 = g.canvas.table_o[i][4].wrapping_add(g.canvas.table_o[i][6] >> 1);
+    let i3 = g.canvas.table_o[i][5];
+    let i4 = g.canvas.table_o[i][6];
+    g.canvas.table_o[i][6] = g.canvas.table_o[i][6].wrapping_sub(2048);
+    if g.canvas.table_o[i][6] < 0 {
+        let dx = g.canvas.table_o[i][4].wrapping_sub(i2);
+        let dy = g.canvas.table_o[i][5].wrapping_sub(i3);
+        let dz = g.canvas.table_o[i][6].wrapping_sub(i4);
+        spawn_burst_effect(g, i2, i3, i4, dx, dy, dz); // a(...)
+    }
+}
+
+/// `c.b:([I)V` (jadx `m131b`) — `step_rising_effect` (kind 11): rise 512 with
+/// the col-7/8 horizontal wobble (the acceleration flips sign around zero).
+fn step_rising_effect(g: &mut Game, i: usize) {
+    g.canvas.table_o[i][6] = g.canvas.table_o[i][6].wrapping_add(512);
+    let d7 = g.canvas.table_o[i][7].wrapping_add(g.canvas.table_o[i][8]);
+    g.canvas.table_o[i][7] = d7;
+    if g.canvas.table_o[i][7] < 0 {
+        g.canvas.table_o[i][8] = g.canvas.table_o[i][8].wrapping_add(128);
+    } else {
+        g.canvas.table_o[i][8] = g.canvas.table_o[i][8].wrapping_sub(128);
+    }
+}
+
+/// `c.h:([I)V` (jadx `m132h`) — `step_levelup_effect` (kind 13): the heal
+/// stepper's twin with the 1024 rise and the 12288 wrap.
+fn step_levelup_effect(g: &mut Game, i: usize) {
+    let s2 = ((g.canvas.table_o[i][2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    for i2 in (0..60).step_by(6) {
+        let v = g.canvas.effect_particles[s2 as usize][i2 + 2].wrapping_add(1024);
+        g.canvas.effect_particles[s2 as usize][i2 + 2] = v;
+        if g.canvas.effect_particles[s2 as usize][i2 + 2] > 12288 {
+            let r = crate::shell_random::random_below(g, 256);
+            g.canvas.effect_particles[s2 as usize][i2 + 2] = r as i16;
+        }
+    }
+    effect_follow(g, i);
+}
+
+/// `c.a:([I)V` (jadx `m125a`) — `step_ring_effect` (kind 14): the entity
+/// follow, then the height (`col6`): 8192, or a MODEL target's Mascot frame
+/// anchor (`-(m96a(row, true)[1] << 12) / a.i` — the unmodeled `c.a:([IZ)[S`
+/// walk, a recorded boundary reached only for a model-entity ring).
+fn step_ring_effect(g: &mut Game, i: usize) {
+    let r = g.canvas.table_o[i][12];
+    if r != -1 {
+        let target = crate::world::entity_row(g, g.world.entities[r as usize]).clone();
+        let p = crate::world::entity_point(&target);
+        let s1 = crate::world::entity_depth_key(g, &target).wrapping_add(1);
+        g.canvas.table_o[i][4] = p[0];
+        g.canvas.table_o[i][5] = s1.wrapping_add(1);
+        let h = if (target[3] & 4) != 0 {
+            boundary!(
+                "step_ring_effect on a MODEL target: the Mascot frame anchor c.a:([IZ)[S (m96a) is unmodeled"
+            )
+        } else {
+            8192
+        };
+        g.canvas.table_o[i][6] = h;
+    }
+}
+
+/// The shared effect-row seed: clear the spent bit, stamp the position/values,
+/// place into the world grid, and advance the round-robin cursor.
+#[allow(clippy::too_many_arguments)]
+fn seed_effect_row(
+    g: &mut Game,
+    x: i32,
+    y: i32,
+    c6: i32,
+    c8: i32,
+    dwell: i32,
+    kind: i32,
+    c12: i32,
+) -> usize {
+    let w = g.canvas.effect_cursor as usize;
+    g.canvas.table_o[w][3] &= !0x10000;
+    g.canvas.table_o[w][4] = x;
+    g.canvas.table_o[w][5] = y;
+    g.canvas.table_o[w][6] = c6;
+    g.canvas.table_o[w][7] = 0;
+    g.canvas.table_o[w][8] = c8;
+    g.canvas.table_o[w][9] = 0;
+    g.canvas.table_o[w][10] = dwell;
+    g.canvas.table_o[w][11] = kind;
+    g.canvas.table_o[w][12] = c12;
+    crate::world::place_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableO,
+            row: w,
+        },
+        x >> 12,
+        y >> 12,
+    );
+    g.canvas.effect_cursor = (g.canvas.effect_cursor + 1) % 8;
+    w
+}
+
+/// `c.b:(IIIIII)V` — `spawn_flash_effect` (kind 4, batch 7; a behavioral name
+/// from its painter — the aging sprite-182 flash): a 15-frame burst; `col12`
+/// takes a `random_nonnegative` phase; the `(i5,i6,i7)` direction triple is
+/// dead-stored into the never-read `c.r:[I` scratch (a one-sided write).
+pub(crate) fn spawn_flash_effect(
+    g: &mut Game,
+    x: i32,
+    y: i32,
+    z: i32,
+    _d0: i32,
+    _d1: i32,
+    _d2: i32,
+) {
+    let phase = crate::shell_random::random_nonnegative(g);
+    seed_effect_row(g, x, y, z, 0, 15, 4, phase);
+}
+
+/// `c.a:(IIIIII)V` — `spawn_burst_effect` (kind 6; the aging sprite-174
+/// burst): a 24-frame burst; the direction triple dead-stores into `c.U:[I`.
+pub(crate) fn spawn_burst_effect(
+    g: &mut Game,
+    x: i32,
+    y: i32,
+    z: i32,
+    _d0: i32,
+    _d1: i32,
+    _d2: i32,
+) {
+    seed_effect_row(g, x, y, z, 0, 24, 6, 0);
+}
+
+/// `c.a:(IIII)V` (jadx `m126a`) — `spawn_glow_effect` (kind 8; the aging
+/// sprite-183 glow following entity `r`).
+pub(crate) fn spawn_glow_effect(g: &mut Game, x: i32, y: i32, z: i32, r: i32) {
+    seed_effect_row(g, x, y, z, 0, 16, 8, r);
+}
+
+/// `c.h:(III)V` — `spawn_heal_effect` (kind 9): the ten-particle teal column
+/// (x/y in ±2048, height `random_below(8192)`) following entity `r`.
+pub(crate) fn spawn_heal_effect(g: &mut Game, x: i32, y: i32, r: i32) {
+    let w = seed_effect_row(g, x, y, 0, 0, 24, 9, r);
+    for i5 in (0..60).step_by(6) {
+        g.canvas.effect_particles[w][i5] =
+            (crate::shell_random::random_below(g, 4096) - 2048) as i16;
+        g.canvas.effect_particles[w][i5 + 1] =
+            (crate::shell_random::random_below(g, 4096) - 2048) as i16;
+        g.canvas.effect_particles[w][i5 + 2] = crate::shell_random::random_below(g, 8192) as i16;
+        g.canvas.effect_particles[w][i5 + 3] = 0;
+        g.canvas.effect_particles[w][i5 + 4] = 0;
+        g.canvas.effect_particles[w][i5 + 5] = 0;
+    }
+}
+
+/// `c.e:(II)V` (jadx `m129e`) — `spawn_falling_effect` (kind 10): a 40-frame
+/// faller seeded ±4096 around `(x, y)` at height 16384 — but PLACED into the
+/// grid at the UNSHIFTED `(x, y)` tile (the retail arg-vs-stored split; the
+/// dedicated body keeps it exact).
+pub(crate) fn spawn_falling_effect(g: &mut Game, x: i32, y: i32) {
+    let w = g.canvas.effect_cursor as usize;
+    g.canvas.table_o[w][3] &= !0x10000;
+    let sx = x
+        .wrapping_add(crate::shell_random::random_below(g, 8192))
+        .wrapping_sub(4096);
+    let sy = y
+        .wrapping_add(crate::shell_random::random_below(g, 8192))
+        .wrapping_sub(4096);
+    g.canvas.table_o[w][4] = sx;
+    g.canvas.table_o[w][5] = sy;
+    g.canvas.table_o[w][6] = 16384;
+    g.canvas.table_o[w][7] = 0;
+    g.canvas.table_o[w][8] = 0;
+    g.canvas.table_o[w][9] = 0;
+    g.canvas.table_o[w][10] = 40;
+    g.canvas.table_o[w][11] = 10;
+    g.canvas.table_o[w][12] = 0;
+    crate::world::place_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableO,
+            row: w,
+        },
+        x >> 12,
+        y >> 12,
+    );
+    g.canvas.effect_cursor = (g.canvas.effect_cursor + 1) % 8;
+}
+
+/// `c.d:(III)V` — `spawn_rising_effect` (kind 11; the wobbling sprite-178
+/// riser): the height starts at 8192 or a MODEL target's Mascot anchor (the
+/// unmodeled `m96a` walk — a recorded boundary for a model-entity target).
+pub(crate) fn spawn_rising_effect(g: &mut Game, x: i32, y: i32, r: i32) {
+    let h = if r != -1 {
+        let target = crate::world::entity_row(g, g.world.entities[r as usize]).clone();
+        if (target[3] & 4) != 0 {
+            boundary!(
+                "spawn_rising_effect on a MODEL target: the Mascot frame anchor c.a:([IZ)[S (m96a) is unmodeled"
+            )
+        } else {
+            8192
+        }
+    } else {
+        8192
+    };
+    seed_effect_row(g, x, y, h, 512, 20, 11, r);
+}
+
+/// `c.g:(III)V` — `spawn_levelup_effect` (kind 13): the heal spawner's twin
+/// with the 12288 height range.
+pub(crate) fn spawn_levelup_effect(g: &mut Game, x: i32, y: i32, r: i32) {
+    let w = seed_effect_row(g, x, y, 0, 0, 20, 13, r);
+    for i5 in (0..60).step_by(6) {
+        g.canvas.effect_particles[w][i5] =
+            (crate::shell_random::random_below(g, 4096) - 2048) as i16;
+        g.canvas.effect_particles[w][i5 + 1] =
+            (crate::shell_random::random_below(g, 4096) - 2048) as i16;
+        g.canvas.effect_particles[w][i5 + 2] = crate::shell_random::random_below(g, 12288) as i16;
+        g.canvas.effect_particles[w][i5 + 3] = 0;
+        g.canvas.effect_particles[w][i5 + 4] = 0;
+        g.canvas.effect_particles[w][i5 + 5] = 0;
+    }
+}
+
+/// `c.a:(III)V` (jadx `m124a`) — `spawn_ring_effect` (kind 14): a 20-frame
+/// ring following entity `r`; the height resolves immediately via the ring
+/// stepper.
+pub(crate) fn spawn_ring_effect(g: &mut Game, x: i32, y: i32, r: i32) {
+    let w = seed_effect_row(g, x, y, 0, 0, 20, 14, r);
+    step_ring_effect(g, w); // m125a(o[w])
 }
 
 /// `c.p:()V` — `update_spells`. Advance every active spell row of
@@ -3097,19 +3381,718 @@ fn update_temp_effect_row(_g: &mut Game, _i: usize) -> ! {
 /// `def_u`/`player_state[13]` — is a recorded boundary reached only for a live status
 /// effect. Shape `[]` (the driver). (`table_v` is the `c.f244v` build table `build_table_v`
 /// seeds `col6 == -1`; distinct from the `c.v` active-spell table, same obfuscated letter.)
-fn update_spells(g: &mut Game) {
+fn update_spells(g: &mut Game, clock: &dyn Clock) {
     for i in 0..g.canvas.table_v.len() {
         if g.canvas.table_v[i][6] == -1 {
             continue;
         }
-        update_status_effect_row(g, i);
+        update_status_effect_row(g, i, clock);
     }
 }
 
-fn update_status_effect_row(_g: &mut Game, _i: usize) -> ! {
-    boundary!(
-        "c.p spell body: the damage/heal application (c.a) over the unmodeled spell tables (a later increment)"
-    )
+/// `c.a:()I` (jadx `m118a`) — `find_free_spell_slot`: the first inactive
+/// (`col6 == -1`) table_v slot, else -1.
+fn find_free_spell_slot(g: &Game) -> i32 {
+    for i2 in 0..g.canvas.table_v.len() as i32 {
+        if g.canvas.table_v[i2 as usize][6] == -1 {
+            return i2;
+        }
+    }
+    -1
+}
+
+/// `c.j:(I)V` (jadx `m115j`) — `cast_spell` (batch 7): a mid-cast fire CANCELS
+/// (the sim unfreezes, the key edges reset); else a free slot arms the cast —
+/// the mana gate, the target resolve (self / the locked creature / the
+/// facing-offset point by the spell class and radius), the col-6 pack
+/// [def | 1 | 0 | 2], the silent-cast sound, the frame meter (655360 =
+/// 10 frames high), the caster position, and the sim freeze.
+pub(crate) fn cast_spell(g: &mut Game, i2: i32, clock: &dyn Clock) {
+    if g.canvas.sim_frozen {
+        g.canvas.sim_frozen = false; // s = false
+        reset_key_release_state(g); // A()
+        crate::input::clear_action_state(g); // C()
+        return;
+    }
+    let slot = find_free_spell_slot(g);
+    if slot < 0 {
+        return;
+    }
+    let i3 = g.canvas.inventory[4][i2 as usize][4];
+    let row = g.canvas.def_u[i3 as usize].clone();
+    let max_mana = ((g.canvas.player_state[13] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    if gothic_jvm::java_div(row[4].wrapping_mul(max_mana), 100).unwrap()
+        > (g.canvas.player_state[13] & 0xFFFF) as i16 as i32
+    {
+        return;
+    }
+    let si = slot as usize;
+    if ((row[6] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 <= 0 {
+        if (row[6] & 0xFFFF) as i16 as i32 != 0 {
+            if g.canvas.combat_target < 0 {
+                g.canvas.spell_targets[si] = None;
+                let i4 = gothic_jvm::java_div(row[7].wrapping_mul(4096), 10).unwrap();
+                match g.canvas.player_state[30] {
+                    0 => {
+                        g.canvas.table_v[si][9] = g.canvas.player_state[4];
+                        g.canvas.table_v[si][10] = g.canvas.player_state[5].wrapping_sub(i4);
+                    }
+                    1 => {
+                        g.canvas.table_v[si][9] = g.canvas.player_state[4].wrapping_add(i4);
+                        g.canvas.table_v[si][10] = g.canvas.player_state[5];
+                    }
+                    2 => {
+                        g.canvas.table_v[si][9] = g.canvas.player_state[4];
+                        g.canvas.table_v[si][10] = g.canvas.player_state[5].wrapping_add(i4);
+                    }
+                    3 => {
+                        g.canvas.table_v[si][9] = g.canvas.player_state[4].wrapping_sub(i4);
+                        g.canvas.table_v[si][10] = g.canvas.player_state[5];
+                    }
+                    _ => {}
+                }
+            } else {
+                g.canvas.spell_targets[si] = Some(crate::game::EntityRef {
+                    src: crate::game::EntitySource::Npc,
+                    row: g.canvas.combat_target as usize,
+                });
+            }
+        } else {
+            g.canvas.spell_targets[si] = Some(crate::world::PLAYER); // f245m[i] = w
+        }
+    } else {
+        g.canvas.spell_targets[si] = None;
+    }
+    g.canvas.table_v[si][6] &= -256;
+    g.canvas.table_v[si][6] |= (i3 as i8 as i32) & 0xFF;
+    g.canvas.table_v[si][6] &= -65281;
+    g.canvas.table_v[si][6] |= 256; // charge byte1 = 1
+    g.canvas.table_v[si][6] &= -16711681; // phase byte2 = 0
+    g.canvas.table_v[si][6] |= 0;
+    g.canvas.table_v[si][6] &= 16777215;
+    g.canvas.table_v[si][6] |= 33554432; // timer byte3 = 2
+    if row[5] == -1 && !g.canvas.sim_frozen {
+        crate::shell_sound::request_sound(g, row[9], clock); // HG.m(iArr[9])
+    }
+    g.canvas.table_v[si][7] = 0;
+    g.canvas.table_v[si][8] = 655360; // frames: cap 10 high, 0 low
+    g.canvas.table_v[si][4] = g.canvas.player_state[4];
+    g.canvas.table_v[si][5] = g.canvas.player_state[5];
+    g.canvas.sim_frozen = true; // s = true
+    reset_key_release_state(g); // A()
+    crate::input::clear_action_state(g); // C()
+}
+
+/// The per-slot spell machine (batch 7 — the c.p body boundary retired): the
+/// col-6 pack is [byte0 def | byte1 charge | byte2 phase | byte3 timer].
+/// Phase 0 CASTS (the range gate, the timer countdown with the 12+facing pose,
+/// the mana debit and the commit — an AoE seeds the burst point, a flyer takes
+/// the 8+facing release into phase 2, an instant applies), phase 3 CHANNELS
+/// (the repeated apply on the 10-step meter), phase 2 FLIES the bolt, phase 4
+/// EXPIRES through the frame advance.
+#[allow(clippy::if_same_then_else)] // the two masked-write arms mirror the Java pair
+fn update_status_effect_row(g: &mut Game, i: usize, clock: &dyn Clock) {
+    let def = (g.canvas.table_v[i][6] & 0xFF) as i8 as i32;
+    let row = g.canvas.def_u[def as usize].clone(); // u[(byte)(v[6] & 255)]
+    let max_mana = ((g.canvas.player_state[13] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    let mut mana = gothic_jvm::java_div(row[4].wrapping_mul(max_mana), 100).unwrap();
+    if mana < 1 {
+        mana = 1;
+    }
+    let phase = ((g.canvas.table_v[i][6] >> 16) & 0xFF) as i8 as i32;
+    if phase == 0 {
+        // CASTING. The ranged-class gate: a non-self spell out of the caster's
+        // reach REFUNDS the charged mana and aborts.
+        let in_range = (row[6] & 0xFFFF) as i16 as i32 == 0 || g.canvas.combat_target < 0 || {
+            let reach = gothic_jvm::java_div(row[7].wrapping_mul(4096), 10).unwrap();
+            let w = g.canvas.player_state.clone();
+            let t = g.canvas.npc_entities[g.canvas.combat_target as usize].clone();
+            crate::world::reachable_within(g, &w, &t, reach)
+        };
+        if in_range {
+            let b2 = ((g.canvas.table_v[i][6] >> 8) & 0xFF) as i8 as i32;
+            let i5 = row[5];
+            let b3 = ((g.canvas.table_v[i][6] >> 24) & 0xFF) as i8 as i32;
+            if b3 >= 0 && g.canvas.sim_frozen {
+                // The cast timer: face the target and hold the 12+facing pose.
+                if g.canvas.combat_target != -1 {
+                    let ae = g.canvas.combat_target as usize;
+                    let dx = g.canvas.npc_entities[ae][4] - g.canvas.player_state[4];
+                    let dy = g.canvas.npc_entities[ae][5] - g.canvas.player_state[5];
+                    g.canvas.player_state[30] = crate::npc::direction_from_delta(dx, dy);
+                    let f = g.canvas.player_state[30];
+                    crate::model::set_anim(&mut g.canvas.player_state, 12 + f);
+                }
+                let nb = b3 - 1;
+                g.canvas.table_v[i][6] &= 0xFFFFFF;
+                g.canvas.table_v[i][6] |= ((nb as i8 as i32) << 24) & (0xFF000000u32 as i32);
+            } else if ((g.canvas.player_state[13] & 0xFFFF) as i16 as i32) - mana < 0
+                || !g.canvas.sim_frozen
+            {
+                // The COMMIT (or the out-of-mana abort). An AoE seeds the burst point.
+                if ((row[6] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 > 0 {
+                    if (row[6] & 0xFFFF) as i16 as i32 == 0 {
+                        let w0 = g.canvas.player_state[0];
+                        g.canvas.table_v[i][0] = ((w0 & 0xFFFF) as i16 as i32 & 0xFFFF)
+                            | ((((w0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32) << 16)
+                                & (0xFFFF0000u32 as i32);
+                        g.canvas.table_v[i][4] = g.canvas.player_state[4];
+                        g.canvas.table_v[i][5] = g.canvas.player_state[5];
+                        g.canvas.table_v[i][9] = g.canvas.player_state[4];
+                        g.canvas.table_v[i][10] = g.canvas.player_state[5];
+                    } else if g.canvas.combat_target < 0 || g.canvas.spell_targets[i].is_some() {
+                        g.canvas.table_v[i][4] = g.canvas.player_state[4];
+                        g.canvas.table_v[i][5] = g.canvas.player_state[5];
+                        g.canvas.table_v[i][9] = g.canvas.player_state[4];
+                        g.canvas.table_v[i][10] = g.canvas.player_state[5];
+                    } else {
+                        let ae = g.canvas.combat_target as usize;
+                        let q0 = g.canvas.npc_entities[ae][0];
+                        g.canvas.table_v[i][0] = ((q0 & 0xFFFF) as i16 as i32 & 0xFFFF)
+                            | ((((q0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32) << 16)
+                                & (0xFFFF0000u32 as i32);
+                        g.canvas.table_v[i][4] = g.canvas.npc_entities[ae][4];
+                        g.canvas.table_v[i][5] = g.canvas.npc_entities[ae][5];
+                        g.canvas.table_v[i][9] = g.canvas.npc_entities[ae][4];
+                        g.canvas.table_v[i][10] = g.canvas.npc_entities[ae][5];
+                    }
+                }
+                if i5 != -1 {
+                    let god = g.canvas.god_mode;
+                    crate::world::apply_stat_delta(
+                        1,
+                        mana.wrapping_neg(),
+                        true,
+                        false,
+                        &mut g.canvas.player_state,
+                        god,
+                    );
+                    let f = g.canvas.player_state[30];
+                    crate::model::set_anim(&mut g.canvas.player_state, 8 + f);
+                    g.canvas.table_v[i][6] &= 0xFF00FFFFu32 as i32;
+                    g.canvas.table_v[i][6] |= 131072; // phase 2 (FLYING)
+                    crate::shell_sound::request_sound(g, row[9], clock); // HG.m(iArr[9])
+                    let w0 = g.canvas.player_state[0];
+                    crate::world::place_entity(
+                        g,
+                        crate::game::EntityRef {
+                            src: crate::game::EntitySource::TableV,
+                            row: i,
+                        },
+                        (w0 & 0xFFFF) as i16 as i32,
+                        ((w0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                } else {
+                    g.canvas.table_v[i][6] = -1;
+                    let f = g.canvas.player_state[30];
+                    crate::model::set_anim(&mut g.canvas.player_state, f);
+                }
+                g.canvas.sim_frozen = false;
+                g.canvas.attack_cooldown = 10;
+            } else if i5 != -1 {
+                let god = g.canvas.god_mode;
+                crate::world::apply_stat_delta(
+                    1,
+                    mana.wrapping_neg(),
+                    true,
+                    false,
+                    &mut g.canvas.player_state,
+                    god,
+                );
+                g.canvas.table_v[i][6] &= 0xFFFF00FFu32 as i32;
+                g.canvas.table_v[i][6] |= (((b2 + 1) as i8 as i32) << 8) & 0xFF00;
+                g.canvas.table_v[i][6] &= 0xFFFFFF;
+                g.canvas.table_v[i][6] |= 33554432; // timer byte3 = 2
+            } else {
+                let target = g.canvas.spell_targets[i];
+                if apply_spell_effect(g, i, b2, target) {
+                    let god = g.canvas.god_mode;
+                    crate::world::apply_stat_delta(
+                        1,
+                        mana.wrapping_neg(),
+                        true,
+                        false,
+                        &mut g.canvas.player_state,
+                        god,
+                    );
+                    g.canvas.table_v[i][6] &= 0xFFFF00FFu32 as i32;
+                    g.canvas.table_v[i][6] |= (1 << 8) & 0xFF00; // b2 = 0; ((byte)(b2 + 1)) << 8
+                    g.canvas.table_v[i][6] &= 0xFFFFFF;
+                    g.canvas.table_v[i][6] |= 33554432;
+                } else {
+                    let god = g.canvas.god_mode;
+                    crate::world::apply_stat_delta(
+                        1,
+                        mana.wrapping_neg(),
+                        true,
+                        false,
+                        &mut g.canvas.player_state,
+                        god,
+                    );
+                    g.canvas.attack_cooldown = 10;
+                    g.canvas.table_v[i][6] = -1;
+                    g.canvas.sim_frozen = false;
+                }
+            }
+        } else {
+            // The out-of-range REFUND of the already-charged mana.
+            let b2 = ((g.canvas.table_v[i][6] >> 8) & 0xFF) as i8 as i32;
+            let god = g.canvas.god_mode;
+            crate::world::apply_stat_delta(
+                1,
+                mana.wrapping_mul(b2 - 1),
+                true,
+                false,
+                &mut g.canvas.player_state,
+                god,
+            );
+            g.canvas.table_v[i][6] = -1;
+            g.canvas.sim_frozen = false;
+        }
+    } else if phase == 3 {
+        // CHANNELING: the 10-step meter over the duration i8.
+        let b4 = ((g.canvas.table_v[i][6] >> 8) & 0xFF) as i8 as i32;
+        let i7 = row[5];
+        let i8v = if row[3] > 0 {
+            i7.wrapping_mul(b4 >> 1)
+        } else {
+            i7.wrapping_mul(b4)
+        };
+        if i8v <= 0 {
+            g.canvas.table_v[i][6] &= 0xFF00FFFFu32 as i32;
+            g.canvas.table_v[i][6] |= 262144; // phase 4 (EXPIRING)
+        } else {
+            let b5 = ((g.canvas.table_v[i][6] >> 24) & 0xFF) as i8 as i32;
+            if b5 < 0 {
+                g.canvas.table_v[i][6] &= 0xFFFFFF;
+                g.canvas.table_v[i][6] |= 167772160u32 as i32; // timer 10
+                let target = g.canvas.spell_targets[i];
+                let _ = apply_spell_effect(g, i, b4, target);
+                g.canvas.table_v[i][7] = g.canvas.table_v[i][7].wrapping_add(10);
+                if g.canvas.table_v[i][7] >= i8v.wrapping_mul(mana) {
+                    if row[8] == 3 {
+                        let target = g.canvas.spell_targets[i];
+                        let _ = apply_spell_effect(g, i, b4, target);
+                    }
+                    g.canvas.table_v[i][6] &= 0xFF00FFFFu32 as i32;
+                    g.canvas.table_v[i][6] |= 262144;
+                }
+            } else {
+                let nb = b5 - 1;
+                g.canvas.table_v[i][6] &= 0xFFFFFF;
+                g.canvas.table_v[i][6] |= ((nb as i8 as i32) << 24) & (0xFF000000u32 as i32);
+            }
+            let _ = advance_spell_frame(g, i, true);
+        }
+    } else if phase == 2 {
+        // FLYING: the bolt steps; a landed/locked bolt turns to phase 3 with the
+        // 10-step meter and the first apply.
+        if !fly_spell_bolt(g, i) {
+            g.canvas.table_v[i][6] &= 0xFF00FFFFu32 as i32;
+            g.canvas.table_v[i][6] |= 196608; // phase 3
+            g.canvas.table_v[i][6] &= 0xFFFFFF;
+            g.canvas.table_v[i][6] |= 167772160u32 as i32; // timer 10
+            let b = ((g.canvas.table_v[i][6] >> 8) & 0xFF) as i8 as i32;
+            let target = g.canvas.spell_targets[i];
+            let _ = apply_spell_effect(g, i, b, target);
+        }
+    } else if phase == 4 && !advance_spell_frame(g, i, false) {
+        g.canvas.table_v[i][6] = -1;
+        crate::world::place_entity(
+            g,
+            crate::game::EntityRef {
+                src: crate::game::EntitySource::TableV,
+                row: i,
+            },
+            -1,
+            -1,
+        );
+    }
+}
+
+/// `c.a:(IZ)Z` (jadx `m116a`) — `advance_spell_frame`: step the col-8 frame
+/// counter (low) toward its cap (high); at the cap, wrap to 0 when looping
+/// (`z2`) else report false.
+fn advance_spell_frame(g: &mut Game, i: usize, z2: bool) -> bool {
+    let mut i3 = ((g.canvas.table_v[i][8] & 0xFFFF) as i16 as i32) + 1;
+    if i3 >= ((g.canvas.table_v[i][8] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 {
+        if !z2 {
+            return false;
+        }
+        i3 = 0;
+    }
+    g.canvas.table_v[i][8] &= 0xFFFF0000u32 as i32;
+    g.canvas.table_v[i][8] |= (i3 as i16 as i32) & 0xFFFF;
+    true
+}
+
+/// `c.a:(II[I)Z` (jadx `m117a`) — `apply_spell_effect`: the spell's per-target
+/// application — the visual spawn, then the def_u col-8 kind switch (0 heal /
+/// 1 direct damage with the retaliation link / 2 the DoT arm / 3 the sleep-
+/// meter arm) over the target-mode gates; a radius spell recurses over the
+/// AoE box scan. Returns whether the effect can keep charging.
+fn apply_spell_effect(
+    g: &mut Game,
+    i: usize,
+    i3: i32,
+    target: Option<crate::game::EntityRef>,
+) -> bool {
+    let def = (g.canvas.table_v[i][6] & 0xFF) as i8 as i32;
+    let row = g.canvas.def_u[def as usize].clone();
+    let i4 = row[5];
+    let radius = (((row[6] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32).wrapping_mul(4096);
+    let s2 = (row[6] & 0xFFFF) as i16 as i32;
+    let max_mana = ((g.canvas.player_state[13] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    let mut i7 = gothic_jvm::java_div(row[4].wrapping_mul(max_mana), 100).unwrap();
+    if i7 < 1 {
+        i7 = 1;
+    }
+    if let Some(t) = target {
+        spawn_spell_visual(g, i, t); // m120a(i2, iArr)
+    }
+    let hi6 = ((row[6] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    if hi6 > 0 && target.is_none() {
+        // The RADIUS burst: the self arm (class 0/2) applies to the player, then
+        // the AoE box scan threads every live 0x20 creature through the apply.
+        if s2 == 0 || s2 == 2 {
+            let _ = apply_spell_effect(g, i, i3, Some(crate::world::PLAYER));
+        }
+        let bbox = [
+            g.canvas.table_v[i][9].wrapping_sub(radius),
+            g.canvas.table_v[i][10].wrapping_sub(radius),
+            g.canvas.table_v[i][9].wrapping_add(radius),
+            g.canvas.table_v[i][10].wrapping_add(radius),
+        ];
+        let mut ia = crate::world::scan_entities(g, &bbox, 32);
+        while ia != -1 {
+            let er = g.world.entities[ia as usize];
+            let trow = crate::world::entity_row(g, er).clone();
+            if (trow[13] & 2) == 0 && (trow[3] & 65536) == 0 {
+                let _ = apply_spell_effect(g, i, i3, Some(er));
+            }
+            ia =
+                ((crate::world::entity_row(g, er)[1] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        }
+        return true;
+    }
+    let t = match target {
+        None => return false,
+        Some(t) => t,
+    };
+    let trow = crate::world::entity_row(g, t).clone();
+    // j((short)((iArr[2] & -65536) >> 16)) — the target's per-table row index.
+    let tq = ((trow[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    let thost = |g: &Game| crate::npc::entity_def_type_is_hostile(g, tq as usize);
+    let z2 = (trow[3] & 0x10) != 0 && (s2 == 0 || s2 == 2);
+    let z3 = (trow[3] & 0x20) != 0
+        && (s2 == 2
+            || (s2 == 1 && !thost(g))
+            || (s2 == 4 && (thost(g) || (trow[13] & 128) != 0))
+            || (s2 == 3 && !thost(g) && (trow[13] & 128) == 0));
+    match row[8] {
+        0 => {
+            // HEAL: the self arm caps at full HP; the creature arm also
+            // refreshes the target plate.
+            if z2 {
+                if i4 < 0
+                    && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32
+                        == ((g.canvas.player_state[12] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                            as i32
+                {
+                    return false;
+                }
+                let amt = row[3].wrapping_mul(i3).wrapping_mul(i7);
+                let god = g.canvas.god_mode;
+                crate::world::apply_stat_delta(
+                    0,
+                    amt,
+                    true,
+                    false,
+                    &mut g.canvas.player_state,
+                    god,
+                );
+                return true;
+            }
+            if !z3 {
+                return true;
+            }
+            if i4 < 0
+                && (trow[12] & 0xFFFF) as i16 as i32
+                    == ((trow[12] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+            {
+                return false;
+            }
+            let amt = row[3].wrapping_mul(i3).wrapping_mul(i7);
+            let god = g.canvas.god_mode;
+            {
+                let tr = crate::world::entity_row_mut(g, t);
+                let mut cl = tr.clone();
+                crate::world::apply_stat_delta(0, amt, true, false, &mut cl, god);
+                *tr = cl;
+            }
+            let ae = g.canvas.combat_target;
+            crate::world::set_target_plate(g, ae);
+            true
+        }
+        1 => {
+            // DIRECT DAMAGE: the armor-4 reduction, the self arm, the creature
+            // arm with the retaliation link + the pack gate + the HP apply.
+            let i8v = row[3].wrapping_mul(i7);
+            let base = if i4 >= 0 {
+                i8v.wrapping_mul(i3 >> 1)
+            } else {
+                i8v.wrapping_mul(i3)
+            };
+            let mut i9 = base.wrapping_sub(crate::npc::armor_by_type(g, 4, &trow));
+            if i9 <= 0 {
+                i9 = 1;
+            }
+            if z2 {
+                if i4 < 0 && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 <= 0 {
+                    return false;
+                }
+                let god = g.canvas.god_mode;
+                crate::world::apply_stat_delta(
+                    0,
+                    i9.wrapping_neg(),
+                    true,
+                    false,
+                    &mut g.canvas.player_state,
+                    god,
+                );
+            }
+            if !z3 {
+                return true;
+            }
+            if (trow[20] & 0xFFFF) as i16 as i32 == -1 || ((trow[26] & 0xFFFF) as i16 as i32) < 3 {
+                let self_id = (g.canvas.player_state[2] & 0xFFFF) as i16 as i32;
+                let w = g.canvas.player_state.clone();
+                let combat_tile = crate::world::entity_combat_tile(g, &w);
+                if (g.canvas.npc_defs[trow[11] as usize][13] & 0x80) != 0 {
+                    // c.a(hi(trow[2]), true) — the pack alarm (the recorded collapse).
+                }
+                let tr = crate::world::entity_row_mut(g, t);
+                tr[20] &= 0xFFFF0000u32 as i32;
+                tr[20] |= self_id & 0xFFFF;
+                tr[22] = combat_tile;
+                tr[26] = 10;
+            }
+            let w = g.canvas.player_state.clone();
+            let _ = crate::npc::apply_hp_damage(g, i9, t, &w);
+            let ae = g.canvas.combat_target;
+            crate::world::set_target_plate(g, ae);
+            true
+        }
+        2 => {
+            // The DoT arm: the first tick marks the fleeing/burning state and
+            // charges the col-25 meter; an empty meter expires the spell.
+            if z3 && g.canvas.table_v[i][7] == 0 && g.canvas.npc_defs[trow[11] as usize][27] != 4 {
+                let armor = crate::npc::armor_by_type(g, 4, &trow);
+                let amt = gothic_jvm::java_div(
+                    i4.wrapping_mul(i3)
+                        .wrapping_mul(i7)
+                        .wrapping_mul(100 - armor),
+                    100,
+                )
+                .unwrap();
+                let tile = crate::world::entity_combat_tile(g, &trow);
+                let tr = crate::world::entity_row_mut(g, t);
+                tr[13] |= 128;
+                tr[20] = -1;
+                tr[22] = tile;
+                tr[25] = amt;
+            }
+            if crate::world::entity_row(g, t)[25] > 0 {
+                return true;
+            }
+            g.canvas.table_v[i][6] &= 0xFF00FFFFu32 as i32;
+            g.canvas.table_v[i][6] |= 262144;
+            true
+        }
+        3 => {
+            // The SLEEP arm: the meter completion wakes (clear col-13 bit 8, the
+            // col-27 pose); the first tick sleeps (bit 8, pose 16, the link).
+            if !z3 {
+                return true;
+            }
+            let armor = crate::npc::armor_by_type(g, 4, &trow);
+            let cap = gothic_jvm::java_div(
+                i4.wrapping_mul(i3)
+                    .wrapping_mul(i7)
+                    .wrapping_mul(100 - armor),
+                100,
+            )
+            .unwrap();
+            if g.canvas.table_v[i][7] >= cap {
+                let pose = (crate::world::entity_row(g, t)[27] & 0xFFFF) as i16 as i32;
+                let tr = crate::world::entity_row_mut(g, t);
+                tr[13] &= !8;
+                crate::model::set_anim(tr, pose);
+                g.canvas.table_v[i][6] &= 0xFF00FFFFu32 as i32;
+                g.canvas.table_v[i][6] |= 262144;
+                return true;
+            }
+            if g.canvas.table_v[i][7] != 0 || g.canvas.npc_defs[trow[11] as usize][27] == 4 {
+                return true;
+            }
+            let self_id = (g.canvas.player_state[2] & 0xFFFF) as i16 as i32;
+            {
+                let tr = crate::world::entity_row_mut(g, t);
+                tr[13] |= 8;
+                crate::model::set_anim(tr, 16);
+                tr[20] &= 0xFFFF0000u32 as i32;
+                tr[20] |= self_id & 0xFFFF;
+            }
+            if (g.canvas.npc_defs[trow[11] as usize][13] & 0x80) != 0 {
+                // the pack alarm (the recorded collapse)
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+/// `c.h:(I)Z` (jadx `m119h`) — `fly_spell_bolt`: step the bolt 2048 toward its
+/// target point through the 4128-masked LOS walk; within 2048 it lands (false);
+/// off-map drops the target; a 0x20 blocker becomes the locked target.
+fn fly_spell_bolt(g: &mut Game, i: usize) -> bool {
+    let i5 = g.canvas.table_v[i][4];
+    let i6 = g.canvas.table_v[i][5];
+    let (i3, i4) = match g.canvas.spell_targets[i] {
+        Some(t) => {
+            let tr = crate::world::entity_row(g, t);
+            (tr[4], tr[5])
+        }
+        None => (g.canvas.table_v[i][9], g.canvas.table_v[i][10]),
+    };
+    let v = [i3.wrapping_sub(i5), i4.wrapping_sub(i6)];
+    if crate::world::vec_magnitude(g, v) <= 2048 {
+        return false;
+    }
+    let q = crate::world::normalize_step(g, v, 2048);
+    let mut n = [0i32; 2];
+    let ia = crate::world::los_clear(
+        g,
+        i5,
+        i6,
+        i5.wrapping_add(q[0]),
+        i6.wrapping_add(q[1]),
+        4128,
+        &mut n,
+        true,
+    );
+    g.canvas.table_v[i][4] = n[0];
+    g.canvas.table_v[i][5] = n[1];
+    let mut i7 = n[0] >> 12;
+    if n[0] < 0 {
+        i7 -= 1;
+    }
+    let mut i8 = n[1] >> 12;
+    if n[1] < 0 {
+        i8 -= 1;
+    }
+    crate::world::place_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableV,
+            row: i,
+        },
+        i7,
+        i8,
+    );
+    let mut ia = ia;
+    if i7 < 0 || i7 >= g.world.dim0 || i8 < 0 || i8 >= g.world.dim1 {
+        ia = -1;
+    }
+    if ia == -2 {
+        spell_travel_visual(g, i); // m121e(v[i])
+        return true;
+    }
+    if ia == -1 {
+        g.canvas.spell_targets[i] = None;
+        return false;
+    }
+    let er = g.world.entities[ia as usize];
+    if (crate::world::entity_row(g, er)[3] & 0x20) != 0 {
+        g.canvas.spell_targets[i] = Some(er);
+        return false;
+    }
+    g.canvas.spell_targets[i] = None;
+    false
+}
+
+/// `c.a:(I[I[I)V` (jadx `m123a`) — `resolve_spell_point`: the target's point
+/// (+ the depth key + 1 as y) or the slot's stored burst point.
+fn resolve_spell_point(g: &Game, i: usize, target: Option<crate::game::EntityRef>) -> [i32; 2] {
+    match target {
+        Some(t) => {
+            let tr = crate::world::entity_row(g, t);
+            let p = crate::world::entity_point(tr);
+            let d = crate::world::entity_depth_key(g, tr).wrapping_add(1);
+            [p[0], d]
+        }
+        None => [g.canvas.table_v[i][9], g.canvas.table_v[i][10]],
+    }
+}
+
+/// `c.c:(I[I)V` (jadx `m122c`) — `spell_direction`: the 2048-normalized
+/// direction from the slot's position toward its target (the D6 `c.b`/`c.d`
+/// scratches as locals).
+fn spell_direction(g: &Game, i: usize) -> [i32; 2] {
+    let d = match g.canvas.spell_targets[i] {
+        Some(t) => crate::world::entity_point(crate::world::entity_row(g, t)),
+        None => [g.canvas.table_v[i][9], g.canvas.table_v[i][10]],
+    };
+    let b = [
+        d[0].wrapping_sub(g.canvas.table_v[i][4]),
+        d[1].wrapping_sub(g.canvas.table_v[i][5]),
+    ];
+    let r = crate::world::vec_magnitude(g, b);
+    [
+        gothic_jvm::java_div(b[0].wrapping_mul(2048), r.wrapping_add(1)).unwrap(),
+        gothic_jvm::java_div(b[1].wrapping_mul(2048), r.wrapping_add(1)).unwrap(),
+    ]
+}
+
+/// `c.a:(I[I)V` (jadx `m120a`) — `spawn_spell_visual`: the def_u col-0 name-id
+/// switch (448..460) into the eight effect spawners at the resolved point.
+fn spawn_spell_visual(g: &mut Game, i: usize, target: crate::game::EntityRef) {
+    let def = (g.canvas.table_v[i][6] & 0xFF) as i8 as i32;
+    let name = g.canvas.def_u[def as usize][0];
+    let p = resolve_spell_point(g, i, Some(target));
+    let s2 = (crate::world::entity_row(g, target)[2] & 0xFFFF) as i16 as i32;
+    match name {
+        448 => spawn_glow_effect(g, p[0], p[1], 4096, s2),
+        450 => spawn_ring_effect(g, p[0], p[1], s2),
+        452 => {
+            let d = spell_direction(g, i);
+            let (x, y) = (g.canvas.table_v[i][4], g.canvas.table_v[i][5]);
+            spawn_burst_effect(g, x, y, 4096, d[0], d[1], 0);
+        }
+        454 => spawn_falling_effect(g, p[0], p[1]),
+        456 => spawn_heal_effect(g, p[0], p[1], s2),
+        458 => {
+            let d = spell_direction(g, i);
+            let (x, y) = (g.canvas.table_v[i][4], g.canvas.table_v[i][5]);
+            spawn_flash_effect(g, x, y, 4096, d[0], d[1], 0);
+        }
+        460 => spawn_rising_effect(g, p[0], p[1], s2),
+        _ => {}
+    }
+}
+
+/// `c.e:([I)V` (jadx `m121e`) — `spell_travel_visual`: the flying bolt's
+/// per-step direction refresh for the directed visuals (448/452/458 recompute
+/// the direction scratches; the visual itself paints from the slot).
+fn spell_travel_visual(g: &mut Game, i: usize) {
+    let def = (g.canvas.table_v[i][6] & 0xFF) as i8 as i32;
+    let name = g.canvas.def_u[def as usize][0];
+    match name {
+        448 | 452 | 458 => {
+            let _ = spell_direction(g, i); // the D6 scratch refresh (x/P) — locals here
+        }
+        _ => {}
+    }
 }
 
 /// `c.k:()V` — `update_camera`, the fixed-point camera-follow (retires the inc-24 D40
@@ -3600,18 +4583,48 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn update_temp_effects_reaches_the_body_for_a_live_timer() {
-        // R3 control: a row whose timer is still positive falls through to the
-        // per-kind effect switch — the recorded boundary.
+    fn effect_arena_spawns_steps_and_expires_a_heal_column() {
+        // Batch 7 (the effect-arena port): spawn_heal_effect seeds ten particles
+        // and the per-kind stepper RISES them each frame; the dwell running out
+        // flags the row spent and unplaces it.
         let mut g = Game::default();
         class_init_all(&mut g);
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(7);
         g.world.dim0 = 8;
         g.world.dim1 = 8;
-        let mut r = vec![0i32; 13];
-        r[10] = 5; // a live dwell timer (> 0 after the decrement)
-        g.canvas.table_o = vec![r];
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        crate::world::build_table_o(&mut g); // T(): the arena
+        let w = g.canvas.effect_cursor as usize;
+        spawn_heal_effect(&mut g, 3 << 12, 4 << 12, -1);
+        assert_eq!(
+            g.canvas.effect_cursor,
+            (w as i32 + 1) % 8,
+            "the cursor advanced"
+        );
+        assert_eq!(g.canvas.table_o[w][11], 9, "kind 9");
+        assert_eq!(g.canvas.table_o[w][10], 24, "the 24-frame dwell");
+        assert_eq!(g.canvas.table_o[w][3] & 0x10000, 0, "live");
+        // The col-2 HIGH is the arena row index (the master-table stamp) — the
+        // steppers index effect_particles through it; stamp it as the build does.
+        g.canvas.table_o[w][2] = (w as i32) << 16;
+        let h0 = g.canvas.effect_particles[w][2];
         update_particles(&mut g);
+        assert_eq!(g.canvas.table_o[w][10], 23, "the dwell ticked");
+        let h1 = g.canvas.effect_particles[w][2] as i32;
+        assert!(
+            h1 == h0 as i32 + 256 || h1 < 256,
+            "the heal particle rose 256 (or wrapped past 8192): {h0} -> {h1}"
+        );
+        // Run the dwell out: the row expires, flags spent, and unplaces.
+        for _ in 0..30 {
+            update_particles(&mut g);
+        }
+        assert_ne!(
+            g.canvas.table_o[w][3] & 0x10000,
+            0,
+            "the expired row is spent"
+        );
+        assert_eq!(g.canvas.table_o[w][0], -1, "unplaced to (-1, -1)");
     }
 
     #[test]
@@ -3639,18 +4652,73 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.table_v = vec![vec![-1i32; 11]]; // col6 = -1 (inactive)
-        update_spells(&mut g); // no panic
+        update_spells(&mut g, &VirtualClock::new(0)); // no panic
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn update_status_effects_reaches_the_body_for_a_live_status() {
+    fn spell_machine_casts_and_applies_a_self_heal() {
+        // Batch 7 (the spell machine): a held-fire SELF-HEAL cast charges through
+        // the phase-0 timer, applies the heal over the one owner (+ the kind-9
+        // visual into the effect arena), and the cancel press commits the end.
         let mut g = Game::default();
         class_init_all(&mut g);
-        let mut r = vec![-1i32; 11];
-        r[6] = 5; // col6 != -1 (active)
-        g.canvas.table_v = vec![r];
-        update_spells(&mut g);
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(3);
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        crate::world::build_table_o(&mut g); // T(): the effect arena
+        g.canvas.table_v = vec![vec![0i32; 11]; 10];
+        for r in g.canvas.table_v.iter_mut() {
+            r[6] = -1;
+        }
+        g.canvas.spell_targets = vec![None; 10];
+        // The self-heal def: name 456, power 5, mana 10%, instant (-1), class 0,
+        // kind 0 (heal), sound 0.
+        let mut du = vec![0i32; 10];
+        du[0] = 456;
+        du[3] = 5;
+        du[4] = 10;
+        du[5] = -1;
+        du[6] = 0;
+        du[8] = 0;
+        g.canvas.def_u = vec![du];
+        alloc_core_arrays(&mut g);
+        g.canvas.inventory[4][0][4] = 0; // the equipped spell slot resolves def 0
+        let mut w = vec![0i32; 55];
+        w[3] = 0x10; // the player bit (the stat arms)
+        w[12] = (10 & 0xFFFF) | (100 << 16); // hurt: 10/100 HP
+        w[13] = (50 & 0xFFFF) | (100 << 16); // mana 50/100
+        w[0] = 0;
+        g.canvas.player_state = w;
+        g.canvas.combat_target = -1;
+
+        let clock = VirtualClock::new(0);
+        cast_spell(&mut g, 0, &clock); // c.j(0): arm slot 0
+        assert_eq!(g.canvas.table_v[0][6] & 0xFF, 0, "slot 0 armed on def 0");
+        assert!(g.canvas.sim_frozen, "the cast freezes the sim");
+        assert!(
+            matches!(g.canvas.spell_targets[0], Some(t) if t == crate::world::PLAYER),
+            "a class-0 spell targets the caster"
+        );
+        // The phase-0 timer (2) counts down, then the instant APPLY charges once.
+        let hp0 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+        for _ in 0..4 {
+            update_spells(&mut g, &clock);
+        }
+        let hp1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
+        assert!(hp1 > hp0, "the self-heal applied: {hp0} -> {hp1}");
+        assert!(
+            g.canvas.table_o.iter().any(|r| r[11] == 9),
+            "the 456 visual spawned the kind-9 heal column"
+        );
+        let mana1 = (g.canvas.player_state[13] & 0xFFFF) as i16 as i32;
+        assert!(mana1 < 50, "the charge debited mana: 50 -> {mana1}");
+        // The cancel press unfreezes; the next tick commits the end.
+        cast_spell(&mut g, 0, &clock);
+        assert!(!g.canvas.sim_frozen, "the second press cancels the freeze");
+        update_spells(&mut g, &clock);
+        assert_eq!(g.canvas.table_v[0][6], -1, "the slot released");
+        assert_eq!(g.canvas.attack_cooldown, 10, "the end sets the 10 cooldown");
     }
 
     #[test]

@@ -1746,7 +1746,7 @@ pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) 
 /// `a.d[0]` — the player entity reference (the single `c.w` record). Its running
 /// index in the master table `a.d` is 0, so it is the [`EntityRef`] the movement
 /// tick moves.
-const PLAYER: EntityRef = EntityRef {
+pub(crate) const PLAYER: EntityRef = EntityRef {
     src: EntitySource::Player,
     row: 0,
 };
@@ -2359,7 +2359,7 @@ pub(crate) fn reachable_within(g: &Game, attacker: &[i32], target: &[i32], n: i3
 /// intersect `i2` AND whose own bbox overlaps `bbox` onto a temporary list (through
 /// each row's col-1 HIGH half), returning its head (a running index) or -1. The
 /// `f59a` walk itself threads col-1 LOW half (untouched). `i2 == 0` returns -1.
-fn scan_entities(g: &mut Game, bbox: &[i32; 4], i2: i32) -> i32 {
+pub(crate) fn scan_entities(g: &mut Game, bbox: &[i32; 4], i2: i32) -> i32 {
     if i2 == 0 {
         return -1;
     }
@@ -2881,7 +2881,7 @@ fn segment_clip(i2: i32, i3: i32, i4in: i32, i5in: i32, iarr: &[i32], out: &mut 
 /// widens to `i64` before the multiply (Java `(long)… * (long)…`); `i·%4096` is the
 /// tile offset of a non-negative in-world coordinate.
 #[allow(clippy::too_many_arguments)]
-fn los_clear(
+pub(crate) fn los_clear(
     g: &mut Game,
     i2: i32,
     i3: i32,
@@ -3049,7 +3049,7 @@ fn facing(i2: i32, i3: i32) -> i32 {
 /// R8: the `i32` narrowings and `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
 /// Only the 2-D case is reached from the NPC move (`f171y` is length 2); the 3-D `c.t`
 /// overload is a separate, unreached caller.
-fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
+pub(crate) fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
     let j2 = v[0] as i64;
     let j3 = v[1] as i64;
     let j4 = j2 * j2 + j3 * j3;
@@ -3083,7 +3083,7 @@ fn normalize_vec(g: &Game, v: [i32; 2]) -> [i32; 2] {
 
 /// `c.a:([II[I)V` — `normalize_step`: the delta `v` clamped to a step of length `mag`
 /// (`normalize_vec(v) * mag >> 8`). R8: `wrapping_mul` then arithmetic `>> 8`.
-fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
+pub(crate) fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
     let n = normalize_vec(g, v);
     [n[0].wrapping_mul(mag) >> 8, n[1].wrapping_mul(mag) >> 8]
 }
@@ -4140,12 +4140,14 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     }
     let i_f = level_xp_threshold(g.canvas.player_state[18]);
     if i_f >= 0 && i_f <= g.canvas.player_state[17] {
-        // The LEVEL-UP (batch 6): bump the level, sound 7, and grant +10 LP (24) and
-        // +10 max-HP-pair (2). The c.g(w[4], w[5], (short)(w[2] & 0xFFFF)) level-up
-        // particle burst writes the collapsed particle arena (c.o/c.b via c.m) —
-        // one-sided with that D28-family collapse (a pure visual).
+        // The LEVEL-UP (batch 6; the particle burst live since the batch-7 arena
+        // port): bump the level, sound 7, the c.g burst at the player, and the
+        // +10 LP (24) / +10 max-HP-pair (2) grants.
         g.canvas.player_state[18] += 1; // w[18]++
         crate::shell_sound::request_sound(g, 7, clock); // HG.m(7)
+        let (px, py) = (g.canvas.player_state[4], g.canvas.player_state[5]);
+        let pref = (g.canvas.player_state[2] & 0xFFFF) as i16 as i32;
+        crate::canvas::spawn_levelup_effect(g, px, py, pref); // g(w[4], w[5], (short)(w[2]&0xFFFF))
         let god = g.canvas.god_mode;
         apply_stat_delta(24, 10, true, false, &mut g.canvas.player_state, god);
         apply_stat_delta(2, 10, true, false, &mut g.canvas.player_state, god);
@@ -4160,24 +4162,19 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
         if !anim_ended {
             z3 = true; // bl2: the swing is still animating — skip the move + walk anim
         } else if g.canvas.player_state[45] == -1 {
-            // c.a() weapon descriptor: `null` when unarmed (`w[42] == -1`). Armed is a
-            // boundary (the item-model/weapon table `a[0]` is unmodeled).
-            if g.canvas.player_state[42] != -1 {
-                boundary!(
-                    "Z player armed melee (w[42] != -1): c.a() weapon descriptor a[0][w[42]] \
-                     — the weapon/item-model table is unmodeled (ranged/armed, increment 24)"
-                )
-            }
-            // d = (C != -1 && i) ? c.a(w, q[C], weapon) : 10;  — apply the swing to the
-            // locked target and store its cooldown, else a bare 10-frame cooldown.
+            // d = (C != -1 && i) ? c.a(w, q[C], c.a()) : 10 — apply the swing to the
+            // locked target with the EQUIPPED weapon (batch 7 — the armed boundary
+            // retired; the ranged classes stay loud inside the damage fn), else a
+            // bare 10-frame cooldown.
             if g.canvas.melee_lock_target != -1 && g.canvas.melee_in_progress {
                 let attacker = g.canvas.player_state.clone();
                 let target_ref = EntityRef {
                     src: EntitySource::Npc,
                     row: g.canvas.melee_lock_target as usize,
                 };
+                let weapon = crate::npc::equipped_weapon(g); // c.a()
                 g.canvas.attack_cooldown =
-                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1, clock);
+                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, weapon, clock);
             } else {
                 g.canvas.attack_cooldown = 10;
             }
@@ -4320,10 +4317,12 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     // it when the hit lands). The spell/ranged cast (`w[45] >= 0`) is a boundary.
     if g.canvas.move_intent_walk && g.canvas.attack_cooldown < 0 {
         if g.canvas.player_state[45] >= 0 {
-            boundary!(
-                "Z player spell/ranged cast (w[45] >= 0): c.j(w[45]) spell dispatch + \
-                 set_anim(12+facing) — the spell/weapon tables are unmodeled (increment 24)"
-            )
+            // The SPELL CAST (batch 7 — the boundary retired): c.j(w[45]) arms the
+            // cast machine, then the 12+facing pose.
+            let sp = g.canvas.player_state[45];
+            crate::canvas::cast_spell(g, sp, clock); // c.j(w[45])
+            let f = g.canvas.player_state[30];
+            crate::model::set_anim(&mut g.canvas.player_state, 12 + f); // m95f(w, 12+w[30])
         } else if g.canvas.combat_target != -1 {
             if g.canvas.has_combat_target {
                 let ae = g.canvas.combat_target as usize;
@@ -4530,15 +4529,18 @@ fn build_table_j(g: &mut Game) {
     g.canvas.table_j = t;
 }
 
-/// `c.T:()V` — allocate the `table_o` build table (`c.o: new int[8][13]`), every
-/// cell -1 with col 3 = 0. The companion short table `f127b` (`new short[8][60]`)
-/// and the counter `f250w` are unmodeled and collapse (D28). shape `[iinc,iinc]`.
-fn build_table_o(g: &mut Game) {
+/// `c.T:()V` — allocate the effect arena: the `table_o` rows (`c.o: new
+/// int[8][13]`, every cell -1 with col 3 = 0), the companion particle table
+/// (`effect_particles`, `c.b: new short[8][60]`), and the round-robin cursor
+/// reset (`effect_cursor = 0`) — the batch-7 arena port retires the D28 note.
+pub(crate) fn build_table_o(g: &mut Game) {
     let mut t = vec![vec![-1i32; 13]; 8];
     for row in t.iter_mut() {
         row[3] = 0;
     }
     g.canvas.table_o = t;
+    g.canvas.effect_particles = vec![vec![0i16; 60]; 8]; // f127b = new short[8][60]
+    g.canvas.effect_cursor = 0; // f250w = 0
 }
 
 /// `c.j:()V` — (re)initialize the `table_v` build table. Allocates `c.f244v`
@@ -4548,6 +4550,7 @@ fn build_table_o(g: &mut Game) {
 fn build_table_v(g: &mut Game) {
     if g.canvas.table_v.is_empty() {
         g.canvas.table_v = vec![vec![0i32; 11]; 10]; // f244v = new int[10][11]
+        g.canvas.spell_targets = vec![None; 10]; // f245m = new int[10][] (batch 7)
     }
     for row in g.canvas.table_v.iter_mut() {
         row[6] = -1;
@@ -6749,7 +6752,8 @@ mod tests {
         // (stat 24) and +10 to the HP pair (stat 2). (The particle burst is the
         // recorded one-sided collapse.)
         let mut g = setup_walk_world();
-        // The harness player is level 1 (threshold 60); grant exactly enough XP.
+        crate::world::build_table_o(&mut g); // the effect arena (the burst writes it)
+                                             // The harness player is level 1 (threshold 60); grant exactly enough XP.
         let need = level_xp_threshold(g.canvas.player_state[18]);
         assert!(need >= 0, "level 1 has a threshold");
         g.canvas.player_state[17] = need;
@@ -6996,6 +7000,54 @@ mod tests {
         g.canvas.frame_counter = 1; // off the % 20 HP-regen tick
 
         g
+    }
+
+    /// THE ARMED MELEE (batch 7): an equipped enchanted sword swings through the
+    /// live weapon profile — the def_e columns drive the damage and the affix-8
+    /// enchant spawns the kind-4 flash at the target on the hit.
+    #[test]
+    fn armed_melee_uses_the_weapon_profile_and_spawns_the_enchant_flash() {
+        let mut g = game_player_attacks_target();
+        crate::world::build_table_o(&mut g); // the effect arena
+                                             // A def_e weapon: class 0 melee, reach 1024, damage cols, speed 100.
+        let mut we = vec![0i32; 16];
+        we[11] = 6; // n (the damage variance)
+        we[12] = 100; // v (the cooldown base)
+        we[13] = 1024; // k (the reach)
+        we[14] = 4; // o (the damage bonus)
+        we[15] = 0; // l (the melee class)
+        g.canvas.def_e = vec![we];
+        // The affix table: def_g[1] col-3 = stat 8 (the flash enchant id).
+        g.canvas.def_g = vec![vec![0i32; 4], vec![0, 0, 0, 8]];
+        // The equipped weapon row in inventory[0][0]: def 0, affix slot 6 packed
+        // (magnitude 2 low | def_g row 1 high).
+        let saved_w = g.canvas.player_state.clone();
+        crate::canvas::alloc_core_arrays(&mut g); // the inventory owner (resets w — restored)
+        g.canvas.player_state = saved_w;
+        g.canvas.inventory[0][0][3] = 0x40; // the Cat0 kind flag (the descriptor resolve)
+        g.canvas.inventory[0][0][4] = 0;
+        g.canvas.inventory[0][0][6] = (2 & 0xFFFF) | (1 << 16);
+        g.canvas.inventory[0][0][7] = -1;
+        g.canvas.player_state[42] = 0; // equipped
+
+        let hp0 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        let mut hp_mid = hp0;
+        for _ in 0..30 {
+            g.canvas.move_intent_walk = true;
+            player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+            hp_mid = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+            if hp_mid < hp0 {
+                break;
+            }
+        }
+        assert!(hp_mid < hp0, "the armed swing landed: {hp0} -> {hp_mid}");
+        assert!(
+            g.canvas
+                .table_o
+                .iter()
+                .any(|r| r[11] == 4 && (r[3] & 0x10000) == 0),
+            "the affix-8 enchant hit spawned the kind-4 flash"
+        );
     }
 
     /// THE AUTO-TARGET ARM (batch 7, the D41 retirement): with NO preset target,

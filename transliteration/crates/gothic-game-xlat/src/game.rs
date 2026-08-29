@@ -736,6 +736,17 @@ pub struct GameCanvas {
     /// (G-16: ONE static — also the live particle-FX records; the dormant split
     /// `particles` owner is deleted.)
     pub table_o: Vec<Vec<i32>>,
+    /// `c.m: [[I` (jadx `f245m`, init null rows) — `spell_targets`: the per-slot
+    /// spell TARGET reference (`w`, a `q` row, or a master row the bolt locks) —
+    /// the Java aliases `int[]` rows; the Rust holds `Option<EntityRef>` (D27).
+    pub spell_targets: Vec<Option<EntityRef>>,
+    /// `c.b: [[S` (jadx `f127b`, `new short[8][60]` at the arena init `c.T`) —
+    /// `effect_particles`: ten 6-short particle records per effect row (x, y,
+    /// height, +3 unused) the kind-9/13 spawners seed and their steppers rise.
+    pub effect_particles: Vec<Vec<i16>>,
+    /// `c.w: I` (jadx `f250w`, `<clinit>` 0) — `effect_cursor`: the round-robin
+    /// slot cursor of the eight-row effect arena (`++ % 8` per spawn).
+    pub effect_cursor: i32,
     /// `c.f244v: [[I` (init null) — a level-build entity table appended to `a.d`
     /// after `table_o`. Not filled by the placement decode (boundary builder);
     /// empty on the tested path. Its `a.o` rows carry flags `0x4000|8`.

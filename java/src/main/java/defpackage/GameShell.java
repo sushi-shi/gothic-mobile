@@ -1248,6 +1248,11 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:(I)I");
     }
 
+    /** {@code HG.c:()I} — {@code random_nonnegative}: a shell RNG draw masked non-negative. NOT YET RECOVERED. */
+    public static int random_nonnegative() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.c:()I");
+    }
+
     // -----------------------------------------------------------------------
     // Menu surface the input controller (c.Y) drives — bodies pending.
     // -----------------------------------------------------------------------

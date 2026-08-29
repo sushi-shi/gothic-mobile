@@ -638,6 +638,20 @@ Same-pair duplicates typecheck fine (distinct Java names) and the group
 validator sees only a harmless unpaired row — a positive duplicate check
 (`javap` count vs canonical count per (obf, descriptor)) is what caught this.
 
+## G-27 — a second ghost pair: `entity_center_y` duplicated `a.c:([I)I` (= entity_depth_key)
+
+The G-26 pattern struck again one batch later: the canonical World carried both
+`entity_depth_key` (the ledger identity of `a.c:([I)I`, the z-sort key) and an
+older behavioral stub `entity_center_y` doc-tagged the SAME pair — `javap -p a`
+shows one `c(int[])`. The recovered armed-melee enchant arms anchored their
+effect spawns on the ghost (`entity_center_y(target) + 1`); the bytecode
+expression is the depth key + 1 — exactly the anchor the effect-follow steppers
+use, which is what exposed the duplicate. Ghost deleted, callers re-pointed,
+`compute_and_apply_damage`'s java hash re-locked. The G-26 lesson's positive
+duplicate check (javap count per (obf, descriptor)) found this one; a sweep of
+the remaining stubs for same-pair duplicates is now part of closing each
+subsystem.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

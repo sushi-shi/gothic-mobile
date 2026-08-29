@@ -934,10 +934,16 @@ fn apply_melee_attack(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clock) ->
     } else {
         g.canvas.npc_entities[i6][15]
     };
+    // int[] weapon = slot >= 0 ? c.i[slot] : null — the creature's Cat0 weapon row.
+    let weapon = if slot >= 0 {
+        Some(g.canvas.placement_category_0[slot as usize].clone())
+    } else {
+        None
+    };
     let s = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32; // target link
     let attacker = g.canvas.npc_entities[i6].clone();
     let target_ref = g.world.entities[s as usize];
-    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, slot, clock);
+    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, weapon, clock);
     g.canvas.npc_entities[i6][21] = cooldown;
     g.canvas.npc_entities[i6][13] &= !0x10; // clear the attacking flag
     false
@@ -959,26 +965,36 @@ pub(crate) fn compute_and_apply_damage(
     g: &mut Game,
     attacker: &[i32],
     target_ref: EntityRef,
-    slot: i32,
+    weapon: Option<Vec<i32>>,
     clock: &dyn gothic_jvm::Clock,
 ) -> i32 {
     let def_id = attacker[11] as usize;
-    if slot >= 0 {
-        boundary!(
-            "armed melee/ranged damage (weapon slot >= 0): c.k/c.n/c.o/c.v/c.l weapon-def \
-             reads — the `c.e` weapon table is unmodeled (increment 17)"
-        );
-    }
-    // Unarmed constant profile (nArray3 == null).
-    let n = if (attacker[3] & 0x20) != 0 {
-        g.canvas.npc_defs[def_id][29]
-    } else {
-        1024
+    // The weapon profile (batch 7 — the armed boundary retired): unarmed constants
+    // (the 0x20 creature's def-29 reach, else 1024) or the weapon's def_e columns —
+    // reach 13, n 11, o 14, the cooldown base 12, the class 15 — plus the combined
+    // affix+base stat array the enchant reads walk.
+    let (n, n3, n2, n4, n5, wdesc) = match weapon.as_deref() {
+        None => {
+            let n = if (attacker[3] & 0x20) != 0 {
+                g.canvas.npc_defs[def_id][29]
+            } else {
+                1024
+            };
+            (n, 2i32, 0i32, 100i32, 5i32, None)
+        }
+        Some(w) => {
+            // iArrA = c.a(iArr3) — the weapon descriptor (a null stays null).
+            let desc = crate::world::entity_descriptor(g, w).cloned();
+            (
+                weapon_range(g, Some(w)),      // k
+                weapon_damage(g, Some(w)),     // n
+                weapon_crit_bonus(g, Some(w)), // o
+                weapon_speed(g, Some(w)),      // v
+                weapon_class(g, Some(w)),      // l
+                desc,
+            )
+        }
     };
-    let n3 = 2i32;
-    let n2 = 0i32;
-    let n4 = 100i32;
-    let n5 = 5i32;
     // int n7 = c.b(c.m(nArray), -1, n4);  — the cooldown (no RNG).
     let mut n7 = compute_attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
     // 8800: `if ((nArray[3] & 0x10) != 0 && (n7 -= w[47]) < 10) n7 = 10;` — the
@@ -1007,10 +1023,19 @@ pub(crate) fn compute_and_apply_damage(
             n3,
             bl,
         );
+        // The RANGED classes (2 crossbow / 3 bow) take the transform + projectile
+        // launch instead of the whole direct-apply else — the c.a:([I[IIIII)V spawn
+        // over the table_j projectile rows stays a recorded boundary (batch 7).
+        if n5 == 2 || n5 == 3 {
+            boundary!(
+                "compute_and_apply_damage ranged (class 2/3): the projectile launch c.a:([I[IIIII)V over table_j is unported"
+            );
+        }
         // 8826-8834: the hit/miss SOUNDS — the D35 collapse is RETIRED (batch 4):
         // request_sound is ported (a gated no-op over an unloaded bank), so the
         // player swing sounds 18 (hit) / 19 (miss) and the creature-on-player hit
-        // sound 22 play exactly as retail. n5 == 5 ⇒ the melee branch.
+        // sound 22 play exactly as retail (the whole else runs for every
+        // non-ranged class — armed melee included, batch 7).
         if bl {
             if n9 > 0 {
                 crate::shell_sound::request_sound(g, 18, clock); // HG.m(18)
@@ -1039,10 +1064,66 @@ pub(crate) fn compute_and_apply_damage(
         }
         // c.a(n9, nArray2, nArray) — apply n9 to the target's col12 HP.
         apply_hp_damage(g, n9, target_ref, attacker);
-        // The `n9 > 0` weapon status-effect spawns (poison/fire over the unmodeled weapon
-        // flags) are absent for an unarmed hit — collapsed (D35).
+        // The n9 > 0 armed ON-HIT effect spawns (batch 7): the effect-8 sum
+        // spawns the kind-4 flash at the target's depth anchor, the effect-7 sum
+        // the kind-6 burst (weapon_effect_sum over a null weapon is 0 — the
+        // unarmed path never fires them, exactly as retail).
+        if n9 > 0 {
+            let a8 = weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 8);
+            let a7 = weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 7);
+            if a8 != 0 || a7 != 0 {
+                let trow = crate::world::entity_row(g, target_ref).clone();
+                let anchor = crate::world::entity_depth_key(g, &trow).wrapping_add(1);
+                if a8 != 0 {
+                    crate::canvas::spawn_flash_effect(g, trow[4], anchor, 4096, 0, 0, 512);
+                }
+                if a7 != 0 {
+                    crate::canvas::spawn_burst_effect(g, trow[4], anchor, 4096, 0, 0, 2048);
+                }
+            }
+        }
     }
     n7
+}
+
+/// `c.a:([I[I)[I` (jadx `m109a`) — `weapon_stat_rows` (batch 7): the combined
+/// weapon stat array — rows 0/1 from the two affix slots (`def_g[hi][3]` low =
+/// the stat id, the affix low half high = the magnitude), rows 2..6 the
+/// descriptor's cols 5..9. The Java fills the shared `c.R:[I` scratch (D6 — a
+/// fresh Vec here).
+fn weapon_stat_rows(g: &Game, weapon: &[i32], descriptor: &[i32]) -> Vec<i32> {
+    let mut r = vec![-1i32; 7];
+    for i3 in 0..2usize {
+        if weapon[6 + i3] != -1 {
+            let gi = ((weapon[6 + i3] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+            let stat_id = (g.canvas.def_g[gi as usize][3] as i16 as i32) & 0xFFFF;
+            let mag =
+                ((weapon[6 + i3] & 0xFFFF) as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+            r[i3] = stat_id | mag;
+        }
+    }
+    r[2..7].copy_from_slice(&descriptor[5..10]);
+    r
+}
+
+/// `c.a:([I[II)I` — `weapon_effect_sum` (batch 7): sum the combined stat rows'
+/// HIGH magnitudes whose LOW stat id equals `id` (the enchant reads pass 7/8);
+/// a null weapon or descriptor sums 0.
+fn weapon_effect_sum(g: &Game, weapon: Option<&[i32]>, descriptor: Option<&[i32]>, id: i32) -> i32 {
+    let (w, d) = match (weapon, descriptor) {
+        (Some(w), Some(d)) => (w, d),
+        _ => return 0,
+    };
+    let rows = weapon_stat_rows(g, w, d);
+    let mut i3 = 0i32;
+    for &row in rows.iter() {
+        let s2 = (row & 0xFFFF) as i16 as i32;
+        let s3 = ((row & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if s2 == id {
+            i3 = i3.wrapping_add(s3);
+        }
+    }
+    i3
 }
 
 /// `c.a:(IIIIIIIZ)I` — the melee hit value. A hit roll ([`hit_roll`], `c.a:(II)`) gates it;
@@ -1101,7 +1182,12 @@ fn attack_damage_value(
 /// `col13 & 8`. The attacker-is-player kill XP/quest grant is COLLAPSED (D42 — the reward
 /// table `c.a([I)[I` and stat-grant `c.a(25,…)` are unmodeled). R8: `wrapping_sub`, the
 /// `(short) … & 0xFFFF` repack.
-fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]) -> bool {
+pub(crate) fn apply_hp_damage(
+    g: &mut Game,
+    n: i32,
+    target_ref: EntityRef,
+    attacker: &[i32],
+) -> bool {
     let mut died = false;
     let target_flags = crate::world::entity_row(g, target_ref)[3];
     {
@@ -1215,7 +1301,7 @@ pub(crate) fn offense_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
 /// via the unmodeled `c.n`/`p` tables — a recorded boundary). A fresh creature has
 /// `col16 == -1`, so its armour is the bare `def` value. Type 5 (unarmed) shares the 0/1
 /// case.
-fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
+pub(crate) fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
     if (row[3] & 0x10) != 0 {
         let w = &g.canvas.player_state;
         return match n {
