@@ -731,10 +731,13 @@ fn combat_target_arm(
                 if !big_guard {
                     // if (bl) c.a(i,false); if (col26 hi==20){face + c.f 12+dir}
                     // if (!c.a(q[i],true)) continue; c.f(q[i], col27 lo); continue;
+                    // G-28-sweep note: advance_model_anim (c.a:([IZ)Z) and set_anim
+                    // (c.f:([II)V) ARE ported; the real unported piece is aggro_pack
+                    // (c.a:(IZ)V) — the pack-aggro propagation this arm fires first.
                     boundary!(
-                        "z8 approach anim — the c.a([IZ) attack-frame gate + c.f facing over the \
-                         unmodeled sprite-anim table; the Java sub-branch always `continue`s \
-                         (increment 18)"
+                        "z8 approach anim — aggro_pack (c.a:(IZ)V, unported) + the \
+                         advance_model_anim/set_anim attack-frame sequence; the Java \
+                         sub-branch always `continue`s (increment 18)"
                     );
                 }
                 // if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
@@ -790,10 +793,11 @@ fn combat_target_arm(
                     {
                         if (g.canvas.npc_entities[i6][13] & 0x40) != 0 {
                             g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag
-                            boundary!(
-                                "z8 reposition patrol re-eval — c.b(i)=m81b over the unmodeled \
-                                 f123b/occupancy tables (increment 18)"
-                            );
+                                                                    // c.b(i6) — commit_patrol_path (m81b): clear this creature's
+                                                                    // occupancy stamps along its waypoints. The callee has been
+                                                                    // ported in world.rs since inc 38-B; the boundary here was a
+                                                                    // stale "unmodeled f123b/occupancy" label (the G-28 class).
+                            crate::world::commit_patrol_path(g, i6 as i32);
                         }
                         g.canvas.npc_entities[i6][13] |= 0x4000; // *** the committed-move flag (D34) ***
                                                                  // if (c.b(q[i]) != col23) { col22 = col23; bl6 = true; } — move home.
@@ -1297,10 +1301,12 @@ pub(crate) fn offense_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
 }
 
 /// `c.b:(I[I)I` — the target's ARMOUR for damage-type `n`. Player: `w[27..29]`; creature:
-/// `def[14..16]` plus an equipment bonus when a shield/armour slot is worn (`col16 != -1`,
-/// via the unmodeled `c.n`/`p` tables — a recorded boundary). A fresh creature has
-/// `col16 == -1`, so its armour is the bare `def` value. Type 5 (unarmed) shares the 0/1
-/// case.
+/// `def[14..16]` plus the worn-equipment bonus when an armour slot is worn
+/// (`col16 != -1`): `def_p[placement_category_1[col16][4]][11..13]` — both tables
+/// modeled (`c.f114p` = `def_p` per the entity_descriptor flag-128 home, `c.n` =
+/// `placement_category_1`); the former "unmodeled" boundary here was a stale label
+/// (the G-28 class). A fresh creature has `col16 == -1`, so its armour is the bare
+/// `def` value. Type 5 (unarmed) shares the 0/1 case.
 pub(crate) fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
     if (row[3] & 0x10) != 0 {
         let w = &g.canvas.player_state;
@@ -1312,17 +1318,20 @@ pub(crate) fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
         };
     }
     if (row[3] & 0x20) != 0 {
-        if row[16] != -1 {
-            boundary!(
-                "worn-equipment armour bonus (col16 != -1): p[c.n[col16][4]][11..13] — the \
-                 `c.n`/`p` equipment tables are unmodeled (increment 17)"
-            );
-        }
+        // int i3 = iArr[11]; int i4 = 0; — the def slot and the worn bonus.
         let d = &g.canvas.npc_defs[row[11] as usize];
+        // The worn row's def-p index: n[iArr[16]][4] (only read when col16 != -1).
+        let worn_bonus = |col: usize| -> i32 {
+            if row[16] != -1 {
+                g.canvas.def_p[g.canvas.placement_category_1[row[16] as usize][4] as usize][col]
+            } else {
+                0
+            }
+        };
         return match n {
-            0 | 1 | 5 => d[14],
-            2 | 3 => d[15],
-            4 => d[16],
+            0 | 1 | 5 => d[14].wrapping_add(worn_bonus(11)), // f112a[i3][14] + i4
+            2 | 3 => d[15].wrapping_add(worn_bonus(12)),     // f112a[i3][15] + i4
+            4 => d[16].wrapping_add(worn_bonus(13)),         // f112a[i3][16] + i4
             _ => 0,
         };
     }
@@ -1681,8 +1690,10 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
 
     // Block 4: the def-flag-0x200 low-HP panic response. The RNG gate is ported — a very
     // low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one (z11, <50%)
-    // a 25% chance; a hit reaches the item-drop loop, a boundary (the c.l item-def lookup
-    // and the dropped-item entity spawn read the unmodeled item tables).
+    // a 25% chance; a hit reaches the carried-item DROP LOOP — a real unported body
+    // (the inventory walk + the drop-entity spawn), not an "unmodeled tables" gap:
+    // its def lookups (entity_descriptor) and placement tables are all modeled now
+    // (the G-28 sweep corrected this label).
     if (g.canvas.npc_defs[def_id][13] & 0x200) != 0 {
         // `bl11 = (bl10 && HG.e(100) < 60) || (bl9 && HG.e(100) < 25)` — the `||`
         // short-circuit matches Java's if/else-if draw order exactly (the second roll is
@@ -2998,5 +3009,42 @@ mod tests {
             20
         );
         assert_eq!(g_notick.canvas.npc_entities[1][13] & 2, 0);
+    }
+
+    #[test]
+    fn worn_equipment_adds_the_def_p_armor_bonus() {
+        // c.b(I[I)I creature arm: def cols 14..16 PLUS, when col16 is worn,
+        // def_p[placement_category_1[col16][4]][11..13] (the G-28-sweep port —
+        // both tables were already modeled behind a stale boundary label).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.npc_defs = vec![{
+            let mut d = vec![0i32; 21];
+            d[14] = 5; // slash base
+            d[15] = 6; // pierce base
+            d[16] = 7; // magic base
+            d
+        }];
+        g.canvas.placement_category_1 = vec![{
+            let mut r = vec![0i32; 8];
+            r[4] = 0; // -> def_p row 0
+            r
+        }];
+        g.canvas.def_p = vec![{
+            let mut d = vec![0i32; 14];
+            d[11] = 10; // slash bonus
+            d[12] = 20; // pierce bonus
+            d[13] = 30; // magic bonus
+            d
+        }];
+        let mut row = vec![0i32; 28];
+        row[3] = 0x20; // creature
+        row[11] = 0; // def slot
+        row[16] = -1; // bare
+        assert_eq!(armor_by_type(&g, 0, &row), 5, "bare slash armour");
+        row[16] = 0; // worn equipment -> placement_category_1[0]
+        assert_eq!(armor_by_type(&g, 0, &row), 15, "slash + def_p[..][11]");
+        assert_eq!(armor_by_type(&g, 2, &row), 26, "pierce + def_p[..][12]");
+        assert_eq!(armor_by_type(&g, 4, &row), 37, "magic + def_p[..][13]");
     }
 }
