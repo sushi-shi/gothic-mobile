@@ -1614,7 +1614,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /**
      * {@code c.j:Z} — {@code lockpick_open}: the LOCKPICK minigame modal is open
-     * (raised by {@code interact_target_h}, consumed by {@code lockpick_input};
+     * (raised by {@code open_lockpick}, consumed by {@code lockpick_input};
      * nee the N-3 mislabel quick_menu_open).
      */
     public static boolean lockpick_open;
@@ -1748,8 +1748,31 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.e:Z} — set when a conversation opens from a world interaction (low). */
     public static boolean dialogue_from_world_e;
 
-    /** {@code c.J:I} — the last interact/consume result count (behavioral name, low). */
-    public static int interact_result_j;
+    /**
+     * {@code c.J:I} — {@code lockpick_start_count}: the pick count latched by
+     * {@code open_lockpick}; {@code commit_lockpick_use} derives the used picks
+     * from it, and the door arm reads it as the opened-at-all signal (STALE on
+     * a 0-pick open — retail; nee the placeholder interact_result_j).
+     */
+    public static int lockpick_start_count;
+
+    /** {@code c.k:I} — {@code lockpick_count}: the live pick count during the minigame. */
+    public static int lockpick_count;
+
+    /** {@code c.D:I} — {@code lockpick_pattern_len}: the pattern length (door col-8 byte 3). */
+    public static int lockpick_pattern_len;
+
+    /** {@code c.P:I} — {@code lockpick_progress}: the current pin index; a wrong step resets it. */
+    public static int lockpick_progress;
+
+    /**
+     * {@code c.ap:I} — {@code lockpick_pattern}: LOW = the door's pattern bits
+     * (col-9 HIGH short), HIGH = the door's master index.
+     */
+    public static int lockpick_pattern;
+
+    /** {@code c.f:Ljava/lang/String;} — {@code lockpick_caption}: the " x N" remaining-picks line. */
+    public static String lockpick_caption;
 
     /** {@code c.c:[[I} — the 5-column {@code def_c} item-def table ({@code a.d} fills it). */
     public static int[][] def_c;
@@ -2416,8 +2439,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                                                 }
                                             }
                                             if (pick_item > 0) {
-                                                interact_target_h(interaction_target_id);
-                                                if (interact_result_j == 0) {
+                                                open_lockpick(interaction_target_id);
+                                                if (lockpick_start_count == 0) {
                                                     GameShell.request_sound(31);
                                                 }
                                             }
@@ -2637,12 +2660,61 @@ public final class GameCanvas extends FullCanvas implements Runnable {
      * 61/62 walk the pattern bits (a wrong step resets the progress and burns a
      * pick with sound 32), 85 closes; completing the pattern opens the door
      * (trigger 12, the type-5 hide, the door-mask bit, sound 9, the re-probe);
-     * running out of picks shows the 239 box. Unported with
-     * {@code interact_target_h} (the shared lockpick state; nee the N-3
-     * mislabel quick_menu_input). NOT YET RECOVERED.
+     * running out of picks shows the 239 box and consumes the used picks (nee
+     * the N-3 mislabel quick_menu_input).
      */
     public static void lockpick_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.B:()V");
+        if (is_action(61)) {
+            if ((lockpick_pattern & 1 << lockpick_progress) != 0) {
+                lockpick_progress = 0;
+                if (lockpick_break_roll()) {
+                    --lockpick_count;
+                    GameShell.request_sound(32);
+                    lockpick_caption = " x " + lockpick_count;
+                }
+            } else {
+                ++lockpick_progress;
+            }
+        } else if (is_action(62)) {
+            if ((lockpick_pattern & 1 << lockpick_progress) == 0) {
+                lockpick_progress = 0;
+                if (lockpick_break_roll()) {
+                    --lockpick_count;
+                    GameShell.request_sound(32);
+                    lockpick_caption = " x " + lockpick_count;
+                }
+            } else {
+                ++lockpick_progress;
+            }
+        } else if (is_action(85)) {
+            lockpick_open = false;
+            commit_lockpick_use();
+        }
+        if (lockpick_progress >= lockpick_pattern_len) {
+            short door = (short) ((lockpick_pattern & 0xFFFF0000) >> 16);
+            byte bit = (byte) (World.entities[door][8] >> 8 & 0xFF);
+            byte kind = (byte) (World.entities[door][8] & 0xFF);
+            dispatch_trigger(
+                    12, 7, (short) ((World.entities[door][2] & 0xFFFF0000) >> 16), kind, 0, false);
+            if (kind == 5) {
+                World.entities[door][3] = World.entities[door][3] | 0x8000;
+                register_in_occupancy_grid(World.entities[door], true);
+                world_flag_n = true;
+            }
+            World.door_mask_write(World.door_mask_read() | 1 << bit);
+            mark_entity_anim_dirty(World.entities[door], false);
+            GameShell.request_sound(9);
+            lockpick_open = false;
+            commit_lockpick_use();
+            probe_interaction(
+                    (short) (player_state[0] & 0xFFFF),
+                    (short) ((player_state[0] & 0xFFFF0000) >> 16));
+        }
+        if (lockpick_count <= 0) {
+            show_message_box_localized(239, 230, 101, 106);
+            commit_lockpick_use();
+            lockpick_open = false;
+        }
     }
 
     /**
@@ -3316,9 +3388,58 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:()V");
     }
 
-    /** {@code c.h:(I)V} — the lockpick/consume interact helper (behavioral name). NOT YET RECOVERED. */
-    public static void interact_target_h(int entity_index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)V");
+    /**
+     * {@code c.h:(I)V} — {@code open_lockpick}: open the lockpick minigame on a
+     * door — count the inventory lockpicks (the category-2 stacks whose
+     * {@code def_r} col-6 is 20); none shows the 239 box; else latch the start
+     * count, the pattern length (door col-8 byte 3) and pattern bits (door
+     * col-9 HIGH | the door index high), reset the progress, raise the modal,
+     * and build the caption. (Nee the placeholder interact_target_h.)
+     */
+    public static void open_lockpick(int entity_index) {
+        lockpick_count = 0;
+        for (int slot = 0; slot < inventory[2].length; ++slot) {
+            int def = inventory[2][slot][4];
+            if (def >= 0 && def_r[def][6] == 20) {
+                lockpick_count += inventory[2][slot][6];
+            }
+        }
+        if (lockpick_count <= 0) {
+            show_message_box_localized(239, 230, 101, 106);
+            return;
+        }
+        lockpick_start_count = lockpick_count;
+        lockpick_pattern_len = (byte) (World.entities[entity_index][8] >> 24 & 0xFF);
+        lockpick_pattern = (short) ((World.entities[entity_index][9] & 0xFFFF0000) >> 16) & 0xFFFF
+                | (short) entity_index << 16 & 0xFFFF0000;
+        lockpick_progress = 0;
+        lockpick_open = true;
+        lockpick_caption = " x " + lockpick_count;
+    }
+
+    /**
+     * {@code c.c:()Z} — {@code lockpick_break_roll}: whether the current pick
+     * BREAKS on a wrong step — threshold {@code 100 - (short)(w[25] & 0xFFFF)};
+     * breaks when it is non-negative and {@code random_below(100)} is at most it.
+     */
+    public static boolean lockpick_break_roll() {
+        int threshold = 100 - (short) (player_state[25] & 0xFFFF);
+        return threshold >= 0 && GameShell.random_below(100) <= threshold;
+    }
+
+    /**
+     * {@code c.M:()V} — {@code commit_lockpick_use}: consume the used picks —
+     * {@code take_item} on the first category-2 def-class-20 stack.
+     */
+    public static void commit_lockpick_use() {
+        int used = lockpick_start_count - lockpick_count;
+        for (int slot = 0; slot < inventory[2].length; ++slot) {
+            int def = inventory[2][slot][4];
+            if (def >= 0 && def_r[def][6] == 20) {
+                take_item((short) def & 0xFFFF | 0x20000, used);
+                return;
+            }
+        }
     }
 
     // -----------------------------------------------------------------------

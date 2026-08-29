@@ -914,9 +914,31 @@ pub struct GameCanvas {
     // info / map" behavioral labels were mislabels — c.j is the LOCKPICK modal and
     // c.r/c.h are the quickslot ASSIGN/USE overlays.
     /// `c.j: Z` (jadx `f242j`) — `lockpick_open`: the LOCKPICK minigame modal
-    /// (raised by `interact_target_h`, consumed by `lockpick_input` `c.B` — both
-    /// still boundaries).
+    /// (raised by [`crate::input::open_lockpick`], consumed by
+    /// [`crate::input::lockpick_input`]; the overlay PAINT is the one remaining
+    /// lockpick boundary).
     pub lockpick_open: bool,
+    /// `c.k: I` (jadx `f240k`) — `lockpick_count`: the live pick count during
+    /// the minigame (a wrong step that breaks a pick decrements it).
+    pub lockpick_count: i32,
+    /// `c.J: I` (jadx `f241J`) — `lockpick_start_count`: the count latched at
+    /// open; `commit_lockpick_use` derives the used picks, and the door arm
+    /// reads it as the opened-at-all signal (STALE on a 0-pick open — retail;
+    /// nee the placeholder interact_result_j).
+    pub lockpick_start_count: i32,
+    /// `c.D: I` (jadx `f239D`) — `lockpick_pattern_len`: the pattern length
+    /// (the door's col-8 byte 3).
+    pub lockpick_pattern_len: i32,
+    /// `c.P: I` — `lockpick_progress`: the current pin index (a wrong step
+    /// resets it to 0).
+    pub lockpick_progress: i32,
+    /// `c.ap: I` — `lockpick_pattern`: LOW = the door's pattern bits (col-9
+    /// HIGH short), HIGH = the door's master index.
+    pub lockpick_pattern: i32,
+    /// `c.f: Ljava/lang/String;` (jadx `f243f`) — `lockpick_caption`: the
+    /// " x N" remaining-picks caption the overlay paints. `None` until built
+    /// (the Java null).
+    pub lockpick_caption: Option<String>,
     /// `c.r: Z` (jadx `f137r`) — `quickslot_assign_open`: the quickslot ASSIGN
     /// overlay (raised by `menu_action(15)`, consumed by
     /// [`crate::input::quickslot_assign_input`], `c.y:()V`).

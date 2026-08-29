@@ -29,20 +29,6 @@ use gothic_jvm::{ishr, Clock};
 
 use crate::game::Game;
 
-/// A control-flow arm that reaches an unported subsystem (the world sim, a
-/// dialogue/quick-menu/inventory screen, or the pause lifecycle). Panics with a
-/// precise message if the menu-input path ever routes into it — none do for the
-/// top-level menu (`hud_overlay_active`, `current_menu_id <= 17`).
-macro_rules! input_boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — unported input arm (a later increment)"
-        ))
-    };
-}
-
 /// `c.keyPressed:(I)V` — device key down. Reconcile the prior edges (`A(); P();`),
 /// map the Nokia code to a logical button `0..18`, and — outside the boot/intro/
 /// map-load states — stamp `key_down_state[button] = 20` (fresh press) and
@@ -291,7 +277,7 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                         quickslot_assign_input(g, clock); // y() (batch 6)
                     }
                 } else {
-                    input_boundary!("Y lockpick minigame input (B) — the c.h lockpick subsystem");
+                    lockpick_input(g, clock); // B() (batch 6)
                 }
             } else {
                 conversation_input(g, clock); // U()
@@ -558,6 +544,124 @@ fn resolve_selected_item(g: &mut Game) {
     g.shell.info_subject_item =
         Some(g.canvas.inventory[category][g.shell.selected_item_ref as usize].clone());
     // HG.b
+}
+
+/// `c.h:(I)V` — `open_lockpick` (batch 6; nee the placeholder
+/// interact_target_h): open the lockpick minigame on the door `entity_index` —
+/// count the inventory lockpicks (the category-2 stacks whose `def_r` col-6 is
+/// 20); none shows the 239 box; else latch the start count, the pattern
+/// length/bits, reset the progress, raise the modal, and build the caption.
+pub(crate) fn open_lockpick(g: &mut Game, entity_index: i32) {
+    g.canvas.lockpick_count = 0;
+    for slot in 0..g.canvas.inventory[2].len() {
+        let def = g.canvas.inventory[2][slot][4];
+        if def >= 0 && g.canvas.def_r[def as usize][6] == 20 {
+            g.canvas.lockpick_count += g.canvas.inventory[2][slot][6];
+        }
+    }
+    if g.canvas.lockpick_count <= 0 {
+        crate::canvas::show_message_box_localized(g, 239, 230, 101, 106);
+        return;
+    }
+    g.canvas.lockpick_start_count = g.canvas.lockpick_count;
+    let row8 = crate::world::entity_row(g, g.world.entities[entity_index as usize])[8];
+    g.canvas.lockpick_pattern_len = ((row8 >> 24) & 0xFF) as i8 as i32;
+    let row9 = crate::world::entity_row(g, g.world.entities[entity_index as usize])[9];
+    g.canvas.lockpick_pattern = ((((row9 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32) & 0xFFFF)
+        | (((entity_index as i16 as i32) << 16) & (0xFFFF0000u32 as i32));
+    g.canvas.lockpick_progress = 0;
+    g.canvas.lockpick_open = true; // j = true
+    g.canvas.lockpick_caption = Some(format!(" x {}", g.canvas.lockpick_count));
+}
+
+/// `c.c:()Z` — `lockpick_break_roll` (batch 6): whether the current pick
+/// BREAKS on a wrong step — threshold `100 - (short)(w[25] & 0xFFFF)`; breaks
+/// when it is non-negative and `random_below(100)` is at most it.
+pub(crate) fn lockpick_break_roll(g: &mut Game) -> bool {
+    let threshold = 100 - ((g.canvas.player_state[25] & 0xFFFF) as i16 as i32);
+    threshold >= 0 && crate::shell_random::random_below(g, 100) <= threshold
+}
+
+/// `c.M:()V` — `commit_lockpick_use` (batch 6): consume the used picks —
+/// `take_item((def & 0xFFFF) | 0x20000, used)` on the first category-2
+/// def-class-20 stack.
+pub(crate) fn commit_lockpick_use(g: &mut Game) {
+    let used = g.canvas.lockpick_start_count - g.canvas.lockpick_count;
+    for slot in 0..g.canvas.inventory[2].len() {
+        let def = g.canvas.inventory[2][slot][4];
+        if def >= 0 && g.canvas.def_r[def as usize][6] == 20 {
+            crate::canvas::take_item(g, ((def as i16 as i32) & 0xFFFF) | 0x20000, used);
+            return;
+        }
+    }
+}
+
+/// `c.B:()V` — `lockpick_input` (batch 6; nee the N-3 mislabel
+/// quick_menu_input): the LOCKPICK minigame input — 61/62 walk the pattern
+/// bits (a wrong step resets the progress and may break a pick with sound 32),
+/// 85 closes with the pick commit; completing the pattern opens the door
+/// (trigger 12, the type-5 hide + occupancy re-register, the door-mask bit,
+/// the anim-dirty mark, sound 9, the commit, the re-probe); running out of
+/// picks shows the 239 box and closes.
+pub(crate) fn lockpick_input(g: &mut Game, clock: &dyn Clock) {
+    if is_action(g, 61) {
+        if (g.canvas.lockpick_pattern & 1i32.wrapping_shl(g.canvas.lockpick_progress as u32)) != 0 {
+            g.canvas.lockpick_progress = 0;
+            if lockpick_break_roll(g) {
+                g.canvas.lockpick_count -= 1;
+                crate::shell_sound::request_sound(g, 32, clock);
+                g.canvas.lockpick_caption = Some(format!(" x {}", g.canvas.lockpick_count));
+            }
+        } else {
+            g.canvas.lockpick_progress += 1;
+        }
+    } else if is_action(g, 62) {
+        if (g.canvas.lockpick_pattern & 1i32.wrapping_shl(g.canvas.lockpick_progress as u32)) == 0 {
+            g.canvas.lockpick_progress = 0;
+            if lockpick_break_roll(g) {
+                g.canvas.lockpick_count -= 1;
+                crate::shell_sound::request_sound(g, 32, clock);
+                g.canvas.lockpick_caption = Some(format!(" x {}", g.canvas.lockpick_count));
+            }
+        } else {
+            g.canvas.lockpick_progress += 1;
+        }
+    } else if is_action(g, 85) {
+        g.canvas.lockpick_open = false; // j = false
+        commit_lockpick_use(g); // M()
+    }
+    if g.canvas.lockpick_progress >= g.canvas.lockpick_pattern_len {
+        let door = ((g.canvas.lockpick_pattern & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let er = g.world.entities[door as usize];
+        let row8 = crate::world::entity_row(g, er)[8];
+        let bit = ((row8 >> 8) & 0xFF) as i8 as i32;
+        let kind = (row8 & 0xFF) as i8 as i32;
+        let hi2 =
+            ((crate::world::entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let _ = crate::canvas::dispatch_trigger(g, 12, 7, hi2, kind, 0, false, clock);
+        if kind == 5 {
+            crate::world::entity_row_mut(g, er)[3] |= 0x8000;
+            crate::world::register_in_occupancy_grid(g, er, true);
+            g.canvas.world_flag_n = true;
+        }
+        let mask = crate::world::door_mask_read(g) | 1i32.wrapping_shl(bit as u32);
+        crate::world::door_mask_write(g, mask);
+        crate::world::mark_entity_anim_dirty(g, er, false);
+        crate::shell_sound::request_sound(g, 9, clock);
+        g.canvas.lockpick_open = false;
+        commit_lockpick_use(g);
+        let p0 = g.canvas.player_state[0];
+        crate::world::probe_interaction(
+            g,
+            (p0 & 0xFFFF) as i16 as i32,
+            ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+        );
+    }
+    if g.canvas.lockpick_count <= 0 {
+        crate::canvas::show_message_box_localized(g, 239, 230, 101, 106);
+        commit_lockpick_use(g);
+        g.canvas.lockpick_open = false;
+    }
 }
 
 /// `c.d:(I)I` — `navigate_selection` (batch 6): the 2x4 quickslot-grid
@@ -925,9 +1029,10 @@ fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
                                 }
                             }
                             if pick_item > 0 {
-                                input_boundary!(
-                                    "Y a(65) door: interact_target_h — the lockpick minigame subsystem (c.h:(I)V state + paint + input) is unmodeled"
-                                );
+                                open_lockpick(g, g.canvas.interaction_target_id); // h(ai)
+                                if g.canvas.lockpick_start_count == 0 {
+                                    crate::shell_sound::request_sound(g, 31, clock);
+                                }
                             }
                         } else if key_item > 0 || pick_item > 0 {
                             mask |= 1i32 << (bit + 1);
@@ -1500,6 +1605,90 @@ mod tests {
             g.canvas.in_message_box,
             "a no-action soft key must leave the box open"
         );
+    }
+
+    /// A synthetic locked door + two lockpicks: the ported minigame walks the
+    /// pattern to completion and opens the door over the one owners.
+    fn lockpick_world() -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = fresh();
+        crate::canvas::alloc_core_arrays(&mut g);
+        // Two lockpicks: def_r[3] col-6 = 20 (the lockpick def class).
+        g.canvas.def_r = vec![vec![0i32; 8]; 4];
+        g.canvas.def_r[3][6] = 20;
+        g.canvas.inventory[2][0][4] = 3;
+        g.canvas.inventory[2][0][3] = 0x100;
+        g.canvas.inventory[2][0][6] = 2;
+        // The locked door: kind 3, mask bit 2, pick difficulty 3 (col 8);
+        // pattern bits 0b101 (col 9 HIGH: pins 0/2 step RIGHT, pin 1 LEFT).
+        let mut door = vec![0i32; 32];
+        door[8] = (3 << 24) | (2 << 8) | 3;
+        door[9] = 0b101 << 16;
+        door[2] = 5 << 16; // the master id the trigger dispatch reads
+        g.canvas.placement_category_0 = vec![door];
+        g.world.entities.push(EntityRef {
+            src: EntitySource::Cat0,
+            row: 0,
+        });
+        // The world the completion tail touches: area 0's door mask + the probe.
+        g.canvas.player_state[11] = 0;
+        g.canvas.level_bitmask_n = vec![0];
+        g.canvas.player_state[0] = (2 & 0xFFFF) | (2 << 16);
+        g.world.dim0 = 5;
+        g.world.dim1 = 5;
+        g.world.entity_spatial_grid = vec![vec![-1; 5]; 5];
+        g.canvas.trigger_table = vec![vec![0i32; 7]]; // the c.t guard
+        g.canvas.player_state[25] = 200; // skill: threshold < 0 -> a pick never breaks
+        g
+    }
+
+    fn step(g: &mut Game, action: i32, clock: &gothic_jvm::VirtualClock) {
+        let row = action_row_index(g, action);
+        assert!(row >= 0, "action {action} unmapped");
+        g.canvas.action_state[row as usize] = 5;
+        lockpick_input(g, clock);
+        g.canvas.action_state[row as usize] = 0;
+    }
+
+    #[test]
+    fn lockpick_pattern_walk_opens_the_door_over_the_one_owners() {
+        let mut g = lockpick_world();
+        let clock = gothic_jvm::VirtualClock::new(0);
+        open_lockpick(&mut g, 0);
+        assert!(g.canvas.lockpick_open, "the modal did not open");
+        assert_eq!(g.canvas.lockpick_count, 2);
+        assert_eq!(g.canvas.lockpick_pattern_len, 3);
+        assert_eq!(g.canvas.lockpick_caption.as_deref(), Some(" x 2"));
+
+        // Pattern 0b101: pin 0 RIGHT (62), pin 1 LEFT (61), pin 2 RIGHT (62).
+        step(&mut g, 62, &clock);
+        assert_eq!(g.canvas.lockpick_progress, 1);
+        step(&mut g, 61, &clock);
+        assert_eq!(g.canvas.lockpick_progress, 2);
+        step(&mut g, 62, &clock); // completes: the door opens
+
+        assert!(!g.canvas.lockpick_open, "the modal did not close");
+        assert_ne!(
+            g.canvas.level_bitmask_n[0] & (1 << 2),
+            0,
+            "the door-consumed mask bit did not set"
+        );
+        assert_eq!(
+            g.canvas.inventory[2][0][6], 2,
+            "a clean open must not consume picks"
+        );
+    }
+
+    #[test]
+    fn lockpick_wrong_step_burns_a_pick_when_the_roll_breaks() {
+        let mut g = lockpick_world();
+        let clock = gothic_jvm::VirtualClock::new(0);
+        g.canvas.player_state[25] = 0; // threshold 100 -> the roll always breaks
+        open_lockpick(&mut g, 0);
+        step(&mut g, 61, &clock); // pin 0 wants RIGHT: wrong -> reset + break
+        assert_eq!(g.canvas.lockpick_progress, 0, "the wrong step must reset");
+        assert_eq!(g.canvas.lockpick_count, 1, "the broken pick must burn");
+        assert_eq!(g.canvas.lockpick_caption.as_deref(), Some(" x 1"));
     }
 
     #[test]

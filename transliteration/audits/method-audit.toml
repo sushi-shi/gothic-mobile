@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 211
-semantic_reviewed_body_count = 211
+reviewed_body_count = 215
+semantic_reviewed_body_count = 215
 semantic_reviewed_helper_count = 1
-total_field_count = 306
-semantic_reviewed_field_count = 260
+total_field_count = 311
+semantic_reviewed_field_count = 266
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -928,15 +928,15 @@ java_method = "Y"
 java_descriptor = "()V"
 java_item = "process_input_actions()"
 original_code_sha256 = "ea83c2eaefb4c16c8f61871fb4da44a1170140f01cf121dd0bbb5beb525528f6"
-java_ast_sha256 = "8f4120cb438a81a054e12c2c02c043ad5778fd30cb3ee7e9cfdb54c207527e38"
+java_ast_sha256 = "9c04d12bc41a57df68cfa05b15e8df10b1e55a1e97d72051734a24f9d20d5fe4"
 classification = "adapted"
-reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleports run the load task synchronously - D6; the movement-intent mapping is factored into move_intent_mapping, ONE fn for the bytecode's fall-through-shared block, called from the no-fire arm and after the interaction switch; the a(95) map-overlay open + c.f()), the FULLY ported a(65) interaction switch (pick / talk with the D36 dialogue_from_world_e world-talk stamp and the null-slot start_conversation / door-lock with the key-scan and door_mask round-trip / shop with the first-stocked-tab pick, then the shared edge reset), and process_key_edges at the end. The batch-6 quest recovery ports the menu-23 stats and menu-25 quest-tab paging arms (the tab field is quest_tab, nee the mislabeled settings_page_h). The batch-6 shop-loop port lands the menu-21 container/shop arm (rows + tab cycles) and the menu-24 back-out arm. The batch-6 N-3 resolution ports the two quickslot overlay handlers (assign c.y / use c.ae). Still one-sided: the lockpick handler call (c.B) and the door lockpick sub-arm (interact_target_h - the c.h:(I)V minigame is unmodeled), each a canonical-Java adaptation against a loud input_boundary! macro (visible nodes, G-12); the switch's absent default renders as an explicit `_ => {}` (the G-5 pattern). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/move_intent_mapping/check_cheat_code — a structural split, each fully paired. The talk arm folds the four duplicated masked col-27 facing writes into one computed write; the switch port surfaced G-24 in add_inventory_item (see that entry)."
+reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleports run the load task synchronously - D6; the movement-intent mapping is factored into move_intent_mapping, ONE fn for the bytecode's fall-through-shared block, called from the no-fire arm and after the interaction switch; the a(95) map-overlay open + c.f()), the FULLY ported a(65) interaction switch (pick / talk with the D36 dialogue_from_world_e world-talk stamp and the null-slot start_conversation / door-lock with the key-scan and door_mask round-trip / shop with the first-stocked-tab pick, then the shared edge reset), and process_key_edges at the end. The batch-6 quest recovery ports the menu-23 stats and menu-25 quest-tab paging arms (the tab field is quest_tab, nee the mislabeled settings_page_h). The batch-6 shop-loop port lands the menu-21 container/shop arm (rows + tab cycles) and the menu-24 back-out arm. The batch-6 N-3 resolution ports all THREE modal handlers (lockpick c.B / quickslot assign c.y / quickslot use c.ae) and the door sub-arm now opens the lockpick live (open_lockpick + the STALE-on-0-picks J read) - the controller carries NO remaining input_boundary! macros; the switch's absent default renders as an explicit `_ => {}` (the G-5 pattern). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/move_intent_mapping/check_cheat_code — a structural split, each fully paired. The talk arm folds the four duplicated masked col-27 facing writes into one computed write; the switch port surfaced G-24 in add_inventory_item (see that entry)."
 semantic_status = "crosswalked"
 java_node_count = 2228
-rust_node_counts = [274, 743, 385, 73, 1380, 2, 200]
+rust_node_counts = [279, 743, 385, 73, 1403, 2, 200]
 operation = [
   { semantic = "the rust-ported controller: pause toggle + cheat accumulation, the modal-lock routing chain, the menu nav/inventory/activation arms, the world case-6 guards, and the final edge fold", java_node_ranges = [[0, 98], [102, 108], [112, 118], [122, 581], [778, 1004], [1021, 1037], [1100, 1103], [2224, 2227]], rust_node_ranges = [
-      { target = 0, start = 0, end = 153 }, { target = 0, start = 173, end = 181 }, { target = 0, start = 200, end = 201 }, { target = 0, start = 204, end = 273 },
+      { target = 0, start = 0, end = 153 }, { target = 0, start = 173, end = 181 }, { target = 0, start = 200, end = 201 }, { target = 0, start = 209, end = 278 },
       { target = 1, start = 0, end = 128 }, { target = 1, start = 375, end = 382 }, { target = 1, start = 422, end = 428 }, { target = 1, start = 429, end = 511 }, { target = 1, start = 512, end = 516 }, { target = 1, start = 517, end = 597 }, { target = 1, start = 598, end = 742 },
       { target = 2, start = 0, end = 384 }, { target = 3, start = 0, end = 72 },
       { target = 4, start = 0, end = 8 },
@@ -944,32 +944,31 @@ operation = [
   { semantic = "the a(50) in-game menu-14 open (batch 6): clear info_lines, set_menu_state(14), the overlay flag", java_node_ranges = [[1005, 1020]], rust_node_ranges = [{ target = 0, start = 154, end = 172 }] },
   { semantic = "the quickslot ASSIGN overlay route (batch 6, N-3): the c.y handler call", java_node_ranges = [[109, 111]], rust_node_ranges = [{ target = 0, start = 182, end = 190 }] },
   { semantic = "the quickslot USE overlay route (batch 6, N-3): the c.ae handler call", java_node_ranges = [[119, 121]], rust_node_ranges = [{ target = 0, start = 191, end = 199 }] },
+  { semantic = "the LOCKPICK modal route (batch 6): the c.B handler call", java_node_ranges = [[99, 101]], rust_node_ranges = [{ target = 0, start = 202, end = 208 }] },
+  { semantic = "the door lockpick sub-arm (batch 6): open_lockpick on the target, and the lockpick_start_count == 0 fail-sound 31 (the STALE-on-0-picks retail read, bytecode getstatic J:I)", java_node_ranges = [[1814, 1834]], rust_node_ranges = [{ target = 4, start = 990, end = 1014 }] },
   { semantic = "the a(45) arms (batch 6): the quest-marker teleport (trigger 10, the configured load task run synchronously - the D6 thread collapse) or the in-game menu 18", java_node_ranges = [[1038, 1099]], rust_node_ranges = [{ target = 4, start = 9, end = 97 }] },
   { semantic = "the a(65)-fire teleport twin (batch 6)", java_node_ranges = [[1104, 1136]], rust_node_ranges = [{ target = 4, start = 112, end = 166 }] },
-  { semantic = "the movement-intent mapping, shared by the no-fire arm and the post-switch fall-through (the bytecode reaches ONE mapping block by fall-through; the Rust factors it into move_intent_mapping with two call sites - a recorded structural split)", java_node_ranges = [[2084, 2220]], rust_node_ranges = [{ target = 4, start = 98, end = 111 }, { target = 4, start = 1375, end = 1379 }, { target = 6, start = 0, end = 194 }] },
+  { semantic = "the movement-intent mapping, shared by the no-fire arm and the post-switch fall-through (the bytecode reaches ONE mapping block by fall-through; the Rust factors it into move_intent_mapping with two call sites - a recorded structural split)", java_node_ranges = [[2084, 2220]], rust_node_ranges = [{ target = 4, start = 98, end = 111 }, { target = 4, start = 1398, end = 1402 }, { target = 6, start = 0, end = 194 }] },
   { semantic = "the a(95) map-overlay open + build_quickslot_name (batch 6)", java_node_ranges = [[2221, 2223]], rust_node_ranges = [{ target = 6, start = 195, end = 199 }] },
   { semantic = "the a(65) interaction guard + switch head (batch 6): pick_object_kind >= 0 && combat_target == -1 over the kind selector", java_node_ranges = [[1137, 1149]], rust_node_ranges = [{ target = 4, start = 167, end = 189 }] },
   { semantic = "case 0 PICK UP (batch 6): pick_up_object, the probe-identity reset, and the re-probe under the player", java_node_ranges = [[1150, 1187]], rust_node_ranges = [{ target = 4, start = 190, end = 256 }] },
   { semantic = "case 1 TALK (batch 6): face the NPC by relative position (the four duplicated masked col-27 write pairs fold to one write of the computed facing), the type-9 trigger override, the def-13 line-pool/speaker pick with the 149-descriptor speaker override, the D36 dialogue_from_world_e stamp, and the null-slot start_conversation", java_node_ranges = [[1188, 1537]], rust_node_ranges = [{ target = 4, start = 257, end = 620 }] },
-  { semantic = "cases 3-6 DOOR/LOCK (batch 6): door_mask_read, the bit/key_item/pick_item unpack from col 8, the key-scan over inventory[5] vs def_c col 4 with the open tail (trigger 12, anim dirty, the type-5 hide+occupancy+world_flag_n, sound 9), the key-fail sound-31 + trigger, the first-try arming (bit+1, trigger, sound 31), the free-open tail, door_mask_write, and the re-probe", java_node_ranges = [[1538, 1813], [1835, 2003]], rust_node_ranges = [{ target = 4, start = 621, end = 989 }, { target = 4, start = 992, end = 1243 }] },
-  { semantic = "case 7 SHOP/TRADE (batch 6): the type-12/8 trigger override, the live-creature (col3 0x20, col13 bit-2 clear) first-stocked-tab pick via first_occupied_q_slot else tab 0, and the menu-21 open", java_node_ranges = [[2004, 2077]], rust_node_ranges = [{ target = 4, start = 1244, end = 1362 }] },
-  { semantic = "the post-switch edge reset (batch 6): reset_key_release_state + clear_action_state", java_node_ranges = [[2078, 2083]], rust_node_ranges = [{ target = 4, start = 1365, end = 1374 }] },
+  { semantic = "cases 3-6 DOOR/LOCK (batch 6): door_mask_read, the bit/key_item/pick_item unpack from col 8, the key-scan over inventory[5] vs def_c col 4 with the open tail (trigger 12, anim dirty, the type-5 hide+occupancy+world_flag_n, sound 9), the key-fail sound-31 + trigger, the first-try arming (bit+1, trigger, sound 31), the free-open tail, door_mask_write, and the re-probe", java_node_ranges = [[1538, 1813], [1835, 2003]], rust_node_ranges = [{ target = 4, start = 621, end = 989 }, { target = 4, start = 1015, end = 1266 }] },
+  { semantic = "case 7 SHOP/TRADE (batch 6): the type-12/8 trigger override, the live-creature (col3 0x20, col13 bit-2 clear) first-stocked-tab pick via first_occupied_q_slot else tab 0, and the menu-21 open", java_node_ranges = [[2004, 2077]], rust_node_ranges = [{ target = 4, start = 1267, end = 1385 }] },
+  { semantic = "the post-switch edge reset (batch 6): reset_key_release_state + clear_action_state", java_node_ranges = [[2078, 2083]], rust_node_ranges = [{ target = 4, start = 1388, end = 1397 }] },
   { semantic = "the menu-21 container/shop arm (batch 6): the 112 EXAMINE and 113 TAKE/BUY row handlers (resolve the row's masked entity into info_subject_item, stamp shop_row_B = j - 1, dispatch menu_action 27/19) under test_context(6), and the screen_tabs_visible LEFT/RIGHT tab cycles (a.d()/a.g()) with the selection reset + rebuild", java_node_ranges = [[582, 742]], rust_node_ranges = [{ target = 1, start = 129, end = 374 }] },
   { semantic = "the menu-24 detail-screen arm (batch 6): the 112 soft action backs out one screen via menu_action(6), twice when the pop lands on the value-box screen 20", java_node_ranges = [[743, 777]], rust_node_ranges = [{ target = 1, start = 383, end = 421 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[99, 101]], reason = "the lockpick minigame handler call (c.B, nee the N-3 quick-item mislabel) — a recorded Rust boundary with the interact_target_h lockpick subsystem." },
 
-  { side = "java", java_node_ranges = [[1814, 1834]], reason = "the door-arm lockpick sub-arm (interact_target_h + the interact_result_j == 0 fail sound): the lockpick minigame subsystem (c.h:(I)V state + paint + input) is unmodeled - a recorded Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 202, end = 203 }, { target = 4, start = 990, end = 991 }], reason = "the loud input_boundary! macros (the lockpick modal route and the door lockpick sub-arm - the one remaining subsystem) - visible as nodes since G-12; the quickslot overlay handlers and the menu-21/24 navs retired batch 6." },
-  { side = "rust", rust_node_ranges = [{ target = 4, start = 1363, end = 1364 }], reason = "the explicit `_ => {}` rendering of the interaction switch's absent default (kind 2 and out-of-range kinds fall through in the bytecode); Java needs no node for an absent default (the G-5 pattern)." },
+  { side = "rust", rust_node_ranges = [{ target = 4, start = 1386, end = 1387 }], reason = "the explicit `_ => {}` rendering of the interaction switch's absent default (kind 2 and out-of-range kinds fall through in the bytecode); Java needs no node for an absent default (the G-5 pattern)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_input_actions", ast_sha256 = "bd04e3e8d1fa6001e03772ebfdb328b7ab6183d6cf07664351d389b3a05a4df4" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_input_actions", ast_sha256 = "60fb1296fc292dab8ab160c9749a3f70295eac1e95a79881fc96e1c3108751a5" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:menu_input_arm", ast_sha256 = "5439f5ccfbe8951fe8871d6d68abf844e05a0452db5a84f6ea3825db152bfe91" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:inventory_input_arm", ast_sha256 = "20e5b48f38b91072d0c5eccdb24c8f85b96988cff658350faf4b9d011010a6ed" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:resolve_selected_item", ast_sha256 = "a4773f361f0cc62c66eaf4fc1054171674d344341b5196fece4544d1a14c60c6" },
-  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:world_case6_input", ast_sha256 = "d64f5ac915ba0e64dae3991de1b24b68ed9656024233d66bb8cfbec21226f936" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:world_case6_input", ast_sha256 = "17f62137368f7b479e5cf61bf5e6b56cf149b66d6a6de7ff8d6542c340ff9bb5" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "25229d97179e4e3d59a9f594a246209c625ab912592d0979c7a853bd08281cab" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:move_intent_mapping", ast_sha256 = "52a0aa7834b6fa60c9a875dbdc92947349493fe802ef41e2461c41ac011dc3ab" },
 ]
@@ -1379,11 +1378,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 159
-rust_count = 164
-java_inventory_sha256 = "fe6c9d469790fd3ede384b71ee585422d7b9c4cedbb18d30ce9195c6b7b9f8b5"
-rust_inventory_sha256 = "d0a929bdc63f71408c1fb6c61a09cadaa271387f7cdd0a2b5a713a79a942a52f"
-reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+java_count = 164
+rust_count = 170
+java_inventory_sha256 = "56aa4a3b80495010f39b24703d1ac12bc2148c6a590d83299e39e827b25c19e1"
+rust_inventory_sha256 = "d5381cff93794decd8774a51e8e661deb116a3b5fb5629022e643b5869466692"
+reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1392,7 +1391,6 @@ java_unpaired = [
   "dist_scratch_v",
   "dist_scratch_y",
   "hint_flag_h",
-  "interact_result_j",
   "load_task",
   "loop_thread",
   "los_scratch_e",
@@ -1442,7 +1440,7 @@ rust_only = [
   "tile_buffer_gfx",
   "tooltip_text",
 ]
-type_override = { quickslot_info_text = "Option<String>" }
+type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>" }
 type_map = [
   { java = "DataInputStream", rust = "Option<ByteSource>" },
   { java = "Image", rust = "Option<Unmodeled>" },
@@ -4918,4 +4916,72 @@ rust_node_counts = [135]
 operation = [{ semantic = "the close arms, the pre-nav use, the nav + caption refresh, and the digit-pick use tail", java_node_ranges = [[0, 72]], rust_node_ranges = [{ target = 0, start = 0, end = 134 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:quickslot_use_input", ast_sha256 = "701c9ca12141b0a9f8649906f37cf83e650c2b1b30df492d59aadedb18d23b54" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "h"
+java_descriptor = "(I)V"
+java_item = "open_lockpick(int)"
+original_code_sha256 = "b2fe25a30d0a6f28829954a0bca117217d5a100ae4606340b124ed7f5723bc35"
+java_ast_sha256 = "071e78f84d4522a9bde208f3668effec8e2acc8db14da2fbc63fb80234238b71"
+classification = "adapted"
+reason = "OPEN the lockpick minigame (batch 6; nee the placeholder interact_target_h): count the inventory[2] def-class-20 stacks; none -> the 239 box; else latch lockpick_start_count, the pattern length (door col-8 byte 3, the (byte) narrow as-i8), the pattern (door col-9 HIGH low-half | door index << 16), reset the progress, raise lockpick_open, and build the ' x N' caption (the StringBuffer append chain folds to format! - one string built either way). Gated by lockpick_pattern_walk_opens_the_door_over_the_one_owners."
+semantic_status = "crosswalked"
+java_node_count = 129
+rust_node_counts = [207]
+operation = [{ semantic = "the pick census, the 0-pick 239 abort, and the state latch + modal raise + caption", java_node_ranges = [[0, 128]], rust_node_ranges = [{ target = 0, start = 0, end = 206 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:open_lockpick", ast_sha256 = "86aaff00749bb65531efd4e51cc9f56649536bd3362ca13e990505ea47314e8a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "()Z"
+java_item = "lockpick_break_roll()"
+original_code_sha256 = "615c838427786e7e8793be1e86e7a0e2f1570187a9c8e4ee4cd96d8af1bf83de"
+java_ast_sha256 = "c0824e3740feb479062cd3ee679b5662f478eb7e710dc1070f3a8e0720c3ca38"
+classification = "adapted"
+reason = "The pick-break roll (batch 6): threshold 100 - (short)(w[25] & 0xFFFF); breaks when the threshold is non-negative and random_below(100) <= it (the seeded shell RNG - deterministic under tests per R3)."
+semantic_status = "crosswalked"
+java_node_count = 25
+rust_node_counts = [32]
+operation = [{ semantic = "the skill threshold and the gated random roll", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:lockpick_break_roll", ast_sha256 = "48f316df288f8429fa9b5050a36d2820cb7d40bbb677beca6f7b178199efcd66" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "M"
+java_descriptor = "()V"
+java_item = "commit_lockpick_use()"
+original_code_sha256 = "c9410518c6ac103dec67f1c61b27f21fc30adb91a4680caa367d851c4e70db0b"
+java_ast_sha256 = "7c063d9bc5e2938a576ce657904babb3621564940daa267018cbb36bad9ecad1"
+classification = "adapted"
+reason = "Consume the used picks (batch 6): used = lockpick_start_count - lockpick_count; the first inventory[2] def-class-20 stack takes take_item((def & 0xFFFF) | 0x20000, used) - the category-2 pack in the high half; a 0 used-count take is the retail no-op."
+semantic_status = "crosswalked"
+java_node_count = 58
+rust_node_counts = [74]
+operation = [{ semantic = "the used-pick count and the first-stack take", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:commit_lockpick_use", ast_sha256 = "7a945177636f4bb55bdbedfd855fdb90378e6c757b547892255355b02874b7af" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "B"
+java_descriptor = "()V"
+java_item = "lockpick_input()"
+original_code_sha256 = "7f207ad513ee6e2984182d0c878daf87ae10df2b5c37ad7160dcc97211c70684"
+java_ast_sha256 = "677eca2d92cb2b3a8447d9e5348b3d9bb5000ce843c563893b559108698881d6"
+classification = "adapted"
+reason = "The LOCKPICK minigame input (batch 6; nee the N-3 mislabel quick_menu_input): 61/62 walk the ap pattern bits at the progress (61 correct on a CLEAR bit, 62 on a SET bit; a wrong step resets the progress and, on a break roll, burns a pick with sound 32 and the caption rebuild), 85 closes with the pick commit; reaching the pattern length opens the door (trigger 12 on the col-2 HIGH id, the type-5 hide + occupancy re-register + world_flag_n, door_mask_write(read | bit), the anim-dirty mark, sound 9, the close + commit + re-probe); a 0 count shows the 239 box, commits, and closes. The clock threads into the sound/trigger callees (D9); the (byte)/(short) narrows are the as-i8/as-i16 pairs; the 1 << progress is wrapping_shl. Gated by the two lockpick unit tests (the walk-to-open and the break-burn)."
+semantic_status = "crosswalked"
+java_node_count = 279
+rust_node_counts = [415]
+operation = [{ semantic = "the two pattern-step arms with the break-roll burn, the 85 close, the completion door-open tail, and the out-of-picks abort", java_node_ranges = [[0, 278]], rust_node_ranges = [{ target = 0, start = 0, end = 414 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:lockpick_input", ast_sha256 = "c08b047bf2ef2ff3171447f0f0e5edc9a112c2b7dd531a08a8b97f9b333e472f" },
 ]
