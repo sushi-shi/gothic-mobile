@@ -1,0 +1,20 @@
+# Route: main-menu -- the carousel's first two rows, exercised through the real
+# DOWN input path on both runtimes.
+#
+# The real menu is Start / Settings / Help / About / Quit (five rows). The port
+# host's menu model currently omits "Help" and lays the list out over the logo
+# (see docs/CROSSWALK_FINDINGS.md G-35), so only the Start and Settings rows are
+# the same entry in the same order on both sides; those are the two shot here.
+# Both frames carry a large recorded pixel difference (the substituted LCDUI
+# font and the port's menu layout), tracked by the ratchet -- not a tolerance.
+#
+# Cost: about 15 s of emulator wall clock.
+
+wait 8000 frames=3
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+wait 6000 frames=3
+shot menu-row-0-start layer=2d
+
+# DOWN moves the highlight from Start to Settings on both runtimes.
+tap DOWN 60 800 frames=2 settle_frames=6
+shot menu-row-1-settings layer=2d

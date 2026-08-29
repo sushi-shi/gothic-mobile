@@ -139,6 +139,31 @@ first-ingame-frame:
 native-smoke:
     cargo test -p gothic-linux --test headless_smoke
 
+# --- Live Java ME frame oracle (Phase 3; heavy, run separately) --------------
+
+# Capture FreeJ2ME-Plus (the original bytecode) and this port on the SAME routes,
+# then compare the frames pixel-for-pixel. HEAVY: first run clones + builds the
+# emulator (network, ~1 min) into git-ignored _temp, then drives both runtimes.
+# Gothic 3 is pure 2D, so frames compare EXACTLY; a differing pixel is a real
+# behavioural difference (see the compare tool's docstring + docs/ORACLE.md).
+java-me-frames:
+    tools/transliteration/capture_java_me_reference.sh --passes 2
+    tools/transliteration/capture_port_frames.sh --passes 2
+    python3 tools/transliteration/compare_java_me_frames.py --json _reference/java-me-captures/diff/report.json
+
+# Compare the frames already captured, without re-running either runtime.
+java-me-frames-check:
+    python3 tools/transliteration/compare_java_me_frames.py --json _reference/java-me-captures/diff/report.json
+
+# Record new per-label agreement after reviewing every diff image the run wrote.
+java-me-frames-update:
+    python3 tools/transliteration/compare_java_me_frames.py --update-ratchet
+
+# Prove the frame oracle can fail (rulebook R3): the comparison + ratchet go red
+# on a divergence and green only on a match (self-contained; no captures needed).
+java-me-frames-canfail:
+    python3 tools/transliteration/compare_java_me_frames.py --self-test
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.
@@ -160,6 +185,7 @@ check:
     just java-typecheck
     just port-method-audit-check
     just port-method-audit-canfail
+    just java-me-frames-canfail
     python3 -m unittest discover -s tools/tests
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings

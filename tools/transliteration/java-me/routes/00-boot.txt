@@ -14,12 +14,13 @@
 #
 # Cost: a few seconds of emulator wall clock.
 
-# Let the emulator reach the sound prompt; the port settles its first menu paint.
-wait 4000 frames=3
+# Let the emulator reach the interactive sound prompt (ready ~8 s in); the port
+# settles its first menu paint.
+wait 8000 frames=3
 
 # Emulator-only: answer the sound prompt (Yes -> splash -> menu).
-tap SOFT1 60 3000 frames=1 settle_frames=3 port=skip
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
 
 # Let the splash transition to the menu on the emulator; the port is already there.
-wait 3000 frames=3
+wait 6000 frames=3
 shot main-menu-start layer=2d
