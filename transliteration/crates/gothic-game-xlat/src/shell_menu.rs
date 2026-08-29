@@ -22,18 +22,7 @@ use gothic_jvm::{ishl, ishr, java_div, Clock, JavaError};
 
 use crate::game::Game;
 
-/// A deep menu callee this increment does not model (text metrics / per-screen
-/// content / sprite atlas). Panics only if a menu that needs it is built; the
-/// simple label-menu path never reaches one.
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — reaches the text-metrics / menu-content / sprite subsystem (a later increment)"
-        ))
-    };
-}
+// The boundary! macro retired batch 9 — zero boundaries remain in the crate.
 
 /// `HG.j:(I)I` (jadx `j(int)`) — `count_menu_rows` (symbols name; this Rust fn is
 /// `menu_row_count` to read naturally — the semantic is distinct from the
@@ -161,10 +150,10 @@ pub fn reset_font_offsets(g: &mut Game) {
 /// wrapped with a prefix and/or suffix modifier word
 /// (`localized_text(def_g[(slot[7|6] & -65536) >> 16][0])`, `c.g` = `def_g`) when
 /// the slot carries the `0x20000` modifier flag in `slot[3]`. Returns `None` (Java
-/// `null`) when the slot resolves to no def row. The two concat separators are the
-/// empty string (the obfuscated constant), so a modified name is a bare
-/// concatenation. Reached by the item-row painter and the examine action. Shape
-/// `[iand, ishr, i2s]`.
+/// `null`) when the slot resolves to no def row. The two concat separators are a
+/// single SPACE (constant-pool Utf8 `#559` = `" "` — G-32: javap's comment column
+/// renders it invisibly; the pool bytes are authoritative). Reached by the
+/// item-row painter and the examine action. Shape `[iand, ishr, i2s]`.
 pub fn entity_display_name(g: &mut Game, slot: &[i32]) -> Option<String> {
     // int[] iArr = c.a(slot); if (iArr == null) return null;  (entity_descriptor)
     let def0 = crate::world::entity_descriptor(g, slot)?[0];
@@ -173,18 +162,18 @@ pub fn entity_display_name(g: &mut Game, slot: &[i32]) -> Option<String> {
     // if ((slot[3] & 131072) != 0) { prefix (slot[7] >= 0) then suffix (slot[6] >= 0) }
     if (slot[3] & 131072) != 0 {
         if slot[7] >= 0 {
-            // HG.a(c.g[(slot[7] & -65536) >> 16][0]) + "" + str
+            // HG.a(c.g[(slot[7] & -65536) >> 16][0]) + " " + str
             let gi = ishr(slot[7] & (0xFFFF0000u32 as i32), 16) as usize;
             let id = g.canvas.def_g[gi][0];
             let word = crate::shell_localization::localized_text(g, id);
-            s = format!("{word}{s}");
+            s = format!("{word} {s}");
         }
         if slot[6] >= 0 {
-            // str + "" + HG.a(c.g[(slot[6] & -65536) >> 16][0])
+            // str + " " + HG.a(c.g[(slot[6] & -65536) >> 16][0])
             let gi = ishr(slot[6] & (0xFFFF0000u32 as i32), 16) as usize;
             let id = g.canvas.def_g[gi][0];
             let word = crate::shell_localization::localized_text(g, id);
-            s = format!("{s}{word}");
+            s = format!("{s} {word}");
         }
     }
     Some(s)
@@ -2706,19 +2695,42 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             g.shell.menu_selected_index = -1; // HG.j = -1
             crate::canvas::reset_key_release_state(g); // c.A()
         }
-        _ => menu_action_boundary(i2),
+        // case 2 — EXIT (batch 9): canvas state 4, then destroyApp(false) — the
+        // host destroy flag (the D35 pattern).
+        2 => {
+            crate::canvas::set_state(g, 4, clock); // HG.a.a(4)
+            g.canvas.app_destroy_requested = true; // HG.f55a.destroyApp(false)
+        }
+        // case 5 — the promo/about arm (batch 9): platformRequest the promo URL
+        // (the modeled host call stashes the URL and reports no browser-forced
+        // exit, so the arm falls to menu 0); no URL -> menu 13.
+        5 => {
+            if g.shell.promo_url.is_some() {
+                if request_promo_url(g) {
+                    crate::canvas::set_state(g, 4, clock);
+                    return;
+                }
+                set_menu_state(g, 0);
+                return;
+            }
+            set_menu_state(g, 13);
+        }
+        _ => {} // every arm of the retail tableswitch is ported; default = return.
     }
 }
 
-/// The un-ported `menu_action` arms: Continue / map-change (`30`/`39`), settings /
-/// inventory / container / dialogue actions, exit (`2`), and the rest — each reaches
-/// the unported `c` world/inventory simulation or an unmodeled screen (a later
-/// increment). A precise boundary carrying the requested action id.
-fn menu_action_boundary(_i2: i32) -> ! {
-    boundary!(
-        "menu_action (HG.q:(I)V): Continue/map-change/settings/inventory/dialogue/exit arm — reaches the c sim / an unmodeled screen"
-    )
+/// `HG.a:()Z` — `request_promo_url`: `platformRequest(promo_url)`. The host model
+/// stashes the URL for the embedder ([`crate::game::GameCanvas::platform_request_url`])
+/// and returns `false` (retail returns the MIDP "must exit for the browser" flag —
+/// the hosts never force an exit; a reviewed host-capability decision, D35).
+fn request_promo_url(g: &mut Game) -> bool {
+    if let Some(url) = g.shell.promo_url.clone() {
+        g.canvas.platform_request_url = Some(url);
+    }
+    false
 }
+
+// menu_action_boundary retired batch 9 — every retail arm is ported.
 
 /// `c.f:()V` — `build_quickslot_name`. Rebuild the ACTIVE-quickslot info text
 /// (`quickslot_info_text`, `f145a`): the display name of the item bound to the active
@@ -2968,13 +2980,26 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn menu_action_exit_app_is_still_a_boundary() {
-        // The still-unported host arm (2, Exit: canvas state 4 + destroyApp) reaches
-        // the recorded boundary. (34/4 ported batch 7; 30/39 batch 6.)
+    fn menu_action_exit_app_raises_the_host_destroy_flag() {
+        // Batch 9 (the last host arm): Exit (2) enters state 4 and raises the
+        // destroyApp host flag; the promo arm (5) without a URL opens menu 13.
         let mut g = Game::default();
         class_init_all(&mut g);
         menu_action(&mut g, 2, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(g.canvas.game_state, 4, "canvas state 4 (the exit screen)");
+        assert!(g.canvas.app_destroy_requested, "destroyApp(false) raised");
+
+        let mut g2 = Game::default();
+        class_init_all(&mut g2);
+        g2.shell.menus = vec![Vec::new(); 14];
+        g2.shell.menus[13] = vec![-1i16, 0, 107, 0];
+        g2.canvas.sprite_meta = vec![0i16; 2000];
+        g2.canvas.font_metrics = vec![0i32; 3];
+        g2.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
+        g2.canvas.screen_width = 240;
+        g2.canvas.screen_height = 320;
+        menu_action(&mut g2, 5, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(g2.shell.current_menu_id, 13, "no promo URL -> menu 13");
     }
 
     #[test]

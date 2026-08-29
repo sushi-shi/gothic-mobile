@@ -169,6 +169,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.z:I} (int) — the conversation region's height. */
     public static int conversation_region_h;
 
+    /** {@code c.r:I} — {@code conversation_region_w}: the dialogue text-window width. */
+    public static int conversation_region_w;
+
     /** {@code c.au:I} — the conversation region's top y. */
     public static int conversation_region_y;
 
@@ -832,7 +835,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     int header_id = 0;
                     if (player_state[11] == -1) {
                         body = GameShell.localized_text(85) + " " + GameShell.localized_text(86);
-                        header_id = World.loading_map == 2 ? 435 : 436;
+                        header_id = World.gen_terrain_kind == 2 ? 435 : 436;
                     } else if (player_state[11] <= op1) {
                         body = GameShell.localized_text(84);
                         header_id = 315 + op1;
@@ -1262,20 +1265,111 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     // Interpreter callees — declared surface, bodies NOT YET RECOVERED.
     // -----------------------------------------------------------------------
 
-    /** {@code c.b:(II)[I} — {@code resolve_instance}: category+index to the entity row. */
+    /**
+     * {@code c.b:(II)[I} — {@code resolve_instance}: category+index to the owning
+     * runtime-instance row (0 cat0, 1 cat1, 2 object, 3 cat2, 4 marker, 5 item,
+     * 6 npc, 7 exit), or null for an unknown category.
+     */
     public static int[] resolve_instance(int category, int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
+        int[][] table;
+        switch (category) {
+            case 0:
+                table = placement_category_0;
+                break;
+            case 1:
+                table = placement_category_1;
+                break;
+            case 2:
+                table = placement_objects;
+                break;
+            case 3:
+                table = placement_category_2;
+                break;
+            case 4:
+                table = placement_markers;
+                break;
+            case 5:
+                table = placement_items;
+                break;
+            case 6:
+                table = npc_entities;
+                break;
+            case 7:
+                table = placement_exits;
+                break;
+            default:
+                return null;
+        }
+        return table[index];
     }
 
-    /** {@code c.a:([I)Z} — {@code item_requirement_met}: the wearer meets the item's stat requirement. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:([I)Z} — {@code item_requirement_met}: the player's attribute
+     * (col-8 low short: 0 selects attribute 4, 1 attribute 5, anything else has
+     * no requirement) meets the required value in the col-8 high short.
+     */
     public static boolean item_requirement_met(int[] slot) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)Z");
+        short kind = (short) (slot[8] & 0xFFFF);
+        short required = (short) ((slot[8] & 0xFFFF0000) >> 16);
+        int have;
+        switch (kind) {
+            case 0:
+                have = player_stat(4, false);
+                break;
+            case 1:
+                have = player_stat(5, false);
+                break;
+            default:
+                return true;
+        }
+        return have >= required;
     }
 
     /**
      * {@code c.a:([[I)I} — {@code free_instance_row}: the first row of a runtime
      * instance table whose key col-4 is free ({@code < 0}), else -1.
      */
+    /**
+     * {@code c.e:(I)I} — {@code alloc_master_slot}: the first free master-table
+     * slot (col 4 < 0) scanning from the def-flag category's partition base in
+     * the fixed build order (player, npc, exit, cat0, cat1, object, item, cat2,
+     * marker), or -1.
+     */
+    public static int alloc_master_slot(int flags) {
+        int base;
+        if ((flags & 0x20) != 0) {
+            base = 1;
+        } else if ((flags & 0x1000) != 0) {
+            base = 1 + npc_entities.length;
+        } else if ((flags & 0x40) != 0) {
+            base = 1 + npc_entities.length + placement_exits.length;
+        } else if ((flags & 0x80) != 0) {
+            base = 1 + npc_entities.length + placement_exits.length + placement_category_0.length;
+        } else if ((flags & 0x100) != 0) {
+            base = 1 + npc_entities.length + placement_exits.length + placement_category_0.length
+                    + placement_category_1.length;
+        } else if ((flags & 0x200) != 0) {
+            base = 1 + npc_entities.length + placement_exits.length + placement_category_0.length
+                    + placement_category_1.length + placement_objects.length;
+        } else if ((flags & 0x2000) != 0) {
+            base = 1 + npc_entities.length + placement_exits.length + placement_category_0.length
+                    + placement_category_1.length + placement_objects.length
+                    + placement_items.length;
+        } else if ((flags & 0x400) != 0) {
+            base = 1 + npc_entities.length + placement_exits.length + placement_category_0.length
+                    + placement_category_1.length + placement_objects.length
+                    + placement_items.length + placement_category_2.length;
+        } else {
+            base = 1;
+        }
+        for (int i = base; i < World.entities.length; i++) {
+            if (World.entities[i][4] < 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     public static int free_instance_row(int[][] table) {
         for (int i = 0; i < table.length; ++i) {
             if (table[i][4] < 0) {
@@ -1297,19 +1391,88 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.c:(I)I} — {@code creature_init}: a creature's rolled initial derived stat (col 19). NOT YET RECOVERED. */
+    /**
+     * {@code c.c:(I)I} — {@code creature_init}: a creature's rolled initial derived
+     * stat (col 19): six RNG draws over the def's size/100 budget plus a fixed
+     * floor; 0 for a def without the 0x800 stat flag. Bumps {@code World.tally_j}.
+     */
     public static int creature_init(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)I");
+        int def = npc_entities[index][11];
+        if ((npc_defs[def][13] & 0x800) == 0) {
+            return 0;
+        }
+        int fifth = npc_defs[def][12] / 5;
+        int capped = fifth;
+        if (fifth > 2500) {
+            capped = 2500;
+        }
+        int budget = capped / 20;
+        int rolled = (GameShell.random_below(budget) >> 2) + GameShell.random_below(2)
+                + (GameShell.random_below(budget) >> 2) + GameShell.random_below(2)
+                + (GameShell.random_below(budget) >> 2) + GameShell.random_below(2);
+        int floor = (budget >> 2) + 2;
+        World.tally_j++;
+        return floor + rolled;
     }
 
-    /** {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity, or null. */
+    /**
+     * {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity —
+     * the first matching flag bit picks the owning table ({@code 0x20} npc_defs by
+     * col 11; the rest by col 4) — or null for an undescribed row.
+     */
     public static int[] entity_descriptor(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)[I");
+        int flags = entity[3];
+        if ((flags & 0x20) != 0) {
+            return npc_defs[entity[11]];
+        }
+        if ((flags & 0x40) != 0) {
+            return def_e[entity[4]];
+        }
+        if ((flags & 0x80) != 0) {
+            return def_p[entity[4]];
+        }
+        if ((flags & 0x100) != 0) {
+            return def_r[entity[4]];
+        }
+        if ((flags & 0x200) != 0) {
+            return def_c[entity[4]];
+        }
+        if ((flags & 0x1000) != 0) {
+            return def_w[entity[4]];
+        }
+        if ((flags & 0x2000) != 0) {
+            return def_h[entity[4]];
+        }
+        if ((flags & 0x400) != 0) {
+            return def_u[entity[4]];
+        }
+        return null;
     }
 
-    /** {@code c.b:(III)V} — {@code reposition_npc}. */
+    /**
+     * {@code c.b:(III)V} — {@code reposition_npc}: move npc {@code index} to tile
+     * {@code (x, y)} (relinking a linked row); a 0x20 actor also drops its patrol
+     * bits/cursor and re-commits its patrol path.
+     */
     public static void reposition_npc(int index, int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(III)V");
+        int[] row = resolve_instance(6, index);
+        if ((row[3] & 0x2) != 0) {
+            World.unlink_entity(row);
+            row[0] = (short) x & 0xFFFF | (short) y << 16 & 0xFFFF0000;
+            row[4] = x * 4096 + 2048;
+            row[5] = y * 4096 + 2048;
+            World.link_entity(row);
+        } else {
+            row[0] = (short) x & 0xFFFF | (short) y << 16 & 0xFFFF0000;
+            row[4] = x * 4096 + 2048;
+            row[5] = y * 4096 + 2048;
+        }
+        if ((row[3] & 0x20) != 0) {
+            row[13] = row[13] & ~0x40;
+            row[13] = row[13] & ~0x200;
+            row[24] = 0;
+            commit_patrol_path((short) ((row[2] & 0xFFFF0000) >> 16));
+        }
     }
 
     /** {@code c.a:(IIIIIZ)Z} — {@code dispatch_trigger}: scan and arm matching triggers. */
@@ -1319,12 +1482,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.c:(III)V} — {@code set_dialog_context}: stash the M/R/ag resume context. */
     public static void set_dialog_context(int m, int r, int ag) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(III)V");
+        dialog_resume_slot = m;
+        dialog_resume_r = r;
+        dialog_resume_ag = ag;
     }
 
-    /** {@code c.b:(IIII)V} — {@code show_message_box_localized}. */
+    /** {@code c.b:(IIII)V} — {@code show_message_box_localized}: the by-id forwarder. */
     public static void show_message_box_localized(int body_id, int header_id, int key1, int key2) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IIII)V");
+        show_message_box(GameShell.localized_text(body_id), GameShell.localized_text(header_id), key1, key2);
     }
 
     /** {@code c.a:(Ljava/lang/String;Ljava/lang/String;II)V} — {@code show_message_box}. */
@@ -1334,12 +1499,18 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.f:(I)V} — {@code choice_append}: append a dialogue choice by text id. */
     public static void choice_append(int text_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(I)V");
+        choice_append_string(dialogue_text(text_id));
     }
 
-    /** {@code c.a:(Ljava/lang/String;)V} — {@code choice_append_string}. */
+    /**
+     * {@code c.a:(Ljava/lang/String;)V} — {@code choice_append_string}: word-wrap
+     * the option (font 2) to the choice column ({@code conversation_region_w} less
+     * the bullet inset) and append the line block to the choice list.
+     */
     public static void choice_append_string(String option) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Ljava/lang/String;)V");
+        int inset = sprite_meta[1683] + 16;
+        conversation_choices.addElement(
+                GameShell.word_wrap(option, fonts[2], conversation_region_w - inset, 0));
     }
 
     /** {@code c.a:(II[I)V} — {@code start_conversation}: open the scrolling dialogue. */
@@ -1347,9 +1518,83 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II[I)V");
     }
 
-    /** {@code c.a:(IZ)I} — {@code player_stat}: read a packed player attribute. */
+    /**
+     * {@code c.a:(IZ)I} — {@code player_stat}: read a packed player attribute;
+     * {@code hi} picks the high short of a two-value pack (selectors 2/3 return
+     * the same short on both branches, kept faithfully).
+     */
     public static int player_stat(int selector, boolean hi) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)I");
+        switch (selector) {
+            case 0:
+                return (short) (player_state[12] & 0xFFFF);
+            case 1:
+                return (short) (player_state[13] & 0xFFFF);
+            case 2:
+                return hi ? (short) (player_state[54] & 0xFFFF) : (short) (player_state[54] & 0xFFFF);
+            case 3:
+                return hi
+                        ? (short) ((player_state[54] & 0xFFFF0000) >> 16)
+                        : (short) ((player_state[54] & 0xFFFF0000) >> 16);
+            case 4:
+                return hi
+                        ? (short) ((player_state[14] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[14] & 0xFFFF);
+            case 5:
+                return hi
+                        ? (short) ((player_state[15] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[15] & 0xFFFF);
+            case 6:
+                return player_state[47];
+            case 7:
+                return player_state[49];
+            case 8:
+                return player_state[50];
+            case 9:
+                return (short) (player_state[26] & 0xFFFF);
+            case 10:
+                return player_state[27];
+            case 11:
+                return player_state[28];
+            case 12:
+                return hi
+                        ? (short) ((player_state[20] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[20] & 0xFFFF);
+            case 13:
+                return hi
+                        ? (short) ((player_state[21] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[21] & 0xFFFF);
+            case 14:
+                return hi
+                        ? (short) ((player_state[22] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[22] & 0xFFFF);
+            case 15:
+                return hi
+                        ? (short) ((player_state[23] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[23] & 0xFFFF);
+            case 16:
+                return player_state[51];
+            case 17:
+                return hi
+                        ? (short) ((player_state[25] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[25] & 0xFFFF);
+            case 18:
+                return (short) (player_state[24] & 0xFFFF);
+            case 19:
+                return player_state[29];
+            case 20:
+            default:
+                return 0;
+            case 21:
+                return player_state[46];
+            case 22:
+                return player_state[16];
+            case 23:
+                return player_state[48];
+            case 24:
+                return player_state[19];
+            case 25:
+                return player_state[17];
+        }
     }
 
     /**
@@ -1389,6 +1634,56 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             return true;
         }
         return false;
+    }
+
+    /**
+     * {@code c.t:()V} — {@code reconcile_category2_stacks}: clamp the occupied
+     * category-2 stacks against the two-half ammo budget packed in
+     * {@code player_state[53]} (low = type 26, high = type 27); excess beyond the
+     * budget is removed via {@code take_item}, and an untouched budget half
+     * resets to 0.
+     */
+    public static void reconcile_category2_stacks() {
+        short budget26 = (short) (player_state[53] & 0xFFFF);
+        short budget27 = (short) ((player_state[53] & 0xFFFF0000) >> 16);
+        boolean touched27 = false;
+        boolean touched26 = false;
+        for (int i = 0; i < 15; i++) {
+            if (inventory[2][i][4] >= 0) {
+                int[] def = entity_descriptor(inventory[2][i]);
+                int excess = 0;
+                if (def[6] == 26) {
+                    excess = inventory[2][i][6] - budget26;
+                    if (excess < 0) {
+                        player_state[53] = player_state[53] & 0xFFFF0000;
+                        player_state[53] = player_state[53] | (short) (budget26 + excess) & 0xFFFF;
+                    }
+                    budget26 = 0;
+                    touched26 = true;
+                } else if (def[6] == 27) {
+                    excess = inventory[2][i][6] - budget27;
+                    if (excess < 0) {
+                        player_state[53] = player_state[53] & 0xFFFF;
+                        player_state[53] =
+                                player_state[53] | (short) (budget27 + excess) << 16 & 0xFFFF0000;
+                    }
+                    budget27 = 0;
+                    touched27 = true;
+                }
+                if (excess > 0) {
+                    take_item((short) inventory[2][i][4] & 0xFFFF | 0x20000, excess);
+                }
+            }
+        }
+        if (!touched27) {
+            player_state[53] = player_state[53] & 0xFFFF;
+            player_state[53] = player_state[53] | 0;
+        }
+        if (touched26) {
+            return;
+        }
+        player_state[53] = player_state[53] & 0xFFFF0000;
+        player_state[53] = player_state[53] | 0;
     }
 
     /**
@@ -1436,24 +1731,46 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZZ[I)V");
     }
 
-    /** {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}. */
-    public static boolean entity_def_type_is_hostile(int def_index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(I)Z");
+    /**
+     * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
+     * {@code index}'s def class byte (col 27) is one of the story-hostile types
+     * 6..9 (a negative def index is never hostile).
+     */
+    public static boolean entity_def_type_is_hostile(int index) {
+        int kind = npc_defs[npc_entities[index][11]][27];
+        if (npc_entities[index][11] >= 0) {
+            return kind == 6 || kind == 7 || kind == 8 || kind == 9;
+        }
+        return false;
     }
 
-    /** {@code c.f:(III)V} — {@code set_font_slot}: reset a text region's scroll. */
-    public static void set_font_slot(int region, int a, int b) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(III)V");
+    /** {@code c.f:(III)V} — {@code set_font_slot}: store font slot {@code slot}'s (dx, dy) offset and clear its scroll. */
+    public static void set_font_slot(int slot, int dx, int dy) {
+        font_offset_table[slot * 3 + 0] = (short) dx;
+        font_offset_table[slot * 3 + 1] = (short) dy;
+        font_offset_table[slot * 3 + 2] = 0;
     }
 
-    /** {@code c.h:(I)I} — {@code random_door_mask}: {@code n} independent coin flips into a bitmask. NOT YET RECOVERED. */
+    /** {@code c.h:(I)I} — {@code random_door_mask}: {@code n} independent coin flips into a bitmask. */
     public static int random_door_mask(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)I");
+        int mask = 0;
+        for (int bit = 0; bit < n; bit++) {
+            if (GameShell.random_below(2) == 1) {
+                mask |= 1 << bit;
+            }
+        }
+        return mask;
     }
 
-    /** {@code c.a:([IZ)V} — {@code mark_entity_anim_dirty}. */
+    /**
+     * {@code c.a:([IZ)V} — {@code mark_entity_anim_dirty}: set the col-10 redraw
+     * bit 0x10000 (always) and 0x20000 (when {@code flag}).
+     */
     public static void mark_entity_anim_dirty(int[] entity, boolean flag) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)V");
+        entity[10] = entity[10] | 0x10000;
+        if (flag) {
+            entity[10] = entity[10] | 0x20000;
+        }
     }
 
     /** {@code c.b:([IZ)V} — {@code register_in_occupancy_grid}. */
@@ -1468,7 +1785,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.k:(I)Z} — {@code add_gold}: adjust {@code w[46]}, refusing a negative balance. */
     public static boolean add_gold(int delta) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.k:(I)Z");
+        if (player_state[46] + delta < 0) {
+            return false;
+        }
+        player_state[46] = player_state[46] + delta;
+        return true;
     }
 
     /**
@@ -1496,15 +1817,41 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.V:()V");
     }
 
+    /** {@code c.X:I} — {@code cache_cols}: the tile-cache width in tiles ({@code screen/tile + 2}). */
+    public static int cache_cols;
+
+    /** {@code c.s:I} — {@code cache_rows}: the tile-cache height in tiles. */
+    public static int cache_rows;
+
+    /** {@code c.H:I} — {@code cache_col_origin}: the cached view's tile-column origin (-1 = invalid). */
+    public static int cache_col_origin;
+
+    /** {@code c.af:I} — {@code cache_row_origin}: the cached view's tile-row origin (-1 = invalid). */
+    public static int cache_row_origin;
+
+    /** {@code c.a:Z} — {@code cache_dirty_full}: force a full tile-cache redraw. */
+    public static boolean cache_dirty_full;
+
     /** {@code c.a:Ljavax/microedition/lcdui/Image;} — {@code tile_buffer}: the camera tile back-buffer. */
     public static Image tile_buffer;
 
     /** {@code c.a:Ljavax/microedition/lcdui/Graphics;} — {@code tile_buffer_gfx}: its graphics handle. */
     public static Graphics tile_buffer_gfx;
 
-    /** {@code c.K:()V} — {@code alloc_camera_tile_buffer}. */
+    /**
+     * {@code c.K:()V} — {@code alloc_camera_tile_buffer}: (re)allocate the camera
+     * tile cache ({@code screen/tile + 2} cells each way), grab its Graphics, and
+     * reset the scroll scratch to a full redraw.
+     */
     public static void alloc_camera_tile_buffer() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.K:()V");
+        cache_cols = screen_width / World.tile_cell_width + 2;
+        cache_rows = screen_height / World.tile_cell_height + 2;
+        tile_buffer = Image.createImage(cache_cols * World.tile_cell_width, cache_rows * World.tile_cell_height);
+        tile_buffer_gfx = tile_buffer.getGraphics();
+        cache_col_origin = -1;
+        cache_row_origin = -1;
+        cache_dirty_full = true;
+        System.gc();
     }
 
     /** {@code c.D:()V} — {@code free_tile_buffer}: drop the buffer and its graphics (the unload path). */
@@ -1586,9 +1933,43 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()V");
     }
 
-    /** {@code c.m:()V} — particle-FX table init (behavioral name, low). */
+    /**
+     * {@code c.m:()V} — {@code build_particles} (behavioral name; the body is
+     * {@code build_info_plate_layout}): the overworld location-banner plate. Resolve
+     * the banner text (id 315) into {@code location_banner}, read the plate sprite
+     * metrics (155/152 loaded by default), pick the wide or narrow layout by the
+     * banner width against the screen, stamp {@code hud_top_margin}, and arm the
+     * region-11 scroll bounds + font slot 11.
+     */
     public static void build_particles() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
+        int plate_left = 0;
+        int plate_right = 0;
+        int cap_h = 0;
+        location_banner = GameShell.localized_text(315);
+        if (load_sprite_frame_default(155) && load_sprite_frame_default(152)) {
+            plate_left = sprite_meta[1705];
+            plate_right = sprite_meta[1672];
+            cap_h = sprite_meta[1673];
+        }
+        int wider = plate_left > plate_right ? plate_left : plate_right;
+        int glyph_h = (byte) ((font_metrics[2] >> 16) & 255);
+        int x;
+        int y;
+        if (fonts[2].stringWidth(location_banner) >= screen_width - ((4 + wider) << 1)) {
+            x = 4;
+            y = 4 + cap_h;
+            hud_top_margin = glyph_h + (cap_h << 1) + 8;
+        } else {
+            x = 4 + wider;
+            y = 4;
+            if (glyph_h < cap_h) {
+                glyph_h = cap_h;
+            }
+            hud_top_margin = glyph_h + 8;
+        }
+        int w = screen_width - (x << 1);
+        set_scroll_region_bounds(11, x, y, w, glyph_h, 156);
+        set_font_slot(11, -2, 0);
     }
 
     /**
@@ -1722,9 +2103,27 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         draw_text_line(quickslot_info_text, 5, 1, graphics);
     }
 
-    /** {@code c.v:()V} — active-spell table init (behavioral name, low). */
+    /**
+     * {@code c.v:()V} — {@code build_spells} (behavioral name; the body is
+     * {@code build_prompt_layout}): reset the interaction probe
+     * ({@code interaction_target_id} / {@code pick_object_kind} to -1,
+     * {@code tooltip_text} to "") and arm the region-6 interaction-prompt scroll
+     * bounds from the frame sprite metrics + the font-1 glyph height, clamped above
+     * the bottom chrome.
+     */
     public static void build_spells() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.v:()V");
+        interaction_target_id = -1;
+        pick_object_kind = -1;
+        tooltip_text = "";
+        int i2 = sprite_meta[1518] + sprite_meta[1386] + 5;
+        int i3 = (byte) ((font_metrics[1] >> 16) & 255) + 4 + 5;
+        int i4 = screen_height - (sprite_meta[1387] + sprite_meta[1607] - 7);
+        int i5 = screen_width - 2 * i2 - 1;
+        int i6 = screen_height - (i3 + 5);
+        if (i4 > i6) {
+            i4 = i6;
+        }
+        set_scroll_region_bounds(6, i2 + 4, i4 + 4, i5 - 8, i3, 532);
     }
 
     /**
@@ -1787,6 +2186,53 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:Ljava/util/Hashtable;} — {@code text_cache}: the packed-string cache keyed by text id. */
     private static java.util.Hashtable text_cache = new java.util.Hashtable();
 
+    /** {@code c.a:B} — {@code text_encoding_mode}: 0 Latin-1, 1 UTF-16LE, 2 readUTF (from the lng header). */
+    private static byte text_encoding_mode = 0;
+
+    /**
+     * {@code c.a:(I)Ljava/lang/String;} — {@code dialogue_text}: a dialogue-table
+     * id (table selector {@code ((id >> 16) & 0xFF) - 1} in 0..2) decodes its
+     * cached raw bytes per {@code text_encoding_mode} ("lol :D" for a missing
+     * slot); any other id falls back to {@code GameShell.localized_text}.
+     */
+    public static String dialogue_text(int id) {
+        int table = ((id & 0xFF0000) >> 16) - 1;
+        if (table < 0 || table >= 3) {
+            return GameShell.localized_text(id);
+        }
+        byte[] raw = (byte[]) text_cache.get(new Integer(id));
+        String decoded = null;
+        if (raw == null) {
+            return "lol :D";
+        }
+        switch (text_encoding_mode) {
+            case 0:
+                decoded = new String(raw, 0, raw.length).replace('\r', '\n');
+                break;
+            case 1:
+                StringBuffer chars = new StringBuffer(raw.length / 2);
+                for (int i = 0; i < raw.length - 1; i += 2) {
+                    chars.append((char) ((raw[i + 1] & 255) << 8 | raw[i] & 255));
+                }
+                decoded = chars.toString().replace('\r', '\n');
+                break;
+            case 2:
+                byte[] framed = new byte[raw.length + 2];
+                framed[0] = (byte) (raw.length >>> 8);
+                framed[1] = (byte) raw.length;
+                System.arraycopy(raw, 0, framed, 2, raw.length);
+                try {
+                    decoded =
+                            new java.io.DataInputStream(new java.io.ByteArrayInputStream(framed))
+                                    .readUTF()
+                                    .replace('\r', '\n');
+                } catch (Exception ignored) {
+                }
+                break;
+        }
+        return decoded;
+    }
+
     /** {@code c.aa:()V} — {@code clear_text_cache}: {@code text_cache.clear()} (the unload path). */
     public static void clear_text_cache() {
         text_cache.clear();
@@ -1836,9 +2282,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:()V");
     }
 
-    /** {@code c.ad:()V} — {@code snap_camera_to_player}. */
+    /**
+     * {@code c.ad:()V} — {@code snap_camera_to_player}: centre the camera on the
+     * player's fixed-point anchor and run one {@code update_camera} step.
+     */
     public static void snap_camera_to_player() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ad:()V");
+        camera_x = (player_state[4] * World.tile_cell_width >> 12) - (screen_width >> 1);
+        camera_y = (player_state[5] * World.tile_cell_width >> 12) - (screen_height >> 1);
+        update_camera();
     }
 
     /** {@code c.a:(IIIIZ)V} — {@code rebuild_occupancy_region} over a cell rectangle. */
@@ -1849,6 +2300,20 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     // -----------------------------------------------------------------------
     // The key-edge input machine + the per-tick input controller (c.Y).
     // -----------------------------------------------------------------------
+
+    /** {@code c.hideNotify:()V} — the LCDUI hide callback: enter the pause screen. */
+    public final void hideNotify() {
+        enter_pause();
+    }
+
+    /** {@code c.showNotify:()V} — empty. */
+    public final void showNotify() {}
+
+    /** {@code c.sizeChanged:(II)V} — track the live screen dimensions. */
+    public final void sizeChanged(int w, int h) {
+        screen_width = w;
+        screen_height = h;
+    }
 
     /** {@code c.I:I} — the top-level game state (1 boot / 2 intro / 3 map load / 6 world). */
     public static int game_state;
@@ -2051,6 +2516,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
+
+    /** {@code c.i:Ljava/lang/String;} — {@code tooltip_text}: the interaction-prompt line (reset to "" when the probe re-arms). */
+    public static String tooltip_text;
 
     /** {@code c.e:Z} — set when a conversation opens from a world interaction (low). */
     public static boolean dialogue_from_world_e;
@@ -2931,9 +3399,117 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.d:()Z} — {@code check_cheat_code}. NOT YET RECOVERED. */
+    /**
+     * {@code c.d:()Z} — {@code check_cheat_code}: match the paused accumulator
+     * against the nine cheat codes and apply the effect (god-mode toggle, HP to
+     * zero, the stat grants, kill the locked target, 1000 gold), buzzing the
+     * vibra when enabled; true resets the accumulator — except the stat-24 code,
+     * which faithfully returns false (it re-fires until shifted out).
+     */
     public static boolean check_cheat_code() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:()Z");
+        if (cheat_code_accum == 2579220938L) {
+            god_mode = !god_mode;
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 2578033336L) {
+            player_state[12] = player_state[12] & 0xFFFF0000;
+            player_state[12] = player_state[12] | 0;
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 41284439224L) {
+            apply_stat_delta(4, 5, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 659427265720L) {
+            apply_stat_delta(5, 5, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 10555380766664L) {
+            apply_stat_delta(2, 10, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 41297607096L) {
+            apply_stat_delta(24, 10, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return false;
+        }
+        if (cheat_code_accum == 41217071517L) {
+            apply_stat_delta(3, 10, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 659437426872L) {
+            if (combat_target >= 0) {
+                apply_hp_damage(10000, npc_entities[combat_target], player_state);
+            }
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum != 41230911865L) {
+            return false;
+        }
+        add_gold(1000);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+        return true;
     }
 
     /**
@@ -3672,22 +4248,52 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
     }
 
-    /** {@code c.a:(Z)I} — {@code menu_header_height}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(Z)I} — {@code menu_header_height}: the larger of the sprite
+     * metric 1629 and the font-2 glyph height, plus a header band when framed,
+     * plus 6.
+     */
     public static int menu_header_height(boolean framed) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)I");
+        int h = sprite_meta[1629];
+        byte glyph = (byte) ((font_metrics[2] >> 16) & 255);
+        if (glyph > h) {
+            h = glyph;
+        }
+        if (framed) {
+            h += glyph + 6;
+        }
+        return h + 6;
     }
 
-    /** {@code c.a:(IIIII)V} — {@code set_scroll_region}: set a region's rect. NOT YET RECOVERED. */
+    /** {@code c.a:(IIIII)V} — {@code set_scroll_region}: store a region's content rect (cols 6..9). */
     public static void set_scroll_region(int region, int x, int y, int w, int h) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIII)V");
+        scroll_region_table[region * 11 + 6] = (short) x;
+        scroll_region_table[region * 11 + 7] = (short) y;
+        scroll_region_table[region * 11 + 8] = (short) w;
+        scroll_region_table[region * 11 + 9] = (short) h;
     }
 
     /**
-     * {@code c.c:(IIIIII)V} — {@code set_scroll_region_bounds}: set a region's
-     * rect and flags. NOT YET RECOVERED.
+     * {@code c.c:(IIIIII)V} — {@code set_scroll_region_bounds}: store a region's
+     * outer rect + style (cols 0..4), then mark it active.
      */
     public static void set_scroll_region_bounds(int region, int x, int y, int w, int h, int flags) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(IIIIII)V");
+        scroll_region_table[region * 11 + 0] = (short) x;
+        scroll_region_table[region * 11 + 1] = (short) y;
+        scroll_region_table[region * 11 + 2] = (short) w;
+        scroll_region_table[region * 11 + 3] = (short) h;
+        scroll_region_table[region * 11 + 4] = (short) flags;
+        set_scroll_active(region, true);
+    }
+
+    /** {@code c.c:(IZ)V} — {@code set_scroll_active}: set a region's active flag (col 5). */
+    public static void set_scroll_active(int region, boolean active) {
+        scroll_region_table[region * 11 + 5] = (short) (active ? 1 : 0);
+    }
+
+    /** {@code c.b:(II)V} — {@code set_scroll_region_pad}: set a region's col-10 scroll-limit/pad. */
+    public static void set_scroll_region_pad(int region, int pad) {
+        scroll_region_table[region * 11 + 10] = (short) pad;
     }
 
     /** {@code c.l:()V} — {@code init_new_game_player}. NOT YET RECOVERED. */
@@ -3761,6 +4367,13 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.b:[S} — the sprite meta table: 11 shorts per sprite (page id at +3). */
     public static short[] sprite_meta;
+
+    /**
+     * {@code c.c:[S} — {@code marquee_direction}: the vertical-marquee direction
+     * cursor {@code draw_text_lines} stamps (0/1/2); read nowhere (a write-only
+     * owner).
+     */
+    public static short[] marquee_direction = new short[15];
 
     /** {@code c.f:[B} — {@code loose_png_bytes}: the loose {@code /NNN.png} fallback bytes. */
     public static byte[] loose_png_bytes;
@@ -4128,14 +4741,26 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.a:(I)I} — {@code iabs}: {@code n > 0 ? n : -n}. NOT YET RECOVERED. */
+    /** {@code c.a:(I)I} — {@code iabs}: {@code n > 0 ? n : -n}. */
     public static int iabs(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)I");
+        return n > 0 ? n : -n;
     }
 
-    /** {@code c.b:(II)I} — {@code facing}: direction vector to facing index. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(II)I} — {@code facing}: the four-way facing for a move delta —
+     * the dominant axis picks 1 east / 3 west, else 0 north / 2 south.
+     */
     public static int facing(int dx, int dy) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)I");
+        if (iabs(dx) >= iabs(dy)) {
+            if (dx < 0) {
+                return 3;
+            }
+            return 1;
+        }
+        if (dy < 0) {
+            return 0;
+        }
+        return 2;
     }
 
     // -----------------------------------------------------------------------
@@ -4775,9 +5400,28 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:([I)V");
     }
 
-    /** {@code c.l:(I)Z} — {@code load_sprite_frame_default}. NOT YET RECOVERED. */
+    /**
+     * {@code c.g:(II)V} — {@code mark_sprite_request}: set the load-request bits
+     * in {@code sprite_load_flags} for sprite {@code sprite} — bit 0 requests the
+     * sprite, bit {@code 1 + frame} the frame (only when {@code frame < 15}). The
+     * {@code sprite >= 0 || sprite < 273} guard is the original's always-true
+     * {@code ||} (a preserved defect that lets any sprite id through).
+     */
+    public static void mark_sprite_request(int sprite, int frame) {
+        if (sprite >= 0 || sprite < 273) {
+            sprite_load_flags[sprite] |= 1;
+            if (frame < 15) {
+                sprite_load_flags[sprite] |= 1 << (1 + frame);
+            }
+        }
+    }
+
+    /**
+     * {@code c.l:(I)Z} — {@code load_sprite_frame_default}: load sprite {@code sprite}'s
+     * default (frame 0) via {@link #load_sprite_frame}, returning its availability.
+     */
     public static boolean load_sprite_frame_default(int sprite) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:(I)Z");
+        return load_sprite_frame(sprite, 0);
     }
 
     /** {@code c.b:(III)Z} — {@code zsort_try_insert}. NOT YET RECOVERED. */
@@ -5634,9 +6278,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIZZ)Z");
     }
 
-    /** {@code c.a:([I[I)J} — {@code dist_sq}: the widened squared distance. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:([I[I)J} — {@code dist_sq}: the squared distance between two
+     * fixed-point points; the deltas subtract as int (wrapping) before widening.
+     */
     public static long dist_sq(int[] a, int[] b) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I)J");
+        long dx = a[0] - b[0];
+        long dy = a[1] - b[1];
+        return dx * dx + dy * dy;
     }
 
     /**
@@ -5805,14 +6454,82 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return v >= lo && v < hi;
     }
 
-    /** {@code c.r:([I)I} — {@code vec_magnitude}: the overflow-guarded vector length. NOT YET RECOVERED. */
+    /**
+     * {@code c.r:([I)I} — {@code vec_magnitude}: the overflow-guarded vector
+     * length via {@code msqrt} (a long square-sum; on int overflow pre-scale
+     * {@code >> 8}, re-scale the root {@code << 4}); vectors longer than 2
+     * forward to the 3-D companion.
+     */
     public static int vec_magnitude(int[] v) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:([I)I");
+        if (v.length > 2) {
+            return vec_magnitude_3d(v);
+        }
+        long jx = v[0];
+        long jy = v[1];
+        long sum = jx * jx + jy * jy;
+        int i = (int) sum;
+        boolean scaled = false;
+        if (sum != i) {
+            i = (int) ((sum + 128) >> 8);
+            scaled = true;
+        }
+        int root = msqrt(i);
+        if (scaled) {
+            root <<= 4;
+        }
+        return root;
     }
 
-    /** {@code c.a:([II[I)V} — {@code normalize_step}: the clamped speed-length step along a delta. NOT YET RECOVERED. */
+    /**
+     * {@code c.t:([I)I} — {@code vec_magnitude_3d}: the 3-D companion (G-33 — the
+     * ledger's old {@code entity_tile_y} was a consumerless misname): the
+     * three-square sum with {@code >> 10} pre-scale / {@code << 5} re-scale;
+     * length <= 2 forwards back to {@code vec_magnitude}.
+     */
+    public static int vec_magnitude_3d(int[] v) {
+        if (v.length <= 2) {
+            return vec_magnitude(v);
+        }
+        long jx = v[0];
+        long jy = v[1];
+        long jz = v[2];
+        long sum = jx * jx + jy * jy + jz * jz;
+        int i = (int) sum;
+        boolean scaled = false;
+        if (sum != i) {
+            i = (int) ((sum + 512) >> 10);
+            scaled = true;
+        }
+        int root = msqrt(i);
+        if (scaled) {
+            root <<= 5;
+        }
+        return root;
+    }
+
+    /**
+     * {@code c.a:([I[I)V} — {@code normalize_vec}: the unit vector of {@code v}
+     * scaled by 256 into {@code out}, or all zeros for a zero magnitude.
+     */
+    public static void normalize_vec(int[] v, int[] out) {
+        int mag = vec_magnitude(v);
+        if (mag != 0) {
+            for (int i = 0; i < v.length; i++) {
+                out[i] = (v[i] << 8) / mag;
+            }
+            return;
+        }
+        for (int i = 0; i < v.length; i++) {
+            out[i] = 0;
+        }
+    }
+
+    /** {@code c.a:([II[I)V} — {@code normalize_step}: {@code normalize_vec(delta) * speed >> 8} into {@code out}. */
     public static void normalize_step(int[] delta, int speed, int[] out) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([II[I)V");
+        normalize_vec(delta, out);
+        for (int i = 0; i < out.length; i++) {
+            out[i] = out[i] * speed >> 8;
+        }
     }
 
     /**
@@ -6934,37 +7651,465 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         move_intent_action = false;
     }
 
-    /** {@code c.f:([II)V} — {@code set_anim}: select a model animation part. NOT YET RECOVERED. */
-    public static void set_anim(int[] entity, int part) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:([II)V");
+    // -----------------------------------------------------------------------
+    // The composed-character model tables (the parallel .mdl section arrays)
+    // and the packed per-entity model state accessors (cols 6..10).
+    // -----------------------------------------------------------------------
+
+    /** {@code c.d:[S} — {@code model_slot_table}: per slot, the /0NN.mdl file id and flags (bit 1 = resident). */
+    public static short[] model_slot_table = {100, 1, 101, 0, 102, 0, 103, 0, 104, 0, 105, 0, 106, 0, 107, 0};
+
+    /** {@code c.b:[[[[B} — {@code model_part_streams}: mdl section 1, [slot][frame][part] run bytes. */
+    public static byte[][][][] model_part_streams;
+
+    /** {@code c.a:[[[[B} — {@code model_part_attach}: mdl section 2, [slot][frame][state] 68 attach bytes. */
+    public static byte[][][][] model_part_attach;
+
+    /** {@code c.a:[[S} — {@code model_frame_meta}: mdl section 3, [slot] flat sprite_count*6 shorts. */
+    public static short[][] model_frame_meta;
+
+    /** {@code c.b:[[[B} — {@code model_blob_table}: mdl section 4, [slot][index] blob bytes. */
+    public static byte[][][] model_blob_table;
+
+    /** {@code c.a:[[[[I} — {@code model_int_matrices}: mdl section 5, [slot][matrix][row][col]. */
+    public static int[][][][] model_int_matrices;
+
+    /** {@code c.c:[[B} — {@code model_channel_bounds}: mdl section 6, [slot] trailing bound bytes. */
+    public static byte[][] model_channel_bounds;
+
+    /** {@code c.c:[[[B} — {@code model_region_tables}: mdl section 7, [slot][sprite] 7-byte region records. */
+    public static byte[][][] model_region_tables;
+
+    /** {@code c.a:[[[Ljavax/microedition/lcdui/Image;} — {@code model_page_images}: the decoded page variants. */
+    public static Image[][][] model_page_images;
+
+    /** {@code c.a:[[[B} — {@code model_image_bytes}: the raw page bytes kept beside the images (the share probe). */
+    public static byte[][][] model_image_bytes;
+
+    /** {@code c.q:([I)I} — {@code model_slot_index}: col-7 high when on-model and within the slot table, else -1. */
+    public static int model_slot_index(int[] entity) {
+        short slot;
+        if ((entity[3] & 0x4) != 0
+                && (slot = (short) ((entity[7] & 0xFFFF0000) >> 16)) >= 0
+                && slot < model_part_streams.length) {
+            return (short) ((entity[7] & 0xFFFF0000) >> 16);
+        }
+        return -1;
+    }
+
+    /** {@code c.u:([I)I} — {@code model_stream_index}: col-7 low, -1 off-model. */
+    public static int model_stream_index(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) (entity[7] & 0xFFFF);
+    }
+
+    /** {@code c.e:([I)I} — {@code model_frame_index}: col-8 low, -1 off-model. */
+    public static int model_frame_index(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) (entity[8] & 0xFFFF);
+    }
+
+    /** {@code c.s:([I)I} — {@code model_state_index}: col-8 high, -1 off-model. */
+    public static int model_state_index(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) ((entity[8] & 0xFFFF0000) >> 16);
+    }
+
+    /** {@code c.g:([I)I} — {@code model_anim_time}: col-6 high, -1 off-model. */
+    public static int model_anim_time(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) ((entity[6] & 0xFFFF0000) >> 16);
+    }
+
+    /** {@code c.a:([II)V} — {@code set_model_anim_time}: write col-6 high. */
+    public static void set_model_anim_time(int[] entity, int value) {
+        entity[6] = entity[6] & 0xFFFF;
+        entity[6] = entity[6] | (short) value << 16 & 0xFFFF0000;
+    }
+
+    /** {@code c.b:([II)V} — {@code set_model_part}: write col-6 low. */
+    public static void set_model_part(int[] entity, int value) {
+        entity[6] = entity[6] & 0xFFFF0000;
+        entity[6] = entity[6] | (short) value & 0xFFFF;
+    }
+
+    /** {@code c.c:([II)V} — {@code set_model_stream_index}: write col-7 low. */
+    public static void set_model_stream_index(int[] entity, int value) {
+        entity[7] = entity[7] & 0xFFFF0000;
+        entity[7] = entity[7] | (short) value & 0xFFFF;
+    }
+
+    /** {@code c.e:([II)V} — {@code set_model_frame}: write col-8 low and reset state/time/stream. */
+    public static void set_model_frame(int[] entity, int value) {
+        if ((entity[3] & 0x4) == 0) {
+            return;
+        }
+        entity[8] = entity[8] & 0xFFFF0000;
+        entity[8] = entity[8] | (short) value & 0xFFFF;
+        set_model_state(entity, 0);
+        set_model_anim_time(entity, 0);
+        set_model_stream_index(entity, 0);
+    }
+
+    /** {@code c.i:([II)V} — {@code set_model_state}: write col-8 high; a no-op off-model. */
+    public static void set_model_state(int[] entity, int value) {
+        if ((entity[3] & 0x4) == 0) {
+            return;
+        }
+        entity[8] = entity[8] & 0xFFFF;
+        entity[8] = entity[8] | (short) value << 16 & 0xFFFF0000;
+    }
+
+    /** {@code c.d:([II)I} — {@code model_channel_get}: channel byte 0..7 packed 4-per-int in cols 9/10, else 0. */
+    public static int model_channel_get(int[] entity, int channel) {
+        if (channel < 0 || channel >= 8) {
+            return 0;
+        }
+        return entity[9 + (channel >> 2)] >> ((channel & 3) << 3) & 255;
+    }
+
+    /** {@code c.c:([III)V} — {@code model_channel_set}: write channel byte 0..7; out of range is a no-op. */
+    public static void model_channel_set(int[] entity, int channel, int value) {
+        if (channel < 0 || channel >= 8) {
+            return;
+        }
+        int word = channel >> 2;
+        int lane = channel & 3;
+        entity[9 + word] = entity[9 + word] & (255 << (lane << 3) ^ -1);
+        entity[9 + word] = entity[9 + word] | (value & 255) << (lane << 3);
+    }
+
+    /** {@code c.h:([I)I} — {@code model_channel_a_count}: the int-matrix count, -1 off-model. */
+    public static int model_channel_a_count(int[] entity) {
+        int slot = model_slot_index(entity);
+        if (slot == -1) {
+            return -1;
+        }
+        return model_int_matrices[slot].length;
+    }
+
+    /** {@code c.e:([II)I} — {@code model_channel_a_bound}: matrix {@code i}'s row count, -1 out of range. */
+    public static int model_channel_a_bound(int[] entity, int i) {
+        int slot = model_slot_index(entity);
+        if (slot != -1 && i >= 0 && i < model_int_matrices[slot].length) {
+            return model_int_matrices[slot][i].length;
+        }
+        return -1;
+    }
+
+    /** {@code c.c:([II)I} — {@code model_channel_a}: the bounded group-A channel value (the always-true disjunction is retail). */
+    public static int model_channel_a(int[] entity, int i) {
+        int value;
+        if (model_slot_index(entity) == -1) {
+            return -1;
+        }
+        int count = model_channel_a_count(entity);
+        if ((i >= 0 || i < count)
+                && (value = model_channel_get(entity, i)) >= 0
+                && value < model_channel_a_bound(entity, i)) {
+            return value;
+        }
+        return -1;
+    }
+
+    /** {@code c.j:([I)I} — {@code model_channel_b_count}: the trailing-byte count, -1 off-model. */
+    public static int model_channel_b_count(int[] entity) {
+        int slot = model_slot_index(entity);
+        if (slot == -1) {
+            return -1;
+        }
+        return model_channel_bounds[slot].length;
+    }
+
+    /** {@code c.f:([II)I} — {@code model_channel_b_bound}: trailing byte {@code i}, signed; -1 out of range. */
+    public static int model_channel_b_bound(int[] entity, int i) {
+        int slot = model_slot_index(entity);
+        if (slot != -1 && i >= 0 && i < model_channel_bounds[slot].length) {
+            return model_channel_bounds[slot][i];
+        }
+        return -1;
+    }
+
+    /** {@code c.b:([II)I} — {@code model_channel_b}: the bounded group-B value at offset a_count + i. */
+    public static int model_channel_b(int[] entity, int i) {
+        int value;
+        if (model_slot_index(entity) == -1) {
+            return -1;
+        }
+        int count = model_channel_b_count(entity);
+        if ((i >= 0 || i < count)
+                && (value = model_channel_get(entity, model_channel_a_count(entity) + i)) >= 0
+                && value < model_channel_b_bound(entity, i)) {
+            return value;
+        }
+        return -1;
+    }
+
+    /** {@code c.a:([I)I} — {@code model_channel_c_count}: the blob count, -1 off-model. */
+    public static int model_channel_c_count(int[] entity) {
+        int slot = model_slot_index(entity);
+        if (slot == -1) {
+            return -1;
+        }
+        return model_blob_table[slot].length;
+    }
+
+    /** {@code c.a:([II)I} — {@code model_channel_c_bound}: blob {@code i}'s length, -1 out of range. */
+    public static int model_channel_c_bound(int[] entity, int i) {
+        int slot = model_slot_index(entity);
+        if (slot != -1 && i >= 0 && i < model_blob_table[slot].length) {
+            return model_blob_table[slot][i].length;
+        }
+        return -1;
+    }
+
+    /** {@code c.g:([II)I} — {@code model_channel_c}: the bounded group-C value at offset a_count + b_count + i. */
+    public static int model_channel_c(int[] entity, int i) {
+        int value;
+        if (model_slot_index(entity) == -1) {
+            return -1;
+        }
+        int count = model_channel_c_count(entity);
+        if ((i >= 0 || i < count)
+                && (value =
+                                model_channel_get(
+                                        entity,
+                                        model_channel_a_count(entity)
+                                                + model_channel_b_count(entity)
+                                                + i))
+                        >= 0
+                && value < model_channel_c_bound(entity, i)) {
+            return value;
+        }
+        return -1;
+    }
+
+    /** {@code c.b:([III)V} — {@code set_model_channel_a}: bounded group-A write (the retail always-true disjunction; the value is unchecked). */
+    public static void set_model_channel_a(int[] entity, int channel, int value) {
+        if (model_slot_index(entity) == -1) {
+            return;
+        }
+        int count = model_channel_a_count(entity);
+        if (channel >= 0 || channel < count) {
+            model_channel_set(entity, channel, value);
+        }
+    }
+
+    /** {@code c.d:([III)V} — {@code set_model_channel_b}: fully-bounded group-B write at offset a_count + channel. */
+    public static void set_model_channel_b(int[] entity, int channel, int value) {
+        if (model_slot_index(entity) == -1) {
+            return;
+        }
+        int count = model_channel_b_count(entity);
+        if (channel < 0 || channel >= count) {
+            return;
+        }
+        int bound = model_channel_b_bound(entity, channel);
+        if (value < 0 || value >= bound) {
+            return;
+        }
+        model_channel_set(entity, model_channel_a_count(entity) + channel, value);
+    }
+
+    /** {@code c.a:([III)V} — {@code set_model_channel_c}: fully-bounded group-C write at offset a_count + b_count + channel. */
+    public static void set_model_channel_c(int[] entity, int channel, int value) {
+        if (model_slot_index(entity) == -1) {
+            return;
+        }
+        int count = model_channel_c_count(entity);
+        if (channel < 0 || channel >= count) {
+            return;
+        }
+        int bound = model_channel_c_bound(entity, channel);
+        if (value < 0 || value >= bound) {
+            return;
+        }
+        model_channel_set(entity, model_channel_a_count(entity) + model_channel_b_count(entity) + channel, value);
+    }
+
+    /** {@code c.a:[[[[[S} — {@code mascot_anchor_table}: the derived per-frame anchor/bbox runs (f191a). */
+    public static short[][][][][] mascot_anchor_table;
+
+    /** {@code c.s:()V} — {@code alloc_model_slots}: (re)allocate the ten parallel 8-slot model tables. */
+    public static void alloc_model_slots() {
+        model_part_streams = new byte[8][][][];
+        model_page_images = new Image[8][][];
+        model_region_tables = new byte[8][][];
+        model_part_attach = new byte[8][][][];
+        model_image_bytes = new byte[8][][];
+        model_frame_meta = new short[8][];
+        model_int_matrices = new int[8][][][];
+        model_channel_bounds = new byte[8][];
+        model_blob_table = new byte[8][][];
+        mascot_anchor_table = new short[8][][][][];
     }
 
     /**
-     * {@code c.a:([IZ)Z} — {@code advance_model_anim}: step the entity's model
-     * animation one tick; true when the stream completed. NOT YET RECOVERED.
+     * {@code c.d:([II)V} — {@code set_model}: bind the entity to model slot
+     * {@code slot} (lazy-loading the .mdl on first use) and stamp col-7 high; a
+     * no-op off-model or out of the 8-slot range.
+     */
+    public static void set_model(int[] entity, int slot) {
+        if ((entity[3] & 0x4) != 0 && slot >= 0 && slot < 8) {
+            if (model_part_streams[slot] == null) {
+                load_model(slot);
+            }
+            entity[7] = entity[7] & 0xFFFF;
+            entity[7] = entity[7] | (short) slot << 16 & 0xFFFF0000;
+        }
+    }
+
+    /** {@code c.c:(I)V} — {@code load_model}: decode /0NN.mdl into the slot's parallel tables. NOT YET RECOVERED. */
+    public static void load_model(int slot) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)V");
+    }
+
+    /**
+     * {@code c.f:([II)V} — {@code set_anim}: switch a model character to part
+     * {@code part} — reset the anim time and stream index, then set the part; a
+     * no-op off-model or when already on it.
+     */
+    public static void set_anim(int[] entity, int part) {
+        if ((entity[3] & 0x4) == 0 || p_field(entity) == part) {
+            return;
+        }
+        set_model_anim_time(entity, 0);
+        set_model_stream_index(entity, 0);
+        set_model_part(entity, part);
+    }
+
+    /**
+     * {@code c.a:([IZ)Z} — {@code advance_model_anim}: bump the model anim time
+     * and walk the current part's 5-byte frame stream until the accumulated
+     * durations pass it, re-stamping the stream-entry index; true when the
+     * stream ended this tick ({@code loop} wraps the counters); true immediately
+     * off-model / out of slots / unloaded / part out of 0..16.
      */
     public static boolean advance_model_anim(int[] entity, boolean loop) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)Z");
+        boolean ended = false;
+        int time = model_anim_time(entity);
+        int part = p_field(entity);
+        int slot = model_slot_index(entity);
+        if (slot < 0 || slot >= 8 || model_part_streams[slot] == null || part < 0 || part >= 17) {
+            return true;
+        }
+        int frame_raw = model_frame_index(entity);
+        int frame = frame_raw;
+        if (frame_raw == -1 || frame >= model_part_streams[slot].length) {
+            frame = 0;
+        }
+        int new_time = time + 1;
+        int stream_entry = 0;
+        int cursor = 0;
+        int accumulated = model_part_streams[slot][frame][part][0];
+        while (accumulated < new_time) {
+            cursor += 5;
+            if (cursor >= model_part_streams[slot][frame][part].length) {
+                if (loop) {
+                    new_time = 1;
+                    stream_entry = 0;
+                }
+                ended = true;
+                break;
+            }
+            accumulated += model_part_streams[slot][frame][part][cursor];
+            stream_entry++;
+        }
+        set_model_anim_time(entity, new_time);
+        set_model_stream_index(entity, stream_entry);
+        return ended;
     }
 
-    /** {@code c.p:([I)I} — {@code p_field}: the entity's current animation part. NOT YET RECOVERED. */
+    /**
+     * {@code c.p:([I)I} — {@code p_field}: the entity's world-object state id
+     * (col-6 low half) when it carries the 0x4 def-linked flag and the id is in
+     * 0..17, else -1.
+     */
     public static int p_field(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:([I)I");
+        if ((entity[3] & 0x4) != 0) {
+            short id = (short) (entity[6] & 0xFFFF);
+            if (id >= 0 && id <= 17) {
+                return id;
+            }
+        }
+        return -1;
     }
 
-    /** {@code c.f:(I)I} — {@code level_xp_threshold}. NOT YET RECOVERED. */
+    /** {@code c.f:(I)I} — {@code level_xp_threshold}: {@code level*level*60}, -1 past 30. */
     public static int level_xp_threshold(int level) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(I)I");
+        if (level >= 30) {
+            return -1;
+        }
+        return level * level * 60;
     }
 
-    /** {@code c.g:(I)I} — {@code msqrt}: the integer square root. NOT YET RECOVERED. */
+    /**
+     * {@code c.B:[I} — {@code magnitude_lut}: the 256-entry square-root seed table
+     * {@code msqrt} windows into ({@code B[i] = round(sqrt(i) * 16)} at build).
+     */
+    public static int[] magnitude_lut;
+
+    /**
+     * {@code c.g:(I)I} — {@code msqrt}: the integer square root via the 256-entry
+     * {@code magnitude_lut}, with one or two Newton refinements for larger inputs
+     * (each band picks a LUT window and shift; -1 for negative input).
+     */
     public static int msqrt(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)I");
+        if (n < 65536) {
+            if (n < 256) {
+                if (n >= 0) {
+                    return magnitude_lut[n] >> 4;
+                }
+                return -1;
+            }
+            int est;
+            if (n >= 4096) {
+                est = n >= 16384 ? magnitude_lut[n >> 8] + 1 : (magnitude_lut[n >> 6] >> 1) + 1;
+            } else {
+                est = n >= 1024 ? (magnitude_lut[n >> 4] >> 2) + 1 : (magnitude_lut[n >> 2] >> 3) + 1;
+            }
+            return est * est > n ? est - 1 : est;
+        }
+        if (n < 16777216) {
+            int seed;
+            if (n >= 1048576) {
+                seed = n >= 4194304 ? magnitude_lut[n >> 16] << 4 : magnitude_lut[n >> 14] << 3;
+            } else {
+                seed = n >= 262144 ? magnitude_lut[n >> 12] << 2 : magnitude_lut[n >> 10] << 1;
+            }
+            int est = seed + 1 + n / seed >> 1;
+            return est * est > n ? est - 1 : est;
+        }
+        int seed;
+        if (n >= 268435456) {
+            seed = n >= 1073741824 ? magnitude_lut[n >> 24] << 8 : magnitude_lut[n >> 22] << 7;
+        } else {
+            seed = n >= 67108864 ? magnitude_lut[n >> 20] << 6 : magnitude_lut[n >> 18] << 5;
+        }
+        int est = seed + 1 + n / seed >> 1;
+        int est2 = est + 1 + n / est >> 1;
+        return est2 * est2 > n ? est2 - 1 : est2;
     }
 
-    /** {@code c.a:()[I} — {@code equipped_weapon}: the wielded item's def row, or null. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:()[I} — {@code equipped_weapon}: the player's equipped weapon slot
+     * ({@code inventory[0][player_state[42]]}), or null when none is wielded or the
+     * slot was vacated (col 4 == -1).
+     */
     public static int[] equipped_weapon() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()[I");
+        int slot = player_state[42];
+        if (slot == -1 || inventory[0][slot][4] == -1) {
+            return null;
+        }
+        return inventory[0][slot];
     }
 
     /** {@code c.l:([I)I} — {@code weapon_class}: {@code def_e} col 15; 5 (fists) unarmed. */
@@ -7610,13 +8755,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         effect_cursor %= 8;
     }
 
+    /** {@code c.a:[B} — {@code mascot_part_remap}: the {@code full}-mode part remap ({@code -1} keeps the part). */
+    public static byte[] mascot_part_remap = {4, 5, 6, 7, -1, -1, -1, -1, 4, 5, 6, 7, 4, 5, 6, 7, 4};
+
+    /** {@code c.a:[S} — {@code mascot_anchor_scratch}: the shared anchor out scratch (f198a). */
+    public static short[] mascot_anchor_scratch = new short[4];
+
     /**
      * {@code c.a:([IZ)[S} — {@code mascot_frame_anchor} (jadx {@code m96a}): the
-     * Mascot frame-table anchor walk for a MODEL entity (the effect height and
-     * probe-marker reads). NOT YET RECOVERED.
+     * entity's current Mascot frame box {@code [minX, minY, maxX, maxY]} into the
+     * shared scratch from the derived anchor table; null for a non-model row
+     * (scratch zeroed) or an unloaded slot; {@code full} remaps the part and
+     * pins the run index to 0; out-of-range frame/state clamp to 0.
      */
     public static short[] mascot_frame_anchor(int[] entity, boolean full) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)[S");
+        if ((entity[3] & 0x4) == 0) {
+            mascot_anchor_scratch[0] = 0;
+            mascot_anchor_scratch[1] = 0;
+            mascot_anchor_scratch[2] = 0;
+            mascot_anchor_scratch[3] = 0;
+            return null;
+        }
+        int slot = model_slot_index(entity);
+        if (slot == -1 || model_page_images[slot] == null) {
+            return null;
+        }
+        int frame = model_frame_index(entity);
+        int state = model_state_index(entity);
+        int part = p_field(entity);
+        int run = model_stream_index(entity);
+        if (full) {
+            if (mascot_part_remap[part] != -1) {
+                part = mascot_part_remap[part];
+            }
+            run = 0;
+        }
+        if (frame < 0 || frame >= mascot_anchor_table[slot].length) {
+            frame = 0;
+        }
+        if (state < 0 || state >= mascot_anchor_table[slot][frame].length) {
+            state = 0;
+        }
+        for (int i = 0; i < 4; i++) {
+            mascot_anchor_scratch[i] = mascot_anchor_table[slot][frame][state][part][run * 4 + i];
+        }
+        return mascot_anchor_scratch;
     }
 
     /** {@code c.X:()V} — {@code update_player_pose}. NOT YET RECOVERED. */
@@ -8725,9 +9908,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
 
 
-    /** {@code c.f:(II)Z} — {@code tile_walkable}. NOT YET RECOVERED. */
+    /**
+     * {@code c.f:(II)Z} — {@code tile_walkable}: in bounds, the walkable bit
+     * (0x8000) set, and not the void tile (low byte 255).
+     */
     public static boolean tile_walkable(int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)Z");
+        return x >= 0
+                && y >= 0
+                && y < World.tile_map.length
+                && x < World.tile_map[y].length
+                && (World.tile_map[y][x] & 0x8000) != 0
+                && (World.tile_map[y][x] & 255) != 255;
     }
 
     /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */

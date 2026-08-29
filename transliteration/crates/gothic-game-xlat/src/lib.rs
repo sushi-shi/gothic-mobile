@@ -62,6 +62,7 @@ pub mod stubs;
 pub mod text;
 pub mod world;
 pub mod world_paint;
+pub mod worldgen;
 
 pub use class_init::class_init_all;
 pub use game::Game;

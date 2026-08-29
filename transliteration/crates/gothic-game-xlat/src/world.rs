@@ -50,18 +50,7 @@ use crate::jio::ByteSource;
 use crate::shell_random::{random_below, random_in_range};
 use gothic_jvm::{ishl, ishr, java_div, java_rem, Clock, JavaError};
 
-/// A recorded boundary: a translated method whose deep callees pull in the `c`
-/// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — deep `c` simulation / procedural generator (increment 4+); \
-             the d-pack parse surface it fronts is ported and oracle-verified"
-        ))
-    };
-}
+// The world boundary! macro retired batch 9 — the generator pair is ported.
 
 const MASK_HI: i32 = 0xFFFF0000u32 as i32;
 
@@ -643,7 +632,7 @@ pub fn read_map_section(
 /// `c.a:([[I)V` (jadx `m55a`) — `clear_placement_table`. Resets each row's id
 /// columns 0 and 4 to -1 across the whole table (the reserved-tail rows included),
 /// the seed the object/item/marker/category parsers apply before writing rows.
-fn clear_placement_table(table: &mut [Vec<i32>]) {
+pub(crate) fn clear_placement_table(table: &mut [Vec<i32>]) {
     for row in table.iter_mut() {
         row[4] = -1;
         row[0] = -1;
@@ -656,7 +645,7 @@ fn clear_placement_table(table: &mut [Vec<i32>]) {
 /// Bumps `a.J` (`tally_j`) once. Divisors 5/20 are nonzero constants (plain `/`
 /// matches Java integer division; no `i32::MIN / -1` case). R8 shape
 /// `[iand,idiv,idiv,ishr,iadd,ishr,iadd,iadd,ishr,iadd,iadd,ishr,iadd,iadd,iadd]`.
-fn creature_init(g: &mut Game, i2: usize) -> i32 {
+pub(crate) fn creature_init(g: &mut Game, i2: usize) -> i32 {
     let d = g.canvas.npc_entities[i2][11] as usize; // def index
     if (g.canvas.npc_defs[d][13] & 0x800) == 0 {
         return 0;
@@ -1109,7 +1098,7 @@ fn roll_placement_loot(g: &mut Game, row: &mut [i32]) {
 /// slots (cols 6/7), copies the linked def's col-10 datum into col 8 when the row
 /// links a `def_e`/`def_p` table (flag bit 64/128, via [`entity_descriptor`]), and — when
 /// the record's generate flag `z2` is set — rolls its loot ([`roll_placement_loot`]).
-fn apply_placement_category_def(g: &mut Game, i2: i32, z2: bool, row: &mut [i32]) {
+pub(crate) fn apply_placement_category_def(g: &mut Game, i2: i32, z2: bool, row: &mut [i32]) {
     row[4] = i2;
     row[6] = -1;
     row[7] = -1;
@@ -1192,7 +1181,7 @@ pub fn read_placement_category(
 
 /// `c.h:(I)I` (jadx `m114h`) — `random_door_mask`. Accumulates `i2` independent
 /// coin flips (`HG.e(2) == 1`) into a bitmask (`i2 <= 0` → 0). Pure — RNG only.
-fn random_door_mask(g: &mut Game, i2: i32) -> i32 {
+pub(crate) fn random_door_mask(g: &mut Game, i2: i32) -> i32 {
     let mut mask = 0i32;
     for i4 in 0..i2 {
         if random_below(g, 2) == 1 {
@@ -2871,6 +2860,21 @@ fn segment_clip(i2: i32, i3: i32, i4in: i32, i5in: i32, iarr: &[i32], out: &mut 
     z4
 }
 
+/// `a.a:(IIIII[I)I` — `los_clear_default`: the non-scanning forwarder to
+/// [`los_clear`] (`z2 = false` — passable object-defs are NOT skipped). The one
+/// retail caller is the NPC move's pathfinding gate ([`move_toward_target`]).
+pub(crate) fn los_clear_default(
+    g: &mut Game,
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+    i6: i32,
+    out: &mut [i32; 2],
+) -> i32 {
+    los_clear(g, i2, i3, i4, i5, i6, out, false)
+}
+
 /// `a.a:(IIIII[IZ)I` — the path-clearance raycast from `(i2,i3)` toward `(i4,i5)`
 /// (fixed-point) with entity mask `i6`. Sweeps the four axis directions, clamping the
 /// reach at the first unwalkable tile ([`tile_walkable`]) and setting the wall flag,
@@ -3043,13 +3047,17 @@ fn facing(i2: i32, i3: i32) -> i32 {
     }
 }
 
-/// `c.r:([I)I` — `vec_magnitude`, the length of a 2-D fixed-point vector via
-/// [`msqrt`] (`c.m58g`). The squared sum is a `long`; when it overflows `int` the
-/// value is pre-scaled `>> 8` and the root re-scaled `<< 4` (`z2`), exactly as Java.
-/// R8: the `i32` narrowings and `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
-/// Only the 2-D case is reached from the NPC move (`f171y` is length 2); the 3-D `c.t`
-/// overload is a separate, unreached caller.
-pub(crate) fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
+/// `c.r:([I)I` — `vec_magnitude`, the length of a fixed-point vector via [`msqrt`]
+/// (`c.m58g`). A vector longer than 2 components forwards to the 3-D overload
+/// ([`vec_magnitude_3d`], `c.t` — the retail mutual recursion, kept so the pair
+/// stays structurally faithful; every live caller passes length 2). The squared
+/// sum is a `long`; when it overflows `int` the value is pre-scaled `>> 8` and the
+/// root re-scaled `<< 4` (`z2`), exactly as Java. R8: the `i32` narrowings and
+/// `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
+pub(crate) fn vec_magnitude(g: &Game, v: &[i32]) -> i32 {
+    if v.len() > 2 {
+        return vec_magnitude_3d(g, v);
+    }
     let j2 = v[0] as i64;
     let j3 = v[1] as i64;
     let j4 = j2 * j2 + j3 * j3;
@@ -3066,11 +3074,38 @@ pub(crate) fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
     m
 }
 
+/// `c.t:([I)I` — `vec_magnitude_3d`, the 3-D companion of [`vec_magnitude`]
+/// (G-33: the ledger had this pair misnamed `entity_tile_y`). A vector of 2 or
+/// fewer components forwards back to `c.r`; otherwise the three-square sum with
+/// the `>> 10` overflow pre-scale and `<< 5` root re-scale. Reached (structurally)
+/// only through `vec_magnitude`'s length branch — retail links the pair the same
+/// way, and no live vector exceeds length 2.
+pub(crate) fn vec_magnitude_3d(g: &Game, v: &[i32]) -> i32 {
+    if v.len() <= 2 {
+        return vec_magnitude(g, v);
+    }
+    let j2 = v[0] as i64;
+    let j3 = v[1] as i64;
+    let j4 = v[2] as i64;
+    let j5 = j2 * j2 + j3 * j3 + j4 * j4;
+    let mut i2 = j5 as i32;
+    let mut z2 = false;
+    if j5 != i2 as i64 {
+        i2 = ((j5 + 512) >> 10) as i32;
+        z2 = true;
+    }
+    let mut m = msqrt(g, i2);
+    if z2 {
+        m = m.wrapping_shl(5);
+    }
+    m
+}
+
 /// `c.m56a:([I[I)V` — `normalize_vec`: the unit vector of `v` scaled by 256
 /// (`(component << 8) / magnitude`), or the zero vector when the magnitude is 0.
 /// R8: `java_div` by the non-negative magnitude (guarded `!= 0`, so never traps).
 fn normalize_vec(g: &Game, v: [i32; 2]) -> [i32; 2] {
-    let r = vec_magnitude(g, v);
+    let r = vec_magnitude(g, &v);
     if r != 0 {
         [
             gothic_jvm::java_div(v[0].wrapping_shl(8), r).unwrap(),
@@ -3649,7 +3684,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm
     // A patrol follower (col13 & 0x40) SKIPS the los gate — it walks its path.
     let mut f173e = [0i32; 2];
     if (g.canvas.npc_entities[i2][13] & 64) == 0
-        && los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2
+        && los_clear_default(g, i8, i9, i10, i11, 4128, &mut f173e) != -2
     {
         m80g(g, i2, clock);
         return;
@@ -4687,8 +4722,50 @@ fn build_npc_states(g: &mut Game) {
 pub(crate) fn build_npc_states_for_test(g: &mut Game) {
     build_npc_states(g);
 }
-/// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
-fn build_region_track(_g: &mut Game) {}
+/// `a.l:()V` — `request_level_sprites` (batch 9; nee the "region track"
+/// collapse-era guess): mark every sprite page this level needs into the sprite
+/// request set (`mark_sprite_request`, `c.g:(II)V`): the level-origin tile pages
+/// (both halves of `a.N`), each exit's `def_w` door sprite and its highlight twin
+/// (`(id - 8) + 185`), then every row of the six def tables — retail stages them
+/// through the `a.c:[[[I` alias array (`c[0..5] = c.f113e/f114p/h/r/u/f117c`);
+/// under R4 the six tables are iterated directly (the aliases carry no state).
+/// R8: the col-1 lo/hi split is the `(short)` pair.
+fn build_region_track(g: &mut Game) {
+    let n = g.world.level_origin;
+    crate::sprite::mark_sprite_request(g, (n & 0xFFFF) as i16 as i32, 0);
+    crate::sprite::mark_sprite_request(g, ((n & MASK_HI) >> 16) as i16 as i32, 0);
+    for i2 in 0..g.canvas.placement_exits.len() {
+        let id = g.canvas.placement_exits[i2][4] as usize;
+        let sprite = g.canvas.def_w[id][1];
+        crate::sprite::mark_sprite_request(g, sprite, 0);
+        crate::sprite::mark_sprite_request(g, (sprite - 8) + 185, 0);
+    }
+    for t in 0..6usize {
+        let rows = match t {
+            0 => g.canvas.def_e.len(),
+            1 => g.canvas.def_p.len(),
+            2 => g.canvas.def_h.len(),
+            3 => g.canvas.def_r.len(),
+            4 => g.canvas.def_u.len(),
+            _ => g.canvas.def_c.len(),
+        };
+        for i4 in 0..rows {
+            let v = match t {
+                0 => g.canvas.def_e[i4][1],
+                1 => g.canvas.def_p[i4][1],
+                2 => g.canvas.def_h[i4][1],
+                3 => g.canvas.def_r[i4][1],
+                4 => g.canvas.def_u[i4][1],
+                _ => g.canvas.def_c[i4][1],
+            };
+            crate::sprite::mark_sprite_request(
+                g,
+                (v & 0xFFFF) as i16 as i32,
+                ((v & MASK_HI) >> 16) as i16 as i32,
+            );
+        }
+    }
+}
 /// `c.a:(ZII)V` — `load_flagged_sprites`: the staged sprite load, now the real
 /// ported pass (the collapse is retired — the marked pages load during the
 /// build exactly as retail, restoring the invariant the tile painter's G-13
@@ -4696,8 +4773,46 @@ fn build_region_track(_g: &mut Game) {}
 fn build_render_progress(g: &mut Game) {
     crate::sprite::load_flagged_sprites(g, true, 50, 75); // c.a(true, 50, 75)
 }
-/// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
-fn build_particles(_g: &mut Game) {}
+/// `c.m:()V` — `build_info_plate_layout` (batch 9; nee the "particle-FX"
+/// collapse-era guess): the overworld location-banner plate — resolve the banner
+/// text (`localized_text(315)` into `location_banner`), read the plate sprite
+/// metrics (sprites 155/152 loaded default), pick the wide or narrow layout by
+/// the banner width vs the screen, set `hud_top_margin` (`f252u`), and arm the
+/// region-11 scroll bounds + font slot 11. R8: the `(byte)` glyph height, the
+/// shifts, and the width compare are verbatim.
+fn build_particles(g: &mut Game) {
+    let mut s2 = 0i32;
+    let mut s3 = 0i32;
+    let mut s4 = 0i32;
+    let banner = crate::shell_localization::localized_text(g, 315); // f251d = HG.m9a(315)
+    g.canvas.location_banner = Some(banner.clone());
+    if crate::sprite::load_sprite_frame_default(g, 155)
+        && crate::sprite::load_sprite_frame_default(g, 152)
+    {
+        s2 = g.canvas.sprite_meta[1705] as i32;
+        s3 = g.canvas.sprite_meta[1672] as i32;
+        s4 = g.canvas.sprite_meta[1673] as i32;
+    }
+    let s5 = if s2 > s3 { s2 } else { s3 };
+    let mut s6 = ((gothic_jvm::ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32;
+    let font2 = g.canvas.fonts[2].expect("fonts[2] populated (HG.m2a / injected)");
+    let (i2, i3);
+    if font2.string_width(&banner) >= g.canvas.screen_width - ((4 + s5) << 1) {
+        i2 = 4;
+        i3 = 4 + s4;
+        g.canvas.hud_top_margin = s6 + (s4 << 1) + 8; // f252u = s6 + (s4 << 1) + 8
+    } else {
+        i2 = 4 + s5;
+        i3 = 4;
+        if s6 < s4 {
+            s6 = s4;
+        }
+        g.canvas.hud_top_margin = s6 + 8;
+    }
+    let w = g.canvas.screen_width - (i2 << 1);
+    crate::canvas::set_scroll_region_bounds(g, 11, i2, i3, w, s6, 156);
+    crate::canvas::set_font_slot(g, 11, -2, 0);
+}
 /// `c.R:()V` — `init_quickslot_layout` (batch 6; nee the placeholder
 /// build_projectiles): alloc the 16-short cell position table and compute the
 /// quickslot layout.
@@ -4767,8 +4882,27 @@ pub(crate) fn build_quickslot_layout(g: &mut Game) {
     crate::canvas::set_scroll_region_bounds(g, 5, cx, cy, cw, ch, 156);
     crate::canvas::set_font_slot(g, 5, -2, 0);
 }
-/// `c.v:()V` — active-spell table init. Collapsed (sim).
-fn build_spells(_g: &mut Game) {}
+/// `c.v:()V` — `build_prompt_layout` (batch 9; nee the "active-spell"
+/// collapse-era guess): reset the interaction probe (`interaction_target_id` /
+/// `pick_object_kind` = -1, `tooltip_text` = "") and arm the region-6
+/// interaction-prompt scroll bounds from the frame sprite metrics + the font-1
+/// glyph height, clamped above the bottom chrome. R8: the metric sums and the
+/// `l - (...)` clamps are verbatim.
+fn build_spells(g: &mut Game) {
+    g.canvas.interaction_target_id = -1; // ai = -1
+    g.canvas.pick_object_kind = -1; // f148b = -1
+    g.canvas.tooltip_text = Some(String::new()); // f150i = ""
+    let i2 = g.canvas.sprite_meta[1518] as i32 + g.canvas.sprite_meta[1386] as i32 + 5;
+    let i3 = ((gothic_jvm::ishr(g.canvas.font_metrics[1], 16) & 255) as i8) as i32 + 4 + 5;
+    let mut i4 = g.canvas.screen_height
+        - ((g.canvas.sprite_meta[1387] as i32 + g.canvas.sprite_meta[1607] as i32) - 7);
+    let i5 = (g.canvas.screen_width - 2 * i2) - 1;
+    let i6 = g.canvas.screen_height - (i3 + 5);
+    if i4 > i6 {
+        i4 = i6;
+    }
+    crate::canvas::set_scroll_region_bounds(g, 6, i2 + 4, i4 + 4, i5 - 8, i3, 532);
+}
 /// `c.q:()V` — `init_target_plate_layout` (batch 6; nee the placeholder
 /// build_scripts): run the target-plate layout.
 fn init_target_plate_layout(g: &mut Game) {
@@ -4817,9 +4951,17 @@ pub(crate) fn set_target_plate(g: &mut Game, npc: i32) {
         g.canvas.target_plate_fill = 0;
     }
 }
-/// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
-/// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
-fn center_camera(_g: &mut Game) {}
+/// `c.ad:()V` — `snap_camera_to_player`: centre the camera on the player's
+/// fixed-point anchor (`f166q/f167c = (w[4|5] * a.i >> 12) - (screen >> 1)`) and
+/// run one [`crate::canvas::update_camera`] step (`c.k`). The batch-9 port
+/// retires the render-camera collapse — the camera fields are live now.
+fn center_camera(g: &mut Game) {
+    g.canvas.camera_x = ((g.canvas.player_state[4].wrapping_mul(g.world.tile_w)) >> 12)
+        .wrapping_sub(g.canvas.screen_width >> 1);
+    g.canvas.camera_y = ((g.canvas.player_state[5].wrapping_mul(g.world.tile_w)) >> 12)
+        .wrapping_sub(g.canvas.screen_height >> 1);
+    crate::canvas::update_camera(g); // c.k()
+}
 /// `a.a:()I` (jadx `m46a`) — `first_occupied_q_slot`: the first of the
 /// interaction target's four `c.Q` container slots holding a positive count
 /// (via [`crate::canvas::resolve_container_slot_base`]), else -1. The shop open
@@ -5285,10 +5427,14 @@ fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32) {
     load_map_enqueue(g, n2, n3); // c.a(2,…); c.a(18,…) — boundary (tail hit first)
 }
 
-/// `c.o:()V` — rebuild the blob-event list `f237a` from `placement_blobs` (`f199b`)
-/// via a bytecode opcode walk. `f237a` is an unmodeled event Vector consumed only by
-/// the unported sim, and [`read_placement_blobs`] already parses the blob bytes
-/// byte-exactly, so this collapses to a no-op (D28).
+/// `c.o:()V` — `prefetch_dialogue_texts` (batch 9; nee "rebuild_blob_events"):
+/// walk the script blobs (`placement_blobs`, `f199b`) with the opcode-length
+/// switch, collect every dialogue text id (opcode 2's two packed ids et al.),
+/// and load their raw `.lng` bytes into the `text_cache` Hashtable (`f237a`)
+/// that [`crate::canvas::dialogue_text`] decodes from. The Rust models the cache
+/// as the eager pre-decoded `language_strings` table (the same D28 fold recorded
+/// on `dialogue_text` and `clear_text_cache`), so the prefetch is a modeled
+/// no-op — the strings it would stage are already decoded and identical.
 fn rebuild_blob_events(_g: &mut Game) {}
 
 /// `a.a:()V` — reset the World's tile-navigation / collision scratch caches
@@ -5296,10 +5442,18 @@ fn rebuild_blob_events(_g: &mut Game) {}
 /// target is an unmodeled pathfinding/collision cache, so this is the collapsed
 /// no-op (D28) — no modeled state changes; the trailing `System.gc()` is a no-op
 /// (D7). Runs first in `load_map`.
-fn reset_world_nav_caches(g: &mut Game) {
-    // f91j = f92i = f93m = f94g = null — the wilderness-party tables (modeled
-    // batch 8); the rest of the targets (f72a/f73b/f74e/w/f75a/f76b) stay the
-    // unmodeled pathfinding/collision caches (D28). System.gc() is a no-op (D7).
+pub(crate) fn reset_world_nav_caches(g: &mut Game) {
+    // Batch 9 completes the body: ALL ten targets are modeled now — the
+    // generator grids/scratch (f72a/f73b/f74e/w), the d-pack templates
+    // (f75a/f76b — the next wilderness re-preloads them), and the
+    // wilderness-party tables (f91j/f92i/f93m/f94g). The old "unmodeled nav
+    // caches" D28 note retires. System.gc() is a no-op (D7).
+    g.world.gen_cells = Vec::new();
+    g.world.gen_cells_swap = Vec::new();
+    g.world.gen_tiles = Vec::new();
+    g.world.gen_pick_scratch = Vec::new();
+    g.world.template_grids = Vec::new();
+    g.world.template_exits = Vec::new();
     g.world.party_kinds = Vec::new();
     g.world.party_group_sizes = Vec::new();
     g.world.party_candidate_counts = Vec::new();
@@ -5317,7 +5471,7 @@ fn reset_world_nav_caches(g: &mut Game) {
 /// (`party_group_sizes`) = `w[18]*5 / (avgCol5 + 1) + 1` clamped 3..6.
 /// R8: `wrapping_*` + [`java_div`]; the leading `System.gc()` is a no-op (D7).
 #[allow(clippy::manual_clamp)] // the retail two-if 3..6 clamp kept verbatim
-pub(crate) fn roll_wilderness_party(g: &mut Game) {
+pub fn roll_wilderness_party(g: &mut Game) {
     let n = g.canvas.npc_defs.len();
     g.world.party_kinds = vec![0i32; n]; // f91j = new int[f112a.length]
     g.world.party_group_sizes = vec![0i32; n]; // f92i
@@ -5551,20 +5705,8 @@ fn clear_text_cache(_g: &mut Game) {}
 /// them (rather than guessing the sim, R10) lets the load task finish.
 fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {}
 
-/// `a.a:(III)Z` — `try_load_map`. RECORDED BOUNDARY: this is the PROCEDURAL MAP
-/// GENERATOR (`c.l`, `a.a(L,I)`, `a.c()/a.j()/a.d()/a.k()/a.h()/…`); it never
-/// opens the `"d"` pack. Reached only by `b.run`'s saved-spawn branch. Deferred to
-/// a later increment; retires the `stubs::try_load_map` panic-stub in place.
-pub fn try_load_map(_g: &mut Game, _n: i32, _n2: i32, _n3: i32) -> bool {
-    boundary!("a.try_load_map (procedural map generator)")
-}
-
-/// `a.a:(I)Z` — `map_exists`. RECORDED BOUNDARY: opens `"d"`, then preloads every
-/// map section at index >= 53 into `a.a`/`a.b`, calling `a.q()` (which resets a
-/// dozen `c.*` tables) each pass. Deferred to increment 4.
-pub fn map_exists(_g: &mut Game, _n: i32) -> bool {
-    boundary!("a.map_exists")
-}
+// try_load_map / map_exists — the procedural overworld generator, PORTED batch 9
+// into [`crate::worldgen`] (the boundary pair retired).
 
 #[cfg(test)]
 mod tests {
@@ -6429,18 +6571,27 @@ mod tests {
     #[test]
     fn build_level_constructs_world_and_completes() {
         // A live build_level runs the terrain builders (c.V + the c.n/c.T/c.j
-        // tables), the entity table, and now the finish_build_level tail (the deep
-        // builders collapsed to no-ops, D29) — so it RETURNS, driving progress to
-        // 100 and setting the region-music zone from the level origin.
+        // tables), the entity table, and now the finish_build_level tail — including
+        // the newly-live sprite/layout builders a.l (build_region_track), c.m
+        // (build_particles) and c.v (build_spells) — so it RETURNS, driving progress
+        // to 100 and setting the region-music zone from the level origin.
         let mut g = setup_small_world();
         g.world.tile_map = vec![vec![0i32; 4]; 4]; // 4x4 floor grid for c.V
         g.world.rebuild_tiles = false; // c.S stays null -> occupancy early-returns
                                        // The boot state c.r() (compute_conversation_region, wired by G-7) reads:
                                        // the sprite-meta table with non-zero divisor slots, as load_master_data
-                                       // guarantees on the real path.
-        g.canvas.sprite_meta = vec![0i16; 1624];
+                                       // guarantees on the real path. Sized for the full 273 sprites x 11 shorts
+                                       // so build_region_track's marked pages (and the c.m/c.v layout reads at
+                                       // 1518/1607/1672/1705) index in bounds, as the real atlas guarantees.
+        g.canvas.sprite_meta = vec![0i16; 273 * 11];
         g.canvas.sprite_meta[1622] = 1;
         g.canvas.sprite_meta[1623] = 1;
+        // The def_w door-sprite table build_region_track (a.l) reads for each exit
+        // (def_w[placement_exits[i][4]][1]); the def-reader fills it on the real path.
+        g.canvas.def_w = vec![vec![0i32; 2]];
+        // fonts[2] is the plate-banner font build_particles measures with; the atlas
+        // font build populates the slot on the real path.
+        g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
         // Boot-state request table (init_sprite_atlas allocates it): the now-real
         // load_flagged_sprites pass (c.a(true,50,75)) walks it during the build.
         g.canvas.sprite_load_flags = vec![0i32; 273];
@@ -6450,7 +6601,7 @@ mod tests {
         g.canvas.sprite_regions = vec![None; 273];
         g.canvas.sprite_regions[126] = Some(vec![0i16; 7]);
         g.canvas.sprite_regions[150] = Some(vec![0i16; 7]);
-        if g.canvas.font_metrics.len() < 2 {
+        if g.canvas.font_metrics.len() < 3 {
             g.canvas.font_metrics = vec![0i32; 3];
         }
         g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5

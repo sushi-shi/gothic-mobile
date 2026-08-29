@@ -435,6 +435,70 @@ pub struct World {
     pub party_candidate_counts: Vec<i32>,
     /// `a.g: [[I` (jadx `f94g`) — the per-kind candidate def indices, shuffled.
     pub party_candidates: Vec<Vec<i32>>,
+
+    // --- the procedural overworld generator (`a.m45a` and friends, batch 9). ---
+    /// `a.a: [[B` (jadx `f72a`) — the generator's terrain-cell grid (`[y][x]`).
+    pub gen_cells: Vec<Vec<i8>>,
+    /// `a.b: [[B` (jadx `f73b`) — the automata's swap buffer.
+    pub gen_cells_swap: Vec<Vec<i8>>,
+    /// `a.e: [[I` (jadx `f74e`) — the BAKED tile grid the generator commits as the
+    /// live `tile_map` (`b = f74e`).
+    pub gen_tiles: Vec<Vec<i32>>,
+    /// `a.w: [I` — the generator's candidate/pick scratch list (town corners,
+    /// template anchors, creature scatter).
+    pub gen_pick_scratch: Vec<i32>,
+    /// `a.a: [[[I` (jadx `f75a`) — the preloaded wilderness TEMPLATE grids
+    /// (`map_exists` reads the `"d"` sections >= 53). `None` row = Java null.
+    pub template_grids: Vec<Option<Vec<Vec<i32>>>>,
+    /// `a.b: [[[I` (jadx `f76b`) — each template's parsed exit rows (saved
+    /// `c.f118x` per preload).
+    pub template_exits: Vec<Option<Vec<Vec<i32>>>>,
+    /// `a.x/a.o: I` (jadx `f77x`/`f78o`) — the river/road CENTER crossing tile.
+    pub gen_cross_x: i32,
+    /// See [`Self::gen_cross_x`].
+    pub gen_cross_y: i32,
+    /// `a.z/a.y: I` — the NORTH edge entry tile.
+    pub gen_north_x: i32,
+    /// See [`Self::gen_north_x`].
+    pub gen_north_y: i32,
+    /// `a.O/a.G: I` — the EAST edge entry tile.
+    pub gen_east_x: i32,
+    /// See [`Self::gen_east_x`].
+    pub gen_east_y: i32,
+    /// `a.f/a.H: I` (jadx `f79f`) — the SOUTH edge entry tile.
+    pub gen_south_x: i32,
+    /// See [`Self::gen_south_x`].
+    pub gen_south_y: i32,
+    /// `a.A/a.q: I` (jadx `f80q`) — the WEST edge entry tile.
+    pub gen_west_x: i32,
+    /// See [`Self::gen_west_x`].
+    pub gen_west_y: i32,
+    /// `a.v/a.M: I` (jadx `f81v`) — the generated map's player SPAWN tile.
+    pub gen_spawn_x: i32,
+    /// See [`Self::gen_spawn_x`].
+    pub gen_spawn_y: i32,
+    /// `a.m: I` — the generated exit-row count.
+    pub gen_exit_count: i32,
+    /// `a.f: [[I` (jadx `f82f`) — the exit-row build list `k()` fills before the
+    /// `c.f118x` commit. Empty = Java null.
+    pub gen_exit_rows: Vec<Vec<i32>>,
+    /// `a.k/a.g/a.u/a.t: I` (jadx `f83k`/`f84g`/`f85u`/`f86t`) — the placement-table
+    /// capacity counters the generator accumulates (cat0/cat1/objects/cat2).
+    pub gen_cap_cat0: i32,
+    /// See [`Self::gen_cap_cat0`].
+    pub gen_cap_cat1: i32,
+    /// See [`Self::gen_cap_cat0`].
+    pub gen_cap_objects: i32,
+    /// See [`Self::gen_cap_cat0`].
+    pub gen_cap_cat2: i32,
+    /// `a.C: I` — the town terrain id `d(I)` stamps (3/9/11 by kind).
+    pub gen_town_terrain: i32,
+    /// `a.w/a.h: I` (jadx `f87w`/`f88h`) — the chosen 10×10 town corner (-1 none).
+    pub gen_town_x: i32,
+    /// See [`Self::gen_town_x`].
+    pub gen_town_y: i32,
+    /// `a.D: I` — the creature-scatter cursor `b(Z)`/`m42a` share.
+    pub gen_scatter_cursor: i32,
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
 
@@ -516,12 +580,14 @@ pub struct World {
     pub rebuild_tiles: bool,
     /// `a.d: I` — the "departed level" fallback (get/set_departed_level).
     pub departed_level: i32,
-    /// `a.L: I` — generator grid width (32); used by `try_load_map` (boundary).
+    /// `a.L: I` — the generated grid width (32).
     pub gen_w: i32,
-    /// `a.I: I` — generator grid height (32); used by `try_load_map` (boundary).
+    /// `a.I: I` — the generated grid height (32).
     pub gen_h: i32,
-    /// `a.s: I` — the map id `try_load_map` is loading (boundary).
-    pub loading_map: i32,
+    /// `a.s: I` (jadx `f89s`) — the generated map's terrain KIND (`try_load_map`
+    /// stamps it; 2 selects the 435 return-label text). Nee `loading_map` (a
+    /// boundary-era misread; the bytecode stores the folded terrain kind).
+    pub gen_terrain_kind: i32,
     /// `a.e: I` (`<clinit>` init -1) — the DOOR-FACING override. The trigger-script
     /// facing opcode 46 writes it (the direction the player should face on arriving
     /// at the destination map); the next map's player-spawn `teleport_player`
@@ -625,6 +691,20 @@ pub struct GameCanvas {
     /// completion at the top of the tick and clears this flag (the `d.run`
     /// host-capability pattern, D6). Not a Java static — a behavioral host field.
     pub load_task_active: bool,
+    /// Host model of `c.a: Lb;` being non-null (the task object exists once the
+    /// first `new b()` configure ran). `render_frame`'s states 1/3 read it: before
+    /// any configure the boot paints the splash (state 1) or nothing (state 3)
+    /// instead of the progress render. Set by `configure_map_load` /
+    /// `configure_deferred_op` (the `new b()` collapse sites); never cleared, as
+    /// retail never nulls `c.a`. A behavioral host field (R4 companion).
+    pub load_task_constructed: bool,
+    /// Host model of `MIDlet.destroyApp(false)` (the ag case-4 / menu Exit arm):
+    /// the host reads it and quits. A behavioral host field (the D35 pattern).
+    pub app_destroy_requested: bool,
+    /// Host model of `platformRequest(url)` (the promo arm 5): the URL is stashed
+    /// for the host; the modeled return is `false` (no browser-forced exit), so
+    /// the arm falls to the menu — a reviewed host-capability decision.
+    pub platform_request_url: Option<String>,
 
     // --- player / entities / inventory / defs ---
     /// `c.w: [I` — the ~55-int player entity record.
@@ -812,6 +892,11 @@ pub struct GameCanvas {
     /// `[dx, dy, 0]`; written by `set_font_slot` (`c.f:(III)V`). Distinct from
     /// `c.g: [[I` (def_g) and `c.g: Ljava/lang/String;` (boot_about_text).
     pub font_offset_table: Vec<i16>,
+    /// `c.c: [S` — `marquee_direction` (jadx `f109c`, `new short[15]`): the
+    /// vertical-marquee direction cursor `draw_text_lines` stamps (0 idle /
+    /// 1 bounced-down / 2 bounced-up). Retail reads it nowhere — modeled
+    /// verbatim as the write-only owner (R7).
+    pub marquee_direction: Vec<i16>,
     /// `c.aC: I` — canvas width (`getWidth()` in the `c` constructor); read by the
     /// menu layout. Not set by `<clinit>` (0 default) — a host/test supplies it.
     pub screen_width: i32,
@@ -867,8 +952,21 @@ pub struct GameCanvas {
     /// `c.a: Z` (jadx `f135a`) — the cache "full redraw" flag; `alloc_camera_tile_buffer`
     /// sets it `true`, `refresh_tile_cache` clears it after the first full paint.
     pub cache_dirty_full: bool,
-    /// `c.b: Ljavax/microedition/lcdui/Image;` — splash/intro image.
-    pub splash_image: Option<Unmodeled>,
+    /// `c.b: Ljavax/microedition/lcdui/Image;` — the splash/intro slide image the
+    /// boot/intro slide-shows load from `/sNN.png` (batch 9: a real [`gothic_me::Image`];
+    /// the former `Unmodeled` handle).
+    pub splash_image: Option<gothic_me::Image>,
+    /// `c.as: I` — `slide_index`, the boot/intro slide cursor (also the splash
+    /// wash-palette selector `F[27 + as - 1]`). Batch 9 gives it its Rust home
+    /// (formerly a java-unpaired boot field).
+    pub slide_index: i32,
+    /// `c.f: J` — `slide_timer_ms`: the 3-second slide-advance stamp (0 = fire now).
+    pub slide_timer_ms: i64,
+    /// `c.c: J` — `boot_menu_at`: the 1-second post-load menu-handoff deadline
+    /// (-1 = unarmed).
+    pub boot_menu_at: i64,
+    /// `c.x: Z` — `slide_fallback_used`: the intro's one-shot sprite-159 fallback latch.
+    pub slide_fallback_used: bool,
     /// `c.b: [S` — 11 shorts per sprite.
     pub sprite_meta: Vec<i16>,
     /// `c.c: [[S` (jadx `f176c`) — the per-sprite frame-region table: 7 shorts per

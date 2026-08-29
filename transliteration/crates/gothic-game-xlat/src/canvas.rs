@@ -31,15 +31,7 @@ use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 use crate::world::iabs;
 
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — reaches the c simulation / sprite atlas (a later increment)"
-        ))
-    };
-}
+// The boundary! macro retired batch 9 — zero boundaries remain in the crate.
 
 /// `c.g:(I)V` — `set_state`. Set the current state id, then run the state-enter
 /// dispatch. Shape `[]`.
@@ -755,14 +747,99 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
 
 /// `c.ag:()V` — `update_by_state`. The run-loop state-update step. Dispatches on
 /// `game_state`: states 3/5 (and any other) are no-ops (Java `case 3: case 5:
-/// default: return`); the boot/intro slide-shows (1/2) and app-exit (4) reach deep
-/// host/boot sim and are recorded boundaries; **state 6 is the in-world step**
-/// ([`world_step`]).
+/// default: return`); the boot slide-show (1) advances the two `/s0N` slides on
+/// the 3-second timer (a load failure still advances — the bytecode's shared
+/// `as++` after the catch, a jadx mis-nest in the G-30 zone), spawns the deferred
+/// boot op after slide 2, and hands off to state 5 / menu 17 one second after the
+/// load hits 100%; the intro show (2) walks `/sNN` with the one-shot sprite-159
+/// fallback then menu 0; the app exit (4) raises the host destroy flag; **state 6
+/// is the in-world step** ([`world_step`]).
 pub fn update_by_state(g: &mut Game, clock: &dyn Clock) {
     match g.canvas.game_state {
-        1 => boundary!("ag case 1: boot slide-show (createImage /s0N.png; spawn the b.run thread)"),
-        2 => boundary!("ag case 2: intro slide-show (createImage /sNN.png)"),
-        4 => boundary!("ag case 4: destroyApp (app exit)"),
+        1 => {
+            let now = clock.current_time_millis();
+            if (now >= g.canvas.slide_timer_ms + 3000 || g.canvas.slide_timer_ms == 0)
+                && g.canvas.slide_index < 2
+            {
+                g.canvas.slide_timer_ms = now;
+                // try { b = Image.createImage("/s0" + as + ".png"); } catch {}
+                let path = format!("/s0{}.png", g.canvas.slide_index);
+                if let Some(bytes) = g.shell.resources.get(&path).cloned() {
+                    if let Ok(img) = gothic_me::create_image(&bytes) {
+                        g.canvas.splash_image = Some(img);
+                    }
+                }
+                // as++ — the bytecode advances on BOTH paths (the jadx break is
+                // the G-30-zone artifact).
+                g.canvas.slide_index += 1;
+                if g.canvas.slide_index == 2 {
+                    g.canvas.slide_timer_ms = 0;
+                    // f103a = new b(); f103a.a(HG.f54a, 1); new Thread(f103a).start();
+                    crate::level_load_task::configure_deferred_op(g, 1);
+                    g.canvas.load_task_active = true; // the host pump runs it next tick
+                    g.canvas.boot_menu_at = -1;
+                }
+            }
+            if !g.canvas.load_task_constructed || g.level_load_task.progress_percent < 100 {
+                return;
+            }
+            if g.canvas.boot_menu_at < 0 {
+                g.canvas.boot_menu_at = clock.current_time_millis() + 1000;
+            }
+            if g.canvas.boot_menu_at < clock.current_time_millis() {
+                set_state(g, 5, clock); // g(5)
+                g.shell.hud_overlay_active = true; // HG.l = true
+                crate::shell_menu::set_menu_state(g, 17); // HG.g(17)
+            }
+        }
+        2 => {
+            let now = clock.current_time_millis();
+            if now >= g.canvas.slide_timer_ms + 3000 || g.canvas.slide_timer_ms == 0 {
+                g.canvas.slide_timer_ms = now;
+                let path = if g.canvas.slide_index < 10 {
+                    format!("/s0{}.png", g.canvas.slide_index)
+                } else {
+                    format!("/s{}.png", g.canvas.slide_index)
+                };
+                let loaded = g
+                    .shell
+                    .resources
+                    .get(&path)
+                    .cloned()
+                    .and_then(|b| gothic_me::create_image(&b).ok());
+                match loaded {
+                    Some(img) => {
+                        g.canvas.splash_image = Some(img);
+                        g.canvas.slide_index += 1;
+                    }
+                    None => {
+                        // catch (Exception): the one-shot 159 fallback, then menu 0.
+                        if g.canvas.slide_fallback_used {
+                            g.canvas.splash_image = None;
+                            set_state(g, 5, clock);
+                            crate::shell_menu::set_menu_state(g, 0);
+                            g.shell.hud_overlay_active = true;
+                        } else {
+                            crate::sprite::load_sprite_frame_default(g, 159); // l(159)
+                                                                              // b = f177a[159][0] — the loading sprite as the slide.
+                            g.canvas.splash_image = g
+                                .canvas
+                                .sprite_frames
+                                .get(159)
+                                .and_then(|r| r.as_ref())
+                                .and_then(|r| r.first())
+                                .and_then(|s| s.clone());
+                            g.canvas.slide_fallback_used = true;
+                            g.canvas.slide_index += 1;
+                        }
+                    }
+                }
+            }
+        }
+        4 => {
+            // HG.f55a.destroyApp(false) — the host destroy flag (the D35 pattern).
+            g.canvas.app_destroy_requested = true;
+        }
         6 => world_step(g, clock),
         _ => {} // cases 3/5/default: return (no-op)
     }
@@ -1784,9 +1861,12 @@ pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
                                               // w[53] = (w[53] & -65536) | ((short)i1 & 65535);
                     g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
                     g.canvas.player_state[53] |= (i1 as i16 as i32) & 0xFFFF;
-                    i1 = 0;
-                    z4 = true;
                 }
+                // G-34: bytecode 132-135 — the fall-through target of `ifge 132`:
+                // the budget zero + touched flag run on BOTH paths, not only on
+                // underflow. The first 26-slot always consumes the whole budget.
+                i1 = 0;
+                z4 = true;
             } else if def6 == 27 {
                 i7 = g.canvas.inventory[2][i5 as usize][6].wrapping_sub(i2); // a[2][i5][6] - i2
                 if i7 < 0 {
@@ -1795,9 +1875,10 @@ pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
                     g.canvas.player_state[53] &= 0xFFFF;
                     g.canvas.player_state[53] |=
                         ishl(i2 as i16 as i32, 16) & (0xFFFF0000u32 as i32);
-                    i2 = 0;
-                    z3 = true;
                 }
+                // G-34: the same both-paths tail for the 27 half.
+                i2 = 0;
+                z3 = true;
             }
             if i7 > 0 {
                 // int i8 = ((short)a[2][i5][4] & 65535) | 131072; a(i8, i7);
@@ -2527,7 +2608,11 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                     // depends on the map currently loading (`a.s`).
                     let a85 = crate::shell_localization::localized_text(g, 85); // HG.a(85)
                     let a86 = crate::shell_localization::localized_text(g, 86); // HG.a(86)
-                    let hid = if g.world.loading_map == 2 { 435 } else { 436 }; // a.s == 2 ? 435 : 436
+                    let hid = if g.world.gen_terrain_kind == 2 {
+                        435
+                    } else {
+                        436
+                    }; // a.s == 2 ? 435 : 436
                     (format!("{a85} {a86}"), hid)
                 } else if w11 <= n4 {
                     let a84 = crate::shell_localization::localized_text(g, 84); // HG.a(84)
@@ -4331,7 +4416,7 @@ fn fly_spell_bolt(g: &mut Game, i: usize) -> bool {
         None => (g.canvas.table_v[i][9], g.canvas.table_v[i][10]),
     };
     let v = [i3.wrapping_sub(i5), i4.wrapping_sub(i6)];
-    if crate::world::vec_magnitude(g, v) <= 2048 {
+    if crate::world::vec_magnitude(g, &v) <= 2048 {
         return false;
     }
     let q = crate::world::normalize_step(g, v, 2048);
@@ -4412,7 +4497,7 @@ fn spell_direction(g: &Game, i: usize) -> [i32; 2] {
         d[0].wrapping_sub(g.canvas.table_v[i][4]),
         d[1].wrapping_sub(g.canvas.table_v[i][5]),
     ];
-    let r = crate::world::vec_magnitude(g, b);
+    let r = crate::world::vec_magnitude(g, &b);
     [
         gothic_jvm::java_div(b[0].wrapping_mul(2048), r.wrapping_add(1)).unwrap(),
         gothic_jvm::java_div(b[1].wrapping_mul(2048), r.wrapping_add(1)).unwrap(),
@@ -4724,7 +4809,7 @@ mod tests {
         let clock = VirtualClock::new(0);
 
         // Perturb every field state 2 must reset, away from its target value.
-        g.canvas.splash_image = Some(crate::game::Unmodeled);
+        g.canvas.splash_image = Some(gothic_me::Image::create_mutable(4, 4));
         g.shell.hud_overlay_active = true; // <clinit> value; state 2 clears it
         g.shell.menu_flags = 0b111;
         g.shell.menu_selected_index = 7;

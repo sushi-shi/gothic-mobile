@@ -30,18 +30,7 @@ use crate::game::Game;
 use crate::jio::ByteSource;
 use crate::sprite::{draw_sprite_frame, draw_sprite_frame_t};
 
-/// A menu-paint arm that reaches a subsystem this increment does not model (the
-/// atlas text renderer, a submenu overlay, or a list/measured row). Panics only
-/// if a menu that needs it is painted; the main-menu path never reaches one.
-macro_rules! paint_boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "paint boundary: ",
-            $name,
-            " — reaches the text-metrics / submenu / list subsystem (a later increment)"
-        ))
-    };
-}
+// The paint_boundary! macro retired batch 9 — every paint/text boundary is ported.
 
 /// `sprite_meta[i*11 + k]` widened to `i32` (R8).
 #[inline]
@@ -241,9 +230,16 @@ pub fn paint_item_row(
             }
         }
     } else if g.shell.current_menu_id == 21 {
-        // The character/equipment master-list screen paints from the runtime
-        // instance list a.d (unmodeled) — a recorded boundary.
-        paint_boundary!("paint_item_row: menu-21 master-list (a.d) item name/icon")
+        // The container/loot master-list arm (batch 9): the row is the LIVE
+        // entity a.d[i5] — the display name, the descriptor's col-2 icon, and
+        // the def_r (0x100) stack-count "Nx " prefix.
+        let row = crate::world::entity_row(g, g.world.entities[i4 as usize]).clone();
+        str1 = crate::shell_menu::entity_display_name(g, &row).unwrap_or_default();
+        i10 = crate::world::entity_descriptor(g, &row)
+            .expect("paint_item_row: menu-21 entity has no def row (Java NPE)")[2];
+        if (row[3] & 256) != 0 && row[6] > 1 {
+            str1 = format!("{}{}{}", row[6], "x ", str1); // the G-18 "x " separator
+        }
     }
     // graphics.setFont(c.a[1]);  (font 1)
     if let Some(Some(font)) = g.canvas.fonts.get(1) {
@@ -636,9 +632,27 @@ pub fn paint_menu_background(g: &mut Game, gfx: &mut Graphics) {
         draw_sprite_frame(g, gfx, ishr(a_c, 1), i8, 159, 0); // title logo
         i2 = i8.wrapping_add(sm(g, 159, 1)).wrapping_add(5); // i8 + f175b[1750] + 5
     } else {
-        // The titled-submenu header (font_metrics, sprite 157) — a submenu chrome
-        // path the main menu never takes.
-        paint_boundary!("paint_menu_background: titled-submenu header (current_menu_id != 0)")
+        // The titled-submenu header (batch 9): the sprite-157 crest at the top,
+        // the F[4] title band with the 6/6/5 bevel rects; `i5` re-bases to
+        // `l - 10` for the body box below (the retail reassignment).
+        let i9 = 6i32.wrapping_add(sm(g, 157, 1)); // 6 + f175b[1728]
+        i5 = l.wrapping_sub(10);
+        let i10 = a_c.wrapping_sub(26);
+        draw_sprite_frame(g, gfx, ishr(a_c, 1), 3, 157, 0); // the crest
+        gfx.set_color(pal(g, 4)); // F[4]
+        let i11 = (((ishr(g.canvas.font_metrics[2], 16) & 255) as i8) as i32).wrapping_add(5);
+        gfx.fill_rect(13, i9, i10, i11);
+        gfx.set_color(pal(g, 6)); // F[6]
+        gfx.draw_rect(13, i9, i10, i11);
+        gfx.draw_rect(
+            14,
+            i9.wrapping_add(1),
+            i10.wrapping_sub(1),
+            i11.wrapping_sub(1),
+        );
+        gfx.set_color(pal(g, 5)); // F[5]
+        gfx.draw_rect(13, i9, i10.wrapping_sub(1), i11.wrapping_sub(1));
+        i2 = i9.wrapping_add(i11.wrapping_sub(1));
     }
     let i12 = a_c.wrapping_sub(26);
     let i13 = i5.wrapping_sub(i2.wrapping_add(sm(g, 135, 1)).wrapping_add(3)); // f175b[1486] = 135*11+1
@@ -822,7 +836,9 @@ fn paint_icon_grid_item(
 /// iadd, ishl, iadd, iadd, iadd, iinc]` (the running-y and per-row index math).
 pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {
-        paint_boundary!("paint_menu: pause overlay c.n(graphics)");
+        // c.n(graphics); return; — the pause overlay (batch 9: the shared painter).
+        crate::world_paint::paint_pause_overlay(g, gfx);
+        return;
     }
     if g.shell.current_menu_id == -1 {
         return;

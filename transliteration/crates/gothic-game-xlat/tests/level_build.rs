@@ -142,9 +142,12 @@ fn fresh_game() -> Game {
     g.canvas.sprite_regions = vec![None; 273];
     g.canvas.sprite_regions[126] = Some(vec![0i16; 7]);
     g.canvas.sprite_regions[150] = Some(vec![0i16; 7]);
-    if g.canvas.font_metrics.len() < 2 {
+    if g.canvas.font_metrics.len() < 3 {
         g.canvas.font_metrics = vec![0i32; 3];
     }
+    // fonts[2] is the banner font build_particles (c.m) measures with; the real
+    // boot font build (HG.m2a) populates the three slots before any map load.
+    g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
     g
 }
 
@@ -1573,6 +1576,9 @@ fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
                                // build_font_metrics populates it on the real path; this harness has no
                                // device fonts, so seed a zeroed table.
     g.canvas.font_metrics = vec![0i32; 3];
+    // fonts[2] is the banner font build_particles (c.m) measures with; the real
+    // boot font build populates the slots before the map load.
+    g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
     g.canvas.player_state[12] = 1;
     g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
     g.canvas.player_state[45] = -1; // no equipped spell
@@ -1977,4 +1983,70 @@ fn live_b_run_builds_real_terrain_and_the_game_enters() {
          non-blank assertions are vacuous",
         blank_colors.len()
     );
+}
+
+/// THE BATCH-9 GENERATOR HEADLINE — the procedural WILDERNESS map builds
+/// end-to-end on the real "d" templates: the slot-3 autosave, the terrain
+/// carve/bake, the template stitch, the spawn pick, the wilderness-party
+/// creature scatter, and the shared build_level tail all run to a live 32×32
+/// world. Fails loudly without `_originals`.
+#[test]
+fn generated_wilderness_map_builds_end_to_end() {
+    require_unzip();
+    let d_i8 = to_i8(&d_pack_bytes());
+    let a_i8 = to_i8(&a_pack_bytes());
+    let clock = VirtualClock::new(777);
+    let mut g = fresh_game();
+    load_a_pack(&mut g, &a_i8);
+    init_audio(&mut g);
+    g.shell.resources.insert("d".to_string(), d_i8.to_vec());
+    // A campaign map first — the realistic sequence (the defs/tables load here).
+    g.canvas.player_state[12] = 1;
+    g.canvas.player_state[11] = 71;
+    configure_map_load(&mut g, 71, 10, 20, false);
+    run(&mut g, &clock);
+    assert_eq!(g.canvas.game_state, 6, "the campaign map must build first");
+    g.shell.rng = gothic_game_xlat::jrandom::JavaRandom::with_seed(0xC0FFEE);
+    g.canvas.player_state[12] = (100 & 0xFFFF) | (100 << 16); // alive
+    g.canvas.player_state[0] = 10 | (20 << 16); // the campaign return tile
+    g.canvas.player_state[18] = 1; // level 1 (the party + shop budgets)
+    g.canvas.player_state[17] = 100; // the shop gold budget stat
+                                     // The encounter rolled the party before arming the load (the retail order).
+    gothic_game_xlat::world::roll_wilderness_party(&mut g);
+
+    let ok = gothic_game_xlat::worldgen::try_load_map(&mut g, 0, 0, 4, &clock);
+    assert!(ok, "the generator must build from the real templates");
+    assert_eq!(g.world.dim0, 32);
+    assert_eq!(g.world.dim1, 32);
+    assert_eq!(
+        g.world.tile_map.len(),
+        32,
+        "the baked grid is the live tile map"
+    );
+    assert_eq!(g.canvas.player_state[11], -1, "the wilderness map id");
+    assert!(
+        !g.canvas.npc_entities.is_empty(),
+        "the wilderness party spawned creatures"
+    );
+    assert!(
+        !g.world.entities.is_empty(),
+        "build_level composed the entity table"
+    );
+    let (sx, sy) = (g.world.gen_spawn_x as usize, g.world.gen_spawn_y as usize);
+    assert_ne!(
+        g.world.tile_map[sy][sx] & 32768,
+        0,
+        "the spawn tile is walkable"
+    );
+    assert_eq!(
+        g.canvas.trigger_table.len(),
+        4,
+        "the four border travel triggers armed"
+    );
+    assert_eq!(
+        g.canvas.placement_blobs[0][0], 41,
+        "the kind-41 return blob carries the campaign tile"
+    );
+    // The autosave ran first: the slot-3 timestamp is stamped.
+    assert_eq!(g.canvas.save_time_slot3, 777, "the slot-3 autosave ran");
 }

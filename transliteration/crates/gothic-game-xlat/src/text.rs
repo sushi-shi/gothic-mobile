@@ -33,18 +33,7 @@ use gothic_me::graphics::Graphics;
 
 use crate::game::Game;
 
-/// A text-draw arm this increment does not model (the multi-line word-wrap or a
-/// vertical-marquee scrolling region). Panics only if a region that needs it is
-/// drawn; the main-menu label path never reaches one.
-macro_rules! text_boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "text boundary: ",
-            $name,
-            " — reaches the word-wrap / scrolling-text-region subsystem (a later increment)"
-        ))
-    };
-}
+// The text_boundary! macro retired batch 9 — every paint/text boundary is ported.
 
 /// `scroll_region_table[region*11 + k]` widened to `i32` (the Java `short` read).
 #[inline]
@@ -164,10 +153,20 @@ pub fn draw_text_lines(g: &mut Game, gfx: &mut Graphics, lines: &[String], i2: i
         }
     }
     if z6 && z8 {
-        // f109c[i2] = 0/1/2 — the vertical-marquee direction cursor. Write-only
-        // scratch (`new short[15]`, read nowhere); reached only by a z6 region,
-        // never the menu (flag 64 clear). Recorded, not modeled.
-        text_boundary!("vertical marquee cursor f109c — a scrolling-text region");
+        // The vertical-marquee clamp (batch 9): bounce the region's scroll offset
+        // between 0 and s5 - length, stamping the write-only direction cursor
+        // f109c (retail reads it nowhere; the owner is modeled verbatim, R7).
+        let s9 = (fo(g, i2, 2) as i16) as i32;
+        let i9 = s5.wrapping_sub(length);
+        g.canvas.marquee_direction[i2 as usize] = 0;
+        if s9 < i9 {
+            set_fo(g, i2, 2, i9);
+            g.canvas.marquee_direction[i2 as usize] = 1;
+        }
+        if s9 > 0 {
+            set_fo(g, i2, 2, 0);
+            g.canvas.marquee_direction[i2 as usize] = 2;
+        }
     }
     gfx.set_font(font);
     let mut i10 = 0i32;

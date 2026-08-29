@@ -721,6 +721,90 @@ TARGET (into the arm vs. away to the else) is the only trustworthy
 polarity; the reviewed Rust predicates built this way have each time been
 vindicated against the jadx text.
 
+## G-31 — `a.c:[[I` was ledgered `model_page_counts`; it is the wilderness TEMPLATE-count table
+
+The generator port collided with an established ledger row: `a.c:[[I`
+(jadx `f68c`) carried the name `model_page_counts` ("the per-class page
+counts whose double sum sizes the composed-model page arenas") — but its
+only consumers are `ensure_templates_and_alloc` (the double sum sizes the
+`"d"`-pack ≥ 53 TEMPLATE preload) and `stitch_templates` (the per-family
+template-column walk). Nothing model-page-related reads it; the name was a
+speculation from before the generator was readable. Renamed to
+`template_counts` on all three sides (ledger, canonical, the Rust const),
+with the `NEE` note. The same sweep caught the batch-9 author repeating
+the G-26 class in the other direction: four freshly-invented rows
+(`gen_tile_lut` family, `try_load_map`, `map_exists`) duplicated existing
+`(obf, descriptor)` pairs (`autotile_variants` family) — the symbols gate
+caught it; the established autotile names won and the Rust consts adopted
+them.
+
+**Lesson:** the ledger check must run in BOTH directions before naming: a
+`sym.py` query for the pair (G-26) AND a semantic read of any existing
+name against the new consumer evidence — an established row can be the
+wrong one, and the port that finally reads the consumers is the moment to
+audit it.
+
+## G-32 — `entity_display_name` dropped the affix separator: the constant is `" "`, not `""`
+
+The strict Rust `entity_display_name` (`a.a:([I)Ljava/lang/String;`)
+concatenated the `def_g` prefix/suffix words directly onto the base name —
+its doc even asserted "the two concat separators are the empty string (the
+obfuscated constant)". The constant pool proves otherwise: both `ldc_w #288`
+sites resolve to Utf8 `#559` = `b' '`, a single SPACE. The error came from
+reading javap's comment column (`// String ` with a trailing space renders
+identically to an empty string) instead of the pool bytes; jadx printed the
+literal correctly (`.append(" ")`). Every affixed item name ("Sharp Sword",
+not "SharpSword") was wrong in the port. Fixed in `shell_menu.rs` (both
+concats), canonical Java authored with the spaces. The sibling builder
+`build_quickslot_name` (`c.f:()V`) already had the spaces — the two sites
+disagreeing should itself have been a flag.
+
+**Lesson:** javap's `// String ...` comments are typography, not evidence —
+whitespace-only and whitespace-adjacent string constants MUST be verified
+against the constant-pool bytes (or jadx, which is reliable for literals
+even where its control flow is not, G-30). When two ports of near-identical
+retail logic disagree on a literal, audit both against the pool before
+trusting either.
+
+## G-33 — `c.t:([I)I` was ledgered `entity_tile_y`; it is the 3-D vector magnitude
+
+The ledger row for `c.t:([I)I` carried `entity_tile_y` ("the tile Y of an
+entity from its fixed-point position", confidence medium) — but the method
+body is unmistakably the 3-D companion of `vec_magnitude` (`c.r:([I)I`):
+the two forward to each other on `length > 2` / `length <= 2` (a retail
+mutual recursion), and the body is the identical LUT-sqrt shape with a
+three-square `long` sum, a `>> 10` overflow pre-scale, and a `<< 5` root
+re-scale (vs `>> 8` / `<< 4` in the 2-D case). No consumer ever read it as
+a tile coordinate — the name was pure speculation. Renamed
+`vec_magnitude_3d`; the Rust `vec_magnitude` was widened to `&[i32]` and
+the pair ported with the retail length dispatch so the mutual recursion
+survives structurally (no live vector exceeds length 2).
+
+**Lesson:** the same class as G-31 — a medium-confidence ledger name with
+zero consumers is unverified until something reads it; recovering the one
+method that references it is the audit moment. Mutual-recursion pairs are
+strong identity evidence: name them together.
+
+## G-34 — `reconcile_category2_stacks` consumed the ammo budget only on underflow
+
+The strict Rust `reconcile_category2_stacks` (`c.t:()V`) placed the
+`budget = 0; touched = true` pair INSIDE the underflow guard on both the
+type-26 and type-27 arms. The bytecode places them at the guard's
+fall-through target (`97: ifge 132` — offsets 132-135 run on BOTH paths):
+after ANY matching slot the budget half is consumed and its touched flag
+raised. The divergence: with two under-budget stacks of the same type,
+retail grants the budget to the FIRST slot only and strips the second as
+excess; the port granted the full budget to every slot, and the un-set
+touched flags let the tail re-zero a half that retail leaves written.
+jadx rendered the fall-through correctly; the port's error came from
+misreading the `if` extent during transcription. Fixed in canvas.rs; the
+canonical Java was authored directly from the verified control flow.
+
+**Lesson:** on a guard whose then-block has no terminal jump, ALWAYS check
+where the `ifxx` target lands relative to the block's trailing stores —
+stores between the branch target and the join belong to both paths. The
+shape `ifge X ... X: stores` is a fall-through join, not an else.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
