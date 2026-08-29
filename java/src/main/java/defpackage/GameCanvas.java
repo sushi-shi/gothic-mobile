@@ -1791,6 +1791,19 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.d:([I)V} — {@code apply_consumable_effect}: apply a consumable item
+     * slot's effect over the player record. The item's {@code def_r} row
+     * ({@code def_r[slot[4]]}) carries the stat column (col 3) and signed magnitude
+     * (col 6), applied by {@link #apply_stat_delta}, then the use sound
+     * {@code request_sound(33)}. Reached by {@code use_inventory_item} case 2.
+     */
+    public static void apply_consumable_effect(int[] slot) {
+        int[] def = def_r[slot[4]];
+        apply_stat_delta(def[6], def[3], true, false, player_state);
+        GameShell.request_sound(33);
+    }
+
+    /**
      * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
      * {@code index}'s def class byte (col 27) is one of the story-hostile types
      * 6..9 (a negative def index is never hostile).
