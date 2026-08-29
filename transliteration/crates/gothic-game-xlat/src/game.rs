@@ -698,6 +698,13 @@ pub struct GameCanvas {
     /// `configure_deferred_op` (the `new b()` collapse sites); never cleared, as
     /// retail never nulls `c.a`. A behavioral host field (R4 companion).
     pub load_task_constructed: bool,
+    /// Host model of `MIDlet.destroyApp(false)` (the ag case-4 / menu Exit arm):
+    /// the host reads it and quits. A behavioral host field (the D35 pattern).
+    pub app_destroy_requested: bool,
+    /// Host model of `platformRequest(url)` (the promo arm 5): the URL is stashed
+    /// for the host; the modeled return is `false` (no browser-forced exit), so
+    /// the arm falls to the menu — a reviewed host-capability decision.
+    pub platform_request_url: Option<String>,
 
     // --- player / entities / inventory / defs ---
     /// `c.w: [I` — the ~55-int player entity record.
@@ -953,6 +960,13 @@ pub struct GameCanvas {
     /// wash-palette selector `F[27 + as - 1]`). Batch 9 gives it its Rust home
     /// (formerly a java-unpaired boot field).
     pub slide_index: i32,
+    /// `c.f: J` — `slide_timer_ms`: the 3-second slide-advance stamp (0 = fire now).
+    pub slide_timer_ms: i64,
+    /// `c.c: J` — `boot_menu_at`: the 1-second post-load menu-handoff deadline
+    /// (-1 = unarmed).
+    pub boot_menu_at: i64,
+    /// `c.x: Z` — `slide_fallback_used`: the intro's one-shot sprite-159 fallback latch.
+    pub slide_fallback_used: bool,
     /// `c.b: [S` — 11 shorts per sprite.
     pub sprite_meta: Vec<i16>,
     /// `c.c: [[S` (jadx `f176c`) — the per-sprite frame-region table: 7 shorts per

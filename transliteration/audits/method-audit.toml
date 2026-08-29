@@ -17,7 +17,7 @@ reviewed_body_count = 276
 semantic_reviewed_body_count = 276
 semantic_reviewed_helper_count = 1
 total_field_count = 361
-semantic_reviewed_field_count = 292
+semantic_reviewed_field_count = 295
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1381,14 +1381,13 @@ rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
 java_count = 209
-rust_count = 188
+rust_count = 193
 java_inventory_sha256 = "a40fcf4f2aeb09fdb55492316e8a75d4ad03f56d5a060f36be95265c18710326"
-rust_inventory_sha256 = "24bdf7dfa79522ea4e454fda410437709924185c28e3d1ab0f3360eaa17cf84a"
+rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
 reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
-  "boot_menu_at",
   "dist_scratch_q",
   "effect_color_scratch_r",
   "effect_color_scratch_u",
@@ -1422,8 +1421,6 @@ java_unpaired = [
   "los_scratch_e",
   "projection_scratch_e",
   "shell",
-  "slide_fallback_used",
-  "slide_timer_ms",
   "text_cache",
   "training_cost_item_v",
   "training_item_factor_aq",
@@ -1436,6 +1433,7 @@ java_unpaired = [
   "travel_resume_regs",
 ]
 rust_only = [
+  "app_destroy_requested",
   "boot_about_text",
   "boot_version_text",
   "cache_col_origin",
@@ -1460,6 +1458,7 @@ rust_only = [
   "message_box_height",
   "message_box_top",
   "models",
+  "platform_request_url",
   "probe_scan_priority",
   "tooltip_text",
 ]
@@ -2256,7 +2255,7 @@ classification = "adapted"
 reason = "The whole 42-arm action dispatcher, recovered arm by arm against the bytecode tableswitch (1..105, offsets 436..3045) - the mangled CFR arms (22's lbl-goto ladder, 19's container walk, 7's mixed b-overloads, the g()V try/finally caller) were reconstructed from the raw bytecode. This crosswalk surfaced G-17: cases 23 and 24 call DIFFERENT c.a(boolean) overloads - 23 the sell/give commit c.a:(Z)V give_transfer, 24 the container/shop BUY commit c.a:(Z)Z take_or_buy_container_item (CFR renders both as c.a(true)); the Rust had merged 23|24 into give_transfer, split loud at the finding and PORTED batch 6 - the G-17 guard graduated into the behavioral buy-back round trip shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner (drop_trade.rs). Case 19 (the shop/container row activation) and its take_or_buy_container_item callee are ported the same batch, and the four detail/save openers (40/21/12/28) follow — every builder they raise (menus 15/20/22/26) is live in menu_layout. The batch-6 completion pass ports Continue/map-change (30/39, the load_game twins of New Game), clear-to-HUD (3), the death/end action (33), Save (32), the three confirm-box openers (38/36/37), and the retail no-op 35 (which had wrongly fallen into the loud wildcard). The context-register persistence port (HG.c/HG.q) then lands the language accepts 9/10 and the settings apply/cancel 7/8. The sibling travel-confirm 102 and the select_menu_row settings-radio arm land with the same pass. Batch 7 ports the exit pair: exit-to-main-menu 34 (World.unload_world - the full teardown - then canvas state 5, menu 0, the menu song) and save-and-exit 4 (save_game(2) falling through into 34, rendered as an explicit re-dispatch). Still one-sided: Exit 2 (destroyApp) and the promo arm 5 (platformRequest), the host arms. Also reconstructed en route: case 19's two c.a:(Z)Z call sites, its pick_up_object (I)Z pop, the case-7 b:(I)Z test_context vs b:(I)I sound_state split, and the case-4 -> 34 fall-through. The ported arms pair node for node; the clock capability threads through the Rust calls (the Java reads the ambient clock in the callees); the screen-stack Integer boxing erases per the menu_back review."
 semantic_status = "crosswalked"
 java_node_count = 2157
-rust_node_counts = [2809, 3]
+rust_node_counts = [2860]
 operation = [
   { semantic = "the action dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }] },
   { semantic = "back one screen (6)", java_node_ranges = [[4, 10]], rust_node_ranges = [{ target = 0, start = 2773, end = 2777 }] },
@@ -2276,6 +2275,8 @@ operation = [
   { semantic = "the death/end-screen action (33, batch 6): HP <= 0 exits via menu_action(34) (now a ported arm), else the frame push + menu 16 (no level) / 15", java_node_ranges = [[1870, 1924]], rust_node_ranges = [{ target = 0, start = 2661, end = 2732 }] },
   { semantic = "exit-to-main-menu (34, batch 7): game_in_progress off, the screen stack emptied, World.unload_world() (the full teardown), canvas state 5 (menu build + sprite warm), menu 0, stop_all_sounds + the menu song, the HUD overlay flag", java_node_ranges = [[1933, 1968]], rust_node_ranges = [{ target = 0, start = 2560, end = 2610 }] },
   { semantic = "save-and-exit (4, batch 7): save_game(2), then the retail FALL-THROUGH into case 34 - rendered in Rust as an explicit menu_action(g, 34, clock) re-dispatch (match arms cannot fall through; the recursion is the fall-through, so its extra call nodes pair against the java case boundary)", java_node_ranges = [[1925, 1932]], rust_node_ranges = [{ target = 0, start = 2611, end = 2629 }] },
+  { semantic = "EXIT (2, batch 9): canvas state 4 + destroyApp(false) rendered as the host destroy flag (the D35 host pattern)", java_node_ranges = [[1832, 1845]], rust_node_ranges = [{ target = 0, start = 2804, end = 2819 }] },
+  { semantic = "the promo/about arm (5, batch 9): request_promo_url (the host URL stash reporting no forced exit) -> state 4 / menu 0; no URL -> menu 13; the retail default return is the shared match fall-out", java_node_ranges = [[2128, 2156]], rust_node_ranges = [{ target = 0, start = 2820, end = 2857 }] },
   { semantic = "SAVE (32, batch 6): save_game(2)", java_node_ranges = [[2005, 2013]], rust_node_ranges = [{ target = 0, start = 2733, end = 2743 }] },
   { semantic = "the three confirm-box openers (38/36/37, batch 6): the localized 313/312/462 boxes wired to confirm arms 39/30/32", java_node_ranges = [[1969, 2004]], rust_node_ranges = [{ target = 0, start = 2744, end = 2770 }] },
   { semantic = "the retail no-op arm (35, batch 6): an explicit empty body - the arm EXISTS in the tableswitch, so it must not fall into the loud wildcard", java_node_ranges = [[2124, 2127]], rust_node_ranges = [{ target = 0, start = 2771, end = 2772 }] },
@@ -2299,13 +2300,10 @@ operation = [
 adaptation = [
   { side = "java", java_node_ranges = [[653, 656]], reason = "case 22's dead flag local (iconst_0 istore_1) - never read; the Rust has no counterpart." },
   { side = "java", java_node_ranges = [[982, 985]], reason = "case 19's dead `int unused = 0` local (iconst_0 istore) - never read; the Rust has no counterpart (the case-22 dead-flag pattern)." },
-  { side = "java", java_node_ranges = [[1832, 1845]], reason = "Exit (2): canvas state 4 + destroyApp(false) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[2128, 2156]], reason = "the promo/about arm (5): request_promo_url -> canvas state 4, else menu 0; no URL -> menu 13 - recovered; a Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 2804, end = 2808 }, { target = 1, start = 0, end = 2 }], reason = "the wildcard dispatch into fn menu_action_boundary and that boundary fn's body - the loud rendering of every recovered-but-unported arm; Java needs no wildcard (the tableswitch default is the shared return)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 2858, end = 2859 }], reason = "the explicit `_ => {}` default (batch 9) - the retail tableswitch default is the shared return; Java needs no node." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "0a34920fb0da1c01c3359452af9967376677d32096a362c339ced36763e30663" },
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action_boundary", ast_sha256 = "058acdbf83e37361f0fc648043568deec3aac11e186fffa149b9df144c68abfb" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "9e8b1459060be95422fb4715d1d132c95982e2f61708a24225945956142e2dd3" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -2678,20 +2676,20 @@ classification = "adapted"
 reason = "The run-loop update step, crosswalked against the bytecode: the world arm (6) runs UNDER the load task's lock (the synchronized block collapses in the single-threaded Rust, D6 - the lock binding and wrapper are one-sided) with the HUD/menu guard (!hud_overlay_active || current_menu_id > 17) and the ordered frame: run_scripts, the NPC sim outside a modal (!in_message_box && !in_conversation), player_move_tick, then the camera/projectile/particle/spell updates - the Rust splits this into fn world_step, fully paired. The boot slide-show (1: the /s0N slides on the 3-second timer, the deferred-op-1 load-thread spawn, the 100-percent + 1-second menu handoff to state 5 / menu 17), the intro show (2: the /sNN slides with the one-shot sprite-159 fallback then menu 0), and the app exit (4) are recovered one-sided against the loud Rust boundaries; cases 3/5/default return."
 semantic_status = "crosswalked"
 java_node_count = 300
-rust_node_counts = [21, 74]
+rust_node_counts = [368, 74]
 operation = [
   { semantic = "the state dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
-  { semantic = "the world-frame arm (6): the HUD/menu guard and the ordered step (split fn world_step; the c.p call threads the clock since the batch-7 spell port)", java_node_ranges = [[247, 249], [259, 299]], rust_node_ranges = [{ target = 0, start = 12, end = 18 }, { target = 1, start = 0, end = 73 }] },
+  { semantic = "the boot slide-show arm (1, batch 9): the 3-second /s0N slides (a failed load still advances - the bytecode's shared as++ past the catch, the G-30 zone), the slide-2 deferred-op-1 spawn (the host pump flag renders the Thread.start), and the 100-percent + 1-second state-5 / menu-17 handoff", java_node_ranges = [[4, 133]], rust_node_ranges = [{ target = 0, start = 6, end = 182 }] },
+  { semantic = "the intro slide-show arm (2, batch 9): the /sNN walk with the one-shot sprite-159 fallback (the loading sprite as the slide), then menu 0", java_node_ranges = [[134, 236]], rust_node_ranges = [{ target = 0, start = 183, end = 350 }] },
+  { semantic = "the app-exit arm (4, batch 9): destroyApp(false) as the host destroy flag (D35)", java_node_ranges = [[237, 246]], rust_node_ranges = [{ target = 0, start = 351, end = 358 }] },
+  { semantic = "the world-frame arm (6): the HUD/menu guard and the ordered step (split fn world_step; the c.p call threads the clock since the batch-7 spell port)", java_node_ranges = [[247, 249], [259, 299]], rust_node_ranges = [{ target = 0, start = 359, end = 365 }, { target = 1, start = 0, end = 73 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[4, 133]], reason = "the boot slide-show arm (1) - recovered (slides, the load-thread spawn, the menu handoff); a loud Rust boundary." },
-  { side = "java", java_node_ranges = [[134, 236]], reason = "the intro slide-show arm (2) with the sprite-159 fallback - recovered; a loud Rust boundary." },
-  { side = "java", java_node_ranges = [[237, 246]], reason = "the app-exit arm (4, destroyApp) - recovered; a loud Rust boundary." },
   { side = "java", java_node_ranges = [[250, 258]], reason = "the load-lock binding and synchronized wrapper - the single-threaded Rust collapses the load thread (D6), so no lock exists." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 7 }, { target = 0, start = 8, end = 9 }, { target = 0, start = 10, end = 11 }, { target = 0, start = 19, end = 20 }], reason = "the loud boundary! macros for the 1/2/4 arms and the explicit empty wildcard for 3/5/default (G-12 visible nodes)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 366, end = 367 }], reason = "the explicit `_ => {}` default (Java: cases 3/5/default share the return; no node)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:update_by_state", ast_sha256 = "c5e676d2d65e4d8ac76f50abab0e0ec1440779bcb16f887b20e75204b8f2bf05" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:update_by_state", ast_sha256 = "b3c57aa14d062422b1523cf6794d36dcbeef5a3e394086c3cb0951ede7acb44d" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:world_step", ast_sha256 = "78fc7a0b39bd6221c44df13f72e5d783e7356df024a703f235703db95ac30dc8" },
 ]
 [[body]]

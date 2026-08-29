@@ -31,15 +31,7 @@ use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
 use crate::world::iabs;
 
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — reaches the c simulation / sprite atlas (a later increment)"
-        ))
-    };
-}
+// The boundary! macro retired batch 9 — zero boundaries remain in the crate.
 
 /// `c.g:(I)V` — `set_state`. Set the current state id, then run the state-enter
 /// dispatch. Shape `[]`.
@@ -755,14 +747,99 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
 
 /// `c.ag:()V` — `update_by_state`. The run-loop state-update step. Dispatches on
 /// `game_state`: states 3/5 (and any other) are no-ops (Java `case 3: case 5:
-/// default: return`); the boot/intro slide-shows (1/2) and app-exit (4) reach deep
-/// host/boot sim and are recorded boundaries; **state 6 is the in-world step**
-/// ([`world_step`]).
+/// default: return`); the boot slide-show (1) advances the two `/s0N` slides on
+/// the 3-second timer (a load failure still advances — the bytecode's shared
+/// `as++` after the catch, a jadx mis-nest in the G-30 zone), spawns the deferred
+/// boot op after slide 2, and hands off to state 5 / menu 17 one second after the
+/// load hits 100%; the intro show (2) walks `/sNN` with the one-shot sprite-159
+/// fallback then menu 0; the app exit (4) raises the host destroy flag; **state 6
+/// is the in-world step** ([`world_step`]).
 pub fn update_by_state(g: &mut Game, clock: &dyn Clock) {
     match g.canvas.game_state {
-        1 => boundary!("ag case 1: boot slide-show (createImage /s0N.png; spawn the b.run thread)"),
-        2 => boundary!("ag case 2: intro slide-show (createImage /sNN.png)"),
-        4 => boundary!("ag case 4: destroyApp (app exit)"),
+        1 => {
+            let now = clock.current_time_millis();
+            if (now >= g.canvas.slide_timer_ms + 3000 || g.canvas.slide_timer_ms == 0)
+                && g.canvas.slide_index < 2
+            {
+                g.canvas.slide_timer_ms = now;
+                // try { b = Image.createImage("/s0" + as + ".png"); } catch {}
+                let path = format!("/s0{}.png", g.canvas.slide_index);
+                if let Some(bytes) = g.shell.resources.get(&path).cloned() {
+                    if let Ok(img) = gothic_me::create_image(&bytes) {
+                        g.canvas.splash_image = Some(img);
+                    }
+                }
+                // as++ — the bytecode advances on BOTH paths (the jadx break is
+                // the G-30-zone artifact).
+                g.canvas.slide_index += 1;
+                if g.canvas.slide_index == 2 {
+                    g.canvas.slide_timer_ms = 0;
+                    // f103a = new b(); f103a.a(HG.f54a, 1); new Thread(f103a).start();
+                    crate::level_load_task::configure_deferred_op(g, 1);
+                    g.canvas.load_task_active = true; // the host pump runs it next tick
+                    g.canvas.boot_menu_at = -1;
+                }
+            }
+            if !g.canvas.load_task_constructed || g.level_load_task.progress_percent < 100 {
+                return;
+            }
+            if g.canvas.boot_menu_at < 0 {
+                g.canvas.boot_menu_at = clock.current_time_millis() + 1000;
+            }
+            if g.canvas.boot_menu_at < clock.current_time_millis() {
+                set_state(g, 5, clock); // g(5)
+                g.shell.hud_overlay_active = true; // HG.l = true
+                crate::shell_menu::set_menu_state(g, 17); // HG.g(17)
+            }
+        }
+        2 => {
+            let now = clock.current_time_millis();
+            if now >= g.canvas.slide_timer_ms + 3000 || g.canvas.slide_timer_ms == 0 {
+                g.canvas.slide_timer_ms = now;
+                let path = if g.canvas.slide_index < 10 {
+                    format!("/s0{}.png", g.canvas.slide_index)
+                } else {
+                    format!("/s{}.png", g.canvas.slide_index)
+                };
+                let loaded = g
+                    .shell
+                    .resources
+                    .get(&path)
+                    .cloned()
+                    .and_then(|b| gothic_me::create_image(&b).ok());
+                match loaded {
+                    Some(img) => {
+                        g.canvas.splash_image = Some(img);
+                        g.canvas.slide_index += 1;
+                    }
+                    None => {
+                        // catch (Exception): the one-shot 159 fallback, then menu 0.
+                        if g.canvas.slide_fallback_used {
+                            g.canvas.splash_image = None;
+                            set_state(g, 5, clock);
+                            crate::shell_menu::set_menu_state(g, 0);
+                            g.shell.hud_overlay_active = true;
+                        } else {
+                            crate::sprite::load_sprite_frame_default(g, 159); // l(159)
+                                                                              // b = f177a[159][0] — the loading sprite as the slide.
+                            g.canvas.splash_image = g
+                                .canvas
+                                .sprite_frames
+                                .get(159)
+                                .and_then(|r| r.as_ref())
+                                .and_then(|r| r.first())
+                                .and_then(|s| s.clone());
+                            g.canvas.slide_fallback_used = true;
+                            g.canvas.slide_index += 1;
+                        }
+                    }
+                }
+            }
+        }
+        4 => {
+            // HG.f55a.destroyApp(false) — the host destroy flag (the D35 pattern).
+            g.canvas.app_destroy_requested = true;
+        }
         6 => world_step(g, clock),
         _ => {} // cases 3/5/default: return (no-op)
     }
