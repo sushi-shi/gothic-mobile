@@ -389,7 +389,7 @@ fn main() {
         .is_some();
     let paths: Vec<_> = arguments.collect();
     if paths.is_empty() {
-        eprintln!("usage: gothic-ast-audit [--production-only] RUST_SOURCE ...");
+        eprintln!("usage: j2me-ast-audit [--production-only] RUST_SOURCE ...");
         std::process::exit(2);
     }
     for path in paths {
