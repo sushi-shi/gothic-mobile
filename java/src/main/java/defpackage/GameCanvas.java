@@ -10038,9 +10038,27 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.b:([I)I} — {@code entity_combat_tile}: the packed double-res combat tile. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:([I)I} — {@code entity_combat_tile}: the packed {@code lo|hi<<16}
+     * double-resolution ({@code >> 11}) combat/target tile. The player
+     * ({@code entity[3] & 16}) uses a fixed sprite anchor {@code (-1024, -2048)}; every
+     * other entity reads the offset from its descriptor ({@code entity_descriptor[2]},
+     * packed {@code lo|hi}). The (c-class) double-res twin of {@link World#combat_position}.
+     */
     public static int entity_combat_tile(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([I)I");
+        int off_x = 0;
+        int off_y = 0;
+        if ((entity[3] & 16) != 0) {
+            off_x = -1024;
+            off_y = -2048;
+        } else {
+            int[] descriptor = entity_descriptor(entity);
+            off_x = (short) (descriptor[2] & 0xFFFF);
+            off_y = (short) ((descriptor[2] & 0xFFFF0000) >> 16);
+        }
+        int fx = entity[4] + off_x;
+        int fy = entity[5] + off_y;
+        return (short) (fx >> 11) & 0xFFFF | (short) (fy >> 11) << 16 & 0xFFFF0000;
     }
 
     /**
