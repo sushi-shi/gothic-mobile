@@ -1412,6 +1412,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(III)V");
     }
 
+    /** {@code c.h:(I)I} — {@code random_door_mask}: {@code n} independent coin flips into a bitmask. NOT YET RECOVERED. */
+    public static int random_door_mask(int n) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)I");
+    }
+
     /** {@code c.a:([IZ)V} — {@code mark_entity_anim_dirty}. */
     public static void mark_entity_anim_dirty(int[] entity, boolean flag) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)V");

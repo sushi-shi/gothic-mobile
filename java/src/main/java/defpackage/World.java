@@ -1475,9 +1475,109 @@ public final class World {
         }
     }
 
-    /** {@code a.h:(Ljava/io/DataInputStream;)V} — {@code read_placement_exits}. NOT YET RECOVERED. */
+    /**
+     * {@code a.h:(Ljava/io/DataInputStream;)V} — {@code read_placement_exits}: the
+     * 11-column exit/portal table — per record a fixed 9-byte frame (id, four tile
+     * bytes, cols 6/7, the type byte into col 8's low with its argument high),
+     * then the type-derived state: a non-positive type seeds a random animation
+     * phase from the sprite frame count; type 4/5 packs the col-6 height into
+     * col 8's top byte, rolls the door mask, stamps the per-map instance id
+     * (tally_e, stepped by 2) and — replayed from the level bitmask — the
+     * held-open frame (type 5 also hiding + raising {@code world_flag_n});
+     * type 8 counts a container; finally the scaled tile/offset packs and the
+     * degenerate-sprite hide.
+     */
     public static void read_placement_exits(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.h:(DIS)V");
+        int count = dis.readByte();
+        GameCanvas.placement_exits = new int[count][11];
+        for (int i = 0; i < count; ++i) {
+            int frames;
+            int at;
+            GameCanvas.placement_exits[i][4] = dis.readByte();
+            byte bx = dis.readByte();
+            byte by = dis.readByte();
+            byte ox = dis.readByte();
+            byte oy = dis.readByte();
+            GameCanvas.placement_exits[i][6] = dis.readByte();
+            GameCanvas.placement_exits[i][7] = dis.readByte();
+            byte kind = dis.readByte();
+            byte karg = dis.readByte();
+            GameCanvas.placement_exits[i][8] =
+                    (short) kind & 0xFFFF | (short) karg << 16 & 0xFFFF0000;
+            if (kind > 0) {
+                if (kind == 4 || kind == 5) {
+                    frames = GameCanvas.placement_exits[i][6];
+                    int[] pack = GameCanvas.placement_exits[i];
+                    pack[8] = pack[8] & 0xFFFFFF;
+                    int[] pack2 = GameCanvas.placement_exits[i];
+                    pack2[8] = pack2[8] | (byte) frames << 24 & 0xFF000000;
+                    GameCanvas.placement_exits[i][6] = 0;
+                    ++tally_c;
+                    at = GameCanvas.random_door_mask(frames);
+                    int[] mask = GameCanvas.placement_exits[i];
+                    mask[9] = mask[9] & 0xFFFF;
+                    int[] mask2 = GameCanvas.placement_exits[i];
+                    mask2[9] = mask2[9] | (short) at << 16 & 0xFFFF0000;
+                    if (GameCanvas.player_state[11] >= 0
+                            && (GameCanvas.level_bitmask_n[GameCanvas.player_state[11]] & 1 << tally_e)
+                                    != 0) {
+                        int held =
+                                GameCanvas.sprite_meta[
+                                                GameCanvas.def_w[GameCanvas.placement_exits[i][4]][1] * 11
+                                                        + 5]
+                                        - 1;
+                        int[] frame = GameCanvas.placement_exits[i];
+                        frame[10] = frame[10] & 0xFFFF0000;
+                        int[] frame2 = GameCanvas.placement_exits[i];
+                        frame2[10] = frame2[10] | (short) held & 0xFFFF;
+                        if (kind == 5) {
+                            int[] hide = GameCanvas.placement_exits[i];
+                            hide[3] = hide[3] | 0x8000;
+                            GameCanvas.world_flag_n = true;
+                        }
+                    }
+                    int[] slot = GameCanvas.placement_exits[i];
+                    slot[8] = slot[8] & 0xFFFF00FF;
+                    int[] slot2 = GameCanvas.placement_exits[i];
+                    slot2[8] = slot2[8] | (byte) tally_e << 8 & 0xFF00;
+                    tally_e += 2;
+                } else if (kind == 8) {
+                    ++tally_c;
+                }
+            } else {
+                frames =
+                        GameCanvas.sprite_meta[
+                                GameCanvas.def_w[GameCanvas.placement_exits[i][4]][1] * 11 + 5];
+                if (frames > 1) {
+                    int[] phase = GameCanvas.placement_exits[i];
+                    phase[10] = phase[10] & 0xFFFF0000;
+                    int[] phase2 = GameCanvas.placement_exits[i];
+                    phase2[10] = phase2[10] | (short) GameShell.random_below(frames) & 0xFFFF;
+                    GameCanvas.mark_entity_anim_dirty(GameCanvas.placement_exits[i], true);
+                }
+            }
+            int[] on = GameCanvas.placement_exits[i];
+            on[10] = on[10] & 0xFFFFFF;
+            int[] on2 = GameCanvas.placement_exits[i];
+            on2[10] = on2[10] | 0x1000000;
+            frames = (bx << 12) + (ox << 12) / tile_cell_width + 2048;
+            at =
+                    (by << 12)
+                            - (oy << 12) / tile_cell_width
+                            + 4096
+                            + GameCanvas.placement_exits[i][6] * 4096
+                            - 1;
+            GameCanvas.placement_exits[i][0] =
+                    (short) (frames >> 12) & 0xFFFF | (short) (at >> 12) << 16 & 0xFFFF0000;
+            GameCanvas.placement_exits[i][5] =
+                    (short) (frames % 4096) & 0xFFFF | (short) (at % 4096) << 16 & 0xFFFF0000;
+            if (GameCanvas.def_w[GameCanvas.placement_exits[i][4]][2]
+                    != GameCanvas.def_w[GameCanvas.placement_exits[i][4]][3]) {
+                continue;
+            }
+            int[] hide = GameCanvas.placement_exits[i];
+            hide[3] = hide[3] | 0x8000;
+        }
     }
 
     /**
