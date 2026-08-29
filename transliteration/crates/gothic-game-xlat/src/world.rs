@@ -4481,7 +4481,7 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 77;
     build_particles(g); // c.m()
     g.level_load_task.progress_percent = 79;
-    build_projectiles(g); // c.R()
+    init_quickslot_layout(g); // c.R() (batch 6, nee build_projectiles)
     g.level_load_task.progress_percent = 81;
     build_spells(g); // c.v()
     g.level_load_task.progress_percent = 84;
@@ -4588,8 +4588,75 @@ fn build_render_progress(g: &mut Game) {
 }
 /// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
 fn build_particles(_g: &mut Game) {}
-/// `c.R:()V` — projectile table init. Collapsed (render/sim).
-fn build_projectiles(_g: &mut Game) {}
+/// `c.R:()V` — `init_quickslot_layout` (batch 6; nee the placeholder
+/// build_projectiles): alloc the 16-short cell position table and compute the
+/// quickslot layout.
+fn init_quickslot_layout(g: &mut Game) {
+    g.canvas.quickslot_slot_pos = vec![0i16; 16];
+    build_quickslot_layout(g);
+}
+
+/// `c.d:()V` (jadx `m59d`) — `build_quickslot_layout` (batch 6): the 2x4
+/// quickslot grid — the horizontal/vertical gaps (min 4), the centred
+/// bottom-anchored origin with the per-row x reset (the bytecode's saved
+/// local; jadx mangles it to `i3 = i3`), the caption box under the grid, and
+/// the scroll-region-5 + font-slot-5 arm for the caption draw.
+pub(crate) fn build_quickslot_layout(g: &mut Game) {
+    let mut cell = 0usize;
+    let w126 = g.canvas.sprite_regions[126]
+        .as_ref()
+        .expect("sprite 126 loaded")[3] as i32;
+    let w150 = g.canvas.sprite_regions[150]
+        .as_ref()
+        .expect("sprite 150 loaded")[3] as i32;
+    let h150 = g.canvas.sprite_regions[150]
+        .as_ref()
+        .expect("sprite 150 loaded")[4] as i32;
+    let mut gap_x = g.canvas.screen_width - (w126 << 1) - w150 * 4;
+    gap_x = gothic_jvm::java_div(gap_x, 5).unwrap();
+    if gap_x < 4 {
+        gap_x = 4;
+    }
+    g.canvas.quickslot_gap_x = gap_x;
+    let mut gap_y = ((g.canvas.sprite_meta[1530] as i32 + g.canvas.sprite_meta[1607] as i32)
+        - (h150 << 1))
+        >> 1;
+    if gap_y < 4 {
+        gap_y = 4;
+    }
+    g.canvas.quickslot_gap_y = gap_y;
+    let mut x = (g.canvas.screen_width - w150 * 4 - gap_x * 3) >> 1;
+    let mut y = g.canvas.screen_height - g.canvas.sprite_meta[1530] as i32;
+    let y_cap = g.canvas.screen_height - (h150 + gap_y) * 2;
+    if y > y_cap {
+        y = y_cap;
+    }
+    let top = y;
+    let x0 = x;
+    for _row in 0..2 {
+        for _col in 0..4 {
+            g.canvas.quickslot_slot_pos[cell << 1] = x as i16;
+            g.canvas.quickslot_slot_pos[(cell << 1) + 1] = y as i16;
+            cell += 1;
+            x += w150 + gap_x;
+        }
+        x = x0;
+        y += h150 + gap_y;
+    }
+    g.canvas.quickslot_caption_w = ((w150 + gap_x) * 4 - gap_x) as i16;
+    g.canvas.quickslot_caption_h =
+        ((((g.canvas.font_metrics[1] >> 16) & 0xFF) as i8 as i32) + 4) as i16;
+    g.canvas.quickslot_caption_x = x as i16;
+    g.canvas.quickslot_caption_y = (top - g.canvas.quickslot_caption_h as i32 - gap_y) as i16;
+    let (cx, cy, cw, ch) = (
+        g.canvas.quickslot_caption_x as i32,
+        g.canvas.quickslot_caption_y as i32,
+        g.canvas.quickslot_caption_w as i32,
+        g.canvas.quickslot_caption_h as i32,
+    );
+    crate::canvas::set_scroll_region_bounds(g, 5, cx, cy, cw, ch, 156);
+    crate::canvas::set_font_slot(g, 5, -2, 0);
+}
 /// `c.v:()V` — active-spell table init. Collapsed (sim).
 fn build_spells(_g: &mut Game) {}
 /// `c.q:()V` — script/action-slot init. Collapsed (script sim).
@@ -6027,6 +6094,15 @@ mod tests {
         // Boot-state request table (init_sprite_atlas allocates it): the now-real
         // load_flagged_sprites pass (c.a(true,50,75)) walks it during the build.
         g.canvas.sprite_load_flags = vec![0i32; 273];
+        // The quickslot layout (c.R, batch 6 — nee the build_projectiles collapse)
+        // reads the 126/150 HUD sprite regions and font_metrics[1]; the real path
+        // has them from the atlas + the font build.
+        g.canvas.sprite_regions = vec![None; 273];
+        g.canvas.sprite_regions[126] = Some(vec![0i16; 7]);
+        g.canvas.sprite_regions[150] = Some(vec![0i16; 7]);
+        if g.canvas.font_metrics.len() < 2 {
+            g.canvas.font_metrics = vec![0i32; 3];
+        }
         g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5
         build_level(&mut g, 10, 20);
         // The load-bar reached 100 and the tail scalars were set.

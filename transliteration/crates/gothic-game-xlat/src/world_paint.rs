@@ -1392,9 +1392,7 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
     paint_status_bars(g, gfx, 0); // c.b(graphics, 0)
                                   // if (f136h || f137r) i(graphics); else if (ae == -1) j(graphics);
     if g.canvas.quickslot_use_open || g.canvas.quickslot_assign_open {
-        paint_boundary!(
-            "c.i HUD (map/info overlay open): the quick-item ring / info readout — unported"
-        );
+        paint_quickslot_bar(g, gfx); // c.i(graphics) (batch 6)
     } else if g.canvas.combat_target == -1 {
         hud_interaction_prompt(g, gfx); // c.j(graphics)
     }
@@ -1414,6 +1412,58 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
             1,
         );
     }
+}
+
+/// `c.i:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_quickslot_bar`
+/// (batch 6): each of the eight cells draws sprite 150 frame 49 (empty /
+/// unbound / voided) or the bound item's descriptor col-2 icon frame; the
+/// active slot (`w[40]`) overdraws frame 59; then the caption box.
+fn paint_quickslot_bar(g: &mut Game, gfx: &mut Graphics) {
+    let active = g.canvas.player_state[40];
+    for slot in 0..8i32 {
+        let packed = g.canvas.player_state[(31 + slot) as usize];
+        let cat = (packed & 0xFFFF) as i16 as i32;
+        let idx = ((packed & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let px = g.canvas.quickslot_slot_pos[(slot << 1) as usize] as i32;
+        let py = g.canvas.quickslot_slot_pos[((slot << 1) + 1) as usize] as i32;
+        if cat == -1
+            || idx == -1
+            || (g.canvas.player_state[39] & 1i32.wrapping_shl(slot as u32)) == 0
+            || g.canvas.inventory[cat as usize][idx as usize][4] == -1
+        {
+            draw_sprite_frame(g, gfx, px, py, 150, 49);
+        } else {
+            let frame =
+                crate::world::entity_descriptor(g, &g.canvas.inventory[cat as usize][idx as usize])
+                    .expect("a bound quickslot item has a descriptor")[2];
+            draw_sprite_frame(g, gfx, px, py, 150, frame);
+        }
+    }
+    let ax = g.canvas.quickslot_slot_pos[(active << 1) as usize] as i32;
+    let ay = g.canvas.quickslot_slot_pos[((active << 1) + 1) as usize] as i32;
+    draw_sprite_frame(g, gfx, ax, ay, 150, 59);
+    paint_quickslot_caption(g, gfx); // r(graphics)
+}
+
+/// `c.r:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_quickslot_caption`
+/// (batch 6): the 22/23 palette double border, the 24 fill, the 25 text
+/// color, then the caption line into scroll region 5.
+fn paint_quickslot_caption(g: &mut Game, gfx: &mut Graphics) {
+    let (x, y, w, h) = (
+        g.canvas.quickslot_caption_x as i32,
+        g.canvas.quickslot_caption_y as i32,
+        g.canvas.quickslot_caption_w as i32,
+        g.canvas.quickslot_caption_h as i32,
+    );
+    gfx.set_color(g.canvas.color_palette[22]);
+    gfx.draw_rect(x - 1, y - 1, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[23]);
+    gfx.draw_rect(x - 2, y - 2, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[24]);
+    gfx.fill_rect(x, y, w, h);
+    gfx.set_color(g.canvas.color_palette[25]);
+    let caption = g.canvas.quickslot_info_text.clone().unwrap_or_default(); // a null caption would NPE in retail
+    crate::text::draw_text_line(g, gfx, &caption, 5, 1);
 }
 
 /// `c.j:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction PROMPT box (the

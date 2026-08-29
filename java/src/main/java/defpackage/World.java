@@ -124,7 +124,7 @@ public final class World {
         LevelLoadTask.PROGRESS_PERCENT = 77;
         GameCanvas.build_particles();
         LevelLoadTask.PROGRESS_PERCENT = 79;
-        GameCanvas.build_projectiles();
+        GameCanvas.init_quickslot_layout();
         LevelLoadTask.PROGRESS_PERCENT = 81;
         GameCanvas.build_spells();
         LevelLoadTask.PROGRESS_PERCENT = 84;

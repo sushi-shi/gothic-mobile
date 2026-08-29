@@ -182,6 +182,8 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.scroll_region_table = vec![0i16; 165];
     // static short[] g = new short[45] (f108g) — 15 font slots × 3 shorts.
     g.canvas.font_offset_table = vec![0i16; 45];
+    // static int S = 4 (jadx f138S) — quickslot_gap_x, recomputed by the layout.
+    g.canvas.quickslot_gap_x = 4;
     // static int[][] k = new int[4][20] (jadx f201k) — active_scripts: the 4 active
     // trigger/script slots the trigger-fire (`c.a:(IIIIIZ)Z`) arms and `run_active_triggers`
     // (`c.L`) drives. Allocated at <clinit>; elements default 0, so slot col-0 (the

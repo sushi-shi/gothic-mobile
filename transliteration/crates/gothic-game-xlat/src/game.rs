@@ -955,6 +955,23 @@ pub struct GameCanvas {
     /// (raised by the world `a(95)` arm, consumed by
     /// [`crate::input::quickslot_use_input`], `c.ae:()V`).
     pub quickslot_use_open: bool,
+    /// `c.e: [S` (jadx `f140e`) — `quickslot_slot_pos`: the eight (x,y)
+    /// quickslot cell positions [`crate::world::build_quickslot_layout`]
+    /// rebuilds (empty until the level build's `init_quickslot_layout`).
+    pub quickslot_slot_pos: Vec<i16>,
+    /// `c.S: I` (jadx `f138S`, `<clinit>` 4) — `quickslot_gap_x`: the
+    /// horizontal cell gap (min 4).
+    pub quickslot_gap_x: i32,
+    /// `c.x: I` (jadx `f139x`) — `quickslot_gap_y`: the vertical row gap (min 4).
+    pub quickslot_gap_y: i32,
+    /// `c.d: S` (jadx `f141d`) — `quickslot_caption_x`: the caption box left.
+    pub quickslot_caption_x: i16,
+    /// `c.b: S` (jadx `f142b`) — `quickslot_caption_y`: the caption box top.
+    pub quickslot_caption_y: i16,
+    /// `c.c: S` (jadx `f143c`) — `quickslot_caption_w`: the caption box width.
+    pub quickslot_caption_w: i16,
+    /// `c.a: S` (jadx `f144a`) — `quickslot_caption_h`: the caption box height.
+    pub quickslot_caption_h: i16,
     /// `c.z: Z` (jadx `z`, `<clinit>` false) — `quickslot_digit_pick`: a digit
     /// action (101..108) picked a quickslot directly in
     /// [`crate::input::navigate_selection`]; the overlay handlers treat it as an

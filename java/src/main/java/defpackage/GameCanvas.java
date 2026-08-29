@@ -187,6 +187,27 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         /** {@code c.a:Ljava/lang/String;} — {@code quickslot_info_text}: the quickslot overlay line. */
     public static String quickslot_info_text;
 
+    /** {@code c.e:[S} — {@code quickslot_slot_pos}: the eight (x,y) quickslot cell positions. */
+    public static short[] quickslot_slot_pos;
+
+    /** {@code c.S:I} — {@code quickslot_gap_x}: the horizontal cell gap (min 4). */
+    public static int quickslot_gap_x = 4;
+
+    /** {@code c.x:I} — {@code quickslot_gap_y}: the vertical row gap (min 4). */
+    public static int quickslot_gap_y;
+
+    /** {@code c.d:S} — {@code quickslot_caption_x}: the caption box left. */
+    public static short quickslot_caption_x;
+
+    /** {@code c.b:S} — {@code quickslot_caption_y}: the caption box top. */
+    public static short quickslot_caption_y;
+
+    /** {@code c.c:S} — {@code quickslot_caption_w}: the caption box width. */
+    public static short quickslot_caption_w;
+
+    /** {@code c.a:S} — {@code quickslot_caption_h}: the caption box height. */
+    public static short quickslot_caption_h;
+
 /** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
     public static String spinner_input_buffer;
 
@@ -1507,9 +1528,127 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
     }
 
-    /** {@code c.R:()V} — projectile table init (behavioral name, low). */
-    public static void build_projectiles() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.R:()V");
+    /**
+     * {@code c.R:()V} — {@code init_quickslot_layout}: alloc the 16-short cell
+     * position table and compute the layout (nee the placeholder
+     * build_projectiles). Called by the level build at progress 79.
+     */
+    public static void init_quickslot_layout() {
+        quickslot_slot_pos = new short[16];
+        build_quickslot_layout();
+    }
+
+    /**
+     * {@code c.d:()V} — {@code build_quickslot_layout}: the 2x4 quickslot grid —
+     * the horizontal/vertical gaps (min 4), the centred bottom-anchored origin
+     * with the per-row x reset, and the caption box under the grid; scroll
+     * region 5 + font slot 5 arm the caption draw.
+     */
+    public static void build_quickslot_layout() {
+        int cell = 0;
+        quickslot_gap_x = screen_width - (sprite_regions[126][3] << 1) - sprite_regions[150][3] * 4;
+        quickslot_gap_x /= 5;
+        if (quickslot_gap_x < 4) {
+            quickslot_gap_x = 4;
+        }
+        quickslot_gap_y = (sprite_meta[1530] + sprite_meta[1607] - (sprite_regions[150][4] << 1)) >> 1;
+        if (quickslot_gap_y < 4) {
+            quickslot_gap_y = 4;
+        }
+        int x = (screen_width - sprite_regions[150][3] * 4 - quickslot_gap_x * 3) >> 1;
+        int y = screen_height - sprite_meta[1530];
+        int y_cap = screen_height - (sprite_regions[150][4] + quickslot_gap_y) * 2;
+        if (y > y_cap) {
+            y = y_cap;
+        }
+        int top = y;
+        int x0 = x;
+        for (int row = 0; row < 2; ++row) {
+            for (int col = 0; col < 4; ++col) {
+                quickslot_slot_pos[(cell << 1) + 0] = (short) x;
+                quickslot_slot_pos[(cell << 1) + 1] = (short) y;
+                ++cell;
+                x += sprite_regions[150][3] + quickslot_gap_x;
+            }
+            x = x0;
+            y += sprite_regions[150][4] + quickslot_gap_y;
+        }
+        quickslot_caption_w = (short) ((sprite_regions[150][3] + quickslot_gap_x) * 4 - quickslot_gap_x);
+        quickslot_caption_h = (short) ((byte) (font_metrics[1] >> 16 & 0xFF) + 4);
+        quickslot_caption_x = (short) x;
+        quickslot_caption_y = (short) (top - quickslot_caption_h - quickslot_gap_y);
+        set_scroll_region_bounds(
+                5, quickslot_caption_x, quickslot_caption_y, quickslot_caption_w, quickslot_caption_h, 156);
+        set_font_slot(5, -2, 0);
+    }
+
+    /** {@code c.c:()V} — {@code clear_quickslot_name}: null the caption (the unload path). */
+    public static void clear_quickslot_name() {
+        quickslot_info_text = null;
+    }
+
+    /**
+     * {@code c.i:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_quickslot_bar}: each cell draws sprite 150 frame 49 (empty /
+     * unbound / voided) or the bound item's descriptor col-2 icon frame, the
+     * active slot overdraws frame 59, then the caption box.
+     */
+    public static void paint_quickslot_bar(Graphics graphics) {
+        int active = player_state[40];
+        for (int slot = 0; slot < 8; ++slot) {
+            short cat = (short) (player_state[31 + slot] & 0xFFFF);
+            short idx = (short) ((player_state[31 + slot] & 0xFFFF0000) >> 16);
+            if (cat == -1
+                    || idx == -1
+                    || (player_state[39] & 1 << slot) == 0
+                    || inventory[cat][idx][4] == -1) {
+                draw_sprite_frame(
+                        quickslot_slot_pos[(slot << 1) + 0],
+                        quickslot_slot_pos[(slot << 1) + 1],
+                        150,
+                        49,
+                        graphics);
+            } else {
+                draw_sprite_frame(
+                        quickslot_slot_pos[(slot << 1) + 0],
+                        quickslot_slot_pos[(slot << 1) + 1],
+                        150,
+                        entity_descriptor(inventory[cat][idx])[2],
+                        graphics);
+            }
+        }
+        draw_sprite_frame(
+                quickslot_slot_pos[(active << 1) + 0],
+                quickslot_slot_pos[(active << 1) + 1],
+                150,
+                59,
+                graphics);
+        paint_quickslot_caption(graphics);
+    }
+
+    /**
+     * {@code c.r:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_quickslot_caption}: the 22/23 double border, the 24 fill, the 25
+     * text color, then the caption line into scroll region 5.
+     */
+    public static void paint_quickslot_caption(Graphics graphics) {
+        graphics.setColor(color_palette[22]);
+        graphics.drawRect(
+                quickslot_caption_x - 1,
+                quickslot_caption_y - 1,
+                quickslot_caption_w + 2,
+                quickslot_caption_h + 2);
+        graphics.setColor(color_palette[23]);
+        graphics.drawRect(
+                quickslot_caption_x - 2,
+                quickslot_caption_y - 2,
+                quickslot_caption_w + 2,
+                quickslot_caption_h + 2);
+        graphics.setColor(color_palette[24]);
+        graphics.fillRect(
+                quickslot_caption_x, quickslot_caption_y, quickslot_caption_w, quickslot_caption_h);
+        graphics.setColor(color_palette[25]);
+        draw_text_line(quickslot_info_text, 5, 1, graphics);
     }
 
     /** {@code c.v:()V} — active-spell table init (behavioral name, low). */
