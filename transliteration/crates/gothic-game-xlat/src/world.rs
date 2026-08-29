@@ -4852,9 +4852,17 @@ pub(crate) fn set_target_plate(g: &mut Game, npc: i32) {
         g.canvas.target_plate_fill = 0;
     }
 }
-/// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
-/// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
-fn center_camera(_g: &mut Game) {}
+/// `c.ad:()V` — `snap_camera_to_player`: centre the camera on the player's
+/// fixed-point anchor (`f166q/f167c = (w[4|5] * a.i >> 12) - (screen >> 1)`) and
+/// run one [`crate::canvas::update_camera`] step (`c.k`). The batch-9 port
+/// retires the render-camera collapse — the camera fields are live now.
+fn center_camera(g: &mut Game) {
+    g.canvas.camera_x = ((g.canvas.player_state[4].wrapping_mul(g.world.tile_w)) >> 12)
+        .wrapping_sub(g.canvas.screen_width >> 1);
+    g.canvas.camera_y = ((g.canvas.player_state[5].wrapping_mul(g.world.tile_w)) >> 12)
+        .wrapping_sub(g.canvas.screen_height >> 1);
+    crate::canvas::update_camera(g); // c.k()
+}
 /// `a.a:()I` (jadx `m46a`) — `first_occupied_q_slot`: the first of the
 /// interaction target's four `c.Q` container slots holding a positive count
 /// (via [`crate::canvas::resolve_container_slot_base`]), else -1. The shop open

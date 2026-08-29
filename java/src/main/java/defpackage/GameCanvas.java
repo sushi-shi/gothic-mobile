@@ -1482,12 +1482,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.c:(III)V} — {@code set_dialog_context}: stash the M/R/ag resume context. */
     public static void set_dialog_context(int m, int r, int ag) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(III)V");
+        dialog_resume_slot = m;
+        dialog_resume_r = r;
+        dialog_resume_ag = ag;
     }
 
-    /** {@code c.b:(IIII)V} — {@code show_message_box_localized}. */
+    /** {@code c.b:(IIII)V} — {@code show_message_box_localized}: the by-id forwarder. */
     public static void show_message_box_localized(int body_id, int header_id, int key1, int key2) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IIII)V");
+        show_message_box(GameShell.localized_text(body_id), GameShell.localized_text(header_id), key1, key2);
     }
 
     /** {@code c.a:(Ljava/lang/String;Ljava/lang/String;II)V} — {@code show_message_box}. */
@@ -1497,7 +1499,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.f:(I)V} — {@code choice_append}: append a dialogue choice by text id. */
     public static void choice_append(int text_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(I)V");
+        choice_append_string(dialogue_text(text_id));
     }
 
     /**
@@ -1679,9 +1681,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZZ[I)V");
     }
 
-    /** {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}. */
-    public static boolean entity_def_type_is_hostile(int def_index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(I)Z");
+    /**
+     * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
+     * {@code index}'s def class byte (col 27) is one of the story-hostile types
+     * 6..9 (a negative def index is never hostile).
+     */
+    public static boolean entity_def_type_is_hostile(int index) {
+        int kind = npc_defs[npc_entities[index][11]][27];
+        if (npc_entities[index][11] >= 0) {
+            return kind == 6 || kind == 7 || kind == 8 || kind == 9;
+        }
+        return false;
     }
 
     /** {@code c.f:(III)V} — {@code set_font_slot}: store font slot {@code slot}'s (dx, dy) offset and clear its scroll. */
@@ -1691,9 +1701,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         font_offset_table[slot * 3 + 2] = 0;
     }
 
-    /** {@code c.h:(I)I} — {@code random_door_mask}: {@code n} independent coin flips into a bitmask. NOT YET RECOVERED. */
+    /** {@code c.h:(I)I} — {@code random_door_mask}: {@code n} independent coin flips into a bitmask. */
     public static int random_door_mask(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)I");
+        int mask = 0;
+        for (int bit = 0; bit < n; bit++) {
+            if (GameShell.random_below(2) == 1) {
+                mask |= 1 << bit;
+            }
+        }
+        return mask;
     }
 
     /**
@@ -1719,7 +1735,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.k:(I)Z} — {@code add_gold}: adjust {@code w[46]}, refusing a negative balance. */
     public static boolean add_gold(int delta) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.k:(I)Z");
+        if (player_state[46] + delta < 0) {
+            return false;
+        }
+        player_state[46] = player_state[46] + delta;
+        return true;
     }
 
     /**
@@ -2064,6 +2084,53 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:Ljava/util/Hashtable;} — {@code text_cache}: the packed-string cache keyed by text id. */
     private static java.util.Hashtable text_cache = new java.util.Hashtable();
 
+    /** {@code c.a:B} — {@code text_encoding_mode}: 0 Latin-1, 1 UTF-16LE, 2 readUTF (from the lng header). */
+    private static byte text_encoding_mode = 0;
+
+    /**
+     * {@code c.a:(I)Ljava/lang/String;} — {@code dialogue_text}: a dialogue-table
+     * id (table selector {@code ((id >> 16) & 0xFF) - 1} in 0..2) decodes its
+     * cached raw bytes per {@code text_encoding_mode} ("lol :D" for a missing
+     * slot); any other id falls back to {@code GameShell.localized_text}.
+     */
+    public static String dialogue_text(int id) {
+        int table = ((id & 0xFF0000) >> 16) - 1;
+        if (table < 0 || table >= 3) {
+            return GameShell.localized_text(id);
+        }
+        byte[] raw = (byte[]) text_cache.get(new Integer(id));
+        String decoded = null;
+        if (raw == null) {
+            return "lol :D";
+        }
+        switch (text_encoding_mode) {
+            case 0:
+                decoded = new String(raw, 0, raw.length).replace('\r', '\n');
+                break;
+            case 1:
+                StringBuffer chars = new StringBuffer(raw.length / 2);
+                for (int i = 0; i < raw.length - 1; i += 2) {
+                    chars.append((char) ((raw[i + 1] & 255) << 8 | raw[i] & 255));
+                }
+                decoded = chars.toString().replace('\r', '\n');
+                break;
+            case 2:
+                byte[] framed = new byte[raw.length + 2];
+                framed[0] = (byte) (raw.length >>> 8);
+                framed[1] = (byte) raw.length;
+                System.arraycopy(raw, 0, framed, 2, raw.length);
+                try {
+                    decoded =
+                            new java.io.DataInputStream(new java.io.ByteArrayInputStream(framed))
+                                    .readUTF()
+                                    .replace('\r', '\n');
+                } catch (Exception ignored) {
+                }
+                break;
+        }
+        return decoded;
+    }
+
     /** {@code c.aa:()V} — {@code clear_text_cache}: {@code text_cache.clear()} (the unload path). */
     public static void clear_text_cache() {
         text_cache.clear();
@@ -2113,9 +2180,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:()V");
     }
 
-    /** {@code c.ad:()V} — {@code snap_camera_to_player}. */
+    /**
+     * {@code c.ad:()V} — {@code snap_camera_to_player}: centre the camera on the
+     * player's fixed-point anchor and run one {@code update_camera} step.
+     */
     public static void snap_camera_to_player() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ad:()V");
+        camera_x = (player_state[4] * World.tile_cell_width >> 12) - (screen_width >> 1);
+        camera_y = (player_state[5] * World.tile_cell_width >> 12) - (screen_height >> 1);
+        update_camera();
     }
 
     /** {@code c.a:(IIIIZ)V} — {@code rebuild_occupancy_region} over a cell rectangle. */
@@ -2126,6 +2198,20 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     // -----------------------------------------------------------------------
     // The key-edge input machine + the per-tick input controller (c.Y).
     // -----------------------------------------------------------------------
+
+    /** {@code c.hideNotify:()V} — the LCDUI hide callback: enter the pause screen. */
+    public final void hideNotify() {
+        enter_pause();
+    }
+
+    /** {@code c.showNotify:()V} — empty. */
+    public final void showNotify() {}
+
+    /** {@code c.sizeChanged:(II)V} — track the live screen dimensions. */
+    public final void sizeChanged(int w, int h) {
+        screen_width = w;
+        screen_height = h;
+    }
 
     /** {@code c.I:I} — the top-level game state (1 boot / 2 intro / 3 map load / 6 world). */
     public static int game_state;
@@ -9188,9 +9274,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
 
 
-    /** {@code c.f:(II)Z} — {@code tile_walkable}. NOT YET RECOVERED. */
+    /**
+     * {@code c.f:(II)Z} — {@code tile_walkable}: in bounds, the walkable bit
+     * (0x8000) set, and not the void tile (low byte 255).
+     */
     public static boolean tile_walkable(int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)Z");
+        return x >= 0
+                && y >= 0
+                && y < World.tile_map.length
+                && x < World.tile_map[y].length
+                && (World.tile_map[y][x] & 0x8000) != 0
+                && (World.tile_map[y][x] & 255) != 255;
     }
 
     /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */

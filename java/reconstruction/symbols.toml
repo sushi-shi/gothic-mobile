@@ -2390,6 +2390,13 @@ descriptor = "()V"
 semantic = "compute_conversation_region"
 evidence = "derives the dialogue text region from the portrait-frame corner sprites (f175b[1617/1622/1618/1623]) and the frame margins (f175b[1607/1387]) inside aC×l: the origin (aj,au) inset by 8/5 and the window (r×z) inside the margins; resets the speaker name id (n=-1). Numeric shape: the two idiv, the >>1, the 2*aj+16 / …+2*au+9 insets."
 confidence = "high"
+[[classes.c.field]]
+obf = "a"
+descriptor = "B"
+semantic = "text_encoding_mode"
+evidence = "the .lng decode selector dialogue_text (c.a:(I)Ljava/lang/String;) switches on: 0 Latin-1 bytes, 1 UTF-16LE pairs, 2 readUTF; set from the language blob header byte in the o()-family loader."
+confidence = "high"
+
 [[classes.c.method]]
 obf = "a"
 descriptor = "(I)Ljava/lang/String;"
