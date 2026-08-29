@@ -4067,9 +4067,46 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.c:(I)Z} — {@code handle_entity_death}. NOT YET RECOVERED. */
+    /** {@code c.a:(I)V} — the on-death loot spawn (behavioral name). NOT YET RECOVERED. */
+    public static void spawn_death_loot(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)V");
+    }
+
+    /**
+     * {@code c.c:(I)Z} — {@code handle_entity_death}: true while the entity is
+     * dead (HP low short &lt;= 0). The death pose and a non-looping anim step
+     * run every call; the once-only commit marks the corpse passive/hidden,
+     * re-stamps the occupancy, sets the persistent per-level kill bit, spawns
+     * the loot, plays the def's death sound, restarts the region music and
+     * fires trigger 15 when the last counted enemy fell, and fires the type-4
+     * per-entity death trigger — the ending-arming wire.
+     */
     public static boolean handle_entity_death(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)Z");
+        if ((short) (npc_entities[index][12] & 0xFFFF) > 0) {
+            return false;
+        }
+        set_anim(npc_entities[index], 16);
+        advance_model_anim(npc_entities[index], false);
+        if ((npc_entities[index][13] & 2) == 0) {
+            int[] mark = npc_entities[index];
+            mark[13] = mark[13] | 2;
+            int[] hide = npc_entities[index];
+            hide[3] = hide[3] | 0x8000;
+            register_in_occupancy_grid(npc_entities[index], true);
+            if (player_state[11] >= 0) {
+                int map = player_state[11];
+                enemies_killed_mask[map] = enemies_killed_mask[map] | 1 << index;
+            }
+            spawn_death_loot(index);
+            GameShell.request_sound(npc_defs[npc_entities[index][11]][28]);
+            if (!entity_def_type_is_hostile(index) && --active_enemy_count <= 0) {
+                GameShell.stop_all_sounds();
+                GameShell.request_sound(region_music_track);
+                dispatch_trigger(15, 0, 0, 0, 0, false);
+            }
+            dispatch_trigger(4, index, 0, 0, 0, false);
+        }
+        return true;
     }
 
     /** {@code c.a:(I[I)Z} — {@code can_target}: the AI link is still valid/visible. NOT YET RECOVERED. */

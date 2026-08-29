@@ -3304,7 +3304,7 @@ fn m79f(g: &mut Game, i2: usize) -> bool {
 /// R8: `Math.abs` is `wrapping_abs`; `i9 / 6` is a non-negative division (`java_div` not
 /// needed); the node cost/state/parent narrow through signed shorts; the grid indices are
 /// the faithful `row*dim0*2*3 + col*3 + n`.
-fn m80g(g: &mut Game, i2: usize) -> bool {
+fn m80g(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) -> bool {
     let dim0 = g.world.dim0; // a.r
     let dim1 = g.world.dim1; // a.F
                              // Clear the per-node A* working state (S[+1] high half) across the double-res grid.
@@ -3340,7 +3340,17 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
             if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
                 g.canvas.npc_entities[i2][13] &= !0x10000;
                 g.canvas.npc_entities[i2][13] &= !0x20000;
-                boundary!("c.m80g give-up trigger 14 (c.a(14,…)) (increment 17)")
+                // RETIRED collapse (batch 5): c.a(14, n, s/2, n9/2, 0, false).
+                let _ = crate::canvas::dispatch_trigger(
+                    g,
+                    14,
+                    i2 as i32,
+                    s2 / 2,
+                    s3 / 2,
+                    0,
+                    false,
+                    clock,
+                );
             }
             g.canvas.npc_entities[i2][22] = -1;
             return false;
@@ -3376,7 +3386,9 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
             g.canvas.npc_entities[i2][13] &= !0x10000;
             g.canvas.npc_entities[i2][13] &= !0x20000;
-            boundary!("c.m80g already-at-target trigger 14 (c.a(14,…)) (increment 17)")
+            // RETIRED collapse (batch 5).
+            let _ =
+                crate::canvas::dispatch_trigger(g, 14, i2 as i32, s2 / 2, s3 / 2, 0, false, clock);
         }
         g.canvas.npc_entities[i2][22] = -1;
         return false;
@@ -3453,7 +3465,10 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
             }
             g.canvas.npc_entities[i2][13] &= !0x10000;
             g.canvas.npc_entities[i2][13] &= !0x20000;
-            boundary!("c.m80g exhausted-search trigger 14 (c.a(14,…)) (increment 17)")
+            // RETIRED collapse (batch 5).
+            let _ =
+                crate::canvas::dispatch_trigger(g, 14, i2 as i32, s2 / 2, s3 / 2, 0, false, clock);
+            return false;
         }
         mark_node(g, i7, i8, 2); // e(i7, i8, 2) — close the picked node
         if i7 == s2 && i8 == s3 {
@@ -3461,17 +3476,104 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         }
         i14 += 1;
     }
-    // SUCCESS: a path was found. The remaining tail — the `node_parent` back-trace that
-    // BUILDS the `f123b` waypoint row + its per-waypoint footprint occupancy writes, the
-    // `col13 & 64` patrol-follower flag, then the [`commit_patrol_path`] stamp — is a
-    // larger A* path-materialization subsystem deferred whole (R10). `commit_patrol_path`
-    // (`m81b`, the final stamp) is itself now ported (increment 38-B) and used by
-    // `reposition_npc`; this boundary is the surrounding f123b BUILD, not the commit.
-    let _ = (node_parent(g, i7, i8, dim0), i9);
-    boundary!(
-        "c.m80g success path materialization: node_parent back-trace f123b build + \
-         footprint occupancy + commit_patrol_path (increment 17)"
-    )
+    // SUCCESS (the RETIRED batch-5 materialization): count the node_parent back-trace,
+    // (re)allocate the f123b waypoint row (creature_aux[i2], empty = the Java null),
+    // then walk it again writing each waypoint (packed lo/hi) and stamping the
+    // footprint cells' owner byte (bits 16..23 = i2) and waypoint index (bits 24..31),
+    // set the walk phase (col24 = 0) and the follower flag (col13 |= 0x40), seed col22
+    // from waypoint 0 when unset, and unlink the mover's occupancy.
+    let mut i22 = 0i32;
+    let mut i23 = 0i32; // the back-trace length (n2)
+    {
+        let mut cx = i7;
+        let mut cy = i8;
+        while i22 < 0x7F007F {
+            i22 = node_parent(g, cx, cy, dim0);
+            cx = (i22 & 0xFFFF) as i16 as i32;
+            cy = ((i22 & MASK_HI) >> 16) as i16 as i32;
+            i23 += 1;
+        }
+    }
+    let _ = i9;
+    commit_patrol_path(g, i2 as i32); // c.b(n) — clear the previous stamps
+    if g.canvas.creature_aux[i2].is_empty() || g.canvas.creature_aux[i2].len() as i32 != i23 - 1 {
+        if i23 > 1 {
+            g.canvas.creature_aux[i2] = vec![0i32; (i23 - 1) as usize]; // b[n] = new int[n2-1]
+        } else {
+            // Already at the target: unlink, fire the arrival trigger, drop the order.
+            register_in_occupancy_grid(
+                g,
+                EntityRef {
+                    src: EntitySource::Npc,
+                    row: i2,
+                },
+                false,
+            );
+            register_in_occupancy_grid(g, PLAYER, false);
+            if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+                g.canvas.npc_entities[i2][13] &= !0x10000;
+                g.canvas.npc_entities[i2][13] &= !0x20000;
+                let _ = crate::canvas::dispatch_trigger(
+                    g,
+                    14,
+                    i2 as i32,
+                    s2 / 2,
+                    s3 / 2,
+                    0,
+                    false,
+                    clock,
+                );
+            }
+            g.canvas.npc_entities[i2][22] = -1;
+            return false;
+        }
+    }
+    let mut cx = s2;
+    let mut cy = s3;
+    let q1 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+        .expect("m80g: a pathing creature has a def row (Java NPE)")
+        .clone();
+    let i20 = (((q1[3] & 0xFFFF) as i16 as i32) - ((q1[2] & 0xFFFF) as i16 as i32)) >> 11;
+    let i21 = ((((q1[3] & MASK_HI) >> 16) as i16 as i32)
+        - (((q1[2] & MASK_HI) >> 16) as i16 as i32))
+        >> 11;
+    let mut n2 = i23;
+    while n2 > 1 {
+        g.canvas.creature_aux[i2][(n2 - 2) as usize] =
+            ((cx as i16 as i32) & 0xFFFF) | (gothic_jvm::ishl(cy as i16 as i32, 16) & MASK_HI); // b[n][n2-2] = pack(n4, n8)
+        let mut iy = cy;
+        while iy <= cy + i21 {
+            let mut ix = cx;
+            while ix <= cx + i20 {
+                let idx = (iy * dim0 * 2 * 3 + ix * 3 + 2) as usize;
+                g.canvas.tile_render[idx] &= 0xFF00FFFFu32 as i32;
+                g.canvas.tile_render[idx] |= gothic_jvm::ishl(i2 as i8 as i32, 16) & 0xFF0000; // owner byte
+                g.canvas.tile_render[idx] &= 0xFFFFFF;
+                g.canvas.tile_render[idx] |=
+                    gothic_jvm::ishl((n2 - 2) as i8 as i32, 24) & (0xFF000000u32 as i32); // index byte
+                ix += 1;
+            }
+            iy += 1;
+        }
+        let step = node_parent(g, cx, cy, dim0); // a.b(n4, n8)
+        cx = (step & 0xFFFF) as i16 as i32;
+        cy = ((step & MASK_HI) >> 16) as i16 as i32;
+        n2 -= 1;
+    }
+    g.canvas.npc_entities[i2][24] = 0; // the walk phase
+    g.canvas.npc_entities[i2][13] |= 0x40; // the follower flag
+    if g.canvas.npc_entities[i2][22] == -1 {
+        g.canvas.npc_entities[i2][22] = g.canvas.creature_aux[i2][0]; // col22 = b[n][0]
+    }
+    register_in_occupancy_grid(
+        g,
+        EntityRef {
+            src: EntitySource::Npc,
+            row: i2,
+        },
+        false,
+    ); // b(q[n], false)
+    true
 }
 
 /// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
@@ -3499,7 +3601,7 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
 ///
 /// Reached from [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
 /// (col13 & 0x200) == 0`.
-pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
+pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) {
     let er = EntityRef {
         src: EntitySource::Npc,
         row: i2,
@@ -3520,7 +3622,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     // The pathfinding gate: a clipped line to the target diverts to `c.m80g`.
     let mut f173e = [0i32; 2];
     if los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2 {
-        m80g(g, i2);
+        m80g(g, i2, clock);
         return;
     }
     // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
@@ -3562,7 +3664,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
             link_entity(g, er); // a.a(q[i2])
             let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
             crate::model::set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
-            m80g(g, i2);
+            m80g(g, i2, clock);
             return;
         }
         link_entity(g, er); // a.a(q[i2])

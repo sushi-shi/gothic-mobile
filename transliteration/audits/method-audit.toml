@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 132
-semantic_reviewed_body_count = 132
+reviewed_body_count = 133
+semantic_reviewed_body_count = 133
 semantic_reviewed_helper_count = 0
 total_field_count = 261
 semantic_reviewed_field_count = 230
@@ -3279,17 +3279,17 @@ classification = "adapted"
 reason = "The per-frame NPC-AI switch, recovered whole against the bytecode and paired across the Rust's five-way structural split (the driver update_npcs, the col-21/26 timer advance, the predicate block, the behavior dispatch, and the linked combat tree). Paired node-for-node: the loop with its per-iteration q.length read and the hidden/death gate; the twelve predicates (the wounded/critical percent tests with their high-short guards); the cooldown countdown and the packed col-26 target-anim advance (gated on the col-20 link); the flee (0x80) expiry with the MUTUAL unlink of both ends of the link; the timed-flee (0x200) countdown against the transient c.n force-clear; the scripted-idle skip; the def-0x200 panic RNG gates (60 percent under 20 percent HP, else 25 percent under 50, the || short-circuit preserving Java's draw order); the linked tree - target validation, both combat-tile centres into the dist scratch pair, the def[29] base reach, the in-reach test (dist <= reach_sq, or reach*reach with the anim window > 3), the swing start (facing both packed halves of col 27, pose 8+facing, the 0x10 attack flag, the pack alarm, the patrol commit, the 0x40/col22 clears), the give-up pose, the reachable_within pursuit with the passive-observer sub-arm (the 12+facing lunge inside the 20-tick window and the anim-completion pose reset), the target-drop (col20 low to -1 keeping the high half, col22 to the col23 spawn tile, col26 seeded 0x150000), the re-aim, and the def-flag-scaled leash (x4/x3/x2 by def13 bits 2/4/8) with the col-20 high-short retag; the pursue guard + the waypoint step; the acquire arm; and the trailing model-anim advance every path funnels into. One-sided java: the panic potion-drink loop (the item tables are the Rust's loud panic-drop boundary), the col-14/15 armed weapon-range bodies (their gates pair against the Rust's loud macros), the periodic pursue re-evaluation and the idle wander (both DEFERRED skip-with-count omissions - reachable, recorded, no Rust nodes yet), and the trailing c.n = false reset (c.n is the dormant-false D36 model, never set in the port). One-sided rust: the three loud macros and the UpdateNpcsStats test instrumentation (the stats local, the two += counters, and the returned struct - a test-only decomposition with no Java counterpart)."
 semantic_status = "crosswalked"
 java_node_count = 2626
-rust_node_counts = [74, 136, 199, 430, 1289]
+rust_node_counts = [76, 136, 199, 432, 1289]
 operation = [
-  { semantic = "the entity loop and the hidden/death gate", java_node_ranges = [[0, 76]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 5, end = 48 }, { target = 0, start = 54, end = 62 }, { target = 0, start = 68, end = 71 }] },
+  { semantic = "the entity loop and the hidden/death gate", java_node_ranges = [[0, 76]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 5, end = 50 }, { target = 0, start = 56, end = 64 }, { target = 0, start = 70, end = 73 }] },
   { semantic = "the twelve predicates (split fn entity_predicates)", java_node_ranges = [[77, 280]], rust_node_ranges = [{ target = 2, start = 0, end = 198 }] },
   { semantic = "the col-21 cooldown and packed col-26 anim timers (split fn update_entity_timers)", java_node_ranges = [[281, 373]], rust_node_ranges = [{ target = 1, start = 0, end = 135 }] },
   { semantic = "the flee expiry with the mutual unlink, the timed flee, and the scripted-idle skip", java_node_ranges = [[374, 567]], rust_node_ranges = [{ target = 3, start = 0, end = 264 }] },
   { semantic = "the panic RNG gates (60/25 percent, the short-circuit draw order)", java_node_ranges = [[568, 591]], rust_node_ranges = [{ target = 3, start = 265, end = 312 }] },
   { semantic = "the linked combat tree (split fn combat_target_arm) with the armed-range gates", java_node_ranges = [[771, 905], [943, 948], [999, 2044]], rust_node_ranges = [{ target = 3, start = 317, end = 341 }, { target = 4, start = 0, end = 176 }, { target = 4, start = 181, end = 192 }, { target = 4, start = 197, end = 1288 }] },
-  { semantic = "the pursue guard and the waypoint step", java_node_ranges = [[2045, 2058], [2394, 2397]], rust_node_ranges = [{ target = 3, start = 342, end = 366 }] },
-  { semantic = "the unlinked acquire arm", java_node_ranges = [[2398, 2435]], rust_node_ranges = [{ target = 3, start = 367, end = 403 }] },
-  { semantic = "the trailing model-anim advance", java_node_ranges = [[2617, 2622]], rust_node_ranges = [{ target = 3, start = 404, end = 429 }] },
+  { semantic = "the pursue guard and the waypoint step", java_node_ranges = [[2045, 2058], [2394, 2397]], rust_node_ranges = [{ target = 3, start = 342, end = 368 }] },
+  { semantic = "the unlinked acquire arm", java_node_ranges = [[2398, 2435]], rust_node_ranges = [{ target = 3, start = 369, end = 405 }] },
+  { semantic = "the trailing model-anim advance", java_node_ranges = [[2617, 2622]], rust_node_ranges = [{ target = 3, start = 406, end = 431 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[592, 770]], reason = "the panic potion-drink loop (the carried type-2 item, its descriptor, the self-heal, the heal spark, the 20-frame cooldown) - recovered; the Rust's loud panic-drop boundary covers the arm (the item tables are unmodeled)." },
@@ -3298,14 +3298,41 @@ adaptation = [
   { side = "java", java_node_ranges = [[2059, 2393]], reason = "the periodic pursue re-evaluation (the frame_counter % q.length slot, the three dist_sq comparisons, the waypoint re-aim + patrol commit) - recovered; a DEFERRED skip-with-count omission (no Rust nodes; a committed pursuer steps without re-evaluating)." },
   { side = "java", java_node_ranges = [[2436, 2616]], reason = "the idle wander (the 20..50 jitter reload, the +-5 random step over can_occupy_tile) - recovered; a DEFERRED skip-with-count omission." },
   { side = "java", java_node_ranges = [[2623, 2625]], reason = "the trailing c.n = false reset - c.n (world_flag_n) is the dormant-false D36 model, never set in the port, so the reset has no Rust nodes; recorded." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 4 }, { target = 0, start = 49, end = 53 }, { target = 0, start = 63, end = 67 }, { target = 0, start = 72, end = 73 }], reason = "the UpdateNpcsStats test instrumentation - the stats local, the two counters, and the returned struct; a test-only decomposition." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 4 }, { target = 0, start = 51, end = 55 }, { target = 0, start = 65, end = 69 }, { target = 0, start = 74, end = 75 }], reason = "the UpdateNpcsStats test instrumentation - the stats local, the two counters, and the returned struct; a test-only decomposition." },
   { side = "rust", rust_node_ranges = [{ target = 3, start = 313, end = 316 }], reason = "the loud panic-drop boundary macro (G-12 visible nodes)." },
   { side = "rust", rust_node_ranges = [{ target = 4, start = 177, end = 180 }, { target = 4, start = 193, end = 196 }], reason = "the two loud armed-weapon-range macros (G-12 visible nodes)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:update_npcs", ast_sha256 = "1fce639bf66ac918d91672f1973a0a5f671ffcbc672175307ea692bca554befb" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:update_npcs", ast_sha256 = "c0e8628d9f95b0f7d850418a7c4452677ea6f1bf95c71b1f59283291d66d9067" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:update_entity_timers", ast_sha256 = "dfa45f8cdd8bc89087f796e82b5cc7181f26a216e55b0e71d48805024008d34e" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:entity_predicates", ast_sha256 = "a29e445eb41e14d8bea650d7c943ba0602891a2ef92b874deb14be8526335282" },
-  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:dispatch_entity_behavior", ast_sha256 = "0f844d94d0926cbb3ae285efbbbdf43e8d68abcc49be4350b99c80d89f9cb15f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:dispatch_entity_behavior", ast_sha256 = "66744e80c92c192d9f63e65bbd68e3e1b960ae57a3cd16cf29fc4c62d91d455b" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:combat_target_arm", ast_sha256 = "e826b402b9d30f6db257d2046e25a3a799a970e22c57e40cbbc269c1baec4f4d" },
+]
+
+# ===========================================================================
+# The NPC callee ring - class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(I)Z"
+java_item = "handle_entity_death(int)"
+original_code_sha256 = "f618a77f4b9d75e73ef4a4b71fe26ad0e2a333b1a3365f581e4fad7f8f2c5977"
+java_ast_sha256 = "32512a80d62330126415ed80ef71f54628a6e8a64f80ada6dffca4ceb4981e11"
+classification = "adapted"
+reason = "The death commit, crosswalked against the bytecode - and the ENDING-ARMING WIRE: the alive fast-path (HP low short > 0) returns false; while dead the pose (16) and a NON-looping anim step run every call BEFORE the once-guard (the D35 collapse retired - both model fns are ported); the once-only commit marks the corpse passive (col13 bit 2) and hidden-to-AI (col3 0x8000), re-stamps the occupancy passable, sets the persistent per-level kill bit (1 << index into enemies_killed_mask[w[11]]), spawns the loot (recovered one-sided - the loot tables stay a recorded collapse), plays the def col-28 death sound (retired), on the last counted enemy stops the audio, restarts the region track, and fires trigger 15 (retired), and fires the TYPE-4 per-entity death trigger (retired) - the row whose col2 matches this index arms its script, which on the map-40 boss is the campaign ending. The clock threads the sounds and trigger scans (D9)."
+semantic_status = "crosswalked"
+java_node_count = 170
+rust_node_counts = [243]
+operation = [
+  { semantic = "the alive gate, the every-call death pose, and the once-only commit (kill bit, sounds, the trigger-15 tail, and the type-4 ending wire)", java_node_ranges = [[0, 111], [116, 169]], rust_node_ranges = [{ target = 0, start = 0, end = 242 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[112, 115]], reason = "the on-death loot spawn (c.a:(I)V) - recovered call; the loot/item tables are a recorded collapse (no Rust nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:handle_entity_death", ast_sha256 = "5e21acd13db2bcc3017f782cdf2972c461a30f1796ee1cdbaa4a285dc641d394" },
 ]

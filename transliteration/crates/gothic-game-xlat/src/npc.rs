@@ -125,7 +125,7 @@ pub fn update_npcs(g: &mut Game, clock: &dyn gothic_jvm::Clock) -> UpdateNpcsSta
     // for (int i6 = 0; i6 < q.length; i6++)  — q.length is read each iteration.
     while i6 < g.canvas.npc_entities.len() {
         // if ((q[i6][3] & 0x10000) == 0 && !c(i6))  — active (not hidden) AND alive.
-        if (g.canvas.npc_entities[i6][3] & 0x10000) == 0 && !handle_entity_death(g, i6) {
+        if (g.canvas.npc_entities[i6][3] & 0x10000) == 0 && !handle_entity_death(g, i6, clock) {
             // ---- the ported behavior slice: the per-entity AI timer advance ----
             update_entity_timers(g, i6);
             stats.active += 1;
@@ -338,13 +338,18 @@ fn update_entity_timers(g: &mut Game, i6: usize) {
 /// skipped — a recorded consequence of the collapse (as in D29), unobserved by any test.
 /// R8: `1 << n` (`ishl`), the HP is the low signed short of col 12, `active_enemy_count`
 /// is a plain `int` counter.
-fn handle_entity_death(g: &mut Game, i2: usize) -> bool {
+fn handle_entity_death(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) -> bool {
     // if (((short) (q[i2][12] & 0xFFFF)) > 0) return false;   — alive. [iand, i2s]
     if ((g.canvas.npc_entities[i2][12] & 0xFFFF) as i16 as i32) > 0 {
         return false;
     }
 
-    // c.f(q[n], 16) death anim / c.a(q[n], false) anim step — collapsed (D35/D29).
+    // c.f(q[n], 16); c.a(q[n], false); — the death pose + a (non-looping) anim step
+    // run EVERY call while dead, before the once-guard. The D35 collapse is RETIRED
+    // (batch 5): both model fns are ported.
+    crate::model::set_anim(&mut g.canvas.npc_entities[i2], 16);
+    let _ =
+        crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.npc_entities[i2], false);
     // if ((q[n][13] & 2) == 0) { … the one-time despawn … }
     if (g.canvas.npc_entities[i2][13] & 2) == 0 {
         g.canvas.npc_entities[i2][13] |= 2; // mark dead / passive
@@ -363,15 +368,25 @@ fn handle_entity_death(g: &mut Game, i2: usize) -> bool {
         if map >= 0 {
             g.canvas.enemies_killed_mask[map as usize] |= 1i32.wrapping_shl(i2 as u32);
         }
-        // c.a(n) loot spawn (m82a) + HG.m death sound — collapsed (deep loot/quest sim).
-        // if (!c.j(n) && --e <= 0) { … zero-count music + trigger 15 … }
+        // c.a(n) loot spawn (m82a) — still a recorded collapse (the loot/item tables
+        // are unmodeled); the DEATH SOUND collapse is RETIRED: HG.m(def[28]).
+        let death_sound = g.canvas.npc_defs[g.canvas.npc_entities[i2][11] as usize][28];
+        crate::shell_sound::request_sound(g, death_sound, clock); // HG.m(a[q[n][11]][28])
+                                                                  // if (!c.j(n) && --e <= 0) { HG.k(); HG.m(ad); c.a(15, …, false); } — the
+                                                                  // zero-count region-music restart + the all-enemies-dead trigger 15, RETIRED.
         if !entity_def_type_is_hostile(g, i2) {
             g.canvas.active_enemy_count = g.canvas.active_enemy_count.wrapping_sub(1);
             if g.canvas.active_enemy_count <= 0 {
-                // HG.k()/HG.m(ad) + c.a(15, …) all-enemies-dead trigger — collapsed.
+                crate::shell_sound::stop_all_sounds(g); // HG.k()
+                let track = g.canvas.region_music_track;
+                crate::shell_sound::request_sound(g, track, clock); // HG.m(ad)
+                let _ = crate::canvas::dispatch_trigger(g, 15, 0, 0, 0, 0, false, clock);
             }
         }
-        // c.a(4, n, 0, 0, 0, false) — the per-entity death trigger scan — collapsed.
+        // c.a(4, n, 0, 0, 0, false) — the per-entity DEATH trigger scan: THE ENDING
+        // WIRE. A type-4 trigger row whose col2 matches this entity index arms its
+        // script (the map-40 boss arms the ending script here). RETIRED collapse.
+        let _ = crate::canvas::dispatch_trigger(g, 4, i2 as i32, 0, 0, 0, false, clock);
     }
     true
 }
@@ -1427,7 +1442,7 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
         // The inner `(col13 & 0x4000)==0` waypoint re-evaluation (c.b(i)=m81b over the
         // unmodeled f123b/occupancy `S`, and a.d target tracking) is a deferred boundary
         // (skip-with-count): a committed pursuer steps toward its acquired col22 waypoint.
-        crate::world::move_toward_target(g, i6);
+        crate::world::move_toward_target(g, i6, clock);
     }
 
     // if (!bl5) { acquire; idle-wander } — no AI link yet: scan for a target. The
