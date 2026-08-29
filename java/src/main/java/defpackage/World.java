@@ -833,49 +833,377 @@ public final class World {
         return grid;
     }
 
-    /** {@code a.i:(Ljava/io/DataInputStream;)V} — {@code read_entity_defs}. NOT YET RECOVERED. */
+    /**
+     * {@code a.i:(Ljava/io/DataInputStream;)V} — {@code read_entity_defs}: the
+     * 30-column creature def table {@code npc_defs} (once; a re-read skips the
+     * section) — the packed id, the stat/slot bytes, the derived speed
+     * (4096 / step) and base reach (byte * 4096 / 10), the type-bit + flag byte
+     * into col 13, the tile-scaled bbox corners (cols 2/3), the faction/name
+     * pack (col 1), the optional col-4 sub-bytes, and the type-9 col-4 clamp.
+     */
     public static void read_entity_defs(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.i:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.npc_defs == null) {
+            GameCanvas.npc_defs = new int[n][30];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.npc_defs[i][13] = 0;
+                GameCanvas.npc_defs[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.npc_defs[i][6] = dis.readShort();
+                GameCanvas.npc_defs[i][12] = dis.readShort();
+                GameCanvas.npc_defs[i][5] = dis.readByte();
+                GameCanvas.npc_defs[i][7] = dis.readByte();
+                GameCanvas.npc_defs[i][8] = dis.readByte();
+                GameCanvas.npc_defs[i][10] = dis.readByte();
+                GameCanvas.npc_defs[i][17] = dis.readByte();
+                GameCanvas.npc_defs[i][18] = dis.readByte();
+                GameCanvas.npc_defs[i][19] = dis.readByte();
+                GameCanvas.npc_defs[i][20] = dis.readByte();
+                GameCanvas.npc_defs[i][11] = dis.readByte();
+                GameCanvas.npc_defs[i][14] = dis.readByte();
+                GameCanvas.npc_defs[i][15] = dis.readByte();
+                GameCanvas.npc_defs[i][16] = dis.readByte();
+                GameCanvas.npc_defs[i][25] = dis.readByte();
+                GameCanvas.npc_defs[i][27] = dis.readByte();
+                GameCanvas.npc_defs[i][23] = dis.readByte();
+                GameCanvas.npc_defs[i][24] = dis.readByte();
+                GameCanvas.npc_defs[i][26] = dis.readByte();
+                GameCanvas.npc_defs[i][21] = dis.readByte();
+                GameCanvas.npc_defs[i][22] = dis.readByte();
+                GameCanvas.npc_defs[i][28] = dis.readByte();
+                GameCanvas.npc_defs[i][9] = 4096 / dis.readByte();
+                GameCanvas.npc_defs[i][29] = dis.readByte() * 4096 / 10;
+                int[] row = GameCanvas.npc_defs[i];
+                row[13] = row[13] | 1 << dis.readByte();
+                byte flags = dis.readByte();
+                if ((flags & 1) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x200;
+                }
+                if ((flags & 2) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x400;
+                }
+                if ((flags & 4) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x800;
+                }
+                if ((flags & 8) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x80;
+                }
+                int box = dis.readInt();
+                GameCanvas.npc_defs[i][2] =
+                        (short) (((byte) (box >> 24 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box >> 8 & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.npc_defs[i][3] =
+                        (short) (((byte) (box >> 16 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.npc_defs[i][1] =
+                        dis.readShort() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.npc_defs[i][4] = -1;
+                byte sub = dis.readByte();
+                if (sub == 1) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[4] = row2[4] & 0xFFFFFF00;
+                    int[] row3 = GameCanvas.npc_defs[i];
+                    row3[4] = row3[4] | dis.readByte() & 0xFF;
+                    int[] row4 = GameCanvas.npc_defs[i];
+                    row4[4] = row4[4] & 0xFFFF00FF;
+                    int[] row5 = GameCanvas.npc_defs[i];
+                    row5[4] = row5[4] | dis.readByte() << 8 & 0xFF00;
+                    int[] row6 = GameCanvas.npc_defs[i];
+                    row6[4] = row6[4] & 0xFF00FFFF;
+                    int[] row7 = GameCanvas.npc_defs[i];
+                    row7[4] = row7[4] | dis.readByte() << 16 & 0xFF0000;
+                }
+                if (GameCanvas.npc_defs[i][27] != 9) {
+                    continue;
+                }
+                int[] row2 = GameCanvas.npc_defs[i];
+                row2[4] = row2[4] & 0xFFFFFF00;
+                int[] row3 = GameCanvas.npc_defs[i];
+                row3[4] = row3[4] | 0;
+                int[] row4 = GameCanvas.npc_defs[i];
+                row4[4] = row4[4] & 0xFFFF00FF;
+                int[] row5 = GameCanvas.npc_defs[i];
+                row5[4] = row5[4] | 0;
+                int[] row6 = GameCanvas.npc_defs[i];
+                row6[4] = row6[4] & 0xFF00FFFF;
+                int[] row7 = GameCanvas.npc_defs[i];
+                row7[4] = row7[4] | 0;
+                int[] row8 = GameCanvas.npc_defs[i];
+                row8[4] = row8[4] & 0xFFFF;
+                int[] row9 = GameCanvas.npc_defs[i];
+                row9[4] = row9[4] | 0;
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.q:(Ljava/io/DataInputStream;)V} — {@code read_def_r}. NOT YET RECOVERED. */
+    /** {@code a.q:(Ljava/io/DataInputStream;)V} — {@code read_def_r}: the 7-column {@code def_r} table (once). */
     public static void read_def_r(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_r == null) {
+            GameCanvas.def_r = new int[n][7];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_r[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_r[i][5] = dis.readByte();
+                GameCanvas.def_r[i][3] = dis.readByte();
+                GameCanvas.def_r[i][6] = dis.readByte();
+                GameCanvas.def_r[i][4] = dis.readShort();
+                int[] row = GameCanvas.def_r[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_r[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_r[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.d:(Ljava/io/DataInputStream;)V} — {@code read_def_c}. NOT YET RECOVERED. */
+    /** {@code a.d:(Ljava/io/DataInputStream;)V} — {@code read_def_c}: the 5-column {@code def_c} table (once). */
     public static void read_def_c(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_c == null) {
+            GameCanvas.def_c = new int[n][5];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_c[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_c[i][3] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_c[i][4] = dis.readByte();
+                int[] row = GameCanvas.def_c[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_c[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_c[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.c:(Ljava/io/DataInputStream;)V} — {@code read_def_e}. NOT YET RECOVERED. */
+    /**
+     * {@code a.c:(Ljava/io/DataInputStream;)V} — {@code read_def_e}: the 17-column
+     * {@code def_e} item/weapon table (once) — class, damage, packed col 10, the
+     * range (byte * 4096 / 10), speed, the sprite id, crit, the -1-seeded
+     * variable affix list (cols 5..9, its presence setting col-3 bit 1), the
+     * name pack, and cols 2/16.
+     */
     public static void read_def_e(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_e == null) {
+            GameCanvas.def_e = new int[n][17];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_e[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_e[i][15] = dis.readByte();
+                GameCanvas.def_e[i][11] = dis.readByte();
+                GameCanvas.def_e[i][10] =
+                        (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_e[i][13] = dis.readByte() * 4096 / 10;
+                GameCanvas.def_e[i][12] = dis.readByte();
+                GameCanvas.def_e[i][4] = dis.readShort();
+                GameCanvas.def_e[i][14] = dis.readByte();
+                for (int k = 0; k < 5; ++k) {
+                    GameCanvas.def_e[i][5 + k] = -1;
+                }
+                byte affixes = dis.readByte();
+                if (affixes >= 1) {
+                    int[] row = GameCanvas.def_e[i];
+                    row[3] = row[3] | 1;
+                    for (int j = 0; j < affixes; ++j) {
+                        GameCanvas.def_e[i][5 + j] =
+                                (short) dis.readByte() & 0xFFFF
+                                        | (short) dis.readByte() << 16 & 0xFFFF0000;
+                    }
+                }
+                int[] row = GameCanvas.def_e[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_e[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_e[i][2] = dis.readByte();
+                GameCanvas.def_e[i][16] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.l:(Ljava/io/DataInputStream;)V} — {@code read_def_p}. NOT YET RECOVERED. */
+    /**
+     * {@code a.l:(Ljava/io/DataInputStream;)V} — {@code read_def_p}: the 14-column
+     * {@code def_p} table (once), with the same -1-seeded affix list as def_e.
+     */
     public static void read_def_p(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.l:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_p == null) {
+            GameCanvas.def_p = new int[n][14];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_p[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_p[i][10] =
+                        (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_p[i][11] = dis.readByte();
+                GameCanvas.def_p[i][12] = dis.readByte();
+                GameCanvas.def_p[i][13] = dis.readByte();
+                GameCanvas.def_p[i][4] = dis.readShort();
+                for (int k = 0; k < 5; ++k) {
+                    GameCanvas.def_p[i][5 + k] = -1;
+                }
+                byte affixes = dis.readByte();
+                if (affixes >= 1) {
+                    int[] row = GameCanvas.def_p[i];
+                    row[3] = row[3] | 1;
+                    for (int j = 0; j < affixes; ++j) {
+                        GameCanvas.def_p[i][5 + j] =
+                                (short) dis.readByte() & 0xFFFF
+                                        | (short) dis.readByte() << 16 & 0xFFFF0000;
+                    }
+                }
+                int[] row = GameCanvas.def_p[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_p[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_p[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.p:(Ljava/io/DataInputStream;)V} — {@code read_sprite_defs}. NOT YET RECOVERED. */
+    /**
+     * {@code a.p:(Ljava/io/DataInputStream;)V} — {@code read_sprite_defs}: the
+     * 6-column {@code def_w} sprite/tile-graphic table (once) — the tile-scaled
+     * corner packs (cols 2/3), the scaled col 4, and the col-1 pack whose high
+     * byte's sign bit sets col 5.
+     */
     public static void read_sprite_defs(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.p:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_w == null) {
+            GameCanvas.def_w = new int[n][6];
+            for (int i = 0; i < n; ++i) {
+                int box = dis.readInt();
+                GameCanvas.def_w[i][2] =
+                        (short) (((byte) (box >> 24 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box >> 8 & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.def_w[i][3] =
+                        (short) (((byte) (box >> 16 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.def_w[i][4] = (dis.readByte() << 12) / tile_cell_width;
+                short name = dis.readShort();
+                int high = dis.readByte();
+                if ((high & 0x80) == 128) {
+                    GameCanvas.def_w[i][5] = 1;
+                    high = (byte) (high & 0x7F);
+                }
+                GameCanvas.def_w[i][1] =
+                        (short) name & 0xFFFF | (short) high << 16 & 0xFFFF0000;
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.r:(Ljava/io/DataInputStream;)V} — {@code read_def_h}. NOT YET RECOVERED. */
+    /**
+     * {@code a.r:(Ljava/io/DataInputStream;)V} — {@code read_def_h}: the 12-column
+     * {@code def_h} table (once), with the -1-seeded affix list.
+     */
     public static void read_def_h(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.r:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_h == null) {
+            GameCanvas.def_h = new int[n][12];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_h[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_h[i][10] = dis.readByte();
+                GameCanvas.def_h[i][11] = dis.readByte();
+                GameCanvas.def_h[i][4] = dis.readShort();
+                for (int k = 0; k < 5; ++k) {
+                    GameCanvas.def_h[i][5 + k] = -1;
+                }
+                byte affixes = dis.readByte();
+                if (affixes >= 1) {
+                    int[] row = GameCanvas.def_h[i];
+                    row[3] = row[3] | 1;
+                    for (int j = 0; j < affixes; ++j) {
+                        GameCanvas.def_h[i][5 + j] =
+                                (short) dis.readByte() & 0xFFFF
+                                        | (short) dis.readByte() << 16 & 0xFFFF0000;
+                    }
+                }
+                int[] row = GameCanvas.def_h[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_h[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_h[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.e:(Ljava/io/DataInputStream;)V} — {@code read_def_u}. NOT YET RECOVERED. */
+    /** {@code a.e:(Ljava/io/DataInputStream;)V} — {@code read_def_u}: the 11-column {@code def_u} table (once). */
     public static void read_def_u(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.e:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_u == null) {
+            GameCanvas.def_u = new int[n][11];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_u[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_u[i][10] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_u[i][8] = dis.readByte();
+                GameCanvas.def_u[i][3] = dis.readByte();
+                GameCanvas.def_u[i][4] = dis.readByte();
+                GameCanvas.def_u[i][5] = dis.readByte();
+                GameCanvas.def_u[i][6] =
+                        (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_u[i][7] = dis.readByte();
+                GameCanvas.def_u[i][9] = dis.readByte();
+                GameCanvas.def_u[i][1] =
+                        (short) dis.readShort() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_u[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
-    /** {@code a.m:(Ljava/io/DataInputStream;)V} — {@code read_def_g}. NOT YET RECOVERED. */
+    /**
+     * {@code a.m:(Ljava/io/DataInputStream;)V} — {@code read_def_g}: the 5-column
+     * {@code def_g} table (once), tallying the col-1 types into
+     * {@code def_g_count_type0}/{@code def_g_count_type1}.
+     */
     public static void read_def_g(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.m:(DIS)V");
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_g == null) {
+            GameCanvas.def_g = new int[n][5];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_g[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_g[i][1] = dis.readByte();
+                GameCanvas.def_g[i][3] = dis.readByte();
+                GameCanvas.def_g[i][2] = dis.readByte();
+                GameCanvas.def_g[i][4] = dis.readByte();
+                if (GameCanvas.def_g[i][1] == 0) {
+                    ++GameCanvas.def_g_count_type0;
+                    continue;
+                }
+                if (GameCanvas.def_g[i][1] != 1) {
+                    continue;
+                }
+                ++GameCanvas.def_g_count_type1;
+            }
+        } else {
+            dis.skip(len - 2);
+        }
     }
 
     /**

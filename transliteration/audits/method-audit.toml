@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 157
-semantic_reviewed_body_count = 157
+reviewed_body_count = 166
+semantic_reviewed_body_count = 166
 semantic_reviewed_helper_count = 0
-total_field_count = 277
-semantic_reviewed_field_count = 244
+total_field_count = 280
+semantic_reviewed_field_count = 247
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,11 +1374,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 151
+java_count = 154
 rust_count = 162
-java_inventory_sha256 = "a2354819c146d0f60cfb0345d7c8802c3b6d50f88796c9c2b0771c564fb45326"
+java_inventory_sha256 = "490b3c95957b3693d7c8c0a6bf2c8e841b51c81340cd0ac6ce034e53abbdb2d7"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "126 of the 151 canonical GameCanvas statics map name-for-name (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "129 of the 154 canonical GameCanvas statics map name-for-name (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1421,9 +1421,6 @@ rust_only = [
   "conversation_slot",
   "conversation_speaker",
   "conversation_text",
-  "def_g",
-  "def_g_count_type0",
-  "def_g_count_type1",
   "hud_top_margin",
   "image_read_buffer",
   "image_read_len",
@@ -3848,4 +3845,192 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_blobs", ast_sha256 = "83ac83365104e7335f7d08b01856dac6fee9172f6c41bf906eac940b044fe5ca" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "i"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_entity_defs(DataInputStream)"
+original_code_sha256 = "9cb980c38c966be13ebf0a2648d7b86c727e77a62f17c8416037c63c91a35b74"
+java_ast_sha256 = "01dfda67c1f8ae8ed2455d190d946ea6cd524948f0ad5990389830de5a9abc35"
+classification = "adapted"
+reason = "The 30-column creature def reader, crosswalked against the bytecode: the packed id, the 22 stat/slot bytes in the retail column order, the derived speed (4096 / step - java_div) and reach (byte * 4096 / 10), the type bit (1 << byte) and the 1/2/4/8 flag byte into col 13, the tile-scaled bbox corner packs (the scaled_coord split of the (byte)(n >> s & 0xFF) << 12 / tile_cell_width idiom), the col-1 faction/name pack, the optional col-4 sub-byte triple, and the type-9 col-4 clamp (the Java's four no-op | 0 stores collapse into the Rust's mask chain - same end value, paired in the one operation). The Java compound-assign helper locals (CFR rowN aliases) pair against the Rust's row borrow."
+semantic_status = "crosswalked"
+java_node_count = 902
+rust_node_counts = [658, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 901]], rust_node_ranges = [{ target = 0, start = 0, end = 657 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_entity_defs", ast_sha256 = "fbc0ca882863eb3d5ee88139f1bf4f0fc17a379c0538d7e660ae76d9ef4fe627" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "q"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_r(DataInputStream)"
+original_code_sha256 = "76669790bc9e8138f38ec3dbf732c5bd8a1226f7b83602b0f31ac6832a58c015"
+java_ast_sha256 = "9d60b18d8141857c527ddb974da226da8a07b7b7bb94a9701eab36474bb47562"
+classification = "adapted"
+reason = "The 7-column def_r reader, crosswalked against the bytecode: the packed id, bytes into cols 5/3/6, the short col 4, the col-1 low-half merge, and col 2."
+semantic_status = "crosswalked"
+java_node_count = 160
+rust_node_counts = [160, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 159]], rust_node_ranges = [{ target = 0, start = 0, end = 159 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_r", ast_sha256 = "b420e5df353a2a766a7148d466d897feadc980559f9c6306f628372d595f9725" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "d"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_c(DataInputStream)"
+original_code_sha256 = "6ab91ba17c73b701932a272a62096479a779d3de8df6191b57fa1739a5e37d25"
+java_ast_sha256 = "c9145004d695b57da9ad9509dd6415f7c612b530bb1454b6ee6b71a55d381fb8"
+classification = "adapted"
+reason = "The 5-column def_c reader, crosswalked against the bytecode: two packed ids (cols 0/3), the byte col 4, the col-1 low-half merge, and col 2."
+semantic_status = "crosswalked"
+java_node_count = 144
+rust_node_counts = [149, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 143]], rust_node_ranges = [{ target = 0, start = 0, end = 148 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_c", ast_sha256 = "67c09585cac44bb684a260b00080a207a94ef2e6f5018dc22b4e175c4bd82999" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "c"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_e(DataInputStream)"
+original_code_sha256 = "27c0efb8a9b8e20068c8fe87be1a96dc37f77799e240bfeffbb949a520794d79"
+java_ast_sha256 = "d911b8ebad77fe3ddeb0f67b02376fbe844fa6a621a4645c81dc982d90f935c6"
+classification = "adapted"
+reason = "The 17-column item/weapon def reader, crosswalked against the bytecode: class (col 15), damage (11), the packed col 10, the range byte * 4096 / 10 (col 13), speed (12), the sprite short (4), crit (14), the -1-seeded variable affix list (cols 5..9; presence sets col-3 bit 1), the col-1 low-half merge, and cols 2/16."
+semantic_status = "crosswalked"
+java_node_count = 314
+rust_node_counts = [286, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 313]], rust_node_ranges = [{ target = 0, start = 0, end = 285 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_e", ast_sha256 = "6fad73911f288485a8d7cd0408f9be5c5efde219994909c505b98a41d8087282" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "l"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_p(DataInputStream)"
+original_code_sha256 = "a8e0d8cb661811ec676fa3010c9bf3adff566fd327b541bbe9da99c38f75e01e"
+java_ast_sha256 = "77b3a47c3968cc4124ae23fb909ea90740c58214a2ab98cee5f0701ea74ab87c"
+classification = "adapted"
+reason = "The 14-column def_p reader, crosswalked against the bytecode: the packed id, the packed col 10, bytes 11/12/13, the short col 4, the same -1-seeded affix list, the col-1 low-half merge, and col 2."
+semantic_status = "crosswalked"
+java_node_count = 277
+rust_node_counts = [245, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 276]], rust_node_ranges = [{ target = 0, start = 0, end = 244 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_p", ast_sha256 = "ab7cf260a77e10acdf44b831cfb2ae64e65e1916ad8d048c99d5c132a925d2e6" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "p"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_sprite_defs(DataInputStream)"
+original_code_sha256 = "5d5f31b43f7b20ad7b8f80e2b6b53b2fa0914ab46290cab0d50bfd80cfd53c53"
+java_ast_sha256 = "01a879a461ca75892d6eac79d1a2e215aef5ec549195748dffd05c0548861d33"
+classification = "adapted"
+reason = "The 6-column sprite/tile-graphic def reader (the ledger's read_sprite_defs; the Rust fn is read_def_w over the c.w:[[I def_w table - distinct from the c.w:[I player record), crosswalked against the bytecode: the tile-scaled corner packs (cols 2/3), the scaled col 4, and the name/frame pack (col 1) whose high byte's sign bit sets col 5 and is masked back to 7 bits."
+semantic_status = "crosswalked"
+java_node_count = 222
+rust_node_counts = [197, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 221]], rust_node_ranges = [{ target = 0, start = 0, end = 196 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_w", ast_sha256 = "520de5be7e764a575822f2a4d267c884c18cba6150e64fad2a72f811c103540b" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "r"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_h(DataInputStream)"
+original_code_sha256 = "0fecb2b7af499416e73d1138952a73971b91c3709a43b55e8cd30fbef5dc29c7"
+java_ast_sha256 = "f1f5d1c6a129319576c0734e2c9b92ad034417fbf4350666b0639b77dca8846c"
+classification = "adapted"
+reason = "The 12-column def_h reader, crosswalked against the bytecode: the packed id, bytes 10/11, the short col 4, the -1-seeded affix list, the col-1 low-half merge, and col 2."
+semantic_status = "crosswalked"
+java_node_count = 241
+rust_node_counts = [214, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 240]], rust_node_ranges = [{ target = 0, start = 0, end = 213 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_h", ast_sha256 = "3ab5bc1087f35d0b7bb787a266f26e9595895524fedebe0cf4779945bc2b64c2" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "e"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_u(DataInputStream)"
+original_code_sha256 = "feb3f948ab0284491f3883bbb8a55610a361bb15a5f0433843dcd6c54b35ddf1"
+java_ast_sha256 = "0db76eca631c4e8660b08a59b9722af8280f619c75af7394d87061c212eb17ee"
+classification = "adapted"
+reason = "The 11-column def_u reader, crosswalked against the bytecode: two packed ids (cols 0/10), bytes 8/3/4/5, the packed col 6, bytes 7/9, the col-1 short+byte pack, and col 2."
+semantic_status = "crosswalked"
+java_node_count = 209
+rust_node_counts = [223, 3]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 208]], rust_node_ranges = [{ target = 0, start = 0, end = 222 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_u", ast_sha256 = "0b234907672a30bb4c2ac369a09758e9644d158e01f892561c619acfdbb2a854" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "m"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_def_g(DataInputStream)"
+original_code_sha256 = "50a426bbdb2ef1ae838425e4247d94696f53ffd51d966dcfd149785d919170a2"
+java_ast_sha256 = "81b8f9029becfae9d9cf9fdcc4739bcf06432c0ea23c94cf255f72347ed5190f"
+classification = "adapted"
+reason = "The 5-column def_g reader, crosswalked against the bytecode: the packed id, four bytes (cols 1/3/2/4), and the col-1 type tallies into def_g_count_type0 (c.t) / def_g_count_type1 (c.ab) - static increments, iadd not iinc."
+semantic_status = "crosswalked"
+java_node_count = 141
+rust_node_counts = [176]
+operation = [
+  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 140]], rust_node_ranges = [{ target = 0, start = 0, end = 175 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_g", ast_sha256 = "b4e0a4bbedc5dd314e80430bf5810130ec8d66f308669b23b42d8e02e1c68a0d" },
 ]

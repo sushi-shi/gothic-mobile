@@ -3508,6 +3508,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.w:[[I} — the {@code def_w} creature def table (behavioral name, mirrored). */
     public static int[][] def_w;
 
+    /** {@code c.g:[[I} — the {@code def_g} def table (5 columns). */
+    public static int[][] def_g;
+
+    /** {@code c.t:I} — {@code def_g_count_type0}: the col-1 == 0 row tally. */
+    public static int def_g_count_type0;
+
+    /** {@code c.ab:I} — {@code def_g_count_type1}: the col-1 == 1 row tally. */
+    public static int def_g_count_type1;
+
     /** {@code c.E:[I} — the shared 3-slot projection scratch (behavioral name, low). */
     public static int[] projection_scratch_e;
 
