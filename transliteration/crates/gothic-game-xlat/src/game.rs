@@ -422,6 +422,19 @@ pub struct World {
     /// row's col 1 low half. Allocated by `alloc_entity_spatial_grid` (`a.f`),
     /// populated by `link_entity` (`a.a:([I)V`).
     pub entity_spatial_grid: Vec<Vec<i32>>,
+    /// `a.a: I` (jadx `f90a`) — the wilderness-party KIND count (1-2), rolled by
+    /// `roll_wilderness_party` (`a.m`) for an overworld encounter.
+    pub party_kind_count: i32,
+    /// `a.j: [I` (jadx `f91j`) — the party's creature def TYPES (def col 27),
+    /// level-eligible (def col5 - 3 <= w[18], type < 5), shuffled. Empty = null.
+    pub party_kinds: Vec<i32>,
+    /// `a.i: [I` (jadx `f92i`) — the per-kind GROUP SIZE (3..6, scaled by the
+    /// player level against the kind's avg def col 5).
+    pub party_group_sizes: Vec<i32>,
+    /// `a.m: [I` (jadx `f93m`) — the per-kind CANDIDATE count (<= 2).
+    pub party_candidate_counts: Vec<i32>,
+    /// `a.g: [[I` (jadx `f94g`) — the per-kind candidate def indices, shuffled.
+    pub party_candidates: Vec<Vec<i32>>,
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
 

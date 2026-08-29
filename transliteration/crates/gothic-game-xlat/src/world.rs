@@ -5296,7 +5296,115 @@ fn rebuild_blob_events(_g: &mut Game) {}
 /// target is an unmodeled pathfinding/collision cache, so this is the collapsed
 /// no-op (D28) — no modeled state changes; the trailing `System.gc()` is a no-op
 /// (D7). Runs first in `load_map`.
-fn reset_world_nav_caches(_g: &mut Game) {}
+fn reset_world_nav_caches(g: &mut Game) {
+    // f91j = f92i = f93m = f94g = null — the wilderness-party tables (modeled
+    // batch 8); the rest of the targets (f72a/f73b/f74e/w/f75a/f76b) stay the
+    // unmodeled pathfinding/collision caches (D28). System.gc() is a no-op (D7).
+    g.world.party_kinds = Vec::new();
+    g.world.party_group_sizes = Vec::new();
+    g.world.party_candidate_counts = Vec::new();
+    g.world.party_candidates = Vec::new();
+}
+
+/// `a.m:()V` — `roll_wilderness_party`: build the overworld-encounter party
+/// tables from the creature defs. The KIND list (`party_kinds`): every def type
+/// (col 27, < 5) whose level requirement (`col5 - 3 <= w[18]`) admits the
+/// player, deduplicated (def 0's type backfills an empty list), Fisher-shuffled
+/// with paired `HG.e(count)` draws; the kind count (`party_kind_count`) is 1,
+/// +1 on a 1-in-5 roll past one kind, capped 2. Per kind: the candidate def
+/// indices (`party_candidates`, same level filter, index 0 backfill), shuffled,
+/// the candidate count capped 2 (`party_candidate_counts`), and the group size
+/// (`party_group_sizes`) = `w[18]*5 / (avgCol5 + 1) + 1` clamped 3..6.
+/// R8: `wrapping_*` + [`java_div`]; the leading `System.gc()` is a no-op (D7).
+#[allow(clippy::manual_clamp)] // the retail two-if 3..6 clamp kept verbatim
+pub(crate) fn roll_wilderness_party(g: &mut Game) {
+    let n = g.canvas.npc_defs.len();
+    g.world.party_kinds = vec![0i32; n]; // f91j = new int[f112a.length]
+    g.world.party_group_sizes = vec![0i32; n]; // f92i
+    g.world.party_candidate_counts = vec![0i32; n]; // f93m
+    g.world.party_candidates = vec![vec![0i32; n]; 2]; // f94g = new int[2][..]
+    let mut i2 = 0i32;
+    for i3 in 0..n {
+        if g.canvas.npc_defs[i3][5].wrapping_sub(3) <= g.canvas.player_state[18]
+            && g.canvas.npc_defs[i3][27] < 5
+        {
+            let mut i4 = 0i32;
+            while i4 < i2 && g.world.party_kinds[i4 as usize] != g.canvas.npc_defs[i3][27] {
+                i4 += 1;
+            }
+            if i4 == i2 {
+                let i5 = i2;
+                i2 += 1;
+                g.world.party_kinds[i5 as usize] = g.canvas.npc_defs[i3][27];
+            }
+        }
+    }
+    if i2 == 0 {
+        let i6 = i2;
+        i2 += 1;
+        g.world.party_kinds[i6 as usize] = g.canvas.npc_defs[0][27];
+    }
+    for _ in 0..i2 {
+        let ie = crate::shell_random::random_below(g, i2);
+        let ie2 = crate::shell_random::random_below(g, i2);
+        g.world.party_kinds.swap(ie as usize, ie2 as usize);
+    }
+    g.world.party_kind_count = 1; // f90a = 1
+    if i2 > 1 && crate::shell_random::random_below(g, 5) == 0 {
+        g.world.party_kind_count += 1;
+    }
+    if g.world.party_kind_count > 2 {
+        g.world.party_kind_count = 2;
+    }
+    for i9 in 0..g.world.party_kind_count {
+        let i10 = g.world.party_kinds[i9 as usize];
+        let mut i11 = 0i32;
+        for i12 in 0..n {
+            if g.canvas.npc_defs[i12][27] == i10
+                && g.canvas.npc_defs[i12][5].wrapping_sub(3) <= g.canvas.player_state[18]
+            {
+                let i13 = i11;
+                i11 += 1;
+                g.world.party_candidates[i9 as usize][i13 as usize] = i12 as i32;
+            }
+        }
+        if i11 == 0 {
+            let i14 = i11;
+            i11 += 1;
+            g.world.party_candidates[i9 as usize][i14 as usize] = 0;
+        }
+        for _ in 0..i11 {
+            let ie3 = crate::shell_random::random_below(g, i11);
+            let ie4 = crate::shell_random::random_below(g, i11);
+            g.world.party_candidates[i9 as usize].swap(ie3 as usize, ie4 as usize);
+        }
+        let mut i11c = i11;
+        if i11c > 2 {
+            i11c = 2;
+        }
+        g.world.party_candidate_counts[i9 as usize] = i11c; // f93m[i9]
+        let mut i17 = 0i32;
+        for i18 in 0..i11c {
+            i17 = i17.wrapping_add(
+                g.canvas.npc_defs[g.world.party_candidates[i9 as usize][i18 as usize] as usize][5],
+            );
+        }
+        // i19 = ((w[18] * 5) / (i17 / i11c + 1)) + 1, clamped 3..6.
+        let mut i19 = gothic_jvm::java_div(
+            g.canvas.player_state[18].wrapping_mul(5),
+            gothic_jvm::java_div(i17, i11c).unwrap().wrapping_add(1),
+        )
+        .unwrap()
+        .wrapping_add(1);
+        if i19 < 3 {
+            i19 = 3;
+        }
+        if i19 > 6 {
+            i19 = 6;
+        }
+        g.world.party_group_sizes[i9 as usize] = i19; // f92i[i9]
+    }
+}
 
 /// `a.q:()V` — `unload_world` (the ledger name; the batch-7 completion): the
 /// eleven teardown callees over their now-modeled owners — clear_location_banner

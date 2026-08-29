@@ -7624,9 +7624,143 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.X:()V");
     }
 
-    /** {@code c.e:()Z} — {@code overworld_random_encounter}. NOT YET RECOVERED. */
+    /** {@code c.T:[I} — {@code terrain_flavor1_t}: FLAVOR-1 overworld terrains (with {@code terrain_flavor1_l}). */
+    public static int[] terrain_flavor1_t = {2, 3, 4};
+
+    /** {@code c.C:[I} — {@code terrain_flavor2_c}: the FLAVOR-2 overworld terrain. */
+    public static int[] terrain_flavor2_c = {5};
+
+    /** {@code c.l:[I} — {@code terrain_flavor1_l}: FLAVOR-1 overworld terrains. */
+    public static int[] terrain_flavor1_l = {6, 7};
+
+    /** {@code c.o:[I} — {@code encounter_class1_terrain}: terrains offering a CLASS-1 encounter. */
+    public static int[] encounter_class1_terrain = {0, 1, 31, 32, 33};
+
+    /** {@code c.I:[I} — {@code encounter_class2_terrain}: terrains a coin flip upgrades to CLASS 2. */
+    public static int[] encounter_class2_terrain = {34, 35};
+
+    /** {@code c.A:[I} — {@code encounter_safe_terrain}: terrains whose 5x5 window suppresses encounters. */
+    public static int[] encounter_safe_terrain = {9, 10, 13, 14, 17, 18, 22, 23, 24, 25, 26, 28, 29, 30};
+
+    /**
+     * {@code c.e:()Z} — {@code overworld_random_encounter}: on the overworld
+     * origin {@code (1, 2)}, a 1-in-10 roll offers a wilderness encounter unless
+     * a SAFE terrain sits in the 5x5 window; the standing terrain classifies the
+     * encounter class/flavor, the walk direction maps to the RETURN facing,
+     * {@code World.roll_wilderness_party()} builds the party, and the party
+     * message opens through {@code show_message_box} wired to the travel-confirm
+     * pair 102/101 with the dialog context set.
+     */
     public static boolean overworld_random_encounter() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()Z");
+        if (player_state[11] != 0
+                || (short) (World.level_origin_id & 0xFFFF) != 1
+                || (short) ((World.level_origin_id & 0xFFFF0000) >> 16) != 2
+                || GameShell.random_below(10) != 0) {
+            return false;
+        }
+        short tx = (short) (player_state[0] & 0xFFFF);
+        short ty = (short) ((player_state[0] & 0xFFFF0000) >> 16);
+        int terrain = ((short) ((World.tile_map[ty][tx] & 0xFFFF0000) >> 16)) & 0xFF;
+        for (int dx = -2; dx <= 2; ++dx) {
+            for (int dy = -2; dy <= 2; ++dy) {
+                if (tx + dx >= 0
+                        && tx + dx < World.tile_grid_width
+                        && ty + dy >= 0
+                        && ty + dy < World.tile_grid_height) {
+                    int near = ((short) ((World.tile_map[ty + dy][tx + dx] & 0xFFFF0000) >> 16)) & 0xFF;
+                    for (int i = 0; i < encounter_safe_terrain.length; ++i) {
+                        if (near == encounter_safe_terrain[i]) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        int clazz = 0;
+        int flavor = 0;
+        int back = 4;
+        for (int i = 0; i < encounter_class1_terrain.length; ++i) {
+            if (terrain == encounter_class1_terrain[i]) {
+                clazz = 1;
+            }
+        }
+        if (GameShell.random_below(2) == 0) {
+            for (int i = 0; i < encounter_class2_terrain.length; ++i) {
+                if (terrain == encounter_class2_terrain[i]) {
+                    clazz = 2;
+                }
+            }
+        }
+        for (int i = 0; i < terrain_flavor2_c.length; ++i) {
+            if (terrain == terrain_flavor2_c[i]) {
+                flavor = 2;
+            }
+        }
+        for (int i = 0; i < terrain_flavor1_t.length; ++i) {
+            if (terrain == terrain_flavor1_t[i]) {
+                flavor = 1;
+            }
+        }
+        for (int i = 0; i < terrain_flavor1_l.length; ++i) {
+            if (terrain == terrain_flavor1_l[i]) {
+                flavor = 1;
+            }
+        }
+        switch (player_state[30]) {
+            case 0: {
+                back = 2;
+                break;
+            }
+            case 1: {
+                back = 3;
+                break;
+            }
+            case 2: {
+                back = 0;
+                break;
+            }
+            case 3: {
+                back = 1;
+            }
+        }
+        World.roll_wilderness_party();
+        String message = GameShell.localized_text(432);
+        for (int k = 0; k < World.party_kind_count; ++k) {
+            String name = "";
+            switch (World.party_kinds[k]) {
+                case 0: {
+                    name = GameShell.localized_text(175);
+                    break;
+                }
+                case 1: {
+                    name = GameShell.localized_text(176);
+                    break;
+                }
+                case 2: {
+                    name = GameShell.localized_text(177);
+                    break;
+                }
+                case 3: {
+                    name = GameShell.localized_text(178);
+                    break;
+                }
+                case 4: {
+                    name = GameShell.localized_text(180);
+                    break;
+                }
+                case 5: {
+                    name = GameShell.localized_text(179);
+                }
+            }
+            message = message + " " + name + " ";
+            if (k + 1 < World.party_kind_count) {
+                message = message + GameShell.localized_text(433);
+            }
+        }
+        String body = message + GameShell.localized_text(434);
+        set_dialog_context(clazz, flavor, back);
+        show_message_box(body, GameShell.localized_text(314), 102, 101);
+        return true;
     }
 
     /** {@code c.k:()V} — {@code update_camera}. NOT YET RECOVERED. */

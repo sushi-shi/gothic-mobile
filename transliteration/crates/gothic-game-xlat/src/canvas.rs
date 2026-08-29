@@ -3010,20 +3010,127 @@ pub(crate) fn dispatch_trigger(
     bl2
 }
 
-/// `c.e:()V` (jadx `e()`) — `overworld_random_encounter`. On the OVERWORLD only
-/// (`w[11] == 0`), roll a random wilderness encounter from the tile terrain type; on
-/// any real level map it returns false at the first guard. Ported guard: `if (w[11] !=
-/// 0) return false;`. The overworld body — the `a.N` origin gate, the RNG rolls
-/// (`HG.e`), the terrain-type scan over the `A`/`o`/`I`/`C`/`T`/`l` encounter tables,
-/// and the spawn — is a recorded boundary reached only from the overworld. Returns
-/// whether an encounter was triggered.
+/// `c.T:[I` — the flavor-1 terrain ids (with `c.f163l`); `c.f162C:[I` — the
+/// flavor-2 ids; `c.f164o:[I` — the class-1 encounter terrains; `c.f165I:[I` —
+/// the class-2 terrains (a coin flip upgrades); `c.A:[I` — the SAFE terrains
+/// whose 5×5 neighbourhood suppresses encounters. Verbatim `c.<clinit>` literals.
+pub(crate) const TERRAIN_FLAVOR1_T: [i32; 3] = [2, 3, 4];
+pub(crate) const TERRAIN_FLAVOR2_C: [i32; 1] = [5];
+pub(crate) const TERRAIN_FLAVOR1_L: [i32; 2] = [6, 7];
+pub(crate) const ENCOUNTER_CLASS1_TERRAIN: [i32; 5] = [0, 1, 31, 32, 33];
+pub(crate) const ENCOUNTER_CLASS2_TERRAIN: [i32; 2] = [34, 35];
+pub(crate) const ENCOUNTER_SAFE_TERRAIN: [i32; 14] =
+    [9, 10, 13, 14, 17, 18, 22, 23, 24, 25, 26, 28, 29, 30];
+
+/// `c.e:()Z` (jadx `e()`) — `overworld_random_encounter` (batch 8: the ported
+/// body; the old doc's `()V` was a typo — the ledger row is `c.e:()Z`). On the
+/// OVERWORLD only (`w[11] == 0`), from the level-origin `(1, 2)` gate, a 1-in-10
+/// roll starts a wilderness encounter: the 5×5 neighbourhood suppresses near any
+/// SAFE terrain; the standing tile's terrain byte classifies the encounter
+/// (class 1 / a coin-flipped class 2) and the flavor (2 / 1); the facing maps to
+/// the RETURN direction; `roll_wilderness_party` (`a.m`) builds the party
+/// tables; the party message (text 432 + the per-kind 175-180 names + 433/434)
+/// opens through `show_message_box` (header 314) wired to the travel-confirm
+/// pair 102/101 with `set_dialog_context(class, flavor, return_facing)`. Returns
+/// whether an encounter was offered.
 pub(crate) fn overworld_random_encounter(g: &mut Game) -> bool {
-    if g.canvas.player_state[11] != 0 {
-        return false; // if (w[11] != 0) return false;
+    // if (w[11] != 0 || a.N lo != 1 || a.N hi != 2 || HG.e(10) != 0) return false;
+    let hi = 0xFFFF0000u32 as i32;
+    if g.canvas.player_state[11] != 0
+        || (g.world.level_origin & 0xFFFF) as i16 as i32 != 1
+        || ((g.world.level_origin & hi) >> 16) as i16 as i32 != 2
+        || crate::shell_random::random_below(g, 10) != 0
+    {
+        return false;
     }
-    boundary!(
-        "c.e() overworld random-encounter: the a.N gate + terrain-type encounter tables + spawn (overworld sim)"
-    )
+    let s2 = (g.canvas.player_state[0] & 0xFFFF) as i16 as i32; // tile x
+    let s3 = ((g.canvas.player_state[0] & hi) >> 16) as i16 as i32; // tile y
+                                                                    // i2 = the standing tile's terrain byte (the tile word's HIGH short low byte).
+    let i2 = (((g.world.tile_map[s3 as usize][s2 as usize] & hi) >> 16) as i16 as i32) & 255;
+    // The 5×5 SAFE-terrain suppression scan.
+    for i3 in -2i32..=2 {
+        for i4 in -2i32..=2 {
+            if s2 + i3 >= 0 && s2 + i3 < g.world.dim0 && s3 + i4 >= 0 && s3 + i4 < g.world.dim1 {
+                let t = (((g.world.tile_map[(s3 + i4) as usize][(s2 + i3) as usize] & hi) >> 16)
+                    as i16 as i32)
+                    & 255;
+                for a in ENCOUNTER_SAFE_TERRAIN {
+                    if t == a {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    // The class/flavor classify over the standing terrain.
+    let mut i7 = 0i32;
+    let mut i8 = 0i32;
+    let mut i9 = 4i32;
+    for o in ENCOUNTER_CLASS1_TERRAIN {
+        if i2 == o {
+            i7 = 1;
+        }
+    }
+    if crate::shell_random::random_below(g, 2) == 0 {
+        for c in ENCOUNTER_CLASS2_TERRAIN {
+            if i2 == c {
+                i7 = 2;
+            }
+        }
+    }
+    for c in TERRAIN_FLAVOR2_C {
+        if i2 == c {
+            i8 = 2;
+        }
+    }
+    for t in TERRAIN_FLAVOR1_T {
+        if i2 == t {
+            i8 = 1;
+        }
+    }
+    for l in TERRAIN_FLAVOR1_L {
+        if i2 == l {
+            i8 = 1;
+        }
+    }
+    // The RETURN facing from the walk direction w[30].
+    match g.canvas.player_state[30] {
+        0 => i9 = 2,
+        1 => i9 = 3,
+        2 => i9 = 0,
+        3 => i9 = 1,
+        _ => {}
+    }
+    crate::world::roll_wilderness_party(g); // a.m()
+                                            // The party message: 432 + the per-kind names (175-180) + 433 separators + 434.
+    let mut msg = crate::shell_localization::localized_text(g, 432);
+    for i15 in 0..g.world.party_kind_count {
+        let name_id = match g.world.party_kinds[i15 as usize] {
+            0 => 175,
+            1 => 176,
+            2 => 177,
+            3 => 178,
+            4 => 180,
+            5 => 179,
+            _ => -1,
+        };
+        let name = if name_id >= 0 {
+            crate::shell_localization::localized_text(g, name_id)
+        } else {
+            String::new() // an unmatched kind leaves "" exactly as the Java switch default
+        };
+        msg.push(' ');
+        msg.push_str(&name);
+        msg.push(' ');
+        if i15 + 1 < g.world.party_kind_count {
+            msg.push_str(&crate::shell_localization::localized_text(g, 433));
+        }
+    }
+    msg.push_str(&crate::shell_localization::localized_text(g, 434));
+    set_dialog_context(g, i7, i8, i9); // m110c(i7, i8, i9)
+    let header = crate::shell_localization::localized_text(g, 314);
+    show_message_box(g, &msg, &header, 102, 101); // a(string, m9a(314), 102, 101)
+    true
 }
 
 /// `c.W: [I` — the two 7-col PROJECTILE-KIND rows (0 = the crossbow bolt, 1 = the
@@ -4914,6 +5021,80 @@ mod tests {
             "the expired row is spent"
         );
         assert_eq!(g.canvas.table_o[w][0], -1, "unplaced to (-1, -1)");
+    }
+
+    #[test]
+    fn overworld_encounter_rolls_a_party_and_opens_the_confirm_box() {
+        // Batch 8 (the overworld sim): on the overworld origin (1,2), standing on
+        // a class-1 encounter terrain with no SAFE tile in the 5x5 window, the
+        // 1-in-10 roll offers a wilderness encounter: the party tables roll, the
+        // dialog context stores (class, flavor, RETURN facing), and the message
+        // box opens wired to the travel-confirm pair 102/101.
+        fn setup(seed: i64) -> Game {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.shell.rng = crate::jrandom::JavaRandom::with_seed(seed);
+            g.canvas.player_state = vec![0i32; 56];
+            g.canvas.player_state[0] = 5 | (5 << 16); // tile (5,5)
+            g.canvas.player_state[18] = 1; // level 1
+            g.canvas.player_state[30] = 0; // facing 0 -> RETURN 2
+            g.world.level_origin = 1 | (2 << 16); // a.N: the overworld origin gate
+            g.world.dim0 = 12;
+            g.world.dim1 = 12;
+            // Terrain byte 0 (class 1) everywhere: tile word HIGH short = 0.
+            g.world.tile_map = vec![vec![0i32; 12]; 12];
+            let mut def = vec![0i32; 30];
+            def[5] = 1; // level requirement: eligible at level 1
+            def[27] = 0; // type 0 -> the 175 name
+            g.canvas.npc_defs = vec![def];
+            g.canvas.screen_width = 176;
+            g.canvas.screen_height = 208;
+            g.canvas.sprite_meta = vec![0i16; 1700];
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g
+        }
+        for seed in 0..64i64 {
+            let mut g = setup(seed);
+            if overworld_random_encounter(&mut g) {
+                assert!(g.world.party_kind_count >= 1, "the party rolled");
+                assert_eq!(g.canvas.dialog_resume_slot, 1, "class 1 (terrain 0)");
+                assert_eq!(g.canvas.dialog_resume_r, 0, "no flavor for terrain 0");
+                assert_eq!(g.canvas.dialog_resume_ag, 2, "facing 0 returns south (2)");
+                assert!(g.canvas.in_message_box, "the confirm box opened");
+                assert_eq!(
+                    g.canvas.soft_key_left_action, 102,
+                    "wired to travel-confirm OK"
+                );
+                assert_eq!(g.canvas.soft_key_right_action, 101, "and Cancel");
+                return;
+            }
+            // A failed roll must leave no party/box side effects.
+            assert!(!g.canvas.in_message_box);
+        }
+        panic!("no seed in 0..64 passed the 1-in-10 encounter roll");
+    }
+
+    #[test]
+    fn overworld_encounter_is_suppressed_near_safe_terrain() {
+        // R3 control: a SAFE terrain (9) inside the 5x5 window suppresses the
+        // encounter for EVERY seed that would otherwise roll one.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[0] = 5 | (5 << 16);
+        g.world.level_origin = 1 | (2 << 16);
+        g.world.dim0 = 12;
+        g.world.dim1 = 12;
+        g.world.tile_map = vec![vec![0i32; 12]; 12];
+        g.world.tile_map[6][6] = 9 << 16; // a SAFE terrain two tiles away
+        for seed in 0..64i64 {
+            g.shell.rng = crate::jrandom::JavaRandom::with_seed(seed);
+            assert!(
+                !overworld_random_encounter(&mut g),
+                "seed {seed}: the safe zone must suppress"
+            );
+        }
     }
 
     #[test]

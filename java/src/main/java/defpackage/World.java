@@ -49,6 +49,101 @@ public final class World {
     /** {@code a.N:I} — the packed level-origin id; its high short picks the music zone. */
     public static int level_origin_id = 0;
 
+    /** {@code a.a:I} — {@code party_kind_count}: the wilderness-party kind count (1-2). */
+    public static int party_kind_count;
+
+    /** {@code a.j:[I} — {@code party_kinds}: the shuffled eligible creature def types. */
+    public static int[] party_kinds;
+
+    /** {@code a.i:[I} — {@code party_group_sizes}: the per-kind group size (3..6). */
+    public static int[] party_group_sizes;
+
+    /** {@code a.m:[I} — {@code party_candidate_counts}: the per-kind candidate count (max 2). */
+    public static int[] party_candidate_counts;
+
+    /** {@code a.g:[[I} — {@code party_candidates}: the per-kind shuffled candidate def indices. */
+    public static int[][] party_candidates;
+
+    /**
+     * {@code a.m:()V} — {@code roll_wilderness_party}: build the overworld-encounter
+     * party tables from the creature defs — the level-eligible type list (dedup,
+     * shuffle), the 1-2 kind count, and per kind the shuffled candidate defs, the
+     * capped candidate count, and the level-scaled 3..6 group size.
+     */
+    public static void roll_wilderness_party() {
+        System.gc();
+        party_kinds = new int[GameCanvas.npc_defs.length];
+        party_group_sizes = new int[GameCanvas.npc_defs.length];
+        party_candidate_counts = new int[GameCanvas.npc_defs.length];
+        party_candidates = new int[2][GameCanvas.npc_defs.length];
+        int kinds = 0;
+        for (int i = 0; i < GameCanvas.npc_defs.length; ++i) {
+            if (GameCanvas.npc_defs[i][5] - 3 <= GameCanvas.player_state[18]
+                    && GameCanvas.npc_defs[i][27] < 5) {
+                int seen = 0;
+                while (seen < kinds && party_kinds[seen] != GameCanvas.npc_defs[i][27]) {
+                    ++seen;
+                }
+                if (seen == kinds) {
+                    party_kinds[kinds++] = GameCanvas.npc_defs[i][27];
+                }
+            }
+        }
+        if (kinds == 0) {
+            party_kinds[kinds++] = GameCanvas.npc_defs[0][27];
+        }
+        for (int i = 0; i < kinds; ++i) {
+            int from = GameShell.random_below(kinds);
+            int to = GameShell.random_below(kinds);
+            int kind = party_kinds[from];
+            party_kinds[from] = party_kinds[to];
+            party_kinds[to] = kind;
+        }
+        party_kind_count = 1;
+        if (kinds > 1 && GameShell.random_below(5) == 0) {
+            ++party_kind_count;
+        }
+        if (party_kind_count > 2) {
+            party_kind_count = 2;
+        }
+        for (int k = 0; k < party_kind_count; ++k) {
+            int kind = party_kinds[k];
+            int count = 0;
+            for (int i = 0; i < GameCanvas.npc_defs.length; ++i) {
+                if (GameCanvas.npc_defs[i][27] == kind
+                        && GameCanvas.npc_defs[i][5] - 3 <= GameCanvas.player_state[18]) {
+                    party_candidates[k][count++] = i;
+                }
+            }
+            if (count == 0) {
+                party_candidates[k][count++] = 0;
+            }
+            for (int i = 0; i < count; ++i) {
+                int from = GameShell.random_below(count);
+                int to = GameShell.random_below(count);
+                int candidate = party_candidates[k][from];
+                party_candidates[k][from] = party_candidates[k][to];
+                party_candidates[k][to] = candidate;
+            }
+            if (count > 2) {
+                count = 2;
+            }
+            party_candidate_counts[k] = count;
+            int levels = 0;
+            for (int i = 0; i < count; ++i) {
+                levels += GameCanvas.npc_defs[party_candidates[k][i]][5];
+            }
+            int size = GameCanvas.player_state[18] * 5 / (levels / count + 1) + 1;
+            if (size < 3) {
+                size = 3;
+            }
+            if (size > 6) {
+                size = 6;
+            }
+            party_group_sizes[k] = size;
+        }
+    }
+
     /** {@code a.b:[[I} — the level tile map. */
     public static int[][] tile_map = null;
 
