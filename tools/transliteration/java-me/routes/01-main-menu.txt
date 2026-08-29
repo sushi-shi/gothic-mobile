@@ -2,11 +2,12 @@
 # DOWN input path on both runtimes.
 #
 # The real menu is Start / Settings / Help / About / Quit (five rows). The port
-# host's menu model currently omits "Help" and lays the list out over the logo
-# (see docs/CROSSWALK_FINDINGS.md G-35), so only the Start and Settings rows are
-# the same entry in the same order on both sides; those are the two shot here.
-# Both frames carry a large recorded pixel difference (the substituted LCDUI
-# font and the port's menu layout), tracked by the ratchet -- not a tolerance.
+# builds all five (menu_id=0, row count 5), but positions the list too high --
+# menu_layout_y = 29 rather than below the logo header -- so the top rows are
+# drawn OVER the logo and "Help" is visually obscured (see docs/CROSSWALK_FINDINGS.md
+# G-35: a vertical-layout divergence, NOT a missing row). Both frames carry a
+# large recorded pixel difference (the substituted LCDUI font and the layout),
+# tracked by the ratchet -- not a tolerance.
 #
 # Cost: about 15 s of emulator wall clock.
 

@@ -2,6 +2,27 @@
 
 Living record of what is recovered and what is verified. Newest first.
 
+## 2026-08-29 — live java-me frame oracle BUILT (ORACLE decision #4 resolved)
+
+- The differential frame oracle is stood up (approach 1, external FreeJ2ME-Plus,
+  reusing stalker's `java-me-frames` harness): `just java-me-frames` clones +
+  patches (deterministic clock + input; the 3D patches don't apply — pure 2D) +
+  builds the emulator into git-ignored `_temp`, drives the SAME routes through the
+  real bytecode and through `gothic-linux --script` (a new capture mode over the
+  headless `GameHost`), and compares frames EXACTLY. Per-label `differing_pixels`
+  ratchet (`java-me-frames/agreement.toml`), fail-closed provenance, per-side
+  2-pass stability, diff images. Nothing third-party/copied committed (R1).
+- Can-fail (`just java-me-frames-canfail`, `--self-test`) proven and wired into
+  `just check`; the heavy capture+compare runs separately (`just java-me-frames`
+  / `-check` / `-update`), documented like stalker's heavier gate.
+- Suite: 3 routes, 5 labels — 4 compared + 1 declared `port-unreachable`; both
+  sides stable across 2 passes. Two real divergences surfaced and root-located,
+  logged as frame-oracle findings **G-35** (main-menu list drawn over the logo —
+  Help obscured, a `menu_layout` Y-origin divergence, NOT a missing row) and
+  **G-36** (New Game skips the opening narrative). Both OPEN — the divergent code
+  is in `gothic-game-xlat` (transliteration lane), so they are logged for that
+  lane rather than fixed here. See `docs/ORACLE.md`, `docs/CROSSWALK_FINDINGS.md`.
+
 ## 2026-08-27 — Phase 0 foundation
 
 - Repo initialized resource-free (R1): CC0 `LICENSE`, `.gitignore` written first
@@ -219,6 +240,7 @@ Java it crosswalks against:
 2. `.mdl` semantics.
 3. True per-build text language (some "EN" filenames ship RU `.lng`).
 4. Reference oracle source (FreeJ2ME-Plus capture vs decompiled-Java).
+   RESOLVED 2026-08-29: FreeJ2ME-Plus capture (`just java-me-frames`). See ORACLE.md.
 
 ## Next
 
