@@ -119,6 +119,36 @@ pub fn delete_save_slot(g: &mut Game, slot: i32) {
     }
 }
 
+/// `HG.c:()V` — `persist_context_register` (batch 6): write the
+/// settings/context byte block into RMS slot 0, ignoring the status.
+pub fn persist_context_register(g: &mut Game) {
+    let arr = g.shell.context_register.clone();
+    let _ = write_save_record(g, 0, &arr); // b(0, e)
+}
+
+/// `HG.q:()V` — `load_context_register` (batch 6): read the settings/context
+/// byte block from RMS slot 0. A length mismatch replaces the block with a
+/// fresh zeroed one WITHOUT persisting; a missing slot zeroes the live block
+/// field by field and persists it.
+pub fn load_context_register(g: &mut Game) {
+    if save_slot_openable(g, 0) {
+        g.shell.context_register =
+            read_save_record(g, 0).expect("slot 0 opened: the record reads (Java NPE on null)");
+        if g.shell.context_register.len() != 7 {
+            g.shell.context_register = vec![0i8; 7];
+        }
+    } else {
+        g.shell.context_register[0] = 0;
+        g.shell.context_register[1] = 0;
+        g.shell.context_register[2] = 0;
+        g.shell.context_register[5] = 0;
+        g.shell.context_register[6] = 0;
+        g.shell.context_register[3] = 0;
+        g.shell.context_register[4] = 0;
+        persist_context_register(g); // c()
+    }
+}
+
 /// `HG.a:(I)[B` — `read_save_record`. Open + `getRecord(1)`; sets `rms_status`
 /// 0 (read) / -1 (missing). Returns the bytes or `None`.
 pub fn read_save_record(g: &mut Game, slot: i32) -> Option<Vec<i8>> {

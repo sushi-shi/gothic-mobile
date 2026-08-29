@@ -2464,6 +2464,57 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
             }
         }
+        // case 9 — the language-radio accept over context 0 set (batch 6): arm
+        // context 1 and persist only when none of 1/2/5 is set, then canvas state 2.
+        9 => {
+            if crate::shell_sound::test_context(g, 0) {
+                crate::shell_sound::set_context(g, 1, 1); // a(1, 1)
+                crate::shell_serialization::persist_context_register(g); // c()
+            }
+            crate::canvas::set_state(g, 2, clock); // HG.a.a(2)
+        }
+        // case 10 — the language-radio accept arming context 0 (batch 6).
+        10 => {
+            crate::shell_sound::set_context(g, 0, 1); // a(0, 1)
+            crate::shell_serialization::persist_context_register(g);
+            crate::canvas::set_state(g, 2, clock);
+        }
+        // case 7 — the SETTINGS APPLY (batch 6): persist the context register, then
+        // the master-off / effects-only / in-game (combat vs region track) /
+        // menu-song restart ladder over test_context (b:(I)Z) and sound_state
+        // (b:(I)I) — the two same-letter b overloads the CFR conflates (R10).
+        7 => {
+            crate::shell_serialization::persist_context_register(g); // c()
+            if crate::shell_sound::test_context(g, 0) {
+                crate::shell_sound::stop_all_sounds(g); // o()
+            } else if crate::shell_sound::test_context(g, 2) {
+                if crate::shell_sound::sound_state(g, 0) != 0 {
+                    crate::shell_sound::stop_all_sounds(g);
+                }
+            } else if g.shell.game_in_progress {
+                if g.canvas.active_enemy_count > 0 {
+                    if crate::shell_sound::sound_state(g, 2) != 0 {
+                        crate::shell_sound::stop_all_sounds(g);
+                        crate::shell_sound::request_sound(g, 2, clock);
+                    }
+                } else if crate::shell_sound::sound_state(g, g.canvas.region_music_track) != 0 {
+                    crate::shell_sound::stop_all_sounds(g);
+                    let track = g.canvas.region_music_track;
+                    crate::shell_sound::request_sound(g, track, clock);
+                }
+            } else if crate::shell_sound::sound_state(g, 1) != 0
+                && crate::shell_sound::sound_state(g, 0) != 0
+            {
+                crate::shell_sound::stop_all_sounds(g);
+                crate::shell_sound::request_sound(g, 1, clock);
+            }
+            menu_back(g); // n()
+        }
+        // case 8 — the SETTINGS CANCEL (batch 6): reload the persisted context, back.
+        8 => {
+            crate::shell_serialization::load_context_register(g); // q()
+            menu_back(g);
+        }
         // case 30 — CONTINUE (batch 6): the load-game twin of New Game — flags, the
         // canvas load state 5, fresh core arrays + character, load_game(2), then the
         // saved-spawn map load (w[11], w[0] low/high) via the load task.

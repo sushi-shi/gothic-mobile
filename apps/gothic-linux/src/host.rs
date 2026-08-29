@@ -329,6 +329,11 @@ fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
     game.canvas.fonts = vec![Some(Font::get_default_font()); 3];
     gothic_game_xlat::shell_text::build_font_metrics(&mut game);
 
+    // The MIDlet ctor's settings load (`HG.q()`, batch 6): read the persisted
+    // context register from RMS slot 0 — a fresh (in-memory) store zeroes and
+    // persists it, the retail first-boot path.
+    gothic_game_xlat::shell_serialization::load_context_register(&mut game);
+
     Ok(game)
 }
 
