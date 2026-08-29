@@ -50,10 +50,17 @@ use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame};
 use gothic_game_xlat::world_paint;
 use gothic_game_xlat::Game;
 
+use crate::audio::AudioDevice;
 use crate::jar::{Jar, JarError};
 use crate::persist::{self, Persist};
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+/// The music track file numbers the game ships (`00.mid`..`06.mid`) — the seven MIDI
+/// songs the sim starts through MMAPI. The host loads these at boot so the audio engine
+/// can render whichever one a `HostAudioOp::Start` selects.
+const MUSIC_TRACKS: std::ops::RangeInclusive<i32> = 0..=6;
 
 /// The MIDP `Canvas`/game dimensions (the Russian-N70-class 240×320 the paint code
 /// and the crate's tests use).
@@ -140,6 +147,12 @@ pub struct GameHost {
     /// `None` runs entirely in memory (the headless gate; the frame oracle capture;
     /// a host with no data dir).
     persist: Option<Persist>,
+    /// The raw `.mid` payloads (track file number → bytes) loaded at boot, so
+    /// [`GameHost::enable_audio`] can seed the engine without re-reading the JAR.
+    midi_tracks: HashMap<i32, Vec<u8>>,
+    /// The live audio output. `None` until [`GameHost::enable_audio`] (the window path
+    /// opts in); the headless gate and the frame-oracle capture stay silent.
+    audio: Option<AudioDevice>,
 }
 
 impl GameHost {
@@ -150,11 +163,27 @@ impl GameHost {
     /// process). See [`GameHost::with_clock`] (in-memory) and
     /// [`GameHost::with_clock_persistent`] (explicit directory).
     pub fn new(jar_path: &Path, scene: Scene) -> Result<GameHost, HostError> {
-        match persist::data_dir() {
+        let mut host = match persist::data_dir() {
             Some(dir) => {
-                GameHost::with_clock_persistent(jar_path, scene, Box::new(WallClock), &dir)
+                GameHost::with_clock_persistent(jar_path, scene, Box::new(WallClock), &dir)?
             }
-            None => GameHost::with_clock(jar_path, scene, Box::new(WallClock)),
+            None => GameHost::with_clock(jar_path, scene, Box::new(WallClock))?,
+        };
+        // The real session gets sound: open the audio device and render the sim's music
+        // ops. Graceful — a missing device is silent, never a failure.
+        host.enable_audio();
+        Ok(host)
+    }
+
+    /// Open the audio output device and start rendering the sim's [`HostAudioOp`]s (the
+    /// MIDI music the `HG` sound engine drives). Idempotent; a no-op with no tracks. The
+    /// device degrades to silence when no output is available, so the game stays fully
+    /// playable. Left OFF by the headless smoke and the frame-oracle capture (they use
+    /// [`GameHost::with_clock`], which never calls this) so those stay deterministic and
+    /// touch no device.
+    pub fn enable_audio(&mut self) {
+        if self.audio.is_none() {
+            self.audio = Some(AudioDevice::open(self.midi_tracks.clone()));
         }
     }
 
@@ -214,6 +243,16 @@ impl GameHost {
         let mut game = boot_shared(&mut jar, restored)?;
         boot_menu(&mut game, &mut jar)?;
 
+        // Load the seven MIDI music payloads (a missing one is simply skipped — the
+        // track then plays nothing). Cheap: seven small files. Kept for a later
+        // `enable_audio` so the engine need not re-open the JAR.
+        let mut midi_tracks = HashMap::new();
+        for track in MUSIC_TRACKS {
+            if let Ok(bytes) = jar.member_i8(&format!("{track:02}.mid")) {
+                midi_tracks.insert(track, bytes.into_iter().map(|b| b as u8).collect());
+            }
+        }
+
         // Show the canvas: becoming current owes the first paint (R9), which the
         // construction-time pump services into the framebuffer.
         let mut device = Canvas::new(W, H);
@@ -227,6 +266,8 @@ impl GameHost {
             scene,
             clock,
             persist,
+            midi_tracks,
+            audio: None,
         };
         host.pump(); // service the initial owed paint -> the menu frame 0
                      // The first-boot settings write (RMS slot 0) may have populated the RMS;
@@ -270,6 +311,26 @@ impl GameHost {
         // Mirror the RMS to disk if this tick changed it (a menu Save, a map-transition
         // autosave, or the settings write). Change-detected, so a normal frame is free.
         self.flush_persist();
+
+        // Feed this frame's audio operations (the sim's MMAPI Start/Stop/… on the one
+        // channel) to the output engine. Drained so the op log stays bounded; a no-op
+        // when audio is off (the ops simply accumulate for a short capture run).
+        self.drive_audio();
+    }
+
+    /// Hand the frame's [`HostAudioOp`]s to the audio engine (when audio is enabled),
+    /// draining the sim's op log so it stays bounded over a long session.
+    fn drive_audio(&mut self) {
+        if let Some(dev) = self.audio.as_ref() {
+            let ops = self.game.shell.media.drain_ops();
+            if !ops.is_empty() {
+                if let Ok(mut engine) = dev.engine().lock() {
+                    for op in &ops {
+                        engine.apply_op(op);
+                    }
+                }
+            }
+        }
     }
 
     /// The most recently painted framebuffer (ARGB `0xAARRGGBB`).

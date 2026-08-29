@@ -41,6 +41,10 @@ sha2 = "0.10"
 # smoke never opens a window, so no display is required to test the game logic.
 winit = "0.30"
 softbuffer = "0.4"
+# In-process audio output (apps/gothic-linux `audio` module): cpal drives the default
+# output device over libasound (provisioned by the flake). Only the host uses it; a
+# missing device degrades to silence, never a failure.
+cpal = "0.15"
 # AST-crosswalk audit tool (transliteration/tools/j2me-ast-audit): `syn`
 # parses production Rust and `quote` serializes complete items so the manual
 # Java/Rust method audit hashes real ASTs, not source text.

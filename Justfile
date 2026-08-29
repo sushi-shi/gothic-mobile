@@ -141,6 +141,13 @@ first-ingame-frame:
 save-persistence:
     cargo test -p gothic-linux --test save_persistence
 
+# Audio: the sim's MMAPI sound ops reach real PCM on the host output graph. A known
+# sound event (the menu song) driven through the REAL sound engine selects the correct
+# MIDI track and its rendered samples are non-silent; R3 controls prove silence without
+# the event and without the track bytes. Fails if _originals absent.
+audio-gate:
+    cargo test -p gothic-linux --test audio_engine
+
 # The native host headless loop: drive GameHost from real _originals with no
 # display, assert a real non-blank frame + clean exit. Fails on a blank frame (R3).
 native-smoke:
