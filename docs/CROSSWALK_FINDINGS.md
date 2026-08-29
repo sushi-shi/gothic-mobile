@@ -1080,3 +1080,48 @@ on open is the other candidate. Needs the real map-13 flagged-sprite set vs the 
 resident slots at the narrative frame. Low priority next to extending route coverage.
 Recorded so the ~1600–2100-px-per-line residual (font + this portrait gap) is
 accounted for by the ratchet rather than assumed to be font alone.
+
+## G-38 — a fresh in-game menu offered "Load manual save"/"Load autosave" that do not exist — RESOLVED (2026-08-29)
+
+**What the oracle shows.** Route `05-ingame-menu` drives New Game → the opening
+narrative → the tutorial choice ("get along alone") into the WALKABLE world, then
+SOFT2 opens the in-game system menu. The emulator shows FIVE rows — Continue / Close
+/ Save game / Settings / Help — because a fresh game has no saves; the port showed
+SEVEN, wrongly inserting a "Load manual save" / "Load autosave" pair. The extra rows
+also shifted every row below them, so the highlight-navigation shots diverged
+downstream (`menu-settings-row` 9899 → 6532 px after the fix).
+
+**Root cause (verified against the bytecode).** The in-game/load menus build their
+continue/load rows in `set_menu_entry` (`HG.a:([SISS)V`): a save-slot timestamp that
+is `>= 0` emits a real "Load …" row (label 373/374), a `-1` slot emits a type-4
+FILLER (blank). The two timestamps are `c.d:J` = `save_time_slot3` (autosave) and
+`c.a:J` = `save_time_slot2` (manual). `c.<clinit>` seeds BOTH to `-1L` — `javap -c`
+on the baseline: `ldc2_w -1L; putstatic d:J` / `putstatic a:J` at offsets 2627/2633.
+The port's `class_init_c` (the `GameCanvas.<clinit>` transliteration) **omitted these
+two sentinels**, and the canonical Java field declarations omitted the `= -1L`
+initializer too, so both defaulted to the Rust/Java `long` zero. `0 >= 0` reads as
+"a save exists", so a fresh New Game showed both Load rows. (New Game does NOT stamp
+a timestamp — the slot-3 map-change autosave, G-28, only fires on a real map
+*transition*, which New Game's preset `w[11]` skips — so the emulator's slots stay
+-1.)
+
+**Fix.** Seed `save_time_slot3 = -1` / `save_time_slot2 = -1` in `class_init_c` (and
+the paired `= -1L` initializers on the canonical `GameCanvas` fields, so the
+three-AST `<clinit>` crosswalk pairs the two bytecode `putstatic -1L` nodes on all
+three sides). Red-first regression test
+`save_slot_timestamps_start_unset_so_a_fresh_game_offers_no_load_rows` (class_init.rs)
+— it, and the pre-existing `deferred_op_runs_boot_engine` "did not run" sentinel,
+were both proven to depend on the -1 value.
+
+**Oracle evidence.** `05-ingame-menu/menu-open` 4628 → 4298 px; `menu-settings-row`
+9899 → 6532 px (the highlight now lands on the same 5-row layout); both runtimes now
+paint the identical five-row menu (residual = the substituted LCDUI font only).
+Ratchet recorded in `java-me/agreement.toml`; the crosswalk holds at 429/515.
+
+**Lesson.** A missing `<clinit>` constant-store is invisible to the happy path (the
+field is only *read* as a >=0/-1 predicate, and the buggy zero happens to be a valid
+`long`), so nothing crashed and the unit tests that touched it had simply baked in
+the wrong default. It took a route that reached the live in-game menu to expose it.
+When transliterating a `<clinit>`, enumerate the `putstatic` constant-stores from the
+bytecode — a numeric sentinel omitted on all three sides is internally consistent and
+still wrong; and audit unit tests for a hard-coded default that is really a sentinel.

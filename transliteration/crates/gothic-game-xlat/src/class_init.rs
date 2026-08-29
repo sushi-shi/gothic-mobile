@@ -214,6 +214,17 @@ pub fn class_init_c(g: &mut Game) {
     // by menu_action 100/101.
     g.canvas.travel_resume_slot = -1;
 
+    // c.<clinit>: `ldc2_w -1L; putstatic d:J` / `putstatic a:J` (baseline bytecode,
+    // offsets 2627/2633) — the two save-slot timestamp sentinels (slot 3 = f265d /
+    // slot 2 = f266a). A >= 0 timestamp means "a save exists": these gate the
+    // in-game/load-game menus' continue/load rows (`set_menu_entry`, the 373/374
+    // "Load ..." labels vs the type-4 fillers) and the death-continue box
+    // (`player_move_tick`). Left at the Rust i64 default 0 they read as an existing
+    // save, so a FRESH New Game wrongly showed the "Load manual save"/"Load autosave"
+    // rows the emulator omits (frame oracle route 05-ingame-menu — G-38).
+    g.canvas.save_time_slot3 = -1; // c.<clinit>: d:J = -1L
+    g.canvas.save_time_slot2 = -1; // c.<clinit>: a:J = -1L
+
     // static byte[][][][] f188b = new byte[8][][][]; (and the seven peer model
     // tables) — the eight composed-character model slots, all null (unloaded).
     // Collapsed into one `Option<Model>` owner per slot (R4).
@@ -288,5 +299,26 @@ mod tests {
         assert_eq!(g.level_load_task.progress_percent, 0);
         assert!(g.background_ticker.command_queue.is_none());
         assert!(!g.background_ticker.thread_running);
+    }
+
+    #[test]
+    fn save_slot_timestamps_start_unset_so_a_fresh_game_offers_no_load_rows() {
+        // c.<clinit>: `ldc2_w -1L; putstatic d:J` / `putstatic a:J` (baseline
+        // bytecode, offsets 2627/2633). A >= 0 timestamp means "a save exists": the
+        // in-game/load menus' `set_menu_entry` emits the 373/374 "Load ..." rows for
+        // a >= 0 slot and type-4 fillers for a -1 slot. The Rust i64 default 0 read
+        // as an existing save, so a FRESH New Game wrongly showed "Load manual save"
+        // / "Load autosave" (frame oracle route 05-ingame-menu — G-38). Red before
+        // the class_init_c fix (both defaulted to 0).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        assert_eq!(
+            g.canvas.save_time_slot3, -1,
+            "slot-3 (autosave) timestamp must start at the -1 no-save sentinel"
+        );
+        assert_eq!(
+            g.canvas.save_time_slot2, -1,
+            "slot-2 (manual save) timestamp must start at the -1 no-save sentinel"
+        );
     }
 }
