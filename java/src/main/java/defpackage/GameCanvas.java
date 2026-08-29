@@ -1915,11 +1915,122 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /**
      * {@code c.c:(IIII)V} — {@code render_tiles_to_buffer}: paint tile columns
-     * {@code [x0, x1)} x rows {@code [y0, y1)} into the camera tile cache. NOT YET
-     * RECOVERED.
+     * {@code [x0, x1)} x rows {@code [y0, y1)} into the camera tile cache
+     * ({@code tile_buffer} via its retained {@code tile_buffer_gfx}). Each cell wraps
+     * modulo the cache tile extents, is blacked, then (in map bounds) has each layer's
+     * tile (2 layers on the overworld {@code player_state[11] == 0}, else 1) blitted from
+     * its atlas page in the cell's 4-bit orientation. The fill color is set once before
+     * the loop; the blit is byte-for-byte the {@link #render_tile} switch (dest = the
+     * cache cell).
      */
     public static void render_tiles_to_buffer(int x0, int y0, int x1, int y1) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(IIII)V");
+        tile_buffer_gfx.setColor(0);
+        for (int col = x0; col < x1; col++) {
+            for (int row = y0; row < y1; row++) {
+                int cx = col % cache_cols * World.tile_cell_width;
+                int cy = row % cache_rows * World.tile_cell_height;
+                tile_buffer_gfx.fillRect(cx, cy, World.tile_cell_width, World.tile_cell_height);
+                if (col >= 0 && col < World.tile_map[0].length && row >= 0
+                        && row < World.tile_map.length) {
+                    short page_sprite = (short) (World.level_origin_id & 0xFFFF);
+                    for (int layer = 0; layer < (player_state[11] == 0 ? 2 : 1); layer++) {
+                        byte cell = (byte) (World.tile_map[row][col] >> (layer << 4) & 0xFF);
+                        byte orient = (byte) (World.tile_map[row][col] >> 8 + (layer << 4) & 0xF);
+                        if (cell >= 0) {
+                            short atlas_cols = sprite_meta[page_sprite * 11 + 5];
+                            short atlas_rows = sprite_meta[page_sprite * 11 + 6];
+                            int src_x = cell % atlas_cols * World.tile_cell_width;
+                            int src_y = cell / atlas_cols % atlas_rows * World.tile_cell_height;
+                            int page_col = 0;
+                            if (sprite_meta[page_sprite * 11 + 4] == 5) {
+                                page_col = World.animated_page_column_b;
+                            }
+                            DirectGraphics direct = tile_buffer_gfx instanceof DirectGraphics
+                                    ? (DirectGraphics) tile_buffer_gfx
+                                    : DirectUtils.getDirectGraphics(tile_buffer_gfx);
+                            int u = src_x;
+                            int v = src_y;
+                            int clip_x = tile_buffer_gfx.getClipX();
+                            int clip_y = tile_buffer_gfx.getClipY();
+                            int clip_w = tile_buffer_gfx.getClipWidth();
+                            int clip_h = tile_buffer_gfx.getClipHeight();
+                            int manip = 0;
+                            int off_u = 0;
+                            int off_v = 0;
+                            int img_w = sprite_frames[page_sprite][page_col].getWidth();
+                            int img_h = sprite_frames[page_sprite][page_col].getHeight();
+                            int tw = World.tile_cell_width;
+                            int th = World.tile_cell_height;
+                            switch (orient) {
+                                case 0: {
+                                    off_u = -u;
+                                    off_v = -v;
+                                    break;
+                                }
+                                case 5: {
+                                    off_u = -(img_h - v - th);
+                                    off_v = -u;
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 270;
+                                    break;
+                                }
+                                case 3: {
+                                    off_u = -(img_w - u - tw);
+                                    off_v = -(img_h - v - th);
+                                    manip = 180;
+                                    break;
+                                }
+                                case 6: {
+                                    off_u = -v;
+                                    off_v = -(img_w - u - tw);
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 90;
+                                    break;
+                                }
+                                case 2: {
+                                    off_u = -(img_w - u - tw);
+                                    off_v = -v;
+                                    manip = 8192;
+                                    break;
+                                }
+                                case 7: {
+                                    off_u = -(img_h - v - th);
+                                    off_v = -(img_w - u - tw);
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 16654;
+                                    break;
+                                }
+                                case 1: {
+                                    off_u = -u;
+                                    off_v = -(img_h - v - th);
+                                    manip = 8372;
+                                    break;
+                                }
+                                case 4: {
+                                    off_u = -v;
+                                    off_v = -u;
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 16474;
+                                }
+                            }
+                            tile_buffer_gfx.clipRect(cx, cy, tw, th);
+                            direct.drawImage(sprite_frames[page_sprite][page_col], cx + off_u,
+                                    cy + off_v, 20, manip);
+                            tile_buffer_gfx.setClip(clip_x, clip_y, clip_w, clip_h);
+                        }
+                        page_sprite = (short) ((World.level_origin_id & 0xFFFF0000) >> 16);
+                    }
+                }
+            }
+        }
     }
 
     /**

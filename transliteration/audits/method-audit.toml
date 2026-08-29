@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 425
-semantic_reviewed_body_count = 425
+reviewed_body_count = 426
+semantic_reviewed_body_count = 426
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -1886,6 +1886,28 @@ rust_node_counts = [237, 297, 18, 1, 3]
 operation = [{ semantic = "select the layer page, camera-place the cell, and blit its 4-bit orientation through the shared oriented tile blit", java_node_ranges = [[0, 535]], rust_node_ranges = [{ target = 0, start = 0, end = 236 }, { target = 1, start = 0, end = 296 }, { target = 2, start = 0, end = 17 }, { target = 3, start = 0, end = 0 }, { target = 4, start = 0, end = 2 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_tile", ast_sha256 = "5d809f11fd93b7c6da2380688fb5ed3514aa76a388d7d899353accfc8a528a97" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:blit_tile_oriented", ast_sha256 = "8c4413473640afbba414c16818b9598dc162e84828e5c43563ac61e7147b2025" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:sm", ast_sha256 = "21689faba63175dc050c5d93895d064dd446b2e72217114b59726f9a936bb091" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:A_F56B", ast_sha256 = "e2bbc38dca50e40098a033a6b0d8afddd448bc7b7ccc3c41b29428e39ea6659c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(IIII)V"
+java_item = "render_tiles_to_buffer(int,int,int,int)"
+original_code_sha256 = "7f428136293a329632fa1aab91385dd4605c316598e534b6256538f5a986980d"
+java_ast_sha256 = "a173c0db05df5828cd07c249ec90c71bcf2926cf1f0d6ba975ac4c41d39d8c75"
+classification = "adapted"
+reason = "Paint tile columns [i2,i4) x rows [i3,i5) into the camera tile cache (tile_buffer via its retained tile_buffer_gfx), reviewed against the bytecode: the fill color is set to 0 ONCE before the double loop (the Rust re-sets it each cell - behaviorally identical, nothing between fills changes the color); each cell wraps modulo the cache extents ((col % cache_cols) * tile_cell_width, likewise rows) and is blacked; in map bounds (col/row within a.b[0].length / a.b.length) each layer (2 on the overworld player_state[11]==0, else 1) reads its (byte) tile + 4-bit orientation nibble and, when the tile byte is >= 0, blits the atlas page cell in that orientation. The blit is byte-for-byte the render_tile switch (its manip/offset/dimension-swap arms), so the Rust reuses fn:blit_tile_oriented and extracts the per-cell offset math into fn:paint_tile_cell (dest = the cache cell (i8,i9)); fn:sm is the sprite_meta accessor, A_F56B the meta-4==5 animated page column, MASK_HI the high-word mask - all bound here. Adaptations: the retained tile_buffer_gfx (f133a) drawing into tile_buffer (f132a) is the Rust's transient Graphics borrow of the taken-out cache (the R9 framebuffer model, identical observable); the Rust hoists a.b[0].length/a.b.length out of the loop and clamps an empty map to no-cells (retail AIOOBEs, unreachable at render time - a recorded compensation). Confirming crosswalk; the D38 rotation boundary was already retired."
+semantic_status = "crosswalked"
+java_node_count = 583
+rust_node_counts = [373, 56, 297, 18, 1, 3]
+operation = [{ semantic = "for each cache cell in the given column/row window: wrap to the cache position, black it, and (in map bounds) blit each layer's oriented atlas tile through the shared paint_tile_cell / blit_tile_oriented", java_node_ranges = [[0, 582]], rust_node_ranges = [{ target = 0, start = 0, end = 372 }, { target = 1, start = 0, end = 55 }, { target = 2, start = 0, end = 296 }, { target = 3, start = 0, end = 17 }, { target = 4, start = 0, end = 0 }, { target = 5, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_tiles_to_buffer", ast_sha256 = "b75e936a956ab20be462a6bd974f607795463b9269120b6d0bc426878146ba91" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_tile_cell", ast_sha256 = "7ee377486e602419b00aebeae960ac9192fc4df4a5b334625031f2bf235014a0" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:blit_tile_oriented", ast_sha256 = "8c4413473640afbba414c16818b9598dc162e84828e5c43563ac61e7147b2025" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:sm", ast_sha256 = "21689faba63175dc050c5d93895d064dd446b2e72217114b59726f9a936bb091" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:A_F56B", ast_sha256 = "e2bbc38dca50e40098a033a6b0d8afddd448bc7b7ccc3c41b29428e39ea6659c" },
