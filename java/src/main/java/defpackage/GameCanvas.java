@@ -102,6 +102,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.q:[[I} — runtime NPC/creature records. */
     public static int[][] npc_entities;
 
+    /** {@code c.a:[[I} — {@code npc_defs}: the creature def rows. */
+    public static int[][] npc_defs;
+
     /** {@code c.S:[I} — the tile render grid; non-null only while a map is live. */
     public static int[] tile_render;
 
@@ -1556,6 +1559,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
     public static int[][] table_v;
+
+    /** {@code c.v:Z} — {@code god_mode}: the cheat flag suppressing player HP loss. */
+    public static boolean god_mode;
+
+    /** {@code c.n:[[I} — {@code placement_category_1}: the worn-equipment placement rows. */
+    public static int[][] placement_category_1;
 
     /** {@code c.ae:I} — the current combat target (-1 none). */
     public static int combat_target;
@@ -4358,9 +4367,240 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()[I");
     }
 
-    /** {@code c.l:([I)I} — {@code weapon_class}. NOT YET RECOVERED. */
+    /** {@code c.l:([I)I} — {@code weapon_class}: {@code def_e} col 15; 5 (fists) unarmed. */
     public static int weapon_class(int[] weapon) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:([I)I");
+        if (weapon == null) {
+            return 5;
+        }
+        int def = weapon[4];
+        return def_e[def][15];
+    }
+
+    /** {@code c.v:([I)I} — {@code weapon_speed}: {@code def_e} col 12; 100 unarmed. */
+    public static int weapon_speed(int[] weapon) {
+        if (weapon == null) {
+            return 100;
+        }
+        int def = weapon[4];
+        return def_e[def][12];
+    }
+
+    /** {@code c.o:([I)I} — {@code weapon_crit_bonus}: {@code def_e} col 14; 0 unarmed. */
+    public static int weapon_crit_bonus(int[] weapon) {
+        if (weapon == null) {
+            return 0;
+        }
+        int def = weapon[4];
+        return def_e[def][14];
+    }
+
+    /** {@code c.n:([I)I} — {@code weapon_damage}: {@code def_e} col 11; 2 unarmed. */
+    public static int weapon_damage(int[] weapon) {
+        if (weapon == null) {
+            return 2;
+        }
+        int def = weapon[4];
+        return def_e[def][11];
+    }
+
+    /** {@code c.k:([I)I} — {@code weapon_range}: {@code def_e} col 13; 1024 unarmed. */
+    public static int weapon_range(int[] weapon) {
+        if (weapon == null) {
+            return 1024;
+        }
+        int def = weapon[4];
+        return def_e[def][13];
+    }
+
+    /** {@code c.f:([I)I} — {@code attacker_attack_stat1}: player {@code w[14]} low, creature def col 7. */
+    public static int attacker_attack_stat1(int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            return (short) (player_state[14] & 0xFFFF);
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            int def = attacker[11];
+            return npc_defs[def][7];
+        }
+        return 0;
+    }
+
+    /** {@code c.m:([I)I} — {@code attacker_attack_stat2}: player {@code w[15]} low, creature def col 8. */
+    public static int attacker_attack_stat2(int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            return (short) (player_state[15] & 0xFFFF);
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            int def = attacker[11];
+            return npc_defs[def][8];
+        }
+        return 0;
+    }
+
+    /** {@code c.i:([I)I} — {@code attacker_attack_stat3}: player {@code w[26]} low, creature 0. */
+    public static int attacker_attack_stat3(int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            return (short) (player_state[26] & 0xFFFF);
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            return 0;
+        }
+        return 0;
+    }
+
+    /**
+     * {@code c.a:(I[I)I} — {@code offense_by_type}: the attacker's offence for
+     * damage type {@code type} — player {@code w[20..24] + w[51]} (10 + bonus
+     * unarmed type 5), creature def cols 17..20 (0 for type 4, 10 for 5).
+     */
+    public static int offense_by_type(int type, int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            switch (type) {
+                case 0: {
+                    return (short) (player_state[20] & 0xFFFF) + player_state[51];
+                }
+                case 1: {
+                    return (short) (player_state[21] & 0xFFFF) + player_state[51];
+                }
+                case 2: {
+                    return (short) (player_state[22] & 0xFFFF) + player_state[51];
+                }
+                case 3: {
+                    return (short) (player_state[23] & 0xFFFF) + player_state[51];
+                }
+                case 4: {
+                    return (short) (player_state[24] & 0xFFFF) + player_state[51];
+                }
+                case 5: {
+                    return 10 + player_state[51];
+                }
+            }
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            int def = attacker[11];
+            switch (type) {
+                case 0: {
+                    return npc_defs[def][17];
+                }
+                case 1: {
+                    return npc_defs[def][18];
+                }
+                case 2: {
+                    return npc_defs[def][19];
+                }
+                case 3: {
+                    return npc_defs[def][20];
+                }
+                case 4: {
+                    return 0;
+                }
+                case 5: {
+                    return 10;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * {@code c.b:(I[I)I} — {@code armor_by_type}: the target's armour for
+     * damage type {@code type} — player {@code w[27..29]}; creature def cols
+     * 14..16 plus the worn-equipment bonus ({@code def_p} cols 11..13 through
+     * the col-16 placement row) when equipped.
+     */
+    public static int armor_by_type(int type, int[] target) {
+        if ((target[3] & 0x10) != 0) {
+            switch (type) {
+                case 0:
+                case 1:
+                case 5: {
+                    return player_state[27];
+                }
+                case 2:
+                case 3: {
+                    return player_state[28];
+                }
+                case 4: {
+                    return player_state[29];
+                }
+            }
+        }
+        if ((target[3] & 0x20) != 0) {
+            int def = target[11];
+            int bonus = 0;
+            switch (type) {
+                case 0:
+                case 1:
+                case 5: {
+                    if (target[16] != -1) {
+                        bonus = def_p[placement_category_1[target[16]][4]][11];
+                    }
+                    return npc_defs[def][14] + bonus;
+                }
+                case 2:
+                case 3: {
+                    if (target[16] != -1) {
+                        bonus = def_p[placement_category_1[target[16]][4]][12];
+                    }
+                    return npc_defs[def][15] + bonus;
+                }
+                case 4: {
+                    if (target[16] != -1) {
+                        bonus = def_p[placement_category_1[target[16]][4]][13];
+                    }
+                    return npc_defs[def][16] + bonus;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /** {@code c.b:(III)I} — {@code compute_attack_cooldown}: {@code 5000 / max(1, 3·speed + s1 + s2)}. */
+    public static int compute_attack_cooldown(int stat1, int stat2, int speed) {
+        int divisor = (speed << 1) + speed + stat1 + stat2;
+        if (divisor < 1) {
+            divisor = 1;
+        }
+        int frames = 5000 / divisor;
+        return frames;
+    }
+
+    /** {@code c.a:(III)I} — {@code damage_min}: {@code (s1 + s2 + 2·wd) · (100 - 20) / 200}. */
+    public static int damage_min(int stat1, int stat2, int wdamage) {
+        int base = stat1 + stat2 + (wdamage << 1);
+        int bias = -20 * base;
+        base *= 100;
+        base += bias;
+        return base /= 200;
+    }
+
+    /** {@code c.c:(III)I} — {@code damage_max}: the same curve with a ZERO bias term (kept). */
+    public static int damage_max(int stat1, int stat2, int wdamage) {
+        int base = stat1 + stat2 + (wdamage << 1);
+        int bias = 0 * base;
+        base *= 100;
+        base += bias;
+        return base /= 200;
+    }
+
+    /** {@code c.a:(IIII)I} — {@code crit_chance}: {@code (30·cb + 2·s1 + 2·s2 + 3·s3) / 30}. */
+    public static int crit_chance(int cbonus, int stat1, int stat2, int stat3) {
+        int pct = cbonus * 30 + stat1 * 2 + stat2 * 2 + stat3 * 3;
+        return pct /= 30;
+    }
+
+    /** {@code c.a:(IIII)Z} — {@code crit_roll}: the crit chance beats a d100. */
+    public static boolean crit_roll(int cbonus, int stat1, int stat2, int stat3) {
+        return crit_chance(cbonus, stat1, stat2, stat3) > GameShell.random_below(100);
+    }
+
+    /** {@code c.c:(II)I} — {@code hit_chance}: {@code (200 + 2·s1 + s2) >> 2}. */
+    public static int hit_chance(int stat1, int stat2) {
+        return 200 + (stat1 << 1) + stat2 >> 2;
+    }
+
+    /** {@code c.a:(II)Z} — {@code hit_roll}: the hit chance beats a d100. */
+    public static boolean hit_roll(int stat1, int stat2) {
+        return hit_chance(stat1, stat2) > GameShell.random_below(100);
     }
 
     /**

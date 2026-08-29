@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 111
-semantic_reviewed_body_count = 111
+reviewed_body_count = 128
+semantic_reviewed_body_count = 128
 semantic_reviewed_helper_count = 0
-total_field_count = 254
-semantic_reviewed_field_count = 225
+total_field_count = 257
+semantic_reviewed_field_count = 228
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,11 +1374,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 137
+java_count = 140
 rust_count = 162
-java_inventory_sha256 = "3747faf34ea83a34683f089157dda7cd111fb2c0d71e6d4b1648cd05735b0079"
+java_inventory_sha256 = "1fca0d37c74435fe8da0732319e65d196e2fd2c3516309bd9d18c21feaee809f"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "115 of the 137 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The player-sim recovery moved the combat/movement scalar family home (melee lock/progress, the combat-target trio, sim_frozen, walk cadence, attack_cooldown - the c.b:(III)I METHOD was renamed compute_attack_cooldown to keep one name per member), plus pick_object_style and table_v; the earlier batch-4 slices added the conversation model, soft keys, spinner bounds, font offsets, and the loop/slide state. The 20 java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h (the death branch clears it; its consumer is unported). The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "118 of the 140 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The combat-cluster recovery added god_mode, npc_defs, and placement_category_1 to the paired set on top of the batch-4 player-sim, conversation, soft-key, spinner, and loop/slide families. The 20 java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1421,7 +1421,6 @@ rust_only = [
   "def_g",
   "def_g_count_type0",
   "def_g_count_type1",
-  "god_mode",
   "hud_top_margin",
   "image_read_buffer",
   "image_read_len",
@@ -1433,9 +1432,7 @@ rust_only = [
   "message_box_height",
   "message_box_top",
   "models",
-  "npc_defs",
   "placement_category_0",
-  "placement_category_1",
   "placement_category_2",
   "placement_exits",
   "placement_items",
@@ -1507,6 +1504,7 @@ type_map = [
 #   fonts: javax.microedition.lcdui.Font[] -> Vec<Option<gothic_me::Font>>
 #   frame_counter: int -> i32
 #   game_state: int -> i32
+#   god_mode: boolean -> bool
 #   has_combat_target: boolean -> bool
 #   hud_action_id: int -> i32
 #   in_conversation: boolean -> bool
@@ -1536,12 +1534,14 @@ type_map = [
 #   move_intent_right: boolean -> bool
 #   move_intent_up: boolean -> bool
 #   move_intent_walk: boolean -> bool
+#   npc_defs: int[][] -> Vec<Vec<i32>>
 #   npc_entities: int[][] -> Vec<Vec<i32>>
 #   pause_key_armed: boolean -> bool
 #   paused: boolean -> bool
 #   pick_object_kind: int -> i32
 #   pick_object_style: int -> i32
 #   placement_blobs: byte[][] -> Vec<Vec<i8>>
+#   placement_category_1: int[][] -> Vec<Vec<i32>>
 #   player_state: int[] -> Vec<i32>
 #   progress_mask_D: int[] -> Vec<i32>
 #   quest_marker_icon: int -> i32
@@ -2883,4 +2883,298 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:edge_slide", ast_sha256 = "d032aaa1c0536ec5875126272b34b70ec1934cdf8e69ff849139428695114fa2" },
+]
+
+# ===========================================================================
+# The combat-math helper cluster - class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "l"
+java_descriptor = "([I)I"
+java_item = "weapon_class(int[])"
+original_code_sha256 = "4752ff73e9819728f6b103f1b4aa1d96dc8c8ed6072d8fe72a0891eab6a4e9e4"
+java_ast_sha256 = "bfa9a93ac0ef7dc32765f77d9f1e09485544cc331b6f0a7cf138550eb15af84f"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the equipped weapon's class from def_e col 15; null (unarmed) is 5 (fists). The Rust models the null row as Option::None."
+semantic_status = "crosswalked"
+java_node_count = 21
+rust_node_counts = [19]
+operation = [{ semantic = "the def_e col-15 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_class", ast_sha256 = "a804c749a6ec95b0a2e2af0c3f22c71ca910c512cf8ce837fb2ef119ac053caa" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "v"
+java_descriptor = "([I)I"
+java_item = "weapon_speed(int[])"
+original_code_sha256 = "a89998e7d62b1d19f5f6771d935d2a334000bc0ee1870bb71c5e89ff1472d1db"
+java_ast_sha256 = "60b718d72f147285760e93713a6fb1e7768715f92634b78670c2febab0ab1d28"
+classification = "adapted"
+reason = "Reviewed against the bytecode: def_e col 12; null is 100. Option::None models the null row."
+semantic_status = "crosswalked"
+java_node_count = 21
+rust_node_counts = [19]
+operation = [{ semantic = "the def_e col-12 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_speed", ast_sha256 = "acf5db4d44775bb89165eda07aad3a9ccea7c5780ef905ab8f07c3d30ee6588e" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "o"
+java_descriptor = "([I)I"
+java_item = "weapon_crit_bonus(int[])"
+original_code_sha256 = "f4452a09733f978ed796de8f0d34ecea9d678fc026a70adfea2a80bd0f9f6932"
+java_ast_sha256 = "df91c2490ec81302c5f17ccfbfa60a502ee2dd8dad4cc1816846954a498735b3"
+classification = "adapted"
+reason = "Reviewed against the bytecode: def_e col 14; null is 0. Option::None models the null row."
+semantic_status = "crosswalked"
+java_node_count = 21
+rust_node_counts = [19]
+operation = [{ semantic = "the def_e col-14 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_crit_bonus", ast_sha256 = "d2115b206669fffb4ae6c4196e71eb16e4320edab762648ddad5adaf65c41c32" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "n"
+java_descriptor = "([I)I"
+java_item = "weapon_damage(int[])"
+original_code_sha256 = "9b5157387a7b683d807e3b0a7cc8e726ad0de28213394cf4e3b21ae7c46f70b6"
+java_ast_sha256 = "c8263cf58877ead4224bf97af562315d4303099fb3e7598c46db2e263814f93d"
+classification = "adapted"
+reason = "Reviewed against the bytecode: def_e col 11; null is 2. Option::None models the null row."
+semantic_status = "crosswalked"
+java_node_count = 21
+rust_node_counts = [19]
+operation = [{ semantic = "the def_e col-11 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_damage", ast_sha256 = "564d5c209428e7b9de6556ed4c33c286b11f31b6a81fdbdcb02a1a873b1b29cf" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "k"
+java_descriptor = "([I)I"
+java_item = "weapon_range(int[])"
+original_code_sha256 = "5923712fd4c534751f5feb7f57f7fd09249304ba2630e3ac514172c3973aff47"
+java_ast_sha256 = "7d4dbe55434a4b9da4468ee2cb1f1e981e7a7310335609d75d0024c61402a298"
+classification = "adapted"
+reason = "Reviewed against the bytecode: def_e col 13; null is 1024. Option::None models the null row."
+semantic_status = "crosswalked"
+java_node_count = 21
+rust_node_counts = [19]
+operation = [{ semantic = "the def_e col-13 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_range", ast_sha256 = "051c170b33b2956eea7d3b114a168c7adc2eefeb81a56e1fcb67f90ff2fd199c" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "f"
+java_descriptor = "([I)I"
+java_item = "attacker_attack_stat1(int[])"
+original_code_sha256 = "19eefabc8f28e9f7be937b5b6e3f8dff1896005a4f818950843b5b39ed5a061d"
+java_ast_sha256 = "8f2a85b93a2315e9d7ae219b71ced3514835d04f4210036641cd5ddf0b235aa9"
+classification = "adapted"
+reason = "Reviewed against the bytecode: player (0x10) reads w[14] low short; creature (0x20) def col 7; else 0. Verified the low-short i2s on the player arm only."
+semantic_status = "crosswalked"
+java_node_count = 46
+rust_node_counts = [52]
+operation = [{ semantic = "the flag-routed stat-1 read", java_node_ranges = [[0, 45]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attacker_stat_f", ast_sha256 = "c4a2d00e3655bfdcae91f024465fc2e62c1863d1cb9d360170ee62cb3447fa44" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "m"
+java_descriptor = "([I)I"
+java_item = "attacker_attack_stat2(int[])"
+original_code_sha256 = "e16c8455ded716e7f46e23758f5f8177df97f6c6afaf68141edc2edd18bdff00"
+java_ast_sha256 = "a20c43c1dc49db7db0879e1817d000d5c344ec339d880bfe27d1ff5287749472"
+classification = "adapted"
+reason = "Reviewed against the bytecode: player w[15] low short; creature def col 8; else 0."
+semantic_status = "crosswalked"
+java_node_count = 46
+rust_node_counts = [52]
+operation = [{ semantic = "the flag-routed stat-2 read", java_node_ranges = [[0, 45]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attacker_stat_m", ast_sha256 = "e561e5c260b2bb117241fbbf307e31dbe38b8beee6dfe16007a4e0a52f822ed0" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "i"
+java_descriptor = "([I)I"
+java_item = "attacker_attack_stat3(int[])"
+original_code_sha256 = "1e26d5e9bd9f8d297fe835216dfa676e2526e33572c72b7a1ca4ac6e549dca69"
+java_ast_sha256 = "c25cda6eb5ee1aa40117924b0aa15af730a9f03aba65528b6e35fc65368166d8"
+classification = "adapted"
+reason = "Reviewed against the bytecode: player w[26] low short; the creature arm EXISTS and returns 0 (kept as an explicit arm on both sides); else 0."
+semantic_status = "crosswalked"
+java_node_count = 36
+rust_node_counts = [27]
+operation = [{ semantic = "the flag-routed stat-3 read", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attacker_stat_i", ast_sha256 = "398b65376328133011d13a954464d711c5565c78f1fb98a37b286d1e293934fa" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(I[I)I"
+java_item = "offense_by_type(int,int[])"
+original_code_sha256 = "f84739a76dc8d1ca106f8668848cada9aa7792cbd9e616ff1bb8bbbfebe49f51"
+java_ast_sha256 = "c81a829b1245f506eedc665120878368e8272f95935bcdf28d18cfefa614fe86"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the player arm: w[20..24] low short + w[51] per damage type, 10 + w[51] for unarmed type 5; the creature arm: def cols 17..20, 0 for type 4, 10 for type 5; every unmatched path 0. Verified the case table against the tableswitch on both arms."
+semantic_status = "crosswalked"
+java_node_count = 172
+rust_node_counts = [157]
+operation = [{ semantic = "the per-type offence over the player/creature arms", java_node_ranges = [[0, 171]], rust_node_ranges = [{ target = 0, start = 0, end = 156 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:offense_by_type", ast_sha256 = "ac264e77caa93c72ac9db7412b882507eb770df00cce8aff56d9e7896182f9d4" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(I[I)I"
+java_item = "armor_by_type(int,int[])"
+original_code_sha256 = "ef5b28c72c08421ea4a1c03d782928178857fc4b919cc60a0f1dc94341a5ca37"
+java_ast_sha256 = "66700c284cbc9d9150db9302f80b1193df4af51b70abcf67c63bcea82f00e331"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the player arm: w[27]/w[28]/w[29] over the 0-1-5 / 2-3 / 4 type groups; the creature arm: def cols 14..16 plus the worn-equipment bonus (def_p cols 11..13 through placement_category_1[col16][4]) when col 16 is equipped. The Rust HOISTS the col-16 check into one loud boundary before the plain switch (the equipment tables are unmodeled), where the Java tests it inside each case - the unequipped path is node-equivalent and the equipped path is loud, reviewed as one range."
+semantic_status = "crosswalked"
+java_node_count = 173
+rust_node_counts = [89]
+operation = [{ semantic = "the per-type armour with the hoisted equipment boundary", java_node_ranges = [[0, 172]], rust_node_ranges = [{ target = 0, start = 0, end = 88 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:armor_by_type", ast_sha256 = "4d731d591a2c1421287f9d4a254e3c4f99da75cc1a8c4e3d2db07a40011a5d08" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(III)I"
+java_item = "compute_attack_cooldown(int,int,int)"
+original_code_sha256 = "8336e9b624140d1a7ef4c73b4920e4bdb06aab1be2449517f0200a696b50a863"
+java_ast_sha256 = "18834b6e49e83a557bccbf77a19802f06cee9c1ce5b624fe288aa250fdc9ac57"
+classification = "adapted"
+reason = "Reviewed against the bytecode: 5000 / max(1, 3*speed + s1 + s2), the 3* rendered as (n3<<1)+n3 exactly as the bytecode; the Java keeps the result local (n5) the Rust returns directly."
+semantic_status = "crosswalked"
+java_node_count = 32
+rust_node_counts = [30]
+operation = [{ semantic = "the cooldown curve", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:compute_attack_cooldown", ast_sha256 = "a5e27dcb335a28b6239dee824fe1b047c39289295837c9100929839a938ac920" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(III)I"
+java_item = "damage_min(int,int,int)"
+original_code_sha256 = "6410c1f848ac2db809d1f4beffe47d654b5d9dcaae73e404f6409672987ec9fd"
+java_ast_sha256 = "17c18765506a056197f4a4760ce5616dba3c62ef634e50a1709ed4ed977757e1"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the min curve (s1 + s2 + 2*wd) with the -20 bias term: base*100 + (-20*base), /200. The compound return-assign kept."
+semantic_status = "crosswalked"
+java_node_count = 30
+rust_node_counts = [28]
+operation = [{ semantic = "the min damage curve", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:damage_lo", ast_sha256 = "d488a385f804931a525550f2aa4552272116d3c3c9a4d87a2feede90e9e5469a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(III)I"
+java_item = "damage_max(int,int,int)"
+original_code_sha256 = "22c796e929d2b12fc835baa81c392ed18f98de0c6882223c27352be85ca930a0"
+java_ast_sha256 = "10cc8f55a2c6ea062b6a0f5ada27be3a3704d5bb04f994171cac1f03619d4bc0"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the max curve - IDENTICAL shape to damage_min but with a LITERAL ZERO bias term (0 * base, a real imul in the bytecode); the canonical keeps the dead multiply, the Rust omits it (value-identical, noted)."
+semantic_status = "crosswalked"
+java_node_count = 30
+rust_node_counts = [18]
+operation = [{ semantic = "the max damage curve with the zero bias term", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:damage_hi", ast_sha256 = "fe146ad25eac345c40e815c617a952043370c8c1db75fd71a71257b3e54cc021" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIII)I"
+java_item = "crit_chance(int,int,int,int)"
+original_code_sha256 = "f9a89707cc55ef6df92458dc1fbca3aeeed8d8233c92a4519b858d344a81a524"
+java_ast_sha256 = "0ebe40d1ce17873837218d4b286c297b9a1e3e1c68fce60bc36177aa56ac77f4"
+classification = "adapted"
+reason = "Reviewed against the bytecode: (30*cb + 2*s1 + 2*s2 + 3*s3) / 30 with the compound return-assign."
+semantic_status = "crosswalked"
+java_node_count = 23
+rust_node_counts = [25]
+operation = [{ semantic = "the crit-chance curve", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:crit_chance", ast_sha256 = "9f6cca145d107e036bfe1639e86a626c0ccbf40090da37dbbb698897a6617a3c" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIII)Z"
+java_item = "crit_roll(int,int,int,int)"
+original_code_sha256 = "69dbcf69c59c9475d03ed6c152a69107b433e93719190e7710a69819babbc161"
+java_ast_sha256 = "5582679127cb273acffe95127488a4ec682821f040c74f8f8c8d6f7eb22bb98a"
+classification = "adapted"
+reason = "Reviewed against the bytecode: crit_chance beats HG.e(100) - random_below over the one shell RNG."
+semantic_status = "crosswalked"
+java_node_count = 13
+rust_node_counts = [19]
+operation = [{ semantic = "the crit d100 roll", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:crit_roll", ast_sha256 = "d0ccd91fd0a3b378e8a25894e21c1a3a6ac419606d5baf77976e958e9e0cc2ba" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(II)I"
+java_item = "hit_chance(int,int)"
+original_code_sha256 = "c4aa330811a73383399611f0f59f7d62d0069888ca1b59b978ba8165a15e8659"
+java_ast_sha256 = "91dbf3cc89c90941965747b03585cb80a72d048b4da9c2a21d399469c9faa3ec"
+classification = "adapted"
+reason = "Reviewed against the bytecode: (200 + 2*s1 + s2) >> 2 - the arithmetic shift binds after the additions (no parens in the original)."
+semantic_status = "crosswalked"
+java_node_count = 12
+rust_node_counts = [13]
+operation = [{ semantic = "the to-hit curve", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:hit_chance", ast_sha256 = "f1cdb027141e56c41f42dbb054fc78ea800d0de58cbd8a9f59204f6552301717" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II)Z"
+java_item = "hit_roll(int,int)"
+original_code_sha256 = "a16836f6707b00f0881ea2549a4458c681f955d0885afdb851da9a046b4b8967"
+java_ast_sha256 = "17e1ad1b6f60ed048ae87f596218be555f57674c85ecfff9743182948f825edf"
+classification = "adapted"
+reason = "Reviewed against the bytecode: hit_chance beats HG.e(100) over the one shell RNG."
+semantic_status = "crosswalked"
+java_node_count = 11
+rust_node_counts = [15]
+operation = [{ semantic = "the hit d100 roll", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:hit_roll", ast_sha256 = "7448d7910d53c3260d2a2561299f64bb82e715cd62ec10b5ec4541bb9dd46599" },
 ]
