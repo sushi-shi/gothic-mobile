@@ -1125,3 +1125,64 @@ the wrong default. It took a route that reached the live in-game menu to expose 
 When transliterating a `<clinit>`, enumerate the `putstatic` constant-stores from the
 bytecode — a numeric sentinel omitted on all three sides is internally consistent and
 still wrong; and audit unit tests for a hard-coded default that is really a sentinel.
+
+## G-39 — opening the Settings screen PANICKED: a sprite_meta RATIO transliterated as one out-of-bounds raw index — RESOLVED (2026-08-30)
+
+**What the playtest shows.** Entering Settings (from the in-game system menu, or the
+main menu) hard-crashed the port with an index-out-of-bounds panic before any Settings
+frame painted. A human playtester hit it immediately.
+
+**Root cause (verified against the bytecode).** The Settings screen paints type-102
+context/settings-toggle rows through `paint_radio_row` (`HG.a:(Graphics,String,I,Z,I)I`).
+The toggle-icon indent is a RATIO of two `c.b` (`sprite_meta`) reads — `javap -c` on the
+baseline `HG`:
+
+```
+34: getstatic c.b:[S ; 37: sipush 1717 ; 40: saload   ; c.b[1717]
+41: getstatic c.b:[S ; 44: sipush 1721 ; 47: saload   ; c.b[1721]
+48: idiv                                              ; c.b[1717] / c.b[1721]
+49: istore 9
+```
+
+`1717` and `1721` are **raw `c.b` indices** (156*11+1 and 156*11+5 — the sprite-156
+width / frame-width). The port had a helper `sm(g, i, k) = sprite_meta[i*11 + k]` for
+the `(sprite, field)` reads that dominate this file, and mis-transliterated the two
+raw indices as `sm(g, 1717, 1721)` = `sprite_meta[1717*11 + 1721]` = `sprite_meta[20608]`
+(len 3003) — a guaranteed panic. The canonical Java was **correct**
+(`GameCanvas.sprite_meta[1717] / GameCanvas.sprite_meta[1721]`), so this was a
+Rust-only slip. `paint_shortcut_row` (its batch-6 neighbor, same author, same shape)
+carried the identical mistake at `sm(g, 1650, 1655)` and `sm(g, 1651, 1656)` — both
+faithfully `c.b[1650]/c.b[1655]` and `c.b[1651]/c.b[1656]` idivs. A grep of the whole
+paint path found no third instance (the signature is `sm(g, >1000, >1000)`).
+
+**Why the crosswalk missed it (the real defect).** Both bodies WERE `[[body]]` entries
+in `method-audit.toml`, but each used a single COARSE whole-body operation (java nodes
+`0..N ↔` rust nodes `0..M` under one blanket label). The blanket asserts coverage, not
+node-for-node correspondence, so a wrong sub-expression inside the blanket passed. The
+audit even *described* the "1717/1721 ratio" in its `reason` while the Rust computed an
+out-of-bounds index.
+
+**Fix.** (1) The Rust now computes the faithful ratios —
+`java_div(sm(g,156,1), sm(g,156,5))` and, for the shortcut row,
+`java_div(sm(g,150,0), sm(g,150,5))` / `java_div(sm(g,150,1), sm(g,150,6))`. (2) BOTH
+bodies were **re-crosswalked FINE-GRAINED**: the single blanket operation was replaced
+by one operation per statement (21 for `paint_radio_row`, 23 for `paint_shortcut_row`),
+each pairing the Java statement's nodes with the Rust nodes that implement it, so the
+ratio is now verified as a division and not merely re-hash-locked. Two adaptations were
+made explicit in the process (the port hoists the repeated `menu_layout_x/w` reads into
+locals; and `indent`'s bytecode `+ 0` no-op is elided). The crosswalk holds at 429/515.
+
+**Oracle evidence.** New route `07-settings` drives New Game → the opening → the tutorial
+choice → the walkable world → SOFT2 → DOWN×3 → FIRE, opening the in-game Settings screen.
+Before the fix the port PANICKED at that FIRE; after it, both runtimes paint the settled
+toggle list (Sound: "No sound" / "Background music"; "Extended controls": "On" / "Off";
+"back"), each type-102 row carrying its sprite-156 checkbox. Ratchet recorded in
+`java-me/agreement.toml` (`07-settings/settings-open`).
+
+**Lesson.** A helper that packs `(sprite, field)` into one index is a trap for the raw
+indices scattered through the same file — always decode `N` as `sprite N/11, field N%11`
+and check the bytecode for an `idiv` before assuming a lone `saload`. And a crosswalk
+that pairs a whole body under ONE operation verifies coverage, not correctness: a body
+with real arithmetic must be crosswalked at statement granularity, or a wrong operand
+hides inside the blanket. Every coarse single-operation `[[body]]` on an arithmetic
+method is now suspect and should be split.
