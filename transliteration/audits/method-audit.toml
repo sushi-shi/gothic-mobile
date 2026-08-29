@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 171
-semantic_reviewed_body_count = 171
+reviewed_body_count = 176
+semantic_reviewed_body_count = 176
 semantic_reviewed_helper_count = 1
 total_field_count = 282
 semantic_reviewed_field_count = 249
@@ -1376,7 +1376,7 @@ rust_owner = "GameCanvas"
 naming = "exact"
 java_count = 156
 rust_count = 162
-java_inventory_sha256 = "71819287e968021e35ec8b5c3429b1a72371a744b7dd1e7f8faaded7aa57e30d"
+java_inventory_sha256 = "3b67c9e5b4937ac216fef6d79bf05a667fe14d739ecf2d731b14f1ff2bc5b041"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
 reason = "131 of the 156 canonical GameCanvas statics map name-for-name (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
@@ -4156,4 +4156,104 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_exits", ast_sha256 = "f470946dfd2cf4f8f3853f59db04eeb496cd329c830c96499dde7b1b0143d514" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:random_door_mask", ast_sha256 = "80193b847aa3b544f346ee5180174a868c52bd52f4414d639ecc79a3a807542a" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "378f0b62fcfe417c9363e3559cfff8c558e696638f0eed03a346f80ab4aa04fb"
+java_ast_sha256 = "e3f349300699e92e5bd109218fa0d9c89b139a0a53cbae927b896880ad561965"
+classification = "adapted"
+reason = "The c class initializer, crosswalked against the bytecode - and the batch-5 recovery of its content into the canonical field initializers: the 40-row action_key_map literal (verbatim; repeatFlag 15 = fire-while-held, trailing entries = logical button indices), action_state sized by its length (the al mirror stays derived, R4), the key_down/key_up byte[20]s, the four dist/los scratch int[2]s, scroll_region_table short[165], font_offset_table short[45], active_scripts int[4][20], and the -1 sentinels (walk_anim_counter, pick_object_kind/style, attack_cooldown, hud_action_id, the quest-marker triple, the two soft keys, the two spinner lines, melee_lock_target, travel_resume_slot). The Rust owner is fn:class_init_c (the vec! literals count as single macro nodes in syn, hence the smaller rust count); fields left at Java defaults are Rust zero-defaults and carry no nodes on either side. The screen dims belong to the c(HG) constructor, not here."
+semantic_status = "crosswalked"
+java_node_count = 217
+rust_node_counts = [155]
+operation = [
+  { semantic = "the whole initializer set: the key map + state arrays, the scratch/table allocs, and the -1 sentinels", java_node_ranges = [[0, 216]], rust_node_ranges = [{ target = 0, start = 0, end = 154 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_c", ast_sha256 = "056d72d6d3ea5a682d8de3c2abae14fdd250716beb180c3c2444585e73edbd80" },
+]
+
+[[body]]
+java_class = "LevelLoadTask"
+java_raw_class = "b"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "cf5deac48af8780c8c4a4e1ded67122d526a552d1ed8e9b6ab7db616993da1f2"
+java_ast_sha256 = "b7467141160416817bb3058c47bf44cfb11b1578acb1a246b586a31abe6b812d"
+classification = "adapted"
+reason = "The b class initializer: the single PROGRESS_PERCENT = 0 store. The Rust folds b's <clinit> AND its instance constructor into the one fn:class_init_b over the collapsed singleton (D6 family) - both entries claim the fn whole; the <init> entry carries the instance fields."
+semantic_status = "crosswalked"
+java_node_count = 1
+rust_node_counts = [40]
+operation = [
+  { semantic = "PROGRESS_PERCENT = 0 (the shared fold: the fn also realizes the instance ctor)", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_b", ast_sha256 = "c6b5a0a3b4f0dceaacfd181833f0586242fe5810c2c2a4a405cfd90fa19e29d4" },
+]
+
+[[body]]
+java_class = "LevelLoadTask"
+java_raw_class = "b"
+java_method = "<init>"
+java_descriptor = "()V"
+java_item = "<init>()"
+original_code_sha256 = "c2fc856c005def33fd5b623e4aee3c970215bc028dce83d3ab43e11b3996b241"
+java_ast_sha256 = "b2934df926f803aeacd790c70f386198e64dece220c0780c4b3319225fd13c26"
+classification = "adapted"
+reason = "The b instance constructor: super() plus the instance field seeds - deferred_op/map_id/spawn_x/spawn_y = -1, use_saved_spawn = false, and the load_lock Object. The Rust models the one-shot instance as the collapsed singleton g.level_load_task (D6): the -1 seeds live in the shared fn:class_init_b (claimed whole by both b entries); the lock Object erases against the single-threaded model (the D6 thread collapse - the ordering facts the lock guarded are preserved by the explicit deferred-op state machine)."
+semantic_status = "crosswalked"
+java_node_count = 8
+rust_node_counts = [40]
+operation = [
+  { semantic = "the -1/false instance seeds + the erased lock (the shared fold)", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_b", ast_sha256 = "c6b5a0a3b4f0dceaacfd181833f0586242fe5810c2c2a4a405cfd90fa19e29d4" },
+]
+
+[[body]]
+java_class = "BackgroundTicker"
+java_raw_class = "d"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "96d9d2b2cc18124799aad888f4ac3ad82b358d08b7a04580c52f6124a00d1ec8"
+java_ast_sha256 = "1a4b2108f037b4bd7119f4306207d865e85fa2edd38a56fcb020a84dcaaed416"
+classification = "adapted"
+reason = "The d class initializer: thread_running/queue_aborted/idle = false and tick_count = 0. The command_queue Vector stays null until the first enqueue allocates it (not a <clinit> store). fn:class_init_d is the collapsed-singleton owner (claimed whole by both d entries)."
+semantic_status = "crosswalked"
+java_node_count = 4
+rust_node_counts = [32]
+operation = [
+  { semantic = "the three false flags + the zero tick count (the shared fold)", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_d", ast_sha256 = "938ac5c485025b3594640fa1594cd9240dcd913b34d75e67d3dfc87e80a62f13" },
+]
+
+[[body]]
+java_class = "BackgroundTicker"
+java_raw_class = "d"
+java_method = "<init>"
+java_descriptor = "()V"
+java_item = "<init>()"
+original_code_sha256 = "3cbf10796c8b68343919f56bd75d1061d3aefdbd02f8763313f594d895cc67df"
+java_ast_sha256 = "8299980da63f2411b6764254971d08af668d2d28ff4bf0fb488452d038293b5b"
+classification = "adapted"
+reason = "The d instance constructor: the bare Thread super() call and nothing else. The Rust's D6 thread collapse models the ticker as the explicit command queue driven by the host tick - no distinct constructor nodes exist; the shared fn:class_init_d (claimed whole by both d entries) is the singleton's one initialization site."
+semantic_status = "crosswalked"
+java_node_count = 1
+rust_node_counts = [32]
+operation = [
+  { semantic = "the Thread super() (erased by the D6 collapse; the shared fold)", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_d", ast_sha256 = "938ac5c485025b3594640fa1594cd9240dcd913b34d75e67d3dfc87e80a62f13" },
 ]

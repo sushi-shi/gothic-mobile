@@ -97,7 +97,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int[][] triggers;
 
     /** {@code c.k:[[I} — the four active-script slots: their cells are the VM registers. */
-    public static int[][] active_scripts;
+    public static int[][] active_scripts = new int[4][20];
 
     /** {@code c.q:[[I} — runtime NPC/creature records. */
     public static int[][] npc_entities;
@@ -173,10 +173,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int conversation_scroll_i;
 
     /** {@code c.L:I} — the modal box's LEFT soft-key action id (106: none). */
-    public static int soft_key_left_action;
+    public static int soft_key_left_action = -1;
 
     /** {@code c.aB:I} — the modal box's RIGHT soft-key action id (106: none). */
-    public static int soft_key_right_action;
+    public static int soft_key_right_action = -1;
 
     /** {@code c.ar:I} — the quantity spinner's minimum. */
     public static int spinner_min;
@@ -188,7 +188,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static String spinner_input_buffer;
 
     /** {@code c.g:[S} — per-region font scroll offsets. */
-    public static short[] font_offset_table;
+    public static short[] font_offset_table = new short[45];
 
     /** {@code c.H:()V} — {@code conversation_advance}. NOT YET RECOVERED. */
     public static void conversation_advance() {
@@ -199,7 +199,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int[] travel_resume_regs;
 
     /** {@code c.g:I} — the blocked travel-confirm script's slot index. */
-    public static int travel_resume_slot;
+    public static int travel_resume_slot = -1;
 
     /**
      * {@code c.M:I} — the active-script slot a message box blocked (the
@@ -215,19 +215,19 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int dialog_resume_ag;
 
     /** {@code c.Q:I} — the quest-marker destination area (the HUD action id). */
-    public static int hud_action_id;
+    public static int hud_action_id = -1;
 
     /** {@code c.Q:[I} — the flat container-contents list (per-container slot runs). */
     public static int[] container_contents;
 
     /** {@code c.ax:I} — the quest-marker icon. */
-    public static int quest_marker_icon;
+    public static int quest_marker_icon = -1;
 
     /** {@code c.Y:I} — the quest-marker teleport spawn X. */
-    public static int quest_marker_spawn_x;
+    public static int quest_marker_spawn_x = -1;
 
     /** {@code c.aw:I} — the quest-marker teleport spawn Y. */
-    public static int quest_marker_spawn_y;
+    public static int quest_marker_spawn_y = -1;
 
     /** {@code c.ah:I} — the LP-training opcode 54's restart PC (55 jumps back to it). */
     public static int script_scratch_ah;
@@ -1539,13 +1539,54 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static byte[] key_up_state = new byte[20];
 
     /** {@code c.d:[[B} — the action→buttons map: row = {actionId, repeatFlag, buttons...}. */
-    public static byte[][] action_key_map;
+    public static byte[][] action_key_map = {
+        {15, 15, 0, 7},
+        {20, 15, 3, 13},
+        {25, 15, 1, 9},
+        {30, 15, 2, 11},
+        {31, 15, 8},
+        {32, 15, 14},
+        {33, 15, 6},
+        {34, 15, 12},
+        {35, 15, 4, 10},
+        {50, 0, 17},
+        {45, 0, 18},
+        {40, 0, 5},
+        {55, 0, 0, 7},
+        {60, 0, 3, 13},
+        {61, 0, 1, 9},
+        {62, 0, 2, 11},
+        {65, 0, 4, 10},
+        {85, 0, 17},
+        {80, 0, 18},
+        {90, 0, 5},
+        {95, 0, 15},
+        {100, 0, 16},
+        {101, 0, 6},
+        {102, 0, 7},
+        {103, 0, 8},
+        {104, 0, 9},
+        {115, 0, 10},
+        {105, 0, 11},
+        {106, 0, 12},
+        {107, 0, 13},
+        {108, 0, 14},
+        {109, 0, 16},
+        {110, 0, 6},
+        {111, 0, 8},
+        {112, 0, 12},
+        {113, 0, 14},
+        {114, 0, 15},
+        {116, 15, 0},
+        {117, 15, 3},
+        {118, 0, 5},
+    };
 
     /** {@code c.al:I} — the populated {@code action_key_map} row count (behavioral name). */
     public static int action_row_count_al;
 
     /** {@code c.e:[B} — per-action edge state {0,5,10} (behavioral name). */
-    public static byte[] action_state;
+    public static byte[] action_state = new byte[action_key_map.length];
 
     /** {@code c.A:Z} — the pause-key arming guard (behavioral name, mirrored). */
     public static boolean pause_key_armed;
@@ -1587,10 +1628,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static long cheat_code_accum;
 
     /** {@code c.b:I} — the kind of object under the interaction cursor (-1 none). */
-    public static int pick_object_kind;
+    public static int pick_object_kind = -1;
 
     /** {@code c.V:I} — {@code pick_object_style}: the picked object's outline style. */
-    public static int pick_object_style;
+    public static int pick_object_style = -1;
 
     /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
     public static int[][] table_v;
@@ -1659,10 +1700,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static boolean sim_frozen;
 
     /** {@code c.aA:I} — {@code walk_anim_counter}: the 4-frame walk cadence. */
-    public static int walk_anim_counter;
+    public static int walk_anim_counter = -1;
 
     /** {@code c.d:I} (int) — {@code attack_cooldown}: frames until the next swing may start. */
-    public static int attack_cooldown;
+    public static int attack_cooldown = -1;
 
     /** {@code c.h:Z} — a death-cleared interaction-hint flag (behavioral name, low). */
     public static boolean hint_flag_h;
@@ -3222,7 +3263,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /** {@code c.f:[S} — the scroll-region table: 11 shorts per region (rect, flags, content box, pad). */
-    public static short[] scroll_region_table;
+    public static short[] scroll_region_table = new short[165];
 
     /** {@code c.j:[I} — per-sprite load-request flags (bit 0 = requested; bits 1-15 = frames). */
     public static int[] sprite_load_flags;
@@ -3880,10 +3921,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static String[] message_box_body;
 
     /** {@code c.T:I} — the body row carrying the {@code @1} price placeholder (-1 none). */
-    public static int spinner_price_line;
+    public static int spinner_price_line = -1;
 
     /** {@code c.ay:I} — the body row carrying the {@code @x} count placeholder (-1 none). */
-    public static int spinner_count_line;
+    public static int spinner_count_line = -1;
 
     /** {@code c.W:I} — the spinner's per-unit base value (the price multiplicand). */
     public static int spinner_base_value;
