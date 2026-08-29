@@ -4488,6 +4488,167 @@ descriptor = "([III)V"
 semantic = "set_model_channel_b"
 evidence = "jadx c.d(int[], int, int): write group-B channel i2 = i3 (offset by h, bounded by j/f, f195c[iQ]) via model_channel_set; no-op off-model. The write counterpart of m92b."
 confidence = "high"
+[[classes.c.field]]
+obf = "b"
+descriptor = "[[[[B"
+semantic = "model_part_streams"
+evidence = "mdl section 1 per slot: [frame][part] -> runs of 5-byte entries [duration, slot0..slot3]; load_model (c.c:(I)V) fills it, the anchor derivation and render walk it; the null test gates model_slot_index (c.q)."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[[[B"
+semantic = "model_part_attach"
+evidence = "mdl section 2 per slot: [frame][state] -> 68 bytes (17 parts x 4 layer slots), each a sprite id or -1; read by render_model and the anchor derivation."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[S"
+semantic = "model_frame_meta"
+evidence = "mdl section 3 per slot: a flat sprite_count x 6 shorts table indexed b3*6 + k; load_model force-writes column 1 to -1; the page-share probe c.e:(II)Z keys on columns 0/1."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "b"
+descriptor = "[[[B"
+semantic = "model_blob_table"
+evidence = "mdl section 4 per slot: [index] -> bytes; the channel-group C count/bound (c.a:([I)I / c.a:([II)I) read its lengths and the part substitution selects a replacement sprite id from it."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[[[I"
+semantic = "model_int_matrices"
+evidence = "mdl section 5 per slot: [matrix][row][col] ints; only the lengths are read - the channel-group A count/bound (c.h:([I)I / c.e:([II)I)."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "c"
+descriptor = "[[B"
+semantic = "model_channel_bounds"
+evidence = "mdl section 6 per slot: the trailing per-channel bound bytes the group-B bound (c.f:([II)I) reads signed."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "c"
+descriptor = "[[[B"
+semantic = "model_region_tables"
+evidence = "mdl section 7 region tables per slot: [sprite] -> 7-byte records [page, anchorX, anchorY, w, h, offX, offY] the render blit reads."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[[Ljavax/microedition/lcdui/Image;"
+semantic = "model_page_images"
+evidence = "the decoded per-slot per-sprite image variants; filled by load_model, shared across slots by the page-share probe c.e:(II)Z, dropped by free_model_pages (c.ab)."
+confidence = "high"
+
+[[classes.c.field]]
+obf = "a"
+descriptor = "[[[B"
+semantic = "model_image_bytes"
+evidence = "the per-slot per-sprite raw image bytes kept beside model_page_images; the page-share probe copies f197a[i2][i3] = f197a[i4][i5] in parallel with the Image share."
+confidence = "medium"
+
+[[classes.c.field]]
+obf = "d"
+descriptor = "[S"
+semantic = "model_slot_table"
+evidence = "the 8x2 clinit literal {100,1, 101,0, ...}: [slot*2] = the /0NN.mdl file id, [slot*2+1] = flags (bit 1 keeps the slot resident in free_model_pages)."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "([II)V"
+semantic = "set_model_anim_time"
+evidence = "writes col6 high (the animation-time counter model_anim_time (c.g:([I)I) reads); no off-model guard."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "b"
+descriptor = "([II)V"
+semantic = "set_model_part"
+evidence = "writes col6 low (the part index p_field/c.p reads); set_anim (c.f:([II)V) calls it after resetting time and stream."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "c"
+descriptor = "([II)V"
+semantic = "set_model_stream_index"
+evidence = "writes col7 low (the stream-entry index model_stream_index (c.u:([I)I) reads); no off-model guard."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "d"
+descriptor = "([II)I"
+semantic = "model_channel_get"
+evidence = "reads channel byte i2 (0..8) packed 4-per-int across cols 9/10; out of range returns 0; the primitive every group accessor calls."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "h"
+descriptor = "([I)I"
+semantic = "model_channel_a_count"
+evidence = "f194a[iQ].length (the int-matrix count); -1 off-model."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "e"
+descriptor = "([II)I"
+semantic = "model_channel_a_bound"
+evidence = "f194a[iQ][i2].length (matrix rows); -1 off-model or out of range."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "c"
+descriptor = "([II)I"
+semantic = "model_channel_a"
+evidence = "the group-A channel value: model_channel_get bounded by model_channel_a_bound, with the faithful always-true (i2 >= 0 || i2 < iH) disjunction."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "j"
+descriptor = "([I)I"
+semantic = "model_channel_b_count"
+evidence = "f195c[iQ].length (the trailing-byte count); -1 off-model."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "f"
+descriptor = "([II)I"
+semantic = "model_channel_b_bound"
+evidence = "f195c[iQ][i2], a signed trailing byte; -1 off-model or out of range."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "b"
+descriptor = "([II)I"
+semantic = "model_channel_b"
+evidence = "the group-B channel value at offset model_channel_a_count + i2, bounded by model_channel_b_bound."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "([I)I"
+semantic = "model_channel_c_count"
+evidence = "f193b[iQ].length (the blob count); -1 off-model."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "a"
+descriptor = "([II)I"
+semantic = "model_channel_c_bound"
+evidence = "f193b[iQ][i2].length (the blob length); -1 off-model or out of range."
+confidence = "high"
+
+[[classes.c.method]]
+obf = "g"
+descriptor = "([II)I"
+semantic = "model_channel_c"
+evidence = "the group-C channel value at offset a_count + b_count + i2, bounded by model_channel_c_bound."
+confidence = "high"
+
 [[classes.c.method]]
 obf = "a"
 descriptor = "([III)V"

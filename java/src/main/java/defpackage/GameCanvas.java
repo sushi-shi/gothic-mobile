@@ -7577,9 +7577,302 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         move_intent_action = false;
     }
 
-    /** {@code c.f:([II)V} — {@code set_anim}: select a model animation part. NOT YET RECOVERED. */
+    // -----------------------------------------------------------------------
+    // The composed-character model tables (the parallel .mdl section arrays)
+    // and the packed per-entity model state accessors (cols 6..10).
+    // -----------------------------------------------------------------------
+
+    /** {@code c.d:[S} — {@code model_slot_table}: per slot, the /0NN.mdl file id and flags (bit 1 = resident). */
+    public static short[] model_slot_table = {100, 1, 101, 0, 102, 0, 103, 0, 104, 0, 105, 0, 106, 0, 107, 0};
+
+    /** {@code c.b:[[[[B} — {@code model_part_streams}: mdl section 1, [slot][frame][part] run bytes. */
+    public static byte[][][][] model_part_streams;
+
+    /** {@code c.a:[[[[B} — {@code model_part_attach}: mdl section 2, [slot][frame][state] 68 attach bytes. */
+    public static byte[][][][] model_part_attach;
+
+    /** {@code c.a:[[S} — {@code model_frame_meta}: mdl section 3, [slot] flat sprite_count*6 shorts. */
+    public static short[][] model_frame_meta;
+
+    /** {@code c.b:[[[B} — {@code model_blob_table}: mdl section 4, [slot][index] blob bytes. */
+    public static byte[][][] model_blob_table;
+
+    /** {@code c.a:[[[[I} — {@code model_int_matrices}: mdl section 5, [slot][matrix][row][col]. */
+    public static int[][][][] model_int_matrices;
+
+    /** {@code c.c:[[B} — {@code model_channel_bounds}: mdl section 6, [slot] trailing bound bytes. */
+    public static byte[][] model_channel_bounds;
+
+    /** {@code c.c:[[[B} — {@code model_region_tables}: mdl section 7, [slot][sprite] 7-byte region records. */
+    public static byte[][][] model_region_tables;
+
+    /** {@code c.a:[[[Ljavax/microedition/lcdui/Image;} — {@code model_page_images}: the decoded page variants. */
+    public static Image[][][] model_page_images;
+
+    /** {@code c.a:[[[B} — {@code model_image_bytes}: the raw page bytes kept beside the images (the share probe). */
+    public static byte[][][] model_image_bytes;
+
+    /** {@code c.q:([I)I} — {@code model_slot_index}: col-7 high when on-model and within the slot table, else -1. */
+    public static int model_slot_index(int[] entity) {
+        short slot;
+        if ((entity[3] & 0x4) != 0
+                && (slot = (short) ((entity[7] & 0xFFFF0000) >> 16)) >= 0
+                && slot < model_part_streams.length) {
+            return (short) ((entity[7] & 0xFFFF0000) >> 16);
+        }
+        return -1;
+    }
+
+    /** {@code c.u:([I)I} — {@code model_stream_index}: col-7 low, -1 off-model. */
+    public static int model_stream_index(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) (entity[7] & 0xFFFF);
+    }
+
+    /** {@code c.e:([I)I} — {@code model_frame_index}: col-8 low, -1 off-model. */
+    public static int model_frame_index(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) (entity[8] & 0xFFFF);
+    }
+
+    /** {@code c.s:([I)I} — {@code model_state_index}: col-8 high, -1 off-model. */
+    public static int model_state_index(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) ((entity[8] & 0xFFFF0000) >> 16);
+    }
+
+    /** {@code c.g:([I)I} — {@code model_anim_time}: col-6 high, -1 off-model. */
+    public static int model_anim_time(int[] entity) {
+        if ((entity[3] & 0x4) == 0) {
+            return -1;
+        }
+        return (short) ((entity[6] & 0xFFFF0000) >> 16);
+    }
+
+    /** {@code c.a:([II)V} — {@code set_model_anim_time}: write col-6 high. */
+    public static void set_model_anim_time(int[] entity, int value) {
+        entity[6] = entity[6] & 0xFFFF;
+        entity[6] = entity[6] | (short) value << 16 & 0xFFFF0000;
+    }
+
+    /** {@code c.b:([II)V} — {@code set_model_part}: write col-6 low. */
+    public static void set_model_part(int[] entity, int value) {
+        entity[6] = entity[6] & 0xFFFF0000;
+        entity[6] = entity[6] | (short) value & 0xFFFF;
+    }
+
+    /** {@code c.c:([II)V} — {@code set_model_stream_index}: write col-7 low. */
+    public static void set_model_stream_index(int[] entity, int value) {
+        entity[7] = entity[7] & 0xFFFF0000;
+        entity[7] = entity[7] | (short) value & 0xFFFF;
+    }
+
+    /** {@code c.e:([II)V} — {@code set_model_frame}: write col-8 low and reset state/time/stream. */
+    public static void set_model_frame(int[] entity, int value) {
+        if ((entity[3] & 0x4) == 0) {
+            return;
+        }
+        entity[8] = entity[8] & 0xFFFF0000;
+        entity[8] = entity[8] | (short) value & 0xFFFF;
+        set_model_state(entity, 0);
+        set_model_anim_time(entity, 0);
+        set_model_stream_index(entity, 0);
+    }
+
+    /** {@code c.i:([II)V} — {@code set_model_state}: write col-8 high; a no-op off-model. */
+    public static void set_model_state(int[] entity, int value) {
+        if ((entity[3] & 0x4) == 0) {
+            return;
+        }
+        entity[8] = entity[8] & 0xFFFF;
+        entity[8] = entity[8] | (short) value << 16 & 0xFFFF0000;
+    }
+
+    /** {@code c.d:([II)I} — {@code model_channel_get}: channel byte 0..7 packed 4-per-int in cols 9/10, else 0. */
+    public static int model_channel_get(int[] entity, int channel) {
+        if (channel < 0 || channel >= 8) {
+            return 0;
+        }
+        return entity[9 + (channel >> 2)] >> ((channel & 3) << 3) & 255;
+    }
+
+    /** {@code c.c:([III)V} — {@code model_channel_set}: write channel byte 0..7; out of range is a no-op. */
+    public static void model_channel_set(int[] entity, int channel, int value) {
+        if (channel < 0 || channel >= 8) {
+            return;
+        }
+        int word = channel >> 2;
+        int lane = channel & 3;
+        entity[9 + word] = entity[9 + word] & (255 << (lane << 3) ^ -1);
+        entity[9 + word] = entity[9 + word] | (value & 255) << (lane << 3);
+    }
+
+    /** {@code c.h:([I)I} — {@code model_channel_a_count}: the int-matrix count, -1 off-model. */
+    public static int model_channel_a_count(int[] entity) {
+        int slot = model_slot_index(entity);
+        if (slot == -1) {
+            return -1;
+        }
+        return model_int_matrices[slot].length;
+    }
+
+    /** {@code c.e:([II)I} — {@code model_channel_a_bound}: matrix {@code i}'s row count, -1 out of range. */
+    public static int model_channel_a_bound(int[] entity, int i) {
+        int slot = model_slot_index(entity);
+        if (slot != -1 && i >= 0 && i < model_int_matrices[slot].length) {
+            return model_int_matrices[slot][i].length;
+        }
+        return -1;
+    }
+
+    /** {@code c.c:([II)I} — {@code model_channel_a}: the bounded group-A channel value (the always-true disjunction is retail). */
+    public static int model_channel_a(int[] entity, int i) {
+        int value;
+        if (model_slot_index(entity) == -1) {
+            return -1;
+        }
+        int count = model_channel_a_count(entity);
+        if ((i >= 0 || i < count)
+                && (value = model_channel_get(entity, i)) >= 0
+                && value < model_channel_a_bound(entity, i)) {
+            return value;
+        }
+        return -1;
+    }
+
+    /** {@code c.j:([I)I} — {@code model_channel_b_count}: the trailing-byte count, -1 off-model. */
+    public static int model_channel_b_count(int[] entity) {
+        int slot = model_slot_index(entity);
+        if (slot == -1) {
+            return -1;
+        }
+        return model_channel_bounds[slot].length;
+    }
+
+    /** {@code c.f:([II)I} — {@code model_channel_b_bound}: trailing byte {@code i}, signed; -1 out of range. */
+    public static int model_channel_b_bound(int[] entity, int i) {
+        int slot = model_slot_index(entity);
+        if (slot != -1 && i >= 0 && i < model_channel_bounds[slot].length) {
+            return model_channel_bounds[slot][i];
+        }
+        return -1;
+    }
+
+    /** {@code c.b:([II)I} — {@code model_channel_b}: the bounded group-B value at offset a_count + i. */
+    public static int model_channel_b(int[] entity, int i) {
+        int value;
+        if (model_slot_index(entity) == -1) {
+            return -1;
+        }
+        int count = model_channel_b_count(entity);
+        if ((i >= 0 || i < count)
+                && (value = model_channel_get(entity, model_channel_a_count(entity) + i)) >= 0
+                && value < model_channel_b_bound(entity, i)) {
+            return value;
+        }
+        return -1;
+    }
+
+    /** {@code c.a:([I)I} — {@code model_channel_c_count}: the blob count, -1 off-model. */
+    public static int model_channel_c_count(int[] entity) {
+        int slot = model_slot_index(entity);
+        if (slot == -1) {
+            return -1;
+        }
+        return model_blob_table[slot].length;
+    }
+
+    /** {@code c.a:([II)I} — {@code model_channel_c_bound}: blob {@code i}'s length, -1 out of range. */
+    public static int model_channel_c_bound(int[] entity, int i) {
+        int slot = model_slot_index(entity);
+        if (slot != -1 && i >= 0 && i < model_blob_table[slot].length) {
+            return model_blob_table[slot][i].length;
+        }
+        return -1;
+    }
+
+    /** {@code c.g:([II)I} — {@code model_channel_c}: the bounded group-C value at offset a_count + b_count + i. */
+    public static int model_channel_c(int[] entity, int i) {
+        int value;
+        if (model_slot_index(entity) == -1) {
+            return -1;
+        }
+        int count = model_channel_c_count(entity);
+        if ((i >= 0 || i < count)
+                && (value =
+                                model_channel_get(
+                                        entity,
+                                        model_channel_a_count(entity)
+                                                + model_channel_b_count(entity)
+                                                + i))
+                        >= 0
+                && value < model_channel_c_bound(entity, i)) {
+            return value;
+        }
+        return -1;
+    }
+
+    /** {@code c.b:([III)V} — {@code set_model_channel_a}: bounded group-A write (the retail always-true disjunction; the value is unchecked). */
+    public static void set_model_channel_a(int[] entity, int channel, int value) {
+        if (model_slot_index(entity) == -1) {
+            return;
+        }
+        int count = model_channel_a_count(entity);
+        if (channel >= 0 || channel < count) {
+            model_channel_set(entity, channel, value);
+        }
+    }
+
+    /** {@code c.d:([III)V} — {@code set_model_channel_b}: fully-bounded group-B write at offset a_count + channel. */
+    public static void set_model_channel_b(int[] entity, int channel, int value) {
+        if (model_slot_index(entity) == -1) {
+            return;
+        }
+        int count = model_channel_b_count(entity);
+        if (channel < 0 || channel >= count) {
+            return;
+        }
+        int bound = model_channel_b_bound(entity, channel);
+        if (value < 0 || value >= bound) {
+            return;
+        }
+        model_channel_set(entity, model_channel_a_count(entity) + channel, value);
+    }
+
+    /** {@code c.a:([III)V} — {@code set_model_channel_c}: fully-bounded group-C write at offset a_count + b_count + channel. */
+    public static void set_model_channel_c(int[] entity, int channel, int value) {
+        if (model_slot_index(entity) == -1) {
+            return;
+        }
+        int count = model_channel_c_count(entity);
+        if (channel < 0 || channel >= count) {
+            return;
+        }
+        int bound = model_channel_c_bound(entity, channel);
+        if (value < 0 || value >= bound) {
+            return;
+        }
+        model_channel_set(entity, model_channel_a_count(entity) + model_channel_b_count(entity) + channel, value);
+    }
+
+    /**
+     * {@code c.f:([II)V} — {@code set_anim}: switch a model character to part
+     * {@code part} — reset the anim time and stream index, then set the part; a
+     * no-op off-model or when already on it.
+     */
     public static void set_anim(int[] entity, int part) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:([II)V");
+        if ((entity[3] & 0x4) == 0 || p_field(entity) == part) {
+            return;
+        }
+        set_model_anim_time(entity, 0);
+        set_model_stream_index(entity, 0);
+        set_model_part(entity, part);
     }
 
     /**
