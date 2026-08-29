@@ -10,10 +10,10 @@
 //!   reset the three HG menu statics, `reset_key_release_state` (`c.A`), and the
 //!   menu-music `request_sound(0)` (the real sound engine since inc 2).
 //! * **state 1** runs `load_master_data` (`c.b`, the `/a` pack) — ported here.
-//! * **state 5** (`HG.set_menu_state(0)` + `c.load_sprite_frame(159)`) still
-//!   reaches later-increment subsystems (the menu-string builder `HG.m24a` and
-//!   the sprite atlas), so it stays a recorded boundary (D17). The tested load
-//!   path (states 3/6) never dispatches, so a full `b.run` still runs end-to-end.
+//! * **state 5** (`HG.set_menu_state(0)` + `c.load_sprite_frame_default(159)`)
+//!   builds the main-menu screen model and warms the loading-screen sprite via
+//!   the real `sprite.rs` loader (a missing `/i` page fails soft: `meta[9] |= 1`,
+//!   `false`). The tested load path (states 3/6) never dispatches.
 //!
 //! It also retires the `boot_engine` stub (`c.i:(I)V`): its language/version-string
 //! prefix is transliterated here, with `HG.g()` onward (menu setup + engine build)
@@ -70,7 +70,8 @@ pub fn dispatch_state(g: &mut Game, clock: &dyn Clock) {
             // HG.m27g(0); l(159); — build the main-menu screen model (inc 5) then
             // load the loading-screen sprite frame 159 (the sprite atlas — pixel).
             crate::shell_menu::set_menu_state(g, 0); // HG.set_menu_state(0)
-            load_sprite_frame(g, 159); // c.l(159) — sprite-atlas boundary
+                                                     // c.l(159) — warm the loading-screen sprite (result discarded).
+            crate::sprite::load_sprite_frame_default(g, 159);
         }
         _ => {} // 3, 4, 6, and the rest: no case, no-op.
     }
@@ -209,7 +210,7 @@ pub fn boot_engine(g: &mut Game, i2: i32) {
     if i2 == 1 {
         // S(); s(); HG.l(); l(159); — the engine build. S() (the renderer/world
         // init) is first and reaches the c simulation: recorded boundary. (init_audio
-        // HG.l() is ported; load_sprite_frame l(159) is a boundary — both behind S.)
+        // HG.l() and the sprite loader l(159) are ported — both behind S.)
         engine_build(g);
     }
 }
@@ -220,15 +221,6 @@ pub fn boot_engine(g: &mut Game, i2: i32) {
 /// `boot_engine`'s op-1 case; a recorded boundary (a later engine/render increment).
 pub fn engine_build(_g: &mut Game) -> ! {
     boundary!("c.boot_engine case 1: engine build S()/s() + init_audio + load_sprite_frame(159)")
-}
-
-/// `c.l:(I)Z` (jadx `l` -> `m85c(i2, 0)`) — `load_sprite_frame` (boundary). Decode
-/// sprite `i2`'s frame image(s) from the atlas: `Image.createImage`, the `.off`
-/// offset table, and per-frame region math into `sprite_frames`. This is the
-/// sprite-atlas / pixel-decode subsystem — a recorded rendering boundary deferred
-/// to a render increment. Returns whether the frame is now loaded.
-pub fn load_sprite_frame(_g: &mut Game, _i2: i32) -> bool {
-    boundary!("c.load_sprite_frame: sprite-atlas / pixel decode (Image.createImage, .off)")
 }
 
 /// `HG.f1a/f2a/f3a/f4a = null` — drop the four serialization stream handles
@@ -4530,16 +4522,30 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn enter_state_5_builds_the_menu_then_reaches_the_sprite_boundary() {
-        // State 5 now RUNS set_menu_state(0) (building the menu model) and only
-        // then reaches load_sprite_frame(159) — the sprite-atlas boundary. The
-        // "boundary" panic proves the menu build itself did NOT panic.
+    fn enter_state_5_builds_the_menu_and_warms_the_loading_sprite() {
+        // State 5 runs set_menu_state(0) (building the menu model) then warms
+        // sprite 159 through the REAL loader. With a sized frame table but no
+        // /i page resource the load fails soft — retail's catch: the partial
+        // frame dropped and meta[159*11+9] |= 1 (marked failed), no panic.
         let mut g = Game::default();
         class_init_all(&mut g);
         setup_bare_menu0(&mut g);
+        g.canvas.sprite_frames = vec![None; 273];
+        g.canvas.sprite_regions = vec![None; 273];
+        g.canvas.sprite_meta = vec![0i16; 273 * 11];
+        g.canvas.sprite_meta[159 * 11 + 3] = 7; // a page id, so the decode is attempted
         let clock = VirtualClock::new(0);
         set_state(&mut g, 5, &clock);
+        assert_eq!(g.canvas.game_state, 5);
+        assert_eq!(
+            g.canvas.sprite_meta[159 * 11 + 9] & 1,
+            1,
+            "the missing-page load marks sprite 159 failed (meta bit 1)"
+        );
+        assert!(
+            g.canvas.sprite_frames[159].is_some(),
+            "the row was lazily allocated"
+        );
     }
 
     #[test]

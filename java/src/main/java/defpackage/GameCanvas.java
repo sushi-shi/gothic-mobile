@@ -1493,14 +1493,31 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.V:()V");
     }
 
+    /** {@code c.a:Ljavax/microedition/lcdui/Image;} — {@code tile_buffer}: the camera tile back-buffer. */
+    public static Image tile_buffer;
+
+    /** {@code c.a:Ljavax/microedition/lcdui/Graphics;} — {@code tile_buffer_gfx}: its graphics handle. */
+    public static Graphics tile_buffer_gfx;
+
     /** {@code c.K:()V} — {@code alloc_camera_tile_buffer}. */
     public static void alloc_camera_tile_buffer() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.K:()V");
     }
 
+    /** {@code c.D:()V} — {@code free_tile_buffer}: drop the buffer and its graphics (the unload path). */
+    public static void free_tile_buffer() {
+        tile_buffer = null;
+        tile_buffer_gfx = null;
+    }
+
     /** {@code c.n:()V} — {@code build_table_j}. */
     public static void build_table_j() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.n:()V");
+    }
+
+    /** {@code c.F:()V} — {@code free_table_j}: null the projectile table (the unload path). */
+    public static void free_table_j() {
+        table_j = null;
     }
 
     /**
@@ -1630,6 +1647,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         quickslot_info_text = null;
     }
 
+    /** {@code c.d:Ljava/lang/String;} — {@code location_banner}: the map-name banner line (text id 315). */
+    public static String location_banner;
+
+    /** {@code c.J:()V} — {@code clear_location_banner}: null the banner (the unload path). */
+    public static void clear_location_banner() {
+        location_banner = null;
+    }
+
     /**
      * {@code c.i:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
      * paint_quickslot_bar}: each cell draws sprite 150 frame 49 (empty /
@@ -1754,6 +1779,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.O:()V} — {@code clear_target_plate}: null the label (the unload path). */
     public static void clear_target_plate() {
         target_plate_text = null;
+    }
+
+    /** {@code c.a:Ljava/util/Hashtable;} — {@code text_cache}: the packed-string cache keyed by text id. */
+    private static java.util.Hashtable text_cache = new java.util.Hashtable();
+
+    /** {@code c.aa:()V} — {@code clear_text_cache}: {@code text_cache.clear()} (the unload path). */
+    public static void clear_text_cache() {
+        text_cache.clear();
     }
 
     /**
@@ -3726,6 +3759,32 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:[S} — the sprite meta table: 11 shorts per sprite (page id at +3). */
     public static short[] sprite_meta;
 
+    /** {@code c.f:[B} — {@code loose_png_bytes}: the loose {@code /NNN.png} fallback bytes. */
+    public static byte[] loose_png_bytes;
+
+    /** {@code c.b:[B} — {@code loose_off_bytes}: the loose {@code /NNN.off} fallback bytes. */
+    public static byte[] loose_off_bytes;
+
+    /**
+     * {@code c.G:()V} — {@code unload_transient_sprites}: zero the load-request
+     * bitmask, evict the frame/region caches of every sprite without the meta
+     * keep bit (bit 2 at short offset 9), and drop the loose-resource scratches.
+     */
+    public static void unload_transient_sprites() {
+        for (int i = 0; i < sprite_load_flags.length; ++i) {
+            sprite_load_flags[i] = 0;
+        }
+        for (int i = 0; i < sprite_frames.length; ++i) {
+            if ((sprite_meta[(i * 11) + 9] & 2) != 0) {
+                continue;
+            }
+            sprite_frames[i] = null;
+            sprite_regions[i] = null;
+        }
+        loose_png_bytes = null;
+        loose_off_bytes = null;
+    }
+
     /** {@code c.q:I} — the camera X (world pixels). */
     public static int camera_x;
 
@@ -4882,6 +4941,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.d:([ILjavax/microedition/lcdui/Graphics;)V} — {@code render_model}. NOT YET RECOVERED. */
     public static void render_model(int[] entity, Graphics graphics) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:([I,Graphics)V");
+    }
+
+    /**
+     * {@code c.ab:()V} — {@code free_model_pages}: for each model slot whose
+     * {@code model_slot_table} flag column has bit 1 CLEAR, null the nine per-slot
+     * model arrays (geometry pages, images, anim/offset companions), then
+     * {@code System.gc()}. NOT YET RECOVERED: the model-page arrays themselves
+     * are the model subsystem (see {@code render_model}).
+     */
+    public static void free_model_pages() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ab:()V");
     }
 
     /** {@code c.c:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x800 blob overlay (behavioral name). NOT YET RECOVERED. */

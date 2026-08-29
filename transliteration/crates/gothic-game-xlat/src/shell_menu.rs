@@ -2644,6 +2644,23 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             );
             g.canvas.load_task_active = true;
         }
+        // case 34 — EXIT to the main menu (batch 7): drop the game, unload the
+        // world, canvas state 5, menu 0, the menu song.
+        34 => {
+            g.shell.game_in_progress = false; // HG.e = false
+            g.shell.screen_stack.clear(); // f42a.removeAllElements()
+            crate::world::unload_world(g); // a.q()
+            crate::canvas::set_state(g, 5, clock); // HG.a.a(5)
+            set_menu_state(g, 0);
+            crate::shell_sound::stop_all_sounds(g); // o()
+            crate::shell_sound::request_sound(g, 1, clock); // m(1) — the menu song
+            g.shell.hud_overlay_active = true; // HG.l = true
+        }
+        // case 4 — SAVE-AND-EXIT (batch 7): save_game(2), FALLING THROUGH into 34.
+        4 => {
+            let _ = crate::campaign_save::save_game(g, 2, clock); // c.a(2)
+            menu_action(g, 34, clock); // the retail fall-through
+        }
         // case 3 — clear-to-HUD (batch 6): empty the screen stack, close the overlay.
         3 => {
             g.shell.screen_stack.clear(); // f42a.removeAllElements()
@@ -2952,13 +2969,37 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "boundary")]
-    fn menu_action_exit_to_menu_is_still_a_boundary() {
-        // A still-unported arm (34, exit-to-main-menu: unload_world + canvas state 5 +
-        // the menu song) reaches the recorded boundary. (Continue 30 / map-change 39
-        // ported batch 6.)
+    fn menu_action_exit_app_is_still_a_boundary() {
+        // The still-unported host arm (2, Exit: canvas state 4 + destroyApp) reaches
+        // the recorded boundary. (34/4 ported batch 7; 30/39 batch 6.)
         let mut g = Game::default();
         class_init_all(&mut g);
+        menu_action(&mut g, 2, &gothic_jvm::VirtualClock::new(0));
+    }
+
+    #[test]
+    fn menu_action_exit_to_menu_unloads_the_world() {
+        // Batch 7: arm 34 drops the game, unloads the world tables, enters the
+        // main menu with the menu song. (The 4 arm saves then falls through here.)
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = 7;
+        g.shell.game_in_progress = true;
+        g.world.entities = vec![crate::world::PLAYER];
+        g.canvas.table_j = vec![vec![0i32; 15]];
+        // A minimal main-menu row model (set_menu_state(0) lays it out over
+        // the sprite-metric table the boot supplies); with an EMPTY frame
+        // table every warm-up load bounds-guards to false (no /i needed).
+        g.shell.menus = vec![vec![-1i16, 0, 107, 0]];
+        g.canvas.sprite_meta = vec![0i16; 273 * 11];
         menu_action(&mut g, 34, &gothic_jvm::VirtualClock::new(0));
+        assert!(!g.shell.game_in_progress, "the game flag dropped");
+        assert!(g.world.entities.is_empty(), "the master table freed");
+        assert!(g.canvas.table_j.is_empty(), "the projectile table freed");
+        assert_eq!(g.canvas.player_state[11], -1, "the map slot cleared");
+        assert_eq!(g.shell.current_menu_id, 0, "the main menu entered");
+        assert!(g.shell.hud_overlay_active, "the overlay raised");
     }
 
     // The G-17 buy-confirm guard graduated from a should-panic boundary test to the

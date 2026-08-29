@@ -5244,7 +5244,7 @@ pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32) {
         load_map_enter_loading_state(g);
     }
     reset_world_nav_caches(g); // a.a()
-    reset_level_tables(g); // a.q()
+    unload_world(g); // a.q()
     g.level_load_task.progress_percent = 0; // b.f96a = 0
     g.canvas.player_state[11] = n; // c.w[11] = n
     load_map_read_and_build(g, n, n2, n3);
@@ -5299,22 +5299,28 @@ fn load_map_enter_loading_state(_g: &mut Game) {
 /// (D7). Runs first in `load_map`.
 fn reset_world_nav_caches(_g: &mut Game) {}
 
-/// `a.q:()V` — reset the per-level tables before a fresh load. Clears every modeled
-/// world-construction table (via the sub-methods `c.F`/`c.W`/`a.i`/`a.e` and the
-/// direct nulls) and evicts the non-persistent sprite caches (`c.G`), reproducing
-/// the Java field-by-field. The unmodeled clears — the tooltip/scratch strings
-/// (`c.J`/`c.c`/`c.O`), the model/animation page caches (`c.ab`), the camera tile
-/// buffer (`c.D`), the blob-event vector (`c.aa`), the extra `c.Q` table, and the
-/// `f221q`/`f206t`/`f201k`/`f246s` flags — collapse to no-ops (D28). `System.gc()`
-/// is a no-op (D7).
-fn reset_level_tables(g: &mut Game) {
-    // c.J(); c.c(); — unmodeled tooltip/scratch (D28).
-    g.canvas.table_j = Vec::new(); // c.F(): j = null (table_j)
-    g.canvas.table_o = Vec::new(); // c.W(): o = null (table_o); f127b unmodeled
-    g.world.entity_spatial_grid = Vec::new(); // a.i(): f59a = null
-    g.world.entities = Vec::new(); // a.e(): d = null (master entity table)
-    reset_sprite_caches(g); // c.G(): evict non-persistent sprite frames/regions
-                            // c.ab(); c.O(); c.D(); c.aa(); — unmodeled caches (D28).
+/// `a.q:()V` — `unload_world` (the ledger name; the batch-7 completion): the
+/// eleven teardown callees over their now-modeled owners — clear_location_banner
+/// (`c.J`), clear_quickslot_name (`c.c`), free_table_j (`c.F`),
+/// free_effect_tables (`c.W`, the particle table included),
+/// free_entity_spatial_grid (`a.i`), free_entity_table (`a.e`),
+/// unload_transient_sprites (`c.G`), free_model_pages (`c.ab` — every model
+/// slot whose F185D flag bit-1 is clear; the player slot 0 survives),
+/// clear_target_plate (`c.O`), free_tile_buffer (`c.D`), and the text-cache
+/// clear (`c.aa` — the packed-string cache is unmodeled, a D28 no-op) — then
+/// the field-by-field nulls and flag resets. `System.gc()` is a no-op (D7).
+pub(crate) fn unload_world(g: &mut Game) {
+    clear_location_banner(g); // c.J()
+    clear_quickslot_name(g); // c.c()
+    free_table_j(g); // c.F()
+    free_effect_tables(g); // c.W()
+    free_entity_spatial_grid(g); // i()
+    free_entity_table(g); // e()
+    unload_transient_sprites(g); // c.G()
+    free_model_pages(g); // c.ab()
+    clear_target_plate(g); // c.O()
+    free_tile_buffer(g); // c.D()
+    clear_text_cache(g); // c.aa()
     g.world.dim0 = -1; // r = -1
     g.world.dim1 = -1; // F = -1
     g.world.tile_map = Vec::new(); // b = null (a.b tile grid)
@@ -5328,33 +5334,105 @@ fn reset_level_tables(g: &mut Game) {
     g.canvas.placement_exits = Vec::new(); // c.f118x
     g.canvas.placement_category_2 = Vec::new(); // c.f121y
     g.canvas.placement_markers = Vec::new(); // c.f122f
-                                             // c.Q = null — unmodeled (D28).
+    g.canvas.container_contents = Vec::new(); // c.Q = null
     g.world.tally_c = 0; // f57c = 0
     g.world.tally_e = 0; // E = 0
     g.canvas.placement_blobs = Vec::new(); // c.f199b
     g.canvas.trigger_table = Vec::new(); // c.f200t
     g.canvas.player_state[11] = -1; // c.w[11] = -1
     g.canvas.region_music_track = 3; // c.ad = 3
-                                     // c.f221q/f206t = false; c.f201k[*][0] = 0; — unmodeled (D28).
+    g.canvas.in_conversation = false; // c.f221q = false
+    g.canvas.in_message_box = false; // c.f206t = false
+    for row in g.canvas.active_scripts.iter_mut() {
+        row[0] = 0; // c.f201k[i][0] = 0
+    }
     g.world.placement_item_count = 0; // j = 0
-                                      // c.f246s = false; — unmodeled (D28).
+    g.canvas.sim_frozen = false; // c.f246s = false
     g.canvas.scripted_input_lock = false; // c.p = false
                                           // System.gc() — no-op (D7).
 }
 
-/// `c.G:()V` (modeled part) — evict the frame/region caches of every non-persistent
-/// sprite. `f175b[(i*11)+9] & 2` (a `sprite_meta` keep bit) marks a persistent
-/// sprite; the rest have their `sprite_frames` (`f177a`) and `sprite_regions`
-/// (`f176c`) nulled. The `f178j` load-request bitmask and the `f183f`/`f184b`
-/// scratch `c.G` also touches are unmodeled and collapse (D28).
-fn reset_sprite_caches(g: &mut Game) {
+/// `c.J:()V` — `clear_location_banner`: `location_banner = null`.
+fn clear_location_banner(g: &mut Game) {
+    g.canvas.location_banner = None; // d = null
+}
+
+/// `c.c:()V` — `clear_quickslot_name`: `quickslot_info_text = null`.
+fn clear_quickslot_name(g: &mut Game) {
+    g.canvas.quickslot_info_text = None; // f145a = null
+}
+
+/// `c.F:()V` — `free_table_j`: `table_j = null` (the projectile table).
+fn free_table_j(g: &mut Game) {
+    g.canvas.table_j = Vec::new(); // j = null (A-1: empty Vec)
+}
+
+/// `c.W:()V` — `free_effect_tables`: null the temp-effect arena (`table_o`) and
+/// its particle table (`effect_particles`).
+fn free_effect_tables(g: &mut Game) {
+    g.canvas.table_o = Vec::new(); // o = null
+    g.canvas.effect_particles = Vec::new(); // b = null
+}
+
+/// `a.i:()V` — `free_entity_spatial_grid`: `entity_spatial_grid = null`.
+fn free_entity_spatial_grid(g: &mut Game) {
+    g.world.entity_spatial_grid = Vec::new(); // a = null
+}
+
+/// `a.e:()V` — `free_entity_table`: `entities = null` (the master entity table).
+fn free_entity_table(g: &mut Game) {
+    g.world.entities = Vec::new(); // d = null
+}
+
+/// `c.G:()V` — `unload_transient_sprites`. Zero the `sprite_load_flags`
+/// (`f178j`) request bitmask, then evict the frame/region caches of every
+/// non-persistent sprite: `f175b[(i*11)+9] & 2` (a `sprite_meta` keep bit) marks
+/// a persistent sprite; the rest have their `sprite_frames` (`f177a`) and
+/// `sprite_regions` (`f176c`) nulled. The tail nulls the loose-resource fallback
+/// scratches `loose_png_bytes`/`loose_off_bytes` (`f183f`/`f184b`) — unmodeled
+/// in Rust: the loader reads loose resources without a persistent scratch (D6).
+fn unload_transient_sprites(g: &mut Game) {
+    for i3 in 0..g.canvas.sprite_load_flags.len() {
+        g.canvas.sprite_load_flags[i3] = 0; // j[i3] = 0
+    }
     for i3 in 0..g.canvas.sprite_frames.len() {
         if g.canvas.sprite_meta[i3 * 11 + 9] as i32 & 2 == 0 {
             g.canvas.sprite_frames[i3] = None; // f177a[i3] = null
             g.canvas.sprite_regions[i3] = None; // f176c[i3] = null
         }
     }
+    // f183f = null; f184b = null; — the loose-resource scratches (D6, see above).
 }
+
+/// `c.ab:()V` — `free_model_pages`: for each model slot whose `F185D` flag
+/// column has bit 1 CLEAR (non-resident), free the slot's model. Retail nulls
+/// the nine per-slot arrays (`b:[[[[B` geometry pages plus the image/anim/offset
+/// companions); the Rust `models` owner collapses those into one `Option<Model>`
+/// per slot (R4), so the free is one `None` store. `System.gc()` — no-op (D7).
+fn free_model_pages(g: &mut Game) {
+    for i2 in 0..g.canvas.models.len() {
+        if (crate::model::F185D[i2 * 2 + 1] & 1) == 0 {
+            g.canvas.models[i2] = None;
+        }
+    }
+}
+
+/// `c.O:()V` — `clear_target_plate`: `target_plate_text = null`.
+fn clear_target_plate(g: &mut Game) {
+    g.canvas.target_plate_text = None; // f146c = null
+}
+
+/// `c.D:()V` — `free_tile_buffer`: drop the camera tile buffer image and its
+/// graphics handle.
+fn free_tile_buffer(g: &mut Game) {
+    g.canvas.tile_buffer = None; // a (Image) = null
+    g.canvas.tile_buffer_gfx = None; // a (Graphics) = null
+}
+
+/// `c.aa:()V` — `clear_text_cache`: `text_cache.clear()`. The packed-string
+/// cache (`c.a: Hashtable`, jadx `f237a`) is unmodeled in Rust — the text
+/// table decodes on demand without a cache — so the clear is a no-op (D28).
+fn clear_text_cache(_g: &mut Game) {}
 
 /// `load_map`'s two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
 /// `c.a:(IIIIIZ)Z`, the trigger-fire scan over the trigger table `f200t` that
@@ -6161,7 +6239,7 @@ mod tests {
         g.canvas.region_music_track = 1;
         g.canvas.scripted_input_lock = true;
 
-        reset_level_tables(&mut g);
+        unload_world(&mut g);
 
         assert_eq!((g.world.dim0, g.world.dim1), (-1, -1));
         assert!(g.world.tile_map.is_empty());
@@ -6278,9 +6356,9 @@ mod tests {
     }
 
     #[test]
-    fn reset_sprite_caches_keeps_persistent_evicts_rest() {
-        // c.G: sprite_meta bit 0x2 at short offset 9 keeps a sprite's frame/region
-        // caches; the rest are evicted. R3: the keep bit alone decides eviction.
+    fn unload_transient_sprites_keeps_persistent_evicts_rest() {
+        // c.G: zero the load-request bitmask, then sprite_meta bit 0x2 at short
+        // offset 9 keeps a sprite's frame/region caches; the rest are evicted.
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.sprite_meta = vec![0i16; 22]; // two sprites, 11 shorts each
@@ -6288,12 +6366,14 @@ mod tests {
         g.canvas.sprite_meta[11 + 9] = 0; // sprite 1 evictable
         g.canvas.sprite_frames = vec![Some(vec![None]), Some(vec![None])];
         g.canvas.sprite_regions = vec![Some(vec![0i16]), Some(vec![0i16])];
+        g.canvas.sprite_load_flags = vec![0x5, 0x9]; // pending load requests
 
-        reset_sprite_caches(&mut g);
+        unload_transient_sprites(&mut g);
         assert!(g.canvas.sprite_frames[0].is_some()); // persistent kept
         assert!(g.canvas.sprite_regions[0].is_some());
         assert!(g.canvas.sprite_frames[1].is_none()); // evicted
         assert!(g.canvas.sprite_regions[1].is_none());
+        assert_eq!(g.canvas.sprite_load_flags, vec![0, 0]); // f178j zeroed first
     }
 
     #[test]

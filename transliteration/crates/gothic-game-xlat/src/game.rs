@@ -1313,7 +1313,7 @@ pub struct GameCanvas {
     /// from `c.i: Ljava/lang/String;`/`c.i:(…)` methods, same obf letter.
     pub conversation_scroll_i: i32,
     /// `c.G: I` — the total pixel height of the scrolled content. Distinct from
-    /// `c.G:()V` (`reset_sprite_caches`), same obf letter.
+    /// `c.G:()V` (`unload_transient_sprites`), same obf letter.
     pub conversation_content_height: i32,
     /// `c.an: I` — the speaker portrait sprite id (opcode 50's first operand).
     pub conversation_speaker: i32,
