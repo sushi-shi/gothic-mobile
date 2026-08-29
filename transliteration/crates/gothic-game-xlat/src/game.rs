@@ -435,6 +435,70 @@ pub struct World {
     pub party_candidate_counts: Vec<i32>,
     /// `a.g: [[I` (jadx `f94g`) — the per-kind candidate def indices, shuffled.
     pub party_candidates: Vec<Vec<i32>>,
+
+    // --- the procedural overworld generator (`a.m45a` and friends, batch 9). ---
+    /// `a.a: [[B` (jadx `f72a`) — the generator's terrain-cell grid (`[y][x]`).
+    pub gen_cells: Vec<Vec<i8>>,
+    /// `a.b: [[B` (jadx `f73b`) — the automata's swap buffer.
+    pub gen_cells_swap: Vec<Vec<i8>>,
+    /// `a.e: [[I` (jadx `f74e`) — the BAKED tile grid the generator commits as the
+    /// live `tile_map` (`b = f74e`).
+    pub gen_tiles: Vec<Vec<i32>>,
+    /// `a.w: [I` — the generator's candidate/pick scratch list (town corners,
+    /// template anchors, creature scatter).
+    pub gen_pick_scratch: Vec<i32>,
+    /// `a.a: [[[I` (jadx `f75a`) — the preloaded wilderness TEMPLATE grids
+    /// (`map_exists` reads the `"d"` sections >= 53). `None` row = Java null.
+    pub template_grids: Vec<Option<Vec<Vec<i32>>>>,
+    /// `a.b: [[[I` (jadx `f76b`) — each template's parsed exit rows (saved
+    /// `c.f118x` per preload).
+    pub template_exits: Vec<Option<Vec<Vec<i32>>>>,
+    /// `a.x/a.o: I` (jadx `f77x`/`f78o`) — the river/road CENTER crossing tile.
+    pub gen_cross_x: i32,
+    /// See [`Self::gen_cross_x`].
+    pub gen_cross_y: i32,
+    /// `a.z/a.y: I` — the NORTH edge entry tile.
+    pub gen_north_x: i32,
+    /// See [`Self::gen_north_x`].
+    pub gen_north_y: i32,
+    /// `a.O/a.G: I` — the EAST edge entry tile.
+    pub gen_east_x: i32,
+    /// See [`Self::gen_east_x`].
+    pub gen_east_y: i32,
+    /// `a.f/a.H: I` (jadx `f79f`) — the SOUTH edge entry tile.
+    pub gen_south_x: i32,
+    /// See [`Self::gen_south_x`].
+    pub gen_south_y: i32,
+    /// `a.A/a.q: I` (jadx `f80q`) — the WEST edge entry tile.
+    pub gen_west_x: i32,
+    /// See [`Self::gen_west_x`].
+    pub gen_west_y: i32,
+    /// `a.v/a.M: I` (jadx `f81v`) — the generated map's player SPAWN tile.
+    pub gen_spawn_x: i32,
+    /// See [`Self::gen_spawn_x`].
+    pub gen_spawn_y: i32,
+    /// `a.m: I` — the generated exit-row count.
+    pub gen_exit_count: i32,
+    /// `a.f: [[I` (jadx `f82f`) — the exit-row build list `k()` fills before the
+    /// `c.f118x` commit. Empty = Java null.
+    pub gen_exit_rows: Vec<Vec<i32>>,
+    /// `a.k/a.g/a.u/a.t: I` (jadx `f83k`/`f84g`/`f85u`/`f86t`) — the placement-table
+    /// capacity counters the generator accumulates (cat0/cat1/objects/cat2).
+    pub gen_cap_cat0: i32,
+    /// See [`Self::gen_cap_cat0`].
+    pub gen_cap_cat1: i32,
+    /// See [`Self::gen_cap_cat0`].
+    pub gen_cap_objects: i32,
+    /// See [`Self::gen_cap_cat0`].
+    pub gen_cap_cat2: i32,
+    /// `a.C: I` — the town terrain id `d(I)` stamps (3/9/11 by kind).
+    pub gen_town_terrain: i32,
+    /// `a.w/a.h: I` (jadx `f87w`/`f88h`) — the chosen 10×10 town corner (-1 none).
+    pub gen_town_x: i32,
+    /// See [`Self::gen_town_x`].
+    pub gen_town_y: i32,
+    /// `a.D: I` — the creature-scatter cursor `b(Z)`/`m42a` share.
+    pub gen_scatter_cursor: i32,
     /// `a.b: [[I` — the level tile grid.
     pub tile_map: Vec<Vec<i32>>,
 
@@ -516,12 +580,14 @@ pub struct World {
     pub rebuild_tiles: bool,
     /// `a.d: I` — the "departed level" fallback (get/set_departed_level).
     pub departed_level: i32,
-    /// `a.L: I` — generator grid width (32); used by `try_load_map` (boundary).
+    /// `a.L: I` — the generated grid width (32).
     pub gen_w: i32,
-    /// `a.I: I` — generator grid height (32); used by `try_load_map` (boundary).
+    /// `a.I: I` — the generated grid height (32).
     pub gen_h: i32,
-    /// `a.s: I` — the map id `try_load_map` is loading (boundary).
-    pub loading_map: i32,
+    /// `a.s: I` (jadx `f89s`) — the generated map's terrain KIND (`try_load_map`
+    /// stamps it; 2 selects the 435 return-label text). Nee `loading_map` (a
+    /// boundary-era misread; the bytecode stores the folded terrain kind).
+    pub gen_terrain_kind: i32,
     /// `a.e: I` (`<clinit>` init -1) — the DOOR-FACING override. The trigger-script
     /// facing opcode 46 writes it (the direction the player should face on arriving
     /// at the destination map); the next map's player-spawn `teleport_player`

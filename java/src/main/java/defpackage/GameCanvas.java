@@ -832,7 +832,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     int header_id = 0;
                     if (player_state[11] == -1) {
                         body = GameShell.localized_text(85) + " " + GameShell.localized_text(86);
-                        header_id = World.loading_map == 2 ? 435 : 436;
+                        header_id = World.gen_terrain_kind == 2 ? 435 : 436;
                     } else if (player_state[11] <= op1) {
                         body = GameShell.localized_text(84);
                         header_id = 315 + op1;

@@ -276,7 +276,7 @@ java_method = "g"
 java_descriptor = "([II)V"
 java_item = "run_script_action(int[],int)"
 original_code_sha256 = "d2a9bdb604cc55ffe15aacc30b8fa9bb30369739fc446a72314c9569baf26ad0"
-java_ast_sha256 = "cf74c8628910abe8a6efab17c872878a344ae84cc47b82f707afda70902a7789"
+java_ast_sha256 = "81fd90baefc52fbe3188a9299aa8f96928b2bb416bb5247925f9709640a20e34"
 classification = "adapted"
 reason = "The trigger byte-script VM, crosswalked arm by arm against the bytecode's two tableswitches (decode at offset 97, dispatch at 1552). Reviewed the register prologue from the slot cells, the blocked-slot ([0]==2) early return, the end-of-script flag, EVERY operand-decode case's exact byte/short/i24 reads (sign-extended baload; the (short) i2s; the i24's 0xFF0000 | sext16 OR), all ported dispatch arms (waits, the six stack-compare jumps, 26->27 fall-through compare, the five script globals, flag test/set/clear, trigger arm/disarm, dialogue/message/travel/teleport/facing, entity spawn/despawn with their sound tails and the seven story-mask suppressors, the 74->42 fall-through with its doubled off-map reposition, entity move/reposition, reward/debit, quest 80/81, marker 75, sound 73, item ops 67/68/69/70/71/72), the consumed->0 loop tail, and the epilogue that persists ONLY registers [3..6] (the stack pointer deliberately not persisted). This crosswalk surfaced G-4 (opcode 81 decoded short+i24 instead of the bytecode's byte+i24 — a script-PC desync; the unit test had been written to the wrong layout) and G-5 (the dispatch default is a silent one-byte no-op in retail, while the Rust catch-all panicked on every unlisted opcode); both fixed, see docs/CROSSWALK_FINDINGS.md. The LP-training pair (54/55) are the last one-sided opcodes: their canonical-Java bodies are java-side adaptations and the loud script_opcode_boundary arm is the rust-side adaptation; 52 (the container-menu open) and 66 (GIVE ITEM) ported batch 6 - and the 66 crosswalk surfaced G-25 (the canonical had recovered the collect call as the same-letter direction helper c.c:(I[I)V where the bytecode invokes c.c:(I[I)Z add_inventory_item and pops). Opcode 76 (the info-overlay close, the ending epilogue) was PORTED in batch 4 once its five member owners landed, retiring its boundary; the ending-shaped chain 73->81->64->76->off-end is gated by ending_shaped_script_runs_to_completion_and_retires."
 semantic_status = "crosswalked"
@@ -295,7 +295,7 @@ adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 0, start = 3357, end = 3363 }, { target = 5, start = 0, end = 2 }], reason = "the loud boundary arm for the LP-training pair (54/55, the last unported opcodes - 52/66 ported batch 6) plus the explicit `_ => {}` rendering of the original dispatch tableswitch default (retail's silent one-byte no-op, G-5); Java needs no node for an absent default." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_script_action", ast_sha256 = "af77ddc733be8ce06e5fba4f0eaa1fb7a3b53e08daa393d844ad40cadf73a191" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_script_action", ast_sha256 = "8be42a188f9cd93f61f99d3dc311eb0d1deecc3fc56a15675fda0cd17eb0da06" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_byte", ast_sha256 = "b65d5d8f968399c0851683ee6df6eed41b7e5a0f6c82a1c47c2b03ac9fdc0f2f" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_short", ast_sha256 = "13008f7aa334556d832c74c18c87131c002ee03015427a740c288fccf60341ac" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_i24", ast_sha256 = "6bd4209dd13c43f0fc8ef0eb5c5eef041b65688b5cd7de2a4f3c04efccaedbfa" },
@@ -1187,14 +1187,14 @@ classification = "adapted"
 reason = "Reviewed the deferred-op vs load branch, state 3, the saved-spawn unpack computed BEFORE try_load_map (the exact iand/i2s/iand/ishr/i2s widen-narrow order), the try_load_map fallback to load_map(0, saved), the plain load, the combat-vs-region music tail (active_enemy_count > 0 selects sound 2; else the region track — each gated on sound_state != 0 with stop-all first), state 6, and progress 100 on both exits. Thread.yield, the synchronized(load_lock) monitor, and both System.gc calls are single-threaded/host no-ops (java-side adaptations); the canvas receiver on set_state/boot_engine is the R4-collapsed handle. The injected clock reaches request_sound (D9)."
 semantic_status = "crosswalked"
 java_node_count = 157
-rust_node_counts = [216]
-operation = [{ semantic = "the one-shot load: boot branch or state 3 -> map load (saved-spawn fallback, the clock now threaded to the G-28 transition autosave) -> music tail -> state 6; progress 100", java_node_ranges = [[0, 21], [35, 79], [84, 156]], rust_node_ranges = [{ target = 0, start = 0, end = 215 }] }]
+rust_node_counts = [218]
+operation = [{ semantic = "the one-shot load: boot branch or state 3 -> map load (saved-spawn fallback, the clock now threaded to the G-28 transition autosave) -> music tail -> state 6; progress 100", java_node_ranges = [[0, 21], [35, 79], [84, 156]], rust_node_ranges = [{ target = 0, start = 0, end = 217 }] }]
 adaptation = [
   { side = "java", java_node_ranges = [[22, 34]], reason = "Thread.yield + the synchronized(load_lock) monitor header + the first System.gc — single-threaded/host no-ops (recorded deviations; the monitor object is a java-only field)." },
   { side = "java", java_node_ranges = [[80, 83]], reason = "the second System.gc before the saved-spawn fallback — a host no-op (D7)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:run", ast_sha256 = "95f4491b72a7e89ee28c899be9667afcb022f7496dcfe11062820a50a636966e" },
+  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:run", ast_sha256 = "392929adf4f3ef5a987c577fa427f223696530acf324e8273e84b205f1c2fc97" },
 ]
 
 # ===========================================================================
@@ -1616,9 +1616,9 @@ rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
 java_count = 51
-rust_count = 37
-java_inventory_sha256 = "9287e33506e2b5ffe961264fbfcd00966c7c37dfe47be9f34f21f487ee2dad93"
-rust_inventory_sha256 = "8ac05f4f93a727acb11a096ecd4f8aca291bb970266ea7401eda24b29201b4b3"
+rust_count = 65
+java_inventory_sha256 = "af76ce5e37840b4a27eee3332393ded2bf19229b0a2ca59cf250852ca36bf25c"
+rust_inventory_sha256 = "c152c252e72835fb26a7d9455e42afc984b4df330fd5c8a88543548d74f61fa4"
 reason = "27 of the 46 canonical World statics map to the sole Rust owners (the batch-6 a.<clinit> recovery declares the twelve remaining shared geometry scratch vectors - Rust call-scoped locals, D6, like the dist scratch - the four recovered autotile/model data literals and the model page cache, all java-unpaired: the autotile grid and the composed-model page arena are the recorded D28 render-cache collapse) (placement_item_count joins from the item-parser recovery) (the batch-6 door-lock recovery declares departed_level - the a.d:I area-less door-mask fallback slot, out of rust_only into the exact-name pairs) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
 rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
 java_unpaired = [
@@ -1642,10 +1642,38 @@ java_unpaired = [
   "scratch_v",
 ]
 rust_only = [
+  "gen_cap_cat0",
+  "gen_cap_cat1",
+  "gen_cap_cat2",
+  "gen_cap_objects",
+  "gen_cells",
+  "gen_cells_swap",
+  "gen_cross_x",
+  "gen_cross_y",
+  "gen_east_x",
+  "gen_east_y",
+  "gen_exit_count",
+  "gen_exit_rows",
   "gen_h",
+  "gen_north_x",
+  "gen_north_y",
+  "gen_pick_scratch",
+  "gen_scatter_cursor",
+  "gen_south_x",
+  "gen_south_y",
+  "gen_spawn_x",
+  "gen_spawn_y",
+  "gen_tiles",
+  "gen_town_terrain",
+  "gen_town_x",
+  "gen_town_y",
   "gen_w",
+  "gen_west_x",
+  "gen_west_y",
   "scratch_e",
   "scratch_f60a",
+  "template_exits",
+  "template_grids",
 ]
 type_override = { entity_spatial_grid = "Vec<Vec<i32>>", tile_map = "Vec<Vec<i32>>", party_kinds = "Vec<i32>", party_group_sizes = "Vec<i32>", party_candidate_counts = "Vec<i32>", party_candidates = "Vec<Vec<i32>>" }
 type_map = [
@@ -1659,7 +1687,7 @@ type_map = [
 #   entities: int[][] -> Vec<EntityRef>
 #   entity_spatial_grid: int[][] -> Vec<Vec<i32>>
 #   level_origin_id: int -> i32
-#   loading_map: int -> i32
+#   gen_terrain_kind: int -> i32
 #   rebuild_tiles: boolean -> bool
 #   scratch_b: int[] -> i32
 #   scratch_d: int[] -> i32
@@ -4164,7 +4192,7 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_exits", ast_sha256 = "f470946dfd2cf4f8f3853f59db04eeb496cd329c830c96499dde7b1b0143d514" },
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:random_door_mask", ast_sha256 = "80193b847aa3b544f346ee5180174a868c52bd52f4414d639ecc79a3a807542a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:random_door_mask", ast_sha256 = "aa19a97a2088f8be3a46e46a3dd1d101e80a27eef75e8a52dd75f9bce734262e" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
@@ -6209,5 +6237,5 @@ operation = [
   { semantic = "the whole roller: the allocs, the kind collection/shuffle/count, and the per-kind candidates/shuffle/cap/group-size", java_node_ranges = [[0, 444]], rust_node_ranges = [{ target = 0, start = 0, end = 520 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_wilderness_party", ast_sha256 = "58e0d8e18a3f8c5b4e122a3f4066a98afe6341408d8e2d2c4bc23be689171b07" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_wilderness_party", ast_sha256 = "da6d29b69de0fb70023211f543dabbacf152bb1dc7e1eb282dcf42be439a546e" },
 ]

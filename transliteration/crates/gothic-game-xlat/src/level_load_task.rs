@@ -85,7 +85,7 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
                 g.level_load_task.spawn_x,
                 g.level_load_task.spawn_y,
             );
-            if !world::try_load_map(g, map_id, spawn_x, spawn_y) {
+            if !crate::worldgen::try_load_map(g, map_id, spawn_x, spawn_y, clock) {
                 // System.gc();  — no-op.
                 world::load_map(g, 0, s as i32, s2 as i32, clock); // a.c(0, s, s2)
             }

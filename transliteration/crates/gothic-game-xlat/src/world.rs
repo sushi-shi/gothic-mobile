@@ -50,18 +50,7 @@ use crate::jio::ByteSource;
 use crate::shell_random::{random_below, random_in_range};
 use gothic_jvm::{ishl, ishr, java_div, java_rem, Clock, JavaError};
 
-/// A recorded boundary: a translated method whose deep callees pull in the `c`
-/// simulation (increment 4+). Panics if executed, exactly like [`crate::stubs`].
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — deep `c` simulation / procedural generator (increment 4+); \
-             the d-pack parse surface it fronts is ported and oracle-verified"
-        ))
-    };
-}
+// The world boundary! macro retired batch 9 — the generator pair is ported.
 
 const MASK_HI: i32 = 0xFFFF0000u32 as i32;
 
@@ -643,7 +632,7 @@ pub fn read_map_section(
 /// `c.a:([[I)V` (jadx `m55a`) — `clear_placement_table`. Resets each row's id
 /// columns 0 and 4 to -1 across the whole table (the reserved-tail rows included),
 /// the seed the object/item/marker/category parsers apply before writing rows.
-fn clear_placement_table(table: &mut [Vec<i32>]) {
+pub(crate) fn clear_placement_table(table: &mut [Vec<i32>]) {
     for row in table.iter_mut() {
         row[4] = -1;
         row[0] = -1;
@@ -656,7 +645,7 @@ fn clear_placement_table(table: &mut [Vec<i32>]) {
 /// Bumps `a.J` (`tally_j`) once. Divisors 5/20 are nonzero constants (plain `/`
 /// matches Java integer division; no `i32::MIN / -1` case). R8 shape
 /// `[iand,idiv,idiv,ishr,iadd,ishr,iadd,iadd,ishr,iadd,iadd,ishr,iadd,iadd,iadd]`.
-fn creature_init(g: &mut Game, i2: usize) -> i32 {
+pub(crate) fn creature_init(g: &mut Game, i2: usize) -> i32 {
     let d = g.canvas.npc_entities[i2][11] as usize; // def index
     if (g.canvas.npc_defs[d][13] & 0x800) == 0 {
         return 0;
@@ -1109,7 +1098,7 @@ fn roll_placement_loot(g: &mut Game, row: &mut [i32]) {
 /// slots (cols 6/7), copies the linked def's col-10 datum into col 8 when the row
 /// links a `def_e`/`def_p` table (flag bit 64/128, via [`entity_descriptor`]), and — when
 /// the record's generate flag `z2` is set — rolls its loot ([`roll_placement_loot`]).
-fn apply_placement_category_def(g: &mut Game, i2: i32, z2: bool, row: &mut [i32]) {
+pub(crate) fn apply_placement_category_def(g: &mut Game, i2: i32, z2: bool, row: &mut [i32]) {
     row[4] = i2;
     row[6] = -1;
     row[7] = -1;
@@ -1192,7 +1181,7 @@ pub fn read_placement_category(
 
 /// `c.h:(I)I` (jadx `m114h`) — `random_door_mask`. Accumulates `i2` independent
 /// coin flips (`HG.e(2) == 1`) into a bitmask (`i2 <= 0` → 0). Pure — RNG only.
-fn random_door_mask(g: &mut Game, i2: i32) -> i32 {
+pub(crate) fn random_door_mask(g: &mut Game, i2: i32) -> i32 {
     let mut mask = 0i32;
     for i4 in 0..i2 {
         if random_below(g, 2) == 1 {
@@ -5296,7 +5285,7 @@ fn rebuild_blob_events(_g: &mut Game) {}
 /// target is an unmodeled pathfinding/collision cache, so this is the collapsed
 /// no-op (D28) — no modeled state changes; the trailing `System.gc()` is a no-op
 /// (D7). Runs first in `load_map`.
-fn reset_world_nav_caches(g: &mut Game) {
+pub(crate) fn reset_world_nav_caches(g: &mut Game) {
     // f91j = f92i = f93m = f94g = null — the wilderness-party tables (modeled
     // batch 8); the rest of the targets (f72a/f73b/f74e/w/f75a/f76b) stay the
     // unmodeled pathfinding/collision caches (D28). System.gc() is a no-op (D7).
@@ -5317,7 +5306,7 @@ fn reset_world_nav_caches(g: &mut Game) {
 /// (`party_group_sizes`) = `w[18]*5 / (avgCol5 + 1) + 1` clamped 3..6.
 /// R8: `wrapping_*` + [`java_div`]; the leading `System.gc()` is a no-op (D7).
 #[allow(clippy::manual_clamp)] // the retail two-if 3..6 clamp kept verbatim
-pub(crate) fn roll_wilderness_party(g: &mut Game) {
+pub fn roll_wilderness_party(g: &mut Game) {
     let n = g.canvas.npc_defs.len();
     g.world.party_kinds = vec![0i32; n]; // f91j = new int[f112a.length]
     g.world.party_group_sizes = vec![0i32; n]; // f92i
@@ -5551,20 +5540,8 @@ fn clear_text_cache(_g: &mut Game) {}
 /// them (rather than guessing the sim, R10) lets the load task finish.
 fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {}
 
-/// `a.a:(III)Z` — `try_load_map`. RECORDED BOUNDARY: this is the PROCEDURAL MAP
-/// GENERATOR (`c.l`, `a.a(L,I)`, `a.c()/a.j()/a.d()/a.k()/a.h()/…`); it never
-/// opens the `"d"` pack. Reached only by `b.run`'s saved-spawn branch. Deferred to
-/// a later increment; retires the `stubs::try_load_map` panic-stub in place.
-pub fn try_load_map(_g: &mut Game, _n: i32, _n2: i32, _n3: i32) -> bool {
-    boundary!("a.try_load_map (procedural map generator)")
-}
-
-/// `a.a:(I)Z` — `map_exists`. RECORDED BOUNDARY: opens `"d"`, then preloads every
-/// map section at index >= 53 into `a.a`/`a.b`, calling `a.q()` (which resets a
-/// dozen `c.*` tables) each pass. Deferred to increment 4.
-pub fn map_exists(_g: &mut Game, _n: i32) -> bool {
-    boundary!("a.map_exists")
-}
+// try_load_map / map_exists — the procedural overworld generator, PORTED batch 9
+// into [`crate::worldgen`] (the boundary pair retired).
 
 #[cfg(test)]
 mod tests {

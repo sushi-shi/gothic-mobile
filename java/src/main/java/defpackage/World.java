@@ -32,10 +32,11 @@ public final class World {
     public static int departed_level;
 
     /**
-     * {@code a.s:I} — the map id currently loading (behavioral name mirrored
-     * from the Rust owner; low confidence).
+     * {@code a.s:I} — {@code gen_terrain_kind}: the generated map's terrain KIND
+     * ({@code try_load_map} stamps the folded value; 2 selects the 435
+     * return-label text). Nee {@code loading_map}, a boundary-era misread.
      */
-    public static int loading_map;
+    public static int gen_terrain_kind;
 
     /** {@code a.a:Z} — whether the level build must (re)allocate the render grid. */
     public static boolean rebuild_tiles = true;

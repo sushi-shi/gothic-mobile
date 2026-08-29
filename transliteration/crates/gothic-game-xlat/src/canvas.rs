@@ -2527,7 +2527,11 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                     // depends on the map currently loading (`a.s`).
                     let a85 = crate::shell_localization::localized_text(g, 85); // HG.a(85)
                     let a86 = crate::shell_localization::localized_text(g, 86); // HG.a(86)
-                    let hid = if g.world.loading_map == 2 { 435 } else { 436 }; // a.s == 2 ? 435 : 436
+                    let hid = if g.world.gen_terrain_kind == 2 {
+                        435
+                    } else {
+                        436
+                    }; // a.s == 2 ? 435 : 436
                     (format!("{a85} {a86}"), hid)
                 } else if w11 <= n4 {
                     let a84 = crate::shell_localization::localized_text(g, 84); // HG.a(84)
