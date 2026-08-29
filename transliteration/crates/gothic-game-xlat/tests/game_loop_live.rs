@@ -172,6 +172,26 @@ fn distinct_colors(img: &Image) -> usize {
     set.len()
 }
 
+/// New Game opens the map-13 OPENING NARRATIVE (G-36): the `c.a(2,..)` map-entry
+/// trigger fires a scripted, MULTI-LINE conversation that blocks the world sim and
+/// movement until dismissed. Advance through it one line per FIRE edge (two ticks
+/// form the action edge; a line may arm a 500 ms advance-grace, so step the clock)
+/// until it closes. Bounded so a stuck dialogue fails loudly rather than hanging.
+fn dismiss_opening_narrative(g: &mut Game, fb: &mut Image, clock: &VirtualClock) {
+    for _ in 0..40 {
+        if !g.canvas.in_conversation {
+            return;
+        }
+        clock.advance(1000);
+        key_pressed(g, KEY_FIRE);
+        tick(g, fb, clock); // register the press
+        tick(g, fb, clock); // is_action(65) fires → conversation_advance
+        key_released(g, KEY_FIRE);
+        tick(g, fb, clock); // clear the edge before the next line
+    }
+    panic!("the opening narrative never closed after 40 FIRE edges");
+}
+
 #[test]
 fn new_game_walks_live_through_main_loop_tick() {
     require_unzip();
@@ -224,6 +244,10 @@ fn new_game_walks_live_through_main_loop_tick() {
         "the in-world frame is blank ({} colours)",
         distinct_colors(&fb)
     );
+
+    // New Game now opens the map-13 opening narrative (G-36); advance through it
+    // before the world accepts movement.
+    dismiss_opening_narrative(&mut g, &mut fb, &clock);
 
     // --- Run live gameplay frames with a movement key: the player WALKS ---
     let player_x0 = g.canvas.player_state[4];
@@ -407,6 +431,11 @@ fn a_creature_updates_live_through_main_loop_tick() {
 
     let mut g = build();
     let mut fb = Image::create_mutable(W, H);
+
+    // New Game's map-entry trigger opens the opening narrative (G-36), which gates
+    // the AI sim (`update_npcs` runs only when `!in_conversation`); advance past it
+    // so the creature can act. The idle creature stays put while it is up.
+    dismiss_opening_narrative(&mut g, &mut fb, &clock);
 
     // R3 caused-by control: an identical world with NO tick neither acquires nor damages.
     {

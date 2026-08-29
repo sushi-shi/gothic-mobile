@@ -5393,7 +5393,7 @@ pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn Clock) {
     unload_world(g); // a.q()
     g.level_load_task.progress_percent = 0; // b.f96a = 0
     g.canvas.player_state[11] = n; // c.w[11] = n
-    load_map_read_and_build(g, n, n2, n3);
+    load_map_read_and_build(g, n, n2, n3, clock);
 }
 
 /// `load_map`'s `try { … } catch (Exception) { close }` body — RUNTIME-LIVE. Opens
@@ -5403,10 +5403,10 @@ pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn Clock) {
 /// `c.o`), and [`build_level`]. Any [`JavaError`] (missing `"d"` ⇒ the swallowed
 /// `getResourceAsStream` NPE; a truncated pack ⇒ EOF; map not found ⇒ null grid)
 /// models the Java `catch (Exception)`: the stream is closed (a no-op here) and the
-/// partial state left in place (R10, no panic). The two post-build enqueues stay a
-/// boundary ([`load_map_enqueue`]) but are downstream of `build_level`'s
-/// `finish_build_level` tail boundary, so a live build reaches the tail first.
-fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32) {
+/// partial state left in place (R10, no panic). The two post-build map-entry trigger
+/// dispatches ([`load_map_enqueue`]) run after `build_level`'s `finish_build_level`
+/// tail (so the conversation region is set before an opening cut-scene fires).
+fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn Clock) {
     // new DataInputStream(getResourceAsStream("d")): a missing "d" makes the stream
     // null and the first read NPEs — swallowed by the enclosing catch (D1).
     let Some(bytes) = g.shell.resources.get("d").cloned() else {
@@ -5424,18 +5424,35 @@ fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 25; // b.f96a = 25
     rebuild_blob_events(g); // c.o() — collapsed (D28)
     build_level(g, n2, n3); // c(i3, i4) -> reaches finish_build_level (tail boundary)
-    load_map_enqueue(g, n2, n3); // c.a(2,…); c.a(18,…) — boundary (tail hit first)
+    load_map_enqueue(g, n2, n3, clock); // c.a(2,…); c.a(18,…) — the map-entry triggers
 }
 
 /// `c.o:()V` — `prefetch_dialogue_texts` (batch 9; nee "rebuild_blob_events"):
 /// walk the script blobs (`placement_blobs`, `f199b`) with the opcode-length
 /// switch, collect every dialogue text id (opcode 2's two packed ids et al.),
 /// and load their raw `.lng` bytes into the `text_cache` Hashtable (`f237a`)
-/// that [`crate::canvas::dialogue_text`] decodes from. The Rust models the cache
-/// as the eager pre-decoded `language_strings` table (the same D28 fold recorded
-/// on `dialogue_text` and `clear_text_cache`), so the prefetch is a modeled
-/// no-op — the strings it would stage are already decoded and identical.
-fn rebuild_blob_events(_g: &mut Game) {}
+/// that [`crate::canvas::dialogue_text`] decodes from.
+///
+/// The Rust models that per-id byte cache as the eager pre-decoded
+/// `language_strings` table (the D28 fold recorded on `dialogue_text` and
+/// `clear_text_cache`): `dialogue_text` reads `language_strings[table][index]`, so
+/// for the equivalence to hold the DIALOGUE tables the map's dialogue references
+/// (`(id>>16)&0xFF ∈ {1,2,3}` — DIALOGUE_INITRIA / _KHORINIS / _MISC) must be
+/// present. The recovered `c.o` stages exactly those strings at THIS point in the
+/// load (after progress=25, before `build_level`); the whole-table load here is a
+/// faithful superset — the referenced ids resolve to the identical string, the rest
+/// sit unused. Previously a no-op, which left the tables `None` and made the opening
+/// conversation (and every scripted dialogue line) paint the `"lol :D"` missing-slot
+/// sentinel instead of its text (frame-oracle finding G-36). Each table is loaded
+/// once (skipped if already decoded, or if its `.lng` resource is absent from the
+/// build — the same soft-miss the real `getResourceAsStream` takes).
+fn rebuild_blob_events(g: &mut Game) {
+    for table in 1..=3i32 {
+        if g.shell.language_strings[table as usize].is_none() {
+            let _ = crate::shell_localization::load_language_table(g, table);
+        }
+    }
+}
 
 /// `a.a:()V` — reset the World's tile-navigation / collision scratch caches
 /// (`f72a`/`f73b`/`f74e`/`w`/`f75a`/`f76b`/`f91j`/`f92i`/`f93m`/`f94g`). Every
@@ -5696,14 +5713,30 @@ fn free_tile_buffer(g: &mut Game) {
 fn clear_text_cache(_g: &mut Game) {}
 
 /// `load_map`'s two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
-/// `c.a:(IIIIIZ)Z`, the trigger-fire scan over the trigger table `f200t` that
-/// activates a map-entry trigger slot (`f201k`, unmodeled) and reaches the script
-/// sim (`c.m101g`). These fire scripted map-entry events (cut-scenes, spawns) and
-/// run **inside `load_map`'s swallow-try** in Java. Collapsed to a documented no-op
-/// (D29): the map-entry scripts are the script/trigger increment; nothing between
-/// here and the load-completing `set_state(6)` reads their effect, so collapsing
-/// them (rather than guessing the sim, R10) lets the load task finish.
-fn load_map_enqueue(_g: &mut Game, _n2: i32, _n3: i32) {}
+/// [`crate::canvas::dispatch_trigger`] (`c.a:(IIIIIZ)Z`), the trigger-fire scan over
+/// the trigger table (`f200t`) at the moment the new map finishes building. Faithful
+/// to the recovered bytecode tail of `a`'s load method (offsets 143/153):
+///
+/// ```text
+/// 143: c.a(2, 0, 0, 0, 0, true)      // the map-ENTRY (type-2) triggers, IMMEDIATE-run
+/// 153: c.a(18, n2, n3, 0, 0, false)  // the INSIDE-area (type-18) triggers at the spawn
+/// ```
+///
+/// The type-2 dispatch (`bl = true`) arms *and runs inline* every enabled type-2
+/// trigger — the map-entry cut-scenes, spawns and the OPENING conversation the first
+/// map plays on New Game (frame-oracle finding G-36). It runs after `build_level`'s
+/// `finish_build_level`, so `compute_conversation_region` has already sized the
+/// conversation region an opcode-50 `start_conversation` needs. The type-18 dispatch
+/// (`bl = false`) only arms the "standing inside area" triggers for the state-6
+/// `run_scripts` loop to pick up. Both were previously a collapsed no-op (the old
+/// premise "nothing before `set_state(6)` reads their effect" is false under a running
+/// loop: the state-6 `world_step` paints `in_conversation`/runs the armed slots).
+fn load_map_enqueue(g: &mut Game, n2: i32, n3: i32, clock: &dyn Clock) {
+    // c.a(2, 0, 0, 0, 0, true) — fire (and inline-run) the map-entry triggers.
+    let _ = crate::canvas::dispatch_trigger(g, 2, 0, 0, 0, 0, true, clock);
+    // c.a(18, n2, n3, 0, 0, false) — arm the inside-area triggers at the spawn tile.
+    let _ = crate::canvas::dispatch_trigger(g, 18, n2, n3, 0, 0, false, clock);
+}
 
 // try_load_map / map_exists — the procedural overworld generator, PORTED batch 9
 // into [`crate::worldgen`] (the boundary pair retired).

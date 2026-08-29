@@ -1,15 +1,15 @@
-# Route: new-game -- activate the default "Start" row (New Game) and observe what
-# each runtime shows first.
+# Route: new-game -- activate the default "Start" row (New Game) and observe the
+# OPENING NARRATIVE both runtimes play first.
 #
-# This route documents a real divergence the oracle surfaces (see
-# docs/CROSSWALK_FINDINGS.md G-36): FIRE on "Start" begins a New Game on both
-# runtimes, but the original bytecode plays an OPENING NARRATIVE first -- a
-# framed text page ("Xardas!... Help me!!!") with a "Ghost" speaker portrait --
-# before the playable world, whereas the port's New Game path enters the tile
-# world directly and never shows that narrative. The `newgame-opening` label is
-# therefore declared `port=unreachable`: the emulator's frame is the narrative,
-# the port's is the world, and the comparator records the divergence (and would
-# flag it if the port ever produced a byte-identical frame, i.e. a stale claim).
+# FIRE on "Start" begins a New Game on both runtimes, and the original bytecode
+# plays an opening narrative before the playable world -- a framed text page
+# ("Xardas!... Xardas!! Help me!!!") under a "Ghost" speaker -- the map-13
+# type-2 map-entry trigger firing a scripted conversation on load. The port now
+# reproduces it (G-36 RESOLVED: the load-map map-entry trigger dispatch
+# `c.a(2,..)`/`c.a(18,..)` was ported, and the DIALOGUE tables the line resolves
+# from are loaded), so the `newgame-opening` label is COMPARED live -- both
+# runtimes paint the narrative and the frames register (the residual is the
+# substituted LCDUI font, tracked by the ratchet).
 #
 # Cost: about 25 s of emulator wall clock.
 
@@ -21,4 +21,4 @@ shot menu-start layer=2d
 # FIRE activates the selected "Start" row -> New Game on both runtimes.
 tap FIRE 60 1000 frames=1 settle_frames=6
 wait 6000 frames=30
-shot newgame-opening layer=2d port=unreachable reason=the_port_enters_the_world_directly_and_skips_the_opening_narrative_(G-36)
+shot newgame-opening layer=2d

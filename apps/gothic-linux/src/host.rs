@@ -219,10 +219,24 @@ impl GameHost {
         self.game.canvas.game_state
     }
 
+    /// Advance the injected clock by `ms` (a no-op for the production `WallClock`,
+    /// which already moves). Lets a headless driver step past a time-gated grace —
+    /// e.g. the opening conversation's 500 ms advance guard — under a `VirtualClock`.
+    pub fn advance_clock(&self, ms: i64) {
+        self.clock.advance(ms);
+    }
+
     /// The player's world X (`player_state[4]`, fixed-point) — moves as the player
     /// walks, so the smoke can prove the sim advanced.
     pub fn player_x(&self) -> i32 {
         self.game.canvas.player_state.get(4).copied().unwrap_or(0)
+    }
+
+    /// Whether a dialogue/conversation is open (`c.q`) — the scripted narrative that
+    /// the map-entry trigger opens on New Game, and every world talk. Surfaced so a
+    /// headless driver can advance past it (FIRE per line) before expecting movement.
+    pub fn in_conversation(&self) -> bool {
+        self.game.canvas.in_conversation
     }
 
     /// Whether the in-world pause overlay is active (`c.paused`). Surfaced so the
@@ -341,9 +355,25 @@ fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
 /// the preloaded sprite frames, the menu game-state, and the overlay flag so the
 /// composed `c.paint` draws the menu on top of the cleared frame.
 fn boot_menu(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
-    game.shell
-        .resources
-        .insert("/EN.MAIN.lng".to_string(), jar.member_i8("EN.MAIN.lng")?);
+    // Register EVERY string table the jar ships, not just MAIN: the real MIDlet
+    // reaches all of them through getResourceAsStream, and `localized_text` lazily
+    // (re)loads the table an id names on demand. Without the DIALOGUE_* tables the
+    // opening conversation's line resolves empty and paints the "lol :D" missing-slot
+    // sentinel instead of "Xardas!... Help me!!!" (G-36). The table names mirror
+    // `language_table_names` (MAIN / DIALOGUE_INITRIA / DIALOGUE_KHORINIS /
+    // DIALOGUE_MISC / QUESTS); a table absent from a given build is simply skipped.
+    for table in [
+        "MAIN",
+        "DIALOGUE_INITRIA",
+        "DIALOGUE_KHORINIS",
+        "DIALOGUE_MISC",
+        "QUESTS",
+    ] {
+        let member = format!("EN.{table}.lng");
+        if let Ok(bytes) = jar.member_i8(&member) {
+            game.shell.resources.insert(format!("/{member}"), bytes);
+        }
+    }
 
     game.shell.language_mode = 1;
     game.shell.current_language_code = "EN".to_string();
@@ -352,15 +382,21 @@ fn boot_menu(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
         return Err(HostError::LanguageTable(rc));
     }
 
-    set_menu_state(game, 0); // HG.m27g(0) — build the main-menu model
-
     // Preload the sprite frames the loading screen shows before the menu (a frame
-    // that fails to load is simply not drawn).
+    // that fails to load is simply not drawn). This MUST precede `set_menu_state(0)`:
+    // the real boot warms these sprites in `engine_build` (`boot_engine`'s case-1
+    // `l(159)` and the atlas init) BEFORE state 5 enters and calls `set_menu_state(0)`,
+    // so `menu_layout` reads the LOADED sprite dimensions (e.g. `sprite_meta[1750]` =
+    // logo-frame height 75, the main-menu Y-origin `20 + sprite_meta[1750] +
+    // sprite_meta[1486]`). Building the menu first left `sprite_meta[1750]` at the raw
+    // `/a` placeholder -1, dropping the list to y=29 over the logo (G-35).
     for i in 0..SPRITE_SLOTS {
         if (game.canvas.sprite_meta[i * 11 + 9] & 4) != 0 {
             load_sprite_frame(game, i as i32, 0);
         }
     }
+
+    set_menu_state(game, 0); // HG.m27g(0) — build the main-menu model
 
     game.canvas.game_state = MENU_STATE; // 5: keyPressed records presses; menu arm runs
     game.shell.hud_overlay_active = true; // HG.l — the composed paint draws the menu

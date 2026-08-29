@@ -14,23 +14,24 @@
 [shots."00-boot/main-menu-start"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 8016
+differing_pixels = 1603
 
 [shots."01-main-menu/menu-row-0-start"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 8016
+differing_pixels = 1603
 
 [shots."01-main-menu/menu-row-1-settings"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 7857
+differing_pixels = 2421
 
 [shots."02-new-game/menu-start"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 8016
+differing_pixels = 1603
 
 [shots."02-new-game/newgame-opening"]
 layer = "2d"
-verdict = "port-unreachable"
+verdict = "compared"
+differing_pixels = 4369
