@@ -7861,6 +7861,43 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         model_channel_set(entity, model_channel_a_count(entity) + model_channel_b_count(entity) + channel, value);
     }
 
+    /** {@code c.a:[[[[[S} — {@code mascot_anchor_table}: the derived per-frame anchor/bbox runs (f191a). */
+    public static short[][][][][] mascot_anchor_table;
+
+    /** {@code c.s:()V} — {@code alloc_model_slots}: (re)allocate the ten parallel 8-slot model tables. */
+    public static void alloc_model_slots() {
+        model_part_streams = new byte[8][][][];
+        model_page_images = new Image[8][][];
+        model_region_tables = new byte[8][][];
+        model_part_attach = new byte[8][][][];
+        model_image_bytes = new byte[8][][];
+        model_frame_meta = new short[8][];
+        model_int_matrices = new int[8][][][];
+        model_channel_bounds = new byte[8][];
+        model_blob_table = new byte[8][][];
+        mascot_anchor_table = new short[8][][][][];
+    }
+
+    /**
+     * {@code c.d:([II)V} — {@code set_model}: bind the entity to model slot
+     * {@code slot} (lazy-loading the .mdl on first use) and stamp col-7 high; a
+     * no-op off-model or out of the 8-slot range.
+     */
+    public static void set_model(int[] entity, int slot) {
+        if ((entity[3] & 0x4) != 0 && slot >= 0 && slot < 8) {
+            if (model_part_streams[slot] == null) {
+                load_model(slot);
+            }
+            entity[7] = entity[7] & 0xFFFF;
+            entity[7] = entity[7] | (short) slot << 16 & 0xFFFF0000;
+        }
+    }
+
+    /** {@code c.c:(I)V} — {@code load_model}: decode /0NN.mdl into the slot's parallel tables. NOT YET RECOVERED. */
+    public static void load_model(int slot) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)V");
+    }
+
     /**
      * {@code c.f:([II)V} — {@code set_anim}: switch a model character to part
      * {@code part} — reset the anim time and stream index, then set the part; a
@@ -7876,11 +7913,45 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
-     * {@code c.a:([IZ)Z} — {@code advance_model_anim}: step the entity's model
-     * animation one tick; true when the stream completed. NOT YET RECOVERED.
+     * {@code c.a:([IZ)Z} — {@code advance_model_anim}: bump the model anim time
+     * and walk the current part's 5-byte frame stream until the accumulated
+     * durations pass it, re-stamping the stream-entry index; true when the
+     * stream ended this tick ({@code loop} wraps the counters); true immediately
+     * off-model / out of slots / unloaded / part out of 0..16.
      */
     public static boolean advance_model_anim(int[] entity, boolean loop) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)Z");
+        boolean ended = false;
+        int time = model_anim_time(entity);
+        int part = p_field(entity);
+        int slot = model_slot_index(entity);
+        if (slot < 0 || slot >= 8 || model_part_streams[slot] == null || part < 0 || part >= 17) {
+            return true;
+        }
+        int frame_raw = model_frame_index(entity);
+        int frame = frame_raw;
+        if (frame_raw == -1 || frame >= model_part_streams[slot].length) {
+            frame = 0;
+        }
+        int new_time = time + 1;
+        int stream_entry = 0;
+        int cursor = 0;
+        int accumulated = model_part_streams[slot][frame][part][0];
+        while (accumulated < new_time) {
+            cursor += 5;
+            if (cursor >= model_part_streams[slot][frame][part].length) {
+                if (loop) {
+                    new_time = 1;
+                    stream_entry = 0;
+                }
+                ended = true;
+                break;
+            }
+            accumulated += model_part_streams[slot][frame][part][cursor];
+            stream_entry++;
+        }
+        set_model_anim_time(entity, new_time);
+        set_model_stream_index(entity, stream_entry);
+        return ended;
     }
 
     /**
