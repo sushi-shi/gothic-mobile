@@ -564,43 +564,78 @@ impl AudioDevice {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let host = cpal::default_host();
         let device = host.default_output_device()?;
-        let config = device.default_output_config().ok()?;
-        let channels = config.channels() as usize;
+        let supported = device.default_output_config().ok()?;
+        let sample_format = supported.sample_format();
+        let channels = supported.channels() as usize;
         // Resample cheaply from our fixed 44.1 kHz to the device rate by nearest-step.
-        let device_rate = config.sample_rate().0 as f64;
+        let device_rate = supported.sample_rate().0 as f64;
         let ratio = SAMPLE_RATE as f64 / device_rate;
+        let config = supported.config();
         let err = |e| eprintln!("gothic-linux: audio stream error: {e}");
-        // A small mono scratch buffer refilled per callback.
-        let mut mono: Vec<f32> = Vec::new();
-        let mut frac: f64 = 0.0;
-        let engine_cb = Arc::clone(&engine);
-        let stream = device
-            .build_output_stream(
-                &config.config(),
-                move |data: &mut [f32], _| {
-                    let frames = data.len() / channels.max(1);
-                    let need = ((frames as f64) * ratio).ceil() as usize + 2;
-                    mono.resize(need, 0.0);
-                    if let Ok(mut e) = engine_cb.lock() {
-                        e.render(&mut mono);
-                    } else {
-                        mono.iter_mut().for_each(|s| *s = 0.0);
+
+        // Fill one device callback's worth of interleaved samples of type `T` from the
+        // engine's mono graph, written through `write` (per-sample f32 → T). Factored
+        // out because the device's native format is NOT always f32 — on ALSA it is often
+        // i16, and building an f32 stream on an i16 device fails, which silently degraded
+        // the whole game to no audio (the "device opened but nothing audible" bug).
+        fn filler<T: cpal::Sample>(
+            engine: Arc<Mutex<AudioEngine>>,
+            channels: usize,
+            ratio: f64,
+            write: impl Fn(f32) -> T + Send + 'static,
+        ) -> impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static {
+            let mut mono: Vec<f32> = Vec::new();
+            let mut frac: f64 = 0.0;
+            move |data: &mut [T], _| {
+                let ch = channels.max(1);
+                let frames = data.len() / ch;
+                let need = ((frames as f64) * ratio).ceil() as usize + 2;
+                mono.resize(need, 0.0);
+                if let Ok(mut e) = engine.lock() {
+                    e.render(&mut mono);
+                } else {
+                    mono.iter_mut().for_each(|s| *s = 0.0);
+                }
+                let mut src = frac;
+                for frame in data.chunks_mut(ch) {
+                    let idx = (src as usize).min(mono.len().saturating_sub(1));
+                    let v = write(mono[idx]);
+                    for slot in frame.iter_mut() {
+                        *slot = v;
                     }
-                    let mut src = frac;
-                    for frame in data.chunks_mut(channels.max(1)) {
-                        let idx = (src as usize).min(mono.len().saturating_sub(1));
-                        let v = mono[idx];
-                        for ch in frame.iter_mut() {
-                            *ch = v;
-                        }
-                        src += ratio;
-                    }
-                    frac = src - src.floor();
-                },
+                    src += ratio;
+                }
+                frac = src - src.floor();
+            }
+        }
+
+        let stream = match sample_format {
+            cpal::SampleFormat::F32 => device.build_output_stream(
+                &config,
+                filler(Arc::clone(&engine), channels, ratio, |v| v),
                 err,
                 None,
-            )
-            .ok()?;
+            ),
+            cpal::SampleFormat::I16 => device.build_output_stream(
+                &config,
+                filler(Arc::clone(&engine), channels, ratio, f32_to_i16),
+                err,
+                None,
+            ),
+            cpal::SampleFormat::U16 => device.build_output_stream(
+                &config,
+                filler(Arc::clone(&engine), channels, ratio, f32_to_u16),
+                err,
+                None,
+            ),
+            other => {
+                eprintln!(
+                    "gothic-linux: unsupported audio sample format {other:?} — running silent"
+                );
+                return None;
+            }
+        }
+        .ok()?;
         stream.play().ok()?;
         Some(stream)
     }
@@ -608,5 +643,47 @@ impl AudioDevice {
     /// The shared engine — the host feeds it [`HostAudioOp`]s each frame.
     pub fn engine(&self) -> &Arc<Mutex<AudioEngine>> {
         &self.engine
+    }
+}
+
+/// Convert one engine sample (nominally `-1.0..=1.0`) to signed 16-bit PCM. Used when
+/// the output device's native format is `I16` (common on ALSA) — building an f32 stream
+/// on such a device fails, which is exactly how "the device opened but nothing is
+/// audible" happened.
+pub(crate) fn f32_to_i16(v: f32) -> i16 {
+    (v.clamp(-1.0, 1.0) * i16::MAX as f32) as i16
+}
+
+/// Convert one engine sample to unsigned 16-bit PCM (device native format `U16`).
+pub(crate) fn f32_to_u16(v: f32) -> u16 {
+    ((v.clamp(-1.0, 1.0) * 0.5 + 0.5) * u16::MAX as f32) as u16
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+
+    /// The device-format conversions must carry a non-silent f32 signal through to a
+    /// non-silent i16/u16 signal. A conversion that flattened the audio (the failure the
+    /// f32-only stream produced by simply not opening) would leave the samples at their
+    /// zero level — this catches that.
+    #[test]
+    fn non_silent_f32_survives_the_device_format_conversions() {
+        // A loud-ish sample and silence.
+        assert!(f32_to_i16(0.5).abs() > 1000, "i16 conversion went silent");
+        assert!(f32_to_i16(-0.5).abs() > 1000, "i16 conversion went silent");
+        assert_eq!(f32_to_i16(0.0), 0, "silence must stay silent (i16)");
+        // U16 is offset-binary: silence maps to mid-scale (~32768), a loud sample away.
+        let mid = f32_to_u16(0.0) as i32;
+        assert!(
+            (mid - 32768).abs() <= 1,
+            "u16 silence must sit at mid-scale"
+        );
+        assert!(
+            (f32_to_u16(0.5) as i32 - mid).abs() > 1000,
+            "u16 conversion went silent"
+        );
+        // Clamping keeps out-of-range input from wrapping to a quiet value.
+        assert_eq!(f32_to_i16(9.0), i16::MAX, "over-range must clamp, not wrap");
     }
 }

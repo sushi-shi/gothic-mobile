@@ -472,7 +472,9 @@ pub fn paint_radio_row(
     let b2 = (ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32;
     let i4 = b2.wrapping_add(5);
     if let (Some(gfx), Some(str)) = (gfx, s) {
-        let i5 = sm(g, 1717, 1721); // f175b[1717] / f175b[1721]
+        // i5 = c.b[1717] / c.b[1721] (idiv) — sprite-156 total width / frame width.
+        // 1717 = 156*11+1, 1721 = 156*11+5 are RAW c.b indices, not (sprite,field).
+        let i5 = java_div(sm(g, 156, 1), sm(g, 156, 5)).unwrap();
         let f = g.shell.menu_layout_x;
         let n = g.shell.menu_layout_w;
         let i6 = 5i32.wrapping_add(f);
@@ -543,8 +545,15 @@ pub fn paint_shortcut_row(
         let a_ = g.shell.menu_layout_y;
         let f34f = g.shell.menu_layout_h;
         gfx.set_clip(f, a_.wrapping_add(1), n, f34f.wrapping_sub(2));
-        let i5 = sm(g, 1650, 1655);
-        let i6 = ishr(b2.wrapping_add(5).wrapping_sub(sm(g, 1651, 1656)), 1).wrapping_add(1);
+        // i5 = c.b[1650] / c.b[1655]; i6 uses c.b[1651] / c.b[1656] (both idiv).
+        // 1650/1655/1651/1656 = 150*11 + {0,5,1,6} are RAW c.b indices (sprite 150).
+        let i5 = java_div(sm(g, 150, 0), sm(g, 150, 5)).unwrap();
+        let i6 = ishr(
+            b2.wrapping_add(5)
+                .wrapping_sub(java_div(sm(g, 150, 1), sm(g, 150, 6)).unwrap()),
+            1,
+        )
+        .wrapping_add(1);
         if let Some(Some(font)) = g.canvas.fonts.get(1) {
             gfx.set_font(*font);
         }

@@ -148,6 +148,13 @@ save-persistence:
 audio-gate:
     cargo test -p gothic-linux --test audio_engine
 
+# Boot audio: the REAL boot actually PLAYS the menu music. Drives a GameHost boot
+# through the sound-engine init + the "Activate sound?" default + the per-frame sound
+# ticker pump, and asserts the menu song reaches AUDIBLE PCM on the live graph (with a
+# pre-tick-silence R3 control). Catches "boots silent" the engine-only gate could not.
+boot-audio-gate:
+    cargo test -p gothic-linux --test boot_audio
+
 # The native host headless loop: drive GameHost from real _originals with no
 # display, assert a real non-blank frame + clean exit. Fails on a blank frame (R3).
 native-smoke:
@@ -177,6 +184,17 @@ java-me-frames-update:
 # on a divergence and green only on a match (self-contained; no captures needed).
 java-me-frames-canfail:
     python3 tools/transliteration/compare_java_me_frames.py --self-test
+
+# --- Play (native windowed host) ---------------------------------------------
+
+# Play the game in a window (native host). scale = integer pixel scale.
+# The JAR defaults to the _originals baseline when --jar is omitted.
+play scale="3":
+    cargo run -p gothic-linux --release -- --scale {{scale}}
+
+# Play, jumping straight into a New Game (the walkable world).
+play-ingame scale="3":
+    cargo run -p gothic-linux --release -- --scene ingame --scale {{scale}}
 
 # --- Test batteries ----------------------------------------------------------
 

@@ -4763,15 +4763,39 @@ java_item = "paint_radio_row(javax.microedition.lcdui.Graphics,String,int,boolea
 original_code_sha256 = "4fb737dd0192123a10c1118c9973604d089e3843cd119d1969598534e3d0b3bb"
 java_ast_sha256 = "6e1176b2170d978cbaa0d2bc2beb4da2fa27dfecf5d95f58354feaf5c7c9862f"
 classification = "adapted"
-reason = "The type-102 context/settings row painter (batch 6), crosswalked against the bytecode: the font-2 row height + 5; the toggle-icon indent from the sprite_meta 1717/1721 ratio; the selected branch (palette-10 bar, the region-1 scroll text 281, the auto-scroll) vs the visible idle branch (region 0); and the sprite-156 toggle drawn from menu_context_flags[index] under the panel clip. Height on both paths."
+reason = "The type-102 context/settings row painter (batch 6), RE-CROSSWALKED FINE-GRAINED (G-39): the earlier single blanket operation let a raw-index bug slip through (the Rust computed sprite_meta[1717*11+1721], out of bounds, where the bytecode is the RATIO sprite_meta[1717]/sprite_meta[1721] — an `idiv`). Now every statement is paired node-for-node against the bytecode: the font-2 row height + 5; the present guard; the toggle-icon width = c.b[1717]/c.b[1721]; icon_x/icon_dy/indent; the selected branch (palette-10 bar, region-1 scroll text 281, auto-scroll) vs the visible idle branch (region 0, 281); and the sprite-156 toggle at menu_context_flags[index] under the panel clip; return height."
 semantic_status = "crosswalked"
 java_node_count = 202
-rust_node_counts = [284]
+rust_node_counts = [295]
 operation = [
-  { semantic = "the height, the indent ratio, the selected/idle text branches, and the toggle sprite", java_node_ranges = [[0, 201]], rust_node_ranges = [{ target = 0, start = 0, end = 283 }] },
+  { semantic = "byte line = (byte)((font_metrics[2] >> 16) & 255); int height = line + 5", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "the present guard: graphics != null && label != null (Rust: if let (Some(gfx), Some(str)) = (gfx, s))", java_node_ranges = [[22, 30]], rust_node_ranges = [{ target = 0, start = 24, end = 32 }] },
+  { semantic = "THE FIX: icon = c.b[1717] / c.b[1721] — sprite-156 total-width / frame-width RATIO (idiv), not a single raw index", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 52 }] },
+  { semantic = "icon_x = 5 + menu_layout_x (Rust i6, reading the hoisted f)", java_node_ranges = [[44, 49]], rust_node_ranges = [{ target = 0, start = 63, end = 67 }] },
+  { semantic = "icon_dy = (height >> 1) - 1 (Rust i7 over i4)", java_node_ranges = [[50, 58]], rust_node_ranges = [{ target = 0, start = 68, end = 76 }] },
+  { semantic = "indent = icon + 10 (Rust i8 = i5.wrapping_add(10))", java_node_ranges = [[59, 61], [63, 65]], rust_node_ranges = [{ target = 0, start = 77, end = 81 }] },
+  { semantic = "the selected-branch guard: if (on) / if z2", java_node_ranges = [[67, 69]], rust_node_ranges = [{ target = 0, start = 82, end = 84 }] },
+  { semantic = "selected: setColor(color_palette[10])", java_node_ranges = [[70, 78]], rust_node_ranges = [{ target = 0, start = 85, end = 94 }] },
+  { semantic = "selected: fillRect(menu_layout_x, y, menu_layout_w, line + 2)", java_node_ranges = [[79, 88]], rust_node_ranges = [{ target = 0, start = 95, end = 107 }] },
+  { semantic = "selected: setColor(color_palette[5])", java_node_ranges = [[89, 96]], rust_node_ranges = [{ target = 0, start = 108, end = 116 }] },
+  { semantic = "selected: set_scroll_region_bounds(1, menu_layout_x + indent, y, menu_layout_w - indent, line, 281)", java_node_ranges = [[97, 110]], rust_node_ranges = [{ target = 0, start = 117, end = 137 }] },
+  { semantic = "selected: draw_text_line(label, 1, 2, graphics)", java_node_ranges = [[111, 118]], rust_node_ranges = [{ target = 0, start = 138, end = 148 }] },
+  { semantic = "selected: scroll_to_selected(y, height, menu_selected_index)", java_node_ranges = [[119, 124]], rust_node_ranges = [{ target = 0, start = 149, end = 161 }] },
+  { semantic = "the idle-branch guard: else if (y > -height && y <= screen_height)", java_node_ranges = [[125, 135]], rust_node_ranges = [{ target = 0, start = 162, end = 176 }] },
+  { semantic = "idle: setColor(color_palette[5])", java_node_ranges = [[136, 144]], rust_node_ranges = [{ target = 0, start = 177, end = 186 }] },
+  { semantic = "idle: set_scroll_region_bounds(0, menu_layout_x + indent, y, menu_layout_w - indent, line, 281)", java_node_ranges = [[145, 158]], rust_node_ranges = [{ target = 0, start = 187, end = 207 }] },
+  { semantic = "idle: draw_text_line(label, 0, 2, graphics)", java_node_ranges = [[159, 166]], rust_node_ranges = [{ target = 0, start = 208, end = 218 }] },
+  { semantic = "the toggle-sprite clip guard: if (y > -height && y <= screen_height)", java_node_ranges = [[167, 177]], rust_node_ranges = [{ target = 0, start = 219, end = 233 }] },
+  { semantic = "toggle: setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h) (Rust hoists menu_layout_y/h into a_/f34f)", java_node_ranges = [[178, 186]], rust_node_ranges = [{ target = 0, start = 234, end = 255 }] },
+  { semantic = "toggle: draw_sprite_frame(icon_x, y + icon_dy, 156, menu_context_flags[index], graphics) (Rust resolves the frame via a checked get().unwrap_or(0))", java_node_ranges = [[187, 199]], rust_node_ranges = [{ target = 0, start = 256, end = 292 }] },
+  { semantic = "return height (Rust: the trailing i4 tail expression)", java_node_ranges = [[200, 201]], rust_node_ranges = [{ target = 0, start = 293, end = 294 }] },
+]
+adaptation = [
+  { side = "rust", reason = "The port hoists the menu_layout_x / menu_layout_w reads Java repeats inline into the locals f and n; their USES pair node-for-node with Java's inline reads inside the branch operations, only the two declarations are Rust-only.", rust_node_ranges = [{ target = 0, start = 53, end = 62 }] },
+  { side = "java", reason = "indent's outer `+ 0` (a javac-visible no-op the bytecode carries as `iconst_0; iadd`) is elided by the port; it cannot change the value.", java_nodes = [62, 66] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_radio_row", ast_sha256 = "1be58d40714535049d2251f5e55aab3ad0841579e4d4ae2d298a7ffaff1a8688" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_radio_row", ast_sha256 = "0966a635c278f3f6eac1999cc28b881484d899ea41204979b70937cb266b3fb2" },
 ]
 
 [[body]]
@@ -4783,15 +4807,38 @@ java_item = "paint_shortcut_row(javax.microedition.lcdui.Graphics,String,int,int
 original_code_sha256 = "38bc36937d4b9f3bb0c47a4d1f540105fdea9678caecef1059ee90acdb529fd9"
 java_ast_sha256 = "a300e24a9b1e89f8f2f2af2ffbe44addcc4ef0a99aebcf9d2e178ca079a343c5"
 classification = "adapted"
-reason = "The type-109 boxed icon+label row painter (the quest-list rows; batch 6), crosswalked against the bytecode: the font-1 row height + 5; the sprite-150 icon at the row's index frame with the 1650/1655 x 1651/1656 sprite_meta centering; the selected branch (palette-10 fill, the outline, the region-1 scroll text 409, the auto-scroll) vs the visible idle branch (palette-9 fill, region 0, 281). Height on both paths."
+reason = "The type-109 boxed icon+label row painter (the quest-list rows; batch 6), RE-CROSSWALKED FINE-GRAINED (G-39): its neighbor paint_radio_row carried a raw-index-vs-ratio bug under a single blanket operation, and this method has the identical shape — the Rust computed sprite_meta[1650*11+1655] / sprite_meta[1651*11+1656] where the bytecode is the RATIOS sprite_meta[1650]/[1655] and sprite_meta[1651]/[1656] (both `idiv`). Fixed and now paired node-for-node: the font-1 row height + 5; the panel clip; icon = c.b[1650]/c.b[1655]; text_dy from (line+5 - c.b[1651]/c.b[1656]); setFont(fonts[1]); the selected branch (palette-10 fill, outline, sprite-150 icon, region-1 scroll text 409, auto-scroll) vs the visible idle branch (palette-9 fill, outline, sprite-150 icon, region 0, 281); return height."
 semantic_status = "crosswalked"
 java_node_count = 285
-rust_node_counts = [366]
+rust_node_counts = [388]
 operation = [
-  { semantic = "the height, the clip, the icon ratios, and the selected/idle boxed branches", java_node_ranges = [[0, 284]], rust_node_ranges = [{ target = 0, start = 0, end = 365 }] },
+  { semantic = "byte line = (byte)((font_metrics[1] >> 16) & 255); int height = line + 5", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "the present guard: graphics != null && label != null (Rust: if let (Some(gfx), Some(str)) = (gfx, s))", java_node_ranges = [[22, 30]], rust_node_ranges = [{ target = 0, start = 24, end = 32 }] },
+  { semantic = "the panel clip: setClip(menu_layout_x, menu_layout_y + 1, menu_layout_w, menu_layout_h - 2) (Rust hoists menu_layout_x/w/y/h into f/n/a_/f34f)", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 68 }] },
+  { semantic = "THE FIX: icon = c.b[1650] / c.b[1655] — sprite-150 total-width / frame-width RATIO (idiv), not a single raw index", java_node_ranges = [[44, 55]], rust_node_ranges = [{ target = 0, start = 69, end = 87 }] },
+  { semantic = "THE FIX: text_dy = (((line + 5) - c.b[1651] / c.b[1656]) >> 1) + 1 — the inner sprite-150 height RATIO (idiv)", java_node_ranges = [[56, 78]], rust_node_ranges = [{ target = 0, start = 88, end = 117 }] },
+  { semantic = "graphics.setFont(fonts[1]) (Rust: if let Some(Some(font)) = fonts.get(1) { set_font })", java_node_ranges = [[79, 86]], rust_node_ranges = [{ target = 0, start = 118, end = 134 }] },
+  { semantic = "the selected-branch guard: if (selected) / if z2", java_node_ranges = [[87, 89]], rust_node_ranges = [{ target = 0, start = 135, end = 137 }] },
+  { semantic = "selected: setColor(color_palette[10])", java_node_ranges = [[90, 98]], rust_node_ranges = [{ target = 0, start = 138, end = 147 }] },
+  { semantic = "selected: fillRect(menu_layout_x, y, menu_layout_w, line + 5)", java_node_ranges = [[99, 108]], rust_node_ranges = [{ target = 0, start = 148, end = 160 }] },
+  { semantic = "selected: setColor(color_palette[5])", java_node_ranges = [[109, 116]], rust_node_ranges = [{ target = 0, start = 161, end = 169 }] },
+  { semantic = "selected: drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5)", java_node_ranges = [[117, 128]], rust_node_ranges = [{ target = 0, start = 170, end = 184 }] },
+  { semantic = "selected: draw_sprite_frame(menu_layout_x + 3, y + text_dy, 150, index, graphics)", java_node_ranges = [[129, 141]], rust_node_ranges = [{ target = 0, start = 185, end = 203 }] },
+  { semantic = "selected: set_scroll_region_bounds(1, menu_layout_x + 2 + icon + 5, y + 1, menu_layout_w - icon - 5 - 6, line + 5, 409)", java_node_ranges = [[142, 169]], rust_node_ranges = [{ target = 0, start = 204, end = 236 }] },
+  { semantic = "selected: draw_text_line(label, 1, 1, graphics)", java_node_ranges = [[170, 177]], rust_node_ranges = [{ target = 0, start = 237, end = 247 }] },
+  { semantic = "selected: scroll_to_selected(y, height, menu_selected_index)", java_node_ranges = [[178, 183]], rust_node_ranges = [{ target = 0, start = 248, end = 260 }] },
+  { semantic = "the idle-branch guard: else if (y > -height && y <= screen_height)", java_node_ranges = [[184, 194]], rust_node_ranges = [{ target = 0, start = 261, end = 275 }] },
+  { semantic = "idle: setColor(color_palette[9])", java_node_ranges = [[195, 203]], rust_node_ranges = [{ target = 0, start = 276, end = 285 }] },
+  { semantic = "idle: fillRect(menu_layout_x, y, menu_layout_w, line + 5)", java_node_ranges = [[204, 213]], rust_node_ranges = [{ target = 0, start = 286, end = 298 }] },
+  { semantic = "idle: setColor(color_palette[5])", java_node_ranges = [[214, 221]], rust_node_ranges = [{ target = 0, start = 299, end = 307 }] },
+  { semantic = "idle: drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5)", java_node_ranges = [[222, 233]], rust_node_ranges = [{ target = 0, start = 308, end = 322 }] },
+  { semantic = "idle: draw_sprite_frame(menu_layout_x + 3, y + text_dy, 150, index, graphics)", java_node_ranges = [[234, 246]], rust_node_ranges = [{ target = 0, start = 323, end = 341 }] },
+  { semantic = "idle: set_scroll_region_bounds(0, menu_layout_x + 2 + icon + 5, y + 1, menu_layout_w - icon - 5 - 6, line + 5, 281)", java_node_ranges = [[247, 274]], rust_node_ranges = [{ target = 0, start = 342, end = 374 }] },
+  { semantic = "idle: draw_text_line(label, 0, 1, graphics)", java_node_ranges = [[275, 282]], rust_node_ranges = [{ target = 0, start = 375, end = 385 }] },
+  { semantic = "return height (Rust: the trailing i4 tail expression)", java_node_ranges = [[283, 284]], rust_node_ranges = [{ target = 0, start = 386, end = 387 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_shortcut_row", ast_sha256 = "6d8049df34522cef91bef8e116466ec015dcc4dc0161053f1ca493fb035bdc42" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_shortcut_row", ast_sha256 = "7879ef396f515429196fb5cf364a3c4dbd87209d118a46dfd9f940ce47ff322a" },
 ]
 
 [[body]]
@@ -4904,15 +4951,32 @@ java_item = "build_dialogue_menu(int)"
 original_code_sha256 = "51c7ca75382c85a2c201399ad352c25fb73c75a2c7580a48061074b8fd2c2ded"
 java_ast_sha256 = "192324df377d5de759d22a58c236b36180f16c6429968caba6d684f1d07f176d"
 classification = "adapted"
-reason = "The menu-21 container/trade/loot list builder (the last content builder; batch 6), crosswalked against the bytecode: the item-chain head - a plain tile target walks its spatial chain past non-item categories (the 0x27C0 mask), a creature/door holder reads container_contents[resolve_container_slot_base + container_tab] (the newly homed tab, nee menu_slot_G); the trade (232+tab title, tabs on, header 113) / corpse (display name) / loot (221) titling; the thirty fixed rows - each present item a type-105 row with the descriptor col-0 name, sprite 21, and the master index carrying the 0x8000 unusable bit from item_requirement_met, the chain advanced past non-items; blank rows type 4; the empty-door 228 title; the first-item selection seed with the last-filled fallback. Returns the popped item count."
+reason = "The menu-21 container/trade/loot list builder (the last content builder; batch 6), RE-CROSSWALKED FINE-GRAINED (G-41). The earlier single blanket operation let an eager `q[ai][13]` read slip through: z2/z3 read col 13 (the creature corpse-flag) but the bytecode SHORT-CIRCUITS it behind `(flags & 32) != 0`, and a CONTAINER row is only 11 columns — so opening a chest PANICKED. Now every statement is paired: the setup + `v |= 1`; the item-chain head (a tile target walks its spatial chain past the 0x27C0 mask, a creature/door reads container_contents[resolve_container_slot_base + container_tab]); z2/z3 with the guarded col-13 read; the trade (232+tab, tabs on, header 113) / corpse (display name) / loot (221) titling; the thirty rows (present = a type-105 row with the descriptor col-0 name, sprite 21, and the master index carrying the 0x8000 unusable bit; the chain advanced past non-items; count++/last/seed) vs blank type-4 rows; the shared at += 4; the empty-door 228 title; the last-filled selection fallback; return count. The Java's `menus[i2] = rows` self-assign (rows IS menus[i2]) has no port counterpart."
 semantic_status = "crosswalked"
 java_node_count = 539
-rust_node_counts = [712]
+rust_node_counts = [721]
 operation = [
-  { semantic = "the head resolution, the titling, the thirty-row build with the chain walks, and the selection seed", java_node_ranges = [[0, 538]], rust_node_ranges = [{ target = 0, start = 0, end = 711 }] },
+  { semantic = "setup: count = 0, the row-write cursor at = 4, menu_flags |= 1, the target's flags (col 3), and the item-chain head", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] },
+  { semantic = "the item-chain head: a tile target (flags & 32 == 0 && flags & 4096 == 0) walks its spatial chain past non-item categories (the 10176 mask); else a creature/door reads container_contents[resolve_container_slot_base + container_tab]", java_node_ranges = [[33, 146]], rust_node_ranges = [{ target = 0, start = 35, end = 210 }] },
+  { semantic = "z2 (trading) = (flags & 32) != 0 && (q[ai][13] & 2) == 0 — THE FIX: col 13 read ONLY inside the (flags & 32) short-circuit, so a container never touches it", java_node_ranges = [[147, 168]], rust_node_ranges = [{ target = 0, start = 211, end = 238 }] },
+  { semantic = "z3 (looting_corpse) = (flags & 32) != 0 && (q[ai][13] & 2) != 0 — THE FIX: Java's De-Morgan ternary vs the port's guarded `&&`, both short-circuit col 13", java_node_ranges = [[169, 194]], rust_node_ranges = [{ target = 0, start = 239, end = 266 }] },
+  { semantic = "screen_header_sprite = 126", java_node_ranges = [[195, 199]], rust_node_ranges = [{ target = 0, start = 267, end = 272 }] },
+  { semantic = "z2 title branch: tabs on, info_title = localized(232 + container_tab), header 113", java_node_ranges = [[200, 220]], rust_node_ranges = [{ target = 0, start = 273, end = 310 }] },
+  { semantic = "z3 title branch: tabs off, info_title = entity_display_name(target) (the port clones the target row for the call)", java_node_ranges = [[221, 239]], rust_node_ranges = [{ target = 0, start = 311, end = 348 }] },
+  { semantic = "else title branch: tabs off, info_title = localized(221)", java_node_ranges = [[240, 250]], rust_node_ranges = [{ target = 0, start = 349, end = 369 }] },
+  { semantic = "last = 0; the thirty-row for-loop header (row 0..30)", java_node_ranges = [[251, 266]], rust_node_ranges = [{ target = 0, start = 370, end = 376 }] },
+  { semantic = "present item (head >= 0): the descriptor, the ref with the 0x8000 unusable bit from item_requirement_met on a weapon/off-hand, and the four type-105 row columns (name, sprite 21, type 105, ref)", java_node_ranges = [[267, 371]], rust_node_ranges = [{ target = 0, start = 377, end = 502 }] },
+  { semantic = "advance the item chain past non-items (the 10176 mask); count++, last = row + 1, and seed menu_selected_index to the first item", java_node_ranges = [[372, 442]], rust_node_ranges = [{ target = 0, start = 503, end = 598 }] },
+  { semantic = "absent row (head < 0): the four blank type-4 columns (-1, -1, 4, -1) and the selection-reset when this blank was the seeded row", java_node_ranges = [[443, 487]], rust_node_ranges = [{ target = 0, start = 599, end = 664 }] },
+  { semantic = "the shared row-cursor advance at += 4", java_node_ranges = [[488, 491]], rust_node_ranges = [{ target = 0, start = 665, end = 668 }] },
+  { semantic = "the empty-door title: if count == 0 && (target flags & 4096), info_title = localized(228) and tabs off", java_node_ranges = [[498, 526]], rust_node_ranges = [{ target = 0, start = 669, end = 702 }] },
+  { semantic = "the last-filled selection fallback (if still unseeded, menu_selected_index = last); return count", java_node_ranges = [[527, 538]], rust_node_ranges = [{ target = 0, start = 703, end = 720 }] },
+]
+adaptation = [
+  { side = "java", reason = "The loop's tail `menus[i2] = rows` is a self-assign — `rows` is bound to `menus[i2]` at the top, so writing it back is a no-op the port omits (it indexes menus[i2] directly through the `rows` reference in each branch).", java_node_ranges = [[492, 497]] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_dialogue_menu", ast_sha256 = "75c2e4a8f6a938196e694f9f59ef5b4924b999c41080f6e897b7ebc3b4dba173" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_dialogue_menu", ast_sha256 = "8fec3649e61c283f315ac01e9ace3931a24aa6cae9c8efbd67a6ea831279e093" },
 ]
 [[body]]
 java_class = "World"
@@ -8688,7 +8752,7 @@ adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_ie", ast_sha256 = "23efdac7b65744bf4ee97f08dc159957bc55e088a24254c147e4ac7d66ff5d3a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_ie", ast_sha256 = "f62e260079e0c3f3fd3d8abc7fced519fe9070b95a64538002a8aefba76ab151" },
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 

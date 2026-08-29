@@ -228,7 +228,7 @@ fn channel_set(row: &mut [i32], i2: i32, i3: i32) {
 /// `c.e:([II)V` — set the model FRAME index `iE` (`col8` low) to `i2` and RESET the
 /// dependent counters (state `iS = 0`, anim-time `g = 0`, stream index `iU = 0`). A no-op
 /// off-model (`col3 & 4 == 0`). The spawn-init calls it with `f187a[0][0]` (= 0).
-fn set_ie(row: &mut [i32], i2: i32) {
+pub(crate) fn set_ie(row: &mut [i32], i2: i32) {
     if (row[3] & 4) == 0 {
         return;
     }
