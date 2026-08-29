@@ -115,27 +115,24 @@ _RUST_CHAR_ESCAPES = {
 # the audited j2me-jvm helper families (transliteration/crates/j2me-jvm/src).
 # Gothic's live surface is java_div/java_rem (idiv/irem), the i32_/i64_ const
 # family, the wrapping_* std helpers, and the i/l-shift helpers.
+_DIV = (r"BINARY\t/", ("java_div", "java_ldiv", "i32_div", "i64_div", "wrapping_div"))
+_REM = (r"BINARY\t%", ("java_rem", "java_lrem", "i32_rem", "i64_rem", "wrapping_rem"))
+_SHL = (r"BINARY\t<<", ("i32_shl", "i64_shl", "ishl", "lshl", "wrapping_shl"))
+_SHR = (r"BINARY\t>>", ("i32_shr", "i64_shr", "ishr", "lshr", "wrapping_shr"))
+_USHR = (r"BINARY\t>>", ("i32_ushr", "i64_ushr", "iushr", "lushr"))
 MUST_REALIZE = {
-    "DIVIDE": (
-        r"BINARY\t/",
-        ("java_div", "java_ldiv", "i32_div", "i64_div", "wrapping_div"),
-    ),
-    "REMAINDER": (
-        r"BINARY\t%",
-        ("java_rem", "java_lrem", "i32_rem", "i64_rem", "wrapping_rem"),
-    ),
-    "LEFT_SHIFT": (
-        r"BINARY\t<<",
-        ("i32_shl", "i64_shl", "ishl", "lshl", "wrapping_shl"),
-    ),
-    "RIGHT_SHIFT": (
-        r"BINARY\t>>",
-        ("i32_shr", "i64_shr", "ishr", "lshr", "wrapping_shr"),
-    ),
-    "UNSIGNED_RIGHT_SHIFT": (
-        r"BINARY\t>>",
-        ("i32_ushr", "i64_ushr", "iushr", "lushr"),
-    ),
+    # Plain binary operators and their compound-assignment forms (`a /= b`,
+    # `a <<= b`) both realize the same op; javac gives them distinct Kinds.
+    "DIVIDE": _DIV,
+    "DIVIDE_ASSIGNMENT": _DIV,
+    "REMAINDER": _REM,
+    "REMAINDER_ASSIGNMENT": _REM,
+    "LEFT_SHIFT": _SHL,
+    "LEFT_SHIFT_ASSIGNMENT": _SHL,
+    "RIGHT_SHIFT": _SHR,
+    "RIGHT_SHIFT_ASSIGNMENT": _SHR,
+    "UNSIGNED_RIGHT_SHIFT": _USHR,
+    "UNSIGNED_RIGHT_SHIFT_ASSIGNMENT": _USHR,
 }
 
 

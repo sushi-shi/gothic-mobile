@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 87
+crosswalk_migrated_body_count = 91
 
 [policy]
 blanket_max_span = 48
@@ -3400,9 +3400,16 @@ java_ast_sha256 = "10cc8f55a2c6ea062b6a0f5ada27be3a3704d5bb04f994171cac1f03619d4
 classification = "adapted"
 reason = "Reviewed against the bytecode: the max curve - IDENTICAL shape to damage_min but with a LITERAL ZERO bias term (0 * base, a real imul in the bytecode); the canonical keeps the dead multiply, the Rust omits it (value-identical, noted)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 30
 rust_node_counts = [18]
-operation = [{ semantic = "the max damage curve with the zero bias term", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }] }]
+operation = [
+  { semantic = "base = stat1 + stat2 + (wdamage << 1) (Rust: t = n + n2 + (n3 << 1))", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 11 }] },
+  { semantic = "scale then halve-curve: base *= 100; return base / 200 (the imul/idiv)", java_nodes = [0, 18, 19, 20, 21, 26, 27, 28, 29], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 12, end = 17 }] },
+]
+adaptation = [
+  { side = "java", reason = "faithful no-op the port elides: `bias = 0 * base` is always 0 (the dead imul kept in the canonical) and `base += bias` adds 0 — value-identical, so neither Java statement (incl. its literal 0) has a Rust node", java_node_ranges = [[12, 17], [22, 25]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:damage_hi", ast_sha256 = "fe146ad25eac345c40e815c617a952043370c8c1db75fd71a71257b3e54cc021" },
 ]
@@ -5046,9 +5053,19 @@ java_ast_sha256 = "24353ee67b1dfcaa14d1d5f336417a319aff45c91ab455828a6196775df05
 classification = "adapted"
 reason = "The door-consumed-mask read: level_bitmask_n[player_state[11]] for a real area, else the area-less fallback departed_level (a.d:I, one owner per R4). The Rust ternary is an if-else expression over the same two loads; the statics resolve through the one Game owner."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 17
 rust_node_counts = [30]
-operation = [{ semantic = "select the area's bitmask slot or the -1 fallback and return it", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+operation = [
+  { semantic = "hoist the area index once: area = GameCanvas.player_state[11] (col 11 = current area)", java_node_ranges = [[4, 7]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }] },
+  { semantic = "the area-less guard: area == -1", java_nodes = [3, 8], rust_node_ranges = [{ target = 0, start = 9, end = 13 }] },
+  { semantic = "no real area -> the fallback departed_level (a.d, one Game owner)", java_nodes = [9], rust_node_ranges = [{ target = 0, start = 14, end = 19 }] },
+  { semantic = "a real area -> its slot GameCanvas.level_bitmask_n[area] (Rust indexes the hoisted area as usize)", java_nodes = [10, 11, 12], rust_node_ranges = [{ target = 0, start = 20, end = 29 }] },
+  { semantic = "return the selected value: the ternary / the if-else tail expression", java_nodes = [0, 1, 2], rust_nodes = ["0:0", "0:8"] },
+]
+adaptation = [
+  { side = "java", reason = "CSE: Java re-reads GameCanvas.player_state[11] as the level_bitmask_n index; Rust hoisted it into `area` in op 0 and reuses it, so this second read (incl. its literal 11) has no Rust counterpart", java_node_ranges = [[13, 16]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:door_mask_read", ast_sha256 = "623897706bd56d04ba903dc28975bdafaafbf85576b19bdaf0a9b136f609a1c6" },
 ]
@@ -5392,9 +5409,14 @@ java_ast_sha256 = "37e3358644007c7f931bc6e76c6a2ccbace02e045d41ba299fd50677d5b0f
 classification = "adapted"
 reason = "Alloc the 16-short quickslot cell table and run build_quickslot_layout (batch 6; nee the build_projectiles placeholder the level-build collapse carried - the N-2 family). Called at build progress 79."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 10
 rust_node_counts = [13]
-operation = [{ semantic = "the table alloc and the layout call", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] }]
+operation = [
+  { semantic = "alloc the 16-short quickslot cell table: quickslot_slot_pos = new short[16] (Rust vec![0i16; 16])", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }], literal_note = "the length 16 sits inside Rust's vec![0i16; 16] macro token, which the syn literal scanner does not descend into" },
+  { semantic = "run build_quickslot_layout()", java_nodes = [7, 8, 9], rust_node_ranges = [{ target = 0, start = 8, end = 12 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:init_quickslot_layout", ast_sha256 = "5a437a2bbb9f52f010d7f24cab4eb3ecb48800c35c4e5b632242fb8b281c0f0e" },
 ]
@@ -7500,9 +7522,13 @@ java_ast_sha256 = "7293fa5a60ea254a61ed77aad32384ca1f769c4218dd7c5015e088d03c5ac
 classification = "adapted"
 reason = "two faithful ports of the one Java method (the world AI copy and the npc movement copy, R10); wrapping_neg preserves the Integer.MIN_VALUE wrap (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 9
 rust_node_counts = [14, 14]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }, { target = 1, start = 0, end = 13 }] }]
+operation = [{ semantic = "return (n > 0) ? n : -n, with wrapping_neg preserving the Integer.MIN_VALUE wrap", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] }]
+adaptation = [
+  { side = "rust", reason = "abs_i (npc.rs) is a byte-identical twin of iabs (world.rs) — the two AI call sites keep their own owner-local copy (R10); its 14 nodes duplicate the single Java body already paired against target 0", rust_node_ranges = [{ target = 1, start = 0, end = 13 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:iabs", ast_sha256 = "e652bacc252eebca83bb9f338229d1e869e308acb94bc53a49758f0ac1dfe09d" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:abs_i", ast_sha256 = "ca74910eb481e309dba6fa2f67044435bcca16f1d15592ab9656411869504920" },
