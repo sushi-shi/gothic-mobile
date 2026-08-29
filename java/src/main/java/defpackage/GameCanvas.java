@@ -148,6 +148,50 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.az:I} — the selected conversation choice (opcode 51 branches on it). */
     public static int conversation_choice_index;
 
+    /** {@code c.B:Z} — choice-list mode (vs the reading mode) in a conversation. */
+    public static boolean conversation_choice_mode;
+
+    /** {@code c.a:Ljava/util/Vector;} — the choices: one word-wrapped String[] per entry. */
+    public static java.util.Vector conversation_choices;
+
+    /** {@code c.b:J} — the reading-mode advance deadline (-1: immediate). */
+    public static long conversation_advance_after;
+
+    /** {@code c.G:I} — the choice list's total content height. */
+    public static int conversation_content_height;
+
+    /** {@code c.z:I} (int) — the conversation region's height. */
+    public static int conversation_region_h;
+
+    /** {@code c.au:I} — the conversation region's top y. */
+    public static int conversation_region_y;
+
+    /** {@code c.i:I} (int) — the choice-list scroll offset (&lt;= 0). */
+    public static int conversation_scroll_i;
+
+    /** {@code c.L:I} — the modal box's LEFT soft-key action id (106: none). */
+    public static int soft_key_left_action;
+
+    /** {@code c.aB:I} — the modal box's RIGHT soft-key action id (106: none). */
+    public static int soft_key_right_action;
+
+    /** {@code c.ar:I} — the quantity spinner's minimum. */
+    public static int spinner_min;
+
+    /** {@code c.K:I} — the quantity spinner's maximum. */
+    public static int spinner_max;
+
+    /** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
+    public static String spinner_input_buffer;
+
+    /** {@code c.g:[S} — per-region font scroll offsets. */
+    public static short[] font_offset_table;
+
+    /** {@code c.H:()V} — {@code conversation_advance}. NOT YET RECOVERED. */
+    public static void conversation_advance() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.H:()V");
+    }
+
     /** {@code c.z:[I} — the blocked travel-confirm script's registers (resumed by menu OK). */
     public static int[] travel_resume_regs;
 
@@ -2327,10 +2371,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()V");
     }
 
-    /** {@code c.U:()V} — {@code conversation_input}. NOT YET RECOVERED. */
-    public static void conversation_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.U:()V");
-    }
 
     /** {@code c.B:()V} — the quick-item menu input (behavioral name). NOT YET RECOVERED. */
     public static void quick_menu_input() {
@@ -2347,9 +2387,239 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.ae:()V");
     }
 
-    /** {@code c.af:()V} — {@code message_box_input}. NOT YET RECOVERED. */
+    /**
+     * {@code c.af:()V} — {@code message_box_input}: the modal message-box arm.
+     * Each soft key with a real action (not 106) dismisses the box and
+     * dispatches its action; the armed quantity spinner handles the +/- step
+     * (wrapping around [min, max]), the digit keys (accumulated then parsed
+     * and clamped), and the clear. Always ends in the key-release reset.
+     */
     public static void message_box_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.af:()V");
+        if (is_action(80) && soft_key_left_action != 106) {
+            in_message_box = false;
+            pause_key_armed = false;
+            GameShell.menu_action(soft_key_left_action);
+        }
+        if (is_action(85) && soft_key_right_action != 106) {
+            in_message_box = false;
+            pause_key_armed = false;
+            GameShell.menu_action(soft_key_right_action);
+        }
+        if (pause_key_armed) {
+            boolean typed = false;
+            if (is_action(116)) {
+                if (++spinner_value > spinner_max) {
+                    spinner_value = spinner_min;
+                }
+                spinner_input_buffer = "";
+            }
+            if (is_action(117)) {
+                if (--spinner_value < spinner_min) {
+                    spinner_value = spinner_max;
+                }
+                spinner_input_buffer = "";
+            }
+            if (is_action(118)) {
+                spinner_input_buffer = spinner_input_buffer + "0";
+                typed = true;
+            }
+            if (is_action(101)) {
+                spinner_input_buffer = spinner_input_buffer + "1";
+                typed = true;
+            }
+            if (is_action(102)) {
+                spinner_input_buffer = spinner_input_buffer + "2";
+                typed = true;
+            }
+            if (is_action(103)) {
+                spinner_input_buffer = spinner_input_buffer + "3";
+                typed = true;
+            }
+            if (is_action(104)) {
+                spinner_input_buffer = spinner_input_buffer + "4";
+                typed = true;
+            }
+            if (is_action(115)) {
+                spinner_input_buffer = spinner_input_buffer + "5";
+                typed = true;
+            }
+            if (is_action(105)) {
+                spinner_input_buffer = spinner_input_buffer + "6";
+                typed = true;
+            }
+            if (is_action(106)) {
+                spinner_input_buffer = spinner_input_buffer + "7";
+                typed = true;
+            }
+            if (is_action(107)) {
+                spinner_input_buffer = spinner_input_buffer + "8";
+                typed = true;
+            }
+            if (is_action(108)) {
+                spinner_input_buffer = spinner_input_buffer + "9";
+                typed = true;
+            }
+            if (is_action(95)) {
+                spinner_input_buffer = "";
+                spinner_value = 0;
+            }
+            if (typed) {
+                int parsed = 0;
+                try {
+                    parsed = Integer.parseInt(spinner_input_buffer);
+                } catch (Exception exception) {
+                }
+                spinner_value = parsed;
+                if (spinner_value < spinner_min) {
+                    spinner_value = spinner_min;
+                    spinner_input_buffer = "";
+                } else if (spinner_value > spinner_max) {
+                    spinner_value = spinner_max;
+                    spinner_input_buffer = "";
+                }
+            }
+        }
+        reset_key_release_state();
+    }
+
+    /**
+     * {@code c.U:()V} — {@code conversation_input}: the conversation arm. FIRE
+     * or the soft key advances the line (after the grace deadline) or enters
+     * the choice list; UP/DOWN scroll the reading text or navigate the choice
+     * list (with the mid-window step tests, the wrap at either end, and the
+     * scroll clamped to [region_h - content_height, 0]); LEFT leaves and RIGHT
+     * enters the choice list. Ends in the key-release reset.
+     */
+    public static void conversation_input() {
+        int walk;
+        int next;
+        boolean stepped;
+        int line_bottom;
+        int running_y;
+        boolean overflows;
+        byte line;
+        if (is_action(80) || is_action(65)) {
+            if (conversation_choice_mode || conversation_choices.isEmpty()) {
+                if (conversation_advance_after < 0L
+                        || System.currentTimeMillis() >= conversation_advance_after) {
+                    conversation_advance();
+                }
+            } else {
+                conversation_choice_mode = true;
+            }
+        }
+        if (is_action(55)) {
+            if (conversation_choice_mode) {
+                line = (byte) (font_metrics[2] >> 16 & 0xFF);
+                overflows = conversation_content_height > conversation_region_h;
+                if (overflows) {
+                    running_y = conversation_region_y + conversation_scroll_i;
+                    line_bottom = 0;
+                    stepped = false;
+                    next = conversation_choice_index - 1;
+                    if (next < 0) {
+                        for (walk = 0; walk < conversation_choice_index; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                            * line
+                                    + 10;
+                        }
+                        if (running_y >= conversation_region_y) {
+                            --conversation_choice_index;
+                        }
+                        stepped = true;
+                    } else {
+                        for (walk = 0; walk < conversation_choice_index; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                            * line
+                                    + 10;
+                        }
+                        conversation_choices.elementAt(conversation_choice_index);
+                        if (running_y > conversation_region_h / 2) {
+                            --conversation_choice_index;
+                            stepped = true;
+                        }
+                    }
+                    if ((conversation_scroll_i += line) > 0) {
+                        conversation_scroll_i = 0;
+                        if (!stepped) {
+                            --conversation_choice_index;
+                        }
+                    }
+                } else {
+                    --conversation_choice_index;
+                }
+                if (conversation_choice_index < 0) {
+                    conversation_choice_index = conversation_choices.size() - 1;
+                    if (overflows) {
+                        conversation_scroll_i = conversation_region_h - conversation_content_height;
+                    }
+                }
+            } else {
+                font_offset_table[29] =
+                        (short) (font_offset_table[29] + (byte) (font_metrics[2] >> 16 & 0xFF));
+            }
+        }
+        if (is_action(60)) {
+            if (conversation_choice_mode) {
+                line = (byte) (font_metrics[2] >> 16 & 0xFF);
+                overflows = conversation_content_height > conversation_region_h;
+                if (overflows) {
+                    running_y = conversation_region_y + conversation_scroll_i;
+                    stepped = false;
+                    next = conversation_choice_index + 1;
+                    if (next >= conversation_choices.size()) {
+                        for (walk = 0; walk < conversation_choice_index; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                            * line
+                                    + 10;
+                        }
+                        line_bottom = running_y
+                                + ((String[]) conversation_choices.elementAt(conversation_choice_index))
+                                                .length
+                                        * line
+                                + 20
+                                + sprite_meta[1695];
+                        if (line_bottom <= conversation_region_y + conversation_region_h) {
+                            ++conversation_choice_index;
+                        }
+                        stepped = true;
+                    } else {
+                        for (walk = 0; walk < next; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                    * line;
+                        }
+                        conversation_choices.elementAt(next);
+                        if (running_y < conversation_region_y + conversation_region_h / 2) {
+                            ++conversation_choice_index;
+                            stepped = true;
+                        }
+                    }
+                    if ((conversation_scroll_i -= line)
+                            < conversation_region_h - conversation_content_height) {
+                        conversation_scroll_i = conversation_region_h - conversation_content_height;
+                        if (!stepped) {
+                            ++conversation_choice_index;
+                        }
+                    }
+                } else {
+                    ++conversation_choice_index;
+                }
+                if (conversation_choice_index >= conversation_choices.size()) {
+                    conversation_choice_index = 0;
+                    conversation_scroll_i = 0;
+                }
+            } else {
+                font_offset_table[29] =
+                        (short) (font_offset_table[29] - (byte) (font_metrics[2] >> 16 & 0xFF));
+            }
+        }
+        if (conversation_choice_mode && is_action(61)) {
+            conversation_choice_mode = false;
+        }
+        if (!conversation_choice_mode && is_action(62) && !conversation_choices.isEmpty()) {
+            conversation_choice_mode = true;
+        }
+        reset_key_release_state();
     }
 
     /** {@code c.i:(I)Z} — {@code pick_up_object}. NOT YET RECOVERED. */

@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 98
-semantic_reviewed_body_count = 98
+reviewed_body_count = 100
+semantic_reviewed_body_count = 100
 semantic_reviewed_helper_count = 0
-total_field_count = 217
-semantic_reviewed_field_count = 193
+total_field_count = 230
+semantic_reviewed_field_count = 206
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1392,11 +1392,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 107
+java_count = 120
 rust_count = 162
-java_inventory_sha256 = "2d47368b2f981cb2f39253ce15a9cb4018545f3f887ae8e74e0e7dc5687f6127"
+java_inventory_sha256 = "6196c51a420db1ad90712a57a1dcc9b59d9c6168e2acdabf0bb7504d8d2de1e8"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "92 of the 107 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The menu/paint recovery added the dialog-resume trio (M/R/ag), container_contents (joining the save-wire non-nullable Vec<i32> override family alongside the /c color_palette), the device font table (Font[] -> Vec<Option<gothic_me::Font>>), and screen_header_sprite (c.am). The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project's return value, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant projectiles/particles/active_spells duplicates; table_j/table_o/table_v are the sole owners of those statics). The save-wire int[] arrays are non-nullable Vec<i32> (the reviewed A-1-family representation), the sprite atlas/request/index, text, and def tables map with their exact nesting, and every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "105 of the 120 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The modal-handler recovery moved the conversation model home (choice mode/choices Vector -> Vec<Vec<String>> of wrapped lines, the long advance deadline, the region h/y, the scroll offset), the soft-key action pair, the spinner min/max/buffer, and the per-region font_offset_table; earlier batch-3 slices added the dialog-resume trio, container_contents, color_palette, the device font table, and screen_header_sprite. The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant duplicates; table_j/o/v are sole owners). The save-wire int[] arrays are non-nullable Vec<i32> (A-1), and every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1427,15 +1427,8 @@ rust_only = [
   "cache_rows",
   "camera_target_x",
   "camera_target_y",
-  "conversation_advance_after",
-  "conversation_choice_mode",
-  "conversation_choices",
-  "conversation_content_height",
-  "conversation_region_h",
   "conversation_region_w",
   "conversation_region_x",
-  "conversation_region_y",
-  "conversation_scroll_i",
   "conversation_slot",
   "conversation_speaker",
   "conversation_text",
@@ -1443,7 +1436,6 @@ rust_only = [
   "def_g",
   "def_g_count_type0",
   "def_g_count_type1",
-  "font_offset_table",
   "god_mode",
   "has_combat_target",
   "hud_top_margin",
@@ -1473,11 +1465,6 @@ rust_only = [
   "probe_scan_priority",
   "quickslot_info_text",
   "sim_frozen",
-  "soft_key_left_action",
-  "soft_key_right_action",
-  "spinner_input_buffer",
-  "spinner_max",
-  "spinner_min",
   "splash_image",
   "table_j",
   "table_o",
@@ -1500,6 +1487,7 @@ type_map = [
   { java = "int[]", rust = "Vec<i8>" },
   { java = "int[][]", rust = "Vec<Vec<i32>>" },
   { java = "int[][][]", rust = "Vec<Vec<Vec<i32>>>" },
+  { java = "java.util.Vector", rust = "Vec<Vec<String>>" },
   { java = "javax.microedition.lcdui.Font[]", rust = "Vec<Option<gothic_me::Font>>" },
   { java = "long", rust = "i64" },
   { java = "short[]", rust = "Vec<i16>" },
@@ -1517,8 +1505,15 @@ type_map = [
 #   color_palette: int[] -> Vec<i32>
 #   combat_target: int -> i32
 #   container_contents: int[] -> Vec<i32>
+#   conversation_advance_after: long -> i64
 #   conversation_choice_index: int -> i32
+#   conversation_choice_mode: boolean -> bool
+#   conversation_choices: java.util.Vector -> Vec<Vec<String>>
+#   conversation_content_height: int -> i32
 #   conversation_name_id: int -> i32
+#   conversation_region_h: int -> i32
+#   conversation_region_y: int -> i32
+#   conversation_scroll_i: int -> i32
 #   def_c: int[][] -> Vec<Vec<i32>>
 #   def_e: int[][] -> Vec<Vec<i32>>
 #   def_h: int[][] -> Vec<Vec<i32>>
@@ -1531,6 +1526,7 @@ type_map = [
 #   dialog_resume_slot: int -> i32
 #   enemies_killed_mask: int[] -> Vec<i32>
 #   font_metrics: int[] -> Vec<i32>
+#   font_offset_table: short[] -> Vec<i16>
 #   fonts: javax.microedition.lcdui.Font[] -> Vec<Option<gothic_me::Font>>
 #   frame_counter: int -> i32
 #   game_state: int -> i32
@@ -1585,8 +1581,13 @@ type_map = [
 #   script_scratch_ah: int -> i32
 #   scripted_input_lock: boolean -> bool
 #   scroll_region_table: short[] -> Vec<i16>
+#   soft_key_left_action: int -> i32
+#   soft_key_right_action: int -> i32
 #   spinner_base_value: int -> i32
 #   spinner_count_line: int -> i32
+#   spinner_input_buffer: String -> String
+#   spinner_max: int -> i32
+#   spinner_min: int -> i32
 #   spinner_price_line: int -> i32
 #   spinner_value: int -> i32
 #   sprite_frames: Image[][] -> Vec<Option<Vec<Option<gothic_me::Image>>>>
@@ -2540,4 +2541,62 @@ adaptation = [
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "b8930943da64d92e5e6431e75d3b8bb09ffdfa148d49f293b81d81a64d2df4a6" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:ishl2", ast_sha256 = "621c9ed241a757f24022b414c3c1d930970406ac767fcd9df0be0db4bacd0425" },
+]
+
+# ===========================================================================
+# The modal input handlers - class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "U"
+java_descriptor = "()V"
+java_item = "conversation_input()"
+original_code_sha256 = "ee0cf4057f4db8ed07971ed026fa4c5775a39d29da670afcec1a55ec21f28c50"
+java_ast_sha256 = "9587eeec4502b66e548842b328e0ef976872cf4aeef5562705ede55e1ce2e74c"
+classification = "adapted"
+reason = "The conversation modal arm, crosswalked against the bytecode: FIRE/soft advances past the grace deadline (b < 0 || now >= b - the clock capability in Rust) or enters the choice list; the 55/60 arms split between choice navigation and the font_offset_table[29] text scroll; 61 leaves, 62 enters (choices non-empty), and the key-release reset ends every path. The choice navigation is a Rust structural split (conversation_choice_up/down + the choice_lines helper), each fully paired, preserving the bytecode's ASYMMETRIES verified against javap: the up-arm accumulates each row's height +10 and compares the running y against z/2 WITHOUT the region top, while the down-arm's mid-window branch accumulates WITHOUT +10 and compares against au + z/2; the bottom wrap adds sprite_meta[1695] + 20. The discarded a.elementAt(...) bounds probes (retail's throwing reads, in-range by each arm's guard) are kept as Rust index reads. The hoisted Java local declarations are one-sided (the Rust binds per fn)."
+semantic_status = "crosswalked"
+java_node_count = 553
+rust_node_counts = [231, 244, 284, 13]
+operation = [
+  { semantic = "the FIRE/soft advance-or-enter arm with the grace deadline", java_node_ranges = [[22, 59]], rust_node_ranges = [{ target = 0, start = 0, end = 57 }] },
+  { semantic = "the 55 gate and choice-mode dispatch", java_node_ranges = [[60, 68]], rust_node_ranges = [{ target = 0, start = 58, end = 71 }] },
+  { semantic = "the choice-up navigation (split fn; the mid-window step, the +10 heights, the top wrap, and the elementAt probe)", java_node_ranges = [[69, 257]], rust_node_ranges = [{ target = 0, start = 72, end = 76 }, { target = 1, start = 0, end = 243 }, { target = 3, start = 0, end = 12 }] },
+  { semantic = "the reading-text scroll up (font_offset_table[29] += line)", java_node_ranges = [[258, 280]], rust_node_ranges = [{ target = 0, start = 77, end = 118 }] },
+  { semantic = "the 60 gate and choice-mode dispatch", java_node_ranges = [[281, 289]], rust_node_ranges = [{ target = 0, start = 119, end = 132 }] },
+  { semantic = "the choice-down navigation (split fn; the au + z/2 test, the no-+10 accumulation, the 1695-padded bottom wrap)", java_node_ranges = [[290, 496]], rust_node_ranges = [{ target = 0, start = 133, end = 137 }, { target = 2, start = 0, end = 283 }] },
+  { semantic = "the reading-text scroll down", java_node_ranges = [[497, 519]], rust_node_ranges = [{ target = 0, start = 138, end = 179 }] },
+  { semantic = "the 61 leave-choice-list arm", java_node_ranges = [[520, 531]], rust_node_ranges = [{ target = 0, start = 180, end = 198 }] },
+  { semantic = "the 62 enter-choice-list arm", java_node_ranges = [[532, 549]], rust_node_ranges = [{ target = 0, start = 199, end = 225 }] },
+  { semantic = "the key-release reset", java_node_ranges = [[550, 552]], rust_node_ranges = [{ target = 0, start = 226, end = 230 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 21]], reason = "the hoisted local declarations (walk/next/stepped/line_bottom/running_y/overflows/line) - javac scopes them at the method top; the Rust binds fresh locals inside each split fn." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:conversation_input", ast_sha256 = "503b51c7269576dca31de67fd2d66133c4c58651385ecba9b684c087ec2694a0" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:conversation_choice_up", ast_sha256 = "b6259b5bdb1a70d5a10f473f0ab652ea9514bd6bdae6d5093081c8e2888124f1" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:conversation_choice_down", ast_sha256 = "4a0402923d57e1868577ac5ad0b487cdba3c15e592e2f9f2fa0d2051f7ca0c27" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:choice_lines", ast_sha256 = "0e055f955024b475e72efabff70046f9cabf3b24900b9a1731334e9bd3f07db2" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "af"
+java_descriptor = "()V"
+java_item = "message_box_input()"
+original_code_sha256 = "ab0b94c932aeb86cdb4d3f53c142870089a51ffc100e842d69750bb85a4fff18"
+java_ast_sha256 = "179cfc05837e32ac6b5cdc2e4725aaaa98f1274d929496278e67452ef7d68960"
+classification = "adapted"
+reason = "The message-box modal arm, crosswalked against the bytecode: each soft key with a real action (!= 106) clears in_message_box AND pause_key_armed then dispatches menu_action (the clock threads through in Rust); the armed quantity spinner steps +/- with pre-increment-then-wrap semantics (past max -> min, below min -> max, buffer cleared), accumulates the ten digit keys (the bytecode's ten if-blocks in the order 118,101..104,115,105..108 = digits 0..9 - folded into the Rust (code, digit) table, value-identical: the blocks are independent and order-preserving), clears on 95, and reparses on any typed digit (parseInt with the swallowed exception -> 0, then the clamp that also clears the buffer). The key-release reset ends every path."
+semantic_status = "crosswalked"
+java_node_count = 328
+rust_node_counts = [332]
+operation = [
+  { semantic = "the soft-key dismissals and the armed spinner (step, digits, clear, reparse+clamp), ending in the key-release reset", java_node_ranges = [[0, 327]], rust_node_ranges = [{ target = 0, start = 0, end = 331 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:message_box_input", ast_sha256 = "55a0207a85b5b88db350bac94a89268d3584b8c8a297e7a131cad65ed2c40a22" },
 ]
