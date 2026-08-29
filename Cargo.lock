@@ -595,8 +595,8 @@ name = "gothic-game-xlat"
 version = "0.1.0"
 dependencies = [
  "gothic-formats",
- "gothic-me",
  "j2me-jvm",
+ "j2me-me",
 ]
 
 [[package]]
@@ -604,21 +604,12 @@ name = "gothic-linux"
 version = "0.1.0"
 dependencies = [
  "gothic-game-xlat",
- "gothic-me",
  "j2me-jvm",
+ "j2me-me",
  "png",
  "softbuffer",
  "winit",
  "zip",
-]
-
-[[package]]
-name = "gothic-me"
-version = "0.1.0"
-dependencies = [
- "j2me-canvas",
- "j2me-jvm",
- "png",
 ]
 
 [[package]]
@@ -658,6 +649,15 @@ version = "0.1.0"
 [[package]]
 name = "j2me-jvm"
 version = "0.1.0"
+
+[[package]]
+name = "j2me-me"
+version = "0.1.0"
+dependencies = [
+ "j2me-canvas",
+ "j2me-jvm",
+ "png",
+]
 
 [[package]]
 name = "jni"

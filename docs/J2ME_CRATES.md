@@ -175,7 +175,7 @@ Ordered so the crates.io swap becomes mechanical. Each is a change to the
 | 1 | `j2me-ast-audit` | **Converged** — renamed, content preserved, crosswalk 429/515 green + can-fail intact. |
 | 2 | `j2me-jvm` | **Converged** — union crate (canonical + Gothic surface), consumers aliased via `package = "j2me-jvm"`, source + crosswalk hashes untouched, workspace tests green. |
 | 3 | `j2me-canvas` | **Converged (structural)** — renamed, Gothic's `source_over`/panic constructors preserved verbatim (pixels identical, first-frame + first-ingame-frame green), consumers aliased. Compositing reconciliation with the template is an upstreaming item. |
-| 4 | `j2me-me` | _pending / Phase-4 assessment_ |
+| 4 | `j2me-me` | **Converged (structural); deep split deferred to Phase 4** — renamed, Gothic's richer game-tuned runtime preserved verbatim (byte-identical → behavior identical), consumers aliased; native smoke + render frames + frame-oracle can-fail green. The neutral-core / thin-game-layer split is Phase 4 (the template's neutral graphics has diverged from Gothic's; the split must be proven pixel-neutral under the live oracle). |
 
 Kept-as-Gothic (upstreaming, not converged): `validate_port_method_audit.py`,
 `JavaAstAuditDump.java` content, `j2me-ast-audit` node encoding. Not applicable:
