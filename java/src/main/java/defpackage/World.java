@@ -20,6 +20,14 @@ import java.io.IOException;
  */
 public final class World {
 
+    /**
+     * {@code a.<init>:()V} — the implicit default constructor (a bare
+     * {@code super()}). {@code World}'s state is all static, held on the Rust
+     * {@code Game} struct, so the instance constructor has no Rust equivalent (erased).
+     */
+    public World() {
+    }
+
     /** {@code a.e:I} — the door-facing override the next map's spawn consumes. */
     public static int door_facing = -1;
 

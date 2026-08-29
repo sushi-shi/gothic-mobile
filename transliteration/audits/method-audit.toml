@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 426
-semantic_reviewed_body_count = 426
+reviewed_body_count = 427
+semantic_reviewed_body_count = 427
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -404,6 +404,22 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_region_track", ast_sha256 = "e93eda6a8fe3f818cbd1fafd5f5924e4374e8fd26d76c0018e50eaa83991fefb" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "<init>"
+java_descriptor = "()V"
+java_item = "<init>()"
+original_code_sha256 = "5c1b4d1aeef3bdc97390073703dccf9e7cd3c8b78afacf190222122b6641934e"
+java_ast_sha256 = "4900c8c03274cf9a7e3e766d19bd1fd1140fa6bcb145915a586040eee401c5cc"
+classification = "erased"
+reason = "The implicit default constructor - a bare super() (invokespecial Object.<init>) and return. World's entire state is static (its class fields, initialized by a.<clinit> = class_init_a); the Rust holds those on the Game struct and never instantiates a World object, so the instance constructor has no Rust equivalent (erased)."
+semantic_status = "crosswalked"
+java_node_count = 2
+rust_node_counts = []
+adaptation = [{ side = "java", java_node_ranges = [[0, 1]], reason = "the synthetic super() call and the empty constructor body - erased: World's statics live on the Game struct, there is no Rust instance constructor." }]
+rust = []
 
 # ===========================================================================
 # Inventory actions — class `c` (GameCanvas).
