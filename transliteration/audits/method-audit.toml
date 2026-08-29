@@ -1185,14 +1185,14 @@ classification = "adapted"
 reason = "Reviewed the deferred-op vs load branch, state 3, the saved-spawn unpack computed BEFORE try_load_map (the exact iand/i2s/iand/ishr/i2s widen-narrow order), the try_load_map fallback to load_map(0, saved), the plain load, the combat-vs-region music tail (active_enemy_count > 0 selects sound 2; else the region track — each gated on sound_state != 0 with stop-all first), state 6, and progress 100 on both exits. Thread.yield, the synchronized(load_lock) monitor, and both System.gc calls are single-threaded/host no-ops (java-side adaptations); the canvas receiver on set_state/boot_engine is the R4-collapsed handle. The injected clock reaches request_sound (D9)."
 semantic_status = "crosswalked"
 java_node_count = 157
-rust_node_counts = [212]
-operation = [{ semantic = "the one-shot load: boot branch or state 3 -> map load (saved-spawn fallback) -> music tail -> state 6; progress 100", java_node_ranges = [[0, 21], [35, 79], [84, 156]], rust_node_ranges = [{ target = 0, start = 0, end = 211 }] }]
+rust_node_counts = [216]
+operation = [{ semantic = "the one-shot load: boot branch or state 3 -> map load (saved-spawn fallback, the clock now threaded to the G-28 transition autosave) -> music tail -> state 6; progress 100", java_node_ranges = [[0, 21], [35, 79], [84, 156]], rust_node_ranges = [{ target = 0, start = 0, end = 215 }] }]
 adaptation = [
   { side = "java", java_node_ranges = [[22, 34]], reason = "Thread.yield + the synchronized(load_lock) monitor header + the first System.gc — single-threaded/host no-ops (recorded deviations; the monitor object is a java-only field)." },
   { side = "java", java_node_ranges = [[80, 83]], reason = "the second System.gc before the saved-spawn fallback — a host no-op (D7)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:run", ast_sha256 = "d637c3b21a6afaa2152c5e4ecc62031f9b001d8e5aaace912cfc8ab00950fe51" },
+  { file = "transliteration/crates/gothic-game-xlat/src/level_load_task.rs", item = "fn:run", ast_sha256 = "95f4491b72a7e89ee28c899be9667afcb022f7496dcfe11062820a50a636966e" },
 ]
 
 # ===========================================================================

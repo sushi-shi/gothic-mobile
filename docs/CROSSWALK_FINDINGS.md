@@ -652,6 +652,30 @@ duplicate check (javap count per (obf, descriptor)) found this one; a sweep of
 the remaining stubs for same-pair duplicates is now part of closing each
 subsystem.
 
+## G-28 — `load_map`'s map-transition arm called an already-ported `save_game(3)` through a mislabeled boundary
+
+`a.c` (load_map)'s transition arm — taken whenever `c.w[11] != map` — reads in
+the bytecode as `iconst_3; invokestatic c.e:(I)Z; pop`: the slot-3 map-change
+AUTOSAVE (`save_game`, result discarded), preceded by the map-14 `w[0] =
+2031633` spawn override. The Rust carried it as
+`load_map_enter_loading_state`, a boundary whose message claimed it "enters
+the loading state (the c state machine)" — a Phase-2 misreading of `c.e`
+(same obf letter as `move_toward_target c.e:(I)V`, an R10 miss). The callee
+had been fully ported in `campaign_save.rs` for several batches, so retail's
+map-change autosave silently did not exist in the Rust: leaving for another
+map and dying there would retail-resume at the transition, but the Rust had
+no slot-3 record. The tested New-Game path never fired the arm (its `w[11]`
+is preset to the target map), which kept the gate suite green around the gap.
+Fixed by threading the clock into `load_map` and calling
+`save_game(g, 3, clock)`; the `full_run_reaches_the_loader` gate graduated
+from a should-panic into a positive proof (the autosave stamp + state 6).
+
+**Lesson:** a boundary's MESSAGE is a claim that needs the same descriptor
+discipline as a port — before trusting "unmodeled", resolve the obf call
+target against the ledger; a same-letter overload can hide an already-ported
+callee behind a stale label. Sweep the remaining boundary messages for call
+targets that the ledger now names.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

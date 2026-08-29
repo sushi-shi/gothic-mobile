@@ -5227,21 +5227,25 @@ pub(crate) fn rebuild_occupancy_region(g: &mut Game, i2: i32, i3: i32, i4: i32, 
 }
 
 /// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The guard, the
-/// `w[11] != map` transition, the progress/`w[11]` writes, and the `a.a()`/`a.q()`
-/// world/table resets are ported and RUNTIME-LIVE; the pack read and the two
-/// post-build enqueues are the surviving boundaries. The driver call
-/// ([`build_level`]) has a production caller.
-pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32) {
+/// `w[11] != map` transition (with its slot-3 AUTOSAVE, G-28), the progress/`w[11]`
+/// writes, and the `a.a()`/`a.q()` world/table resets are ported and RUNTIME-LIVE;
+/// the pack read and the two post-build enqueues are the surviving boundaries. The
+/// driver call ([`build_level`]) has a production caller. The clock feeds the
+/// autosave's timestamp (D9).
+pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn Clock) {
     // if ((short)(c.w[12] & 0xFFFF)) <= 0 return;
     if ((g.canvas.player_state[12] & 0xFFFF) as i16) <= 0 {
         return;
     }
-    // if (c.w[11] != n) { if (n == 14) c.w[0] = 2031633; c.m133e(3); }
+    // if (c.w[11] != n) { if (n == 14) c.w[0] = 2031633; c.e(3) (save_game, pop); }
     if g.canvas.player_state[11] != n {
         if n == 14 {
             g.canvas.player_state[0] = 2031633;
         }
-        load_map_enter_loading_state(g);
+        // The MAP-TRANSITION AUTOSAVE into slot 3 (`c.e:(I)Z` save_game, result
+        // popped). Previously a boundary mislabeled "enter-loading state" (G-28) —
+        // the callee has been ported since the save-wire increment.
+        let _ = crate::campaign_save::save_game(g, 3, clock);
     }
     reset_world_nav_caches(g); // a.a()
     unload_world(g); // a.q()
@@ -5286,11 +5290,6 @@ fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32) {
 /// the unported sim, and [`read_placement_blobs`] already parses the blob bytes
 /// byte-exactly, so this collapses to a no-op (D28).
 fn rebuild_blob_events(_g: &mut Game) {}
-
-/// `load_map` boundary: `c.m133e(3)` enters the loading state (the `c` state machine).
-fn load_map_enter_loading_state(_g: &mut Game) {
-    boundary!("load_map: c.m133e(3) enter-loading state (c state machine)")
-}
 
 /// `a.a:()V` — reset the World's tile-navigation / collision scratch caches
 /// (`f72a`/`f73b`/`f74e`/`w`/`f75a`/`f76b`/`f91j`/`f92i`/`f93m`/`f94g`). Every
@@ -5574,20 +5573,29 @@ mod tests {
         class_init_all(&mut g);
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 0; // low short 0 <= 0
-        load_map(&mut g, 3, 10, 20); // must not panic
+        load_map(&mut g, 3, 10, 20, &gothic_jvm::VirtualClock::new(0)); // must not panic
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn load_map_past_the_guard_hits_the_c_boundary() {
+    fn load_map_transition_writes_the_slot_3_autosave() {
         // R3 control: a positive slot-12 low short proves the guard has teeth —
-        // with the map slot (w[11]=0) differing from the requested map (3),
-        // execution proceeds into the enter-loading-state (c.m133e) boundary.
+        // with the map slot (w[11]=0) differing from the requested map (3), the
+        // transition arm runs the slot-3 AUTOSAVE (`c.e(3)` save_game, G-28: it
+        // was mislabeled an "enter-loading state" boundary) before the world
+        // teardown and the (missing-"d") pack read, which fails soft.
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
-        load_map(&mut g, 3, 10, 20);
+        load_map(&mut g, 3, 10, 20, &gothic_jvm::VirtualClock::new(777));
+        assert_eq!(
+            g.canvas.save_time_slot3, 777,
+            "the map transition stamps the slot-3 autosave timestamp"
+        );
+        assert_eq!(
+            g.canvas.player_state[11], 3,
+            "the map slot advances after the save"
+        );
     }
 
     /// A minimal 4×4 world with one `0x100` (def_r) object linked at tile (1, 2).
@@ -5798,7 +5806,7 @@ mod tests {
         g.canvas.region_music_track = 1;
         assert!(!g.shell.resources.contains_key("d"));
 
-        load_map(&mut g, 3, 10, 20); // must not panic (missing "d" swallowed)
+        load_map(&mut g, 3, 10, 20, &gothic_jvm::VirtualClock::new(0)); // must not panic (missing "d" swallowed)
 
         // The reset ran: dims cleared, the seeded table cleared, region music = 3.
         assert_eq!(g.world.dim0, -1);
