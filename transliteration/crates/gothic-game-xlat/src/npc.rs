@@ -564,12 +564,13 @@ pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
     // if (s2 != (short)((q[i2][20] & 0xFFFF0000) >> 16)) — the link changed.
     let prev_link = ((g.canvas.npc_entities[i2][20] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
     if s2 != prev_link {
-        // if (i5 >= 0) q[i2][29] = k(i[i5]);  — the weapon attack-range read (boundary).
-        if g.canvas.npc_entities[i2][14] >= 0 {
-            boundary!(
-                "acquire_target weapon range: q[i2][29] = k(i[col14]) — the `c.i`/`f113e` \
-                 weapon-def tables are unmodeled (increment 16)"
-            )
+        // if (i5 >= 0) q[i2][29] = k(i[i5]);  — the worn-weapon attack-range read.
+        // RETIRED collapse (batch 5): `c.i` = placement_category_0 and `c.k` =
+        // weapon_range are both modeled.
+        let i5 = g.canvas.npc_entities[i2][14];
+        if i5 >= 0 {
+            let wrow = g.canvas.placement_category_0[i5 as usize].clone();
+            g.canvas.npc_entities[i2][29] = weapon_range(g, Some(&wrow));
         }
         g.canvas.npc_entities[i2][26] = 0x0015_0000;
         g.canvas.npc_entities[i2][13] &= -32769; // clear 0x8000

@@ -4109,9 +4109,25 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return true;
     }
 
-    /** {@code c.a:(I[I)Z} — {@code can_target}: the AI link is still valid/visible. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(I[I)Z} — {@code can_target}: is the AI link from creature
+     * {@code index} to {@code target} still engageable. The player target
+     * ({@code col3 & 0x10}) holds while this creature is not fleeing and the
+     * player is alive; a creature target ({@code col3 & 0x20}) holds unless it
+     * is dead ({@code col13 & 2}) or hidden ({@code col3 & 0x10000}), and then
+     * only if at least one side is not fleeing. Anything else: no.
+     */
     public static boolean can_target(int index, int[] target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I[I)Z");
+        if ((target[3] & 0x10) != 0) {
+            return (npc_entities[index][13] & 0x80) == 0 && (short) (player_state[12] & 0xFFFF) > 0;
+        }
+        if ((target[3] & 0x20) != 0) {
+            if ((target[13] & 2) != 0 || (target[3] & 0x10000) != 0) {
+                return false;
+            }
+            return (npc_entities[index][13] & 0x80) == 0 || (target[13] & 0x80) == 0;
+        }
+        return false;
     }
 
     /** {@code c.a:(IIZ)I} — {@code attack_decision}. NOT YET RECOVERED. */
@@ -4129,9 +4145,91 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)V");
     }
 
-    /** {@code c.b:(IZ)V} — {@code acquire_target}. NOT YET RECOVERED. */
-    public static void acquire_target(int index, boolean passive) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IZ)V");
+    /**
+     * {@code c.b:(IZ)V} — {@code acquire_target}: scan for a combat target within
+     * the def's aggro radius ({@code def[11] * 4096}): the player first (for a
+     * non-counted creature that is not fleeing), then — with {@code scan_pack} —
+     * the hostile/pack-flagged creatures of another faction, or (a counted or
+     * fleeing creature) any non-counted creature. Stores the winner's combat tile
+     * in col 22 and its entity id in col 20's low half ({@code 0xFFFF} = none);
+     * when the link CHANGED (vs col 20's high half) it rearms the weapon attack
+     * range (col 29 from the worn col-14 item) and the col-26 anim timer.
+     */
+    public static void acquire_target(int index, boolean scan_pack) {
+        int[] def = npc_defs[npc_entities[index][11]];
+        long range = def[11] * 4096;
+        short found = -1;
+        dist_scratch_v[0] = npc_entities[index][4];
+        dist_scratch_v[1] = npc_entities[index][5];
+        if ((npc_entities[index][13] & 0x80) == 0 && !entity_def_type_is_hostile(index)) {
+            dist_scratch_y[0] = player_state[4];
+            dist_scratch_y[1] = player_state[5];
+            long d = dist_sq(dist_scratch_v, dist_scratch_y);
+            if (d <= range * range && (short) (player_state[12] & 0xFFFF) > 0) {
+                npc_entities[index][22] = entity_combat_tile(player_state);
+                found = (short) (player_state[2] & 0xFFFF);
+            }
+        }
+        if (scan_pack && (npc_entities[index][13] & 0x80) == 0) {
+            for (int i = 0; i < npc_entities.length; ++i) {
+                if (i == index
+                        || (npc_defs[npc_entities[i][11]][13] & 8) == 0
+                                && !entity_def_type_is_hostile(i)
+                        || (short) (npc_defs[npc_entities[i][11]][1] & 0xFFFF)
+                                        == (short) (def[1] & 0xFFFF)
+                                && (npc_entities[index][13] & 0x80) == 0) {
+                    continue;
+                }
+                dist_scratch_y[0] = npc_entities[i][4];
+                dist_scratch_y[1] = npc_entities[i][5];
+                long d = dist_sq(dist_scratch_v, dist_scratch_y);
+                if (d > range * range || !can_target(index, npc_entities[i])) {
+                    continue;
+                }
+                npc_entities[index][22] = entity_combat_tile(npc_entities[i]);
+                found = (short) (npc_entities[i][2] & 0xFFFF);
+                break;
+            }
+        } else if (entity_def_type_is_hostile(index) || (npc_entities[index][13] & 0x80) != 0) {
+            for (int i = 0; i < npc_entities.length; ++i) {
+                if (i == index || entity_def_type_is_hostile(i)) {
+                    continue;
+                }
+                dist_scratch_y[0] = npc_entities[i][4];
+                dist_scratch_y[1] = npc_entities[i][5];
+                long d = dist_sq(dist_scratch_v, dist_scratch_y);
+                if (d > range * range || !can_target(index, npc_entities[i])) {
+                    continue;
+                }
+                npc_entities[index][22] = entity_combat_tile(npc_entities[i]);
+                found = (short) (npc_entities[i][2] & 0xFFFF);
+                break;
+            }
+        }
+        if (found >= 0) {
+            int[] unsettle = npc_entities[index];
+            unsettle[13] = unsettle[13] & 0xFFFFFDFF;
+            int[] link = npc_entities[index];
+            link[20] = link[20] & 0xFFFF0000;
+            int[] link2 = npc_entities[index];
+            link2[20] = link2[20] | (short) found & 0xFFFF;
+        } else {
+            int[] none = npc_entities[index];
+            none[20] = none[20] & 0xFFFF0000;
+            int[] none2 = npc_entities[index];
+            none2[20] = none2[20] | 0xFFFF;
+            int[] unflag = npc_entities[index];
+            unflag[13] = unflag[13] & 0xFFFF7FFF;
+        }
+        if (found != (short) ((npc_entities[index][20] & 0xFFFF0000) >> 16)) {
+            int slot = npc_entities[index][14];
+            if (slot >= 0) {
+                npc_entities[index][29] = weapon_range(placement_category_0[slot]);
+            }
+            npc_entities[index][26] = 0x150000;
+            int[] rearm = npc_entities[index];
+            rearm[13] = rearm[13] & 0xFFFF7FFF;
+        }
     }
 
     /** {@code c.a:(IIIIZZ)Z} — {@code can_occupy_tile}. NOT YET RECOVERED. */

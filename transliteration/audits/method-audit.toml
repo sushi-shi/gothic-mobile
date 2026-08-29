@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 133
-semantic_reviewed_body_count = 133
+reviewed_body_count = 135
+semantic_reviewed_body_count = 135
 semantic_reviewed_helper_count = 0
 total_field_count = 261
 semantic_reviewed_field_count = 230
@@ -3335,4 +3335,52 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:handle_entity_death", ast_sha256 = "5e21acd13db2bcc3017f782cdf2972c461a30f1796ee1cdbaa4a285dc641d394" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(I[I)Z"
+java_item = "can_target(int,int[])"
+original_code_sha256 = "436345eaa67357bd32f2929904e241ede0540194da60c274779dc724af574048"
+java_ast_sha256 = "7d9914fce96d10f6708a30885bfe7666f2796897f479b990885484468ba4ffed"
+classification = "adapted"
+reason = "The AI-link validity predicate, crosswalked against the bytecode: a player target (col3 & 0x10) holds while the holder is not fleeing (col13 & 0x80) and the player HP low short is positive; a creature target (col3 & 0x20) fails dead (col13 & 2) or hidden (col3 & 0x10000), else holds when either side is not fleeing; anything else is false. The Rust folds the creature arm's inner dead/hidden early-return into the if-condition by De Morgan (the three-way &&) - a pure restructure paired inside the creature operation."
+semantic_status = "crosswalked"
+java_node_count = 89
+rust_node_counts = [96]
+operation = [
+  { semantic = "the method block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "the player-target arm (not fleeing && player alive)", java_node_ranges = [[1, 33]], rust_node_ranges = [{ target = 0, start = 1, end = 41 }] },
+  { semantic = "the creature-target arm (the dead/hidden guard folded into the condition, De Morgan)", java_node_ranges = [[34, 86]], rust_node_ranges = [{ target = 0, start = 42, end = 94 }] },
+  { semantic = "the fall-through false", java_node_ranges = [[87, 88]], rust_node_ranges = [{ target = 0, start = 95, end = 95 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:can_target", ast_sha256 = "deb587d7e6c884da305123e2f64c3a63aa083bc3809f8f695b95495b018757e3" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(IZ)V"
+java_item = "acquire_target(int,boolean)"
+original_code_sha256 = "b6ac02cd7bae9c87e7e75b1213d80ce21d79a3a6b347519f4cbc53881e73bbad"
+java_ast_sha256 = "94b72430aa23fec9211ae21eba06a0da70a32ac6d3257d6e9b1e3fa3b06dbbcc"
+classification = "adapted"
+reason = "The target-acquisition scan, crosswalked against the bytecode: the aggro radius is the INT product def[11]*4096 widened to long and squared long; the player arm runs for a non-counted, non-fleeing creature; with scan_pack the pack sweep targets hostile/pack-flagged (def13 & 8) creatures of another faction (can_target-gated, first hit breaks), else a counted-or-fleeing creature sweeps the non-counted ones; the winner's combat tile lands in col22 and its id in col20 low (0xFFFF none, clearing the flee-settle 0x200 on a hit / the 0x8000 flag on a miss); a CHANGED link (vs col20 high) rearms col29 from the worn col-14 item's weapon_range over placement_category_0 (the batch-5 retirement of the increment-16 boundary - c.i and c.k are both modeled) and resets the col26 anim timer. The Java dist_scratch_v/y global writes pair against the Rust's local position arrays (the recorded D6 scratch-vector thread collapse); the Rust hoists range_sq once where Java multiplies at each compare."
+semantic_status = "crosswalked"
+java_node_count = 578
+rust_node_counts = [731]
+operation = [
+  { semantic = "the locals: the def row, the widened aggro radius, the none link, the self scratch position (D6: globals in Java, locals in Rust)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] },
+  { semantic = "the player scan (not fleeing, not counted; alive + in radius -> col22/found)", java_node_ranges = [[44, 124]], rust_node_ranges = [{ target = 0, start = 74, end = 182 }] },
+  { semantic = "the pack sweep (scan_pack && not fleeing): skip self / non-hostile-non-flag8 / same-faction, first can_target hit breaks", java_node_ranges = [[125, 284]], rust_node_ranges = [{ target = 0, start = 183, end = 397 }] },
+  { semantic = "the counted/fleeing sweep over non-counted creatures", java_node_ranges = [[285, 395]], rust_node_ranges = [{ target = 0, start = 398, end = 546 }] },
+  { semantic = "the link store (found: clear 0x200, col20 low = id) / clear (col20 low = 0xFFFF, clear 0x8000)", java_node_ranges = [[396, 508]], rust_node_ranges = [{ target = 0, start = 547, end = 629 }] },
+  { semantic = "the changed-link rearm: col29 = weapon_range(placement_category_0[col14]) when worn, col26 = 0x150000, clear 0x8000", java_node_ranges = [[509, 577]], rust_node_ranges = [{ target = 0, start = 630, end = 730 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:acquire_target", ast_sha256 = "451166ccdaab563aa356cd2d48a58752ac34dd30af494ab1551638a819081dc0" },
 ]
