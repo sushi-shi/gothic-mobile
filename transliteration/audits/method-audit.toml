@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 191
-semantic_reviewed_body_count = 191
+reviewed_body_count = 193
+semantic_reviewed_body_count = 193
 semantic_reviewed_helper_count = 1
 total_field_count = 304
 semantic_reviewed_field_count = 255
@@ -2294,10 +2294,10 @@ java_item = "menu_layout(short)"
 original_code_sha256 = "12db1ae6be94679fbc87560431d5684aa325bd24ab73d4e28ee953be0736dbe9"
 java_ast_sha256 = "4354ae09291fff7b60a67041e5d5fd7d7ac8a4f7b3e844c1ca80e125d8e7ff23"
 classification = "adapted"
-reason = "The per-menu layout pass, crosswalked against the bytecode: the three-way panel geometry (a full-screen framed menu when the first row is type 6 with field-3 1 - every dimension a sprite_meta ratio around menu_header_height(true); the main menu id 0 and the titled sub-menu both on the fixed 17-pixel margin, the sub-menu adding the font-2 line and the type-2 scroll strip via set_scroll_region_bounds), the shared region-0/1 set_scroll_region writes, the 26-way content-builder tableswitch (1..26, most falling to the shared exit), and the reset_font_offsets tail returning the keep-selection flag (set by the inventory 19 and dialogue 21 builders). The ported arms (18's flag clear, 19's build_inventory_menu + keep, 24's build_item_detail_page, the 23/25 flag ORs) pair node for node; the batch-6 save-slot pair (cases 1/14) and quest pair (25/26) are ported; the four remaining builders are recovered one-sided calls against the loud Rust boundary macros. The overload discipline from G-17 applied: case 21 calls f:(I)I (build_dialogue_menu, result popped) while case 24 calls f:(I)V (build_item_detail_page) - two f overloads the CFR prints identically."
+reason = "The per-menu layout pass, crosswalked against the bytecode: the three-way panel geometry (a full-screen framed menu when the first row is type 6 with field-3 1 - every dimension a sprite_meta ratio around menu_header_height(true); the main menu id 0 and the titled sub-menu both on the fixed 17-pixel margin, the sub-menu adding the font-2 line and the type-2 scroll strip via set_scroll_region_bounds), the shared region-0/1 set_scroll_region writes, the 26-way content-builder tableswitch (1..26, most falling to the shared exit), and the reset_font_offsets tail returning the keep-selection flag (set by the inventory 19 and dialogue 21 builders). The ported arms (18's flag clear, 19's build_inventory_menu + keep, 24's build_item_detail_page, the 23/25 flag ORs) pair node for node; batch 6 ports the save-slot pair (1/14), the quest pair (25/26), and the info pair (20/22); only the 21 container list and the 23 stats page remain loud. The overload discipline from G-17 applied: case 21 calls f:(I)I (build_dialogue_menu, result popped) while case 24 calls f:(I)V (build_item_detail_page) - two f overloads the CFR prints identically."
 semantic_status = "crosswalked"
 java_node_count = 451
-rust_node_counts = [662]
+rust_node_counts = [676]
 operation = [
   { semantic = "the row-type/field reads and the keep-selection default", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
   { semantic = "branch A - the full-screen framed panel from the sprite_meta ratios and menu_header_height", java_node_ranges = [[24, 157]], rust_node_ranges = [{ target = 0, start = 27, end = 256 }] },
@@ -2307,22 +2307,22 @@ operation = [
   { semantic = "case 1 - build_boot_menu (batch 6: the save/load slot pair ported)", java_node_ranges = [[344, 351]], rust_node_ranges = [{ target = 0, start = 565, end = 573 }] },
   { semantic = "case 14 - build_ingame_menu (batch 6: the save-game row + the save/load pair ported)", java_node_ranges = [[431, 438]], rust_node_ranges = [{ target = 0, start = 574, end = 582 }] },
   { semantic = "case 19 - build_inventory_menu, keep-selection", java_node_ranges = [[352, 362]], rust_node_ranges = [{ target = 0, start = 591, end = 601 }] },
-  { semantic = "case 23's stats flag (menu_flags |= 8)", java_node_ranges = [[391, 397]], rust_node_ranges = [{ target = 0, start = 608, end = 615 }] },
-  { semantic = "case 24 - build_item_detail_page", java_node_ranges = [[403, 410]], rust_node_ranges = [{ target = 0, start = 618, end = 626 }] },
-  { semantic = "case 25 - the quest flag (menu_flags |= 4) + build_quest_menu (batch 6)", java_node_ranges = [[411, 422]], rust_node_ranges = [{ target = 0, start = 627, end = 643 }] },
-  { semantic = "case 26 - build_quest_detail_menu (batch 6)", java_node_ranges = [[423, 430]], rust_node_ranges = [{ target = 0, start = 644, end = 652 }] },
+  { semantic = "case 20 - build_item_info_menu (batch 6)", java_node_ranges = [[383, 390]], rust_node_ranges = [{ target = 0, start = 602, end = 610 }] },
+  { semantic = "case 22 - build_entity_info_menu (batch 6)", java_node_ranges = [[375, 382]], rust_node_ranges = [{ target = 0, start = 613, end = 621 }] },
+  { semantic = "case 23's stats flag (menu_flags |= 8)", java_node_ranges = [[391, 397]], rust_node_ranges = [{ target = 0, start = 622, end = 629 }] },
+  { semantic = "case 24 - build_item_detail_page", java_node_ranges = [[403, 410]], rust_node_ranges = [{ target = 0, start = 632, end = 640 }] },
+  { semantic = "case 25 - the quest flag (menu_flags |= 4) + build_quest_menu (batch 6)", java_node_ranges = [[411, 422]], rust_node_ranges = [{ target = 0, start = 641, end = 657 }] },
+  { semantic = "case 26 - build_quest_detail_menu (batch 6)", java_node_ranges = [[423, 430]], rust_node_ranges = [{ target = 0, start = 658, end = 666 }] },
   { semantic = "case 18 - clear the menu flags", java_node_ranges = [[439, 445]], rust_node_ranges = [{ target = 0, start = 583, end = 590 }] },
-  { semantic = "the reset_font_offsets tail and the keep-selection return", java_node_ranges = [[446, 450]], rust_node_ranges = [{ target = 0, start = 655, end = 661 }] },
+  { semantic = "the reset_font_offsets tail and the keep-selection return", java_node_ranges = [[446, 450]], rust_node_ranges = [{ target = 0, start = 669, end = 675 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[363, 374]], reason = "case 21 - build_dialogue_menu (f:(I)I, result popped) + keep-selection - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[375, 382]], reason = "case 22 - the entity-info builder (n:(I)V) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[383, 390]], reason = "case 20 - the item-info builder (p:(I)V) - recovered; a Rust boundary." },
   { side = "java", java_node_ranges = [[398, 402]], reason = "case 23's build_stats_page call - recovered; the Rust arm ends in the boundary macro." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 602, end = 603 }, { target = 0, start = 604, end = 605 }, { target = 0, start = 606, end = 607 }, { target = 0, start = 616, end = 617 }, { target = 0, start = 653, end = 654 }], reason = "the loud boundary! macros for the four still-unported content builders (20/21/22/23-stats) plus the explicit empty wildcard rendering the tableswitch's fall-to-exit cases (G-12 visible nodes)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 611, end = 612 }, { target = 0, start = 630, end = 631 }, { target = 0, start = 667, end = 668 }], reason = "the loud boundary! macros for the two still-unported content builders (21 container, 23 stats) plus the explicit empty wildcard rendering the tableswitch's fall-to-exit cases (G-12 visible nodes)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_layout", ast_sha256 = "c895a799c0becee2d0570b12a55e0a063993ac8309907ee22198e954b0395fb3" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_layout", ast_sha256 = "9e0e76b974daba9acdedf3ca082e96549da5e8b35c43fd9ee89743f117d9e4f7" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -4560,4 +4560,44 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:build_quickslot_name", ast_sha256 = "1432142cd0b6f333c7c6fcab2d97dd514942748038efb35f89a61d29e23cdf1d" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "p"
+java_descriptor = "(I)V"
+java_item = "build_item_info_menu(int)"
+original_code_sha256 = "775804746d7403c7aa7714209e897a82d6239992ccf812d55b06df313496a1e6"
+java_ast_sha256 = "0d47825dc4fccca3b22adb83dfeab5f0fd7af006e15efb30a9e3fd79921e3e68"
+classification = "adapted"
+reason = "The menu-20 item-action builder (batch 6), crosswalked against the bytecode: the title from the subject row's display name, tabs off; the first action row seeds EQUIP (217/14/109/40) and flips to UNEQUIP (222) when the selected slot matches the worn weapon/armor/rune-pair-or-44/spell/ammo player slots (w[42]/w[41]/w[43] both halves + w[44]/w[45] by category), stays 217 for the plain categories, or - a consumable/spell - blanks for category 5 or an unusable def_r (col 3 == 0) else USE (251); the second row blanks for spells/ammo/map 0, shows the shop-context 223-or-248/22 pair under the shop flag (v & 1, the 223 pick on a dead-or-noncreature interaction target - the Rust guards ai >= 0 where Java would AIOOBE on -1, a recorded leniency), else DROP 226/13; the third row blanks for armor/spells/the shop flag/an unusable consumable, else 246/15/109/47. The short-circuit order of every def_r read matches (no read for the categories that never reach it)."
+semantic_status = "crosswalked"
+java_node_count = 417
+rust_node_counts = [548]
+operation = [
+  { semantic = "the title/tabs, the equipped/usable/shop predicates, and the three action-row builds", java_node_ranges = [[0, 416]], rust_node_ranges = [{ target = 0, start = 0, end = 547 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_item_info_menu", ast_sha256 = "2cd881d5a02a36b055d454aee69da84c7ca417b61ccc9bbb0bb6b96c529894c4" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "n"
+java_descriptor = "(I)V"
+java_item = "build_entity_info_menu(int)"
+original_code_sha256 = "04d4434bc3595dfbf8482865f485c8a5fc7466e77ec057aa5e0d27eb6a3604c9"
+java_ast_sha256 = "1acdc52ca77c559512d3e28e1d4f5736ea08980c0ba62681a6514c7a273fbe89"
+classification = "adapted"
+reason = "The menu-22 interaction-menu builder (batch 6), crosswalked against the bytecode: the title from the snapshotted subject row's display name (HG.b = info_subject_item), tabs off, and the row-4/7 action pair toggled by the interaction target - a non-creature or dead creature offers 250/43, a live one 218/45."
+semantic_status = "crosswalked"
+java_node_count = 72
+rust_node_counts = [104]
+operation = [
+  { semantic = "the title/tabs and the target-toggled action pair", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 103 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_entity_info_menu", ast_sha256 = "ef18e9cbabb91c99d4655ba13b96815002b633fd56514d3315667adac6bd314e" },
 ]

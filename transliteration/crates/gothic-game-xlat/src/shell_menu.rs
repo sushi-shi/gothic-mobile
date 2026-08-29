@@ -303,6 +303,120 @@ fn build_ingame_menu(g: &mut Game, i2: usize) {
     set_menu_entry(g, i2, 16, 36, 38); // a(sArr, 16, 36, 38)
 }
 
+/// `HG.n:(I)V` — `build_entity_info_menu` (menu 22): the interaction menu — the
+/// title from the snapshotted subject row's display name, tabs off, and the
+/// row-4/7 action pair toggled by the interaction target: a non-creature or a
+/// dead creature offers 250/43 (loot/inspect), a live one 218/45 (talk).
+fn build_entity_info_menu(g: &mut Game, i2: usize) {
+    let subject = g.shell.info_subject_item.clone().unwrap_or_default();
+    g.shell.info_title = entity_display_name(g, &subject); // f26d = a.m50a(f32b)
+    g.shell.screen_tabs_visible = false; // f27d = false
+    let ai = g.canvas.interaction_target_id as usize;
+    let target = crate::world::entity_row(g, g.world.entities[ai]).clone();
+    let row = &mut g.shell.menus[i2];
+    if (target[3] & 32) == 0 || (target[13] & 2) != 0 {
+        row[4] = 250;
+        row[7] = 43;
+    } else {
+        row[4] = 218;
+        row[7] = 45;
+    }
+}
+
+/// `HG.p:(I)V` — `build_item_info_menu` (menu 20): the inventory-item action
+/// menu — the title from the subject row, tabs off; the first action row (4..7)
+/// is EQUIP (217/14/109/40), flipping to UNEQUIP (222) when the selected slot is
+/// the worn weapon/armor/rune/spell/ammo slot, staying 217 for the plain
+/// categories, or — a consumable/spell (category 2/5) — USE (251) gated on the
+/// def_r usability column (else the row blanks); the second row (12..15) blanks
+/// for spells/ammo or off-map, shows the shop-context 223/248+22 pair under the
+/// shop flag (v & 1), else DROP 226/13; the third row (16..19) blanks for
+/// armor/spells, the shop flag, or an unusable consumable, else 246/15.
+fn build_item_info_menu(g: &mut Game, i2: usize) {
+    let subject = g.shell.info_subject_item.clone().unwrap_or_default();
+    g.shell.info_title = entity_display_name(g, &subject); // f26d = a.m50a(f32b)
+    g.shell.screen_tabs_visible = false; // f27d = false
+    let f35a = g.shell.inventory_category;
+    let f36c = g.shell.selected_item_ref;
+    let w = &g.canvas.player_state;
+    let equipped = (f35a == 0 && f36c == w[42])
+        || (f35a == 1 && f36c == w[41])
+        || (f35a == 3
+            && (f36c == (w[43] & 0xFFFF) as i16 as i32
+                || f36c == ((w[43] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                || f36c == w[44]))
+        || (f35a == 4 && f36c == w[45]);
+    // if (f35a == 5 || c.r[f32b[4]][3] == 0) — the USE row blanks for a spell
+    // category (5) or an unusable consumable (def_r col 3 == 0).
+    let use_blanks = if f35a == 2 || f35a == 5 {
+        f35a == 5 || g.canvas.def_r[subject[4] as usize][3] == 0
+    } else {
+        false
+    };
+    let unusable2 = f35a == 2 && g.canvas.def_r[subject[4] as usize][3] == 0;
+    let v1 = (g.shell.menu_flags & 1) != 0;
+    let map0 = g.canvas.player_state[11] == 0;
+    let ai_target_dead = {
+        let ai = g.canvas.interaction_target_id;
+        if ai >= 0 {
+            let t = crate::world::entity_row(g, g.world.entities[ai as usize]);
+            (t[3] & 32) == 0 || (t[13] & 2) != 0
+        } else {
+            true
+        }
+    };
+    let row = &mut g.shell.menus[i2];
+    row[4] = 217;
+    row[5] = 14;
+    row[6] = 109;
+    row[7] = 40;
+    if equipped {
+        row[4] = 222;
+    } else if f35a != 2 && f35a != 5 {
+        row[4] = 217;
+    } else if f35a == 2 || f35a == 5 {
+        if use_blanks {
+            row[4] = -1;
+            row[5] = -1;
+            row[6] = 4;
+            row[7] = -1;
+        } else {
+            row[4] = 251;
+        }
+    }
+    if f35a == 5 || f35a == 4 || map0 {
+        row[12] = -1;
+        row[13] = -1;
+        row[14] = 4;
+        row[15] = -1;
+    } else if v1 {
+        if ai_target_dead {
+            row[12] = 223;
+        } else {
+            row[12] = 248;
+        }
+        row[13] = 22;
+        row[14] = 109;
+        row[15] = 44;
+    } else {
+        row[12] = 226;
+        row[13] = 13;
+        row[14] = 109;
+        row[15] = 44;
+    }
+    if f35a == 1 || f35a == 5 || v1 || unusable2 {
+        row[16] = -1;
+        row[17] = -1;
+        row[18] = 4;
+        row[19] = -1;
+        return;
+    }
+    row[16] = 246;
+    row[17] = 15;
+    row[18] = 109;
+    row[19] = 47;
+}
+
 /// `HG.k:(I)V` — `build_quest_menu` (menu 25): title the screen from the quest
 /// tab (`244 + (h - 1)`), set the header sprite 126 and the tabs visible, clear
 /// every quest's col-3 row cursor, count the tab's quests (col-0 low == the tab)
@@ -961,9 +1075,9 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
             build_inventory_menu(g); // b()
             z2 = true; // istore 4 (the boolean return) = 1
         }
-        20 => boundary!("menu_layout case 20: p content builder"),
+        20 => build_item_info_menu(g, s2 as usize), // p(s2)
         21 => boundary!("menu_layout case 21: m16f content builder"),
-        22 => boundary!("menu_layout case 22: n content builder"),
+        22 => build_entity_info_menu(g, s2 as usize), // n(s2)
         23 => {
             g.shell.menu_flags |= 8; // v |= 8
             boundary!("menu_layout case 23: i content builder")

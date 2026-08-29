@@ -2592,7 +2592,69 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * (behavioral name). NOT YET RECOVERED.
      */
     public static void build_item_info_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.p:(I)V");
+        short[] rows = menus[menu_id];
+        info_title = World.entity_display_name(info_subject_item);
+        screen_tabs_visible = false;
+        rows[4] = 217;
+        rows[5] = 14;
+        rows[6] = 109;
+        rows[7] = 40;
+        if ((inventory_category == 0 && selected_item_ref == GameCanvas.player_state[42])
+                || (inventory_category == 1 && selected_item_ref == GameCanvas.player_state[41])
+                || (inventory_category == 3
+                        && (selected_item_ref == (short) (GameCanvas.player_state[43] & 0xFFFF)
+                                || selected_item_ref
+                                        == (short) ((GameCanvas.player_state[43] & 0xFFFF0000) >> 16)
+                                || selected_item_ref == GameCanvas.player_state[44]))
+                || (inventory_category == 4 && selected_item_ref == GameCanvas.player_state[45])) {
+            rows[4] = 222;
+        } else if (inventory_category != 2 && inventory_category != 5) {
+            rows[4] = 217;
+        } else if (inventory_category == 2 || inventory_category == 5) {
+            if (inventory_category == 5 || GameCanvas.def_r[info_subject_item[4]][3] == 0) {
+                rows[4] = -1;
+                rows[5] = -1;
+                rows[6] = 4;
+                rows[7] = -1;
+            } else {
+                rows[4] = 251;
+            }
+        }
+        if (inventory_category == 5 || inventory_category == 4 || GameCanvas.player_state[11] == 0) {
+            rows[12] = -1;
+            rows[13] = -1;
+            rows[14] = 4;
+            rows[15] = -1;
+        } else if ((menu_flags & 1) != 0) {
+            if ((World.entities[GameCanvas.interaction_target_id][3] & 0x20) == 0
+                    || (World.entities[GameCanvas.interaction_target_id][13] & 2) != 0) {
+                rows[12] = 223;
+            } else {
+                rows[12] = 248;
+            }
+            rows[13] = 22;
+            rows[14] = 109;
+            rows[15] = 44;
+        } else {
+            rows[12] = 226;
+            rows[13] = 13;
+            rows[14] = 109;
+            rows[15] = 44;
+        }
+        if (inventory_category == 1
+                || inventory_category == 5
+                || (menu_flags & 1) != 0
+                || (inventory_category == 2 && GameCanvas.def_r[info_subject_item[4]][3] == 0)) {
+            rows[16] = -1;
+            rows[17] = -1;
+            rows[18] = 4;
+            rows[19] = -1;
+            return;
+        }
+        rows[16] = 246;
+        rows[17] = 15;
+        rows[18] = 109;
+        rows[19] = 47;
     }
 
     /**
@@ -2600,7 +2662,17 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * (behavioral name). NOT YET RECOVERED.
      */
     public static void build_entity_info_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:(I)V");
+        short[] rows = menus[menu_id];
+        info_title = World.entity_display_name(info_subject_item);
+        screen_tabs_visible = false;
+        if ((World.entities[GameCanvas.interaction_target_id][3] & 0x20) == 0
+                || (World.entities[GameCanvas.interaction_target_id][13] & 2) != 0) {
+            rows[4] = 250;
+            rows[7] = 43;
+        } else {
+            rows[4] = 218;
+            rows[7] = 45;
+        }
     }
 
     /**

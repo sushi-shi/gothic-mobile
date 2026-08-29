@@ -492,6 +492,18 @@ confidence = "medium"
 
 # --- methods: MIDlet lifecycle ---------------------------------------------
 [[classes.HG.method]]
+obf = "n"
+descriptor = "(I)V"
+semantic = "build_entity_info_menu"
+evidence = "jadx HG.n(int): the menu-22 content builder - info_title from entity_display_name(HG.b, the interaction snapshot), tabs off, and rows 4/7 toggled by the interaction target's creature/dead flags (250/43 dead-or-noncreature vs 218/45 live creature). Dispatched by menu_layout case 22."
+confidence = "high"
+[[classes.HG.method]]
+obf = "p"
+descriptor = "(I)V"
+semantic = "build_item_info_menu"
+evidence = "jadx HG.p(int): the menu-20 content builder - the equip/use/drop rows toggled by the inventory category (f35a), the selected slot vs the worn w[41..45] slots, the def_r usability gate, and the shop flag (v & 1). Dispatched by menu_layout case 20."
+confidence = "high"
+[[classes.HG.method]]
 obf = "o"
 descriptor = "(I)V"
 semantic = "build_quest_detail_menu"
