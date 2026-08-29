@@ -1,0 +1,26 @@
+# Route: boot -- reach the main menu on both runtimes and shoot it.
+#
+# Boot differs between the two runtimes, by construction of the port host:
+#   * FreeJ2ME-Plus runs the real MIDlet -- an "Activate sound?" prompt, then a
+#     splash, then the main menu. SOFT1 answers the prompt (Yes).
+#   * gothic-linux's GameHost boots straight to the interactive main menu
+#     (game_state 5). SOFT1 on THAT menu activates the selected row (New Game),
+#     so the prompt-dismissal keystroke must NOT be replayed to the port.
+#
+# `port=skip` marks the emulator-only boot preamble: the port skips it (it is
+# already at the menu), the emulator runs it. Both reach the same settled main
+# menu, which is the first shared `shot`. This is the single declared boot-path
+# deviation; every keystroke after the first shot is shared by both runtimes.
+#
+# Cost: a few seconds of emulator wall clock.
+
+# Let the emulator reach the interactive sound prompt (ready ~8 s in); the port
+# settles its first menu paint.
+wait 8000 frames=3
+
+# Emulator-only: answer the sound prompt (Yes -> splash -> menu).
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+
+# Let the splash transition to the menu on the emulator; the port is already there.
+wait 6000 frames=3
+shot main-menu-start layer=2d

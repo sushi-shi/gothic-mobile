@@ -3,6 +3,7 @@
 //! (`main.rs`) is a thin CLI over this; the R3 smoke test drives [`host::GameHost`]
 //! directly, with no display.
 
+pub mod capture;
 pub mod frame;
 pub mod host;
 pub mod jar;

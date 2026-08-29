@@ -917,3 +917,75 @@ placeholder-cleanup (`delete_save_slot`) still runs only after the store
 interaction completes, and `read_save_record` still returns bytes even when
 the close would have failed. If a real MIDP RMS backend ever replaces the
 model, these erased nodes are the checklist of behavior to restore.
+
+---
+
+# Frame-oracle findings
+
+A second, independent oracle now exists beside the AST crosswalk: the **live
+java-me frame oracle** (`just java-me-frames`, `docs/ORACLE.md`). It drives the
+original bytecode under FreeJ2ME-Plus and this transliteration through the *same*
+route scripts and compares the resulting frames pixel-for-pixel (Gothic 3 is pure
+2D, so every differing pixel is a real behavioural difference). It catches
+integration/frame-level divergences the per-body crosswalk cannot: cumulative
+state, boot-path and screen-flow differences, and exact composited pixels.
+
+These findings are numbered in the same `G-` series but are surfaced by the frame
+oracle rather than the crosswalk, and — unlike G-1..G-34 — they are **open**: the
+divergent code lives in `gothic-game-xlat`, owned by the transliteration lane, so
+they are logged here with the root cause located for that lane to fix. The oracle
+records each in `tools/transliteration/java-me/agreement.toml` so a fix shows up
+as an improvement that must be reviewed and re-ratcheted.
+
+## G-35 — the main-menu list is drawn over the logo header (the "Help" row is obscured, not missing) — OPEN
+
+**What the oracle shows.** On the settled main menu the emulator draws the five
+rows — Start / Settings / Help / About / Quit — as a clean list in the LOWER half
+of the screen, below the framed Gothic-3 logo. The port draws the same five rows
+starting near the TOP of the screen, on top of the logo, so the upper rows overlap
+the logo art and "Help" is visually lost in it (route `00-boot`/`01-main-menu`,
+~8000 px differ over a 240×320 frame).
+
+**Root located (verified).** It is a vertical-layout divergence, NOT a missing
+row. A host-side probe of the port at the settled menu reads `current_menu_id = 0`,
+`menu_row_count = 5` (Help IS in the model) and `menu_layout_y = 29`: the list
+baseline is placed at y=29, high over the logo, instead of below it. The menu
+Y-origin is computed in `menu_layout` (`HG.a:(S)Z`, `shell_menu.rs`) from sprite
+metadata (the main-menu arm is `A = 20 + sprite_meta[1750] + sprite_meta[1486]`,
+the full-screen-framed arm `A = menu_header_height(true) + 3`). The port lands in
+the short-header arm and the emulator does not — so either the branch predicate
+(`menus[0][2]==6 && menus[0][3]==1`, from the `/a` master-data menu table) or the
+`menu_header_height`/sprite-metadata inputs to that computation differ between the
+two runtimes. Resolving which requires reading the emulator's own `menu_layout_y`
+(the reference driver would need a menu-state probe, as stalker's does).
+
+**Why it matters / lesson.** A frame that "drops a row" is not evidence a row was
+dropped: the model here is complete and the divergence is pure geometry. When the
+oracle shows content shifted or occluded, read the layout ORIGIN before the item
+list — a single wrong Y-origin (a header height, a sprite dimension, a branch that
+selects the framed-vs-titled layout) relocates every row at once and reads, on a
+glance, like missing content. The layout inputs (sprite metadata, header height,
+the menu-table type/flag that picks the branch) are the checklist.
+
+## G-36 — New Game skips the opening narrative and enters the world directly — OPEN
+
+**What the oracle shows.** Activating the default "Start" row (FIRE) begins a New
+Game on both runtimes, but the original bytecode first plays an OPENING NARRATIVE
+— a framed text page ("Xardas!... Xardas!! Help me!!!") under a "Ghost" speaker
+portrait — before the playable world. The port's New-Game path enters the tile
+world immediately and never shows that narrative (route `02-new-game`; the
+`newgame-opening` label is declared `port=unreachable` so the suite records the
+divergence and would flag it if the port ever produced the narrative frame).
+
+**Root (to locate).** The opening narrative is a distinct game state/mode entered
+on New Game before the world sim; the transliterated New-Game path
+(`menu_action` 31→1 → the level-load task → the in-world state) does not appear to
+enter it. The owning lane should identify the narrative state in the bytecode
+(the state the MIDlet enters between the New-Game menu action and the first world
+frame) and confirm whether the transliteration models it at all.
+
+**Why it matters / lesson.** The crosswalk proves each ported *body* faithful; it
+cannot prove the *sequence of states* the game moves through is complete. A whole
+screen that the original interposes in a flow — an intro, a splash, a confirm —
+can be absent while every individual method still crosswalks green. Screen-flow
+completeness is exactly what a frame oracle driven through real input is for.
