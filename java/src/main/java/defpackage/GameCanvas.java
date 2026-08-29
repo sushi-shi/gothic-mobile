@@ -4410,9 +4410,61 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         scroll_region_table[region * 11 + 10] = (short) pad;
     }
 
-    /** {@code c.l:()V} — {@code init_new_game_player}. NOT YET RECOVERED. */
+    /**
+     * {@code c.l:()V} — {@code init_new_game_player}: the second half of the New-Game
+     * reset. Fill the player record with -1, then stamp the starting-character values
+     * (position, HP/stat packs, base speed, facing, gold, level, the -1 equipment slots,
+     * and the start map {@code player_state[11] = 13}), and clear the six-category
+     * inventory. The duplicate {@code player_state[27] = 0} is the original's (kept).
+     */
     public static void init_new_game_player() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:()V");
+        for (int i = 0; i < player_state.length; i++) {
+            player_state[i] = -1;
+        }
+        player_state[4] = 2048;
+        player_state[5] = 2048;
+        player_state[12] = 3276850;
+        player_state[13] = 1310740;
+        player_state[16] = 1024;
+        player_state[30] = 2;
+        player_state[14] = 1310740;
+        player_state[15] = 983055;
+        player_state[27] = 0;
+        player_state[28] = 0;
+        player_state[27] = 0;
+        player_state[17] = 0;
+        player_state[19] = 0;
+        player_state[20] = 327685;
+        player_state[21] = 327685;
+        player_state[22] = 327685;
+        player_state[23] = 327685;
+        player_state[24] = 0;
+        player_state[25] = 327685;
+        player_state[26] = 327685;
+        player_state[46] = 50;
+        player_state[40] = 0;
+        player_state[47] = 0;
+        player_state[48] = 0;
+        player_state[49] = 0;
+        player_state[50] = 0;
+        player_state[51] = 0;
+        player_state[53] = 0;
+        player_state[54] = 1310770;
+        player_state[41] = -1;
+        player_state[42] = -1;
+        player_state[43] = -1;
+        player_state[44] = -1;
+        player_state[45] = -1;
+        player_state[18] = 1;
+        player_state[11] = 13;
+        player_state[39] = 0;
+        for (int n = 0; n < inventory.length; n++) {
+            for (int i = 0; i < inventory[n].length; i++) {
+                for (int j = 0; j < inventory[n][i].length; j++) {
+                    inventory[n][i][j] = -1;
+                }
+            }
+        }
     }
 
     /**

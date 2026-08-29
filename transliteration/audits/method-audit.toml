@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 421
-semantic_reviewed_body_count = 421
+reviewed_body_count = 422
+semantic_reviewed_body_count = 422
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -133,6 +133,24 @@ rust_node_counts = [107]
 operation = [{ semantic = "reallocate the player record, the six-category inventory at its per-category widths, the progress and quest tables, and null the eight per-level bitmask tables", java_node_ranges = [[0, 131]], rust_node_ranges = [{ target = 0, start = 0, end = 106 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_core_arrays", ast_sha256 = "9113640255d1b2e17db5f427cd51596ce1f89920056fcd77da5f2636e56a20da" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "l"
+java_descriptor = "()V"
+java_item = "init_new_game_player()"
+original_code_sha256 = "0d4c564a977e18c0c86d07777ccda196388ba56f21d36b91c014f129d542264b"
+java_ast_sha256 = "0af2b5ccbd3dbe60ea11b373020d7b09f05444a5b1fc9bf45077ee3218c0c7bb"
+classification = "adapted"
+reason = "The New-Game character stat reset (c.l, menu_action case 1's second half), reviewed store-for-store against the bytecode: fill player_state with -1, then the ~34 constant stat stores in bytecode order (position [4]/[5]=2048; the packed HP/stat words [12]=3276850, [13]/[14]=1310740, [15]=983055, [20..23]/[25]/[26]=327685, [54]=1310770; base speed [16]=1024; facing [30]=2; gold [46]=50; the zeroed counters; the -1 equipment slots [41..45]; level [18]=1; start map [11]=13; [39]=0) - including the duplicate player_state[27]=0 (the original's, kept) - then the three-nested inventory clear a[n][i][j] = -1. A faithful 1:1 transcription; confirming crosswalk."
+semantic_status = "crosswalked"
+java_node_count = 297
+rust_node_counts = [270]
+operation = [{ semantic = "fill the player record with -1, stamp every starting-character constant in bytecode order, and clear the six-category inventory", java_node_ranges = [[0, 296]], rust_node_ranges = [{ target = 0, start = 0, end = 269 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:init_new_game_player", ast_sha256 = "3dde8bc9e98fa46c1e5fb183545fbc7601ee3c70360029140ece371394756a60" },
 ]
 
 # ===========================================================================
