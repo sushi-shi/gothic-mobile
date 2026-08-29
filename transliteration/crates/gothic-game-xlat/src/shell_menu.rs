@@ -2145,6 +2145,47 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             g.shell.screen_stack.push(g.shell.menu_selected_index); // f42a.push(f41j)
             set_menu_state(g, 24); // m27g(24)
         }
+        // case 40 — open the SAVE menu (15) directly (batch 6).
+        40 => set_menu_state(g, 15),
+        // case 21 — the container-row DETAIL open (batch 6): resolve the row's masked
+        // entity into info_subject_item, stamp shop_row_B, push the frame, screen 22.
+        21 => {
+            let subject = (g.shell.menus[g.shell.current_menu_id as usize]
+                [((g.shell.menu_selected_index * 4) + 3) as usize]
+                & 0x7FFF) as i32; // rows[j*4+3] & 32767
+            g.shell.info_subject_item =
+                Some(crate::world::entity_row(g, g.world.entities[subject as usize]).clone()); // HG.b = a.d[subject]
+            g.shell.shop_row_b = g.shell.menu_selected_index - 1; // HG.B = HG.j - 1
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            set_menu_state(g, 22);
+        }
+        // case 12 — the inventory-row DETAIL open (batch 6): resolve the row into
+        // selected_item_ref / info_subject_item, push the frame, screen 20.
+        12 => {
+            g.shell.selected_item_ref = (g.shell.menus[g.shell.current_menu_id as usize]
+                [((g.shell.menu_selected_index * 4) + 3) as usize]
+                & 0x7FFF) as i32; // HG.c = rows[j*4+3] & 32767
+            let cat = g.shell.inventory_category as usize;
+            let iref = g.shell.selected_item_ref as usize;
+            g.shell.info_subject_item = Some(g.canvas.inventory[cat][iref].clone()); // HG.b
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            set_menu_state(g, 20);
+        }
+        // case 28 — the quest-detail open (batch 6): find the quest_table row whose
+        // display index (col 3) is the selection, push the frame, screen 26.
+        28 => {
+            for quest in 0..g.canvas.quest_table.len() {
+                if g.canvas.quest_table[quest][3] == g.shell.menu_selected_index {
+                    g.shell.quest_detail_row = quest as i32; // HG.C
+                    break;
+                }
+            }
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            set_menu_state(g, 26);
+        }
         // case 13 — the soft EQUIP-key DROP: MATERIALIZE the selected item into the world at
         // the player over the ONE inventory owner. The stackable (`0x100`) branch opens the
         // quantity-spinner prompt ([`crate::canvas::show_quantity_box`], confirm arm 26); the
