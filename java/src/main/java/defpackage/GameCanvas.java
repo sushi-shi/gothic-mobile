@@ -5416,9 +5416,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.l:(I)Z} — {@code load_sprite_frame_default}. NOT YET RECOVERED. */
+    /**
+     * {@code c.l:(I)Z} — {@code load_sprite_frame_default}: load sprite {@code sprite}'s
+     * default (frame 0) via {@link #load_sprite_frame}, returning its availability.
+     */
     public static boolean load_sprite_frame_default(int sprite) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:(I)Z");
+        return load_sprite_frame(sprite, 0);
     }
 
     /** {@code c.b:(III)Z} — {@code zsort_try_insert}. NOT YET RECOVERED. */
