@@ -403,6 +403,28 @@ widening. Fixed to `build_menu_strings`; `menu_layout`'s recovery pinned the
 `build_item_detail_page`) split the same way. The canonical reconstruction
 is subject to the same descriptor discipline as the port.
 
+## G-18 — the stack-count separator is `"x "` — the port dropped the space
+
+**Node discrepancy.** Both stack-count prefixes — the inventory item row
+(`HG.a:(G,S,ZII)I`, constant `#461`) and the interaction tooltip
+(`c.c:(II)V`, constant `#793`) — append the two-character string `"x "`
+(x + SPACE): retail renders `5x Arrows`. The Rust used a bare `"x"` in both
+places (`5xArrows`). Invisible in javap's comment column (`// String x`
+prints identically for both pool entries — the trailing space is trimmed);
+only decoding the raw CONSTANT_Utf8 length disambiguates (`HG`'s pool holds
+BOTH `"x"` and `"x "`; the used one is `"x "`).
+
+**Fix.** Both format strings carry the space; regression test
+`probe_tooltip_stack_prefix_keeps_the_retail_space` locks the tooltip
+prefix.
+
+**Lesson.** *String constants must be verified from the raw constant pool,
+not from javap's echo* — javap and some decompilers trim or fold
+trailing/invisible characters, and a one-character text divergence is
+exactly the kind of drift a pixel diff of a font-rendered label will not
+catch either. When a class pool holds near-identical string constants,
+resolve the ldc INDEX, not the printed text.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

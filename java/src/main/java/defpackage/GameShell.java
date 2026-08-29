@@ -1252,6 +1252,18 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
     public static boolean screen_tabs_visible;
 
+    /** {@code HG.b:Ljava/util/Vector;} — the item-detail screen's value column. */
+    public static java.util.Vector info_values;
+
+    /** {@code HG.b:I} (int) — the highlighted value-line cursor (-1 none). */
+    public static int info_value_cursor = -1;
+
+    /** {@code HG.g:Z} — paint emitted a label row this frame (arms the up-scroll cursors). */
+    public static boolean paint_row_emitted;
+
+    /** {@code HG.d:I} (int) — the last label row paint actually drew. */
+    public static int paint_last_drawn_row;
+
     /** {@code HG.e:Z} — whether a campaign is in progress (enables Continue/Save). */
     public static boolean game_in_progress;
 
@@ -1310,9 +1322,374 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.D:I} — the paint's up-scroll marker row (-1 none). */
     public static int paint_scroll_marker_row = -1;
 
-    /** {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.a:(Ljava/lang/String;)V}-family — {@code paint_title_label}
+     * ({@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V},
+     * behavioral name): the type-1 titled label painter. NOT YET RECOVERED.
+     */
+    public static void paint_title_label(
+            javax.microedition.lcdui.Graphics graphics, String label) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I} —
+     * the type-106/107 icon-grid item painter (behavioral name). NOT YET RECOVERED.
+     */
+    public static int paint_icon_grid_item(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            int y,
+            int arg,
+            int column,
+            boolean selected) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I");
+    }
+
+    /**
+     * {@code HG.a:(III)V} — {@code scroll_to_selected}: nudge the scroll
+     * baseline so the row starting at {@code top} with {@code height} fits the
+     * panel window, snapping to the top when the row is the menu's default
+     * selection.
+     */
+    public static void scroll_to_selected(int top, int height, int row) {
+        int delta;
+        int bottom = top + height;
+        int limit = menu_layout_y + menu_layout_h;
+        if (bottom > limit) {
+            delta = bottom - limit;
+            menu_scroll_baseline -= delta;
+        } else if (top < menu_layout_y) {
+            delta = menu_layout_y - top;
+            menu_scroll_baseline += delta;
+        }
+        delta = default_menu_index(current_menu_id);
+        if (row == delta) {
+            menu_scroll_baseline = menu_layout_y;
+        }
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}:
+     * the whole menu-screen painter. The pause overlay short-circuits; ids
+     * &lt;= 17 draw the framed background first; then every row paints by
+     * kind — list blocks (50), item rows (105), scrolled list blocks (103/104,
+     * arming the up-scroll cursors), detail blocks (108), titled labels (1),
+     * icon-grid items (106/107), shortcut rows (109), status bars (5), the
+     * framed-overlay chrome (6), and the label/radio default (102 shares the
+     * default arm) which culls to the panel window and arms the down-scroll
+     * cursors — before the 19/21 separator line and the footer.
+     */
     public static void paint_menu(javax.microedition.lcdui.Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(Graphics)V");
+        if (GameCanvas.paused) {
+            GameCanvas.paint_pause_overlay(graphics);
+            return;
+        }
+        if (current_menu_id == -1) {
+            return;
+        }
+        if (current_menu_id <= 17) {
+            paint_menu_background(graphics);
+        }
+        short[] rows = menus[current_menu_id];
+        int pen_y = menu_scroll_baseline;
+        int content_block = 0;
+        int radio_ordinal = 0;
+        int icon_column = 0;
+        paint_can_scroll_down = false;
+        paint_can_scroll_up = false;
+        boolean drew_list = false;
+        paint_row_emitted = false;
+        paint_first_hidden_row = -1;
+        paint_scroll_marker_row = -1;
+        for (int row = 0; row < menu_row_count; ++row) {
+            String label = null;
+            short kind = rows[(row << 2) + 2];
+            if (kind < 0) {
+                continue;
+            }
+            label = menu_item_strings != null && menu_item_strings[row] != null
+                    ? menu_item_strings[row]
+                    : "null";
+            boolean unused = false;
+            graphics.setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+            switch (kind) {
+                case 50: {
+                    String[] lines = menu_list_content[content_block];
+                    ++content_block;
+                    int block_h = paint_list_block(graphics, lines, pen_y);
+                    pen_y += block_h;
+                    continue;
+                }
+                case 105: {
+                    boolean selected = row == menu_selected_index;
+                    int item = rows[(row << 2) + 3];
+                    int row_h = paint_item_row(graphics, label, selected, pen_y, item);
+                    pen_y += row_h;
+                    continue;
+                }
+                case 103:
+                case 104: {
+                    int list_selection;
+                    String[] lines = menu_list_content[content_block];
+                    ++content_block;
+                    int style = (byte) (rows[(row << 2) + 3] & 0xFF);
+                    int block_h = paint_scroll_list_block(null, lines, pen_y, -1, style);
+                    int block_bottom = pen_y + block_h;
+                    int window_bottom = menu_layout_y + menu_layout_h;
+                    if (block_bottom > menu_layout_y && pen_y < window_bottom) {
+                        list_selection = rows[(row << 2) + 3] >> 8 & 0xFF;
+                        paint_scroll_list_block(graphics, lines, pen_y, list_selection, style);
+                        drew_list = true;
+                        if (paint_row_emitted && paint_last_drawn_row < menu_selected_index) {
+                            paint_can_scroll_up = true;
+                            paint_scroll_marker_row = row;
+                        }
+                    }
+                    pen_y += block_h;
+                    continue;
+                }
+                case 108: {
+                    int block_h = paint_detail_lines(graphics, pen_y);
+                    pen_y += block_h;
+                    continue;
+                }
+                case 1: {
+                    paint_title_label(graphics, label);
+                    continue;
+                }
+                case 106:
+                case 107: {
+                    boolean selected = row == menu_selected_index;
+                    int arg = rows[(row << 2) + 3];
+                    pen_y += paint_icon_grid_item(graphics, label, pen_y, arg, icon_column, selected);
+                    ++icon_column;
+                    continue;
+                }
+                case 109: {
+                    boolean selected = row == menu_selected_index;
+                    int arg = rows[(row << 2) + 3];
+                    pen_y += paint_shortcut_row(graphics, label, arg, pen_y, selected);
+                    continue;
+                }
+                case 102:
+                default: {
+                    boolean selected = row == menu_selected_index;
+                    int row_h = 0;
+                    row_h = kind == 102
+                            ? paint_radio_row(null, label, pen_y, selected, radio_ordinal)
+                            : paint_menu_item(null, label, pen_y, selected);
+                    paint_row_emitted = true;
+                    int row_bottom = pen_y + row_h;
+                    int window_bottom = menu_layout_y + menu_layout_h;
+                    if (row_bottom > menu_layout_y && pen_y < window_bottom || selected) {
+                        if (kind == 102) {
+                            paint_radio_row(graphics, label, pen_y, selected, radio_ordinal);
+                            ++radio_ordinal;
+                        } else {
+                            paint_menu_item(graphics, label, pen_y, selected);
+                        }
+                        if (drew_list && row > menu_selected_index) {
+                            paint_can_scroll_down = true;
+                            if (paint_first_hidden_row < 0) {
+                                paint_first_hidden_row = row;
+                            }
+                        }
+                        paint_row_emitted = true;
+                        paint_last_drawn_row = row;
+                    } else if (kind == 102) {
+                        ++radio_ordinal;
+                    }
+                    pen_y += row_h;
+                    continue;
+                }
+                case 5: {
+                    short arg = rows[(row << 2) + 3];
+                    GameCanvas.paint_status_bars(graphics, arg);
+                    continue;
+                }
+                case 6: {
+                    short flags = rows[(row << 2) + 3];
+                    boolean framed = (flags & 2) == 2 || (flags & 1) == 1;
+                    boolean top = (flags & 4) == 4 || (flags & 1) == 1;
+                    boolean bottom = (flags & 8) == 8 || (flags & 1) == 1;
+                    if (!framed) {
+                        continue;
+                    }
+                    GameCanvas.paint_screen_chrome(
+                            graphics, top, bottom, true, GameCanvas.screen_header_sprite);
+                    if ((menu_flags & 1) == 0) {
+                        continue;
+                    }
+                    graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+                    graphics.setColor(GameCanvas.color_palette[5]);
+                    int strip_x = GameCanvas.sprite_meta[1518] + GameCanvas.sprite_meta[1386] - 1 + 7;
+                    int strip_w = GameCanvas.screen_width - strip_x - 1 - 7;
+                    int strip_h = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF) + 5 + 5;
+                    int strip_y = GameCanvas.screen_height
+                            - strip_h
+                            - (GameCanvas.sprite_meta[1387] - strip_h >> 1)
+                            - GameCanvas.sprite_meta[1607];
+                    GameCanvas.set_scroll_region_bounds(
+                            10, strip_x + 4, strip_y + 4, strip_w - 8, strip_h - 8, 156);
+                    GameCanvas.draw_text_line(
+                            localized_text(406) + localized_text(309), 10, 2, graphics);
+                }
+                case 2:
+                case 3:
+                case 4:
+            }
+        }
+        if (current_menu_id == 19 || current_menu_id == 21) {
+            graphics.setColor(GameCanvas.color_palette[5]);
+            graphics.drawLine(
+                    menu_layout_x,
+                    menu_layout_y,
+                    menu_layout_x + menu_layout_w - 1,
+                    menu_layout_y);
+        }
+        paint_menu_footer(graphics);
+    }
+
+    /**
+     * {@code HG.b:(Ljavax/microedition/lcdui/Graphics;)V} —
+     * {@code paint_menu_background}: the framed menu backdrop — the full-screen
+     * fill, the triple border, the corner sprites, the main menu's logo (id 0)
+     * or the sub-menu's title bar, and the content panel with its frame
+     * sprites.
+     */
+    public static void paint_menu_background(javax.microedition.lcdui.Graphics graphics) {
+        graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        graphics.setColor(GameCanvas.color_palette[8]);
+        graphics.fillRect(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        int corner_w = GameCanvas.sprite_meta[1738] / GameCanvas.sprite_meta[1743];
+        boolean unused = false;
+        int frame_w = GameCanvas.screen_width - 10;
+        int frame_h = GameCanvas.screen_height - 10;
+        int center_x = 0;
+        int frame_y = 5;
+        if (current_menu_id != 0) {
+            frame_y = GameCanvas.sprite_meta[1728] >> 1;
+            frame_h = GameCanvas.screen_height - frame_y - 5;
+        }
+        graphics.setColor(GameCanvas.color_palette[3]);
+        graphics.drawRect(7, frame_y + 2, frame_w - 3, frame_h - 3);
+        graphics.setColor(GameCanvas.color_palette[6]);
+        graphics.drawRect(6, frame_y + 1, frame_w - 3, frame_h - 3);
+        graphics.setColor(GameCanvas.color_palette[5]);
+        graphics.drawRect(5, frame_y, frame_w - 3, frame_h - 3);
+        GameCanvas.draw_sprite_frame(5, frame_y, 158, 0, graphics);
+        GameCanvas.draw_sprite_frame(5 + frame_w - corner_w, frame_y, 158, 1, graphics);
+        frame_y += 3;
+        if (current_menu_id == 0) {
+            GameCanvas.draw_sprite_frame(
+                    GameCanvas.screen_width >> 1, frame_y += 5, 159, 0, graphics);
+            frame_y += GameCanvas.sprite_meta[1750] + 5;
+        } else {
+            frame_y = 6 + GameCanvas.sprite_meta[1728];
+            frame_h = GameCanvas.screen_height - 10;
+            frame_w = GameCanvas.screen_width - 26;
+            GameCanvas.draw_sprite_frame(GameCanvas.screen_width >> 1, 3, 157, 0, graphics);
+            graphics.setColor(GameCanvas.color_palette[4]);
+            int title_h = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF) + 5;
+            graphics.fillRect(13, frame_y, frame_w, title_h);
+            graphics.setColor(GameCanvas.color_palette[6]);
+            graphics.drawRect(13, frame_y, frame_w, title_h);
+            graphics.drawRect(14, frame_y + 1, frame_w - 1, title_h - 1);
+            graphics.setColor(GameCanvas.color_palette[5]);
+            graphics.drawRect(13, frame_y, frame_w - 1, title_h - 1);
+            frame_y += title_h - 1;
+        }
+        frame_w = GameCanvas.screen_width - 26;
+        graphics.setColor(GameCanvas.color_palette[3]);
+        graphics.fillRect(
+                13, frame_y, frame_w, frame_h -= frame_y + GameCanvas.sprite_meta[1486] + 3);
+        graphics.setColor(GameCanvas.color_palette[6]);
+        graphics.drawRect(13, frame_y, frame_w, frame_h);
+        graphics.drawRect(14, frame_y + 1, frame_w - 1, frame_h - 1);
+        graphics.setColor(GameCanvas.color_palette[5]);
+        graphics.drawRect(13, frame_y, frame_w - 1, frame_h - 1);
+        GameCanvas.draw_sprite_frame(13, frame_y, 152, 0, graphics);
+        GameCanvas.draw_sprite_frame_transformed(13 + frame_w, frame_y, 152, 0, 0, 2, graphics);
+        center_x = GameCanvas.screen_width >> 1;
+        GameCanvas.draw_sprite_frame(center_x, frame_y += frame_h, 152, 0, graphics);
+        GameCanvas.draw_sprite_frame_transformed(center_x, frame_y, 152, 0, 0, 2, graphics);
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)I} —
+     * {@code paint_menu_footer}: the two soft-key hint sprites (overridden by
+     * the type-2/type-3 action-override rows, suppressed for override 35 or a
+     * scroll-content selection) and the up/down scroll arrows when content
+     * extends past the panel.
+     */
+    public static int paint_menu_footer(javax.microedition.lcdui.Graphics graphics) {
+        graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        if (graphics != null) {
+            int kind;
+            int anchor_y;
+            boolean draw_left = false;
+            boolean draw_right = false;
+            int left_frame = 0;
+            int right_frame = 2;
+            int left_sprite = 135;
+            int right_sprite = 135;
+            if (hud_overlay_active) {
+                anchor_y = menu_selected_index;
+                short[] rows = menus[current_menu_id];
+                if (anchor_y >= 0) {
+                    kind = rows[(anchor_y << 2) + 2];
+                    draw_left = kind != 103 && kind != 104 && kind != 108;
+                }
+                boolean has_stack = draw_right = screen_stack.size() > 0;
+                if (menu_row3_f3 >= 0) {
+                    left_frame = menu_row3_f3;
+                    left_sprite = menu_row3_f0;
+                    draw_left = true;
+                }
+                if (menu_row2_f3 >= 0) {
+                    right_frame = menu_row2_f3;
+                    right_sprite = menu_row2_f0;
+                    draw_right = true;
+                }
+                if (menu_row2_f1 == 35) {
+                    draw_right = false;
+                }
+                if (menu_row3_f1 == 35) {
+                    draw_left = false;
+                }
+            }
+            int inset = 0;
+            if (current_menu_id <= 17) {
+                inset = 10 + (GameCanvas.sprite_meta[left_sprite * 11 + 0]
+                        / GameCanvas.sprite_meta[left_sprite * 11 + 5] >> 1);
+                anchor_y = GameCanvas.screen_height - 10;
+            } else {
+                anchor_y = GameCanvas.screen_height;
+                inset = GameCanvas.sprite_meta[1606] >> 1;
+            }
+            if (draw_left) {
+                GameCanvas.draw_sprite_frame(inset, anchor_y, left_sprite, left_frame, graphics);
+            }
+            if (draw_right) {
+                GameCanvas.draw_sprite_frame(
+                        GameCanvas.screen_width - inset, anchor_y, right_sprite, right_frame, graphics);
+            }
+            anchor_y = menu_layout_y + menu_layout_h + 2;
+            kind = GameCanvas.sprite_meta[1639] / GameCanvas.sprite_meta[1644];
+            int scrolled = menu_scroll_baseline - menu_layout_y;
+            if (scrolled < 0) {
+                GameCanvas.draw_sprite_frame(
+                        (GameCanvas.screen_width >> 1) - kind, anchor_y, 149, 0, graphics);
+            }
+            if (scrolled > menu_layout_h - menu_total_height) {
+                GameCanvas.draw_sprite_frame(
+                        GameCanvas.screen_width >> 1, anchor_y, 149, 1, graphics);
+            }
+        }
+        return 0;
     }
 
     /** {@code HG.C:I} — the quest row whose detail screen (menu 26) is open. */
@@ -2145,17 +2522,42 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
 
     /**
      * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZ)I} —
-     * {@code paint_menu_item}. NOT YET RECOVERED.
+     * {@code paint_menu_item}: one 100/101 label row at running-y {@code y}.
+     * A selected row gets the highlight bar, its scroll region, the label, and
+     * the scroll nudge; an unselected VISIBLE row gets its region and label; a
+     * null graphics or label just measures the height.
      */
     public static int paint_menu_item(
             javax.microedition.lcdui.Graphics graphics, String label, int y, boolean selected) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZ)I");
+        byte line = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            graphics.setFont(GameCanvas.fonts[2]);
+            if (selected) {
+                graphics.setColor(GameCanvas.color_palette[10]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 2);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(1, menu_layout_x, y, menu_layout_w, line, 284);
+                GameCanvas.draw_text_line(label, 1, 2, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(0, menu_layout_x, y, menu_layout_w, line, 284);
+                GameCanvas.draw_text_line(label, 0, 2, graphics);
+            }
+        }
+        return height;
     }
 
     /**
      * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;ZII)I} —
-     * {@code paint_item_row}. NOT YET RECOVERED.
+     * {@code paint_item_row}: one type-105 inventory/character item row at
+     * running-y {@code y} for the packed item reference {@code item} (bit
+     * 0x8000 dims a not-yet-usable item). The name and icon resolve from the
+     * inventory (menu 19) or the master entity list (menu 21); the equipped
+     * weapon/off-hand/ammo/spell slots light the highlight colors; a stack
+     * (category 2, count &gt; 1) prefixes {@code "<n>x "}. A null graphics or
+     * label just measures.
      */
     public static int paint_item_row(
             javax.microedition.lcdui.Graphics graphics,
@@ -2163,17 +2565,132 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             boolean selected,
             int y,
             int item) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;ZII)I");
+        byte line = (byte) (GameCanvas.font_metrics[1] >> 16 & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            boolean dimmed = (item & 0x8000) != 0;
+            item &= 32767;
+            int unselected_fill = GameCanvas.color_palette[9];
+            int selected_fill = GameCanvas.color_palette[10];
+            int icon_frame = 0;
+            int icon_w = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655];
+            int icon_h = GameCanvas.sprite_meta[1651] / GameCanvas.sprite_meta[1656];
+            if (current_menu_id == 19) {
+                label = World.entity_display_name(GameCanvas.inventory[inventory_category][item]);
+                int[] descriptor =
+                        GameCanvas.entity_descriptor(GameCanvas.inventory[inventory_category][item]);
+                icon_frame = descriptor[2];
+                if (inventory_category == 0 && item == GameCanvas.player_state[42]) {
+                    unselected_fill = GameCanvas.color_palette[11];
+                    selected_fill = GameCanvas.color_palette[12];
+                } else if (inventory_category == 2
+                        && GameCanvas.inventory[inventory_category][item][6] > 1) {
+                    label = GameCanvas.inventory[inventory_category][item][6] + "x " + label;
+                } else if (inventory_category == 1 && item == GameCanvas.player_state[41]) {
+                    unselected_fill = GameCanvas.color_palette[11];
+                    selected_fill = GameCanvas.color_palette[12];
+                } else if (inventory_category == 4 && item == GameCanvas.player_state[45]) {
+                    unselected_fill = GameCanvas.color_palette[11];
+                    selected_fill = GameCanvas.color_palette[12];
+                } else if (inventory_category == 3) {
+                    if (descriptor[10] == 1 && GameCanvas.player_state[44] == item) {
+                        unselected_fill = GameCanvas.color_palette[11];
+                        selected_fill = GameCanvas.color_palette[12];
+                    } else if (descriptor[10] == 0
+                            && ((short) (GameCanvas.player_state[43] & 0xFFFF) == item
+                                    || (short) ((GameCanvas.player_state[43] & 0xFFFF0000) >> 16)
+                                            == item)) {
+                        unselected_fill = GameCanvas.color_palette[11];
+                        selected_fill = GameCanvas.color_palette[12];
+                    }
+                }
+            } else if (current_menu_id == 21) {
+                label = World.entity_display_name(World.entities[item]);
+                icon_frame = GameCanvas.entity_descriptor(World.entities[item])[2];
+                if ((World.entities[item][3] & 0x100) != 0 && World.entities[item][6] > 1) {
+                    label = World.entities[item][6] + "x " + label;
+                }
+            }
+            graphics.setFont(GameCanvas.fonts[1]);
+            if (selected) {
+                graphics.setColor(selected_fill);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                int icon_y = (line + 5 - icon_h >> 1) + 1;
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + icon_y, 150, icon_frame, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        1,
+                        menu_layout_x + 2 + icon_w + 5,
+                        y + 1,
+                        menu_layout_w - icon_w - 5 - 4,
+                        line + 5,
+                        409);
+                if (dimmed) {
+                    graphics.setColor(GameCanvas.color_palette[16]);
+                }
+                GameCanvas.draw_text_line(label, 1, 1, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(unselected_fill);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                int icon_y = (line + 5 - icon_h >> 1) + 1;
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + icon_y, 150, icon_frame, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        0,
+                        menu_layout_x + 2 + icon_w + 5,
+                        y + 1,
+                        menu_layout_w - icon_w - 5 - 4,
+                        line + 5,
+                        281);
+                if (dimmed) {
+                    graphics.setColor(GameCanvas.color_palette[16]);
+                }
+                GameCanvas.draw_text_line(label, 0, 1, graphics);
+            }
+        }
+        return height;
     }
 
     /**
      * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;I)I} —
-     * {@code paint_detail_lines}. NOT YET RECOVERED.
+     * {@code paint_detail_lines}: the item-detail screen's label/value rows —
+     * {@code info_lines} left-anchored, {@code info_values} right-anchored,
+     * the {@code info_value_cursor} line in the accent color — culled to the
+     * content rect; returns the block height.
      */
     public static int paint_detail_lines(javax.microedition.lcdui.Graphics graphics, int y) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;I)I");
+        int count = info_lines.size();
+        byte line = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+        if (graphics != null) {
+            int pen_y = y + 5;
+            graphics.setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h - 2);
+            graphics.setFont(GameCanvas.fonts[2]);
+            for (int i = 0; i < count; ++i) {
+                if (pen_y >= menu_layout_y + 5 && pen_y + line <= menu_layout_y + menu_layout_h) {
+                    graphics.drawString(
+                            (String) info_lines.elementAt(i),
+                            menu_layout_x + 8 + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) (GameCanvas.font_metrics[2] >> 8 & 0xFF),
+                            20);
+                    if (info_value_cursor == i) {
+                        graphics.setColor(GameCanvas.color_palette[16]);
+                    } else {
+                        graphics.setColor(GameCanvas.color_palette[5]);
+                    }
+                    graphics.drawString(
+                            (String) info_values.elementAt(i),
+                            menu_layout_x + menu_layout_w - 8
+                                    + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) (GameCanvas.font_metrics[2] >> 8 & 0xFF),
+                            24);
+                }
+                pen_y += line;
+            }
+        }
+        return line * count + 5 + 10;
     }
 
     /**

@@ -2792,6 +2792,37 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:[Ljavax/microedition/lcdui/Font;} — the device font per slot. */
     public static javax.microedition.lcdui.Font[] fonts;
 
+    /** {@code c.F:[I} — the color palette read from the {@code /c} pack. */
+    public static int[] color_palette;
+
+    /** {@code c.am:I} — the current screen's header/banner sprite id. */
+    public static int screen_header_sprite;
+
+    /** {@code c.n:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_pause_overlay}. NOT YET RECOVERED. */
+    public static void paint_pause_overlay(Graphics graphics) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.n:(Ljavax/microedition/lcdui/Graphics;)V");
+    }
+
+    /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;ZZZI)V} —
+     * {@code paint_screen_chrome}. NOT YET RECOVERED.
+     */
+    public static void paint_screen_chrome(
+            Graphics graphics, boolean top, boolean bottom, boolean frame, int header_sprite) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.a:(Ljavax/microedition/lcdui/Graphics;ZZZI)V");
+    }
+
+    /**
+     * {@code c.b:(Ljavax/microedition/lcdui/Graphics;I)V} —
+     * {@code paint_status_bars}. NOT YET RECOVERED.
+     */
+    public static void paint_status_bars(Graphics graphics, int arg) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.b:(Ljavax/microedition/lcdui/Graphics;I)V");
+    }
+
     /** {@code c.f:[S} — the scroll-region table: 11 shorts per region (rect, flags, content box, pad). */
     public static short[] scroll_region_table;
 

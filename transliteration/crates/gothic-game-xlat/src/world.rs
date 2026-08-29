@@ -2185,7 +2185,9 @@ pub fn probe_interaction(g: &mut Game, n1: i32, n2: i32) {
         if flags3 & 0x100 != 0 {
             let col6 = entity_row(g, g.world.entities[ai])[6];
             if col6 > 1 {
-                g.canvas.tooltip_text = Some(format!("{}x", col6)); // "Nx"
+                // c's constant #793 is "x " WITH the trailing space (G-18): the
+                // retail tooltip reads "Nx <name>", not "Nx<name>".
+                g.canvas.tooltip_text = Some(format!("{}x ", col6));
             }
         }
         let name_id = obj
@@ -4844,6 +4846,26 @@ mod tests {
         assert!(
             g.canvas.tooltip_text.is_none(),
             "an unchanged probe key must NOT rebuild the tooltip"
+        );
+    }
+
+    #[test]
+    fn probe_tooltip_stack_prefix_keeps_the_retail_space() {
+        // G-18: the count separator is c's constant #793 "x " WITH a trailing
+        // space — the retail tooltip reads "5x <name>", and the port had
+        // rendered "5x<name>".
+        let mut g = world_with_one_def_r_object(7);
+        g.canvas.npc_entities[0][6] = 5; // a stack of 5 (col 6 > 1)
+        g.world.entity_spatial_grid[4][4] = 0;
+        g.canvas.player_state[30] = 0;
+        g.canvas.interaction_target_id = -5;
+
+        probe_interaction(&mut g, 4, 4);
+
+        let tip = g.canvas.tooltip_text.clone().expect("tooltip rebuilt");
+        assert!(
+            tip.starts_with("5x "),
+            "the stack prefix must keep retail's trailing space (got {tip:?})"
         );
     }
 
