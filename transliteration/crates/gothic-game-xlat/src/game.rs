@@ -591,6 +591,11 @@ pub struct Model {
     /// `f196a[slot]` — section 7 payload images: `[sprite][variant]`; the decoded
     /// PNG (`None` = an unfilled/absent variant).
     pub images: Vec<Vec<Option<gothic_me::Image>>>,
+    /// `f191a[slot]` — the DERIVED per-frame Mascot anchor/bbox table
+    /// (`[frame][state][part(17)]` → `runs × 4` shorts `[minX, minY, maxX, maxY]`),
+    /// computed by `load_model`'s tail from the streams/attach/regions and read by
+    /// `mascot_frame_anchor` (`c.a:([IZ)[S`, jadx `m96a`).
+    pub anchors: Vec<Vec<Vec<Vec<i16>>>>,
 }
 
 // ===========================================================================

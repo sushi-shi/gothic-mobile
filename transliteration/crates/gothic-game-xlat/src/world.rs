@@ -7063,6 +7063,7 @@ mod tests {
             tail: Vec::new(),
             regions: Vec::new(),
             images: Vec::new(),
+            anchors: Vec::new(),
         }
     }
 

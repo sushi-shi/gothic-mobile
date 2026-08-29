@@ -5389,10 +5389,10 @@ classification = "adapted"
 reason = "The kind-14 ring step (batch 7): the entity follow (the D6 c.i scratch as locals), then the height - 8192, or a MODEL target's Mascot frame anchor (the unmodeled c.a:([IZ)[S walk - the loud boundary! arm renders it, reached only for a model-entity ring)."
 semantic_status = "crosswalked"
 java_node_count = 102
-rust_node_counts = [109]
-operation = [{ semantic = "the follow and the height resolve with the model-anchor boundary", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 108 }] }]
+rust_node_counts = [138]
+operation = [{ semantic = "the follow and the height resolve with the model-anchor boundary", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 137 }] }]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_ring_effect", ast_sha256 = "bfaa1d864e476ff8499cc567c5150e5601b7b9366cfa104192f69574ab6fb9cc" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_ring_effect", ast_sha256 = "12a623bef57e8bee3e7c8e8ff05ddee83cdcab0b0abd83b6abb96626d8702748" },
 ]
 
 [[body]]
@@ -5497,10 +5497,10 @@ classification = "adapted"
 reason = "The kind-11 rising spawner (batch 7): the height resolve (8192, or a MODEL ref's Mascot anchor - the loud boundary! arm) then the shared seed with col-8 = 512."
 semantic_status = "crosswalked"
 java_node_count = 153
-rust_node_counts = [60]
-operation = [{ semantic = "the height resolve and the row seed", java_node_ranges = [[0, 152]], rust_node_ranges = [{ target = 0, start = 0, end = 59 }] }]
+rust_node_counts = [89]
+operation = [{ semantic = "the height resolve and the row seed", java_node_ranges = [[0, 152]], rust_node_ranges = [{ target = 0, start = 0, end = 88 }] }]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_rising_effect", ast_sha256 = "f33c014be259890f218ecfc2b2a57d838a4eb8dc5d257e6441c1e4b665d63059" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_rising_effect", ast_sha256 = "2bf7732ba5baf41baed9b42a22eb4e5a13f60fdcd6824690bcf0e2183a30ad5c" },
 ]
 
 [[body]]

@@ -3551,8 +3551,8 @@ fn step_levelup_effect(g: &mut Game, i: usize) {
 
 /// `c.a:([I)V` (jadx `m125a`) — `step_ring_effect` (kind 14): the entity
 /// follow, then the height (`col6`): 8192, or a MODEL target's Mascot frame
-/// anchor (`-(m96a(row, true)[1] << 12) / a.i` — the unmodeled `c.a:([IZ)[S`
-/// walk, a recorded boundary reached only for a model-entity ring).
+/// anchor (`-(m96a(row, true)[1] << 12) / a.i` — live since batch 8; a null
+/// anchor NPEs in retail, the `.expect` is the faithful panic).
 fn step_ring_effect(g: &mut Game, i: usize) {
     let r = g.canvas.table_o[i][12];
     if r != -1 {
@@ -3562,9 +3562,9 @@ fn step_ring_effect(g: &mut Game, i: usize) {
         g.canvas.table_o[i][4] = p[0];
         g.canvas.table_o[i][5] = s1.wrapping_add(1);
         let h = if (target[3] & 4) != 0 {
-            boundary!(
-                "step_ring_effect on a MODEL target: the Mascot frame anchor c.a:([IZ)[S (m96a) is unmodeled"
-            )
+            let a = crate::model::mascot_frame_anchor(g, &target, true)
+                .expect("m96a on a flag-4 model row (retail NPEs on null)");
+            gothic_jvm::java_div(-((a[1] as i32).wrapping_shl(12)), g.world.tile_w).unwrap()
         } else {
             8192
         };
@@ -3697,15 +3697,15 @@ pub(crate) fn spawn_falling_effect(g: &mut Game, x: i32, y: i32) {
 }
 
 /// `c.d:(III)V` — `spawn_rising_effect` (kind 11; the wobbling sprite-178
-/// riser): the height starts at 8192 or a MODEL target's Mascot anchor (the
-/// unmodeled `m96a` walk — a recorded boundary for a model-entity target).
+/// riser): the height starts at 8192 or a MODEL target's Mascot anchor
+/// (`-(m96a(row, true)[1] << 12) / a.i` — live since batch 8).
 pub(crate) fn spawn_rising_effect(g: &mut Game, x: i32, y: i32, r: i32) {
     let h = if r != -1 {
         let target = crate::world::entity_row(g, g.world.entities[r as usize]).clone();
         if (target[3] & 4) != 0 {
-            boundary!(
-                "spawn_rising_effect on a MODEL target: the Mascot frame anchor c.a:([IZ)[S (m96a) is unmodeled"
-            )
+            let a = crate::model::mascot_frame_anchor(g, &target, true)
+                .expect("m96a on a flag-4 model row (retail NPEs on null)");
+            gothic_jvm::java_div(-((a[1] as i32).wrapping_shl(12)), g.world.tile_w).unwrap()
         } else {
             8192
         }

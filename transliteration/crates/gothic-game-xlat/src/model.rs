@@ -137,6 +137,53 @@ fn model_is(row: &[i32]) -> i32 {
     ((row[8] & MASK_HI) >> 16) as i16 as i32
 }
 
+/// `c.a: [B` (jadx `f186a`) — the Mascot part-remap the anchor read applies with
+/// `z2`: parts 0-3 remap to 4-7, 4-7 stay (-1), 8-16 remap into 4-7/4. Verbatim
+/// from the recovered `c.<clinit>` literal.
+pub(crate) const F186A: [i8; 17] = [4, 5, 6, 7, -1, -1, -1, -1, 4, 5, 6, 7, 4, 5, 6, 7, 4];
+
+/// `c.a:([IZ)[S` (jadx `m96a`) — `mascot_frame_anchor`: the entity's current
+/// Mascot frame box `[minX, minY, maxX, maxY]` out of the model's derived
+/// `anchors` table. A non-model row (`col3 & 4 == 0`) zeroes the retail out
+/// scratch (`f198a` — a D6 local here) and yields `None`; an unloaded model
+/// slot yields `None`. With `z2` the part remaps through [`F186A`] (a `-1`
+/// keeps the part) and the run index pins to 0. The frame/state indices clamp
+/// to 0 when out of range, exactly as retail. The scratch return collapses to
+/// the owned `[i16; 4]` (D6).
+pub(crate) fn mascot_frame_anchor(g: &Game, row: &[i32], z2: bool) -> Option<[i16; 4]> {
+    if (row[3] & 4) == 0 {
+        return None; // f198a zeroed + null — the scratch is a D6 local
+    }
+    let iq = model_iq(g, row);
+    if iq == -1 {
+        return None;
+    }
+    // f196a[iQ] == null -> null (the collapsed owner).
+    let model = g.canvas.models[iq as usize].as_ref()?;
+    let mut ie = model_ie(row);
+    let is_ = model_is(row);
+    let mut ip = model_ip(row);
+    let mut iu = model_iu(row);
+    if z2 {
+        if F186A[ip as usize] != -1 {
+            ip = F186A[ip as usize] as i32;
+        }
+        iu = 0;
+    }
+    if ie < 0 || ie as usize >= model.anchors.len() {
+        ie = 0;
+    }
+    let mut is2 = is_;
+    if is2 < 0 || is2 as usize >= model.anchors[ie as usize].len() {
+        is2 = 0;
+    }
+    let mut out = [0i16; 4];
+    for (i2, slot) in out.iter_mut().enumerate() {
+        *slot = model.anchors[ie as usize][is2 as usize][ip as usize][(iu as usize) * 4 + i2];
+    }
+    Some(out)
+}
+
 /// `c.b:([II)V` — set the part index `iP` (`col6` low) to `i2`.
 fn set_ip(row: &mut [i32], i2: i32) {
     row[6] &= MASK_HI;
@@ -773,6 +820,67 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
         regions.push(region);
     }
 
+    // The f191a DERIVE (the m97c tail, batch 8): per [frame][state][part], walk the
+    // part stream's runs and box the up-to-four attached sprites' region rects
+    // (regions cols 3..6; a negative stream slot mirrors: i33 = -i33 - 1 flips X
+    // as `-x - w`). An all-empty run leaves the MAX/MIN sentinels, as in retail.
+    let mut anchors: Vec<Vec<Vec<Vec<i16>>>> = Vec::with_capacity(attach.len());
+    for i28 in 0..attach.len() {
+        let mut per_state: Vec<Vec<Vec<i16>>> = Vec::with_capacity(attach[i28].len());
+        #[allow(clippy::needless_range_loop)] // the retail i29 index loop kept verbatim
+        for i29 in 0..attach[i28].len() {
+            let mut per_part: Vec<Vec<i16>> = Vec::with_capacity(17);
+            for i30 in 0..17 {
+                let runs = streams[i28][i30].len() / 5;
+                let mut out = vec![0i16; runs * 4];
+                for i31 in 0..runs {
+                    let mut s4 = i16::MAX;
+                    let mut s5 = i16::MIN;
+                    let mut s6 = i16::MAX;
+                    let mut s7 = i16::MIN;
+                    for i32x in 0..4usize {
+                        let b5 = attach[i28][i29][i30 * 4 + i32x];
+                        let mut i33 = streams[i28][i30][5 * i31 + i32x + 1] as i32;
+                        if b5 != -1 {
+                            let mut z2 = false;
+                            if i33 < 0 {
+                                i33 = i33.wrapping_mul(-1).wrapping_sub(1);
+                                z2 = true;
+                            }
+                            let base = (i33 as usize) * 7;
+                            let mut s8 = regions[b5 as usize][base + 5] as i16;
+                            let s9 = regions[b5 as usize][base + 6] as i16;
+                            let s10 = regions[b5 as usize][base + 3] as i16;
+                            let s11 = regions[b5 as usize][base + 4] as i16;
+                            if z2 {
+                                s8 = (s8.wrapping_mul(-1)).wrapping_sub(s10);
+                            }
+                            if s4 > s8 {
+                                s4 = s8;
+                            }
+                            if s5 < s8.wrapping_add(s10) {
+                                s5 = s8.wrapping_add(s10);
+                            }
+                            if s6 > s9 {
+                                s6 = s9;
+                            }
+                            if s7 < s9.wrapping_add(s11) {
+                                s7 = s9.wrapping_add(s11);
+                            }
+                        }
+                    }
+                    out[i31 * 4] = s4;
+                    out[i31 * 4 + 2] = s5;
+                    out[i31 * 4 + 1] = s6;
+                    out[i31 * 4 + 3] = s7;
+                }
+                per_part.push(out);
+            }
+            per_state.push(per_part);
+        }
+        anchors.push(per_state);
+    }
+
     Some(Model {
         streams,
         attach,
@@ -782,6 +890,7 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
         tail,
         regions,
         images,
+        anchors,
     })
 }
 
@@ -1135,6 +1244,7 @@ mod tests {
             tail: Vec::new(),
             regions,
             images,
+            anchors: Vec::new(),
         }
     }
 
@@ -1171,6 +1281,7 @@ mod tests {
             tail: Vec::new(),
             regions,
             images,
+            anchors: Vec::new(),
         }
     }
 
@@ -1452,6 +1563,7 @@ mod tests {
             tail: Vec::new(),                 // j() == 0 ⇒ chan_b skipped
             regions: vec![vec![0i8, 0, 0, 8, 8, 0, 0]],
             images: vec![vec![Some(Image::from_argb(16, 16, vec![GREEN; 256]))]],
+            anchors: Vec::new(),
         };
 
         let mut g = Game::default();
@@ -1510,5 +1622,82 @@ mod tests {
             "off-model advance reports end-of-cycle (Java `return true`)"
         );
         assert_eq!(row, saved, "off-model advance must not mutate the row");
+    }
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::*;
+    use crate::class_init::class_init_all;
+    use crate::game::{Game, Model};
+
+    fn model_with_anchors() -> Model {
+        // One frame, one state, part 4 carrying one run with the box [3, -20, 11, -4].
+        let mut per_part: Vec<Vec<i16>> = vec![Vec::new(); 17];
+        per_part[4] = vec![3, -20, 11, -4];
+        Model {
+            streams: Vec::new(),
+            attach: Vec::new(),
+            meta: Vec::new(),
+            blobs: Vec::new(),
+            matrices: Vec::new(),
+            tail: Vec::new(),
+            regions: Vec::new(),
+            images: Vec::new(),
+            anchors: vec![vec![per_part]],
+        }
+    }
+
+    #[test]
+    fn mascot_frame_anchor_remaps_clamps_and_pins() {
+        // Batch 8 (m96a): with z2 the part remaps through F186A (0 -> 4) and the
+        // run pins to 0; the out-of-range frame/state clamp to 0; a non-model row
+        // yields None; an unloaded slot yields None.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.models[0] = Some(model_with_anchors());
+        let mut row = vec![0i32; 12];
+        row[3] = 4; // a model entity
+        row[7] = 0; // iU 0 LOW (ignored under z2) | iQ slot 0 HIGH
+        row[8] = 5 | (9 << 16); // iE = 5, iS = 9 — both clamp to 0
+        row[6] = 0; // iP = 0 — remaps to 4 under z2
+        let a = mascot_frame_anchor(&g, &row, true).expect("the anchor resolves");
+        assert_eq!(a, [3, -20, 11, -4], "the remapped part-4 run-0 box");
+
+        let mut plain = row.clone();
+        plain[3] = 0; // not a model entity
+        assert!(mascot_frame_anchor(&g, &plain, true).is_none());
+
+        g.canvas.models[0] = None; // unloaded slot
+        assert!(mascot_frame_anchor(&g, &row, true).is_none());
+    }
+
+    #[test]
+    fn ring_effect_height_uses_the_mascot_anchor_on_a_model_target() {
+        // The kind-14 ring's height for a MODEL target is -(anchor[1] << 12) / a.i
+        // (the batch-8 wire; formerly a boundary).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.models[0] = Some(model_with_anchors());
+        g.world.tile_w = 16;
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[3] = 0x10 | 4; // the player as a model entity
+        g.canvas.player_state[7] = 0; // slot 0, iU 0
+        g.canvas.player_state[8] = 0;
+        g.canvas.player_state[6] = 0; // part 0 -> remap 4
+        g.world.entities = vec![crate::world::PLAYER];
+        crate::world::build_table_o(&mut g);
+        crate::canvas::spawn_ring_effect(&mut g, 100, 200, 0);
+        let h = g
+            .canvas
+            .table_o
+            .iter()
+            .find(|r| r[11] == 14 && (r[3] & 0x10000) == 0)
+            .expect("the ring row spawned")[6];
+        // anchor[1] = -20 -> -((-20) << 12) / 16 = 5120.
+        assert_eq!(h, 5120, "the Mascot-anchor ring height");
     }
 }
