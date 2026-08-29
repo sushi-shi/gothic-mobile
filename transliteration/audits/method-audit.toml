@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 423
-semantic_reviewed_body_count = 423
+reviewed_body_count = 425
+semantic_reviewed_body_count = 425
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -1907,6 +1907,40 @@ rust_node_counts = [314]
 operation = [{ semantic = "recompute the cache tile origin from the camera by floor division, then full-redraw or incrementally repaint the newly-exposed columns and rows", java_node_ranges = [[0, 196]], rust_node_ranges = [{ target = 0, start = 0, end = 313 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:scroll_tile_cache", ast_sha256 = "0f50dea26808d92c0cfa634715dcce8afbe47b014ed1bc2e9c4a553bfc49a057" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "(II)Z"
+java_item = "zsort_link(int,int)"
+original_code_sha256 = "c89985a7decead0e779175ee66210cf5810337e78be1d1aacc2908ec092e3eaf"
+java_ast_sha256 = "3d32d94f59068290e0417419da1bde004876f4bb0d1d130e4adb17e17ebcf4d7"
+classification = "adapted"
+reason = "The z-sort depth-list insertion (c.d), player-reachable as the render list orders by depth, reviewed against the bytecode: walk from head, advancing `after`/`cur` while node's depth key (entity_depth_key(entities[node]), recomputed each iteration) is >= cur's key, following the next link (the high 16 bits of entities[cur][1], read as a signed short so 0xFFFF is the -1 end sentinel); at the insert point, splice node in - at the head (after == -1) node.next = head, return true, else node.next = after.next and after.next = node, return false. Adaptations: D27 the Java a.d[i] int[] rows become the Rust entities[i] EntityRef via entity_row; the inline `(short)` high-16 link reads/writes (each a clear-low-then-OR-high pair, kept verbatim in the canonical) become the Rust link_next/link_set helper calls; and the Rust HOISTS node's depth key to a local before the loop (verified safe - the loop never writes entities[node], the G-10 discipline). Confirming crosswalk."
+semantic_status = "crosswalked"
+java_node_count = 196
+rust_node_counts = [117]
+operation = [{ semantic = "walk the depth list to the ascending-key insert point, then splice node in via its high-16 next link, returning whether it became the new head", java_node_ranges = [[0, 195]], rust_node_ranges = [{ target = 0, start = 0, end = 116 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:zsort_link", ast_sha256 = "62cd12a28415bf04589cee945866168d5931a057986fc93bad047b396b887f9c" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(III)Z"
+java_item = "zsort_try_insert(int,int,int)"
+original_code_sha256 = "3e996ae92899fb496da0837cbbff6f8f11e8336cb0fd8b3c8cf3eebe73d38ab6"
+java_ast_sha256 = "162799878caaeb6bbe15d07a716214d3b4041129e52aa66e6c815ac5443effe0"
+classification = "adapted"
+reason = "The z-sort insert with a previous-node hint (c.b), pure list dispatch over zsort_link: if the hint is set (!= -1) and node sorts at or after it (zsort_link(hint, node) returns false meaning not-new-head within that sublist), return false leaving the head unchanged; otherwise insert from the list head and return whether node became the new head. The bytecode's `if hint == -1 || zsort_link(hint,node) then return zsort_link(head,node) else return false` reads as the Rust's early-return guard; the two invokestatic d:(II)Z sites both resolve to zsort_link. Confirming crosswalk."
+semantic_status = "crosswalked"
+java_node_count = 20
+rust_node_counts = [30]
+operation = [{ semantic = "dispatch: try the hinted sublist first, else insert from the head, over zsort_link", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:zsort_try_insert", ast_sha256 = "a95772a7cd7090015a9403f40e44bc0350d27f5e1cdca60f32c33858a0a5b36e" },
 ]
 [[body]]
 java_class = "GameCanvas"

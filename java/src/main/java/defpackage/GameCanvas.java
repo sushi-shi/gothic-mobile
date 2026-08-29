@@ -5654,9 +5654,47 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return load_sprite_frame(sprite, 0);
     }
 
-    /** {@code c.b:(III)Z} — {@code zsort_try_insert}. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(III)Z} — {@code zsort_try_insert}: the z-sort insert with a
+     * previous-node hint. If a hint {@code prev} is given and {@code node} sorts at or
+     * after it, splice within the sublist from {@code prev} (returns false, the list
+     * head unchanged); otherwise insert from the list head and return whether
+     * {@code node} became the new head.
+     */
     public static boolean zsort_try_insert(int head, int node, int hint) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(III)Z");
+        if (hint != -1 && !zsort_link(hint, node)) {
+            return false;
+        }
+        return zsort_link(head, node);
+    }
+
+    /**
+     * {@code c.d:(II)Z} — {@code zsort_link}: link {@code node} into the depth list that
+     * starts at {@code head}, ordered ascending by {@link World#entity_depth_key} (the
+     * insert point is the first node whose key is greater). Returns whether {@code node}
+     * became the new head. The next link is the high 16 bits of {@code entities[i][1]}
+     * (a signed short; {@code 0xFFFF} reads back as the -1 end sentinel).
+     */
+    public static boolean zsort_link(int head, int node) {
+        int after = -1;
+        int cur = head;
+        while (cur != -1
+                && World.entity_depth_key(World.entities[node])
+                        >= World.entity_depth_key(World.entities[cur])) {
+            after = cur;
+            cur = (short) ((World.entities[cur][1] & 0xFFFF0000) >> 16);
+        }
+        if (after == -1) {
+            World.entities[node][1] = World.entities[node][1] & 0xFFFF;
+            World.entities[node][1] = World.entities[node][1] | ((short) head << 16 & 0xFFFF0000);
+            return true;
+        }
+        int next = (short) ((World.entities[after][1] & 0xFFFF0000) >> 16);
+        World.entities[node][1] = World.entities[node][1] & 0xFFFF;
+        World.entities[node][1] = World.entities[node][1] | ((short) next << 16 & 0xFFFF0000);
+        World.entities[after][1] = World.entities[after][1] & 0xFFFF;
+        World.entities[after][1] = World.entities[after][1] | ((short) node << 16 & 0xFFFF0000);
+        return false;
     }
 
     /** {@code c.p:(Ljavax/microedition/lcdui/Graphics;)V} — {@code blit_tile_buffer}. NOT YET RECOVERED. */
