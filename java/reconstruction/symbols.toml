@@ -4127,6 +4127,18 @@ semantic = "departed_level"
 evidence = "the area-less (w[11]==-1) fallback slot for the door-consumed bitmask: door_mask_read (a.b:()I) returns it and door_mask_write (a.a:(I)V) assigns it when no area is loaded; the level-build reset a.h() zeroes it. Historically owned as game.rs `departed_level` (the name is a likely misnomer per the increment-38-B note above; kept for continuity, R4 one owner). Descriptor-disambiguated from a.d:[[I entities and a.d:[I scratch_d (javap -p a)."
 confidence = "medium"
 [[classes.a.method]]
+obf = "g"
+descriptor = "()V"
+semantic = "cycle_menu_slot_forward"
+evidence = "jadx a.g(): HG.G++ modulo 4 over the holder's four c.Q sub-slots (base = resolve_container_slot_base(c.ai, null)); an empty landed slot recurses to the next stocked tab via first_occupied_q_slot (a.a:()I), else resets HG.G = 0. Called by the menu-21 RIGHT tab handler in c.Y (batch 6). Descriptor-disambiguated from the other a.g overloads (R10)."
+confidence = "high"
+[[classes.a.method]]
+obf = "d"
+descriptor = "()V"
+semantic = "cycle_menu_slot_back"
+evidence = "jadx a.d(): the LEFT twin of cycle_menu_slot_forward (a.g:()V) - HG.G-- with the 3 wrap and the same empty-slot recursion (the empty-holder reset goes to 0, not 3). Called by the menu-21 LEFT tab handler in c.Y (batch 6). Descriptor-disambiguated from the many a.d members (R10)."
+confidence = "high"
+[[classes.a.method]]
 obf = "a"
 descriptor = "()I"
 semantic = "first_occupied_q_slot"

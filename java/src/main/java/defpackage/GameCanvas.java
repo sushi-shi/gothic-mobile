@@ -3026,11 +3026,87 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /**
      * {@code c.a:(Z)Z} — {@code take_or_buy_container_item}: the container/shop
-     * take-or-buy commit. NOT the same method as {@code c.a:(Z)V}
-     * {@code give_transfer} (finding G-17). NOT YET RECOVERED.
+     * TAKE-or-BUY commit — NOT the same method as {@code c.a:(Z)V}
+     * {@code give_transfer} (finding G-17). Walks the holder's
+     * {@code container_contents} chain at {@code resolve_container_slot_base +
+     * container_tab} to the {@code shop_row_B}-th row; a BUY debits the full
+     * entity value (× {@code spinner_value} for a stackable, whose col 6 is
+     * pre-stamped with the bought count) — a failed {@code add_gold} shows the
+     * 240 box and restores the stackable count; the intake runs
+     * {@code pick_up_object}, a bought-stack remainder re-stamps the shop row,
+     * an emptied row unlinks from the chain (decrementing the slot count, and
+     * an emptied area-less holder clears its col 8), and the list rebuilds via
+     * {@code GameShell.build_dialogue_menu(21)}. Returns {@code buy ||} the tab
+     * still holds items.
      */
     public static boolean take_or_buy_container_item(boolean buy) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)Z");
+        int base = World.resolve_container_slot_base(interaction_target_id, null)
+                + GameShell.container_tab;
+        short walk = (short) (container_contents[base] & 0xFFFF);
+        short prev = -1;
+        int row = 0;
+        short found = -1;
+        while (walk != -1) {
+            if (GameShell.shop_row_B == row) {
+                found = (short) (World.entities[walk][2] & 0xFFFF);
+                break;
+            }
+            ++row;
+            prev = walk;
+            walk = (short) (World.entities[walk][1] & 0xFFFF);
+        }
+        if (found >= 0) {
+            int saved_count = 0;
+            int saved_def = -1;
+            boolean stackable = (World.entities[found][3] & 0x100) != 0;
+            if (buy) {
+                int price = World.entity_value(World.entities[found]);
+                if (stackable) {
+                    price *= spinner_value;
+                    saved_count = World.entities[found][6];
+                    saved_def = World.entities[found][4];
+                    World.entities[found][6] = spinner_value;
+                }
+                if (!add_gold(-price)) {
+                    show_message_box_localized(240, 230, 101, 106);
+                    if (!stackable) {
+                        return true;
+                    }
+                    World.entities[found][6] = saved_count;
+                    return true;
+                }
+            }
+            if (pick_up_object(found)) {
+                if (buy && stackable) {
+                    saved_count -= spinner_value;
+                    if (saved_count > 0) {
+                        World.entities[found][4] = saved_def;
+                        World.entities[found][6] = saved_count;
+                    }
+                }
+                if (saved_count == 0) {
+                    short next = (short) (World.entities[walk][1] & 0xFFFF);
+                    if (prev == -1) {
+                        container_contents[base] = container_contents[base] & 0xFFFF0000;
+                        container_contents[base] = container_contents[base] | next & 0xFFFF;
+                    } else {
+                        World.entities[prev][1] = World.entities[prev][1] & 0xFFFF0000;
+                        World.entities[prev][1] = World.entities[prev][1] | next & 0xFFFF;
+                    }
+                    int count = (short) ((container_contents[base] & 0xFFFF0000) >> 16) - 1;
+                    container_contents[base] = container_contents[base] & 0xFFFF;
+                    container_contents[base] =
+                            container_contents[base] | (short) count << 16 & 0xFFFF0000;
+                    if (count == 0 && player_state[11] == -1) {
+                        World.entities[interaction_target_id][8] = 0;
+                    }
+                }
+                GameShell.build_dialogue_menu(21);
+            }
+        } else if (buy) {
+            add_gold(0);
+        }
+        return buy || (short) ((container_contents[base] & 0xFFFF0000) >> 16) > 0;
     }
 
     /** {@code c.d:(II)V} — {@code use_inventory_item}. NOT YET RECOVERED. */

@@ -463,6 +463,135 @@ fn trade_sells_the_weapon_to_the_merchant_over_the_one_owner() {
     );
 }
 
+/// THE BUY-BACK ROUND TRIP (batch 6, the G-17 regression made behavioral) — after the sell,
+/// the SHOP screen (menu 21) buys the weapon back through the REAL menu-21 input arm:
+/// `fire_action(113)` → `process_input_actions` → the container-row TAKE arm → `menu_action(19)`
+/// → the merchant branch opens the BUY confirm wired to arm 24 → `menu_action(24)` →
+/// `take_or_buy_container_item(true)` (`c.a:(Z)Z` — the overload G-17 separated from
+/// `give_transfer`). The buy DEBITS the full item value (a give_transfer here would PAY the
+/// player 40% instead — the wrong-callee direction G-17 guarded against), returns the weapon
+/// to the one inventory owner, and unlinks the merchant's container slot (head -1, count 0).
+///
+/// R3 NEGATIVE CONTROL (verified manually, reverted, tree clean): re-wiring arm 24 to
+/// `give_transfer(true)` fires RED (give_transfer reads the INVENTORY selection against the
+/// shop state and panics loudly in entity_descriptor — the wrong callee cannot pass);
+/// neutering `take_or_buy_container_item`'s head unlink fires RED (the stale chain head
+/// re-walks the voided row in the build_dialogue_menu rebuild and panics).
+#[test]
+fn shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner() {
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    let clock = VirtualClock::new(0);
+
+    empty_inventory(&mut g);
+    g.canvas.player_state[11] = MAP;
+    for i in 41..=45 {
+        g.canvas.player_state[i] = -1;
+    }
+    let (px, py) = (2i32, 2i32);
+    g.canvas.player_state[0] = (px & 0xFFFF) | (py << 16);
+    g.canvas.player_state[30] = 2;
+    g.canvas.player_state[46] = 50;
+
+    let def_e = g.canvas.def_e.clone();
+    let weapon = named_items(&mut g, &def_e, 1)
+        .first()
+        .copied()
+        .expect("need one named category-0 weapon");
+    g.canvas.inventory[0][0][4] = weapon;
+    g.canvas.inventory[0][0][3] = 0x40; // Cat0 kind flag (NOT stackable)
+    g.canvas.inventory[0][0][8] = 0;
+    g.shell.inventory_category = 0;
+    g.shell.selected_item_ref = 0;
+
+    let (merchant_ai, q_base) = install_merchant(&mut g, px, py);
+    probe_interaction(&mut g, px, py);
+    assert_eq!(g.canvas.interaction_target_id, merchant_ai);
+
+    // SELL the weapon (the ported 22 -> 23 flow, proven by the sell test above).
+    open_inventory(&mut g, 0);
+    g.shell.selected_item_ref = 0;
+    menu_action(&mut g, 22, &clock);
+    menu_action(&mut g, 23, &clock);
+    assert_eq!(
+        g.canvas.inventory[0][0][4], -1,
+        "precondition: the sell vacated the slot"
+    );
+
+    // The merchant's stocked sub-slot (the case-7 shop open seeds container_tab from it).
+    let slot = (0..4)
+        .position(|i| ((g.canvas.container_contents[q_base + i] >> 16) & 0xFFFF) as i16 > 0)
+        .expect("the sold weapon is not in any merchant sub-slot");
+    g.shell.container_tab = slot as i32;
+
+    // Open the SHOP screen the way the case-7 interaction arm does.
+    g.shell.info_lines.clear();
+    set_menu_state(&mut g, 21);
+    g.shell.hud_overlay_active = true;
+    g.canvas.in_message_box = false; // the sell confirm box is done
+    g.shell.context_register[6] = 1; // test_context(6) -> the item actions are enabled
+
+    // The per-level pickup bitmasks the level loader allocates (`new int[maps]`) — the
+    // harness map build skips that arm; pick_up_object stamps level_bitmask_t[MAP].
+    let maps = (MAP + 1) as usize;
+    g.canvas.level_bitmask_t = vec![0; maps];
+    g.canvas.level_bitmask_m = vec![0; maps];
+    g.canvas.level_bitmask_o = vec![0; maps];
+    g.canvas.level_bitmask_j = vec![0; maps];
+    g.canvas.level_bitmask_k = vec![0; maps];
+    g.canvas.level_bitmask_p = vec![0; maps];
+
+    // Select the first item row (row 0 is the title) and fire the TAKE/BUY soft action
+    // (113) through the REAL controller -> the menu-21 arm -> menu_action(19).
+    g.shell.menu_selected_index = 1;
+    tick_action(&mut g, 113, &clock);
+
+    assert!(
+        g.canvas.in_message_box,
+        "the merchant BUY confirm box did not open"
+    );
+    assert_eq!(
+        g.canvas.soft_key_left_action, 24,
+        "the BUY confirm is not wired to arm 24"
+    );
+    assert_eq!(g.shell.shop_row_b, 0, "the row handler did not stamp HG.B");
+
+    // The buy price is the FULL entity value (no 0x20000 affix flag on the sold
+    // row, so entity_value = the def's base value col 4).
+    let price = g.canvas.def_e[weapon as usize][4];
+    assert!(price > 0, "the weapon has no value");
+
+    g.canvas.player_state[46] = 100_000; // afford it
+    let gold0 = g.canvas.player_state[46];
+
+    // CONFIRM the buy (arm 24 -> take_or_buy_container_item(true), c.a:(Z)Z).
+    menu_action(&mut g, 24, &clock);
+
+    // 1. gold DEBITED by the full value (G-17: give_transfer would have PAID 40%).
+    assert_eq!(
+        g.canvas.player_state[46],
+        gold0 - price,
+        "the buy did not debit the full item value"
+    );
+    // 2. the weapon is BACK in the one inventory owner.
+    assert!(
+        g.canvas.inventory[0].iter().any(|r| r[4] == weapon),
+        "the bought weapon did not return to the inventory owner"
+    );
+    // 3. the merchant's container sub-slot emptied: head -1, count 0.
+    let q = g.canvas.container_contents[q_base + slot];
+    assert_eq!(
+        (q & 0xFFFF) as i16 as i32,
+        -1,
+        "the chain head did not clear"
+    );
+    assert_eq!(
+        ((q >> 16) & 0xFFFF) as i16 as i32,
+        0,
+        "the container count did not reach 0"
+    );
+}
+
 /// THE STACKABLE-DROP SPINNER — a stackable item's DROP opens the quantity prompt (arm 26),
 /// seeded to the minimum; picking a count and confirming drops exactly that many at the player
 /// and keeps the remainder in the one owner.

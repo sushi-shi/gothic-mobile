@@ -4612,6 +4612,45 @@ pub(crate) fn first_occupied_q_slot(g: &Game) -> i32 {
     -1
 }
 
+/// `a.g:()V` — `cycle_menu_slot_forward`: step the container tab (`HG.G`)
+/// forward modulo 4; if the landed slot's count is empty, recurse to the next
+/// stocked tab (via [`first_occupied_q_slot`]) or reset to 0 when the holder
+/// has nothing. The menu-21 RIGHT tab handler.
+pub(crate) fn cycle_menu_slot_forward(g: &mut Game) {
+    let base = crate::canvas::resolve_container_slot_base(g, g.canvas.interaction_target_id, None);
+    g.shell.container_tab += 1;
+    if g.shell.container_tab >= 4 {
+        g.shell.container_tab = 0;
+    }
+    let v = g.canvas.container_contents[(base + g.shell.container_tab) as usize];
+    if ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 <= 0 {
+        if first_occupied_q_slot(g) >= 0 {
+            cycle_menu_slot_forward(g);
+        } else {
+            g.shell.container_tab = 0;
+        }
+    }
+}
+
+/// `a.d:()V` — `cycle_menu_slot_back`: the LEFT twin of
+/// [`cycle_menu_slot_forward`] — step back modulo 4 with the same
+/// empty-slot recursion (note the retail empty-holder reset goes to 0, not 3).
+pub(crate) fn cycle_menu_slot_back(g: &mut Game) {
+    let base = crate::canvas::resolve_container_slot_base(g, g.canvas.interaction_target_id, None);
+    g.shell.container_tab -= 1;
+    if g.shell.container_tab < 0 {
+        g.shell.container_tab = 3;
+    }
+    let v = g.canvas.container_contents[(base + g.shell.container_tab) as usize];
+    if ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 <= 0 {
+        if first_occupied_q_slot(g) >= 0 {
+            cycle_menu_slot_back(g);
+        } else {
+            g.shell.container_tab = 0;
+        }
+    }
+}
+
 /// Seed one `c.Q` container slot to `0x0000FFFF` (head -1, count 0) — the retail
 /// four-store pattern nets to this single value.
 fn q_seed(g: &mut Game, slot: usize) {

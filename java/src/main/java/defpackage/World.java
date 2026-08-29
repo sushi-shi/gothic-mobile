@@ -532,14 +532,50 @@ public final class World {
         return -2;
     }
 
-    /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code a.d:()V} — {@code cycle_menu_slot_back}: step the container tab
+     * ({@code GameShell.container_tab}) back modulo 4; an empty landed slot
+     * recurses to the previous stocked tab (via {@code first_occupied_q_slot})
+     * or resets to 0 when the holder has nothing (retail resets to 0, not 3).
+     * The menu-21 LEFT tab handler.
+     */
     public static void cycle_menu_slot_back() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:()V");
+        int base = resolve_container_slot_base(GameCanvas.interaction_target_id, null);
+        --GameShell.container_tab;
+        if (GameShell.container_tab < 0) {
+            GameShell.container_tab = 3;
+        }
+        if ((short) ((GameCanvas.container_contents[base + GameShell.container_tab] & 0xFFFF0000)
+                        >> 16)
+                <= 0) {
+            if (first_occupied_q_slot() >= 0) {
+                cycle_menu_slot_back();
+            } else {
+                GameShell.container_tab = 0;
+            }
+        }
     }
 
-    /** {@code a.g:()V} — cycle the menu-21 sub-slot forward (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code a.g:()V} — {@code cycle_menu_slot_forward}: the RIGHT twin of
+     * {@code cycle_menu_slot_back} — step forward modulo 4 with the same
+     * empty-slot recursion.
+     */
     public static void cycle_menu_slot_forward() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.g:()V");
+        int base = resolve_container_slot_base(GameCanvas.interaction_target_id, null);
+        ++GameShell.container_tab;
+        if (GameShell.container_tab >= 4) {
+            GameShell.container_tab = 0;
+        }
+        if ((short) ((GameCanvas.container_contents[base + GameShell.container_tab] & 0xFFFF0000)
+                        >> 16)
+                <= 0) {
+            if (first_occupied_q_slot() >= 0) {
+                cycle_menu_slot_forward();
+            } else {
+                GameShell.container_tab = 0;
+            }
+        }
     }
 
     /** {@code a.a:(III)Z} — {@code try_load_map}: the generated-map load attempt. NOT YET RECOVERED. */

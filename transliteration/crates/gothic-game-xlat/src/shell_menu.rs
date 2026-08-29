@@ -557,7 +557,7 @@ fn build_stats_page(g: &mut Game, _i2: usize) {
 /// door shows the 228 title. The selection seeds to the first item (f41j) and
 /// falls back to the last filled row. Returns the item count (the caller pops
 /// it).
-fn build_dialogue_menu(g: &mut Game, i2: usize) -> i32 {
+pub(crate) fn build_dialogue_menu(g: &mut Game, i2: usize) -> i32 {
     let mut i4 = 0i32;
     let mut i5 = 4usize;
     g.shell.menu_flags |= 1; // v |= 1
@@ -2260,19 +2260,134 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 menu_back(g); // HG.n()
             }
         }
+        // case 19 — the shop/container ROW ACTIVATION (batch 6): resolve the row
+        // list head (the holder's container slot for a container/creature
+        // (0x20|0x1000), else the tile's spatial chain skipping non-item
+        // categories (10176)), find the shop_row_b-th row's master index, then:
+        // a MERCHANT (0x20 live, col-13 bit 2 clear) opens the BUY box (the
+        // stackable quantity spinner confirm 24, else the plain 24-confirm
+        // message box); a LOOT chain picks the item up directly and rebuilds
+        // (status 0 -> close via 11; status 1 -> clear the head row's
+        // 0x80000/0x100000); otherwise the free TAKE commits via
+        // take_or_buy_container_item(false) (back on success, close-11 when
+        // the tab empties).
+        19 => {
+            let ai = g.canvas.interaction_target_id as usize; // c.ai
+            let target_flags = crate::world::entity_row(g, g.world.entities[ai])[3];
+            let mut head: i32;
+            if (target_flags & 32) != 0 || (target_flags & 4096) != 0 {
+                let base = crate::canvas::resolve_container_slot_base(
+                    g,
+                    g.canvas.interaction_target_id,
+                    None,
+                ) + g.shell.container_tab;
+                head = (g.canvas.container_contents[base as usize] & 0xFFFF) as i16 as i32;
+            } else {
+                let pos = crate::world::entity_row(g, g.world.entities[ai])[0];
+                let lo = (pos & 0xFFFF) as i16 as i32;
+                let hi = ((pos & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                head = g.world.entity_spatial_grid[hi as usize][lo as usize];
+                while head >= 0
+                    && (crate::world::entity_row(g, g.world.entities[head as usize])[3] & 10176)
+                        <= 0
+                {
+                    head = (crate::world::entity_row(g, g.world.entities[head as usize])[1]
+                        & 0xFFFF) as i16 as i32;
+                }
+            }
+            let first_head = head;
+            let mut row = 0i32;
+            let mut shop_item = -1i32;
+            while head != -1 {
+                if g.shell.shop_row_b == row {
+                    shop_item = (crate::world::entity_row(g, g.world.entities[head as usize])[2]
+                        & 0xFFFF) as i16 as i32;
+                    break;
+                }
+                row += 1;
+                head = (crate::world::entity_row(g, g.world.entities[head as usize])[1] & 0xFFFF)
+                    as i16 as i32;
+                while head >= 0
+                    && (crate::world::entity_row(g, g.world.entities[head as usize])[3] & 10176)
+                        <= 0
+                {
+                    head = (crate::world::entity_row(g, g.world.entities[head as usize])[1]
+                        & 0xFFFF) as i16 as i32;
+                }
+            }
+            let tflags = crate::world::entity_row(g, g.world.entities[ai])[3];
+            let t13 = crate::world::entity_row(g, g.world.entities[ai])[13];
+            if (tflags & 32) != 0 && (t13 & 2) == 0 {
+                // The merchant BUY box.
+                let mut body = format!(
+                    "{}
+{}: ",
+                    crate::shell_localization::localized_text(g, 219),
+                    crate::shell_localization::localized_text(g, 252)
+                );
+                let item =
+                    crate::world::entity_row(g, g.world.entities[shop_item as usize]).clone();
+                let name = entity_display_name(g, &item).unwrap_or_default(); // a null name would NPE in retail
+                let value = crate::world::entity_value(g, &item);
+                if (item[3] & 256) != 0 {
+                    body = format!(
+                        "{}@1@@
+{}: @x@@",
+                        body,
+                        crate::shell_localization::localized_text(g, 242)
+                    );
+                    crate::canvas::show_quantity_box(g, &body, &name, 24, 101, 1, item[6], value);
+                } else {
+                    body = format!("{}{}", body, value);
+                    crate::canvas::show_message_box(g, &body, &name, 24, 101);
+                }
+                if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                    menu_back(g); // HG.n()
+                }
+                return;
+            }
+            if (10176 & tflags) > 0 {
+                // The loot-chain direct pickup.
+                let _ = crate::canvas::pick_up_object(g, shop_item, clock);
+                let status = build_dialogue_menu(g, 21);
+                if status == 0 {
+                    menu_action(g, 11, clock);
+                    return;
+                }
+                if status == 1 {
+                    let erh = g.world.entities[first_head as usize];
+                    crate::world::entity_row_mut(g, erh)[3] &= !0x80000;
+                    crate::world::entity_row_mut(g, erh)[3] &= !0x100000;
+                }
+                if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::probe_interaction(
+                        g,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                    menu_back(g); // HG.n()
+                }
+                return;
+            }
+            if crate::canvas::take_or_buy_container_item(g, false, clock) {
+                menu_back(g); // HG.n()
+                return;
+            }
+            menu_action(g, 11, clock);
+        }
         // case 23 — the SELL confirm (the merchant value/quantity box OK): transfer the
         // item and pay the player (`give_transfer(true)`, `c.a:(Z)V`).
         23 => crate::canvas::give_transfer(g, true), // c.a(true) — the (Z)V overload
         // case 24 — the BUY confirm (the shop value/quantity box OK). Retail calls
         // `c.a:(Z)Z` `take_or_buy_container_item(true)` — a DIFFERENT `c.a(boolean)`
         // overload than case 23's give_transfer (`c.a:(Z)V`); the CFR renders both as
-        // `c.a(true)` and this port had wired 24 to give_transfer (finding G-17). The
-        // buy commit reaches the unported container/shop subsystem (its opener, the
-        // case-19 shop arm, is the same boundary), so 24 is a loud boundary until that
-        // subsystem is ported — never a silent wrong-callee.
-        24 => boundary!(
-            "menu_action 24: the BUY confirm — c.a:(Z)Z take_or_buy_container_item(true) (G-17), unported container/shop subsystem"
-        ),
+        // `c.a(true)` and this port had wired 24 to give_transfer (finding G-17).
+        // Ported batch 6 — the G-17 regression test now asserts the buy debits gold
+        // instead of paying the player.
+        24 => {
+            let _ = crate::canvas::take_or_buy_container_item(g, true, clock); // c.a(true), (Z)Z
+        }
         // case 25 — the GIVE-into-list confirm (`give_transfer(false)`, `c.a(false)`).
         25 => crate::canvas::give_transfer(g, false), // c.a(false)
         // case 26 — the stackable-DROP quantity confirm: DROP `spinner_value` (`c.O`) units at
@@ -2587,15 +2702,8 @@ mod tests {
         menu_action(&mut g, 30, &gothic_jvm::VirtualClock::new(0));
     }
 
-    #[test]
-    #[should_panic(expected = "take_or_buy_container_item")]
-    fn menu_action_buy_confirm_is_a_loud_boundary_not_give_transfer() {
-        // G-17: retail case 24 calls c.a:(Z)Z take_or_buy_container_item(true), a
-        // DIFFERENT overload than case 23's give_transfer (c.a:(Z)V). Before the fix
-        // the port silently ran give_transfer here; the arm must be loud until the
-        // container/shop subsystem is ported.
-        let mut g = Game::default();
-        class_init_all(&mut g);
-        menu_action(&mut g, 24, &gothic_jvm::VirtualClock::new(0));
-    }
+    // The G-17 buy-confirm guard graduated from a should-panic boundary test to the
+    // behavioral round-trip `shop_buy_back_debits_gold_and_returns_the_weapon_over_the_
+    // one_owner` (tests/drop_trade.rs): arm 24 must DEBIT via take_or_buy_container_item
+    // (c.a:(Z)Z), never PAY via give_transfer (c.a:(Z)V).
 }

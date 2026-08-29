@@ -1592,6 +1592,107 @@ pub(crate) fn give_transfer(g: &mut Game, z2: bool) {
     crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
 }
 
+/// `c.a:(Z)Z` — `take_or_buy_container_item` (batch 6): the container/shop
+/// TAKE-or-BUY commit — NOT the `(Z)V` overload [`give_transfer`] (finding
+/// G-17). Walks the holder's `container_contents` chain at
+/// `resolve_container_slot_base + container_tab` to the `shop_row_b`-th row
+/// (predecessor tracked for the unlink), then:
+/// - BUY (`z2`): price = [`crate::world::entity_value`], × `spinner_value`
+///   for a stackable whose col 6 is pre-stamped with the bought count (col
+///   4/6 saved for the remainder restore); a failed [`add_gold`] shows the
+///   240 box, restores the stackable count, and returns `true`.
+/// - the intake: [`pick_up_object`]; on success a stackable BUY with a
+///   remainder re-stamps the shop row's def/count and stays linked, else the
+///   row is unlinked from the chain (head or predecessor), the slot count
+///   decrements, and an emptied area-less (`w[11] == -1`) holder clears its
+///   col 8; the list rebuilds via
+///   [`crate::shell_menu::build_dialogue_menu`]`(21)`.
+/// - a missing row (`s4 < 0`) on a BUY runs the no-op `add_gold(0)`.
+///
+/// Returns `z2 || the tab still holds items`. Reached by `menu_action(24)`
+/// (the BUY confirm) and twice by `menu_action(19)`.
+pub(crate) fn take_or_buy_container_item(
+    g: &mut Game,
+    z2: bool,
+    clock: &dyn gothic_jvm::Clock,
+) -> bool {
+    use crate::world::{entity_row, entity_row_mut};
+    let ia = (resolve_container_slot_base(g, g.canvas.interaction_target_id, None)
+        + g.shell.container_tab) as usize;
+    let mut s2 = (g.canvas.container_contents[ia] & 0xFFFF) as i16 as i32;
+    let mut s3 = -1i32;
+    let mut i2 = 0i32;
+    let mut s4 = -1i32;
+    while s2 != -1 {
+        if g.shell.shop_row_b == i2 {
+            s4 = (entity_row(g, g.world.entities[s2 as usize])[2] & 0xFFFF) as i16 as i32;
+            break;
+        }
+        i2 += 1;
+        s3 = s2;
+        s2 = (entity_row(g, g.world.entities[s2 as usize])[1] & 0xFFFF) as i16 as i32;
+    }
+    if s4 >= 0 {
+        let er4 = g.world.entities[s4 as usize];
+        let mut i3 = 0i32;
+        let mut i4 = -1i32;
+        let z3 = (entity_row(g, er4)[3] & 0x100) != 0;
+        if z2 {
+            let row = entity_row(g, er4).clone();
+            let mut price = crate::world::entity_value(g, &row);
+            if z3 {
+                price = price.wrapping_mul(g.canvas.spinner_value);
+                i3 = entity_row(g, er4)[6];
+                i4 = entity_row(g, er4)[4];
+                entity_row_mut(g, er4)[6] = g.canvas.spinner_value;
+            }
+            if !add_gold(g, price.wrapping_neg()) {
+                show_message_box_localized(g, 240, 230, 101, 106);
+                if !z3 {
+                    return true;
+                }
+                entity_row_mut(g, er4)[6] = i3;
+                return true;
+            }
+        }
+        if pick_up_object(g, s4, clock) {
+            if z2 && z3 {
+                i3 -= g.canvas.spinner_value;
+                if i3 > 0 {
+                    entity_row_mut(g, er4)[4] = i4;
+                    entity_row_mut(g, er4)[6] = i3;
+                }
+            }
+            if i3 == 0 {
+                // Unlink the taken row from the container chain.
+                let s5 = (entity_row(g, g.world.entities[s2 as usize])[1] & 0xFFFF) as i16 as i32;
+                if s3 == -1 {
+                    g.canvas.container_contents[ia] &= 0xFFFF0000u32 as i32;
+                    g.canvas.container_contents[ia] |= s5 & 0xFFFF;
+                } else {
+                    let er3 = g.world.entities[s3 as usize];
+                    entity_row_mut(g, er3)[1] &= 0xFFFF0000u32 as i32;
+                    entity_row_mut(g, er3)[1] |= s5 & 0xFFFF;
+                }
+                let i6 =
+                    ((ishr(g.canvas.container_contents[ia] & (0xFFFF0000u32 as i32), 16) as i16
+                        as i32)
+                        .wrapping_sub(1)) as i16 as i32;
+                g.canvas.container_contents[ia] &= 0xFFFF;
+                g.canvas.container_contents[ia] |= ishl(i6, 16) & (0xFFFF0000u32 as i32);
+                if i6 == 0 && g.canvas.player_state[11] == -1 {
+                    let erh = g.world.entities[g.canvas.interaction_target_id as usize];
+                    entity_row_mut(g, erh)[8] = 0;
+                }
+            }
+            let _ = crate::shell_menu::build_dialogue_menu(g, 21); // HG.f(21)
+        }
+    } else if z2 {
+        let _ = add_gold(g, 0); // k(0) — the retail no-op debit
+    }
+    z2 || (ishr(g.canvas.container_contents[ia] & (0xFFFF0000u32 as i32), 16) as i16 as i32) > 0
+}
+
 /// `c.a:(II)V` — `take_item`. Remove `amount` units of the packed item `n`
 /// (`(category << 16) | item_id`) from the inventory owner ([`Game::inventory`], R4/R6).
 /// A STACKABLE category (`2`) with more held than taken (`count > amount`) decrements the

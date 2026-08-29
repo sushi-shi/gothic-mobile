@@ -231,6 +231,10 @@ pub struct GameShell {
     /// (0..3 into the holder's four `c.Q` slots); the menu-21 tab handler
     /// cycles it modulo 4.
     pub container_tab: i32,
+    /// `HG.B: I` — `shop_row_B` (Rust `shop_row_b`): the shop/container row
+    /// index handed to the take/buy action — the menu-21 row handlers stamp
+    /// `menu_selected_index - 1` before dispatching examine (27) / take (19).
+    pub shop_row_b: i32,
     /// `HG.C: I` — `quest_detail_row`: the quest_table row the quest-detail
     /// screen (menu 26) shows; set by the quest-list select.
     pub quest_detail_row: i32,

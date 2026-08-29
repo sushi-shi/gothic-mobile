@@ -351,9 +351,50 @@ fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
     if g.shell.current_menu_id == 19 {
         inventory_input_arm(g, clock);
     } else if g.shell.current_menu_id == 21 {
-        input_boundary!("Y menu 21 (container/shop) nav");
+        // The CONTAINER/SHOP screen (batch 6): examine/take rows + the tab cycle.
+        if crate::shell_sound::test_context(g, 6) {
+            if is_action(g, 112) && g.shell.menu_selected_index >= 0 {
+                let entry_kind = (g.shell.menus[g.shell.current_menu_id as usize]
+                    [((g.shell.menu_selected_index * 4) + 3) as usize]
+                    & 0x7FFF) as i32; // menus[21][j*4+3] & Short.MAX_VALUE
+                g.shell.info_subject_item = Some(
+                    crate::world::entity_row(g, g.world.entities[entry_kind as usize]).clone(),
+                ); // HG.b = a.d[entry]
+                g.shell.shop_row_b = g.shell.menu_selected_index - 1; // HG.B = HG.j - 1
+                crate::shell_menu::menu_action(g, 27, clock);
+            }
+            if is_action(g, 113) && g.shell.menu_selected_index >= 0 {
+                let entry_kind = (g.shell.menus[g.shell.current_menu_id as usize]
+                    [((g.shell.menu_selected_index * 4) + 3) as usize]
+                    & 0x7FFF) as i32;
+                g.shell.info_subject_item = Some(
+                    crate::world::entity_row(g, g.world.entities[entry_kind as usize]).clone(),
+                );
+                g.shell.shop_row_b = g.shell.menu_selected_index - 1;
+                crate::shell_menu::menu_action(g, 19, clock);
+            }
+        }
+        if g.shell.screen_tabs_visible {
+            if is_action(g, 61) {
+                crate::world::cycle_menu_slot_back(g); // a.d()
+                g.shell.menu_selected_index = -1;
+                crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id);
+            }
+            if is_action(g, 62) {
+                crate::world::cycle_menu_slot_forward(g); // a.g()
+                g.shell.menu_selected_index = -1;
+                crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id);
+            }
+        }
     } else if g.shell.current_menu_id == 24 {
-        input_boundary!("Y menu 24 nav");
+        // The detail/confirm screen (batch 6): the 112 soft action backs out one
+        // screen (twice when the pop lands on the value-box screen 20).
+        if crate::shell_sound::test_context(g, 6) && is_action(g, 112) {
+            crate::shell_menu::menu_action(g, 6, clock);
+            if g.shell.current_menu_id == 20 {
+                crate::shell_menu::menu_action(g, 6, clock);
+            }
+        }
     } else if g.shell.current_menu_id == 23 {
         // The stats-page cycle (batch 6): LEFT/RIGHT page 0..3, rebuilding.
         if is_action(g, 61) {
