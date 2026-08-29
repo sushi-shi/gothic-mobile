@@ -2103,9 +2103,27 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         draw_text_line(quickslot_info_text, 5, 1, graphics);
     }
 
-    /** {@code c.v:()V} — active-spell table init (behavioral name, low). */
+    /**
+     * {@code c.v:()V} — {@code build_spells} (behavioral name; the body is
+     * {@code build_prompt_layout}): reset the interaction probe
+     * ({@code interaction_target_id} / {@code pick_object_kind} to -1,
+     * {@code tooltip_text} to "") and arm the region-6 interaction-prompt scroll
+     * bounds from the frame sprite metrics + the font-1 glyph height, clamped above
+     * the bottom chrome.
+     */
     public static void build_spells() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.v:()V");
+        interaction_target_id = -1;
+        pick_object_kind = -1;
+        tooltip_text = "";
+        int i2 = sprite_meta[1518] + sprite_meta[1386] + 5;
+        int i3 = (byte) ((font_metrics[1] >> 16) & 255) + 4 + 5;
+        int i4 = screen_height - (sprite_meta[1387] + sprite_meta[1607] - 7);
+        int i5 = screen_width - 2 * i2 - 1;
+        int i6 = screen_height - (i3 + 5);
+        if (i4 > i6) {
+            i4 = i6;
+        }
+        set_scroll_region_bounds(6, i2 + 4, i4 + 4, i5 - 8, i3, 532);
     }
 
     /**
@@ -2498,6 +2516,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
+
+    /** {@code c.i:Ljava/lang/String;} — {@code tooltip_text}: the interaction-prompt line (reset to "" when the probe re-arms). */
+    public static String tooltip_text;
 
     /** {@code c.e:Z} — set when a conversation opens from a world interaction (low). */
     public static boolean dialogue_from_world_e;
