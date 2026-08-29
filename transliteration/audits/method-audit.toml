@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 340
-semantic_reviewed_body_count = 340
+reviewed_body_count = 355
+semantic_reviewed_body_count = 355
 semantic_reviewed_helper_count = 1
-total_field_count = 392
-semantic_reviewed_field_count = 326
+total_field_count = 398
+semantic_reviewed_field_count = 332
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1380,9 +1380,9 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 210
+java_count = 216
 rust_count = 193
-java_inventory_sha256 = "97ab0423c75a2721d14f2ac24e8be7b914a320ba512ce1781e10156b4381f083"
+java_inventory_sha256 = "36f90ad396af0f5705b7110add438e74b53b127fb4694452cffe8a8d8c4a09a1"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
 reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
@@ -1436,14 +1436,8 @@ rust_only = [
   "app_destroy_requested",
   "boot_about_text",
   "boot_version_text",
-  "cache_col_origin",
-  "cache_cols",
-  "cache_dirty_full",
-  "cache_row_origin",
-  "cache_rows",
   "camera_target_x",
   "camera_target_y",
-  "conversation_region_w",
   "conversation_region_x",
   "conversation_slot",
   "conversation_speaker",
@@ -5630,10 +5624,10 @@ classification = "adapted"
 reason = "The bolt flight (batch 7): the 2048-radius landing check (vec_magnitude), the normalize_step, the 4128-masked los_clear walk into the landing scratch, the re-place with the negative-coordinate floor, the off-map target drop, and the 0x20 blocker lock. The D6 scratches are locals."
 semantic_status = "crosswalked"
 java_node_count = 269
-rust_node_counts = [341]
-operation = [{ semantic = "the landing check, the step, and the lock resolve", java_node_ranges = [[0, 268]], rust_node_ranges = [{ target = 0, start = 0, end = 340 }] }]
+rust_node_counts = [342]
+operation = [{ semantic = "the landing check, the step, and the lock resolve", java_node_ranges = [[0, 268]], rust_node_ranges = [{ target = 0, start = 0, end = 341 }] }]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:fly_spell_bolt", ast_sha256 = "db840280f84a867258ec6ea5116a404cc68a075de8a7002f06941cf57d4278f8" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:fly_spell_bolt", ast_sha256 = "4cf11697a61690fda232de186aa44cb90fefd36816a6916ebbb8cf7bfd113a5f" },
 ]
 
 [[body]]
@@ -5666,10 +5660,10 @@ classification = "adapted"
 reason = "The 2048-normalized direction toward the slot's target ((delta * 2048) / (magnitude + 1), java_div) (batch 7)."
 semantic_status = "crosswalked"
 java_node_count = 102
-rust_node_counts = [107]
-operation = [{ semantic = "the delta and the normalize", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 106 }] }]
+rust_node_counts = [108]
+operation = [{ semantic = "the delta and the normalize", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 107 }] }]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spell_direction", ast_sha256 = "29ded5b390787b51337a08f71ff626eaa3e61a720fc6f905ce93937d451d9edf" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spell_direction", ast_sha256 = "d18f1dea813874c7f00f6d1611282bba8fd7522d4842f46af6112bdc01daf811" },
 ]
 
 [[body]]
@@ -7404,4 +7398,279 @@ rust_node_counts = [38]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 37 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:p_field", ast_sha256 = "e23e5784099de63bbe8d692eaf9e5e618749971a1418aee3ec8423e5ccf98254" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(II)[I"
+java_item = "resolve_instance(int,int)"
+original_code_sha256 = "bbb2a889cde31633c5e9e67c2563ff7a85ffa5ab28f5f80e63eeb9b391492896"
+java_ast_sha256 = "139c13aadf31758ef135ba73cb07b842fe6786d43920c0c48f6e91f04e6f8499"
+classification = "adapted"
+reason = "the eight-table switch becomes an EntitySource enum selection returning an EntityRef into the ONE owning table per category (R4 - the rows alias entity_row); the Java null default becomes None (A-1); the unguarded row index throws downstream exactly as the Java AIOOBE (R8)"
+semantic_status = "crosswalked"
+java_node_count = 72
+rust_node_counts = [37]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:resolve_instance", ast_sha256 = "67604f1eb7193164cb0632e4dfe1a1f9244db6e2151ed29bcb82857776b09cca" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(III)V"
+java_item = "reposition_npc(int,int,int)"
+original_code_sha256 = "548756bc5fd8bc7a505904859287c2963937e9eed8c7b9f1646420d613f82664"
+java_ast_sha256 = "3e18a7c784a6e201c104e0cf8397f1e252ab3a4284904540cd429dd059a5a9fe"
+classification = "adapted"
+reason = "the Java duplicates the three position writes across the linked/unlinked branches; the rust hoists them once between the conditional unlink/relink pair - identical order and values on both paths (a reviewed fold); the sub-tile arithmetic is wrapping and col 0 is the short-narrowed pack_lo_hi (R8); the patrol-bit tail and the commit_patrol_path high-short argument are verbatim through the one owner (R4)"
+semantic_status = "crosswalked"
+java_node_count = 160
+rust_node_counts = [163, 3]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 159]], rust_node_ranges = [{ target = 0, start = 0, end = 162 }] }]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:reposition_npc", ast_sha256 = "08ad9aa30b83d3677f0c8fc73e7fc42a68ade9481b2db46d86ba9de151cb3e3c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Ljava/lang/String;)V"
+java_item = "choice_append_string(String)"
+original_code_sha256 = "4d338685b1abc868afab206aa1169f13262d26c15b05071f25bd24f422846a0b"
+java_ast_sha256 = "2616df849337142cbaa3e0d6cf06cb3a97474f8ed73481d97bee8ae961469c21"
+classification = "adapted"
+reason = "the sprite_meta/fonts/conversation statics resolve through the one Game owner (R4); the untyped Object Vector becomes the typed Vec<Vec<String>> view (D45); the b[1683] + 16 inset is wrapping (R8)"
+semantic_status = "crosswalked"
+java_node_count = 24
+rust_node_counts = [48]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 47 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:choice_append_string", ast_sha256 = "057172cbaa76ab53d5464465074d327a04dc82d23901eb13afbe360beb11a03f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "f"
+java_descriptor = "(III)V"
+java_item = "set_font_slot(int,int,int)"
+original_code_sha256 = "81ca6c89dad898e43cdfe2ec622148df303dfd66cdc49e184482ffb108041ead"
+java_ast_sha256 = "77d0aafe9f4e794cd36f246e0340b58ea3d1358869463caa89e58512c9239efb"
+classification = "adapted"
+reason = "the three i2s stores into font_offset_table go through the one Game owner (R4); the index arithmetic is wrapping (R8); the constant-0 third store is verbatim"
+semantic_status = "crosswalked"
+java_node_count = 35
+rust_node_counts = [55]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 54 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_font_slot", ast_sha256 = "878bb9175b628b564568dc456e79eb795286980957a22c6d6e0b68038720445d" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([IZ)V"
+java_item = "mark_entity_anim_dirty(int[],boolean)"
+original_code_sha256 = "6efe1bcb1ee22ee7c52d1eb9313120758ac7d4d99a90338375ff5af7e2eb8da7"
+java_ast_sha256 = "99a6a4ae2181c5f1a5027a1cae2658766df4bd126b5eaf07fd792455bf63a719"
+classification = "adapted"
+reason = "the row alias resolves through the one Game owner as EntityRef + entity_row_mut (R4); the two OR stores are verbatim (R10: the descriptor disambiguates this void overload from advance_model_anim's boolean c.a:([IZ)Z, which CFR/jadx conflate)"
+semantic_status = "crosswalked"
+java_node_count = 25
+rust_node_counts = [25]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:mark_entity_anim_dirty", ast_sha256 = "cc70407a2657dfdb73c2c983799e6fd7762d643decf3e9e4d9707172906f673b" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "K"
+java_descriptor = "()V"
+java_item = "alloc_camera_tile_buffer()"
+original_code_sha256 = "725515b61c611cd8705bd4ce570745a02c326841459fe4c272fac4d06e296c29"
+java_ast_sha256 = "b6a22805a5ee2be9b25dc46dd40ba2ef5829a3e1f257b188ae18194e5103d25f"
+classification = "adapted"
+reason = "the cache dims/origins/flag write the one Game owner (R4); Image.createImage becomes the gothic-me mutable Image and the cached getGraphics handle is dropped - the port draws through a transient Graphics per refresh with the same observable (a reviewed adaptation); System.gc() is a no-op (D7); the divides are java_div and the adds/muls wrapping (R8)"
+semantic_status = "crosswalked"
+java_node_count = 55
+rust_node_counts = [103]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 54]], rust_node_ranges = [{ target = 0, start = 0, end = 102 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:alloc_camera_tile_buffer", ast_sha256 = "4ecdae3c8009ff0cddbf99c69a8375a995743be5faa70db10c2db918f633cd0f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIIII)V"
+java_item = "set_scroll_region(int,int,int,int,int)"
+original_code_sha256 = "3e46fb03418faa4297c91d6762b5f7ae3090b0a4826d701c53ced1d98d9c8cf4"
+java_ast_sha256 = "f491026e6e466044978c90d5b2fc41add3033c8bfeadc793ca740b858abef006"
+classification = "adapted"
+reason = "two faithful ports of the one retail method (R10 - the general store and the conversation-paint view store write the same cols 6..9); the i2s stores go through the one scroll_region_table owner (R4) with wrapping index arithmetic (R8)"
+semantic_status = "crosswalked"
+java_node_count = 49
+rust_node_counts = [75, 75]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 48]], rust_node_ranges = [{ target = 0, start = 0, end = 74 }, { target = 1, start = 0, end = 74 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region", ast_sha256 = "33b7aef2b5b8b0f9dcf3c3fb7a20da0469864378adb9714664952ca27573084f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region_view", ast_sha256 = "975466741f1df82c37dd29a25fabb6da2b2d0632480bcc8088a5541adbd540c9" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(IIIIII)V"
+java_item = "set_scroll_region_bounds(int,int,int,int,int,int)"
+original_code_sha256 = "f5d7f075e6b08fbc478a886da2d8cf8ef04a59a2b996431973f713bcdc7763a5"
+java_ast_sha256 = "037fa3d34e76b7a6d50fe2cf4482d7b55b88fbd1d99954d4a69b2a79574aebb4"
+classification = "adapted"
+reason = "the five i2s stores + the set_scroll_active(true) tail go through the one scroll_region_table owner (R4) with wrapping index arithmetic (R8)"
+semantic_status = "crosswalked"
+java_node_count = 66
+rust_node_counts = [102]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 65]], rust_node_ranges = [{ target = 0, start = 0, end = 101 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region_bounds", ast_sha256 = "3b82a9caf2a06357b59fa96891380de6624f24be259a96ba9f33994d65fd2577" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(IZ)V"
+java_item = "set_scroll_active(int,boolean)"
+original_code_sha256 = "4856b11d6dfc919bc8a09435a526dec8c1fb6f11293974aca12ce2f2686d129c"
+java_ast_sha256 = "21f0af6d8aa6a94f2f79c6bbff89b1648bb2d925604826d2d4b227fe78beeecb"
+classification = "adapted"
+reason = "the boolean-to-short store goes through the one scroll_region_table owner (R4); i16::from(z2) is the Java ternary 1/0"
+semantic_status = "crosswalked"
+java_node_count = 17
+rust_node_counts = [23]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_active", ast_sha256 = "5563b045b34303e1fd22e747ced0cb80d9829bef97cf177acdc5e5bffd73b0cd" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(II)V"
+java_item = "set_scroll_region_pad(int,int)"
+original_code_sha256 = "0f548f7f260e751ea51f991535f73d7c253bbaa8bceb339884abb41bc4f404e5"
+java_ast_sha256 = "4e0de41583e13d04fc1a0494920c5cb045c663576de9362a4f9dbe0baa11e47b"
+classification = "adapted"
+reason = "the single i2s store goes through the one scroll_region_table owner (R4) with wrapping index arithmetic (R8)"
+semantic_status = "crosswalked"
+java_node_count = 13
+rust_node_counts = [24]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region_pad", ast_sha256 = "60c0c15d0837a0e74b4138c23f9376ebc657ab3a77b3ebbc7e9adcbfe618c1a3" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "r"
+java_descriptor = "([I)I"
+java_item = "vec_magnitude(int[])"
+original_code_sha256 = "5058e91a55522a106bce02db5127ee920167df8f001b0f19c5a062c25f039d8a"
+java_ast_sha256 = "71909f3cde057249daefa901f4b2c82d7e2c4ccda1c63f3f97ec9f77352f330f"
+classification = "adapted"
+reason = "the length>2 forward to the 3-D companion (c.t) is kept so the retail mutual recursion survives structurally (no live vector exceeds length 2); the long square-sum, the int-narrow overflow test, the >> 8 pre-scale and wrapping_shl(4) re-scale, and the msqrt call are verbatim (R8)"
+semantic_status = "crosswalked"
+java_node_count = 82
+rust_node_counts = [96]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 81]], rust_node_ranges = [{ target = 0, start = 0, end = 95 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:vec_magnitude", ast_sha256 = "61a74808f1db6ac4c6d067a03093a6000fa3cb42fa78283bb89cad31079aec48" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "t"
+java_descriptor = "([I)I"
+java_item = "vec_magnitude_3d(int[])"
+original_code_sha256 = "5d7c2a91a5ab63d6f8c3598b7286c65b1a8a88478d922870646c89cfe3959e9f"
+java_ast_sha256 = "89afe99b0229458081787a63150270310eb8c1c1d55148c3257335a3bbb07d51"
+classification = "adapted"
+reason = "the length<=2 forward back to c.r keeps the retail mutual recursion; the three-square long sum, the >> 10 pre-scale and wrapping_shl(5) re-scale are verbatim (R8). G-33: the ledger's old entity_tile_y name was a consumerless speculation - renamed on the pair evidence"
+semantic_status = "crosswalked"
+java_node_count = 92
+rust_node_counts = [109]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 91]], rust_node_ranges = [{ target = 0, start = 0, end = 108 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:vec_magnitude_3d", ast_sha256 = "f4e5c0683dac60af2f6cf75fd845f6934f94a6593f5e053329e7018b77e2ba44" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([I[I)V"
+java_item = "normalize_vec(int[],int[])"
+original_code_sha256 = "8c9a68dab939e908f0c588f455ae0893a8b1f7513c6023b46ab6471a2f64f6e7"
+java_ast_sha256 = "dc5d3d803551c2c757db20a37e17c66f1ef8e11403397243bb301b6009113403"
+classification = "adapted"
+reason = "the generic-length Java loops become the fixed [i32; 2] pair - the only live vectors are length 2 (the same evidence that keeps the 3-D magnitude unreached); the out array becomes a value return (D6); java_div by the guarded non-zero magnitude and the << 8 scale are verbatim (R8)"
+semantic_status = "crosswalked"
+java_node_count = 59
+rust_node_counts = [46]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 58]], rust_node_ranges = [{ target = 0, start = 0, end = 45 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:normalize_vec", ast_sha256 = "cddf02acf2c91ee55abfe9a6d679ed34a7a0d3b3bca622c5c0dca4c6169ee5e2" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([II[I)V"
+java_item = "normalize_step(int[],int,int[])"
+original_code_sha256 = "7c6f035417b961b2cb530e62ce6250d425b5141ffc32018ecc9adc000c79759e"
+java_ast_sha256 = "9c25935d98977feecb1fbd24bbd59ac14c82ef127f23683e2b6dc93f3ef0c450"
+classification = "adapted"
+reason = "the out array becomes a value return over the fixed [i32; 2] pair (D6, same length evidence as normalize_vec); the wrapping multiply and arithmetic >> 8 are verbatim (R8)"
+semantic_status = "crosswalked"
+java_node_count = 31
+rust_node_counts = [28]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:normalize_step", ast_sha256 = "f7eaf6726ffa3a555b439f28841cf10736849b9fef89269d064eb5cd35c26dc2" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "e"
+java_descriptor = "(I)I"
+java_item = "alloc_master_slot(int)"
+original_code_sha256 = "7c6e52119c130d323c6773143e7076cb5d64f51bd7a04eb956139eef4f240413"
+java_ast_sha256 = "21d7ca30432a6fd8460083e5b2fe48beb894936c81d9c8e451b19dbbdf2384d1"
+classification = "adapted"
+reason = "the eight partition bases sum the ONE owning tables' lengths through the Game owner (R4) with wrapping adds (R8); the master-table scan reads col 4 via entity_row over the same rows the Java a.d aliases"
+semantic_status = "crosswalked"
+java_node_count = 226
+rust_node_counts = [265]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 225]], rust_node_ranges = [{ target = 0, start = 0, end = 264 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_master_slot", ast_sha256 = "000d44ede9c3d20872d055f19d935e91d35e937171673ab76118761122961446" },
 ]

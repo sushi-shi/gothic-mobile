@@ -3032,13 +3032,17 @@ fn facing(i2: i32, i3: i32) -> i32 {
     }
 }
 
-/// `c.r:([I)I` — `vec_magnitude`, the length of a 2-D fixed-point vector via
-/// [`msqrt`] (`c.m58g`). The squared sum is a `long`; when it overflows `int` the
-/// value is pre-scaled `>> 8` and the root re-scaled `<< 4` (`z2`), exactly as Java.
-/// R8: the `i32` narrowings and `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
-/// Only the 2-D case is reached from the NPC move (`f171y` is length 2); the 3-D `c.t`
-/// overload is a separate, unreached caller.
-pub(crate) fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
+/// `c.r:([I)I` — `vec_magnitude`, the length of a fixed-point vector via [`msqrt`]
+/// (`c.m58g`). A vector longer than 2 components forwards to the 3-D overload
+/// ([`vec_magnitude_3d`], `c.t` — the retail mutual recursion, kept so the pair
+/// stays structurally faithful; every live caller passes length 2). The squared
+/// sum is a `long`; when it overflows `int` the value is pre-scaled `>> 8` and the
+/// root re-scaled `<< 4` (`z2`), exactly as Java. R8: the `i32` narrowings and
+/// `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
+pub(crate) fn vec_magnitude(g: &Game, v: &[i32]) -> i32 {
+    if v.len() > 2 {
+        return vec_magnitude_3d(g, v);
+    }
     let j2 = v[0] as i64;
     let j3 = v[1] as i64;
     let j4 = j2 * j2 + j3 * j3;
@@ -3055,11 +3059,38 @@ pub(crate) fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
     m
 }
 
+/// `c.t:([I)I` — `vec_magnitude_3d`, the 3-D companion of [`vec_magnitude`]
+/// (G-33: the ledger had this pair misnamed `entity_tile_y`). A vector of 2 or
+/// fewer components forwards back to `c.r`; otherwise the three-square sum with
+/// the `>> 10` overflow pre-scale and `<< 5` root re-scale. Reached (structurally)
+/// only through `vec_magnitude`'s length branch — retail links the pair the same
+/// way, and no live vector exceeds length 2.
+pub(crate) fn vec_magnitude_3d(g: &Game, v: &[i32]) -> i32 {
+    if v.len() <= 2 {
+        return vec_magnitude(g, v);
+    }
+    let j2 = v[0] as i64;
+    let j3 = v[1] as i64;
+    let j4 = v[2] as i64;
+    let j5 = j2 * j2 + j3 * j3 + j4 * j4;
+    let mut i2 = j5 as i32;
+    let mut z2 = false;
+    if j5 != i2 as i64 {
+        i2 = ((j5 + 512) >> 10) as i32;
+        z2 = true;
+    }
+    let mut m = msqrt(g, i2);
+    if z2 {
+        m = m.wrapping_shl(5);
+    }
+    m
+}
+
 /// `c.m56a:([I[I)V` — `normalize_vec`: the unit vector of `v` scaled by 256
 /// (`(component << 8) / magnitude`), or the zero vector when the magnitude is 0.
 /// R8: `java_div` by the non-negative magnitude (guarded `!= 0`, so never traps).
 fn normalize_vec(g: &Game, v: [i32; 2]) -> [i32; 2] {
-    let r = vec_magnitude(g, v);
+    let r = vec_magnitude(g, &v);
     if r != 0 {
         [
             gothic_jvm::java_div(v[0].wrapping_shl(8), r).unwrap(),

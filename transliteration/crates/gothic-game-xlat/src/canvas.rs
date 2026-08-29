@@ -4412,7 +4412,7 @@ fn fly_spell_bolt(g: &mut Game, i: usize) -> bool {
         None => (g.canvas.table_v[i][9], g.canvas.table_v[i][10]),
     };
     let v = [i3.wrapping_sub(i5), i4.wrapping_sub(i6)];
-    if crate::world::vec_magnitude(g, v) <= 2048 {
+    if crate::world::vec_magnitude(g, &v) <= 2048 {
         return false;
     }
     let q = crate::world::normalize_step(g, v, 2048);
@@ -4493,7 +4493,7 @@ fn spell_direction(g: &Game, i: usize) -> [i32; 2] {
         d[0].wrapping_sub(g.canvas.table_v[i][4]),
         d[1].wrapping_sub(g.canvas.table_v[i][5]),
     ];
-    let r = crate::world::vec_magnitude(g, b);
+    let r = crate::world::vec_magnitude(g, &b);
     [
         gothic_jvm::java_div(b[0].wrapping_mul(2048), r.wrapping_add(1)).unwrap(),
         gothic_jvm::java_div(b[1].wrapping_mul(2048), r.wrapping_add(1)).unwrap(),

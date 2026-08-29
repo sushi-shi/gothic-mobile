@@ -766,6 +766,25 @@ even where its control flow is not, G-30). When two ports of near-identical
 retail logic disagree on a literal, audit both against the pool before
 trusting either.
 
+## G-33 — `c.t:([I)I` was ledgered `entity_tile_y`; it is the 3-D vector magnitude
+
+The ledger row for `c.t:([I)I` carried `entity_tile_y` ("the tile Y of an
+entity from its fixed-point position", confidence medium) — but the method
+body is unmistakably the 3-D companion of `vec_magnitude` (`c.r:([I)I`):
+the two forward to each other on `length > 2` / `length <= 2` (a retail
+mutual recursion), and the body is the identical LUT-sqrt shape with a
+three-square `long` sum, a `>> 10` overflow pre-scale, and a `<< 5` root
+re-scale (vs `>> 8` / `<< 4` in the 2-D case). No consumer ever read it as
+a tile coordinate — the name was pure speculation. Renamed
+`vec_magnitude_3d`; the Rust `vec_magnitude` was widened to `&[i32]` and
+the pair ported with the retail length dispatch so the mutual recursion
+survives structurally (no live vector exceeds length 2).
+
+**Lesson:** the same class as G-31 — a medium-confidence ledger name with
+zero consumers is unverified until something reads it; recovering the one
+method that references it is the audit moment. Mutual-recursion pairs are
+strong identity evidence: name them together.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

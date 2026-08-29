@@ -4021,9 +4021,9 @@ confidence = "high"
 [[classes.c.method]]
 obf = "t"
 descriptor = "([I)I"
-semantic = "entity_tile_y"
-evidence = "the tile Y of an entity from its fixed-point position."
-confidence = "medium"
+semantic = "vec_magnitude_3d"
+evidence = "the 3-D companion of vec_magnitude (c.r): mutual length-dispatch recursion between the pair, the identical LUT-sqrt shape with a three-square long sum, the >> 10 overflow pre-scale and << 5 root re-scale. G-33: the old name entity_tile_y was a speculation with no consumer."
+confidence = "high"
 # The z8 combat/target tree — melee attack + damage (Phase-3 inc 17).
 [[classes.c.method]]
 obf = "a"
