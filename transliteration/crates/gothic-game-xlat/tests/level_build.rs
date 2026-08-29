@@ -142,9 +142,12 @@ fn fresh_game() -> Game {
     g.canvas.sprite_regions = vec![None; 273];
     g.canvas.sprite_regions[126] = Some(vec![0i16; 7]);
     g.canvas.sprite_regions[150] = Some(vec![0i16; 7]);
-    if g.canvas.font_metrics.len() < 2 {
+    if g.canvas.font_metrics.len() < 3 {
         g.canvas.font_metrics = vec![0i32; 3];
     }
+    // fonts[2] is the banner font build_particles (c.m) measures with; the real
+    // boot font build (HG.m2a) populates the three slots before any map load.
+    g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
     g
 }
 
@@ -1573,6 +1576,9 @@ fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
                                // build_font_metrics populates it on the real path; this harness has no
                                // device fonts, so seed a zeroed table.
     g.canvas.font_metrics = vec![0i32; 3];
+    // fonts[2] is the banner font build_particles (c.m) measures with; the real
+    // boot font build populates the slots before the map load.
+    g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
     g.canvas.player_state[12] = 1;
     g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
     g.canvas.player_state[45] = -1; // no equipped spell

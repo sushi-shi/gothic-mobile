@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 411
-semantic_reviewed_body_count = 411
+reviewed_body_count = 414
+semantic_reviewed_body_count = 414
 semantic_reviewed_helper_count = 1
 total_field_count = 412
 semantic_reviewed_field_count = 332
@@ -329,6 +329,25 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_level", ast_sha256 = "e69545c507f645112282380271097538b457ee459dd319aa04183bdc9ca0ad3b" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "749d9a1528949582b12e022210a12af511872be409c63803e17d1096fae65a28" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "l"
+java_descriptor = "()V"
+java_item = "build_region_track()"
+original_code_sha256 = "53cc62c808a2f5423ac291c6da4a1a89db9269d965f10bef2ad676c8c9b96a4e"
+java_ast_sha256 = "b1514f158b1caddb8419fb8a789342ad9e70806ed35a57c7e26ddc3377b641fd"
+classification = "adapted"
+reason = "The per-level sprite-request pass (nee the region-track collapse guess; the body is request_level_sprites), called from build_level's finish tail. Reviewed against the bytecode: both halves of the packed level_origin_id (a.N) marked as origin tile pages via mark_sprite_request (c.g), the exits loop reading each c.x[i][4] door id into c.w[id][1] (def_w) and marking the door sprite plus its highlight twin (sprite - 8 + 185), then the six def tables (def_e/def_p/def_h/def_r/def_u/def_c) each row's packed (short lo, short hi) marked. The bytecode stages the six tables through the static a.c:[[[I alias (re-pointed to the same six owners every call, carrying no state); the canonical iterates a local array of the six and the Rust matches the six owners directly (R4). The door sprite is read once and reused for both calls (the bytecode re-reads it; mark_sprite_request touches only sprite_load_flags, so the value is identical). MASK_HI (0xFFFF0000) is the shared world.rs const, bound here. The low/high halves are the (short) mask pair (0xFFFF and (& 0xFFFF0000) >> 16)."
+semantic_status = "crosswalked"
+java_node_count = 156
+rust_node_counts = [222, 3]
+operation = [{ semantic = "mark the two origin pages, each exit's door + highlight twin, and every def-table row's packed sprite/frame pair into the request set", java_node_ranges = [[0, 155]], rust_node_ranges = [{ target = 0, start = 0, end = 221 }, { target = 1, start = 0, end = 2 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_region_track", ast_sha256 = "e93eda6a8fe3f818cbd1fafd5f5924e4374e8fd26d76c0018e50eaa83991fefb" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
@@ -1820,6 +1839,24 @@ operation = [{ semantic = "compact + page-order-sort the requests, open the inde
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:load_flagged_sprites", ast_sha256 = "6360ba85a455e6e90240ea70567c1785ce7787bc541e9d34220f58e02543a63e" },
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:schedule_preloads", ast_sha256 = "67bb19324e7246e1bacd4d688183d4233a32640e8516e305fb3ea22fddea2b4a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "const:SPRITE_SLOTS", ast_sha256 = "1021ca3dd4fc0c6bc4de2b70cf998a1df56b12591456f3886cf8b8df3250f344" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "g"
+java_descriptor = "(II)V"
+java_item = "mark_sprite_request(int,int)"
+original_code_sha256 = "8d19910b2a7b270a6e55ddbc3064e24476ba21561dd605dff1ee0d0e761fadf1"
+java_ast_sha256 = "42fd860710fdee2b2d1bd43bbf52ea0470b15d40de9342cb01e1663f6ae73de4"
+classification = "adapted"
+reason = "The sprite-request bit setter: bit 0 requests sprite i2, bit 1 + i3 its frame (only when i3 < 15). The `i2 >= 0 || i2 < 273` guard is the original's always-true `||` — the bytecode's ifge/if_icmplt pair only returns when i2 < 0 AND i2 >= 273 (impossible), so every id passes; a preserved defect. SPRITE_SLOTS (=273) is the shared sprite.rs const bound here so its value is part of this review; the 1 << (1 + i3) frame bit is wrapping_shl (R8). Called by init_sprite_atlas's persistent preload pass and by build_region_track (a.l)."
+semantic_status = "crosswalked"
+java_node_count = 34
+rust_node_counts = [52, 1]
+operation = [{ semantic = "the always-true guard, then set the sprite bit and (when i3 < 15) the frame bit in sprite_load_flags", java_node_ranges = [[0, 33]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }, { target = 1, start = 0, end = 0 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:mark_sprite_request", ast_sha256 = "3ca6ad74597499951a5a12144760fae1a99ad5d510e7237747c351a6ac410f05" },
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "const:SPRITE_SLOTS", ast_sha256 = "1021ca3dd4fc0c6bc4de2b70cf998a1df56b12591456f3886cf8b8df3250f344" },
 ]
 [[body]]
@@ -5126,6 +5163,23 @@ rust_node_counts = [97]
 operation = [{ semantic = "the geometry, the region/font arm, and the extent stores", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 96 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_target_plate_layout", ast_sha256 = "bc5550de3644f222bea6ad1c45c3aea44445821175e12316bcf6990f5d0101fb" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "m"
+java_descriptor = "()V"
+java_item = "build_particles()"
+original_code_sha256 = "1bfafdb47593413698f3eb82c4648d535e5739da3a6f421e95eb3632d8ac2450"
+java_ast_sha256 = "6f162c4b3680d2b85962f0732235ad5f172118b2f498f538555ff073810ab7d0"
+classification = "adapted"
+reason = "The overworld location-banner plate layout (nee the particle-FX collapse guess; the body is build_info_plate_layout). Reviewed against the bytecode: localized_text(315) into location_banner (c.d); the two default sprite frames 155/152 gate the three sprite_meta reads (1705/1672/1673) - unloaded, the metrics stay 0 (the dead locals i1/i5 and the initial i8=0 store are omitted from the canonical); the max of the two plate half-widths (bytecode i0<=i2 select, canonical/Rust the > ternary); the (byte) font-2 glyph height ((font_metrics[2] >> 16) & 255, i2b, R8); the width branch comparing fonts[2].stringWidth(banner) against screen_width - ((4 + wider) << 1) (the compare-time value of the not-yet-reassigned i6, which the Rust inlines as (4 + s5)); the wide arm (x=4, y=4+cap_h, hud_top_margin = glyph_h + (cap_h << 1) + 8) and narrow arm (x=4+wider, y=4, glyph_h = max(glyph_h, cap_h), hud_top_margin = glyph_h + 8); then w = screen_width - (x << 1), set_scroll_region_bounds(11, x, y, w, glyph_h, 156), set_font_slot(11, -2, 0). The sprite-metric reads expect the 155/152 frames resident."
+semantic_status = "crosswalked"
+java_node_count = 168
+rust_node_counts = [233]
+operation = [{ semantic = "resolve the banner, read the plate metrics behind the two default loads, choose the wide/narrow layout, stamp hud_top_margin, and arm region-11 scroll + font slot 11", java_node_ranges = [[0, 167]], rust_node_ranges = [{ target = 0, start = 0, end = 232 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_particles", ast_sha256 = "5faf8c35908c10f7e09fa7b50d9a0325859e6cc9f092b8a7bb9410fb7a6cf27c" },
 ]
 [[body]]
 java_class = "GameCanvas"

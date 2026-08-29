@@ -148,7 +148,7 @@ fn frame_bound(model_id: i32) -> i32 {
 /// frame `i3` in `sprite_load_flags` (`f178j`). Bit 0 requests the sprite; bit
 /// `1 + i3` requests frame `i3` (only for `i3 < 15`). The guard `i2 >= 0 || i2 <
 /// 273` is the original's (an always-true `||`, a preserved defect).
-fn mark_sprite_request(g: &mut Game, i2: i32, i3: i32) {
+pub(crate) fn mark_sprite_request(g: &mut Game, i2: i32, i3: i32) {
     if i2 >= 0 || i2 < SPRITE_SLOTS as i32 {
         let idx = i2 as usize;
         g.canvas.sprite_load_flags[idx] |= 1;

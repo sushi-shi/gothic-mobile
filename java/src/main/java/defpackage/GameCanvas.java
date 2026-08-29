@@ -1933,9 +1933,43 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()V");
     }
 
-    /** {@code c.m:()V} — particle-FX table init (behavioral name, low). */
+    /**
+     * {@code c.m:()V} — {@code build_particles} (behavioral name; the body is
+     * {@code build_info_plate_layout}): the overworld location-banner plate. Resolve
+     * the banner text (id 315) into {@code location_banner}, read the plate sprite
+     * metrics (155/152 loaded by default), pick the wide or narrow layout by the
+     * banner width against the screen, stamp {@code hud_top_margin}, and arm the
+     * region-11 scroll bounds + font slot 11.
+     */
     public static void build_particles() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
+        int plate_left = 0;
+        int plate_right = 0;
+        int cap_h = 0;
+        location_banner = GameShell.localized_text(315);
+        if (load_sprite_frame_default(155) && load_sprite_frame_default(152)) {
+            plate_left = sprite_meta[1705];
+            plate_right = sprite_meta[1672];
+            cap_h = sprite_meta[1673];
+        }
+        int wider = plate_left > plate_right ? plate_left : plate_right;
+        int glyph_h = (byte) ((font_metrics[2] >> 16) & 255);
+        int x;
+        int y;
+        if (fonts[2].stringWidth(location_banner) >= screen_width - ((4 + wider) << 1)) {
+            x = 4;
+            y = 4 + cap_h;
+            hud_top_margin = glyph_h + (cap_h << 1) + 8;
+        } else {
+            x = 4 + wider;
+            y = 4;
+            if (glyph_h < cap_h) {
+                glyph_h = cap_h;
+            }
+            hud_top_margin = glyph_h + 8;
+        }
+        int w = screen_width - (x << 1);
+        set_scroll_region_bounds(11, x, y, w, glyph_h, 156);
+        set_font_slot(11, -2, 0);
     }
 
     /**
@@ -5343,6 +5377,22 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.g:([I)V} — {@code anim_advance}. NOT YET RECOVERED. */
     public static void anim_advance(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:([I)V");
+    }
+
+    /**
+     * {@code c.g:(II)V} — {@code mark_sprite_request}: set the load-request bits
+     * in {@code sprite_load_flags} for sprite {@code sprite} — bit 0 requests the
+     * sprite, bit {@code 1 + frame} the frame (only when {@code frame < 15}). The
+     * {@code sprite >= 0 || sprite < 273} guard is the original's always-true
+     * {@code ||} (a preserved defect that lets any sprite id through).
+     */
+    public static void mark_sprite_request(int sprite, int frame) {
+        if (sprite >= 0 || sprite < 273) {
+            sprite_load_flags[sprite] |= 1;
+            if (frame < 15) {
+                sprite_load_flags[sprite] |= 1 << (1 + frame);
+            }
+        }
     }
 
     /** {@code c.l:(I)Z} — {@code load_sprite_frame_default}. NOT YET RECOVERED. */

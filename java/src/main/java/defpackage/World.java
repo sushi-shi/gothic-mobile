@@ -3752,9 +3752,34 @@ public final class World {
         }
     }
 
-    /** {@code a.l:()V} — the region/level track builder (behavioral name, low). */
+    /**
+     * {@code a.l:()V} — {@code build_region_track} (behavioral name; the body is
+     * {@code request_level_sprites}): mark every sprite page this level needs into
+     * the sprite-request set ({@code mark_sprite_request}). The two halves of the
+     * packed {@code level_origin_id} are the origin tile pages; each exit's
+     * {@code def_w} door sprite gets its highlight twin at {@code sprite - 8 + 185};
+     * then every row of the six def tables ({@code def_e/def_p/def_h/def_r/def_u/def_c})
+     * requests its packed {@code (lo, hi)} sprite/frame pair. The bytecode stages the
+     * six tables through the static {@code a.c:[[[I} alias (rebuilt each call, carrying
+     * no state); the canonical iterates a local array of the six owners instead.
+     */
     public static void build_region_track() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.l:()V");
+        GameCanvas.mark_sprite_request((short) (level_origin_id & 0xFFFF), 0);
+        GameCanvas.mark_sprite_request((short) ((level_origin_id & 0xFFFF0000) >> 16), 0);
+        for (int i = 0; i < GameCanvas.placement_exits.length; i++) {
+            int sprite = GameCanvas.def_w[GameCanvas.placement_exits[i][4]][1];
+            GameCanvas.mark_sprite_request(sprite, 0);
+            GameCanvas.mark_sprite_request(sprite - 8 + 185, 0);
+        }
+        int[][][] tables = { GameCanvas.def_e, GameCanvas.def_p, GameCanvas.def_h,
+                GameCanvas.def_r, GameCanvas.def_u, GameCanvas.def_c };
+        for (int i = 0; i < tables.length; i++) {
+            for (int j = 0; j < tables[i].length; j++) {
+                short lo = (short) (tables[i][j][1] & 0xFFFF);
+                short hi = (short) ((tables[i][j][1] & 0xFFFF0000) >> 16);
+                GameCanvas.mark_sprite_request(lo, hi);
+            }
+        }
     }
 
     /**
