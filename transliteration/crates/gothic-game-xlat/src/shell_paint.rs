@@ -950,14 +950,7 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     let i10 = g.shell.menu_layout_y.wrapping_add(g.shell.menu_layout_h); // A + f34f
                     if (i9 > g.shell.menu_layout_y && i_a < i10) || z6 {
                         if s2 == 102 {
-                            paint_radio_row(
-                                g,
-                                Some(gfx),
-                                Some(&str_owned),
-                                i_a,
-                                z6,
-                                ctx_i,
-                            );
+                            paint_radio_row(g, Some(gfx), Some(&str_owned), i_a, z6, ctx_i);
                             ctx_i += 1;
                         } else {
                             paint_menu_item(g, Some(gfx), Some(&str_owned), i_a, z6);

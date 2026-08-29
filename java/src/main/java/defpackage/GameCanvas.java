@@ -184,7 +184,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.K:I} — the quantity spinner's maximum. */
     public static int spinner_max;
 
-    /** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
+        /** {@code c.a:Ljava/lang/String;} — {@code quickslot_info_text}: the quickslot overlay line. */
+    public static String quickslot_info_text;
+
+/** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
     public static String spinner_input_buffer;
 
     /** {@code c.g:[S} — per-region font scroll offsets. */
@@ -2505,9 +2508,66 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     // The Y() modal handlers — separate original bodies, pending recovery.
 
-    /** {@code c.f:()V} — {@code build_quickslot_name}. NOT YET RECOVERED. */
+    /**
+     * {@code c.f:()V} — {@code build_quickslot_name}: the quickslot overlay text —
+     * an unassigned slot shows the localized 429 line; otherwise the affix
+     * prefix/suffix names (category 0, {@code def_g} keyed by the item's col-6/7
+     * high shorts) around the category def table's col-0 name.
+     */
     public static void build_quickslot_name() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:()V");
+        int slot = player_state[40];
+        if ((player_state[39] & (1 << slot)) == 0) {
+            quickslot_info_text = GameShell.localized_text(429);
+            return;
+        }
+        short cat = (short) (player_state[31 + slot] & 0xFFFF);
+        short idx = (short) ((player_state[31 + slot] & 0xFFFF0000) >> 16);
+        int[][] items = inventory[cat];
+        int[][] defs = null;
+        int prefix = -1;
+        int suffix = -1;
+        switch (cat) {
+            case 0: {
+                defs = def_e;
+                for (int affix = 6; affix <= 7; ++affix) {
+                    if (items[idx][affix] > 0) {
+                        if (def_g[(short) ((items[idx][affix] & 0xFFFF0000) >> 16)][1] == 0) {
+                            prefix = def_g[(short) ((items[idx][affix] & 0xFFFF0000) >> 16)][0];
+                        } else {
+                            suffix = def_g[(short) ((items[idx][affix] & 0xFFFF0000) >> 16)][0];
+                        }
+                    }
+                }
+                break;
+            }
+            case 1: {
+                defs = def_p;
+                break;
+            }
+            case 2: {
+                defs = def_r;
+                break;
+            }
+            case 3: {
+                defs = def_h;
+                break;
+            }
+            case 4: {
+                defs = def_u;
+                break;
+            }
+        }
+        quickslot_info_text = "";
+        if (prefix >= 0) {
+            quickslot_info_text =
+                    new StringBuffer().append(quickslot_info_text).append(GameShell.localized_text(prefix)).append(" ").toString();
+        }
+        quickslot_info_text =
+                new StringBuffer().append(quickslot_info_text).append(GameShell.localized_text(defs[items[idx][4]][0])).toString();
+        if (suffix >= 0) {
+            quickslot_info_text =
+                    new StringBuffer().append(quickslot_info_text).append(" ").append(GameShell.localized_text(suffix)).toString();
+        }
     }
 
     /** {@code c.d:()Z} — {@code check_cheat_code}. NOT YET RECOVERED. */

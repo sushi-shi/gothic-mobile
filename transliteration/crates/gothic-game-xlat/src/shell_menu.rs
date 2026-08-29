@@ -1074,7 +1074,12 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
 /// `col1 + col2 (- 1 when active)` down past `col1`, newest first, blank-line
 /// separated. Returns None where Java leaves null (an inactive case 4 / an
 /// empty case 5).
-fn wrap_localized_text(g: &mut Game, i2: i32, font: gothic_me::Font, i3: i32) -> Option<Vec<String>> {
+fn wrap_localized_text(
+    g: &mut Game,
+    i2: i32,
+    font: gothic_me::Font,
+    i3: i32,
+) -> Option<Vec<String>> {
     let mut lines: Option<Vec<String>> = None;
     match i2 {
         1 => {

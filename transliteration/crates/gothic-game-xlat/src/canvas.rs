@@ -944,6 +944,62 @@ pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
     }
 }
 
+/// `c.f:()V` — `build_quickslot_name` (batch 6): build the quickslot overlay
+/// text (`c.f145a` = `quickslot_info_text`). An unassigned quickslot
+/// (`w[39]` bit `w[40]` clear) shows the localized 429 line; otherwise the
+/// slot's packed (category, index) from `w[31 + slot]` picks
+/// `inventory[cat][idx]`, the affix prefix/suffix names come from the `def_g`
+/// rows the item's col-6/7 HIGH shorts key (category 0 only; `def_g` col-1
+/// picks prefix vs suffix, col-0 is the text id), and the base name is the
+/// category def table's col-0 text (0 def_e, 1 def_p, 2 def_r, 3 def_h,
+/// 4 def_u).
+pub fn build_quickslot_name(g: &mut Game) {
+    let i2 = g.canvas.player_state[40];
+    if (g.canvas.player_state[39] & 1i32.wrapping_shl(i2 as u32)) == 0 {
+        g.canvas.quickslot_info_text = Some(crate::shell_localization::localized_text(g, 429));
+        return;
+    }
+    let packed = g.canvas.player_state[(31i32.wrapping_add(i2)) as usize];
+    let s2 = (packed & 0xFFFF) as i16 as i32;
+    let s3 = ((packed & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    let mut i3 = -1i32;
+    let mut i4 = -1i32;
+    if s2 == 0 {
+        // The two affix slots (cols 6/7): def_g[hi][1] == 0 -> prefix, else suffix.
+        for i5 in 6..=7usize {
+            let v = g.canvas.inventory[s2 as usize][s3 as usize][i5];
+            if v > 0 {
+                let gi = ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 as usize;
+                if g.canvas.def_g[gi][1] == 0 {
+                    i3 = g.canvas.def_g[gi][0];
+                } else {
+                    i4 = g.canvas.def_g[gi][0];
+                }
+            }
+        }
+    }
+    let def4 = g.canvas.inventory[s2 as usize][s3 as usize][4] as usize;
+    let base_id = match s2 {
+        0 => g.canvas.def_e[def4][0],
+        1 => g.canvas.def_p[def4][0],
+        2 => g.canvas.def_r[def4][0],
+        3 => g.canvas.def_h[def4][0],
+        4 => g.canvas.def_u[def4][0],
+        _ => 0, // the Java would NPE on a null iArr2; unreachable categories
+    };
+    let mut t = String::new();
+    if i3 >= 0 {
+        t.push_str(&crate::shell_localization::localized_text(g, i3));
+        t.push(' ');
+    }
+    t.push_str(&crate::shell_localization::localized_text(g, base_id));
+    if i4 >= 0 {
+        t.push(' ');
+        t.push_str(&crate::shell_localization::localized_text(g, i4));
+    }
+    g.canvas.quickslot_info_text = Some(t);
+}
+
 /// `c.a:([[I)I` (jadx `a(int[][])`) — `free_instance_row`. The first row of a runtime
 /// instance table whose key col-4 is free (`< 0`), else `-1`. Under R4 the placement
 /// tables ARE the instance tables (the `+15` spare rows [`crate::world::read_placement_category`]

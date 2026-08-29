@@ -272,11 +272,14 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                                         // switch (I) — only state 6 (the in-world
                                         // tick) has a case; the rest fall through.
                                         if g.canvas.game_state == 6 {
-                                            world_case6_input(g);
+                                            world_case6_input(g, clock);
                                         }
                                     }
                                 } else {
-                                    input_boundary!("Y a(50) world quick-menu open");
+                                    // a(50): open the in-game menu 14 (batch 6).
+                                    g.shell.info_lines.clear(); // removeAllElements()
+                                    crate::shell_menu::set_menu_state(g, 14);
+                                    g.shell.hud_overlay_active = true;
                                 }
                             } else {
                                 menu_input_arm(g, clock);
@@ -526,14 +529,24 @@ fn resolve_selected_item(g: &mut Game) {
 /// the `f148b` interaction switch) arms reach the unported `c` sim / menu action
 /// dispatch and stay precise boundaries (D26); none are on the movement path
 /// (a movement key leaves `a(45)`/`a(65)` inactive).
-fn world_case6_input(g: &mut Game) {
+fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
     if is_action(g, 45) {
-        // Menu / inventory open (soft-menu key). Both sub-arms reach the unported
-        // level-load thread / menu-action dispatch.
+        // Menu / map open (soft-menu key), batch 6: the quest-marker teleport
+        // (trigger 10, the configured load task run synchronously — the D6
+        // thread collapse) or the in-game menu 18.
         if g.canvas.hud_action_id >= 0 {
-            input_boundary!("Y case6 a(45): resume level-load thread (Q teleport)");
+            let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
+            let (mx, sx, sy) = (
+                g.canvas.hud_action_id,
+                g.canvas.quest_marker_spawn_x,
+                g.canvas.quest_marker_spawn_y,
+            );
+            crate::level_load_task::configure_map_load(g, mx, sx, sy, false);
+            crate::level_load_task::run(g, clock); // new Thread(load_task).start()
         } else if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
-            input_boundary!("Y case6 a(45): open in-game menu (m27g(18))");
+            g.shell.info_lines.clear(); // removeAllElements()
+            crate::shell_menu::set_menu_state(g, 18);
+            g.shell.hud_overlay_active = true;
         }
     } else if !is_action(g, 65) {
         // The MOVEMENT-INTENT mapping: each action edge sets its intent flag(s).
@@ -573,10 +586,18 @@ fn world_case6_input(g: &mut Game) {
         }
         if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
             g.canvas.map_overlay_open = true;
-            input_boundary!("Y case6 a(95): open map/quest overlay (c.f())");
+            crate::canvas::build_quickslot_name(g); // c.f() (batch 6)
         }
     } else if g.canvas.hud_action_id >= 0 {
-        input_boundary!("Y case6 a(65) fire: resume level-load thread (Q teleport)");
+        // The a(65)-fire teleport twin of the a(45) arm (batch 6).
+        let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
+        let (mx, sx, sy) = (
+            g.canvas.hud_action_id,
+            g.canvas.quest_marker_spawn_x,
+            g.canvas.quest_marker_spawn_y,
+        );
+        crate::level_load_task::configure_map_load(g, mx, sx, sy, false);
+        crate::level_load_task::run(g, clock); // new Thread(load_task).start()
     } else {
         // a(65) fire with no teleport pending: the use/interact arm — the `f148b`
         // interaction switch (combat / pickup / dialogue / container) reaches deep
