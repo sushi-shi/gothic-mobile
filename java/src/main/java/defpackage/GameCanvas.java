@@ -1302,9 +1302,38 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)I");
     }
 
-    /** {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity, or null. */
+    /**
+     * {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity —
+     * the first matching flag bit picks the owning table ({@code 0x20} npc_defs by
+     * col 11; the rest by col 4) — or null for an undescribed row.
+     */
     public static int[] entity_descriptor(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)[I");
+        int flags = entity[3];
+        if ((flags & 0x20) != 0) {
+            return npc_defs[entity[11]];
+        }
+        if ((flags & 0x40) != 0) {
+            return def_e[entity[4]];
+        }
+        if ((flags & 0x80) != 0) {
+            return def_p[entity[4]];
+        }
+        if ((flags & 0x100) != 0) {
+            return def_r[entity[4]];
+        }
+        if ((flags & 0x200) != 0) {
+            return def_c[entity[4]];
+        }
+        if ((flags & 0x1000) != 0) {
+            return def_w[entity[4]];
+        }
+        if ((flags & 0x2000) != 0) {
+            return def_h[entity[4]];
+        }
+        if ((flags & 0x400) != 0) {
+            return def_u[entity[4]];
+        }
+        return null;
     }
 
     /** {@code c.b:(III)V} — {@code reposition_npc}. */
@@ -4135,14 +4164,26 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.a:(I)I} — {@code iabs}: {@code n > 0 ? n : -n}. NOT YET RECOVERED. */
+    /** {@code c.a:(I)I} — {@code iabs}: {@code n > 0 ? n : -n}. */
     public static int iabs(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)I");
+        return n > 0 ? n : -n;
     }
 
-    /** {@code c.b:(II)I} — {@code facing}: direction vector to facing index. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(II)I} — {@code facing}: the four-way facing for a move delta —
+     * the dominant axis picks 1 east / 3 west, else 0 north / 2 south.
+     */
     public static int facing(int dx, int dy) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)I");
+        if (iabs(dx) >= iabs(dy)) {
+            if (dx < 0) {
+                return 3;
+            }
+            return 1;
+        }
+        if (dy < 0) {
+            return 0;
+        }
+        return 2;
     }
 
     // -----------------------------------------------------------------------
@@ -5641,9 +5682,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIZZ)Z");
     }
 
-    /** {@code c.a:([I[I)J} — {@code dist_sq}: the widened squared distance. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:([I[I)J} — {@code dist_sq}: the squared distance between two
+     * fixed-point points; the deltas subtract as int (wrapping) before widening.
+     */
     public static long dist_sq(int[] a, int[] b) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I)J");
+        long dx = a[0] - b[0];
+        long dy = a[1] - b[1];
+        return dx * dx + dy * dy;
     }
 
     /**
@@ -6969,9 +7015,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)I");
     }
 
-    /** {@code c.a:()[I} — {@code equipped_weapon}: the wielded item's def row, or null. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:()[I} — {@code equipped_weapon}: the player's equipped weapon slot
+     * ({@code inventory[0][player_state[42]]}), or null when none is wielded or the
+     * slot was vacated (col 4 == -1).
+     */
     public static int[] equipped_weapon() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()[I");
+        int slot = player_state[42];
+        if (slot == -1 || inventory[0][slot][4] == -1) {
+            return null;
+        }
+        return inventory[0][slot];
     }
 
     /** {@code c.l:([I)I} — {@code weapon_class}: {@code def_e} col 15; 5 (fists) unarmed. */

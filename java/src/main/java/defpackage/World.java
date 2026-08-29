@@ -284,9 +284,23 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I[I)I");
     }
 
-    /** {@code a.a:([I[II)Z} — {@code reachable_within}: the grown-box overlap test. NOT YET RECOVERED. */
+    /** {@code a.a:([I[I)Z} — {@code bbox_intersect}: do the boxes overlap (inclusive)? */
+    public static boolean bbox_intersect(int[] a, int[] b) {
+        return a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1];
+    }
+
+    /**
+     * {@code a.a:([I[II)Z} — {@code reachable_within}: does the attacker's box,
+     * grown by {@code range} on every side, overlap the target's?
+     */
     public static boolean reachable_within(int[] attacker, int[] target, int range) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[II)Z");
+        entity_bbox(attacker, scratch_r);
+        entity_bbox(target, scratch_l);
+        scratch_r[0] = scratch_r[0] - range;
+        scratch_r[1] = scratch_r[1] - range;
+        scratch_r[2] = scratch_r[2] + range;
+        scratch_r[3] = scratch_r[3] + range;
+        return bbox_intersect(scratch_r, scratch_l);
     }
 
     /**
@@ -368,14 +382,49 @@ public final class World {
         System.gc();
     }
 
-    /** {@code a.d:([I[I)V} — {@code entity_bbox}: the entity's world-space box into {@code out}. NOT YET RECOVERED. */
+    /**
+     * {@code a.d:([I[I)V} — {@code entity_bbox}: the entity's world-space box
+     * {@code [x0, y0, x1, y1]} into {@code out}: the reference point plus the
+     * flag-selected half-extents (0x10 the fixed player box; 0x20 the npc def's
+     * packed cols 2/3; 0x1000 the def_w cols 2/3 — the later flags overwrite).
+     */
     public static void entity_bbox(int[] entity, int[] out) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:([I[I)V");
+        entity_point(entity, scratch_q);
+        short x0 = 0;
+        short x1 = 0;
+        short y0 = 0;
+        short y1 = 0;
+        if ((entity[3] & 0x10) != 0) {
+            x0 = -1024;
+            x1 = 1024;
+            y0 = -2048;
+            y1 = 256;
+        }
+        if ((entity[3] & 0x20) != 0) {
+            int[] def = GameCanvas.npc_defs[entity[11]];
+            x0 = (short) (def[2] & 0xFFFF);
+            y0 = (short) ((def[2] & 0xFFFF0000) >> 16);
+            x1 = (short) (def[3] & 0xFFFF);
+            y1 = (short) ((def[3] & 0xFFFF0000) >> 16);
+        }
+        if ((entity[3] & 0x1000) != 0) {
+            int[] def = GameCanvas.def_w[entity[4]];
+            x0 = (short) (def[2] & 0xFFFF);
+            y0 = (short) ((def[2] & 0xFFFF0000) >> 16);
+            x1 = (short) (def[3] & 0xFFFF);
+            y1 = (short) ((def[3] & 0xFFFF0000) >> 16);
+        }
+        out[0] = scratch_q[0] + x0;
+        out[1] = scratch_q[1] + y0;
+        out[2] = scratch_q[0] + x1;
+        out[3] = scratch_q[1] + y1;
     }
 
-    /** {@code a.b:([I[I)V} — {@code bbox_center}: the entity's box center into {@code out}. NOT YET RECOVERED. */
+    /** {@code a.b:([I[I)V} — {@code bbox_center}: the box centre {@code [cx, cy]} into {@code out}. */
     public static void bbox_center(int[] entity, int[] out) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)V");
+        entity_bbox(entity, scratch_k);
+        out[0] = scratch_k[2] + scratch_k[0] >> 1;
+        out[1] = scratch_k[3] + scratch_k[1] >> 1;
     }
 
     /**
@@ -2129,9 +2178,17 @@ public final class World {
      */
     public static byte[] autotile_corner_map = {0, 3, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0};
 
-    /** {@code a.a:([I[I)V} — {@code entity_project}: project a row into {@code [x, y, z]}. NOT YET RECOVERED. */
+    /**
+     * {@code a.a:([I[I)V} — {@code entity_project}: an entity's render point
+     * {@code [x, y, z]}: the reference point plus the elevation; only 0x1000
+     * (creature/exit-class) rows rise, by {@code col6 * 4096}.
+     */
     public static void entity_project(int[] entity, int[] out) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[I)V");
+        entity_point(entity, out);
+        out[2] = 0;
+        if ((entity[3] & 0x1000) != 0) {
+            out[2] = entity[6] * 4096;
+        }
     }
 
     /**
@@ -2140,7 +2197,10 @@ public final class World {
      * fully clear line or one whose first blocker is the target itself. NOT YET RECOVERED.
      */
     public static boolean has_clear_shot(int[] attacker, int[] target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)Z");
+        entity_point(attacker, scratch_n);
+        entity_point(target, scratch_g);
+        int hit = los_clear(scratch_n[0], scratch_n[1], scratch_g[0], scratch_g[1], 4144, scratch_c, true);
+        return hit == -2 || hit == (short) (target[2] & 0xFFFF);
     }
 
     /** {@code a.a:(IIII)V} — {@code write_node_parent}: pack the parent tile into {@code S[+2]} bits 0-13. */
@@ -2175,9 +2235,18 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IIIII[IZ)I");
     }
 
-    /** {@code a.c:([I)I} — {@code entity_depth_key}. NOT YET RECOVERED. */
+    /**
+     * {@code a.c:([I)I} — {@code entity_depth_key}: the world z-sort key — 0x1000
+     * rows use their reference-point y plus the descriptor depth bias (col 4);
+     * everything else the bounding-box bottom edge. Smaller = farther back.
+     */
     public static int entity_depth_key(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
+        if ((entity[3] & 0x1000) != 0) {
+            entity_point(entity, scratch_t);
+            return scratch_t[1] + GameCanvas.entity_descriptor(entity)[4];
+        }
+        entity_bbox(entity, scratch_v);
+        return scratch_v[3];
     }
 
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */
@@ -3698,19 +3767,64 @@ public final class World {
         }
     }
 
-    /** {@code a.a:([I)V} — {@code link_entity}: link an entity row into the live world. */
+    /**
+     * {@code a.a:([I)V} — {@code link_entity}: push the row onto its tile's
+     * spatial-grid chain (col-1 LOW threads the old head; the head becomes this
+     * row's col-2 running index), set the 0x2 link bit, and stamp the occupancy.
+     */
     public static void link_entity(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)V");
+        short tx = (short) (entity[0] & 0xFFFF);
+        short ty = (short) ((entity[0] & 0xFFFF0000) >> 16);
+        int old_head = entity_spatial_grid[ty][tx];
+        entity[3] |= 2;
+        entity[1] = entity[1] & 0xFFFF0000 | (short) old_head & 0xFFFF;
+        entity_spatial_grid[ty][tx] = (short) (entity[2] & 0xFFFF);
+        GameCanvas.register_in_occupancy_grid(entity, false);
     }
 
-    /** {@code a.b:([I)V} — {@code unlink_entity}. */
+    /**
+     * {@code a.b:([I)V} — {@code unlink_entity}: splice the row out of its tile
+     * chain (identity walk), clear the 0x2 bit, poison its next-link low half
+     * (0xFFFF), and re-stamp the occupancy with the cleared flavor.
+     */
     public static void unlink_entity(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I)V");
+        short tx = (short) (entity[0] & 0xFFFF);
+        short ty = (short) ((entity[0] & 0xFFFF0000) >> 16);
+        entity[3] &= -3;
+        int prev = -1;
+        int cursor = entity_spatial_grid[ty][tx];
+        while (cursor != -1 && entities[cursor] != entity) {
+            prev = cursor;
+            cursor = (short) (entities[cursor][1] & 0xFFFF);
+        }
+        short next = (short) (entity[1] & 0xFFFF);
+        if (prev != -1) {
+            entities[prev][1] = entities[prev][1] & 0xFFFF0000 | next & 0xFFFF;
+        } else {
+            entity_spatial_grid[ty][tx] = next;
+        }
+        entity[1] = entity[1] & 0xFFFF0000 | 0xFFFF;
+        GameCanvas.register_in_occupancy_grid(entity, true);
     }
 
-    /** {@code a.b:([I)I} — {@code combat_position}: the packed single-res position tile. NOT YET RECOVERED. */
+    /**
+     * {@code a.b:([I)I} — {@code combat_position}: a placed row's packed col-0
+     * tile; a movable (0x8) row derives it from the reference point ({@code >> 12}
+     * with the negative-axis floor).
+     */
     public static int combat_position(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I)I");
+        if ((entity[3] & 0x8) == 0) {
+            return entity[0];
+        }
+        entity_point(entity, scratch_u);
+        if (scratch_u[0] < 0) {
+            scratch_u[0] = scratch_u[0] - 4096;
+        }
+        if (scratch_u[1] < 0) {
+            scratch_u[1] = scratch_u[1] - 4096;
+        }
+        return (short) (scratch_u[0] >> 12) & 0xFFFF
+                | (short) (scratch_u[1] >> 12) << 16 & 0xFFFF0000;
     }
 
     /** {@code a.a:([III)V} — {@code place_entity} at a tile. */

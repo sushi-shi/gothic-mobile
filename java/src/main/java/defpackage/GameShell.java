@@ -1243,14 +1243,17 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         return context_register[slot] == 1;
     }
 
-    /** {@code HG.e:(I)I} — {@code random_below}: a shell RNG draw below n. */
+    /** {@code HG.e:(I)I} — {@code random_below}: a uniform int in [0, n), or 0 when n <= 0. */
     public static int random_below(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:(I)I");
+        if (n <= 0) {
+            return 0;
+        }
+        return (rng.nextInt() & Integer.MAX_VALUE) % n;
     }
 
-    /** {@code HG.c:()I} — {@code random_nonnegative}: a shell RNG draw masked non-negative. NOT YET RECOVERED. */
+    /** {@code HG.c:()I} — {@code random_nonnegative}: {@code nextInt()} with the sign bit cleared. */
     public static int random_nonnegative() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.c:()I");
+        return rng.nextInt() & Integer.MAX_VALUE;
     }
 
     // -----------------------------------------------------------------------
@@ -3420,9 +3423,18 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         return height;
     }
 
-    /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
+    /** {@code HG.b:(II)I} — {@code random_in_range}: a uniform int in [lo, hi] (the args swap when reversed). */
     public static int random_in_range(int lo, int hi) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(II)I");
+        if (hi == lo) {
+            return lo;
+        }
+        if (hi < lo) {
+            int swap = lo;
+            lo = hi;
+            hi = swap;
+        }
+        int span = hi - lo + 1;
+        return lo + (rng.nextInt() & Integer.MAX_VALUE) % span;
     }
 
     /**
