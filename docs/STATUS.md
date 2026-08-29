@@ -2,6 +2,28 @@
 
 Living record of what is recovered and what is verified. Newest first.
 
+## 2026-08-30 — Phase-3 polish: four playtest defects fixed + Settings oracle route
+
+Four defects from a live human playtest, all fixed (see `docs/CROSSWALK_FINDINGS.md`):
+
+- **G-39 (Settings CRASH).** Opening Settings panicked: `paint_radio_row` /
+  `paint_shortcut_row` read the toggle-icon indent as a single OUT-OF-BOUNDS `sprite_meta`
+  index where the bytecode is a RATIO of two indices (`idiv`). Fixed, and BOTH bodies
+  **re-crosswalked FINE-GRAINED** (one operation per statement) — the coarse blanket
+  crosswalk is what let the bug through. Crosswalk holds 429/515. New oracle route
+  `07-settings` opens the in-game Settings screen so it can't regress.
+- **No sound on launch.** The host booted silent: it skipped `engine_build` (no sound
+  bank, the ticker never started), never answered the skipped "Activate sound?" prompt
+  (the context read "no sound"), and never pumped the sound ticker `d.run`. All three
+  fixed; cpal now matches the device's real sample format (i16/u16, not only f32). New
+  gate `just boot-audio-gate` proves the boot reaches AUDIBLE menu-song PCM.
+- **G-40 (invisible player).** The hero didn't render in-world: the host never staged the
+  `.mdl` model packs, never ran `alloc_model_slots`, and `teleport_player` collapsed its
+  model-bind. Fixed — the player now paints where FreeJ2ME-Plus draws it. Per-NPC bind +
+  the weapon/quest HUD remain collapsed (recorded follow-on).
+- **Mobile keymap.** Added stalker-mobile's WASD + Q/E/X/F/R cluster (additive) and
+  `just play` / `just play-ingame`.
+
 ## 2026-08-29 — live java-me frame oracle BUILT (ORACLE decision #4 resolved)
 
 - The differential frame oracle is stood up (approach 1, external FreeJ2ME-Plus,

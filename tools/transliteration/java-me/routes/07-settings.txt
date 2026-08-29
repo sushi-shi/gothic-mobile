@@ -1,0 +1,61 @@
+# Route: settings -- reach the WALKABLE world through the full opening, open the
+# in-game system menu (SOFT2), then OPEN the Settings screen (FIRE on the Settings
+# row), on both runtimes.
+#
+# This is the route that catches G-39: the in-game Settings screen paints type-102
+# radio (context-toggle) rows through paint_radio_row, whose toggle-icon indent is
+# c.b[1717] / c.b[1721] (an idiv over two sprite-156 sprite_meta reads). The port had
+# transliterated that as the single OUT-OF-BOUNDS index c.b[1717*11+1721], so opening
+# Settings PANICKED (a hard crash the human playtest hit). Fixed to the faithful ratio
+# and re-crosswalked fine-grained; this route drives the exact path so it can never
+# regress -- opening Settings now paints the settled toggle list instead of crashing.
+#
+# The Settings screen is a FULL-SCREEN opaque overlay (paint_screen_chrome clears to
+# F[3] and repaints the whole frame), so -- like the in-game menu behind it -- it is a
+# static page that compares pixel-for-pixel WITHOUT frame-stepping. The residual is the
+# substituted LCDUI font, tracked by the ratchet.
+#
+# Cost: about 55 s of emulator wall clock.
+
+# Boot both runtimes to the settled main menu (shared preamble; the port skips the
+# emulator-only sound-prompt dismissal -- see 00-boot).
+wait 8000 frames=3
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+wait 6000 frames=3
+
+# FIRE begins New Game; advance the 15 narrative lines to the tutorial choice PROMPT,
+# a 16th FIRE enters the choice list (option 0 highlighted).
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+
+# DOWN selects option 1 ("get along alone"); FIRE commits it -> the walkable world.
+tap DOWN 60 800 frames=2 settle_frames=6
+tap FIRE 60 1200 frames=2 settle_frames=10
+wait 2000 frames=10
+
+# SOFT2 opens the in-game system menu (Continue / Close / Save game / Settings / Help
+# on a fresh game -- five rows, G-38). DOWN x3 walks the highlight to "Settings"
+# (row 3 of 5): Continue(0) -> Close(1) -> Save game(2) -> Settings(3).
+tap SOFT2 60 800 frames=2 settle_frames=8
+tap DOWN 60 800 frames=2 settle_frames=6
+tap DOWN 60 800 frames=2 settle_frames=6
+tap DOWN 60 800 frames=2 settle_frames=6
+
+# FIRE opens the Settings screen -- the type-102 radio toggle list. This is the frame
+# that used to PANIC on the port (G-39). It must paint the settled toggle rows.
+tap FIRE 60 1200 frames=2 settle_frames=10
+shot settings-open layer=2d

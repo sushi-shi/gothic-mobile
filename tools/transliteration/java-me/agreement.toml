@@ -95,3 +95,8 @@ differing_pixels = 3245
 layer = "2d"
 verdict = "compared"
 differing_pixels = 7768
+
+[shots."07-settings/settings-open"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 6481
