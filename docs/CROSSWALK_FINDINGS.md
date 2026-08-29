@@ -721,6 +721,29 @@ TARGET (into the arm vs. away to the else) is the only trustworthy
 polarity; the reviewed Rust predicates built this way have each time been
 vindicated against the jadx text.
 
+## G-31 — `a.c:[[I` was ledgered `model_page_counts`; it is the wilderness TEMPLATE-count table
+
+The generator port collided with an established ledger row: `a.c:[[I`
+(jadx `f68c`) carried the name `model_page_counts` ("the per-class page
+counts whose double sum sizes the composed-model page arenas") — but its
+only consumers are `ensure_templates_and_alloc` (the double sum sizes the
+`"d"`-pack ≥ 53 TEMPLATE preload) and `stitch_templates` (the per-family
+template-column walk). Nothing model-page-related reads it; the name was a
+speculation from before the generator was readable. Renamed to
+`template_counts` on all three sides (ledger, canonical, the Rust const),
+with the `NEE` note. The same sweep caught the batch-9 author repeating
+the G-26 class in the other direction: four freshly-invented rows
+(`gen_tile_lut` family, `try_load_map`, `map_exists`) duplicated existing
+`(obf, descriptor)` pairs (`autotile_variants` family) — the symbols gate
+caught it; the established autotile names won and the Rust consts adopted
+them.
+
+**Lesson:** the ledger check must run in BOTH directions before naming: a
+`sym.py` query for the pair (G-26) AND a semantic read of any existing
+name against the new consumer evidence — an established row can be the
+wrong one, and the port that finally reads the consumers is the moment to
+audit it.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

@@ -3,7 +3,7 @@
 //! campaign's `"d"`-pack levels. `try_load_map` (`a.a:(III)Z`) drives the whole
 //! pipeline: the slot-3 autosave, the world teardown, the 32×32 cellular-automata
 //! terrain carve (river/road/patch smoothing), the tile bake over the
-//! `GEN_TILE_LUT`/`GEN_EDGE_LUT` tables, the town stamp, the `"d"`-template
+//! `AUTOTILE_VARIANTS`/`AUTOTILE_NEIGHBOR_MAP` tables, the town stamp, the `"d"`-template
 //! stitching (`map_exists` preloads the sections ≥ 53 once), the spawn pick, the
 //! wilderness-party creature scatter, the exit/shop stocking, the border
 //! triggers, and the shared [`crate::world::build_level`] tail.
@@ -39,7 +39,7 @@ pub(crate) const TEMPLATE_COUNTS: [&[i32]; 14] = [
 /// `a.a: [B` (jadx `f69a`) — the 14-terrain × 6 tile LUT the bake reads:
 /// `[.., .., .., .., edgeLutRow@4, cornerFlag@5]` with cols 0-3 the tile ids the
 /// edge form selects. Verbatim `a.<clinit>` literal.
-pub(crate) const GEN_TILE_LUT: [i8; 84] = [
+pub(crate) const AUTOTILE_VARIANTS: [i8; 84] = [
     -1, -1, -1, -1, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 23, 23, 24, 1,
     1, 0, 9, 10, 11, 23, 2, 0, 2, 2, 2, 2, 3, 0, 2, 2, 2, 2, 3, 0, 17, 15, 16, 2, 0, 1, 12, 12, 12,
     12, 0, 1, 4, 2, 3, 0, 0, 1, 1, 1, 1, 1, 0, 1, 33, 31, 32, 33, 0, 1, 6, 6, 6, 6, 0, 1,
@@ -48,7 +48,7 @@ pub(crate) const GEN_TILE_LUT: [i8; 84] = [
 /// `a.c: [[B` (jadx `f70c`) — the 4-row × 32 EDGE-form LUT: for a tile-LUT row's
 /// `edgeLutRow`, `[form*2]` picks the page column and `[form*2 + 1]` the tile-id
 /// slot (3 = "erodable edge" for the `m39d` pass). Verbatim `a.<clinit>` literal.
-pub(crate) const GEN_EDGE_LUT: [[i8; 32]; 4] = [
+pub(crate) const AUTOTILE_NEIGHBOR_MAP: [[i8; 32]; 4] = [
     [
         0, 3, 0, 3, 0, 3, 1, 2, 0, 3, 0, 3, 3, 2, 5, 1, 0, 3, 0, 2, 0, 3, 0, 1, 2, 2, 6, 1, 2, 1,
         0, 0,
@@ -69,7 +69,7 @@ pub(crate) const GEN_EDGE_LUT: [[i8; 32]; 4] = [
 
 /// `a.b: [B` (jadx `f71b`) — the 16-entry CORNER-form LUT the form-15 bake
 /// consults (`f71b[e(x,y) ^ 15]`). Verbatim `a.<clinit>` literal.
-pub(crate) const GEN_CORNER_LUT: [i8; 16] = [0, 3, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
+pub(crate) const AUTOTILE_CORNER_MAP: [i8; 16] = [0, 3, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
 
 /// `HG.e(n)` — the shared shell RNG draw.
 fn e(g: &mut Game, n: i32) -> i32 {
@@ -263,9 +263,9 @@ fn erode_edges(g: &mut Game, i2: i32, i3: i32) {
             for i5 in 0..w {
                 let c = cell_at(g, i5 as i32, i4 as i32);
                 if c == i3 {
-                    let lut_row = GEN_TILE_LUT[(c * 6 + 4) as usize] as usize;
+                    let lut_row = AUTOTILE_VARIANTS[(c * 6 + 4) as usize] as usize;
                     let form = edge_form(g, i5 as i32, i4 as i32);
-                    if GEN_EDGE_LUT[lut_row][(form << 1) as usize + 1] == 3 {
+                    if AUTOTILE_NEIGHBOR_MAP[lut_row][(form << 1) as usize + 1] == 3 {
                         g.world.gen_cells[i4][i5] = i2 as i8;
                         z2 = true;
                     }
@@ -472,14 +472,15 @@ fn bake_tiles(g: &mut Game) {
         for i3 in 0..h {
             let c = cell_at(g, i2 as i32, i3 as i32);
             let form = edge_form(g, i2 as i32, i3 as i32);
-            let lut_row = GEN_TILE_LUT[(c * 6 + 4) as usize];
-            let slot = GEN_EDGE_LUT[lut_row as usize][((form << 1) + 1) as usize] as i32;
-            let page = if form != 15 || GEN_TILE_LUT[(c * 6 + 5) as usize] == 0 {
-                GEN_EDGE_LUT[lut_row as usize][(form << 1) as usize] as i32
+            let lut_row = AUTOTILE_VARIANTS[(c * 6 + 4) as usize];
+            let slot = AUTOTILE_NEIGHBOR_MAP[lut_row as usize][((form << 1) + 1) as usize] as i32;
+            let page = if form != 15 || AUTOTILE_VARIANTS[(c * 6 + 5) as usize] == 0 {
+                AUTOTILE_NEIGHBOR_MAP[lut_row as usize][(form << 1) as usize] as i32
             } else {
-                GEN_CORNER_LUT[(corner_form(g, i2 as i32, i3 as i32) ^ 15) as usize] as i32
+                AUTOTILE_CORNER_MAP[(corner_form(g, i2 as i32, i3 as i32) ^ 15) as usize] as i32
             };
-            let low = ((GEN_TILE_LUT[(c * 6 + slot) as usize] as i32 | (page << 8)) as i16 as i32)
+            let low = ((AUTOTILE_VARIANTS[(c * 6 + slot) as usize] as i32 | (page << 8)) as i16
+                as i32)
                 & 0xFFFF;
             g.world.gen_tiles[i3][i2] = low | ((-1i32) << 16 & (0xFFFF0000u32 as i32));
             if c == 0 || c == 1 {

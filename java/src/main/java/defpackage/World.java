@@ -743,9 +743,1266 @@ public final class World {
         }
     }
 
-    /** {@code a.a:(III)Z} — {@code try_load_map}: the generated-map load attempt. NOT YET RECOVERED. */
-    public static boolean try_load_map(int map, int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(III)Z");
+    // =======================================================================
+    // The procedural overworld generator (batch 9) — try_load_map's pipeline.
+    // =======================================================================
+
+    /** {@code a.a:[[B} — {@code gen_cells}: the terrain-cell grid. */
+    public static byte[][] gen_cells;
+
+    /** {@code a.b:[[B} — {@code gen_cells_swap}: the automata swap buffer. */
+    public static byte[][] gen_cells_swap;
+
+    /** {@code a.e:[[I} — {@code gen_tiles}: the baked tile grid ({@code tile_map = gen_tiles}). */
+    public static int[][] gen_tiles;
+
+    /** {@code a.w:[I} — {@code gen_pick_scratch}: the candidate/pick list. */
+    public static int[] gen_pick_scratch;
+
+    /** {@code a.a:[[[I} — {@code template_grids}: the preloaded ≥53 d-pack template grids. */
+    public static int[][][] template_grids;
+
+    /** {@code a.b:[[[I} — {@code template_exits}: each template's saved exit rows. */
+    public static int[][][] template_exits;
+
+    /** {@code a.x/a.o:I} — {@code gen_cross_x/y}: the river/road centre crossing. */
+    public static int gen_cross_x;
+
+    /** See {@link #gen_cross_x}. */
+    public static int gen_cross_y;
+
+    /** {@code a.z/a.y:I} — the NORTH edge entry. */
+    public static int gen_north_x;
+
+    /** See {@link #gen_north_x}. */
+    public static int gen_north_y;
+
+    /** {@code a.O/a.G:I} — the EAST edge entry. */
+    public static int gen_east_x;
+
+    /** See {@link #gen_east_x}. */
+    public static int gen_east_y;
+
+    /** {@code a.f/a.H:I} — the SOUTH edge entry. */
+    public static int gen_south_x;
+
+    /** See {@link #gen_south_x}. */
+    public static int gen_south_y;
+
+    /** {@code a.A/a.q:I} — the WEST edge entry. */
+    public static int gen_west_x;
+
+    /** See {@link #gen_west_x}. */
+    public static int gen_west_y;
+
+    /** {@code a.v/a.M:I} — the generated map's player spawn tile. */
+    public static int gen_spawn_x;
+
+    /** See {@link #gen_spawn_x}. */
+    public static int gen_spawn_y;
+
+    /** {@code a.L/a.I:I} — the generated grid dimensions (32×32). */
+    public static int gen_w;
+
+    /** See {@link #gen_w}. */
+    public static int gen_h;
+
+    /** {@code a.m:I} — the stitched exit-row count. */
+    public static int gen_exit_count;
+
+    /** {@code a.f:[[I} — {@code gen_exit_rows}: the exit build list (nulled after the commit). */
+    public static int[][] gen_exit_rows;
+
+    /** {@code a.k/a.g/a.u/a.t:I} — the placement-capacity counters. */
+    public static int gen_cap_cat0;
+
+    /** See {@link #gen_cap_cat0}. */
+    public static int gen_cap_cat1;
+
+    /** See {@link #gen_cap_cat0}. */
+    public static int gen_cap_objects;
+
+    /** See {@link #gen_cap_cat0}. */
+    public static int gen_cap_cat2;
+
+    /** {@code a.C:I} — {@code gen_town_terrain}: the town terrain id (3/9/11 by kind). */
+    public static int gen_town_terrain;
+
+    /** {@code a.w/a.h:I} — the chosen 10×10 town corner (-1 none). */
+    public static int gen_town_x;
+
+    /** See {@link #gen_town_x}. */
+    public static int gen_town_y;
+
+    /** {@code a.D:I} — the creature-scatter cursor. */
+    public static int gen_scatter_cursor;
+
+    /** {@code a.a:(IIII)I} — {@code count_neighbors}: the i4-valued cells in the clamped (i5|1)-shaped box. */
+    public static int count_neighbors(int x, int y, int value, int shape) {
+        int top = y - (shape >> 1) - 1;
+        int right = x + (shape >> 1) + 1;
+        int bottom = y + (shape >> 1) + 1;
+        int count = 0;
+        for (int px = x - (shape >> 1) - 1; px <= right; ++px) {
+            for (int py = top; py <= bottom; ++py) {
+                int cx = px;
+                int cy = py;
+                if ((shape & 1) != 0 || cx == x || cy == y) {
+                    if (cx < 0) {
+                        cx = 0;
+                    }
+                    if (cx >= gen_cells[0].length) {
+                        cx = gen_cells[0].length - 1;
+                    }
+                    if (cy < 0) {
+                        cy = 0;
+                    }
+                    if (cy >= gen_cells.length) {
+                        cy = gen_cells.length - 1;
+                    }
+                    if (gen_cells[cy][cx] == value) {
+                        ++count;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    /** {@code a.c:(II)I} — {@code cell_at}: the effective cell (+1 when the 3×3 box is uniform). */
+    public static int cell_at(int x, int y) {
+        int value = gen_cells[y][x];
+        if (count_neighbors(x, y, value, 1) == 9) {
+            ++value;
+        }
+        return value;
+    }
+
+    /** {@code a.a:(III)I} — {@code edge_form_of}: the 4-bit edge form against {@code value}. */
+    public static int edge_form_of(int x, int y, int value) {
+        int form = 0;
+        if (x == 0 || cell_at(x - 1, y) == value || (cell_at(x - 1, y) & -2) == value) {
+            form = 1;
+        }
+        if (y == 0 || cell_at(x, y - 1) == value || (cell_at(x, y - 1) & -2) == value) {
+            form |= 2;
+        }
+        if (x == gen_cells[0].length - 1
+                || cell_at(x + 1, y) == value
+                || (cell_at(x + 1, y) & -2) == value) {
+            form |= 4;
+        }
+        if (y == gen_cells.length - 1
+                || cell_at(x, y + 1) == value
+                || (cell_at(x, y + 1) & -2) == value) {
+            form |= 8;
+        }
+        return form;
+    }
+
+    /** {@code a.d:(II)I} — {@code edge_form}. */
+    public static int edge_form(int x, int y) {
+        return edge_form_of(x, y, cell_at(x, y));
+    }
+
+    /** {@code a.b:(III)I} — {@code corner_form_of}: the 4-bit corner form (borders fold). */
+    public static int corner_form_of(int x, int y, int value) {
+        int form = 0;
+        if (x == 0) {
+            form = 9;
+        } else {
+            if (y == 0
+                    || cell_at(x - 1, y - 1) == value
+                    || (cell_at(x - 1, y - 1) & -2) == value) {
+                form = 1;
+            }
+            if (y == gen_cells.length - 1
+                    || cell_at(x - 1, y + 1) == value
+                    || (cell_at(x - 1, y + 1) & -2) == value) {
+                form |= 8;
+            }
+        }
+        if (x == gen_cells[0].length - 1) {
+            form = form | 2 | 4;
+        } else {
+            if (y == 0
+                    || cell_at(x + 1, y - 1) == value
+                    || (cell_at(x + 1, y - 1) & -2) == value) {
+                form |= 2;
+            }
+            if (y == gen_cells.length - 1
+                    || cell_at(x + 1, y + 1) == value
+                    || (cell_at(x + 1, y + 1) & -2) == value) {
+                form |= 4;
+            }
+        }
+        return form;
+    }
+
+    /** {@code a.e:(II)I} — {@code corner_form}. */
+    public static int corner_form(int x, int y) {
+        return corner_form_of(x, y, cell_at(x, y));
+    }
+
+    /** {@code a.a:(IIIIIIIII)V} — {@code automata_grow}: the two-phase cellular grow. */
+    public static void automata_grow(
+            int from, int seed, int to, int shape1, int need1, int shape2, int need2, int odds,
+            int passes) {
+        for (int y = 0; y < gen_cells.length; ++y) {
+            for (int x = 0; x < gen_cells[0].length; ++x) {
+                if (gen_cells[y][x] != from) {
+                    gen_cells_swap[y][x] = gen_cells[y][x];
+                } else if (count_neighbors(x, y, seed, shape1) >= need1) {
+                    gen_cells_swap[y][x] = (byte) to;
+                } else {
+                    gen_cells_swap[y][x] = (byte) from;
+                }
+            }
+        }
+        byte[][] swap = gen_cells;
+        gen_cells = gen_cells_swap;
+        gen_cells_swap = swap;
+        for (int pass = 0; pass < passes; ++pass) {
+            for (int y = 0; y < gen_cells.length; ++y) {
+                for (int x = 0; x < gen_cells[0].length; ++x) {
+                    if (gen_cells[y][x] != from) {
+                        gen_cells_swap[y][x] = gen_cells[y][x];
+                    } else if (count_neighbors(x, y, to, shape2) >= need2
+                            && GameShell.random_below(odds) == 0) {
+                        gen_cells_swap[y][x] = (byte) to;
+                    } else {
+                        gen_cells_swap[y][x] = (byte) from;
+                    }
+                }
+            }
+            byte[][] swap2 = gen_cells;
+            gen_cells = gen_cells_swap;
+            gen_cells_swap = swap2;
+        }
+    }
+
+    /** {@code a.a:(II)V} — {@code replace_cells}. */
+    public static void replace_cells(int to, int from) {
+        for (int y = 0; y < gen_cells.length; ++y) {
+            for (int x = 0; x < gen_cells[0].length; ++x) {
+                if (gen_cells[y][x] == from) {
+                    gen_cells[y][x] = (byte) to;
+                }
+            }
+        }
+    }
+
+    /** {@code a.d:(II)V} — {@code erode_edges}: rewrite dangling {@code from} edges to {@code to}. */
+    public static void erode_edges(int to, int from) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int y = 0; y < gen_cells.length; ++y) {
+                for (int x = 0; x < gen_cells[0].length; ++x) {
+                    int value = cell_at(x, y);
+                    if (value == from
+                            && autotile_neighbor_map[autotile_variants[value * 6 + 4]][(edge_form(x, y) << 1) + 1]
+                                    == 3) {
+                        gen_cells[y][x] = (byte) to;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /** {@code a.e:(II)V} — {@code seed_random_cells}. */
+    public static void seed_random_cells(int value, int count) {
+        for (int i = 0; i < count; ++i) {
+            gen_cells[GameShell.random_below(gen_cells.length)][
+                    GameShell.random_below(gen_cells[0].length)] = (byte) value;
+        }
+    }
+
+    /** {@code a.c:(Z)V} — {@code carve_river}: the wandering 1-3 wide value-4 band. */
+    public static void carve_river(boolean vertical) {
+        int length = vertical ? gen_cells.length : gen_cells[0].length;
+        int length2 = vertical ? gen_cells[0].length : gen_cells.length;
+        int width = 1 + GameShell.random_below(3);
+        int track = GameShell.random_below(length >> 1) + (length >> 2);
+        if (vertical) {
+            gen_west_x = 1;
+            gen_west_y = track;
+        } else {
+            gen_north_x = track;
+            gen_north_y = 1;
+        }
+        for (int i = 0; i < length2; ++i) {
+            if (i == (length2 >> 1)) {
+                if (vertical) {
+                    gen_cross_x = i;
+                    gen_cross_y = track;
+                } else {
+                    gen_cross_x = track;
+                    gen_cross_y = i;
+                }
+            }
+            if (vertical) {
+                for (int j = 0; j < width; ++j) {
+                    gen_cells[track - 1 + j][i] = 4;
+                }
+            } else {
+                for (int j = 0; j < width; ++j) {
+                    gen_cells[i][track - 1 + j] = 4;
+                }
+            }
+            int drift = 1 - GameShell.random_below(3);
+            if (track + drift >= (length >> 2) && track + drift < length - (length >> 2)) {
+                track += drift;
+            }
+            int spread = 1 - GameShell.random_below(3);
+            if (width + spread >= 1 && width + spread <= 3) {
+                width += spread;
+            }
+        }
+        if (vertical) {
+            gen_east_x = gen_cells[0].length - 2;
+            gen_east_y = track;
+        } else {
+            gen_south_x = track;
+            gen_south_y = gen_cells.length - 2;
+        }
+    }
+
+    /** {@code a.a:(Z)V} — {@code carve_road}: the wandering 3-4 wide value-12 band. */
+    public static void carve_road(boolean vertical) {
+        int length = vertical ? gen_cells.length : gen_cells[0].length;
+        int length2 = vertical ? gen_cells[0].length : gen_cells.length;
+        int width = 3;
+        int start = GameShell.random_below(length >> 1) + (length >> 2);
+        int track = start;
+        int held = start;
+        if (vertical) {
+            gen_west_x = 1;
+            gen_west_y = track;
+        } else {
+            gen_north_x = track;
+            gen_north_y = 1;
+        }
+        for (int i = 0; i < length2; ++i) {
+            if (vertical) {
+                for (int j = 0; j < width; ++j) {
+                    gen_cells[track - 1 + j][i] = 12;
+                }
+                gen_cells[held - 1][i] = 12;
+                gen_cells[held - 1 + width - 1][i] = 12;
+            } else {
+                for (int j = 0; j < width; ++j) {
+                    gen_cells[i][track - 1 + j] = 12;
+                }
+                gen_cells[i][held - 1] = 12;
+                gen_cells[i][held - 1 + width - 1] = 12;
+            }
+            if ((i & 1) == 0) {
+                held = track;
+                if ((i & 2) == 0) {
+                    int drift = 1 - GameShell.random_below(3);
+                    if (track + drift >= (length >> 2) && track + drift < length - (length >> 2)) {
+                        track += drift;
+                    }
+                    int spread = 1 - GameShell.random_below(3);
+                    if (width + spread >= 3 && width + spread <= 4) {
+                        width += spread;
+                    }
+                }
+            }
+        }
+    }
+
+    /** {@code a.j:()V} — {@code stamp_border}: the value-14 border wall (private in retail). */
+    public static void stamp_border() {
+        for (int y = 0; y < gen_cells.length; ++y) {
+            gen_cells[y][0] = 14;
+            gen_cells[y][gen_cells[0].length - 1] = 14;
+        }
+        for (int x = 0; x < gen_cells[0].length; ++x) {
+            gen_cells[0][x] = 14;
+            gen_cells[gen_cells.length - 1][x] = 14;
+        }
+    }
+
+    /** {@code a.a:(III)V} — {@code carve_terrain}: the carve driver. */
+    public static void carve_terrain(int entry, int kind, int variant) {
+        int strength =
+                GameShell.random_below(((gen_cells.length + gen_cells[0].length) >> 1) >> 4) + 1;
+        if (variant != 0) {
+            int length;
+            if (variant == 1) {
+                length = gen_cells[0].length >> 4;
+                carve_river(true);
+            } else {
+                length = gen_cells.length >> 4;
+                carve_river(false);
+            }
+            automata_grow(0, 4, 4, 0, 1, 0, 1, 1, 0);
+            automata_grow(0, 4, 2, 0, 1, 0, 1, 2, length);
+        } else {
+            if (kind == 0) {
+                seed_random_cells(
+                        6,
+                        GameShell.random_below((gen_cells.length * gen_cells[0].length) >> 7) + 1);
+                automata_grow(0, 6, 6, 0, 1, 0, 1, 2, strength);
+                seed_random_cells(
+                        2,
+                        GameShell.random_below((gen_cells.length * gen_cells[0].length) >> 7) + 1);
+                automata_grow(0, 2, 2, 0, 1, 0, 1, 2, strength);
+            }
+            if (GameShell.random_below(6) == 0) {
+                if (entry == 0 || entry == 2) {
+                    carve_road(true);
+                } else {
+                    carve_road(false);
+                }
+            }
+        }
+        switch (kind) {
+            case 0: {
+                replace_cells(2, 0);
+                break;
+            }
+            case 1: {
+                replace_cells(8, 0);
+            }
+        }
+        erode_edges(2, 8);
+        erode_edges(2, 4);
+    }
+
+    /** {@code a.c:()V} — {@code bake_tiles}: the LUT tile bake + the walk/block bits. */
+    public static void bake_tiles() {
+        for (int x = 0; x < gen_cells[0].length; ++x) {
+            for (int y = 0; y < gen_cells.length; ++y) {
+                int value = cell_at(x, y);
+                int form = edge_form(x, y);
+                byte lut_row = autotile_variants[value * 6 + 4];
+                gen_tiles[y][x] = (((short) (autotile_variants[value * 6 + autotile_neighbor_map[lut_row][(form << 1) + 1]]
+                                        | (((form != 15 || autotile_variants[value * 6 + 5] == 0)
+                                                        ? autotile_neighbor_map[lut_row][form << 1]
+                                                        : autotile_corner_map[corner_form(x, y) ^ 15])
+                                                << 8)))
+                                & 0xFFFF)
+                        | (-1 << 16 & 0xFFFF0000);
+                if (value == 0 || value == 1) {
+                    gen_tiles[y][x] &= 0xFFFF7FFF;
+                    gen_tiles[y][x] |= Integer.MIN_VALUE;
+                } else {
+                    gen_tiles[y][x] |= 0x8000;
+                    gen_tiles[y][x] &= Integer.MAX_VALUE;
+                }
+            }
+        }
+    }
+
+    /** {@code a.d:(I)V} — {@code stamp_town}: the all-C 10×10 corner pick + 14-flatten. */
+    public static void stamp_town(int kind) {
+        gen_town_x = -1;
+        gen_town_y = -1;
+        switch (kind) {
+            case 0: {
+                gen_town_terrain = 3;
+                break;
+            }
+            case 1: {
+                gen_town_terrain = 9;
+                break;
+            }
+            case 2: {
+                gen_town_terrain = 11;
+                break;
+            }
+            default: {
+                return;
+            }
+        }
+        int found = 0;
+        int left = gen_cells[0].length >> 2;
+        int right = gen_cells[0].length - (gen_cells[0].length >> 2);
+        int top = gen_cells.length >> 2;
+        int bottom = gen_cells.length - (gen_cells.length >> 2);
+        for (int x = left; x < right - 10; ++x) {
+            for (int y = top; y < bottom - 10; ++y) {
+                boolean uniform = true;
+                scan:
+                for (int dx = 0; dx < 10; ++dx) {
+                    for (int dy = 0; dy < 10; ++dy) {
+                        if (cell_at(x + dx, y + dy) != gen_town_terrain) {
+                            uniform = false;
+                            break scan;
+                        }
+                    }
+                }
+                if (uniform) {
+                    gen_pick_scratch[found++] = (short) x & 0xFFFF | (short) y << 16 & 0xFFFF0000;
+                }
+            }
+        }
+        if (found == 0) {
+            return;
+        }
+        int pick = GameShell.random_below(found);
+        gen_town_x = (short) (gen_pick_scratch[pick] & 0xFFFF);
+        gen_town_y = (short) ((gen_pick_scratch[pick] & 0xFFFF0000) >> 16);
+        for (int x = gen_town_x; x < gen_town_x + 10; ++x) {
+            for (int y = gen_town_y; y < gen_town_y + 10; ++y) {
+                gen_cells[x][y] = 14;
+            }
+        }
+    }
+
+    /** {@code a.a:(II)I} — {@code nearest_walkable}: the growing 15-radius box scan, packed, or -1. */
+    public static int nearest_walkable(int x, int y) {
+        for (int radius = 0; radius < 15; ++radius) {
+            for (int py = y - radius; py <= y + radius; ++py) {
+                for (int px = x - radius; px <= x + radius; ++px) {
+                    if (px >= 0
+                            && px < gen_tiles[0].length
+                            && py >= 0
+                            && py < gen_tiles.length
+                            && (gen_tiles[py][px] & 0x8000) != 0
+                            && (gen_tiles[py][px] & Integer.MIN_VALUE) == 0) {
+                        return (short) px & 0xFFFF | (short) py << 16 & 0xFFFF0000;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+
+    /** {@code a.a:()V} — {@code reset_world_nav_caches}: null the generator grids, templates, and party tables. */
+    public static void reset_world_nav_caches() {
+        gen_cells = null;
+        gen_cells_swap = null;
+        gen_tiles = null;
+        gen_pick_scratch = null;
+        template_grids = null;
+        template_exits = null;
+        party_kinds = null;
+        party_group_sizes = null;
+        party_candidate_counts = null;
+        party_candidates = null;
+        System.gc();
+    }
+
+    /** {@code a.a:(I)I} — {@code scatter_walkable}: distinct walkable picks (blocked after), shrinking the ask. */
+    public static int scatter_walkable(int want) {
+        while (true) {
+            int placed = 0;
+            while (placed < want) {
+                gen_pick_scratch[gen_scatter_cursor + placed] = nearest_walkable(
+                        GameShell.random_below(gen_w >> 1) + (gen_w >> 2),
+                        GameShell.random_below(gen_h >> 1) + (gen_h >> 2));
+                if (gen_pick_scratch[gen_scatter_cursor + placed] == -1) {
+                    break;
+                }
+                int[] row = gen_tiles[
+                        (short) ((gen_pick_scratch[gen_scatter_cursor + placed] & 0xFFFF0000) >> 16)];
+                short px = (short) (gen_pick_scratch[gen_scatter_cursor + placed] & 0xFFFF);
+                row[px] = row[px] & 0xFFFF7FFF;
+                ++placed;
+            }
+            for (int i = 0; i < placed; ++i) {
+                int[] row = gen_tiles[
+                        (short) ((gen_pick_scratch[gen_scatter_cursor + i] & 0xFFFF0000) >> 16)];
+                short px = (short) (gen_pick_scratch[gen_scatter_cursor + i] & 0xFFFF);
+                row[px] = row[px] | 0x8000;
+            }
+            if (placed == want) {
+                break;
+            }
+            --want;
+        }
+        for (int i = 0; i < want; ++i) {
+            int[] row = gen_tiles[
+                    (short) ((gen_pick_scratch[gen_scatter_cursor + i] & 0xFFFF0000) >> 16)];
+            short px = (short) (gen_pick_scratch[gen_scatter_cursor + i] & 0xFFFF);
+            row[px] = row[px] | Integer.MIN_VALUE;
+        }
+        return want;
+    }
+
+    /** {@code a.b:(Z)V} — {@code spawn_wilderness_creatures}: the party spawn over the scatter. */
+    public static void spawn_wilderness_creatures(boolean crossing) {
+        if (GameCanvas.npc_defs.length == 0) {
+            GameCanvas.npc_entities = new int[0][0];
+            return;
+        }
+        gen_scatter_cursor = 0;
+        for (int kind = 0; kind < party_kind_count; ++kind) {
+            party_group_sizes[kind] = scatter_walkable(party_group_sizes[kind]);
+            gen_scatter_cursor += party_group_sizes[kind];
+        }
+        GameCanvas.npc_entities = new int[gen_scatter_cursor][32];
+        gen_scatter_cursor = 0;
+        for (int kind = 0; kind < party_kind_count; ++kind) {
+            for (int n = 0; n < party_group_sizes[kind]; ++n) {
+                int def = party_candidates[kind][GameShell.random_below(party_candidate_counts[kind])];
+                int slot = gen_scatter_cursor;
+                int tile = gen_pick_scratch[gen_scatter_cursor++];
+                int[] row = GameCanvas.npc_entities[slot];
+                row[0] = tile;
+                row[1] = -1;
+                row[2] = -1;
+                row[3] = 0;
+                row[4] = ((short) (tile & 0xFFFF) << 12) + 2048;
+                row[5] = ((short) ((tile & 0xFFFF0000) >> 16) << 12) + 2048;
+                row[6] = 0;
+                row[7] = 0;
+                row[8] = 0;
+                row[9] = 0;
+                row[10] = 0;
+                row[11] = def;
+                row[12] = (short) GameCanvas.npc_defs[def][6] & 0xFFFF
+                        | (short) GameCanvas.npc_defs[def][6] << 16 & 0xFFFF0000;
+                row[13] = 0;
+                row[14] = -1;
+                row[15] = -1;
+                row[17] = -1;
+                row[18] = -1;
+                row[20] = -1;
+                row[21] = -1;
+                row[22] = -1;
+                row[24] = -1;
+                row[19] = GameCanvas.creature_init(slot);
+                gen_cap_cat0 += 2;
+                gen_cap_cat1 += 2;
+                gen_cap_objects += 4;
+                gen_cap_cat2 += 2;
+                ++tally_c;
+            }
+        }
+    }
+
+    /** {@code a.c:(I)V} — {@code pick_spawn}: the entry-edge spawn pick + the creature spawn. */
+    public static void pick_spawn(int entry) {
+        boolean crossing = false;
+        int pick;
+        switch (entry) {
+            case 0: {
+                pick = nearest_walkable(gen_north_x, gen_north_y + 2);
+                break;
+            }
+            case 1: {
+                pick = nearest_walkable(gen_east_x - 2, gen_east_y);
+                break;
+            }
+            case 2: {
+                pick = nearest_walkable(gen_south_x, gen_south_y - 2);
+                break;
+            }
+            case 4: {
+                pick = nearest_walkable(gen_cross_x, gen_cross_y);
+                crossing = true;
+                break;
+            }
+            default: {
+                pick = nearest_walkable(gen_west_x + 2, gen_west_y);
+            }
+        }
+        if (pick != -1) {
+            gen_spawn_x = (short) (pick & 0xFFFF);
+            gen_spawn_y = (short) ((pick & 0xFFFF0000) >> 16);
+        } else {
+            boolean found = false;
+            scan:
+            for (int y = 0; y < gen_tiles.length; ++y) {
+                for (int x = 0; x < gen_tiles[0].length; ++x) {
+                    if ((gen_tiles[y][x] & 0x8000) != 0
+                            && (gen_tiles[y][x] & Integer.MIN_VALUE) == 0) {
+                        gen_spawn_x = x;
+                        gen_spawn_y = y;
+                        found = true;
+                        break scan;
+                    }
+                }
+            }
+            if (!found) {
+                for (int y = 0; y < gen_tiles.length; ++y) {
+                    for (int x = 0; x < gen_tiles[0].length; ++x) {
+                        gen_tiles[y][x] = 0xFFFF0000;
+                        gen_tiles[y][x] |= 0x8000;
+                        gen_tiles[y][x] &= Integer.MAX_VALUE;
+                    }
+                }
+                gen_spawn_x = gen_tiles[0].length >> 1;
+                gen_spawn_y = gen_tiles.length >> 1;
+                GameCanvas.placement_exits = new int[0][0];
+            }
+        }
+        gen_tiles[gen_spawn_y][gen_spawn_x] |= Integer.MIN_VALUE;
+        spawn_wilderness_creatures(crossing);
+    }
+
+    /** {@code a.n:()V} — {@code reopen_spawn_tiles}. */
+    public static void reopen_spawn_tiles() {
+        gen_tiles[gen_spawn_y][gen_spawn_x] |= 0x8000;
+        for (int i = 0; i < GameCanvas.npc_entities.length; ++i) {
+            int[] row = gen_tiles[(short) ((GameCanvas.npc_entities[i][0] & 0xFFFF0000) >> 16)];
+            short px = (short) (GameCanvas.npc_entities[i][0] & 0xFFFF);
+            row[px] = row[px] | 0x8000;
+        }
+    }
+
+    /** {@code a.k:()V} — {@code stitch_templates}: blit the preloaded templates + re-base their exits. */
+    public static void stitch_templates() {
+        if (template_grids == null || template_exits == null) {
+            GameCanvas.placement_exits = new int[0][0];
+            return;
+        }
+        int base = 0;
+        for (int family = 0; family < template_counts.length; ++family) {
+            for (int column = 0; column < template_counts[family].length; ++column) {
+                if (column == 0 && (family ^ 1) != gen_town_terrain) {
+                    base += template_counts[family][column];
+                } else if (template_counts[family][column] != 0) {
+                    do {
+                        int pick = base + GameShell.random_below(template_counts[family][column]);
+                        if (pick < 0 || pick >= template_grids.length) {
+                            break;
+                        }
+                        int tw = template_grids[pick][0].length;
+                        int th = template_grids[pick].length;
+                        int ax = GameShell.random_below(gen_cells[0].length - tw);
+                        int ay = GameShell.random_below(gen_cells.length - th);
+                        int anchors = 0;
+                        if (column != 0) {
+                            anchors = 0;
+                            outer:
+                            for (int sx = 0; sx < gen_cells[0].length - tw; ++sx) {
+                                for (int sy = 0; sy < gen_cells.length - th; ++sy) {
+                                    boolean uniform = true;
+                                    scan:
+                                    for (int dx = 0; dx < tw; ++dx) {
+                                        for (int dy = 0; dy < th; ++dy) {
+                                            int value = cell_at(ax + dx, ay + dy);
+                                            if ((((family ^ 1) & 1) != 0 && value != (family ^ 1))
+                                                    || (((family ^ 1) & 1) == 0
+                                                            && (value & -2) != (family ^ 1))) {
+                                                uniform = false;
+                                                break scan;
+                                            }
+                                        }
+                                    }
+                                    if (uniform) {
+                                        gen_pick_scratch[anchors] = (short) ax & 0xFFFF
+                                                | (short) ay << 16 & 0xFFFF0000;
+                                        ++anchors;
+                                        break outer;
+                                    }
+                                    ay = (ay + 1) % (gen_cells.length - th);
+                                }
+                                ax = (ax + 1) % (gen_cells[0].length - tw);
+                            }
+                        } else if (gen_town_x != -1 && gen_town_y != -1) {
+                            gen_pick_scratch[0] = (short) gen_town_x & 0xFFFF
+                                    | (short) gen_town_y << 16 & 0xFFFF0000;
+                            anchors = 1;
+                        }
+                        if (anchors == 0) {
+                            break;
+                        }
+                        int at = gen_pick_scratch[GameShell.random_below(anchors)];
+                        short bx = (short) (at & 0xFFFF);
+                        short by = (short) ((at & 0xFFFF0000) >> 16);
+                        for (int dx = 0; dx < tw; ++dx) {
+                            for (int dy = 0; dy < th; ++dy) {
+                                int px = bx + dx;
+                                int py = by + dy;
+                                if ((template_grids[pick][dy][dx] & 0x8000) == 0) {
+                                    int[] row = gen_tiles[py];
+                                    row[px] = row[px] & 0xFFFF7FFF;
+                                }
+                                boolean over = false;
+                                int low = (short) (gen_tiles[py][px] & 0xFFFF);
+                                int high = (short) ((gen_tiles[py][px] & 0xFFFF0000) >> 16);
+                                if ((byte) (template_grids[pick][dy][dx] & 0xFF) != -1) {
+                                    low = template_grids[pick][dy][dx] & 0xFFFF;
+                                    over = true;
+                                }
+                                if ((byte) ((template_grids[pick][dy][dx] >> 16) & 0xFF) != -1) {
+                                    high = template_grids[pick][dy][dx] >> 16;
+                                    over = true;
+                                }
+                                if (over) {
+                                    gen_tiles[py][px] = (short) low & 0xFFFF
+                                            | (short) high << 16 & 0xFFFF0000;
+                                    int[] row = gen_tiles[py];
+                                    row[px] = row[px] | Integer.MIN_VALUE;
+                                }
+                                gen_cells[py][px] = 14;
+                            }
+                        }
+                        for (int i = 0;
+                                i < template_exits[pick].length && gen_exit_count != gen_exit_rows.length;
+                                ++i) {
+                            for (int k = 0; k < template_exits[pick][i].length; ++k) {
+                                gen_exit_rows[gen_exit_count][k] = template_exits[pick][i][k];
+                            }
+                            gen_exit_rows[gen_exit_count][0] = (short) ((short) (template_exits[pick][i][0] & 0xFFFF) + bx)
+                                    & 0xFFFF
+                                    | (short) ((short) ((template_exits[pick][i][0] & 0xFFFF0000) >> 16) + by)
+                                            << 16
+                                            & 0xFFFF0000;
+                            if ((byte) (gen_exit_rows[gen_exit_count][8] & 0xFF) == 4
+                                    || (byte) (gen_exit_rows[gen_exit_count][8] & 0xFF) == 8) {
+                                gen_cap_cat0 += 2;
+                                gen_cap_cat1 += 2;
+                                gen_cap_objects += 5;
+                                gen_cap_cat2 += 2;
+                            }
+                            ++gen_exit_count;
+                        }
+                    } while (column != 0);
+                    base += template_counts[family][column];
+                }
+            }
+        }
+        GameCanvas.placement_exits = new int[gen_exit_count][11];
+        for (int i = 0; i < gen_exit_count; ++i) {
+            for (int k = 0; k < 11; ++k) {
+                GameCanvas.placement_exits[i][k] = gen_exit_rows[i][k];
+            }
+        }
+        gen_exit_rows = null;
+    }
+
+    /** {@code a.h:()V} — {@code stock_exits}: doors + the four budgeted shop stockers. */
+    public static void stock_exits() {
+        departed_level = 0;
+        for (int i = 0; i < GameCanvas.placement_exits.length; ++i) {
+            byte kind = (byte) (GameCanvas.placement_exits[i][8] & 0xFF);
+            if (kind <= 0) {
+                continue;
+            }
+            if (tally_e >= 30) {
+                GameCanvas.placement_exits[i][8] = 0;
+                continue;
+            }
+            switch (kind) {
+                case 4: {
+                    int[] door = GameCanvas.placement_exits[i];
+                    door[8] = door[8] & 0xFF00FFFF;
+                    int[] door2 = GameCanvas.placement_exits[i];
+                    door2[8] = door2[8] | 0xFF0000;
+                    int face = GameShell.random_below(6);
+                    int[] door3 = GameCanvas.placement_exits[i];
+                    door3[8] = door3[8] & 0xFFFFFF;
+                    int[] door4 = GameCanvas.placement_exits[i];
+                    door4[8] = door4[8] | (byte) face << 24 & 0xFF000000;
+                    int mask = GameCanvas.random_door_mask(face);
+                    int[] door5 = GameCanvas.placement_exits[i];
+                    door5[9] = door5[9] & 0xFFFF;
+                    int[] door6 = GameCanvas.placement_exits[i];
+                    door6[9] = door6[9] | (short) mask << 16 & 0xFFFF0000;
+                    int[] door7 = GameCanvas.placement_exits[i];
+                    door7[8] = door7[8] & 0xFFFF00FF;
+                    int[] door8 = GameCanvas.placement_exits[i];
+                    door8[8] = door8[8] | (byte) tally_e << 8 & 0xFF00;
+                    tally_e += 2;
+                    break;
+                }
+                case 8: {
+                    break;
+                }
+                default: {
+                    continue;
+                }
+            }
+            if (kind == 8 && GameShell.random_below(2) != 0) {
+                GameCanvas.placement_exits[i][8] = 0;
+                continue;
+            }
+            ++tally_c;
+            int budget = GameCanvas.player_state[17] / 5 + GameCanvas.def_r[0][4];
+            if (budget > 2500) {
+                budget = 2500;
+            }
+            for (int pass = 0; pass < 4; ++pass) {
+                int[][] defs = null;
+                int[][] table = null;
+                int odds = -1;
+                int plain_odds = -1;
+                int magic_odds = -1;
+                int always = -1;
+                int limit = -1;
+                byte cost_col = -1;
+                byte count_col = -1;
+                int flag = 0;
+                boolean category = false;
+                int forced = -1;
+                switch (pass) {
+                    case 0: {
+                        table = GameCanvas.placement_category_0;
+                        defs = GameCanvas.def_e;
+                        odds = 10;
+                        plain_odds = 10;
+                        magic_odds = 12;
+                        always = 0;
+                        limit = 2;
+                        cost_col = 4;
+                        flag = 0x40;
+                        category = true;
+                        break;
+                    }
+                    case 1: {
+                        table = GameCanvas.placement_category_1;
+                        defs = GameCanvas.def_p;
+                        odds = 10;
+                        plain_odds = 10;
+                        magic_odds = 12;
+                        always = 0;
+                        limit = 2;
+                        cost_col = 4;
+                        flag = 0x80;
+                        category = true;
+                        break;
+                    }
+                    case 2: {
+                        table = GameCanvas.placement_category_2;
+                        defs = GameCanvas.def_h;
+                        odds = 10;
+                        plain_odds = 10;
+                        magic_odds = 12;
+                        always = 0;
+                        limit = 2;
+                        cost_col = 4;
+                        flag = 0x2000;
+                        category = true;
+                        break;
+                    }
+                    case 3: {
+                        table = GameCanvas.placement_objects;
+                        defs = GameCanvas.def_r;
+                        odds = 10;
+                        always = 1;
+                        limit = 5;
+                        cost_col = 4;
+                        count_col = 6;
+                        flag = 0x100;
+                        forced = 0;
+                        category = false;
+                    }
+                }
+                for (int n = 0; n < limit; ++n) {
+                    if (n >= always && GameShell.random_below(odds) != 0) {
+                        continue;
+                    }
+                    boolean plain = plain_odds != -1 && GameShell.random_below(plain_odds) == 0;
+                    boolean magic = magic_odds != -1 && plain && GameShell.random_below(magic_odds) == 0;
+                    int chosen = -1;
+                    int chosen_magic = -1;
+                    int plain_count = 0;
+                    int magic_count = 0;
+                    for (int d = 0; d < defs.length; ++d) {
+                        if (defs[d][cost_col] <= budget) {
+                            if (plain_odds == -1 || magic_odds == -1) {
+                                ++plain_count;
+                            } else if ((defs[d][3] & 1) != 0) {
+                                ++magic_count;
+                            } else {
+                                ++plain_count;
+                            }
+                        }
+                    }
+                    if (plain_count == 0) {
+                        break;
+                    }
+                    int magic_pick = GameShell.random_below(magic_count);
+                    int plain_pick = GameShell.random_below(plain_count);
+                    int seen_magic = 0;
+                    int seen_plain = 0;
+                    for (int d = 0; d < defs.length; ++d) {
+                        if (defs[d][cost_col] <= budget) {
+                            if (plain_odds == -1 || magic_odds == -1) {
+                                if (plain_pick == seen_plain) {
+                                    chosen = d;
+                                }
+                                ++seen_plain;
+                            } else if ((defs[d][3] & 1) != 0) {
+                                if (magic_pick == seen_magic) {
+                                    chosen_magic = d;
+                                }
+                                ++seen_magic;
+                            } else {
+                                if (plain_pick == seen_plain) {
+                                    chosen = d;
+                                }
+                                ++seen_plain;
+                            }
+                        }
+                    }
+                    if (magic && chosen_magic != -1) {
+                        plain = false;
+                        chosen = chosen_magic;
+                    }
+                    int slot = GameCanvas.free_instance_row(table);
+                    if (slot == -1) {
+                        continue;
+                    }
+                    if (n == 0 && forced != -1) {
+                        chosen = forced;
+                    }
+                    table[slot][0] = GameCanvas.placement_exits[i][0];
+                    table[slot][3] = flag;
+                    if (category) {
+                        apply_placement_category_def(chosen, plain, table[slot]);
+                    } else {
+                        int existing = -1;
+                        for (int r = 0; r < table.length; ++r) {
+                            if (table[r][4] == chosen && table[r][0] == table[slot][0]) {
+                                existing = r;
+                            }
+                        }
+                        if (existing >= 0) {
+                            slot = existing;
+                        } else {
+                            table[slot][4] = chosen;
+                            table[slot][5] = 0;
+                            table[slot][count_col] = 0;
+                        }
+                    }
+                    if (!category && chosen == 0 && count_col != -1) {
+                        int unit = budget / 20;
+                        int pack = (GameShell.random_below(unit) >> 2)
+                                + GameShell.random_below(2)
+                                + (GameShell.random_below(unit) >> 2)
+                                + GameShell.random_below(2)
+                                + (GameShell.random_below(unit) >> 2)
+                                + GameShell.random_below(2);
+                        int[] gold = table[slot];
+                        byte col = count_col;
+                        gold[col] = gold[col] + (unit >> 2) + 2 + pack;
+                    } else if (count_col != -1) {
+                        int[] stack = table[slot];
+                        byte col = count_col;
+                        stack[col] = stack[col] + GameShell.random_below(8) + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /** {@code a.b:(II)V} — {@code build_border_triggers}: the four edge triggers + the return blob. */
+    public static void build_border_triggers(int back_x, int back_y) {
+        GameCanvas.triggers = new int[4][7];
+        GameCanvas.triggers[0] = new int[] {8, 1, 0, gen_w - 1, 0, 1, 0};
+        GameCanvas.triggers[1] = new int[] {8, 1, 0, gen_w - 1, gen_h - 2, gen_h - 1, 0};
+        GameCanvas.triggers[2] = new int[] {8, 1, 0, 1, 0, gen_h - 1, 0};
+        GameCanvas.triggers[3] = new int[] {8, 1, gen_w - 2, gen_w - 1, 0, gen_h - 1, 0};
+        GameCanvas.placement_blobs = new byte[1][5];
+        GameCanvas.placement_blobs[0][0] = 41;
+        GameCanvas.placement_blobs[0][1] = 0;
+        GameCanvas.placement_blobs[0][2] = 0;
+        GameCanvas.placement_blobs[0][3] = (byte) back_x;
+        GameCanvas.placement_blobs[0][4] = (byte) back_y;
+    }
+
+    /** {@code a.a:(I)Z} — {@code map_exists}: preload the ≥53 d-pack template sections. */
+    public static boolean map_exists(int want) {
+        DataInputStream dis = null;
+        boolean done = false;
+        int loaded = 0;
+        try {
+            try {
+                dis = new DataInputStream(
+                        GameShell.instance.getClass().getResourceAsStream("d"));
+                read_pack_header(dis);
+                dis.readShort();
+                short sections = dis.readShort();
+                for (int i = 0; i < sections; ++i) {
+                    short size = dis.readShort();
+                    if (i >= 53) {
+                        template_grids[loaded] = read_int_table(dis, false);
+                        read_placement_tables(dis);
+                        template_exits[loaded] = GameCanvas.placement_exits;
+                        unload_world();
+                        ++loaded;
+                        LevelLoadTask.PROGRESS_PERCENT = 15 * loaded / want + 0;
+                        if (loaded == want) {
+                            done = true;
+                            break;
+                        }
+                    } else {
+                        dis.skip(size);
+                    }
+                }
+                try {
+                    dis.close();
+                } catch (Exception ignored) {
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+                try {
+                    dis.close();
+                } catch (Exception ignored) {
+                }
+            }
+            System.gc();
+            return done;
+        } catch (Throwable t) {
+            try {
+                dis.close();
+            } catch (Exception ignored) {
+            }
+            throw t;
+        }
+    }
+
+    /** {@code a.a:(II)Z} — {@code ensure_templates_and_alloc}: preload once, verify shapes, alloc. */
+    public static boolean ensure_templates_and_alloc(int w, int h) {
+        System.gc();
+        int total = 0;
+        for (int family = 0; family < template_counts.length; ++family) {
+            for (int column = 0; column < template_counts[family].length; ++column) {
+                total += template_counts[family][column];
+            }
+        }
+        if (template_grids == null || template_exits == null) {
+            template_grids = new int[total][][];
+            template_exits = new int[total][][];
+            if (!map_exists(total)) {
+                template_grids = null;
+                template_exits = null;
+                return false;
+            }
+        }
+        int base = 0;
+        for (int family = 0; family < template_counts.length; ++family) {
+            for (int column = 0; column < template_counts[family].length; ++column) {
+                if (template_counts[family][column] != 0) {
+                    if (template_grids[base] == null) {
+                        return false;
+                    }
+                    int tw = template_grids[base][0].length;
+                    int th = template_grids[base].length;
+                    for (int i = 0; i < template_counts[family][column]; ++i) {
+                        if (template_grids[base + i] == null) {
+                            return false;
+                        }
+                        if (template_grids[base + i][0].length != tw
+                                || template_grids[base + i].length != th) {
+                            return false;
+                        }
+                    }
+                    base += template_counts[family][column];
+                }
+            }
+        }
+        gen_cells = new byte[h][w];
+        gen_cells_swap = new byte[h][w];
+        gen_tiles = new int[h][w];
+        gen_pick_scratch = new int[w * h];
+        gen_cross_x = w >> 1;
+        gen_cross_y = h >> 1;
+        gen_north_x = w >> 1;
+        gen_north_y = 0;
+        gen_east_x = w - 1;
+        gen_east_y = h >> 1;
+        gen_south_x = w >> 1;
+        gen_south_y = h - 1;
+        gen_west_x = 0;
+        gen_west_y = h >> 1;
+        gen_exit_count = 0;
+        gen_exit_rows = new int[100][11];
+        gen_cap_cat0 = 0;
+        gen_cap_cat1 = 0;
+        gen_cap_objects = 0;
+        gen_cap_cat2 = 0;
+        return true;
+    }
+
+    /** {@code a.a:(III)Z} — {@code try_load_map}: the wilderness generation pipeline. */
+    public static boolean try_load_map(int kind, int variant, int entry) {
+        try {
+            GameCanvas.save_game(3);
+            System.currentTimeMillis();
+            if (GameCanvas.player_state == null) {
+                return false;
+            }
+            LevelLoadTask.PROGRESS_PERCENT = 0;
+            int folded = kind;
+            if (folded == 2) {
+                folded = 0;
+            }
+            gen_terrain_kind = folded;
+            short back_x = (short) (GameCanvas.player_state[0] & 0xFFFF);
+            short back_y = (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16);
+            unload_world();
+            gen_w = 32;
+            gen_h = 32;
+            if (kind == 2) {
+                GameCanvas.load_sprite_frame_default(7);
+                level_origin_id = 458759;
+            } else {
+                GameCanvas.load_sprite_frame_default(0);
+                GameCanvas.load_sprite_frame_default(3);
+                level_origin_id = 196608;
+            }
+            tile_cell_width = GameCanvas.sprite_meta[(short) (level_origin_id & 0xFFFF) * 11 + 0]
+                    / GameCanvas.sprite_meta[(short) (level_origin_id & 0xFFFF) * 11 + 5];
+            tile_cell_height = GameCanvas.sprite_meta[(short) (level_origin_id & 0xFFFF) * 11 + 1]
+                    / GameCanvas.sprite_meta[(short) (level_origin_id & 0xFFFF) * 11 + 6];
+            if (!ensure_templates_and_alloc(gen_w, gen_h)) {
+                return false;
+            }
+            LevelLoadTask.PROGRESS_PERCENT = 15;
+            LevelLoadTask.PROGRESS_PERCENT = 15;
+            System.currentTimeMillis();
+            if (kind == 2) {
+                GameCanvas.load_sprite_frame_default(7);
+                level_origin_id = 458759;
+            } else {
+                GameCanvas.load_sprite_frame_default(0);
+                GameCanvas.load_sprite_frame_default(3);
+                level_origin_id = 196608;
+            }
+            carve_terrain(entry, folded, variant);
+            System.currentTimeMillis();
+            bake_tiles();
+            LevelLoadTask.PROGRESS_PERCENT = 20;
+            LevelLoadTask.PROGRESS_PERCENT = 20;
+            stamp_border();
+            System.currentTimeMillis();
+            stamp_town(folded);
+            stitch_templates();
+            System.currentTimeMillis();
+            pick_spawn(entry);
+            System.currentTimeMillis();
+            reopen_spawn_tiles();
+            System.currentTimeMillis();
+            tile_grid_width = gen_w;
+            tile_grid_height = gen_h;
+            GameCanvas.player_state[11] = -1;
+            tile_map = gen_tiles;
+            reset_world_nav_caches();
+            GameCanvas.tile_render = new int[gen_h * 2 * gen_w * 2 * 3];
+            GameCanvas.creature_aux = new int[GameCanvas.npc_entities.length][];
+            GameCanvas.placement_category_0 = new int[gen_cap_cat0 + 15][9];
+            GameCanvas.placement_category_1 = new int[gen_cap_cat1 + 15][9];
+            GameCanvas.placement_objects = new int[gen_cap_objects + 15][7];
+            GameCanvas.placement_items = new int[0][0];
+            GameCanvas.placement_markers = new int[0][0];
+            GameCanvas.placement_category_2 = new int[gen_cap_cat2 + 15][8];
+            GameCanvas.clear_placement_table(GameCanvas.placement_category_0);
+            GameCanvas.clear_placement_table(GameCanvas.placement_category_1);
+            GameCanvas.clear_placement_table(GameCanvas.placement_objects);
+            GameCanvas.clear_placement_table(GameCanvas.placement_category_2);
+            stock_exits();
+            System.currentTimeMillis();
+            build_border_triggers(back_x, back_y);
+            LevelLoadTask.PROGRESS_PERCENT = 25;
+            build_level(gen_spawn_x, gen_spawn_y);
+            System.currentTimeMillis();
+            return true;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
     }
 
     /** {@code a.c:(III)V} — {@code load_map}: open + parse + build the map. NOT YET RECOVERED. */
@@ -821,10 +2078,12 @@ public final class World {
     private static int[][][] model_page_cache = new int[6][][];
 
     /**
-     * {@code a.c:[[I} — {@code model_page_counts}: the per-class page counts whose
-     * double sum sizes the composed-model page arenas (the arena allocator).
+     * {@code a.c:[[I} — {@code template_counts}: per terrain family, the d-pack
+     * >= 53 template-section counts the generator preload/stitcher walk (nee
+     * template_counts, G-31 — nothing model-page-related reads it; the double
+     * sum sizes the TEMPLATE preload).
      */
-    public static int[][] model_page_counts = {
+    public static int[][] template_counts = {
         {0, 0},
         {0, 0},
         {11, 15, 8},

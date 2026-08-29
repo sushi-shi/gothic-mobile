@@ -5286,9 +5286,17 @@ fn rebuild_blob_events(_g: &mut Game) {}
 /// no-op (D28) — no modeled state changes; the trailing `System.gc()` is a no-op
 /// (D7). Runs first in `load_map`.
 pub(crate) fn reset_world_nav_caches(g: &mut Game) {
-    // f91j = f92i = f93m = f94g = null — the wilderness-party tables (modeled
-    // batch 8); the rest of the targets (f72a/f73b/f74e/w/f75a/f76b) stay the
-    // unmodeled pathfinding/collision caches (D28). System.gc() is a no-op (D7).
+    // Batch 9 completes the body: ALL ten targets are modeled now — the
+    // generator grids/scratch (f72a/f73b/f74e/w), the d-pack templates
+    // (f75a/f76b — the next wilderness re-preloads them), and the
+    // wilderness-party tables (f91j/f92i/f93m/f94g). The old "unmodeled nav
+    // caches" D28 note retires. System.gc() is a no-op (D7).
+    g.world.gen_cells = Vec::new();
+    g.world.gen_cells_swap = Vec::new();
+    g.world.gen_tiles = Vec::new();
+    g.world.gen_pick_scratch = Vec::new();
+    g.world.template_grids = Vec::new();
+    g.world.template_exits = Vec::new();
     g.world.party_kinds = Vec::new();
     g.world.party_group_sizes = Vec::new();
     g.world.party_candidate_counts = Vec::new();

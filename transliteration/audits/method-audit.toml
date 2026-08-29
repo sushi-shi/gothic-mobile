@@ -16,8 +16,8 @@ total_body_count = 515
 reviewed_body_count = 276
 semantic_reviewed_body_count = 276
 semantic_reviewed_helper_count = 1
-total_field_count = 361
-semantic_reviewed_field_count = 295
+total_field_count = 391
+semantic_reviewed_field_count = 325
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1614,9 +1614,9 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 51
+java_count = 81
 rust_count = 65
-java_inventory_sha256 = "af76ce5e37840b4a27eee3332393ded2bf19229b0a2ca59cf250852ca36bf25c"
+java_inventory_sha256 = "ada2f678e26c0c4c951c37b9aa3b3912effd2fae4ff38f68141ef39e3341abcf"
 rust_inventory_sha256 = "c152c252e72835fb26a7d9455e42afc984b4df330fd5c8a88543548d74f61fa4"
 reason = "27 of the 46 canonical World statics map to the sole Rust owners (the batch-6 a.<clinit> recovery declares the twelve remaining shared geometry scratch vectors - Rust call-scoped locals, D6, like the dist scratch - the four recovered autotile/model data literals and the model page cache, all java-unpaired: the autotile grid and the composed-model page arena are the recorded D28 render-cache collapse) (placement_item_count joins from the item-parser recovery) (the batch-6 door-lock recovery declares departed_level - the a.d:I area-less door-mask fallback slot, out of rust_only into the exact-name pairs) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
 rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
@@ -1626,7 +1626,7 @@ java_unpaired = [
   "autotile_neighbor_map",
   "autotile_variants",
   "model_page_cache",
-  "model_page_counts",
+  "template_counts",
   "scratch_a",
   "scratch_c",
   "scratch_f",
@@ -1641,41 +1641,13 @@ java_unpaired = [
   "scratch_v",
 ]
 rust_only = [
-  "gen_cap_cat0",
-  "gen_cap_cat1",
-  "gen_cap_cat2",
-  "gen_cap_objects",
-  "gen_cells",
-  "gen_cells_swap",
-  "gen_cross_x",
-  "gen_cross_y",
-  "gen_east_x",
-  "gen_east_y",
-  "gen_exit_count",
-  "gen_exit_rows",
-  "gen_h",
-  "gen_north_x",
-  "gen_north_y",
-  "gen_pick_scratch",
-  "gen_scatter_cursor",
-  "gen_south_x",
-  "gen_south_y",
-  "gen_spawn_x",
-  "gen_spawn_y",
-  "gen_tiles",
-  "gen_town_terrain",
-  "gen_town_x",
-  "gen_town_y",
-  "gen_w",
-  "gen_west_x",
-  "gen_west_y",
   "scratch_e",
   "scratch_f60a",
-  "template_exits",
-  "template_grids",
 ]
-type_override = { entity_spatial_grid = "Vec<Vec<i32>>", tile_map = "Vec<Vec<i32>>", party_kinds = "Vec<i32>", party_group_sizes = "Vec<i32>", party_candidate_counts = "Vec<i32>", party_candidates = "Vec<Vec<i32>>" }
+type_override = { entity_spatial_grid = "Vec<Vec<i32>>", tile_map = "Vec<Vec<i32>>", party_kinds = "Vec<i32>", party_group_sizes = "Vec<i32>", party_candidate_counts = "Vec<i32>", party_candidates = "Vec<Vec<i32>>", gen_exit_rows = "Vec<Vec<i32>>", gen_tiles = "Vec<Vec<i32>>", gen_pick_scratch = "Vec<i32>" }
 type_map = [
+  { java = "byte[][]", rust = "Vec<Vec<i8>>" },
+  { java = "int[][][]", rust = "Vec<Option<Vec<Vec<i32>>>>" },
   { java = "boolean", rust = "bool" },
   { java = "int", rust = "i32" },
   { java = "int[]", rust = "i32" },
@@ -4328,7 +4300,7 @@ java_method = "<clinit>"
 java_descriptor = "()V"
 java_item = "<clinit>()"
 original_code_sha256 = "ad724df63cb6ed1ca6630abc9d46cc5e211bb876409e6094766f93f6d8707969"
-java_ast_sha256 = "afca60ee5db7d3e83b18ea8a88460e3f8b3c322644ab87bbf56c6cc16c62b083"
+java_ast_sha256 = "8eb09a2e78f1a5fbb3a7c65870010be2193b1a90533751fdfe885666340d1ee6"
 classification = "adapted"
 reason = "The a class initializer, crosswalked against the bytecode (43 stores) - and the batch-6 recovery of its content: the geometry sentinels (dim0/dim1 = -1, the 16x16 cell size, level_origin 0, rebuild_tiles true, door_facing -1), the explicit table nulls, the tally zeroes (Java defaults), the ~20 shared scratch vectors (the eight named earlier plus the twelve newly declared - Rust holds them as call-scoped locals, D6), the six-class model page cache, and the four recovered data literals: model_page_counts (the arena sizing), autotile_variants/autotile_neighbor_map/autotile_corner_map (the terrain autotiler). The Rust owner fn:class_init_a carries the sentinel stores; the scratch allocations and the autotile/model tables are java-side one-sided - the D6 local collapse and the D28 render/model-cache collapse respectively (the autotile grid f74e and the composed-model page arena are unmodeled; the recovered literals wait in the canonical for their consumers)."
 semantic_status = "crosswalked"
