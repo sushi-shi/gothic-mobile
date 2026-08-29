@@ -1513,20 +1513,94 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
 
     // if (bl6 && (col13 & 0x200) == 0) { if ((col13 & 0x4000)==0 && y%q.len==i6){re-eval} move }
     if bl6 && (g.canvas.npc_entities[i6][13] & 0x200) == 0 {
-        // The inner `(col13 & 0x4000)==0` waypoint re-evaluation (c.b(i)=m81b over the
-        // unmodeled f123b/occupancy `S`, and a.d target tracking) is a deferred boundary
-        // (skip-with-count): a committed pursuer steps toward its acquired col22 waypoint.
+        // The periodic pursue RE-EVALUATION (RETIRED skip-with-count, batch 5): once
+        // per q.length frames (the frame_counter slot), an uncommitted (no 0x4000)
+        // pursuer with a live link compares three squared distances over the SINGLE-res
+        // tile centres (<< 12 + 2048): self->target, self->waypoint (the col22
+        // double-res halved), and target->waypoint minus the col29 reach square. A
+        // target that drifted (closer directly than via the waypoint while beyond
+        // reach) — or a waypoint already reached — re-aims col22 at the target's
+        // combat tile, drops the follower/settle flags, and clears the old stamps.
+        if (g.canvas.npc_entities[i6][13] & 0x4000) == 0
+            && gothic_jvm::java_rem(g.canvas.frame_counter, g.canvas.npc_entities.len() as i32)
+                .expect("q.length > 0 (this creature is in it)")
+                == i6 as i32
+        {
+            let t4 = g.canvas.npc_entities[i6][29];
+            let t3 = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32;
+            if t3 >= 0 {
+                let trow = crate::world::entity_row(g, g.world.entities[t3 as usize]).clone();
+                let sv = [
+                    (((g.canvas.npc_entities[i6][0] & 0xFFFF) as i16 as i32) << 12) + 2048,
+                    ((((g.canvas.npc_entities[i6][0] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                        as i32)
+                        << 12)
+                        + 2048,
+                ];
+                let tv = [
+                    (((trow[0] & 0xFFFF) as i16 as i32) << 12) + 2048,
+                    ((((trow[0] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32) << 12) + 2048,
+                ];
+                let to_target = crate::world::dist_sq(&sv, &tv);
+                let wv = [
+                    ((((g.canvas.npc_entities[i6][22] & 0xFFFF) as i16 as i32) / 2) << 12) + 2048,
+                    ((((g.canvas.npc_entities[i6][22] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                        as i32
+                        / 2)
+                        << 12)
+                        + 2048,
+                ];
+                let to_waypoint = crate::world::dist_sq(&sv, &wv);
+                let drift =
+                    crate::world::dist_sq(&tv, &wv).wrapping_sub(t4.wrapping_mul(t4) as i64);
+                if (to_target < to_waypoint.wrapping_add(drift)
+                    && drift > t4.wrapping_mul(t4) as i64)
+                    || crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i6].clone())
+                        == g.canvas.npc_entities[i6][22]
+                {
+                    g.canvas.npc_entities[i6][22] = crate::world::entity_combat_tile(g, &trow);
+                    g.canvas.npc_entities[i6][13] &= !0x40;
+                    g.canvas.npc_entities[i6][13] &= !0x200;
+                    crate::world::commit_patrol_path(g, i6 as i32);
+                    bl6 = true;
+                }
+            }
+        }
         crate::world::move_toward_target(g, i6, clock);
     }
 
-    // if (!bl5) { acquire; idle-wander } — no AI link yet: scan for a target. The
-    // idle-wander sub-block (`!bl6 && col20 low == -1`) picks a random nearby walkable tile
-    // via a(I,I,I,I,Z,Z) — a deferred boundary (skip-with-count).
-    if !p.z8
-        && (g.canvas.npc_defs[def_id][13] & 8) == 0
-        && (g.canvas.npc_entities[i6][13] & 0x20000) == 0
-    {
-        acquire_target(g, i6, p.z10);
+    // if (!bl5) { acquire; idle-wander } — no AI link yet: scan for a target, then a
+    // still-idle creature (no waypoint, no link) idles its pose and — a def-27 type 0/9
+    // — WANDERS: the col31 jitter reload (20..50 frames) and a +-5-tile random hop
+    // gated on can_occupy_tile (RETIRED skip-with-count, batch 5). The RNG draw order
+    // (reload, dx, dy) is the Java argument order.
+    if !p.z8 {
+        if (g.canvas.npc_defs[def_id][13] & 8) == 0
+            && (g.canvas.npc_entities[i6][13] & 0x20000) == 0
+        {
+            acquire_target(g, i6, p.z10);
+        }
+        if !bl6 && (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32 == -1 {
+            let dir = (g.canvas.npc_entities[i6][27] & 0xFFFF) as i16 as i32;
+            crate::model::set_anim(&mut g.canvas.npc_entities[i6], dir); // f(q[i], 0 + lo16(col27))
+            g.canvas.npc_entities[i6][13] &= !0x4000;
+            if g.canvas.npc_defs[def_id][27] == 0 || g.canvas.npc_defs[def_id][27] == 9 {
+                g.canvas.npc_entities[i6][31] -= 1;
+                if g.canvas.npc_entities[i6][31] <= 0 {
+                    g.canvas.npc_entities[i6][31] = crate::shell_random::random_in_range(g, 20, 50);
+                    let t4 =
+                        crate::world::entity_combat_tile(g, &g.canvas.npc_entities[i6].clone());
+                    let t3 = ((t4 & 0xFFFF) as i16 as i32)
+                        + crate::shell_random::random_in_range(g, -5, 5);
+                    let wy = (((t4 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32)
+                        + crate::shell_random::random_in_range(g, -5, 5);
+                    if crate::world::can_occupy_tile(g, i6, 0, t3, wy, true, false) {
+                        g.canvas.npc_entities[i6][22] = ((t3 as i16 as i32) & 0xFFFF)
+                            | (((wy as i16 as i32) << 16) & (0xFFFF0000u32 as i32));
+                    }
+                }
+            }
+        }
     }
 
     // The trailing per-frame model animation advance `c.a(q[i6], true)` (inc-22): every
@@ -1569,6 +1643,7 @@ mod tests {
                 row
             })
             .collect();
+        g.canvas.creature_aux = vec![Vec::new(); hps.len()]; // c.b rows (null = empty)
         g
     }
 
@@ -1847,6 +1922,7 @@ mod tests {
         // col 22: the target as double-resolution tile coords ((short<<11)+2048 ⇒ centre).
         row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
         g.canvas.npc_entities = vec![row];
+        g.canvas.creature_aux = vec![Vec::new(); 1]; // c.b rows (null = empty)
         g.world.dim0 = w as i32;
         g.world.dim1 = h as i32;
         g.world.tile_map = vec![vec![0x8000i32; w]; h]; // every tile walkable
@@ -1902,6 +1978,7 @@ mod tests {
         row[21] = -1;
         row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
         g.canvas.npc_entities = vec![row];
+        g.canvas.creature_aux = vec![Vec::new(); 1]; // c.b rows (null = empty)
         g.world.dim0 = w as i32;
         g.world.dim1 = h as i32;
         g.world.tile_map = vec![vec![0x8000i32; w]; h];
@@ -2149,6 +2226,7 @@ mod tests {
         row[21] = -1;
         row[22] = -1; // no waypoint ⇒ z9 false until it acquires
         g.canvas.npc_entities = vec![row];
+        g.canvas.creature_aux = vec![Vec::new(); 1]; // c.b rows (null = empty)
 
         g.world.dim0 = w as i32;
         g.world.dim1 = h as i32;
@@ -2245,8 +2323,11 @@ mod tests {
 
         // R3 caused-by control: zero the aggro range and nothing is in range, so the
         // creature stays unlinked (col 20 low := 0xFFFF ⇒ (short) -1) and keeps no waypoint.
+        // Its col31 wander timer is primed high so the (now-ported) idle wander does not
+        // hop this tick — the retail idle path merely counts the jitter down.
         let mut g2 = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
         g2.canvas.npc_defs[0][11] = 0;
+        g2.canvas.npc_entities[0][31] = 100;
         update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             (g2.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
@@ -2254,6 +2335,10 @@ mod tests {
             "range 0 ⇒ no link"
         );
         assert_eq!(g2.canvas.npc_entities[0][22], -1, "range 0 ⇒ no waypoint");
+        assert_eq!(
+            g2.canvas.npc_entities[0][31], 99,
+            "the idle wander counted its jitter down"
+        );
     }
 
     #[test]
@@ -2632,6 +2717,11 @@ mod tests {
         tgt[22] = -1;
 
         g.canvas.npc_entities = vec![atk, tgt];
+        g.canvas.creature_aux = vec![Vec::new(); 2]; // c.b rows (null = empty)
+                                                     // The msqrt magnitude LUT (`c.B`) — the pursue re-eval/move path normalizes with it.
+        g.canvas.magnitude_lut = (0..256)
+            .map(|j| ((j as f64).sqrt() * 16.0).round() as i32)
+            .collect();
         g.canvas.active_enemy_count = 1; // the one counted target
 
         g.world.dim0 = 20;

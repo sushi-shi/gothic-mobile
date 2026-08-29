@@ -3115,7 +3115,15 @@ fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
 /// omitted: it is a pure computation whose result is not read on this path (an inert
 /// scratch, D6). R8: `occupancy_index` is the faithful `i5*dim0*2*3 + i4*3 + 2`; the
 /// bbox spans use `>> 11`; the resident-entity byte reads sign-extend (`as i8`).
-fn can_occupy_tile(g: &mut Game, i2: usize, i3: i32, i4: i32, i5: i32, z2: bool, z3: bool) -> bool {
+pub(crate) fn can_occupy_tile(
+    g: &mut Game,
+    i2: usize,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+    z2: bool,
+    z3: bool,
+) -> bool {
     let dim0 = g.world.dim0; // a.r
     let dim1 = g.world.dim1; // a.F
     if i4 < 0 || i5 < 0 || i5 >= dim1.wrapping_mul(2) || i4 >= dim0.wrapping_mul(2) {
