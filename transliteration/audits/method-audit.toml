@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 166
-semantic_reviewed_body_count = 166
+reviewed_body_count = 167
+semantic_reviewed_body_count = 167
 semantic_reviewed_helper_count = 0
-total_field_count = 280
-semantic_reviewed_field_count = 247
+total_field_count = 282
+semantic_reviewed_field_count = 249
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,11 +1374,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 154
+java_count = 156
 rust_count = 162
-java_inventory_sha256 = "490b3c95957b3693d7c8c0a6bf2c8e841b51c81340cd0ac6ce034e53abbdb2d7"
+java_inventory_sha256 = "71819287e968021e35ec8b5c3429b1a72371a744b7dd1e7f8faaded7aa57e30d"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "129 of the 154 canonical GameCanvas statics map name-for-name (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "131 of the 156 canonical GameCanvas statics map name-for-name (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1434,8 +1434,6 @@ rust_only = [
   "models",
   "probe_scan_priority",
   "quickslot_info_text",
-  "table_j",
-  "table_o",
   "tile_buffer",
   "tile_buffer_gfx",
   "tooltip_text",
@@ -4033,4 +4031,28 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_g", ast_sha256 = "b4e0a4bbedc5dd314e80430bf5810130ec8d66f308669b23b42d8e02e1c68a0d" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "o"
+java_descriptor = "()V"
+java_item = "build_entity_table()"
+original_code_sha256 = "f171f5fbfacdd3b282cff324fe9c5e8c3494694c41c752c8581226cdf3b082cb"
+java_ast_sha256 = "f1248bbd1e8eff1e8b5918ee3560eecab54e24996eedbce19d7f5701414cb16d"
+classification = "adapted"
+reason = "The master-entity-table assembly, crosswalked against the bytecode: the size sum (1 + the eleven table lengths), the player record at index 0 (col 2 zeroed via the retail no-op | 0 stores, link -1, flags 0x10|4|8 rebuilt from 0), then the eleven aliasing loops in the retail order - npc (0x20|8|4), exits (0x1000), category 0 (0x40), category 1 (0x80), objects (0x100), items (0x200), category 2 (0x2000), markers (0x400), table_j (0x800|8|0x10000), table_o (0x40000|8|0x8000|0x10000), table_v (0x4000|8) - each row stamped col 2 = running | source << 16 and col 1 = -1; finally every row NOT flagged 0x10000 registers into the spatial grid at its combat_position. The Java aliases the rows into a.d (R4: one identity); the Rust's entities is the ordered EntityRef list (the reviewed D27 representation) with the split fn append_entity_rows doing each loop - the same stamps through entity_row_mut."
+semantic_status = "crosswalked"
+java_node_count = 1803
+rust_node_counts = [422, 73, 3]
+operation = [
+  { semantic = "the size sum + the player seed (the Rust pushes the Player ref and stamps c.w; MASK_HI bound)", java_node_ranges = [[0, 192]], rust_node_ranges = [{ target = 0, start = 0, end = 65 }, { target = 2, start = 0, end = 2 }] },
+  { semantic = "the eleven aliasing loops with the per-source flags (the Rust split fn append_entity_rows called eleven times over the D27 ref list, then stores g.world.entities)", java_node_ranges = [[193, 1747]], rust_node_ranges = [{ target = 0, start = 66, end = 346 }, { target = 1, start = 0, end = 72 }] },
+  { semantic = "the spatial-grid registration of every non-0x10000 row at its combat_position", java_node_ranges = [[1748, 1802]], rust_node_ranges = [{ target = 0, start = 347, end = 421 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_entity_table", ast_sha256 = "7942058ca2291c55b1fae1ce37dadeacc46d25ff27bc9c11f628448aa2932814" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:append_entity_rows", ast_sha256 = "4a33ffe9a5beebda4ab5faaefe5039d26213e76c06dd32952b764b588b096b2d" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]

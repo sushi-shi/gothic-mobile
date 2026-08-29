@@ -1577,6 +1577,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
     public static int[][] table_v;
 
+    /** {@code c.j:[[I} — {@code table_j}: the level-build particle rows. */
+    public static int[][] table_j;
+
+    /** {@code c.o:[[I} — {@code table_o}: the level-build projectile rows. */
+    public static int[][] table_o;
+
     /** {@code c.v:Z} — {@code god_mode}: the cheat flag suppressing player HP loss. */
     public static boolean god_mode;
 

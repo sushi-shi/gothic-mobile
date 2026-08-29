@@ -1572,9 +1572,228 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IZ[I)V");
     }
 
-    /** {@code a.o:()V} — {@code build_entity_table}. */
+    /**
+     * {@code a.o:()V} — {@code build_entity_table}: assemble the master entity
+     * table {@code entities} — the player record first (col 2 = 0, link cleared,
+     * flags 0x10|4|8 rebuilt), then every placement/level table's rows aliased in
+     * with col 2 = (running index | source row << 16), col 1 = -1, and the
+     * per-source category flag — and finally register everything not flagged
+     * 0x10000 into the spatial grid at its combat position.
+     */
     public static void build_entity_table() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.o:()V");
+        int i;
+        int at = 0;
+        at = 1 + GameCanvas.npc_entities.length;
+        at += GameCanvas.placement_exits.length;
+        at += GameCanvas.placement_category_0.length;
+        at += GameCanvas.placement_category_1.length;
+        at += GameCanvas.placement_objects.length;
+        at += GameCanvas.placement_items.length;
+        at += GameCanvas.placement_category_2.length;
+        at += GameCanvas.placement_markers.length;
+        at += GameCanvas.table_j.length;
+        at += GameCanvas.table_o.length;
+        entities = new int[at += GameCanvas.table_v.length][];
+        at = 0;
+        entities[0] = GameCanvas.player_state;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] & 0xFFFF0000;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] | 0;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] & 0xFFFF;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] | 0;
+        GameCanvas.player_state[1] = -1;
+        GameCanvas.player_state[3] = 0;
+        GameCanvas.player_state[3] = GameCanvas.player_state[3] | 0x10;
+        GameCanvas.player_state[3] = GameCanvas.player_state[3] | 4;
+        GameCanvas.player_state[3] = GameCanvas.player_state[3] | 8;
+        ++at;
+        for (i = 0; i < GameCanvas.npc_entities.length; ++i) {
+            entities[at] = GameCanvas.npc_entities[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x20;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            int[] row7 = entities[at];
+            row7[3] = row7[3] | 4;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_exits.length; ++i) {
+            entities[at] = GameCanvas.placement_exits[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x1000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_category_0.length; ++i) {
+            entities[at] = GameCanvas.placement_category_0[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x40;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_category_1.length; ++i) {
+            entities[at] = GameCanvas.placement_category_1[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x80;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_objects.length; ++i) {
+            entities[at] = GameCanvas.placement_objects[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x100;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_items.length; ++i) {
+            entities[at] = GameCanvas.placement_items[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x200;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_category_2.length; ++i) {
+            entities[at] = GameCanvas.placement_category_2[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x2000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_markers.length; ++i) {
+            entities[at] = GameCanvas.placement_markers[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x400;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.table_j.length; ++i) {
+            entities[at] = GameCanvas.table_j[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x800;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            int[] row7 = entities[at];
+            row7[3] = row7[3] | 0x10000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.table_o.length; ++i) {
+            entities[at] = GameCanvas.table_o[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x40000;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            int[] row7 = entities[at];
+            row7[3] = row7[3] | 0x8000;
+            int[] row8 = entities[at];
+            row8[3] = row8[3] | 0x10000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.table_v.length; ++i) {
+            entities[at] = GameCanvas.table_v[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x4000;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            ++at;
+        }
+        for (i = 0; i < at; ++i) {
+            if ((entities[i][3] & 0x10000) != 0) {
+                continue;
+            }
+            int pos = combat_position(entities[i]);
+            place_entity(entities[i], (short) (pos & 0xFFFF), (short) ((pos & 0xFFFF0000) >> 16));
+        }
     }
 
     /** {@code a.l:()V} — the region/level track builder (behavioral name, low). */
@@ -1600,6 +1819,11 @@ public final class World {
     /** {@code a.b:([I)V} — {@code unlink_entity}. */
     public static void unlink_entity(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I)V");
+    }
+
+    /** {@code a.b:([I)I} — {@code combat_position}: the packed single-res position tile. NOT YET RECOVERED. */
+    public static int combat_position(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I)I");
     }
 
     /** {@code a.a:([III)V} — {@code place_entity} at a tile. */
