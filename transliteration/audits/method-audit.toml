@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 176
-semantic_reviewed_body_count = 176
+reviewed_body_count = 180
+semantic_reviewed_body_count = 180
 semantic_reviewed_helper_count = 1
-total_field_count = 282
-semantic_reviewed_field_count = 249
+total_field_count = 303
+semantic_reviewed_field_count = 252
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1239,12 +1239,12 @@ java_class = "GameShell"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameShell"
 naming = "exact"
-java_count = 85
+java_count = 88
 rust_count = 86
-java_inventory_sha256 = "acf3e50e1ada36da290a059ceda031f7b4cf875f2a2f762f240b43474b043467"
+java_inventory_sha256 = "dc75f36a94417c3b0974f5d805d8c0701fec264b64a7a7aa9f0f92703553b193"
 rust_inventory_sha256 = "089843ee47839cb872047988f7110bce3779b4f731d05c29c0e94fcc5468af5f"
-reason = "79 of the 85 canonical GameShell statics map name-for-name to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu recovery moved the whole menu model home - the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, the row2/row3 action-override sextet - and the paint recovery added the four paint cursors' remaining homes (paint_row_emitted, paint_last_drawn_row) plus the info_values/info_value_cursor detail columns. The six java-unpaired members are the singleton/canvas handles (R4 collapse), the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), and quest_detail_row (menu_action case 28 recovered; the quest screens are Rust boundaries). The 7 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), color_table_count, and the info detail home whose canonical Java is still pending. Every observed type conversion is enumerated; both complete inventories are hash-locked."
-rename = { ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types" }
+reason = "82 of the 88 canonical GameShell statics map name-for-name (the batch-6 HG.<clinit> recovery lands TEXT_BREAK_CHARS - a sixth SCREAMING_CASE rename - plus rng, seeded from wall time in production and deterministically in tests, and color_table_count) to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu recovery moved the whole menu model home - the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, the row2/row3 action-override sextet - and the paint recovery added the four paint cursors' remaining homes (paint_row_emitted, paint_last_drawn_row) plus the info_values/info_value_cursor detail columns. The six java-unpaired members are the singleton/canvas handles (R4 collapse), the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), and quest_detail_row (menu_action case 28 recovered; the quest screens are Rust boundaries). The 7 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), color_table_count, and the info detail home whose canonical Java is still pending. Every observed type conversion is enumerated; both complete inventories are hash-locked."
+rename = { ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types", TEXT_BREAK_CHARS = "text_break_chars" }
 java_unpaired = [
   "canvas",
   "instance",
@@ -1254,13 +1254,10 @@ java_unpaired = [
   "shop_row_B",
 ]
 rust_only = [
-  "color_table_count",
   "media",
   "resources",
   "rms",
-  "rng",
   "system_locale",
-  "text_break_chars",
 ]
 type_override = { info_title = "Option<String>", language_strings = "Vec<Option<Vec<Option<String>>>>", lng_decode_buffer = "Option<Vec<i8>>", menu_context_flags = "Option<Vec<i8>>", menu_item_strings = "Option<Vec<Option<String>>>", promo_url = "Option<String>", sound_channels = "Vec<Vec<i32>>", sound_resume_id = "Vec<i32>" }
 type_map = [
@@ -1280,6 +1277,8 @@ type_map = [
   { java = "int", rust = "i32" },
   { java = "int[]", rust = "Option<Vec<i32>>" },
   { java = "int[][]", rust = "Option<Vec<Vec<i32>>>" },
+  { java = "char[]", rust = "Vec<u16>" },
+  { java = "java.util.Random", rust = "JavaRandom" },
   { java = "java.util.Stack", rust = "Vec<i32>" },
   { java = "java.util.Vector", rust = "Vec<String>" },
   { java = "long", rust = "i64" },
@@ -1374,11 +1373,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 156
+java_count = 157
 rust_count = 162
-java_inventory_sha256 = "3b67c9e5b4937ac216fef6d79bf05a667fe14d739ecf2d731b14f1ff2bc5b041"
+java_inventory_sha256 = "768499f1413f3980e4e786ae21f283cdc7d5590550ac0515456eacbd12725c2a"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "131 of the 156 canonical GameCanvas statics map name-for-name (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "131 of the 157 canonical GameCanvas statics map name-for-name (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1390,6 +1389,7 @@ java_unpaired = [
   "hint_flag_h",
   "interact_result_j",
   "load_task",
+  "loop_thread",
   "los_scratch_e",
   "projection_scratch_e",
   "shell",
@@ -1587,14 +1587,31 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 28
+java_count = 45
 rust_count = 32
-java_inventory_sha256 = "54e67381b06b9a576b7e0bf56034f15a217a4e7ae341bc0a503b63e40235f1b4"
+java_inventory_sha256 = "e0ab13d9bb0ae48f2e932538f7ebd6c53b202a32af5d5d7906c58c665f954656"
 rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
-reason = "26 of the 28 canonical World statics map to the sole Rust owners (placement_item_count joins from the item-parser recovery) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
+reason = "26 of the 45 canonical World statics map to the sole Rust owners (the batch-6 a.<clinit> recovery declares the twelve remaining shared geometry scratch vectors - Rust call-scoped locals, D6, like the dist scratch - the four recovered autotile/model data literals and the model page cache, all java-unpaired: the autotile grid and the composed-model page arena are the recorded D28 render-cache collapse) (placement_item_count joins from the item-parser recovery) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
 rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
 java_unpaired = [
   "animated_page_column_b",
+  "autotile_corner_map",
+  "autotile_neighbor_map",
+  "autotile_variants",
+  "model_page_cache",
+  "model_page_counts",
+  "scratch_a",
+  "scratch_c",
+  "scratch_f",
+  "scratch_g",
+  "scratch_k",
+  "scratch_l",
+  "scratch_n",
+  "scratch_q",
+  "scratch_r",
+  "scratch_t",
+  "scratch_u",
+  "scratch_v",
 ]
 rust_only = [
   "departed_level",
@@ -4256,4 +4273,89 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_d", ast_sha256 = "938ac5c485025b3594640fa1594cd9240dcd913b34d75e67d3dfc87e80a62f13" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "88749823477ec96f1b253b09064ed10f86b2423a3ea0cbb45f0e6b4c4923090b"
+java_ast_sha256 = "50bcd5a1d0301ffe79550463c5a8862a05b37345b729c6f66522b144a663932f"
+classification = "adapted"
+reason = "The HG class initializer, crosswalked against the bytecode (76 stores; the explicit 0/false/null stores are Java defaults and carry canonical/Rust nodes only where non-default): the TEXT_BREAK_CHARS word-wrap set, the one RNG (production seeds from wall time; runs seed deterministically, R3), color_table_count/rms_status, the five language-table constants and their derived wanted/strings arrays, the language mode/code strings, the audio extension/MIME tables, sound_channel_count 0 and deferred_sound_id -1, the byte[7] context register, hud_overlay_active true, current_menu_id -1, the row2/row3 decorative-cursor sextet and info_value_cursor at -1. The Rust owner is fn:class_init_hg over the collapsed shell singleton; the canvas/instance handle nulls are the R4 singleton collapse (no Rust nodes)."
+semantic_status = "crosswalked"
+java_node_count = 79
+rust_node_counts = [199]
+operation = [
+  { semantic = "the whole initializer set: the text/RNG/locale/audio constants, the sentinels, and the register/flag seeds", java_node_ranges = [[0, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 198 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_hg", ast_sha256 = "01b671fbf06d69fb08d606e81ce782481db9edc6e098f5086d72d4e4401ee605" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "ad724df63cb6ed1ca6630abc9d46cc5e211bb876409e6094766f93f6d8707969"
+java_ast_sha256 = "afca60ee5db7d3e83b18ea8a88460e3f8b3c322644ab87bbf56c6cc16c62b083"
+classification = "adapted"
+reason = "The a class initializer, crosswalked against the bytecode (43 stores) - and the batch-6 recovery of its content: the geometry sentinels (dim0/dim1 = -1, the 16x16 cell size, level_origin 0, rebuild_tiles true, door_facing -1), the explicit table nulls, the tally zeroes (Java defaults), the ~20 shared scratch vectors (the eight named earlier plus the twelve newly declared - Rust holds them as call-scoped locals, D6), the six-class model page cache, and the four recovered data literals: model_page_counts (the arena sizing), autotile_variants/autotile_neighbor_map/autotile_corner_map (the terrain autotiler). The Rust owner fn:class_init_a carries the sentinel stores; the scratch allocations and the autotile/model tables are java-side one-sided - the D6 local collapse and the D28 render/model-cache collapse respectively (the autotile grid f74e and the composed-model page arena are unmodeled; the recovered literals wait in the canonical for their consumers)."
+semantic_status = "crosswalked"
+java_node_count = 353
+rust_node_counts = [49]
+operation = [
+  { semantic = "the geometry sentinels + nulls (the Rust stores)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 48 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[9, 352]], reason = "the twelve scratch-vector allocations (D6: Rust call-scoped locals), the model page cache, and the four recovered data literals (model_page_counts, autotile_variants, autotile_neighbor_map, autotile_corner_map) - the D28 render/model-cache collapse; no Rust nodes until the autotiler/model arena are modeled." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_a", ast_sha256 = "bc20247bbdba6c05a064142e328eb1abbb0949e9ed0c624858ca5c56362067c7" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "<init>"
+java_descriptor = "()V"
+java_item = "<init>()"
+original_code_sha256 = "6d524a2a5600d39328f3ab193f01d11ce55fc2aa9b2e673bb4941ed568475605"
+java_ast_sha256 = "5f6761a88b35ec436edab18705324da2220447a8ead119125b7c5a9240c1b14b"
+classification = "adapted"
+reason = "The MIDlet constructor, crosswalked against the bytecode: the singleton back-reference, then (once, canvas == null) the canvas construction, c.F = load_palette() and c.a = load_fonts() (the bytecode resolves the two same-letter HG.a getters - the palette int[] and the Font[]), build_font_metrics, the Display.setCurrent hookup, the frame-loop Thread over the canvas Runnable, load_context_register, and set_state(1). The Rust has no MIDlet: the hosts (desktop/wasm/tests) drive class_init_all + the boot ops and supply the display; the loop thread is the D6 single-thread collapse (the frame loop is the host tick); set_state(1) is the host's boot_engine path. All java nodes are one-sided against that host split; class_init_all anchors reachability."
+semantic_status = "crosswalked"
+java_node_count = 64
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 63]], reason = "the MIDlet lifecycle body - the R4 singleton store, the host-driven canvas/palette/fonts/metrics/display construction, the D6 loop thread, and the host-sequenced context-register load + set_state(1)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_all", ast_sha256 = "0b18e60b75baad4632fb7bde457b88358dbe1e3ae3f4666584fc79b27374ef9f", role = "reachability" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "<init>"
+java_descriptor = "(LHG;)V"
+java_item = "<init>(GameShell)"
+original_code_sha256 = "649fc2de99cfa286c102346d05e0a743b20a356eb6fa19785f53be3114f80412"
+java_ast_sha256 = "53cfd7896f6b4604ec6b81c724aa86f371e8b40c48721c64a03297763ed44774"
+classification = "adapted"
+reason = "The canvas constructor, crosswalked against the bytecode: the shell back-reference (R4 - the Rust singleton collapse holds no handle) and the full-screen extent (screen_width/height from getWidth/getHeight - host-supplied in Rust: each host/test writes the real device extent into the one canvas owner). All java nodes are one-sided against the host split; class_init_all anchors reachability."
+semantic_status = "crosswalked"
+java_node_count = 16
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 15]], reason = "the R4 shell handle store and the two host-supplied screen-extent reads." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_all", ast_sha256 = "0b18e60b75baad4632fb7bde457b88358dbe1e3ae3f4666584fc79b27374ef9f", role = "reachability" },
 ]

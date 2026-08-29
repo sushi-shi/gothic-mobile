@@ -66,7 +66,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     public static java.util.Vector info_lines;
 
     /** {@code HG.l:Z} — whether the HUD overlay is active. */
-    public static boolean hud_overlay_active;
+    public static boolean hud_overlay_active = true;
 
     /** {@code HG.v:I} — the menu flags word. */
     public static int menu_flags;
@@ -86,6 +86,42 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
 
     /** {@code HG.a:LHG;} — the MIDlet singleton (resource loading goes through it). */
     public static GameShell instance;
+
+    /**
+     * {@code HG.<init>:()V} — the MIDlet constructor: the singleton back-reference
+     * and (once) the canvas construction, the palette and device fonts, the font
+     * metrics, the display hookup, the frame-loop thread, the context register,
+     * and the boot menu state.
+     */
+    public GameShell() {
+        instance = this;
+        if (canvas == null) {
+            canvas = new GameCanvas(this);
+            GameCanvas.color_palette = load_palette();
+            GameCanvas.fonts = load_fonts();
+            build_font_metrics();
+            javax.microedition.lcdui.Display.getDisplay(this).setCurrent(canvas);
+            GameCanvas.loop_thread = new Thread(canvas);
+            GameCanvas.loop_thread.start();
+            load_context_register();
+            canvas.set_state(1);
+        }
+    }
+
+    /** {@code HG.a:()[I} — {@code load_palette}: the color palette from the {@code /c} pack. NOT YET RECOVERED. */
+    public static int[] load_palette() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[I");
+    }
+
+    /** {@code HG.a:()[Ljavax/microedition/lcdui/Font;} — {@code load_fonts}. NOT YET RECOVERED. */
+    public static javax.microedition.lcdui.Font[] load_fonts() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[LFont;");
+    }
+
+    /** {@code HG.d:()V} — {@code build_font_metrics}. NOT YET RECOVERED. */
+    public static void build_font_metrics() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.d:()V");
+    }
 
     /**
      * {@code HG.d:[Ljava/lang/String;} — {@code LANGUAGE_TABLE_NAMES}: the five
@@ -475,7 +511,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     public static boolean audio_paused;
 
     /** {@code HG.x:I} — the deferred sound id (-1 none). */
-    public static int deferred_sound_id;
+    public static int deferred_sound_id = -1;
 
     /** {@code HG.a:J} (long) — when the audio pause started (wall clock ms). */
     public static long audio_pause_started_ms;
@@ -488,6 +524,15 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
 
     /** {@code HG.e:[B} — the game-context register the music gating reads. */
     public static byte[] context_register = new byte[7];
+
+    /** {@code HG.a:[C} — {@code TEXT_BREAK_CHARS}: the word-wrap break set. */
+    public static char[] TEXT_BREAK_CHARS = {'\n', ' ', ',', '?', '-', ':', ';', '/', '.', '!'};
+
+    /** {@code HG.a:Ljava/util/Random;} — {@code rng}: the one RNG (production seeds from wall time). */
+    public static java.util.Random rng = new java.util.Random();
+
+    /** {@code HG.g:I} — {@code color_table_count}: -1 until the palette loads. */
+    public static int color_table_count = -1;
 
     /** {@code HG.c:[Ljava/lang/String;} — {@code AUDIO_EXTENSIONS} by category. */
     public static String[] AUDIO_EXTENSIONS = {

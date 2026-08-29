@@ -3231,6 +3231,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:[Ljavax/microedition/lcdui/Font;} — the device font per slot. */
     public static javax.microedition.lcdui.Font[] fonts;
 
+    /** {@code c.a:Ljava/lang/Thread;} — {@code loop_thread}: the frame-loop thread (D6 in Rust). */
+    public static Thread loop_thread;
+
     /** {@code c.F:[I} — the color palette read from the {@code /c} pack. */
     public static int[] color_palette;
 
