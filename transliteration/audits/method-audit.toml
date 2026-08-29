@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 219
-semantic_reviewed_body_count = 219
+reviewed_body_count = 220
+semantic_reviewed_body_count = 220
 semantic_reviewed_helper_count = 1
 total_field_count = 318
 semantic_reviewed_field_count = 273
@@ -1866,19 +1866,16 @@ java_item = "render_world(Graphics)"
 original_code_sha256 = "b3f3aa4252d1ae54574fe5552991c0dac892cfc9c2beab5005b10ef05681e2ad"
 java_ast_sha256 = "592cc5122683068610e8208180857339f89eed640a05d589a12e73c8861f828d"
 classification = "adapted"
-reason = "Reviewed the jadx-exact guard (menu id > 17 under the overlay, no conversation, menu_flags 0 - the extracted fn:world_render_guard), the viewport cull with its Java-truncating divisions and the 6/7-tile widening, the full-screen clip, the base-tile blit call, the spatial-grid walk that resets each occupant z-link (col-1 high half) and threads it onto the main or elevated (0x1000 with col 6 != 0) depth list via zsort_try_insert with the per-row hints, the behind pass, the main pass interleaved with each row elevated-tile chains (the <= (row+1)*4096 depth threshold and the bits-12..14 / 28..30 chain walk), the two tails, and the no-menu HUD tail in exact order. fn:link_next is the (short) high-half z-link reader the passes share. One-sided: the lockpick overlay call (nee the N-3 quick-item mislabel) vs its loud paint_boundary macro."
+reason = "Reviewed the jadx-exact guard (menu id > 17 under the overlay, no conversation, menu_flags 0 - the extracted fn:world_render_guard), the viewport cull with its Java-truncating divisions and the 6/7-tile widening, the full-screen clip, the base-tile blit call, the spatial-grid walk that resets each occupant z-link (col-1 high half) and threads it onto the main or elevated (0x1000 with col 6 != 0) depth list via zsort_try_insert with the per-row hints, the behind pass, the main pass interleaved with each row elevated-tile chains (the <= (row+1)*4096 depth threshold and the bits-12..14 / 28..30 chain walk), the two tails, and the no-menu HUD tail in exact order. fn:link_next is the (short) high-half z-link reader the passes share. The lockpick overlay route ported batch 6 (paint_lockpick_overlay, nee the N-3 quick-item mislabel) - the render tail carries no remaining boundary."
 semantic_status = "crosswalked"
 java_node_count = 724
-rust_node_counts = [893, 33, 28, 3]
+rust_node_counts = [898, 33, 28, 3]
 operation = [
-  { semantic = "the guarded depth-sorted world render: cull, base blit, spatial-grid threading onto the two depth lists, the three passes with the elevated-tile interleave, and the no-menu HUD tail", java_node_ranges = [[0, 702], [708, 723]], rust_node_ranges = [{ target = 0, start = 0, end = 864 }, { target = 0, start = 866, end = 892 }, { target = 1, start = 0, end = 32 }, { target = 2, start = 0, end = 27 }, { target = 3, start = 0, end = 2 }] },
-]
-adaptation = [
-  { side = "java", java_node_ranges = [[703, 707]], reason = "the quick-item overlay paint call (c.b(graphics)): unported, dormant on the common in-world frame." },
-  { side = "rust", rust_nodes = ["0:865"], reason = "the loud paint_boundary macro rendering that unported overlay arm." },
+  { semantic = "the guarded depth-sorted world render: cull, base blit, spatial-grid threading onto the two depth lists, the three passes with the elevated-tile interleave, and the no-menu HUD tail", java_node_ranges = [[0, 702], [708, 723]], rust_node_ranges = [{ target = 0, start = 0, end = 864 }, { target = 0, start = 872, end = 897 }, { target = 1, start = 0, end = 32 }, { target = 2, start = 0, end = 27 }, { target = 3, start = 0, end = 2 }] },
+  { semantic = "the lockpick overlay paint route (batch 6): the c.b(graphics) call under lockpick_open", java_node_ranges = [[703, 707]], rust_node_ranges = [{ target = 0, start = 865, end = 871 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_world", ast_sha256 = "065a4f625f496542bb1df985844fe963d1ee3bde929a4685ed7fbcb4a5c55a91" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_world", ast_sha256 = "e80e9d3d49b8cb11336b0f68c791d5967d88f8456fb2adcbb42bcdfef0917e4f" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:world_render_guard", ast_sha256 = "cd013898225a617834bf3db0459afda8261cdcb90043807a1c7f8c2639478955" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:link_next", ast_sha256 = "0c8aa2e72fdcb0bddc9990e400b1766e53ea3202adbf6b5b36a1228f44c836fe" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
@@ -5053,4 +5050,21 @@ rust_node_counts = [131]
 operation = [{ semantic = "the border/fill/color sequence and the region-5 text line", java_node_ranges = [[0, 75]], rust_node_ranges = [{ target = 0, start = 0, end = 130 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_caption", ast_sha256 = "82795d068e0d1859d15d1bb220c0271307b587b2a02a308107f5c7c0403fbc39" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_lockpick_overlay(Graphics)"
+original_code_sha256 = "0cae8bad592ae8987af3959f75f6ca8e7d6764f4ccf5d530f9fb9f029fe89cec"
+java_ast_sha256 = "adc7151ac3b6e7ad9f4951db57037ca1bc4d97d2d8bf0651fd6beba0293ba0b0"
+classification = "adapted"
+reason = "The LOCKPICK overlay paint (batch 6; nee the N-3 mislabel paint_quick_item_overlay), closing the last lockpick boundary. The first-ever open (progress bit 2:1 set, 2:128 clear) shows the hint conversation (name 174, line 463 by speaker 126, the world-talk null-slot path - the paint carries no clock, and the null slot never arms the grace timer, so the Rust passes a dead VirtualClock, D9 reviewed) and latches 2:128. Else: the full-screen palette-3 wash, the shackle 160 caps (the 1760/1765 metric offset) + 161 body, the narrowed clip, the per-pin column (162 rails stepped by 1805, the passed-164 overlay, the current-168 marker), the passed pins' 165 tooth run toward the pattern side (transform 2 mirrors the left side), the 167 pick tips with the passed pin's side shift, the 166 shafts (the passed pin's run counter-shifted), the 163 top cap, the pick-count chip (137 frame 6) with the ' x N' caption in font 2 (the stringWidth-anchored x, the font_metrics[2] byte offsets), paint_status_bars(1), and the bottom-right 136 cap. The while-form for loops mirror the Java counters; ishr/java_div carry the shift/div semantics; the Graphics handle is the injected framebuffer graphics (R9)."
+semantic_status = "crosswalked"
+java_node_count = 766
+rust_node_counts = [1116]
+operation = [{ semantic = "the first-open hint route, then the wash, the shackle, the pin stack with the pick geometry, the count chip + caption, the bars, and the cap", java_node_ranges = [[0, 765]], rust_node_ranges = [{ target = 0, start = 0, end = 1115 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_lockpick_overlay", ast_sha256 = "cecb2d4ca5362d3996c592e579bc06582a4052dee120b9fc8b5f6c9ab7518e39" },
 ]

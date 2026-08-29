@@ -4611,9 +4611,140 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
     }
 
-    /** {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — the LOCKPICK overlay paint (nee the N-3 mislabel paint_quick_item_overlay). NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_lockpick_overlay} (nee the N-3 mislabel paint_quick_item_overlay):
+     * the first-ever open (progress bit 2:1 set, 2:128 clear) shows the hint
+     * conversation (name 174, line 463 by speaker 126, the world-talk path)
+     * instead and latches 2:128; else the full-screen palette-3 wash, the
+     * shackle caps (160) and body (161), the per-pin column (162 rails with
+     * the passed-164 overlay and the current-168 marker), the passed pins'
+     * tooth run (165 toward the pattern side), the pick tips (167) and shafts
+     * (166, the passed pin's shaft shifted to its side), the top cap (163),
+     * the pick-count chip (137 frame 6) with the " x N" caption in font 2, the
+     * status bars, and the bottom-right cap (136).
+     */
     public static void paint_lockpick_overlay(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(Graphics)V");
+        if ((progress_mask_D[2] & 0x80) == 0 && (progress_mask_D[2] & 1) != 0) {
+            conversation_name_id = 174;
+            dialogue_from_world_e = true;
+            start_conversation(126, 463, null);
+            progress_mask_D[2] = progress_mask_D[2] | 0x80;
+            return;
+        }
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[3]);
+        graphics.fillRect(0, 0, screen_width, screen_height);
+        int cx = screen_width >> 1;
+        int pin_h = sprite_meta[1838] + 5;
+        int stack_h = pin_h * lockpick_pattern_len
+                + sprite_meta[1772]
+                + sprite_meta[1794]
+                + (sprite_meta[1805] >> 1);
+        int base_y = stack_h
+                + (screen_height - (stack_h + sprite_meta[1607] + sprite_meta[1387]) >> 1);
+        int cap_dx = sprite_meta[1760] / sprite_meta[1765];
+        draw_sprite_frame((screen_width >> 1) + 3 * cap_dx, base_y, 160, 0, graphics);
+        draw_sprite_frame((screen_width >> 1) - 4 * cap_dx, base_y, 160, 1, graphics);
+        graphics.setClip(10, 0, screen_width - 20, screen_width);
+        draw_sprite_frame(cx, base_y, 161, 0, graphics);
+        int y = base_y - sprite_meta[1772];
+        int pin = 0;
+        while (pin < lockpick_pattern_len) {
+            boolean right = (lockpick_pattern & 1 << pin) != 0;
+            int reach = lockpick_progress > pin
+                    ? ((screen_width - sprite_meta[1782] >> 1) - sprite_meta[1837] - 10) >> 1
+                    : (screen_width - sprite_meta[1782] >> 1) - sprite_meta[1837] - 10;
+            int rail = 0;
+            while (rail < pin_h) {
+                draw_sprite_frame(screen_width >> 1, y - rail, 162, 0, graphics);
+                if (lockpick_progress > pin) {
+                    draw_sprite_frame(screen_width >> 1, y - rail, 164, 0, graphics);
+                } else if (lockpick_progress == pin) {
+                    draw_sprite_frame(screen_width >> 1, y, 168, 0, graphics);
+                }
+                rail += sprite_meta[1805];
+            }
+            int tip = sprite_meta[1782] >> 1;
+            if (lockpick_progress > pin) {
+                for (int tooth = 0; tooth < reach; tooth += sprite_meta[1815]) {
+                    if (right) {
+                        draw_sprite_frame((screen_width >> 1) + tip, y, 165, 0, graphics);
+                    } else {
+                        draw_sprite_frame_transformed(
+                                (screen_width >> 1) - tip, y, 165, 0, 0, 2, graphics);
+                    }
+                    tip += sprite_meta[1815];
+                }
+            }
+            int shift_l = 0;
+            int shift_r = 0;
+            if (lockpick_progress > pin) {
+                if (right) {
+                    shift_r = tip - (sprite_meta[1782] >> 1);
+                } else {
+                    shift_l = tip - (sprite_meta[1782] >> 1);
+                }
+            }
+            draw_sprite_frame((screen_width >> 1) + tip - shift_l, y, 167, 0, graphics);
+            draw_sprite_frame_transformed(
+                    (screen_width >> 1) - tip + shift_r, y, 167, 0, 0, 2, graphics);
+            int shaft = tip + sprite_meta[1837];
+            int run = 0;
+            while (run < reach) {
+                if (lockpick_progress > pin) {
+                    if (right) {
+                        draw_sprite_frame_transformed(
+                                (screen_width >> 1) - run - (sprite_meta[1782] >> 1)
+                                        - sprite_meta[1837],
+                                y,
+                                166,
+                                0,
+                                0,
+                                2,
+                                graphics);
+                    } else {
+                        draw_sprite_frame(
+                                (screen_width >> 1) + run + (sprite_meta[1782] >> 1)
+                                        + sprite_meta[1837],
+                                y,
+                                166,
+                                0,
+                                graphics);
+                    }
+                }
+                draw_sprite_frame((screen_width >> 1) + shaft, y, 166, 0, graphics);
+                draw_sprite_frame_transformed(
+                        (screen_width >> 1) - shaft, y, 166, 0, 0, 2, graphics);
+                shaft += sprite_meta[1826];
+                run += sprite_meta[1826];
+            }
+            y -= pin_h;
+            ++pin;
+        }
+        draw_sprite_frame(screen_width >> 1, y - (sprite_meta[1805] >> 1), 163, 0, graphics);
+        graphics.setClip(0, 0, screen_width, screen_height);
+        short line_h = sprite_meta[1508];
+        short chip_h = line_h;
+        if (line_h < (byte) (font_metrics[2] >> 16 & 0xFF)) {
+            chip_h = (byte) (font_metrics[2] >> 16 & 0xFF);
+        }
+        int text_y = screen_height - sprite_meta[1607] - (chip_h >> 1) - 5;
+        int chip_x = screen_width
+                - fonts[2].stringWidth(lockpick_caption)
+                - (sprite_meta[1507] / sprite_meta[1512] >> 1)
+                - 5;
+        draw_sprite_frame(chip_x, text_y, 137, 6, graphics);
+        graphics.setColor(color_palette[5]);
+        graphics.setFont(fonts[2]);
+        graphics.drawString(
+                lockpick_caption,
+                chip_x + (sprite_meta[1507] / sprite_meta[1512] >> 1) + (byte) (font_metrics[2] & 0xFF),
+                text_y - (chip_h >> 1) + (byte) (font_metrics[2] >> 8 & 0xFF),
+                20);
+        paint_status_bars(graphics, 1);
+        draw_sprite_frame(
+                screen_width - (sprite_meta[1606] >> 1), screen_height, 136, 1, graphics);
     }
 
     /** {@code c.d:([ILjavax/microedition/lcdui/Graphics;)V} — {@code render_model}. NOT YET RECOVERED. */

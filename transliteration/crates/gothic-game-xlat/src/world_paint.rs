@@ -520,9 +520,7 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
         if g.canvas.in_conversation {
             paint_conversation(g, gfx); // c.u(graphics)
         } else if g.canvas.lockpick_open {
-            // The quick-ITEM overlay (`c.b(graphics)`) — unported, dormant on the
-            // common in-world frame.
-            paint_boundary!("render_world tail: quick-item overlay c.b(graphics)");
+            paint_lockpick_overlay(g, gfx); // c.b(graphics) (batch 6)
         }
         if g.canvas.in_message_box {
             paint_message_box(g, gfx); // c.l(graphics)
@@ -1412,6 +1410,174 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
             1,
         );
     }
+}
+
+/// `c.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_lockpick_overlay`
+/// (batch 6; nee the N-3 mislabel paint_quick_item_overlay): the first-ever
+/// open (progress bit 2:1 set, 2:128 clear) shows the hint conversation (name
+/// 174, line 463 by speaker 126 — the world-talk path) and latches 2:128; else
+/// the full-screen wash, the shackle (160 caps + 161 body), the per-pin column
+/// (162 rails, the passed-164 overlay, the current-168 marker), the passed
+/// pins' tooth run (165 toward the pattern side), the pick tips (167) and
+/// shafts (166), the top cap (163), the pick-count chip (137 frame 6) with the
+/// " x N" caption in font 2, the status bars, and the bottom-right 136 cap.
+fn paint_lockpick_overlay(g: &mut Game, gfx: &mut Graphics) {
+    if (g.canvas.progress_mask_d[2] & 0x80) == 0 && (g.canvas.progress_mask_d[2] & 1) != 0 {
+        g.canvas.conversation_name_id = 174; // n = 174
+        g.canvas.dialogue_from_world_e = true; // e = true
+                                               // a(126, 463, null) — the null-slot world-talk open; the grace timer
+                                               // never arms on a null slot, so the clock argument is dead here (the
+                                               // paint path carries no clock — D9 reviewed).
+        crate::canvas::start_conversation(g, 126, 463, None, &gothic_jvm::VirtualClock::new(0));
+        g.canvas.progress_mask_d[2] |= 0x80;
+        return;
+    }
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_clip(0, 0, ac, l);
+    gfx.set_color(g.canvas.color_palette[3]);
+    gfx.fill_rect(0, 0, ac, l);
+    let cx = ishr(ac, 1);
+    let pin_h = sprite_meta_at(g, 1838) + 5;
+    let stack_h = pin_h * g.canvas.lockpick_pattern_len
+        + sprite_meta_at(g, 1772)
+        + sprite_meta_at(g, 1794)
+        + ishr(sprite_meta_at(g, 1805), 1);
+    let base_y = stack_h
+        + ishr(
+            l - (stack_h + sprite_meta_at(g, 1607) + sprite_meta_at(g, 1387)),
+            1,
+        );
+    let cap_dx = java_div(sprite_meta_at(g, 1760), sprite_meta_at(g, 1765)).unwrap();
+    draw_sprite_frame(g, gfx, ishr(ac, 1) + 3 * cap_dx, base_y, 160, 0);
+    draw_sprite_frame(g, gfx, ishr(ac, 1) - 4 * cap_dx, base_y, 160, 1);
+    gfx.set_clip(10, 0, ac - 20, ac);
+    draw_sprite_frame(g, gfx, cx, base_y, 161, 0);
+    let mut y = base_y - sprite_meta_at(g, 1772);
+    let mut pin = 0i32;
+    while pin < g.canvas.lockpick_pattern_len {
+        let right = (g.canvas.lockpick_pattern & 1i32.wrapping_shl(pin as u32)) != 0;
+        let reach = if g.canvas.lockpick_progress > pin {
+            ishr(
+                ishr(ac - sprite_meta_at(g, 1782), 1) - sprite_meta_at(g, 1837) - 10,
+                1,
+            )
+        } else {
+            ishr(ac - sprite_meta_at(g, 1782), 1) - sprite_meta_at(g, 1837) - 10
+        };
+        let mut rail = 0i32;
+        while rail < pin_h {
+            draw_sprite_frame(g, gfx, ishr(ac, 1), y - rail, 162, 0);
+            if g.canvas.lockpick_progress > pin {
+                draw_sprite_frame(g, gfx, ishr(ac, 1), y - rail, 164, 0);
+            } else if g.canvas.lockpick_progress == pin {
+                draw_sprite_frame(g, gfx, ishr(ac, 1), y, 168, 0);
+            }
+            rail += sprite_meta_at(g, 1805);
+        }
+        let mut tip = ishr(sprite_meta_at(g, 1782), 1);
+        if g.canvas.lockpick_progress > pin {
+            let mut tooth = 0i32;
+            while tooth < reach {
+                if right {
+                    draw_sprite_frame(g, gfx, ishr(ac, 1) + tip, y, 165, 0);
+                } else {
+                    draw_sprite_frame_t(g, gfx, ishr(ac, 1) - tip, y, 165, 0, 0, 2);
+                }
+                tip += sprite_meta_at(g, 1815);
+                tooth += sprite_meta_at(g, 1815);
+            }
+        }
+        let mut shift_l = 0i32;
+        let mut shift_r = 0i32;
+        if g.canvas.lockpick_progress > pin {
+            if right {
+                shift_r = tip - ishr(sprite_meta_at(g, 1782), 1);
+            } else {
+                shift_l = tip - ishr(sprite_meta_at(g, 1782), 1);
+            }
+        }
+        draw_sprite_frame(g, gfx, ishr(ac, 1) + tip - shift_l, y, 167, 0);
+        draw_sprite_frame_t(g, gfx, ishr(ac, 1) - tip + shift_r, y, 167, 0, 0, 2);
+        let mut shaft = tip + sprite_meta_at(g, 1837);
+        let mut run = 0i32;
+        while run < reach {
+            if g.canvas.lockpick_progress > pin {
+                if right {
+                    draw_sprite_frame_t(
+                        g,
+                        gfx,
+                        ishr(ac, 1)
+                            - run
+                            - ishr(sprite_meta_at(g, 1782), 1)
+                            - sprite_meta_at(g, 1837),
+                        y,
+                        166,
+                        0,
+                        0,
+                        2,
+                    );
+                } else {
+                    draw_sprite_frame(
+                        g,
+                        gfx,
+                        ishr(ac, 1)
+                            + run
+                            + ishr(sprite_meta_at(g, 1782), 1)
+                            + sprite_meta_at(g, 1837),
+                        y,
+                        166,
+                        0,
+                    );
+                }
+            }
+            draw_sprite_frame(g, gfx, ishr(ac, 1) + shaft, y, 166, 0);
+            draw_sprite_frame_t(g, gfx, ishr(ac, 1) - shaft, y, 166, 0, 0, 2);
+            shaft += sprite_meta_at(g, 1826);
+            run += sprite_meta_at(g, 1826);
+        }
+        y -= pin_h;
+        pin += 1;
+    }
+    draw_sprite_frame(
+        g,
+        gfx,
+        ishr(ac, 1),
+        y - ishr(sprite_meta_at(g, 1805), 1),
+        163,
+        0,
+    );
+    gfx.set_clip(0, 0, ac, l);
+    let line_h = g.canvas.sprite_meta[1508];
+    let mut chip_h = line_h as i32;
+    if (line_h as i32) < (((g.canvas.font_metrics[2] >> 16) & 0xFF) as i8 as i32) {
+        chip_h = ((g.canvas.font_metrics[2] >> 16) & 0xFF) as i8 as i32;
+    }
+    let text_y = l - sprite_meta_at(g, 1607) - ishr(chip_h, 1) - 5;
+    let caption = g.canvas.lockpick_caption.clone().unwrap_or_default(); // a null caption would NPE in retail
+    let font2 = g.canvas.fonts[2].expect("fonts[2] loaded"); // a[2]
+    let chip_x = ac
+        - font2.string_width(&caption)
+        - ishr(
+            java_div(sprite_meta_at(g, 1507), sprite_meta_at(g, 1512)).unwrap(),
+            1,
+        )
+        - 5;
+    draw_sprite_frame(g, gfx, chip_x, text_y, 137, 6);
+    gfx.set_color(g.canvas.color_palette[5]);
+    gfx.set_font(font2);
+    gfx.draw_string(
+        &caption,
+        chip_x
+            + ishr(
+                java_div(sprite_meta_at(g, 1507), sprite_meta_at(g, 1512)).unwrap(),
+                1,
+            )
+            + ((g.canvas.font_metrics[2] & 0xFF) as i8 as i32),
+        text_y - ishr(chip_h, 1) + (((g.canvas.font_metrics[2] >> 8) & 0xFF) as i8 as i32),
+        20,
+    );
+    paint_status_bars(g, gfx, 1); // b(graphics, 1)
+    draw_sprite_frame(g, gfx, ac - ishr(sprite_meta_at(g, 1606), 1), l, 136, 1);
 }
 
 /// `c.i:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_quickslot_bar`
