@@ -1656,10 +1656,101 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.v:()V");
     }
 
-    /** {@code c.q:()V} — script/action-slot init (behavioral name, low). */
-    public static void build_scripts() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.q:()V");
+    /**
+     * {@code c.q:()V} — {@code init_target_plate_layout}: run the target-plate
+     * layout (nee the placeholder build_scripts). Called by the level build at
+     * progress 84.
+     */
+    public static void init_target_plate_layout() {
+        build_target_plate_layout();
     }
+
+    /**
+     * {@code c.b:()V} — {@code build_target_plate_layout}: the top-of-screen
+     * target plate — x = width/8, width = the rest, height = the slot-2 font
+     * byte + 4; scroll region 4 + font slot 4 arm the label draw.
+     */
+    public static void build_target_plate_layout() {
+        int x = screen_width >> 3;
+        int w = screen_width - (x << 1);
+        int h = (byte) (font_metrics[2] >> 16 & 0xFF) + 4;
+        set_scroll_region_bounds(4, x + 4, 4, w - 8, h, 156);
+        set_font_slot(4, -2, 0);
+        target_plate_x = x;
+        target_plate_w = screen_width - (x << 1);
+        target_plate_h = h;
+    }
+
+    /**
+     * {@code c.d:(I)V} — {@code set_target_plate}: refresh the TARGET plate
+     * from NPC row {@code npc} — -1 clears the label; else the label is the
+     * def's display name and the fill is the HP fraction of the plate width
+     * (col-12 low/high; a 0 max fills whole, out-of-range clamps to 0).
+     */
+    public static void set_target_plate(int npc) {
+        if (npc == -1) {
+            target_plate_text = null;
+            return;
+        }
+        target_plate_text = GameShell.localized_text(npc_defs[npc_entities[npc][11]][0]);
+        short hp = (short) (npc_entities[npc][12] & 0xFFFF);
+        short max_hp = (short) ((npc_entities[npc][12] & 0xFFFF0000) >> 16);
+        if (max_hp != 0) {
+            target_plate_fill = target_plate_w * hp / max_hp;
+        } else {
+            target_plate_fill = target_plate_w;
+        }
+        if (target_plate_fill < 0) {
+            target_plate_fill = 0;
+        }
+        if (target_plate_fill > target_plate_w) {
+            target_plate_fill = 0;
+        }
+    }
+
+    /** {@code c.O:()V} — {@code clear_target_plate}: null the label (the unload path). */
+    public static void clear_target_plate() {
+        target_plate_text = null;
+    }
+
+    /**
+     * {@code c.k:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_target_plate} (the ledger's earlier hud_status_plate guess): the
+     * target name + HP plate — early-return while the label is null; the 14/15
+     * double border, the 17 back fill, the 16 HP fill, the 18-colored label
+     * into scroll region 4.
+     */
+    public static void paint_target_plate(Graphics graphics) {
+        if (target_plate_text == null) {
+            return;
+        }
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[15]);
+        graphics.drawRect(target_plate_x - 1, 3, target_plate_w + 2, target_plate_h + 2);
+        graphics.setColor(color_palette[14]);
+        graphics.drawRect(target_plate_x - 2, 2, target_plate_w + 2, target_plate_h + 2);
+        graphics.setColor(color_palette[17]);
+        graphics.fillRect(target_plate_x, 4, target_plate_w, target_plate_h);
+        graphics.setColor(color_palette[16]);
+        graphics.fillRect(target_plate_x, 4, target_plate_fill, target_plate_h);
+        graphics.setColor(color_palette[18]);
+        draw_text_line(target_plate_text, 4, 2, graphics);
+    }
+
+    /** {@code c.c:Ljava/lang/String;} — {@code target_plate_text}: the plate label (null hides it). */
+    public static String target_plate_text;
+
+    /** {@code c.Z:I} — {@code target_plate_fill}: the HP-fraction fill width. */
+    public static int target_plate_fill;
+
+    /** {@code c.p:I} — {@code target_plate_x}: the plate left. */
+    public static int target_plate_x;
+
+    /** {@code c.aa:I} — {@code target_plate_w}: the plate width. */
+    public static int target_plate_w;
+
+    /** {@code c.ao:I} — {@code target_plate_h}: the plate height. */
+    public static int target_plate_h;
 
     /** {@code c.r:()V} — {@code compute_conversation_region} (see crosswalk G-7). */
     public static void compute_conversation_region() {

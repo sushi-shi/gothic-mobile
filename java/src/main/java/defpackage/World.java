@@ -128,7 +128,7 @@ public final class World {
         LevelLoadTask.PROGRESS_PERCENT = 81;
         GameCanvas.build_spells();
         LevelLoadTask.PROGRESS_PERCENT = 84;
-        GameCanvas.build_scripts();
+        GameCanvas.init_target_plate_layout();
         LevelLoadTask.PROGRESS_PERCENT = 86;
         GameCanvas.compute_conversation_region();
         LevelLoadTask.PROGRESS_PERCENT = 88;

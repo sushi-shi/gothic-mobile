@@ -1201,6 +1201,18 @@ pub struct GameCanvas {
 
     /// `c.i: Ljava/lang/String;` — interaction tooltip.
     pub tooltip_text: Option<String>,
+    /// `c.c: Ljava/lang/String;` (jadx `f146c`, init null) — `target_plate_text`:
+    /// the target plate's label; [`crate::world_paint`]'s `paint_target_plate`
+    /// early-returns while `None`.
+    pub target_plate_text: Option<String>,
+    /// `c.Z: I` — `target_plate_fill`: the HP-fraction fill width.
+    pub target_plate_fill: i32,
+    /// `c.p: I` (jadx `f147p`) — `target_plate_x`: the plate left.
+    pub target_plate_x: i32,
+    /// `c.aa: I` — `target_plate_w`: the plate width.
+    pub target_plate_w: i32,
+    /// `c.ao: I` — `target_plate_h`: the plate height.
+    pub target_plate_h: i32,
     /// `c.d: Ljava/lang/String;` — location banner text.
     pub location_banner: Option<String>,
     /// `c.e: I` — count of live hostiles (consulted by `b.run`).

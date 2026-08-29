@@ -1394,7 +1394,7 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
     } else if g.canvas.combat_target == -1 {
         hud_interaction_prompt(g, gfx); // c.j(graphics)
     }
-    hud_status_plate(g, gfx); // c.k(graphics)
+    paint_target_plate(g, gfx); // c.k(graphics)
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
     // a(f175b[1606] >> 1, l, 136, 2, graphics);  a(aC - (f175b[1606] >> 1), l, 136, 1, graphics);
     let cap_off = ishr(sprite_meta_at(g, 1606), 1); // f175b[1606] >> 1
@@ -1657,14 +1657,34 @@ fn hud_interaction_prompt(g: &mut Game, _gfx: &mut Graphics) {
     }
 }
 
-/// `c.k:(Ljavax/microedition/lcdui/Graphics;)V` — the transient STATUS plate (a
-/// bevelled bar with a label `f146c` and a fill gauge, e.g. a channel/cast readout).
-/// `c.java` early-returns when no plate label is set (`f146c == null`, the common
-/// frame). The label (`f146c`) + its gauge extents (`aa`/`ao`/`Z`/`f147p`) are the
-/// unmodeled plate-timer state — collapsed to that dormant no-op (D28/D36 pattern);
-/// nothing ported sets the label, so the plate is inert.
-fn hud_status_plate(_g: &mut Game, _gfx: &mut Graphics) {
-    // f146c == null ⇒ return; the plate-timer state is unmodeled (dormant no-op).
+/// `c.k:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_target_plate` (batch 6;
+/// the earlier hud_status_plate guess described a channel/cast readout): the
+/// TARGET NAME + HP plate at the top of the screen — early-return while the
+/// label is `None`; the 14/15 double border, the 17 back fill, the 16 HP fill
+/// (`target_plate_fill` wide), and the 18-colored label into scroll region 4.
+fn paint_target_plate(g: &mut Game, gfx: &mut Graphics) {
+    if g.canvas.target_plate_text.is_none() {
+        return;
+    }
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_clip(0, 0, ac, l);
+    let (x, w, h) = (
+        g.canvas.target_plate_x,
+        g.canvas.target_plate_w,
+        g.canvas.target_plate_h,
+    );
+    gfx.set_color(g.canvas.color_palette[15]);
+    gfx.draw_rect(x - 1, 3, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[14]);
+    gfx.draw_rect(x - 2, 2, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[17]);
+    gfx.fill_rect(x, 4, w, h);
+    gfx.set_color(g.canvas.color_palette[16]);
+    let fill = g.canvas.target_plate_fill;
+    gfx.fill_rect(x, 4, fill, h);
+    gfx.set_color(g.canvas.color_palette[18]);
+    let label = g.canvas.target_plate_text.clone().unwrap_or_default();
+    crate::text::draw_text_line(g, gfx, &label, 4, 2);
 }
 
 /// `c.b:(Ljavax/microedition/lcdui/Graphics;I)V` — the health/mana bar FRAME. `i2`

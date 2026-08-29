@@ -1123,7 +1123,8 @@ fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]
                 died = true;
             }
             target[13] &= !8; // 0xFFFFFFF7
-                              // c.d(ae) death/hit sound — collapsed (D35).
+            let ae2 = g.canvas.combat_target;
+            crate::world::set_target_plate(g, ae2); // c.d(ae) — refresh the plate (batch 6)
         }
     }
     // 8695-8698: the player-kill XP grant — the D42 collapse is RETIRED (batch 4):

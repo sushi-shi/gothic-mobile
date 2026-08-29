@@ -4114,7 +4114,8 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
             }
             g.canvas.melee_lock_target = -1;
             g.canvas.melee_in_progress = false;
-            // c.d(ae) — the post-swing model reset (unmodeled) — collapsed.
+            let ae2 = g.canvas.combat_target;
+            set_target_plate(g, ae2); // c.d(ae) — refresh the target plate (batch 6)
         }
     }
     if !z3 && !g.canvas.sim_frozen {
@@ -4485,7 +4486,7 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 81;
     build_spells(g); // c.v()
     g.level_load_task.progress_percent = 84;
-    build_scripts(g); // c.q()
+    init_target_plate_layout(g); // c.q() (batch 6, nee build_scripts)
     g.level_load_task.progress_percent = 86;
     // c.r() — `compute_conversation_region`: ported in canvas.rs but previously an
     // ORPHAN (no caller) while this step was a "build_hud" no-op collapse — every
@@ -4659,8 +4660,54 @@ pub(crate) fn build_quickslot_layout(g: &mut Game) {
 }
 /// `c.v:()V` — active-spell table init. Collapsed (sim).
 fn build_spells(_g: &mut Game) {}
-/// `c.q:()V` — script/action-slot init. Collapsed (script sim).
-fn build_scripts(_g: &mut Game) {}
+/// `c.q:()V` — `init_target_plate_layout` (batch 6; nee the placeholder
+/// build_scripts): run the target-plate layout.
+fn init_target_plate_layout(g: &mut Game) {
+    build_target_plate_layout(g);
+}
+
+/// `c.b:()V` (jadx `m62b`) — `build_target_plate_layout` (batch 6): the
+/// top-of-screen target plate — x = width/8, width = the rest, height = the
+/// slot-2 font byte + 4; scroll region 4 + font slot 4 arm the label draw.
+pub(crate) fn build_target_plate_layout(g: &mut Game) {
+    let x = ishr(g.canvas.screen_width, 3);
+    let w = g.canvas.screen_width - (x << 1);
+    let h = (((g.canvas.font_metrics[2] >> 16) & 0xFF) as i8 as i32) + 4;
+    crate::canvas::set_scroll_region_bounds(g, 4, x + 4, 4, w - 8, h, 156);
+    crate::canvas::set_font_slot(g, 4, -2, 0);
+    g.canvas.target_plate_x = x;
+    g.canvas.target_plate_w = g.canvas.screen_width - (x << 1);
+    g.canvas.target_plate_h = h;
+}
+
+/// `c.d:(I)V` (jadx `m63d`) — `set_target_plate` (batch 6): refresh the TARGET
+/// plate from NPC row `npc` — -1 clears the label; else the label is the def's
+/// display name and the fill is the HP fraction of the plate width (col-12
+/// low/high; a 0 max fills whole, out-of-range clamps to 0).
+pub(crate) fn set_target_plate(g: &mut Game, npc: i32) {
+    if npc == -1 {
+        g.canvas.target_plate_text = None;
+        return;
+    }
+    let def = g.canvas.npc_entities[npc as usize][11];
+    let name_id = g.canvas.npc_defs[def as usize][0];
+    g.canvas.target_plate_text = Some(crate::shell_localization::localized_text(g, name_id));
+    let hp = (g.canvas.npc_entities[npc as usize][12] & 0xFFFF) as i16 as i32;
+    let max_hp =
+        ((g.canvas.npc_entities[npc as usize][12] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    if max_hp != 0 {
+        g.canvas.target_plate_fill =
+            gothic_jvm::java_div(g.canvas.target_plate_w.wrapping_mul(hp), max_hp).unwrap();
+    } else {
+        g.canvas.target_plate_fill = g.canvas.target_plate_w;
+    }
+    if g.canvas.target_plate_fill < 0 {
+        g.canvas.target_plate_fill = 0;
+    }
+    if g.canvas.target_plate_fill > g.canvas.target_plate_w {
+        g.canvas.target_plate_fill = 0;
+    }
+}
 /// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
 /// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
 fn center_camera(_g: &mut Game) {}
