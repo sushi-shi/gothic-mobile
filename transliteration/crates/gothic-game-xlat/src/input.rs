@@ -652,6 +652,9 @@ fn conversation_choice_up(g: &mut Game) {
             for n in 0..az {
                 n4 = n4.wrapping_add(choice_lines(g, n).wrapping_mul(by).wrapping_add(10));
             }
+            // a.elementAt(az); — the discarded bounds probe: retail throws when az
+            // is out of range (in-range by this arm's guard), kept as an index.
+            let _ = &g.canvas.conversation_choices[az as usize];
             if n4 > z / 2 {
                 g.canvas.conversation_choice_index -= 1;
                 bl = true;
@@ -709,6 +712,9 @@ fn conversation_choice_down(g: &mut Game) {
             for n in 0..n2 {
                 n4 = n4.wrapping_add(choice_lines(g, n).wrapping_mul(by));
             }
+            // a.elementAt(n2); — the discarded bounds probe (in-range by the
+            // branch condition), kept as an index like retail's throwing read.
+            let _ = &g.canvas.conversation_choices[n2 as usize];
             if n4 < g.canvas.conversation_region_y.wrapping_add(z / 2) {
                 g.canvas.conversation_choice_index += 1;
                 bl = true;

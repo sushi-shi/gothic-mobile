@@ -41,6 +41,15 @@ public final class World {
     /** {@code a.b:[[I} — the level tile map. */
     public static int[][] tile_map;
 
+    /** {@code a.i:I} — the tile cell width (pixels). */
+    public static int tile_cell_width;
+
+    /** {@code a.p:I} — the tile cell height (pixels). */
+    public static int tile_cell_height;
+
+    /** {@code a.b:I} — the animated-tile page column (behavioral name, low). */
+    public static int animated_page_column_b;
+
     /**
      * {@code a.c:(II)V} — {@code build_level}: the level-build driver. Steps the
      * loading-bar percent and runs the {@code c.*}/{@code a.*} builders in the
@@ -128,6 +137,24 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)Ljava/lang/String;");
     }
 
+    /** {@code a.a:([I)I} — {@code entity_value}: an item entity's gold value. NOT YET RECOVERED. */
+    public static int entity_value(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)I");
+    }
+
+    /**
+     * {@code a.a:(I[I)I} — {@code resolve_container_slot_base}: the container
+     * entity's base index into {@code GameCanvas.container_contents}. NOT YET RECOVERED.
+     */
+    public static int resolve_container_slot_base(int entity_index, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I[I)I");
+    }
+
+    /** {@code a.q:()V} — {@code unload_world}: the world/canvas teardown. NOT YET RECOVERED. */
+    public static void unload_world() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:()V");
+    }
+
     /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
     public static void cycle_menu_slot_back() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:()V");
@@ -146,6 +173,19 @@ public final class World {
     /** {@code a.c:(III)V} — {@code load_map}: open + parse + build the map. NOT YET RECOVERED. */
     public static void load_map(int map, int x, int y) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:(III)V");
+    }
+
+    /** {@code a.a:[[I} — the entity spatial grid: per-tile linked-list heads into {@code entities}. */
+    public static int[][] entity_spatial_grid;
+
+    /** {@code a.a:([I[I)V} — {@code entity_project}: project a row into {@code [x, y, z]}. NOT YET RECOVERED. */
+    public static void entity_project(int[] entity, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[I)V");
+    }
+
+    /** {@code a.c:([I)I} — {@code entity_depth_key}. NOT YET RECOVERED. */
+    public static int entity_depth_key(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
     }
 
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */

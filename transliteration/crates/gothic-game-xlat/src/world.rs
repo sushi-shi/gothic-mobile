@@ -1550,6 +1550,9 @@ pub(crate) fn can_target(g: &Game, i2: usize, target: &[i32]) -> bool {
 ///
 /// R8: `row[4] + s2` is an `int` add (wrap) before the arithmetic `>> 11`; the two
 /// halves are re-narrowed to signed shorts by [`pack_lo_hi`].
+/// (G-16: `c.b:([I)I` had been transliterated TWICE — this fn and a private
+/// `occupancy_tile` with byte-identical math; the twin is deleted and its two
+/// occupancy-registration callers now share this one owner.)
 pub(crate) fn entity_combat_tile(g: &Game, row: &[i32]) -> i32 {
     let (s2, s3) = if row[3] & 16 != 0 {
         (-1024i32, -2048i32)
@@ -1605,30 +1608,6 @@ pub(crate) fn link_entity(g: &mut Game, er: EntityRef) {
     register_in_occupancy_grid(g, er, false);
 }
 
-/// `c.b:([I)I` (jadx `int b(int[])`) — the occupancy anchor tile of an entity,
-/// packed `lo | hi<<16`. Bit-`0x10` rows use a fixed `(-1024, -2048)` sub-tile
-/// offset; every other row offsets by its def bounding-box origin (col 2 of
-/// [`entity_descriptor`]). The `(iArr[4]+off) >> 11` narrows the fixed-point anchor
-/// into occupancy-grid tile units. R8 shape `[iand,iand,i2s,iand,ishr,i2s,iadd,
-/// iadd,ishr,i2s,iand,ishr,i2s,ishl,iand,ior]`: each `(short)` is `as i16 as i32`,
-/// `>> 11` is `ishr`, the `iArr[4]+s2` widen-add is `wrapping_add`.
-fn occupancy_tile(g: &Game, row: &[i32]) -> i32 {
-    let (s2, s3);
-    if row[3] & 16 != 0 {
-        s2 = -1024i32;
-        s3 = -2048i32;
-    } else {
-        // a(iArr): the def descriptor — always present for a row that reaches here
-        // (bit 0x10 clear ⇒ a def-flag bit is set), matching the Java non-null deref.
-        let desc = entity_descriptor(g, row).expect("occupancy_tile: entity has no def row");
-        s2 = (desc[2] & 0xFFFF) as i16 as i32;
-        s3 = ((desc[2] & MASK_HI) >> 16) as i16 as i32;
-    }
-    let lo = ((row[4].wrapping_add(s2) >> 11) as i16 as i32) & 0xFFFF;
-    let hi = (((row[5].wrapping_add(s3) >> 11) as i16 as i32) << 16) & MASK_HI;
-    lo | hi
-}
-
 /// The occupancy write both branches share: clear bits 14–15 of `S[idx].col2`
 /// (`& -49153` = `& ~0xC000`) then OR in the flag value (`flag & 0xC000`).
 fn stamp_occupancy_cell(s: &mut [i32], idx: usize, flag: i32) {
@@ -1672,7 +1651,7 @@ pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) 
     let dim0x2 = dim0.wrapping_mul(2);
 
     if i2 & 16 != 0 {
-        let ib = occupancy_tile(g, &row);
+        let ib = entity_combat_tile(g, &row);
         let s2 = (ib & 0xFFFF) as i16 as i32;
         let s3 = ((ib & MASK_HI) >> 16) as i16 as i32;
         let i3 = s2 + 1;
@@ -1698,7 +1677,7 @@ pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) 
             let desc = entity_descriptor(g, &row).expect("register: 0x20 entity has no def row");
             (desc[2], desc[3])
         };
-        let ib2 = occupancy_tile(g, &row);
+        let ib2 = entity_combat_tile(g, &row);
         let s4 = (ib2 & 0xFFFF) as i16 as i32;
         let s5 = ((ib2 & MASK_HI) >> 16) as i16 as i32;
         let i10 = s4 + (((d3 & 0xFFFF) as i16 as i32 - (d2 & 0xFFFF) as i16 as i32) >> 11);
@@ -2206,7 +2185,9 @@ pub fn probe_interaction(g: &mut Game, n1: i32, n2: i32) {
         if flags3 & 0x100 != 0 {
             let col6 = entity_row(g, g.world.entities[ai])[6];
             if col6 > 1 {
-                g.canvas.tooltip_text = Some(format!("{}x", col6)); // "Nx"
+                // c's constant #793 is "x " WITH the trailing space (G-18): the
+                // retail tooltip reads "Nx <name>", not "Nx<name>".
+                g.canvas.tooltip_text = Some(format!("{}x ", col6));
             }
         }
         let name_id = obj
@@ -4366,9 +4347,13 @@ pub(crate) fn build_npc_states_for_test(g: &mut Game) {
 }
 /// `a.l:()V` — the region/level track builder. Collapsed (unmodeled).
 fn build_region_track(_g: &mut Game) {}
-/// `c.a:(ZII)V` — `load_flagged_sprites` (symbols.toml), the progress-driven
-/// sprite staging pass. Collapsed (render).
-fn build_render_progress(_g: &mut Game) {}
+/// `c.a:(ZII)V` — `load_flagged_sprites`: the staged sprite load, now the real
+/// ported pass (the collapse is retired — the marked pages load during the
+/// build exactly as retail, restoring the invariant the tile painter's G-13
+/// crash surface depends on).
+fn build_render_progress(g: &mut Game) {
+    crate::sprite::load_flagged_sprites(g, true, 50, 75); // c.a(true, 50, 75)
+}
 /// `c.m:()V` — particle-FX table init. Collapsed (render/sim).
 fn build_particles(_g: &mut Game) {}
 /// `c.R:()V` — projectile table init. Collapsed (render/sim).
@@ -4861,6 +4846,26 @@ mod tests {
         assert!(
             g.canvas.tooltip_text.is_none(),
             "an unchanged probe key must NOT rebuild the tooltip"
+        );
+    }
+
+    #[test]
+    fn probe_tooltip_stack_prefix_keeps_the_retail_space() {
+        // G-18: the count separator is c's constant #793 "x " WITH a trailing
+        // space — the retail tooltip reads "5x <name>", and the port had
+        // rendered "5x<name>".
+        let mut g = world_with_one_def_r_object(7);
+        g.canvas.npc_entities[0][6] = 5; // a stack of 5 (col 6 > 1)
+        g.world.entity_spatial_grid[4][4] = 0;
+        g.canvas.player_state[30] = 0;
+        g.canvas.interaction_target_id = -5;
+
+        probe_interaction(&mut g, 4, 4);
+
+        let tip = g.canvas.tooltip_text.clone().expect("tooltip rebuilt");
+        assert!(
+            tip.starts_with("5x "),
+            "the stack prefix must keep retail's trailing space (got {tip:?})"
         );
     }
 
@@ -5461,6 +5466,9 @@ mod tests {
         g.canvas.sprite_meta = vec![0i16; 1624];
         g.canvas.sprite_meta[1622] = 1;
         g.canvas.sprite_meta[1623] = 1;
+        // Boot-state request table (init_sprite_atlas allocates it): the now-real
+        // load_flagged_sprites pass (c.a(true,50,75)) walks it during the build.
+        g.canvas.sprite_load_flags = vec![0i32; 273];
         g.world.level_origin = 4 << 16; // zone high word 4 -> region_music_track 5
         build_level(&mut g, 10, 20);
         // The load-bar reached 100 and the tail scalars were set.

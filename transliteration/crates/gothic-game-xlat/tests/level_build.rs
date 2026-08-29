@@ -132,6 +132,10 @@ fn fresh_game() -> Game {
     let mut g = Game::default();
     class_init_all(&mut g);
     g.canvas.player_state = vec![0i32; 55];
+    // Boot-state sprite request table (init_sprite_atlas allocates it at boot,
+    // long before any map load): the now-real load_flagged_sprites pass
+    // (c.a(true,50,75)) walks it during the build.
+    g.canvas.sprite_load_flags = vec![0i32; 273];
     g
 }
 

@@ -1,7 +1,11 @@
 package defpackage;
 
+import java.io.DataInputStream;
+import com.nokia.mid.ui.DirectGraphics;
+import com.nokia.mid.ui.DirectUtils;
 import com.nokia.mid.ui.FullCanvas;
 import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
 
 /**
  * The game engine — obfuscated class {@code c} of the {@code handygames_en_v10}
@@ -144,14 +148,74 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.az:I} — the selected conversation choice (opcode 51 branches on it). */
     public static int conversation_choice_index;
 
+    /** {@code c.B:Z} — choice-list mode (vs the reading mode) in a conversation. */
+    public static boolean conversation_choice_mode;
+
+    /** {@code c.a:Ljava/util/Vector;} — the choices: one word-wrapped String[] per entry. */
+    public static java.util.Vector conversation_choices;
+
+    /** {@code c.b:J} — the reading-mode advance deadline (-1: immediate). */
+    public static long conversation_advance_after;
+
+    /** {@code c.G:I} — the choice list's total content height. */
+    public static int conversation_content_height;
+
+    /** {@code c.z:I} (int) — the conversation region's height. */
+    public static int conversation_region_h;
+
+    /** {@code c.au:I} — the conversation region's top y. */
+    public static int conversation_region_y;
+
+    /** {@code c.i:I} (int) — the choice-list scroll offset (&lt;= 0). */
+    public static int conversation_scroll_i;
+
+    /** {@code c.L:I} — the modal box's LEFT soft-key action id (106: none). */
+    public static int soft_key_left_action;
+
+    /** {@code c.aB:I} — the modal box's RIGHT soft-key action id (106: none). */
+    public static int soft_key_right_action;
+
+    /** {@code c.ar:I} — the quantity spinner's minimum. */
+    public static int spinner_min;
+
+    /** {@code c.K:I} — the quantity spinner's maximum. */
+    public static int spinner_max;
+
+    /** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
+    public static String spinner_input_buffer;
+
+    /** {@code c.g:[S} — per-region font scroll offsets. */
+    public static short[] font_offset_table;
+
+    /** {@code c.H:()V} — {@code conversation_advance}. NOT YET RECOVERED. */
+    public static void conversation_advance() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.H:()V");
+    }
+
     /** {@code c.z:[I} — the blocked travel-confirm script's registers (resumed by menu OK). */
     public static int[] travel_resume_regs;
 
     /** {@code c.g:I} — the blocked travel-confirm script's slot index. */
     public static int travel_resume_slot;
 
+    /**
+     * {@code c.M:I} — the active-script slot a message box blocked (the
+     * dialogue resume re-arms it); doubles as the travel-confirm destination
+     * map id.
+     */
+    public static int dialog_resume_slot;
+
+    /** {@code c.R:I} — the travel-confirm destination spawn x. */
+    public static int dialog_resume_r;
+
+    /** {@code c.ag:I} — the travel-confirm destination spawn y. */
+    public static int dialog_resume_ag;
+
     /** {@code c.Q:I} — the quest-marker destination area (the HUD action id). */
     public static int hud_action_id;
+
+    /** {@code c.Q:[I} — the flat container-contents list (per-container slot runs). */
+    public static int[] container_contents;
 
     /** {@code c.ax:I} — the quest-marker icon. */
     public static int quest_marker_icon;
@@ -1385,11 +1449,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()V");
     }
 
-    /** {@code c.a:(ZII)V} — {@code load_flagged_sprites}: the staged sprite load. */
-    public static void load_flagged_sprites(boolean flagged, int from_percent, int to_percent) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(ZII)V");
-    }
-
     /** {@code c.m:()V} — particle-FX table init (behavioral name, low). */
     public static void build_particles() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
@@ -1447,8 +1506,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.al:I} — the populated {@code action_key_map} row count (behavioral name). */
     public static int action_row_count_al;
 
-    /** {@code c.e:[I} — per-action edge state {0,5,10} (behavioral name, mirrored). */
-    public static int[] action_state;
+    /** {@code c.e:[B} — per-action edge state {0,5,10} (behavioral name). */
+    public static byte[] action_state;
 
     /** {@code c.A:Z} — the pause-key arming guard (behavioral name, mirrored). */
     public static boolean pause_key_armed;
@@ -1731,7 +1790,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 if (key_down_state[button] != 30) continue;
                 any_held = true;
             }
-            action_state[index] = any_fresh ? 5 : (any_held ? 10 : 0);
+            action_state[index] = (byte) (any_fresh ? 5 : (any_held ? 10 : 0));
         }
         for (int i = 0; i < 20; ++i) {
             if (key_down_state[i] != 20) continue;
@@ -1845,14 +1904,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         GameShell.inventory_category = 5;
                     }
                     GameShell.menu_selected_index = -1;
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
                     if (++GameShell.inventory_category >= 6) {
                         GameShell.inventory_category = 0;
                     }
                     GameShell.menu_selected_index = -1;
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (GameShell.test_context(6)) {
                     if (is_action(110) && GameShell.menu_selected_index >= 0) {
@@ -1934,12 +1993,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     if (is_action(61)) {
                         World.cycle_menu_slot_back();
                         GameShell.menu_selected_index = -1;
-                        GameShell.rebuild_menu(GameShell.current_menu_id);
+                        GameShell.build_menu_strings(GameShell.current_menu_id);
                     }
                     if (is_action(62)) {
                         World.cycle_menu_slot_forward();
                         GameShell.menu_selected_index = -1;
-                        GameShell.rebuild_menu(GameShell.current_menu_id);
+                        GameShell.build_menu_strings(GameShell.current_menu_id);
                     }
                 }
             } else if (GameShell.current_menu_id == 24) {
@@ -1954,26 +2013,26 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     if (--GameShell.stats_page < 0) {
                         GameShell.stats_page = 3;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
                     if (++GameShell.stats_page >= 4) {
                         GameShell.stats_page = 0;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
             } else if (GameShell.current_menu_id == 25) {
                 if (is_action(61)) {
                     if (--GameShell.settings_page_h < 1) {
                         GameShell.settings_page_h = 2;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
                     if (++GameShell.settings_page_h >= 3) {
                         GameShell.settings_page_h = 1;
                     }
-                    GameShell.rebuild_menu(GameShell.current_menu_id);
+                    GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
             }
             if (is_action(80)) {
@@ -2302,20 +2361,31 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:()Z");
     }
 
-    /** {@code c.I:()V} — {@code enter_pause}. NOT YET RECOVERED. */
+    /**
+     * {@code c.I:()V} — {@code enter_pause}: raise the pause flag past the
+     * loading states, then pause (music enabled) or stop the audio.
+     */
     public static void enter_pause() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.I:()V");
+        if (game_state > 3) {
+            paused = true;
+        }
+        if (GameShell.test_context(1)) {
+            GameShell.pause_all_sounds();
+            return;
+        }
+        GameShell.stop_all_sounds();
     }
 
-    /** {@code c.a:()V} — {@code resume_from_pause}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:()V} — {@code resume_from_pause}: clear the pause flag,
+     * resume the paused audio, and drop the cheat-code accumulator.
+     */
     public static void resume_from_pause() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()V");
+        paused = false;
+        GameShell.resume_all_sounds();
+        cheat_code_accum = 0L;
     }
 
-    /** {@code c.U:()V} — {@code conversation_input}. NOT YET RECOVERED. */
-    public static void conversation_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.U:()V");
-    }
 
     /** {@code c.B:()V} — the quick-item menu input (behavioral name). NOT YET RECOVERED. */
     public static void quick_menu_input() {
@@ -2332,9 +2402,239 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.ae:()V");
     }
 
-    /** {@code c.af:()V} — {@code message_box_input}. NOT YET RECOVERED. */
+    /**
+     * {@code c.af:()V} — {@code message_box_input}: the modal message-box arm.
+     * Each soft key with a real action (not 106) dismisses the box and
+     * dispatches its action; the armed quantity spinner handles the +/- step
+     * (wrapping around [min, max]), the digit keys (accumulated then parsed
+     * and clamped), and the clear. Always ends in the key-release reset.
+     */
     public static void message_box_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.af:()V");
+        if (is_action(80) && soft_key_left_action != 106) {
+            in_message_box = false;
+            pause_key_armed = false;
+            GameShell.menu_action(soft_key_left_action);
+        }
+        if (is_action(85) && soft_key_right_action != 106) {
+            in_message_box = false;
+            pause_key_armed = false;
+            GameShell.menu_action(soft_key_right_action);
+        }
+        if (pause_key_armed) {
+            boolean typed = false;
+            if (is_action(116)) {
+                if (++spinner_value > spinner_max) {
+                    spinner_value = spinner_min;
+                }
+                spinner_input_buffer = "";
+            }
+            if (is_action(117)) {
+                if (--spinner_value < spinner_min) {
+                    spinner_value = spinner_max;
+                }
+                spinner_input_buffer = "";
+            }
+            if (is_action(118)) {
+                spinner_input_buffer = spinner_input_buffer + "0";
+                typed = true;
+            }
+            if (is_action(101)) {
+                spinner_input_buffer = spinner_input_buffer + "1";
+                typed = true;
+            }
+            if (is_action(102)) {
+                spinner_input_buffer = spinner_input_buffer + "2";
+                typed = true;
+            }
+            if (is_action(103)) {
+                spinner_input_buffer = spinner_input_buffer + "3";
+                typed = true;
+            }
+            if (is_action(104)) {
+                spinner_input_buffer = spinner_input_buffer + "4";
+                typed = true;
+            }
+            if (is_action(115)) {
+                spinner_input_buffer = spinner_input_buffer + "5";
+                typed = true;
+            }
+            if (is_action(105)) {
+                spinner_input_buffer = spinner_input_buffer + "6";
+                typed = true;
+            }
+            if (is_action(106)) {
+                spinner_input_buffer = spinner_input_buffer + "7";
+                typed = true;
+            }
+            if (is_action(107)) {
+                spinner_input_buffer = spinner_input_buffer + "8";
+                typed = true;
+            }
+            if (is_action(108)) {
+                spinner_input_buffer = spinner_input_buffer + "9";
+                typed = true;
+            }
+            if (is_action(95)) {
+                spinner_input_buffer = "";
+                spinner_value = 0;
+            }
+            if (typed) {
+                int parsed = 0;
+                try {
+                    parsed = Integer.parseInt(spinner_input_buffer);
+                } catch (Exception exception) {
+                }
+                spinner_value = parsed;
+                if (spinner_value < spinner_min) {
+                    spinner_value = spinner_min;
+                    spinner_input_buffer = "";
+                } else if (spinner_value > spinner_max) {
+                    spinner_value = spinner_max;
+                    spinner_input_buffer = "";
+                }
+            }
+        }
+        reset_key_release_state();
+    }
+
+    /**
+     * {@code c.U:()V} — {@code conversation_input}: the conversation arm. FIRE
+     * or the soft key advances the line (after the grace deadline) or enters
+     * the choice list; UP/DOWN scroll the reading text or navigate the choice
+     * list (with the mid-window step tests, the wrap at either end, and the
+     * scroll clamped to [region_h - content_height, 0]); LEFT leaves and RIGHT
+     * enters the choice list. Ends in the key-release reset.
+     */
+    public static void conversation_input() {
+        int walk;
+        int next;
+        boolean stepped;
+        int line_bottom;
+        int running_y;
+        boolean overflows;
+        byte line;
+        if (is_action(80) || is_action(65)) {
+            if (conversation_choice_mode || conversation_choices.isEmpty()) {
+                if (conversation_advance_after < 0L
+                        || System.currentTimeMillis() >= conversation_advance_after) {
+                    conversation_advance();
+                }
+            } else {
+                conversation_choice_mode = true;
+            }
+        }
+        if (is_action(55)) {
+            if (conversation_choice_mode) {
+                line = (byte) (font_metrics[2] >> 16 & 0xFF);
+                overflows = conversation_content_height > conversation_region_h;
+                if (overflows) {
+                    running_y = conversation_region_y + conversation_scroll_i;
+                    line_bottom = 0;
+                    stepped = false;
+                    next = conversation_choice_index - 1;
+                    if (next < 0) {
+                        for (walk = 0; walk < conversation_choice_index; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                            * line
+                                    + 10;
+                        }
+                        if (running_y >= conversation_region_y) {
+                            --conversation_choice_index;
+                        }
+                        stepped = true;
+                    } else {
+                        for (walk = 0; walk < conversation_choice_index; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                            * line
+                                    + 10;
+                        }
+                        conversation_choices.elementAt(conversation_choice_index);
+                        if (running_y > conversation_region_h / 2) {
+                            --conversation_choice_index;
+                            stepped = true;
+                        }
+                    }
+                    if ((conversation_scroll_i += line) > 0) {
+                        conversation_scroll_i = 0;
+                        if (!stepped) {
+                            --conversation_choice_index;
+                        }
+                    }
+                } else {
+                    --conversation_choice_index;
+                }
+                if (conversation_choice_index < 0) {
+                    conversation_choice_index = conversation_choices.size() - 1;
+                    if (overflows) {
+                        conversation_scroll_i = conversation_region_h - conversation_content_height;
+                    }
+                }
+            } else {
+                font_offset_table[29] =
+                        (short) (font_offset_table[29] + (byte) (font_metrics[2] >> 16 & 0xFF));
+            }
+        }
+        if (is_action(60)) {
+            if (conversation_choice_mode) {
+                line = (byte) (font_metrics[2] >> 16 & 0xFF);
+                overflows = conversation_content_height > conversation_region_h;
+                if (overflows) {
+                    running_y = conversation_region_y + conversation_scroll_i;
+                    stepped = false;
+                    next = conversation_choice_index + 1;
+                    if (next >= conversation_choices.size()) {
+                        for (walk = 0; walk < conversation_choice_index; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                            * line
+                                    + 10;
+                        }
+                        line_bottom = running_y
+                                + ((String[]) conversation_choices.elementAt(conversation_choice_index))
+                                                .length
+                                        * line
+                                + 20
+                                + sprite_meta[1695];
+                        if (line_bottom <= conversation_region_y + conversation_region_h) {
+                            ++conversation_choice_index;
+                        }
+                        stepped = true;
+                    } else {
+                        for (walk = 0; walk < next; ++walk) {
+                            running_y += ((String[]) conversation_choices.elementAt(walk)).length
+                                    * line;
+                        }
+                        conversation_choices.elementAt(next);
+                        if (running_y < conversation_region_y + conversation_region_h / 2) {
+                            ++conversation_choice_index;
+                            stepped = true;
+                        }
+                    }
+                    if ((conversation_scroll_i -= line)
+                            < conversation_region_h - conversation_content_height) {
+                        conversation_scroll_i = conversation_region_h - conversation_content_height;
+                        if (!stepped) {
+                            ++conversation_choice_index;
+                        }
+                    }
+                } else {
+                    ++conversation_choice_index;
+                }
+                if (conversation_choice_index >= conversation_choices.size()) {
+                    conversation_choice_index = 0;
+                    conversation_scroll_i = 0;
+                }
+            } else {
+                font_offset_table[29] =
+                        (short) (font_offset_table[29] - (byte) (font_metrics[2] >> 16 & 0xFF));
+            }
+        }
+        if (conversation_choice_mode && is_action(61)) {
+            conversation_choice_mode = false;
+        }
+        if (!conversation_choice_mode && is_action(62) && !conversation_choices.isEmpty()) {
+            conversation_choice_mode = true;
+        }
+        reset_key_release_state();
     }
 
     /** {@code c.i:(I)Z} — {@code pick_up_object}. NOT YET RECOVERED. */
@@ -2342,9 +2642,1109 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)Z");
     }
 
+    /** {@code c.a:(Z)V} — {@code give_transfer}: the sell/give commit. NOT YET RECOVERED. */
+    public static void give_transfer(boolean paid) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)V");
+    }
+
+    /**
+     * {@code c.a:(Z)Z} — {@code take_or_buy_container_item}: the container/shop
+     * take-or-buy commit. NOT the same method as {@code c.a:(Z)V}
+     * {@code give_transfer} (finding G-17). NOT YET RECOVERED.
+     */
+    public static boolean take_or_buy_container_item(boolean buy) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)Z");
+    }
+
+    /** {@code c.d:(II)V} — {@code use_inventory_item}. NOT YET RECOVERED. */
+    public static void use_inventory_item(int category, int slot) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:(II)V");
+    }
+
+    /**
+     * {@code c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V} —
+     * {@code show_quantity_box}: the value/quantity spinner prompt. NOT YET RECOVERED.
+     */
+    public static void show_quantity_box(
+            String body, String header, int key1, int key2, int min, int max, int value) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V");
+    }
+
+    /** {@code c.z:()V} — {@code alloc_core_arrays}. NOT YET RECOVERED. */
+    public static void alloc_core_arrays() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
+    }
+
+    /** {@code c.a:(Z)I} — {@code menu_header_height}. NOT YET RECOVERED. */
+    public static int menu_header_height(boolean framed) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)I");
+    }
+
+    /** {@code c.a:(IIIII)V} — {@code set_scroll_region}: set a region's rect. NOT YET RECOVERED. */
+    public static void set_scroll_region(int region, int x, int y, int w, int h) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIII)V");
+    }
+
+    /**
+     * {@code c.c:(IIIIII)V} — {@code set_scroll_region_bounds}: set a region's
+     * rect and flags. NOT YET RECOVERED.
+     */
+    public static void set_scroll_region_bounds(int region, int x, int y, int w, int h, int flags) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(IIIIII)V");
+    }
+
+    /** {@code c.l:()V} — {@code init_new_game_player}. NOT YET RECOVERED. */
+    public static void init_new_game_player() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:()V");
+    }
+
     /** {@code c.h:(I)V} — the lockpick/consume interact helper (behavioral name). NOT YET RECOVERED. */
     public static void interact_target_h(int entity_index) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)V");
+    }
+
+    // -----------------------------------------------------------------------
+    // The sprite atlas + the frame-draw family (`c.a` overloads).
+    // -----------------------------------------------------------------------
+
+    /** {@code c.a:[[Ljavax/microedition/lcdui/Image;} — per-sprite decoded page images. */
+    public static Image[][] sprite_frames;
+
+    /** {@code c.c:[[S} — per-sprite frame regions: 7 shorts per frame (id, src x/y, w/h, off x/y). */
+    public static short[][] sprite_regions;
+
+    /** {@code c.b:[S} — the sprite meta table: 11 shorts per sprite (page id at +3). */
+    public static short[] sprite_meta;
+
+    /** {@code c.q:I} — the camera X (world pixels). */
+    public static int camera_x;
+
+    /** {@code c.c:I} — the camera Y (world pixels). */
+    public static int camera_y;
+
+    /** {@code c.a:(IIIILjavax/microedition/lcdui/Graphics;)V} — {@code draw_sprite_frame}: the identity blit. */
+    public static void draw_sprite_frame(int x, int y, int sprite, int frame, Graphics graphics) {
+        draw_sprite_frame_transformed(x, y, sprite, 0, frame, 0, graphics);
+    }
+
+    /**
+     * {@code c.b:(IIIIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_sprite_frame_world}: world-space blit, translated by the camera.
+     */
+    public static void draw_sprite_frame_world(
+            int x, int y, int sprite, int i4, int frame, int transform, Graphics graphics) {
+        int screen_x = x - camera_x;
+        int screen_y = y - camera_y;
+        draw_sprite_frame_transformed(screen_x, screen_y, sprite, i4, frame, transform, graphics);
+    }
+
+    /**
+     * {@code c.a:(IIIIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_sprite_frame_transformed}: the transform entry (no shear).
+     */
+    public static void draw_sprite_frame_transformed(
+            int x, int y, int sprite, int i4, int frame, int transform, Graphics graphics) {
+        draw_sprite_frame_impl(x, y, sprite, i4, frame, transform, 0, 0, graphics);
+    }
+
+    /**
+     * {@code c.a:(IIIIIIILjavax/microedition/lcdui/Graphics;)V} — the SHEARED
+     * entry (behavioral name, low): frame index scaled by 4, identity transform,
+     * the direction vector as the shear.
+     */
+    public static void draw_sprite_frame_sheared(
+            int x, int y, int sprite, int i4, int frame, int shear_x, int shear_y, Graphics graphics) {
+        draw_sprite_frame_impl(x, y, sprite, i4, frame << 2, 0, shear_x, shear_y, graphics);
+    }
+
+    /**
+     * {@code c.a:(IIIIIIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_sprite_frame_impl}: the private draw. The guard ladder runs in
+     * exact bytecode order (the {@code sprite_meta} page read happens BEFORE the
+     * sprite bounds check — an out-of-range id is an uncaught AIOOBE, G-13).
+     * Blits by clipping to the frame's destination rectangle and drawing the
+     * whole atlas so only the frame's source shows, per the Nokia manipulation:
+     * transform 2 takes the mirrored-destination block; 0/1/3 keep the common
+     * destination with mirror manipulations; 4-7 transpose (the w/h swap); an
+     * out-of-range transform falls through the switch with zero offsets and
+     * manipulation 0 and STILL DRAWS (G-14). A non-zero shear vector selects a
+     * facing-rotated frame and paints per-line 1px strips.
+     */
+    private static void draw_sprite_frame_impl(
+            int x,
+            int y,
+            int sprite,
+            int i4,
+            int frame,
+            int transform,
+            int shear_x,
+            int shear_y,
+            Graphics graphics) {
+        int stride = frame * 7;
+        if (sprite_regions == null) {
+            return;
+        }
+        if (sprite_meta == null) {
+            return;
+        }
+        if (sprite_meta[sprite * 11 + 3] == -1) {
+            return;
+        }
+        if (sprite < 0 || sprite >= sprite_regions.length) {
+            return;
+        }
+        if (sprite_regions[sprite] == null) {
+            return;
+        }
+        if (stride < 0 || stride >= sprite_regions[sprite].length) {
+            return;
+        }
+        if (sprite_frames[sprite][0] == null) {
+            return;
+        }
+        if (shear_x == 0 && shear_y == 0) {
+            switch (transform) {
+                case 2: {
+                    DirectGraphics direct = graphics instanceof DirectGraphics
+                            ? (DirectGraphics) graphics
+                            : DirectUtils.getDirectGraphics(graphics);
+                    int src_x = sprite_regions[sprite][stride + 1];
+                    int src_y = sprite_regions[sprite][stride + 2];
+                    int clip_x = graphics.getClipX();
+                    int clip_y = graphics.getClipY();
+                    int clip_w = graphics.getClipWidth();
+                    int clip_h = graphics.getClipHeight();
+                    int manip = 0;
+                    int off_u = 0;
+                    int off_v = 0;
+                    int dest_x = x - sprite_regions[sprite][stride + 3]
+                            - sprite_regions[sprite][stride + 5];
+                    int dest_y = y + sprite_regions[sprite][stride + 6];
+                    int img_w = sprite_frames[sprite][0].getWidth();
+                    int img_h = sprite_frames[sprite][0].getHeight();
+                    short w = sprite_regions[sprite][stride + 3];
+                    short h = sprite_regions[sprite][stride + 4];
+                    switch (transform) {
+                        case 0: {
+                            off_u = -src_x;
+                            off_v = -src_y;
+                            break;
+                        }
+                        case 5: {
+                            off_u = -(img_h - src_y - h);
+                            off_v = -src_x;
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 270;
+                            break;
+                        }
+                        case 3: {
+                            off_u = -(img_w - src_x - w);
+                            off_v = -(img_h - src_y - h);
+                            manip = 180;
+                            break;
+                        }
+                        case 6: {
+                            off_u = -src_y;
+                            off_v = -(img_w - src_x - w);
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 90;
+                            break;
+                        }
+                        case 2: {
+                            off_u = -(img_w - src_x - w);
+                            off_v = -src_y;
+                            manip = 8192;
+                            break;
+                        }
+                        case 7: {
+                            off_u = -(img_h - src_y - h);
+                            off_v = -(img_w - src_x - w);
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 16654;
+                            break;
+                        }
+                        case 1: {
+                            off_u = -src_x;
+                            off_v = -(img_h - src_y - h);
+                            manip = 8372;
+                            break;
+                        }
+                        case 4: {
+                            off_u = -src_y;
+                            off_v = -src_x;
+                            short t = w;
+                            w = h;
+                            h = t;
+                            manip = 16474;
+                        }
+                    }
+                    graphics.clipRect(dest_x, dest_y, w, h);
+                    direct.drawImage(
+                            sprite_frames[sprite][0],
+                            x - sprite_regions[sprite][stride + 3]
+                                    - sprite_regions[sprite][stride + 5]
+                                    + off_u,
+                            y + sprite_regions[sprite][stride + 6] + off_v,
+                            20,
+                            manip);
+                    graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+                    return;
+                }
+            }
+            DirectGraphics direct = graphics instanceof DirectGraphics
+                    ? (DirectGraphics) graphics
+                    : DirectUtils.getDirectGraphics(graphics);
+            int src_x = sprite_regions[sprite][stride + 1];
+            int src_y = sprite_regions[sprite][stride + 2];
+            int clip_x = graphics.getClipX();
+            int clip_y = graphics.getClipY();
+            int clip_w = graphics.getClipWidth();
+            int clip_h = graphics.getClipHeight();
+            int manip = 0;
+            int off_u = 0;
+            int off_v = 0;
+            int dest_x = x + sprite_regions[sprite][stride + 5];
+            int dest_y = y + sprite_regions[sprite][stride + 6];
+            int img_w = sprite_frames[sprite][0].getWidth();
+            int img_h = sprite_frames[sprite][0].getHeight();
+            short w = sprite_regions[sprite][stride + 3];
+            short h = sprite_regions[sprite][stride + 4];
+            switch (transform) {
+                case 0: {
+                    off_u = -src_x;
+                    off_v = -src_y;
+                    break;
+                }
+                case 5: {
+                    off_u = -(img_h - src_y - h);
+                    off_v = -src_x;
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 270;
+                    break;
+                }
+                case 3: {
+                    off_u = -(img_w - src_x - w);
+                    off_v = -(img_h - src_y - h);
+                    manip = 180;
+                    break;
+                }
+                case 6: {
+                    off_u = -src_y;
+                    off_v = -(img_w - src_x - w);
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 90;
+                    break;
+                }
+                case 2: {
+                    off_u = -(img_w - src_x - w);
+                    off_v = -src_y;
+                    manip = 8192;
+                    break;
+                }
+                case 7: {
+                    off_u = -(img_h - src_y - h);
+                    off_v = -(img_w - src_x - w);
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 16654;
+                    break;
+                }
+                case 1: {
+                    off_u = -src_x;
+                    off_v = -(img_h - src_y - h);
+                    manip = 8372;
+                    break;
+                }
+                case 4: {
+                    off_u = -src_y;
+                    off_v = -src_x;
+                    short t = w;
+                    w = h;
+                    h = t;
+                    manip = 16474;
+                }
+            }
+            graphics.clipRect(dest_x, dest_y, w, h);
+            direct.drawImage(
+                    sprite_frames[sprite][0],
+                    x + sprite_regions[sprite][stride + 5] + off_u,
+                    y + sprite_regions[sprite][stride + 6] + off_v,
+                    20,
+                    manip);
+            graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+            return;
+        }
+        int frame_w = sprite_regions[sprite][stride + 3];
+        int frame_h = sprite_regions[sprite][stride + 4];
+        if ((stride += facing(shear_x, shear_y) * 7) < 0
+                || stride >= sprite_regions[sprite].length) {
+            return;
+        }
+        if (iabs(shear_x) > iabs(shear_y)) {
+            int span = frame_w * shear_y / shear_x;
+            for (int i = 0; i < frame_w; ++i) {
+                int drift = i * shear_y / shear_x - (span >> 1);
+                DirectGraphics direct = graphics instanceof DirectGraphics
+                        ? (DirectGraphics) graphics
+                        : DirectUtils.getDirectGraphics(graphics);
+                int col_x = sprite_regions[sprite][stride + 1] + i;
+                short col_y = sprite_regions[sprite][stride + 2];
+                int clip_x = graphics.getClipX();
+                int clip_y = graphics.getClipY();
+                int clip_w = graphics.getClipWidth();
+                int clip_h = graphics.getClipHeight();
+                int off_u = 0;
+                int off_v = 0;
+                int dest_x = x + i - (frame_w >> 1);
+                int dest_y = y + drift - (frame_h >> 1);
+                sprite_frames[sprite][0].getWidth();
+                sprite_frames[sprite][0].getHeight();
+                short strip_h = sprite_regions[sprite][stride + 4];
+                off_u = -col_x;
+                off_v = -col_y;
+                graphics.clipRect(dest_x, dest_y, 1, strip_h);
+                direct.drawImage(
+                        sprite_frames[sprite][0],
+                        x + i - (frame_w >> 1) + off_u,
+                        y + drift - (frame_h >> 1) + off_v,
+                        20,
+                        0);
+                graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+            }
+        } else {
+            int span = frame_h * shear_x / shear_y;
+            for (int i = 0; i < frame_h; ++i) {
+                int drift = i * shear_x / shear_y - (span >> 1);
+                DirectGraphics direct = graphics instanceof DirectGraphics
+                        ? (DirectGraphics) graphics
+                        : DirectUtils.getDirectGraphics(graphics);
+                short row_x = sprite_regions[sprite][stride + 1];
+                int row_y = sprite_regions[sprite][stride + 2] + i;
+                int clip_x = graphics.getClipX();
+                int clip_y = graphics.getClipY();
+                int clip_w = graphics.getClipWidth();
+                int clip_h = graphics.getClipHeight();
+                int off_u = 0;
+                int off_v = 0;
+                int dest_x = x + drift - (frame_w >> 1);
+                int dest_y = y + i - (frame_h >> 1);
+                sprite_frames[sprite][0].getWidth();
+                sprite_frames[sprite][0].getHeight();
+                short strip_w = sprite_regions[sprite][stride + 3];
+                off_u = -row_x;
+                off_v = -row_y;
+                graphics.clipRect(dest_x, dest_y, strip_w, 1);
+                direct.drawImage(
+                        sprite_frames[sprite][0],
+                        x + drift - (frame_w >> 1) + off_u,
+                        y + i - (frame_h >> 1) + off_v,
+                        20,
+                        0);
+                graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+            }
+        }
+    }
+
+    /** {@code c.a:(I)I} — {@code iabs}: {@code n > 0 ? n : -n}. NOT YET RECOVERED. */
+    public static int iabs(int n) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)I");
+    }
+
+    /** {@code c.b:(II)I} — {@code facing}: direction vector to facing index. NOT YET RECOVERED. */
+    public static int facing(int dx, int dy) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)I");
+    }
+
+    // -----------------------------------------------------------------------
+    // Text drawing, the elevated-tile painter, and the staged sprite load.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.f:[I} — per-font packed metrics (pen dx/dy in bytes 0/1, line height in byte 2). */
+    public static int[] font_metrics;
+
+    /** {@code c.a:[Ljavax/microedition/lcdui/Font;} — the device font per slot. */
+    public static javax.microedition.lcdui.Font[] fonts;
+
+    /** {@code c.F:[I} — the color palette read from the {@code /c} pack. */
+    public static int[] color_palette;
+
+    /** {@code c.am:I} — the current screen's header/banner sprite id. */
+    public static int screen_header_sprite;
+
+    /** {@code c.n:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_pause_overlay}. NOT YET RECOVERED. */
+    public static void paint_pause_overlay(Graphics graphics) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.n:(Ljavax/microedition/lcdui/Graphics;)V");
+    }
+
+    /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;ZZZI)V} —
+     * {@code paint_screen_chrome}. NOT YET RECOVERED.
+     */
+    public static void paint_screen_chrome(
+            Graphics graphics, boolean top, boolean bottom, boolean frame, int header_sprite) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.a:(Ljavax/microedition/lcdui/Graphics;ZZZI)V");
+    }
+
+    /**
+     * {@code c.b:(Ljavax/microedition/lcdui/Graphics;I)V} —
+     * {@code paint_status_bars}. NOT YET RECOVERED.
+     */
+    public static void paint_status_bars(Graphics graphics, int arg) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: c.b:(Ljavax/microedition/lcdui/Graphics;I)V");
+    }
+
+    /** {@code c.f:[S} — the scroll-region table: 11 shorts per region (rect, flags, content box, pad). */
+    public static short[] scroll_region_table;
+
+    /** {@code c.j:[I} — per-sprite load-request flags (bit 0 = requested; bits 1-15 = frames). */
+    public static int[] sprite_load_flags;
+
+    /** {@code c.a:Ljava/io/DataInputStream;} — the open {@code /i} sprite index, null when closed. */
+    public static DataInputStream sprite_index_stream;
+
+    /**
+     * {@code c.a:(Ljava/lang/String;IIIILjavax/microedition/lcdui/Graphics;)V} —
+     * {@code draw_string_clipped}. Draw one line at {@code (x, y)} in region
+     * {@code region} with font {@code font}: apply the font's packed pen offset,
+     * clip to the region rectangle (contracted against the content box when the
+     * wrap flag 256 is set), then draw — plain, drop-shadowed (512), or fully
+     * outlined (128).
+     */
+    public static void draw_string_clipped(
+            String text, int x, int y, int region, int font, Graphics graphics) {
+        int saved_color;
+        boolean drop_shadow;
+        x += (byte) (font_metrics[font] & 0xFF);
+        y += (byte) (font_metrics[font] >> 8 & 0xFF);
+        short flags = scroll_region_table[region * 11 + 4];
+        int clip_x = scroll_region_table[region * 11 + 0];
+        short clip_y = scroll_region_table[region * 11 + 1];
+        int clip_w = scroll_region_table[region * 11 + 2];
+        int clip_h = scroll_region_table[region * 11 + 3];
+        boolean wrap = (flags & 0x100) == 256;
+        boolean outline = (flags & 0x80) == 128;
+        boolean shadow = drop_shadow = (flags & 0x200) == 512;
+        if (wrap) {
+            saved_color = scroll_region_table[region * 11 + 6];
+            short content_y = scroll_region_table[region * 11 + 7];
+            int content_right = saved_color + scroll_region_table[region * 11 + 8];
+            int content_bottom = content_y + scroll_region_table[region * 11 + 9];
+            int clip_right = clip_x + clip_w;
+            int clip_bottom = clip_y + clip_h;
+            if (clip_x < saved_color) {
+                clip_x = saved_color;
+            }
+            if (clip_y < content_y) {
+                clip_y = content_y;
+            }
+            if (clip_right > content_right) {
+                clip_w = content_right - clip_x;
+            }
+            if (clip_bottom > content_bottom) {
+                clip_h = content_bottom - clip_y;
+            }
+        }
+        if (clip_w <= 0 || clip_h <= 0) {
+            return;
+        }
+        graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+        if (outline) {
+            saved_color = graphics.getColor();
+            graphics.setColor(3);
+            graphics.drawString(text, x + 2, y + 1, 20);
+            graphics.drawString(text, x + 2, y, 20);
+            graphics.drawString(text, x + 2, y - 1, 20);
+            graphics.drawString(text, x + 1, y + 1, 20);
+            graphics.drawString(text, x + 1, y - 1, 20);
+            graphics.drawString(text, x, y + 1, 20);
+            graphics.drawString(text, x, y, 20);
+            graphics.drawString(text, x, y - 1, 20);
+            graphics.setColor(saved_color);
+            graphics.drawString(text, x + 1, y, 20);
+            return;
+        }
+        if (shadow) {
+            saved_color = graphics.getColor();
+            graphics.setColor(3);
+            graphics.drawString(text, x + 2, y + 1, 20);
+            graphics.setColor(saved_color);
+            graphics.drawString(text, x + 1, y, 20);
+            return;
+        }
+        graphics.drawString(text, x + 1, y, 20);
+    }
+
+    /**
+     * {@code c.a:(IIILjavax/microedition/lcdui/Graphics;)V} — {@code render_tile}.
+     * Draw one raised tile cell of layer {@code layer} (0 = low word / 1 = high
+     * word of the level origin) at grid {@code (col, row)}, camera-offset,
+     * straight to the screen, in the cell's 4-bit orientation. The orientation
+     * switch has NO returning default: nibbles 8..15 draw the page corner
+     * (G-14); the page is checked before any coordinate math (G-13 family).
+     */
+    public static void render_tile(int col, int row, int layer, Graphics graphics) {
+        short page_sprite;
+        switch (layer) {
+            case 0: {
+                page_sprite = (short) (World.level_origin_id & 0xFFFF);
+                break;
+            }
+            case 1: {
+                page_sprite = (short) ((World.level_origin_id & 0xFFFF0000) >> 16);
+                break;
+            }
+            default: {
+                return;
+            }
+        }
+        int page_col = 0;
+        if (sprite_meta[page_sprite * 11 + 4] == 5) {
+            page_col = World.animated_page_column_b;
+        }
+        if (sprite_frames[page_sprite][page_col] == null) {
+            return;
+        }
+        int dest_x = col * World.tile_cell_width - camera_x;
+        int dest_y = row * World.tile_cell_height - camera_y;
+        byte cell = (byte) (World.tile_map[row][col] >> (layer << 4) & 0xFF);
+        byte orient = (byte) (World.tile_map[row][col] >> 8 + (layer << 4) & 0xF);
+        if (cell >= 0) {
+            short atlas_cols = sprite_meta[page_sprite * 11 + 5];
+            short atlas_rows = sprite_meta[page_sprite * 11 + 6];
+            int src_x = cell % atlas_cols * World.tile_cell_width;
+            int src_y = cell / atlas_cols % atlas_rows * World.tile_cell_height;
+            DirectGraphics direct = graphics instanceof DirectGraphics
+                    ? (DirectGraphics) graphics
+                    : DirectUtils.getDirectGraphics(graphics);
+            int u = src_x;
+            int v = src_y;
+            int clip_x = graphics.getClipX();
+            int clip_y = graphics.getClipY();
+            int clip_w = graphics.getClipWidth();
+            int clip_h = graphics.getClipHeight();
+            int manip = 0;
+            int off_u = 0;
+            int off_v = 0;
+            int dx = dest_x;
+            int dy = dest_y;
+            int img_w = sprite_frames[page_sprite][page_col].getWidth();
+            int img_h = sprite_frames[page_sprite][page_col].getHeight();
+            int tw = World.tile_cell_width;
+            int th = World.tile_cell_height;
+            switch (orient) {
+                case 0: {
+                    off_u = -u;
+                    off_v = -v;
+                    break;
+                }
+                case 5: {
+                    off_u = -(img_h - v - th);
+                    off_v = -u;
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 270;
+                    break;
+                }
+                case 3: {
+                    off_u = -(img_w - u - tw);
+                    off_v = -(img_h - v - th);
+                    manip = 180;
+                    break;
+                }
+                case 6: {
+                    off_u = -v;
+                    off_v = -(img_w - u - tw);
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 90;
+                    break;
+                }
+                case 2: {
+                    off_u = -(img_w - u - tw);
+                    off_v = -v;
+                    manip = 8192;
+                    break;
+                }
+                case 7: {
+                    off_u = -(img_h - v - th);
+                    off_v = -(img_w - u - tw);
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 16654;
+                    break;
+                }
+                case 1: {
+                    off_u = -u;
+                    off_v = -(img_h - v - th);
+                    manip = 8372;
+                    break;
+                }
+                case 4: {
+                    off_u = -v;
+                    off_v = -u;
+                    int t = tw;
+                    tw = th;
+                    th = t;
+                    manip = 16474;
+                }
+            }
+            graphics.clipRect(dx, dy, tw, th);
+            direct.drawImage(sprite_frames[page_sprite][page_col], dest_x + off_u, dest_y + off_v, 20, manip);
+            graphics.setClip(clip_x, clip_y, clip_w, clip_h);
+        }
+    }
+
+    /**
+     * {@code c.a:(ZII)V} — {@code load_flagged_sprites}: the staged sprite load.
+     * Compact the requested sprites to the front of the flag table (packing each
+     * sprite id into the high 16 bits), insertion-sort the run by page id so the
+     * pack streams in order, ensure the {@code /i} index is open, load every
+     * flagged frame of every requested sprite (stepping the load bar across
+     * {@code [from, to)} when {@code show_progress}), close the index, and clear
+     * every flag.
+     */
+    public static void load_flagged_sprites(boolean show_progress, int from, int to) {
+        int scratch;
+        int page;
+        int bit;
+        int i;
+        int count = 0;
+        int done = 0;
+        for (i = 0; i < 273; ++i) {
+            if ((sprite_load_flags[i] & 1) == 0) continue;
+            sprite_load_flags[i] = sprite_load_flags[i] & 0xFFFF;
+            sprite_load_flags[i] = sprite_load_flags[i] | (short) i << 16 & 0xFFFF0000;
+            sprite_load_flags[count++] = sprite_load_flags[i];
+        }
+        i = 1;
+        while (true) {
+            if (i == 0) {
+                ++i;
+                continue;
+            }
+            if (i >= count) break;
+            page = sprite_meta[(short) ((sprite_load_flags[i] & 0xFFFF0000) >> 16) * 11 + 3];
+            bit = sprite_meta[(short) ((sprite_load_flags[i - 1] & 0xFFFF0000) >> 16) * 11 + 3];
+            if (page < bit) {
+                scratch = sprite_load_flags[i];
+                sprite_load_flags[i] = sprite_load_flags[i - 1];
+                sprite_load_flags[i - 1] = scratch;
+                --i;
+                continue;
+            }
+            ++i;
+        }
+        ensure_sprite_index_open();
+        for (page = 0; page < count; ++page) {
+            bit = (sprite_load_flags[page] & 0xFFFF0000) >> 16;
+            if (show_progress) {
+                LevelLoadTask.PROGRESS_PERCENT = (to - from) * done / count + from;
+            }
+            for (scratch = 0; scratch < 15; ++scratch) {
+                if ((sprite_load_flags[page] & 1 << 1 + scratch) == 0) continue;
+                load_sprite_frame(bit, scratch);
+            }
+            ++done;
+        }
+        close_sprite_index();
+        for (page = 0; page < 273; ++page) {
+            sprite_load_flags[page] = 0;
+        }
+    }
+
+    /** {@code c.h:()V} — ensure the {@code /i} index is open (behavioral name). */
+    public static void ensure_sprite_index_open() {
+        if (sprite_index_stream != null) {
+            return;
+        }
+        reopen_sprite_index();
+    }
+
+    /** {@code c.N:()V} — close the {@code /i} index and null the handle (behavioral name). */
+    public static void close_sprite_index() {
+        try {
+            sprite_index_stream.close();
+            return;
+        } catch (Exception exception) {
+            return;
+        } finally {
+            sprite_index_stream = null;
+        }
+    }
+
+    /** {@code c.u:()V} — reopen the {@code /i} index at the records start (behavioral name). NOT YET RECOVERED. */
+    public static void reopen_sprite_index() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:()V");
+    }
+
+    /** {@code c.c:(II)Z} — {@code load_sprite_frame}. NOT YET RECOVERED. */
+    public static boolean load_sprite_frame(int sprite, int frame_bit) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(II)Z");
+    }
+
+    // -----------------------------------------------------------------------
+    // The depth-sorted world render.
+    // -----------------------------------------------------------------------
+
+    /** {@code c.e:[[I} — the {@code def_e} exit-class def table (behavioral name, mirrored). */
+    public static int[][] def_e;
+
+    /** {@code c.p:[[I} — the {@code def_p} def table (behavioral name, mirrored). */
+    public static int[][] def_p;
+
+    /** {@code c.h:[[I} — the {@code def_h} def table (behavioral name, mirrored). */
+    public static int[][] def_h;
+
+    /** {@code c.u:[[I} — the {@code def_u} marker def table (behavioral name, mirrored). */
+    public static int[][] def_u;
+
+    /** {@code c.w:[[I} — the {@code def_w} creature def table (behavioral name, mirrored). */
+    public static int[][] def_w;
+
+    /** {@code c.E:[I} — the shared 3-slot projection scratch (behavioral name, low). */
+    public static int[] projection_scratch_e;
+
+    /** {@code c.y:I} — the frame counter driving the shared marker animation. */
+    public static int frame_counter;
+
+    /** {@code c.b:Ljavax/microedition/lcdui/Image;} — the boot/intro slide image. */
+    public static Image splash_image;
+
+    /** {@code c.f:J} — the boot/intro slide-show frame timer. */
+    public static long slide_timer_ms;
+
+    /** {@code c.as:I} — the boot/intro slide counter. */
+    public static int slide_index;
+
+    /** {@code c.c:J} — the boot arm's menu-handoff deadline (-1: unarmed). */
+    public static long boot_menu_at;
+
+    /** {@code c.x:Z} — the intro arm's one-shot missing-slide fallback flag. */
+    public static boolean slide_fallback_used;
+
+    /** {@code c.k:Z} — the main loop's run flag. */
+    public static boolean loop_running;
+
+    /** {@code c.g:J} — the previous frame's end time (the 110 ms pacing). */
+    public static long last_tick_ms;
+
+    /**
+     * {@code c.a:([IZLjavax/microedition/lcdui/Graphics;)V} — {@code render_entity}.
+     * Draw one entity row: pick its def row + sprite anchor/frame/transform from
+     * the flag-selected def table (0x40/0x80/0x100/0x2000/0x400/0x1000/0x200),
+     * project it, lazily load the frame page, and blit world-space; the behind
+     * pass ({@code behind}) draws only a creature's shadow sprite (-8 + 185).
+     * The model path (0x10/0x20) and the 0x800/0x4000/0x40000 overlays follow.
+     */
+    public static void render_entity(int[] entity, boolean behind, Graphics graphics) {
+        int[] descriptor = null;
+        short anchor_x = 0;
+        int anchor_y = 0;
+        short frame = 0;
+        int transform = 0;
+        if ((entity[3] & 0x100000) != 0) {
+            return;
+        }
+        if ((entity[3] & 0x40) != 0) {
+            descriptor = def_e[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x80) != 0) {
+            descriptor = def_p[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x100) != 0) {
+            descriptor = def_r[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x2000) != 0) {
+            descriptor = def_h[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else if ((entity[3] & 0x400) != 0) {
+            descriptor = def_u[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+            frame = (short) (frame_counter % sprite_meta[1223]);
+        } else if ((entity[3] & 0x1000) != 0) {
+            descriptor = def_w[entity[4]];
+            transform = entity[7];
+            if (!behind) {
+                frame = (short) (entity[10] & 0xFFFF);
+                anim_advance(entity);
+            }
+        } else if ((entity[3] & 0x200) != 0) {
+            descriptor = def_c[entity[4]];
+            anchor_x = (short) (entity[5] & 0xFFFF);
+            anchor_y = (World.tile_cell_width >> 1) - (short) ((entity[5] & 0xFFFF0000) >> 16);
+        }
+        if (descriptor != null) {
+            World.entity_project(entity, projection_scratch_e);
+            int screen_x = projection_scratch_e[0] * World.tile_cell_width >> 12;
+            int screen_y =
+                    (projection_scratch_e[1] - projection_scratch_e[2]) * World.tile_cell_width >> 12;
+            int sprite = descriptor[1] & 0xFFFF;
+            short slot = (short) ((descriptor[1] & 0xFFFF0000) >> 16);
+            if ((entity[3] & 0x80000) != 0) {
+                sprite = 112;
+            }
+            if (sprite != -1) {
+                if (behind) {
+                    if ((entity[3] & 0x1000) != 0) {
+                        sprite -= 8;
+                        sprite += 185;
+                    } else {
+                        return;
+                    }
+                }
+                if (!load_sprite_frame_default(sprite)) {
+                    return;
+                }
+                draw_sprite_frame_world(
+                        screen_x + anchor_x, screen_y + anchor_y, sprite, slot, frame, transform, graphics);
+            } else {
+                graphics.setColor(0xFF0000);
+                graphics.drawString(
+                        GameShell.localized_text(descriptor[0]), screen_x - camera_x, screen_y - camera_y, 20);
+            }
+        }
+        if (!((entity[3] & 0x10) == 0 && (entity[3] & 0x20) == 0 || behind)) {
+            render_model(entity, graphics);
+        }
+        if ((entity[3] & 0x800) != 0 && !behind) {
+            paint_entity_blob(entity, graphics);
+        }
+        if ((entity[3] & 0x4000) != 0 && !behind) {
+            paint_entity_effect(entity, graphics);
+        }
+        if ((entity[3] & 0x40000) != 0 && !behind) {
+            paint_entity_overlay(entity, graphics);
+        }
+    }
+
+    /**
+     * {@code c.d:(Ljavax/microedition/lcdui/Graphics;)V} — {@code render_world}.
+     * The depth-sorted world render: cull the viewport, blit the base tile
+     * background, thread every visible entity onto the main or elevated depth
+     * list (the z-link lives in column 1's high half), then draw the behind
+     * pass, the main pass interleaved with each row's elevated-tile chains, and
+     * the elevated list; the no-menu HUD tail follows.
+     */
+    public static void render_world(Graphics graphics) {
+        if ((GameShell.hud_overlay_active && GameShell.current_menu_id > 17
+                        || !GameShell.hud_overlay_active)
+                && !in_conversation
+                && GameShell.menu_flags == 0) {
+            int n;
+            int col;
+            int row;
+            int depth;
+            int cursor;
+            int view_left = camera_x / World.tile_cell_width;
+            int view_top = camera_y / World.tile_cell_height;
+            int view_right = screen_width / World.tile_cell_width + 2 + view_left;
+            int view_bottom = screen_height / World.tile_cell_height + 2 + view_top;
+            if (view_left < 0) {
+                view_left = 0;
+            }
+            if (view_top < 0) {
+                view_top = 0;
+            }
+            if (view_right > World.tile_grid_width) {
+                view_right = World.tile_grid_width;
+            }
+            if (view_bottom > World.tile_grid_height) {
+                view_bottom = World.tile_grid_height;
+            }
+            int wide_left = view_left - 6;
+            int wide_top = view_top;
+            int wide_right = view_right + 6;
+            int wide_bottom = view_bottom + 7;
+            if (wide_left < 0) {
+                wide_left = 0;
+            }
+            if (wide_top < 0) {
+                wide_top = 0;
+            }
+            if (wide_right > World.tile_grid_width) {
+                wide_right = World.tile_grid_width;
+            }
+            if (wide_bottom > World.tile_grid_height) {
+                wide_bottom = World.tile_grid_height;
+            }
+            graphics.setClip(0, 0, screen_width, screen_height);
+            int main_head = -1;
+            int raised_head = -1;
+            int main_hint = -1;
+            int raised_hint = -1;
+            blit_tile_buffer(graphics);
+            for (cursor = wide_top; cursor < wide_bottom; ++cursor) {
+                depth = main_hint;
+                row = raised_hint;
+                for (col = wide_left; col < wide_right; ++col) {
+                    n = World.entity_spatial_grid[cursor][col];
+                    while (n != -1) {
+                        World.entities[n][1] = World.entities[n][1] & 0xFFFF;
+                        World.entities[n][1] = World.entities[n][1] | 0xFFFF0000;
+                        boolean raised = false;
+                        if ((World.entities[n][3] & 0x1000) != 0 && World.entities[n][6] != 0) {
+                            if (zsort_try_insert(raised_head, n, row)) {
+                                raised_head = n;
+                            }
+                            raised = true;
+                            raised_hint = n;
+                        }
+                        if (!raised) {
+                            if (zsort_try_insert(main_head, n, depth)) {
+                                main_head = n;
+                            }
+                            main_hint = n;
+                        }
+                        n = (short) (World.entities[n][1] & 0xFFFF);
+                    }
+                }
+            }
+            cursor = main_head;
+            while (cursor != -1) {
+                render_entity(World.entities[cursor], true, graphics);
+                cursor = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+            }
+            depth = Integer.MAX_VALUE;
+            cursor = main_head;
+            if (cursor != -1) {
+                depth = World.entity_depth_key(World.entities[cursor]);
+            }
+            for (row = wide_top; row < wide_bottom; ++row) {
+                while (cursor != -1 && depth <= (row + 1) * 4096) {
+                    render_entity(World.entities[cursor], false, graphics);
+                    short next = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+                    cursor = next;
+                    if (next == -1) {
+                        depth = Integer.MAX_VALUE;
+                        continue;
+                    }
+                    depth = World.entity_depth_key(World.entities[cursor]);
+                }
+                for (col = wide_left; col < wide_right; ++col) {
+                    n = World.tile_map[row][col] >> 12 & 7;
+                    while (n != 7) {
+                        if (col >= view_left
+                                && row - n >= view_top
+                                && col < view_right
+                                && row - n < view_bottom) {
+                            render_tile(col, row - n, 1, graphics);
+                        }
+                        n = World.tile_map[row - n][col] >> 28 & 7;
+                    }
+                }
+            }
+            while (cursor != -1) {
+                render_entity(World.entities[cursor], false, graphics);
+                cursor = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+            }
+            cursor = raised_head;
+            while (cursor != -1) {
+                render_entity(World.entities[cursor], true, graphics);
+                render_entity(World.entities[cursor], false, graphics);
+                cursor = (short) ((World.entities[cursor][1] & 0xFFFF0000) >> 16);
+            }
+        }
+        if (!GameShell.hud_overlay_active) {
+            if (combat_target == -1) {
+                hud_target_marker(graphics);
+            }
+            hud_target_reticle(graphics);
+            paint_gameplay_hud(graphics);
+            if (in_conversation) {
+                paint_conversation(graphics);
+            } else if (quick_menu_open) {
+                paint_quick_item_overlay(graphics);
+            }
+            if (in_message_box) {
+                paint_message_box(graphics);
+            }
+        }
+        graphics.setClip(0, 0, screen_width, screen_height);
+    }
+
+    // Render callees — separate original bodies, pending recovery.
+
+    /** {@code c.g:([I)V} — {@code anim_advance}. NOT YET RECOVERED. */
+    public static void anim_advance(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:([I)V");
+    }
+
+    /** {@code c.l:(I)Z} — {@code load_sprite_frame_default}. NOT YET RECOVERED. */
+    public static boolean load_sprite_frame_default(int sprite) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:(I)Z");
+    }
+
+    /** {@code c.b:(III)Z} — {@code zsort_try_insert}. NOT YET RECOVERED. */
+    public static boolean zsort_try_insert(int head, int node, int hint) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(III)Z");
+    }
+
+    /** {@code c.p:(Ljavax/microedition/lcdui/Graphics;)V} — {@code blit_tile_buffer}. NOT YET RECOVERED. */
+    public static void blit_tile_buffer(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:(Graphics)V");
+    }
+
+    /** {@code c.o:(Ljavax/microedition/lcdui/Graphics;)V} — {@code hud_target_marker}. NOT YET RECOVERED. */
+    public static void hud_target_marker(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.o:(Graphics)V");
+    }
+
+    /** {@code c.e:(Ljavax/microedition/lcdui/Graphics;)V} — {@code hud_target_reticle}. NOT YET RECOVERED. */
+    public static void hud_target_reticle(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(Graphics)V");
+    }
+
+    /** {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}. NOT YET RECOVERED. */
+    public static void paint_gameplay_hud(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
+    }
+
+    /** {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — the quick-item overlay paint (behavioral name). NOT YET RECOVERED. */
+    public static void paint_quick_item_overlay(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(Graphics)V");
+    }
+
+    /** {@code c.d:([ILjavax/microedition/lcdui/Graphics;)V} — {@code render_model}. NOT YET RECOVERED. */
+    public static void render_model(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:([I,Graphics)V");
+    }
+
+    /** {@code c.c:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x800 blob overlay (behavioral name). NOT YET RECOVERED. */
+    public static void paint_entity_blob(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:([I,Graphics)V");
+    }
+
+    /** {@code c.e:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x4000 effect overlay (behavioral name). NOT YET RECOVERED. */
+    public static void paint_entity_effect(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:([I,Graphics)V");
+    }
+
+    /** {@code c.l:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x40000 overlay (behavioral name). NOT YET RECOVERED. */
+    public static void paint_entity_overlay(int[] entity, Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:([I,Graphics)V");
     }
 
     // -----------------------------------------------------------------------
@@ -2473,13 +3873,222 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)V");
     }
 
-    /** {@code c.g:(I)V} — {@code set_state} (instance): drive the state machine. NOT YET RECOVERED. */
+    /** {@code c.g:(I)V} — {@code set_state} (instance): set the state id, run the enter dispatch. */
     public final void set_state(int state) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)V");
+        game_state = state;
+        this.enter_state();
     }
 
-    /** {@code c.run:()V} — NOT YET RECOVERED. */
+    /**
+     * {@code c.g:()V} — {@code enter_state}: the state-enter dispatch — 1
+     * loads the master data, 5 builds the main menu and warms the loading
+     * sprite, 2 resets the intro/menu surface and starts the menu music;
+     * every other state (3, 4, 6, ...) enters silently.
+     */
+    public final void enter_state() {
+        switch (game_state) {
+            case 1: {
+                load_master_data();
+                return;
+            }
+            case 5: {
+                GameShell.set_menu_state(0);
+                load_sprite_frame_default(159);
+                return;
+            }
+            case 2: {
+                splash_image = null;
+                GameShell.hud_overlay_active = false;
+                GameShell.menu_flags = 0;
+                GameShell.menu_selected_index = -1;
+                reset_key_release_state();
+                GameShell.request_sound(0);
+            }
+        }
+    }
+
+    /**
+     * {@code c.ag:()V} — {@code update_by_state}: the run-loop update step.
+     * State 1 plays the two boot slides then spawns the deferred-op-1 load
+     * thread and, once it reports 100%, hands off to the main menu (state 5,
+     * menu 17) after a one-second grace; state 2 steps the intro slide-show
+     * with the sprite-159 fallback then ends at the main menu; state 4 exits
+     * the app; state 6 — under the load lock — runs the world frame: scripts,
+     * the NPC sim (outside a modal), the player move tick, and the
+     * camera/projectile/particle/spell updates.
+     */
+    public final void update_by_state() {
+        switch (game_state) {
+            case 1: {
+                if ((System.currentTimeMillis() >= slide_timer_ms + 3000L || slide_timer_ms == 0L)
+                        && slide_index < 2) {
+                    slide_timer_ms = System.currentTimeMillis();
+                    try {
+                        splash_image = Image.createImage("/s0" + slide_index + "." + "png");
+                    } catch (Exception exception) {
+                    }
+                    if (++slide_index == 2) {
+                        slide_timer_ms = 0L;
+                        load_task = new LevelLoadTask();
+                        load_task.configure_deferred_op(GameShell.canvas, 1);
+                        new Thread(load_task).start();
+                        boot_menu_at = -1L;
+                    }
+                }
+                if (load_task == null || LevelLoadTask.PROGRESS_PERCENT < 100) {
+                    break;
+                }
+                if (boot_menu_at < 0L) {
+                    boot_menu_at = System.currentTimeMillis() + 1000L;
+                }
+                if (boot_menu_at >= System.currentTimeMillis()) {
+                    break;
+                }
+                this.set_state(5);
+                GameShell.hud_overlay_active = true;
+                GameShell.set_menu_state(17);
+                return;
+            }
+            case 2: {
+                if (System.currentTimeMillis() < slide_timer_ms + 3000L && slide_timer_ms != 0L) {
+                    break;
+                }
+                slide_timer_ms = System.currentTimeMillis();
+                try {
+                    splash_image = slide_index < 10
+                            ? Image.createImage("/s0" + slide_index + "." + "png")
+                            : Image.createImage("/s" + slide_index + "." + "png");
+                    ++slide_index;
+                    return;
+                } catch (Exception exception) {
+                    if (!slide_fallback_used) {
+                        load_sprite_frame_default(159);
+                        splash_image = sprite_frames[159][0];
+                        slide_fallback_used = true;
+                        ++slide_index;
+                    } else {
+                        splash_image = null;
+                        this.set_state(5);
+                        GameShell.set_menu_state(0);
+                        GameShell.hud_overlay_active = true;
+                    }
+                    return;
+                }
+            }
+            case 4: {
+                GameShell.instance.destroyApp(false);
+                return;
+            }
+            case 6: {
+                Object lock = load_task.load_lock;
+                synchronized (lock) {
+                    if (!GameShell.hud_overlay_active || GameShell.current_menu_id > 17) {
+                        run_scripts();
+                        if (!in_message_box && !in_conversation) {
+                            update_npcs();
+                        }
+                        player_move_tick();
+                        update_camera();
+                        update_projectiles();
+                        update_particles();
+                        update_spells();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code c.L:()V} — {@code run_scripts}: with a trigger table loaded, walk
+     * the four active script slots top-down and run every armed one.
+     */
+    public static void run_scripts() {
+        if (triggers != null && triggers.length > 0) {
+            int slot = 4;
+            while (--slot >= 0) {
+                int[] regs = active_scripts[slot];
+                if (regs[0] == 0) {
+                    continue;
+                }
+                run_script_action(regs, slot);
+            }
+        }
+    }
+
+    /** {@code c.w:()V} — {@code update_npcs}. NOT YET RECOVERED. */
+    public static void update_npcs() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.w:()V");
+    }
+
+    /** {@code c.Z:()V} — {@code player_move_tick}. NOT YET RECOVERED. */
+    public static void player_move_tick() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.Z:()V");
+    }
+
+    /** {@code c.k:()V} — {@code update_camera}. NOT YET RECOVERED. */
+    public static void update_camera() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.k:()V");
+    }
+
+    /** {@code c.x:()V} — {@code update_projectiles}. NOT YET RECOVERED. */
+    public static void update_projectiles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.x:()V");
+    }
+
+    /** {@code c.i:()V} — {@code update_particles}. NOT YET RECOVERED. */
+    public static void update_particles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:()V");
+    }
+
+    /** {@code c.p:()V} — {@code update_spells}. NOT YET RECOVERED. */
+    public static void update_spells() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
+    }
+
+    /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */
+    public static boolean load_master_data() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()Z");
+    }
+
+    /**
+     * {@code c.run:()V} — {@code main_loop}: the frame thread. Each frame runs
+     * the input controller, the state update (when not paused), the deferred
+     * sound flush, and the owed paint, then paces to 110 ms wrapping the frame
+     * counter. When the loop flag drops, the exit sweep releases every stuck
+     * pressed action edge.
+     */
     public void run() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.run:()V");
+        while (loop_running) {
+            process_input_actions();
+            if (!paused) {
+                this.update_by_state();
+            }
+            if (GameShell.audio_defer_mode) {
+                GameShell.flush_deferred_sound();
+            }
+            this.repaint();
+            this.serviceRepaints();
+            long elapsed = System.currentTimeMillis() - last_tick_ms;
+            if (++frame_counter == 100000) {
+                frame_counter = 0;
+            }
+            if (elapsed < 110L) {
+                try {
+                    Thread.sleep(110L - elapsed);
+                } catch (Exception exception) {
+                }
+            }
+            last_tick_ms = System.currentTimeMillis();
+        }
+        for (int i = 0; i < action_row_count_al; ++i) {
+            byte[] map_row = action_key_map[i];
+            byte button = map_row[0];
+            int index = action_row_index(button);
+            if (action_state[index] != 5) {
+                continue;
+            }
+            action_state[index] = 10;
+        }
     }
 }

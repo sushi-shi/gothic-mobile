@@ -218,8 +218,10 @@ pub fn paint_item_row(
             i8 = pal(g, 11);
             i9 = pal(g, 12);
         } else if category == 2 && slot[6] > 1 {
-            // str1 = "" + slot[6] + "x" + str1;  (StringBuffer(int).append("x").append(str1))
-            str1 = format!("{}{}{}", slot[6], "x", str1);
+            // str1 = "" + slot[6] + "x " + str1; — the separator is constant #461 "x "
+            // WITH the trailing space (finding G-18: the port had dropped it,
+            // rendering "5xArrows" where retail shows "5x Arrows").
+            str1 = format!("{}{}{}", slot[6], "x ", str1);
         } else if category == 1 && i4 == w41 {
             i8 = pal(g, 11);
             i9 = pal(g, 12);

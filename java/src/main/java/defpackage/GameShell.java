@@ -1237,42 +1237,1512 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.E:I} — field 1 of the FIRST row-3 action override (-1 none). */
     public static int menu_row3_f1 = -1;
 
+    /** {@code HG.t:I} — field 0 of the FIRST type-2 action-override row (-1 none). */
+    public static int menu_row2_f0 = -1;
+
+    /** {@code HG.r:I} — field 3 of the FIRST type-2 action-override row (-1 none). */
+    public static int menu_row2_f3 = -1;
+
+    /** {@code HG.y:I} — field 0 of the FIRST type-3 action-override row (-1 none). */
+    public static int menu_row3_f0 = -1;
+
+    /** {@code HG.z:I} — field 3 of the FIRST type-3 action-override row (-1 none). */
+    public static int menu_row3_f3 = -1;
+
     /** {@code HG.d:Z} — whether the current screen shows a category-tab strip. */
     public static boolean screen_tabs_visible;
 
-    /** {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}. NOT YET RECOVERED. */
+    /** {@code HG.b:Ljava/util/Vector;} — the item-detail screen's value column. */
+    public static java.util.Vector info_values;
+
+    /** {@code HG.b:I} (int) — the highlighted value-line cursor (-1 none). */
+    public static int info_value_cursor = -1;
+
+    /** {@code HG.g:Z} — paint emitted a label row this frame (arms the up-scroll cursors). */
+    public static boolean paint_row_emitted;
+
+    /** {@code HG.d:I} (int) — the last label row paint actually drew. */
+    public static int paint_last_drawn_row;
+
+    /** {@code HG.e:Z} — whether a campaign is in progress (enables Continue/Save). */
+    public static boolean game_in_progress;
+
+    /**
+     * {@code HG.a:Ljava/util/Stack;} — the screen back-stack: {@code (menu id,
+     * selected row)} Integer pairs pushed by submenu entry and the EXAMINE
+     * action, popped by {@code menu_back}.
+     */
+    public static java.util.Stack screen_stack = new java.util.Stack();
+
+    /** {@code HG.b:Ljava/lang/String;} — the promo URL read from {@code /mi} (null: none). */
+    public static String promo_url;
+
+    /** {@code HG.b:[Ljava/lang/String;} — the current menu's per-row label strings. */
+    public static String[] menu_item_strings;
+
+    /** {@code HG.c:[[Ljava/lang/String;} — the current menu's wrapped list-content blocks. */
+    public static String[][] menu_list_content;
+
+    /** {@code HG.p:I} — the current menu's row count ({@code menus[id].length / 4}). */
+    public static int menu_row_count;
+
+    /** {@code HG.e:I} (int) — the current menu's count of type-106/107 option rows. */
+    public static int menu_option_count;
+
+    /** {@code HG.a:[B} — per-102-row on/off bytes (the settings radio groups). */
+    public static byte[] menu_context_flags;
+
+    /** {@code HG.l:I} — the menu scroll baseline (starts at {@code menu_layout_y}). */
+    public static int menu_scroll_baseline;
+
+    /** {@code HG.q:I} — the current menu's measured total content height. */
+    public static int menu_total_height;
+
+    /** {@code HG.F:I} — the menu panel rectangle's x. */
+    public static int menu_layout_x;
+
+    /** {@code HG.A:I} — the menu panel rectangle's y. */
+    public static int menu_layout_y;
+
+    /** {@code HG.n:I} (int) — the menu panel rectangle's width. */
+    public static int menu_layout_w;
+
+    /** {@code HG.f:I} — the menu panel rectangle's height. */
+    public static int menu_layout_h;
+
+    /** {@code HG.i:Z} — paint reported content clipped BELOW the panel (can scroll down). */
+    public static boolean paint_can_scroll_down;
+
+    /** {@code HG.n:Z} (boolean) — paint reported content clipped ABOVE the panel (can scroll up). */
+    public static boolean paint_can_scroll_up;
+
+    /** {@code HG.o:I} (int) — the first row the paint could not fit (-1 none). */
+    public static int paint_first_hidden_row = -1;
+
+    /** {@code HG.D:I} — the paint's up-scroll marker row (-1 none). */
+    public static int paint_scroll_marker_row = -1;
+
+    /**
+     * {@code HG.a:(Ljava/lang/String;)V}-family — {@code paint_title_label}
+     * ({@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V},
+     * behavioral name): the type-1 titled label painter. NOT YET RECOVERED.
+     */
+    public static void paint_title_label(
+            javax.microedition.lcdui.Graphics graphics, String label) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I} —
+     * the type-106/107 icon-grid item painter (behavioral name). NOT YET RECOVERED.
+     */
+    public static int paint_icon_grid_item(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            int y,
+            int arg,
+            int column,
+            boolean selected) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I");
+    }
+
+    /**
+     * {@code HG.a:(III)V} — {@code scroll_to_selected}: nudge the scroll
+     * baseline so the row starting at {@code top} with {@code height} fits the
+     * panel window, snapping to the top when the row is the menu's default
+     * selection.
+     */
+    public static void scroll_to_selected(int top, int height, int row) {
+        int delta;
+        int bottom = top + height;
+        int limit = menu_layout_y + menu_layout_h;
+        if (bottom > limit) {
+            delta = bottom - limit;
+            menu_scroll_baseline -= delta;
+        } else if (top < menu_layout_y) {
+            delta = menu_layout_y - top;
+            menu_scroll_baseline += delta;
+        }
+        delta = default_menu_index(current_menu_id);
+        if (row == delta) {
+            menu_scroll_baseline = menu_layout_y;
+        }
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_menu}:
+     * the whole menu-screen painter. The pause overlay short-circuits; ids
+     * &lt;= 17 draw the framed background first; then every row paints by
+     * kind — list blocks (50), item rows (105), scrolled list blocks (103/104,
+     * arming the up-scroll cursors), detail blocks (108), titled labels (1),
+     * icon-grid items (106/107), shortcut rows (109), status bars (5), the
+     * framed-overlay chrome (6), and the label/radio default (102 shares the
+     * default arm) which culls to the panel window and arms the down-scroll
+     * cursors — before the 19/21 separator line and the footer.
+     */
     public static void paint_menu(javax.microedition.lcdui.Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(Graphics)V");
+        if (GameCanvas.paused) {
+            GameCanvas.paint_pause_overlay(graphics);
+            return;
+        }
+        if (current_menu_id == -1) {
+            return;
+        }
+        if (current_menu_id <= 17) {
+            paint_menu_background(graphics);
+        }
+        short[] rows = menus[current_menu_id];
+        int pen_y = menu_scroll_baseline;
+        int content_block = 0;
+        int radio_ordinal = 0;
+        int icon_column = 0;
+        paint_can_scroll_down = false;
+        paint_can_scroll_up = false;
+        boolean drew_list = false;
+        paint_row_emitted = false;
+        paint_first_hidden_row = -1;
+        paint_scroll_marker_row = -1;
+        for (int row = 0; row < menu_row_count; ++row) {
+            String label = null;
+            short kind = rows[(row << 2) + 2];
+            if (kind < 0) {
+                continue;
+            }
+            label = menu_item_strings != null && menu_item_strings[row] != null
+                    ? menu_item_strings[row]
+                    : "null";
+            boolean unused = false;
+            graphics.setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+            switch (kind) {
+                case 50: {
+                    String[] lines = menu_list_content[content_block];
+                    ++content_block;
+                    int block_h = paint_list_block(graphics, lines, pen_y);
+                    pen_y += block_h;
+                    continue;
+                }
+                case 105: {
+                    boolean selected = row == menu_selected_index;
+                    int item = rows[(row << 2) + 3];
+                    int row_h = paint_item_row(graphics, label, selected, pen_y, item);
+                    pen_y += row_h;
+                    continue;
+                }
+                case 103:
+                case 104: {
+                    int list_selection;
+                    String[] lines = menu_list_content[content_block];
+                    ++content_block;
+                    int style = (byte) (rows[(row << 2) + 3] & 0xFF);
+                    int block_h = paint_scroll_list_block(null, lines, pen_y, -1, style);
+                    int block_bottom = pen_y + block_h;
+                    int window_bottom = menu_layout_y + menu_layout_h;
+                    if (block_bottom > menu_layout_y && pen_y < window_bottom) {
+                        list_selection = rows[(row << 2) + 3] >> 8 & 0xFF;
+                        paint_scroll_list_block(graphics, lines, pen_y, list_selection, style);
+                        drew_list = true;
+                        if (paint_row_emitted && paint_last_drawn_row < menu_selected_index) {
+                            paint_can_scroll_up = true;
+                            paint_scroll_marker_row = row;
+                        }
+                    }
+                    pen_y += block_h;
+                    continue;
+                }
+                case 108: {
+                    int block_h = paint_detail_lines(graphics, pen_y);
+                    pen_y += block_h;
+                    continue;
+                }
+                case 1: {
+                    paint_title_label(graphics, label);
+                    continue;
+                }
+                case 106:
+                case 107: {
+                    boolean selected = row == menu_selected_index;
+                    int arg = rows[(row << 2) + 3];
+                    pen_y += paint_icon_grid_item(graphics, label, pen_y, arg, icon_column, selected);
+                    ++icon_column;
+                    continue;
+                }
+                case 109: {
+                    boolean selected = row == menu_selected_index;
+                    int arg = rows[(row << 2) + 3];
+                    pen_y += paint_shortcut_row(graphics, label, arg, pen_y, selected);
+                    continue;
+                }
+                case 102:
+                default: {
+                    boolean selected = row == menu_selected_index;
+                    int row_h = 0;
+                    row_h = kind == 102
+                            ? paint_radio_row(null, label, pen_y, selected, radio_ordinal)
+                            : paint_menu_item(null, label, pen_y, selected);
+                    paint_row_emitted = true;
+                    int row_bottom = pen_y + row_h;
+                    int window_bottom = menu_layout_y + menu_layout_h;
+                    if (row_bottom > menu_layout_y && pen_y < window_bottom || selected) {
+                        if (kind == 102) {
+                            paint_radio_row(graphics, label, pen_y, selected, radio_ordinal);
+                            ++radio_ordinal;
+                        } else {
+                            paint_menu_item(graphics, label, pen_y, selected);
+                        }
+                        if (drew_list && row > menu_selected_index) {
+                            paint_can_scroll_down = true;
+                            if (paint_first_hidden_row < 0) {
+                                paint_first_hidden_row = row;
+                            }
+                        }
+                        paint_row_emitted = true;
+                        paint_last_drawn_row = row;
+                    } else if (kind == 102) {
+                        ++radio_ordinal;
+                    }
+                    pen_y += row_h;
+                    continue;
+                }
+                case 5: {
+                    short arg = rows[(row << 2) + 3];
+                    GameCanvas.paint_status_bars(graphics, arg);
+                    continue;
+                }
+                case 6: {
+                    short flags = rows[(row << 2) + 3];
+                    boolean framed = (flags & 2) == 2 || (flags & 1) == 1;
+                    boolean top = (flags & 4) == 4 || (flags & 1) == 1;
+                    boolean bottom = (flags & 8) == 8 || (flags & 1) == 1;
+                    if (!framed) {
+                        continue;
+                    }
+                    GameCanvas.paint_screen_chrome(
+                            graphics, top, bottom, true, GameCanvas.screen_header_sprite);
+                    if ((menu_flags & 1) == 0) {
+                        continue;
+                    }
+                    graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+                    graphics.setColor(GameCanvas.color_palette[5]);
+                    int strip_x = GameCanvas.sprite_meta[1518] + GameCanvas.sprite_meta[1386] - 1 + 7;
+                    int strip_w = GameCanvas.screen_width - strip_x - 1 - 7;
+                    int strip_h = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF) + 5 + 5;
+                    int strip_y = GameCanvas.screen_height
+                            - strip_h
+                            - (GameCanvas.sprite_meta[1387] - strip_h >> 1)
+                            - GameCanvas.sprite_meta[1607];
+                    GameCanvas.set_scroll_region_bounds(
+                            10, strip_x + 4, strip_y + 4, strip_w - 8, strip_h - 8, 156);
+                    GameCanvas.draw_text_line(
+                            localized_text(406) + localized_text(309), 10, 2, graphics);
+                }
+                case 2:
+                case 3:
+                case 4:
+            }
+        }
+        if (current_menu_id == 19 || current_menu_id == 21) {
+            graphics.setColor(GameCanvas.color_palette[5]);
+            graphics.drawLine(
+                    menu_layout_x,
+                    menu_layout_y,
+                    menu_layout_x + menu_layout_w - 1,
+                    menu_layout_y);
+        }
+        paint_menu_footer(graphics);
     }
 
-    /** {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher. NOT YET RECOVERED. */
+    /**
+     * {@code HG.b:(Ljavax/microedition/lcdui/Graphics;)V} —
+     * {@code paint_menu_background}: the framed menu backdrop — the full-screen
+     * fill, the triple border, the corner sprites, the main menu's logo (id 0)
+     * or the sub-menu's title bar, and the content panel with its frame
+     * sprites.
+     */
+    public static void paint_menu_background(javax.microedition.lcdui.Graphics graphics) {
+        graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        graphics.setColor(GameCanvas.color_palette[8]);
+        graphics.fillRect(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        int corner_w = GameCanvas.sprite_meta[1738] / GameCanvas.sprite_meta[1743];
+        boolean unused = false;
+        int frame_w = GameCanvas.screen_width - 10;
+        int frame_h = GameCanvas.screen_height - 10;
+        int center_x = 0;
+        int frame_y = 5;
+        if (current_menu_id != 0) {
+            frame_y = GameCanvas.sprite_meta[1728] >> 1;
+            frame_h = GameCanvas.screen_height - frame_y - 5;
+        }
+        graphics.setColor(GameCanvas.color_palette[3]);
+        graphics.drawRect(7, frame_y + 2, frame_w - 3, frame_h - 3);
+        graphics.setColor(GameCanvas.color_palette[6]);
+        graphics.drawRect(6, frame_y + 1, frame_w - 3, frame_h - 3);
+        graphics.setColor(GameCanvas.color_palette[5]);
+        graphics.drawRect(5, frame_y, frame_w - 3, frame_h - 3);
+        GameCanvas.draw_sprite_frame(5, frame_y, 158, 0, graphics);
+        GameCanvas.draw_sprite_frame(5 + frame_w - corner_w, frame_y, 158, 1, graphics);
+        frame_y += 3;
+        if (current_menu_id == 0) {
+            GameCanvas.draw_sprite_frame(
+                    GameCanvas.screen_width >> 1, frame_y += 5, 159, 0, graphics);
+            frame_y += GameCanvas.sprite_meta[1750] + 5;
+        } else {
+            frame_y = 6 + GameCanvas.sprite_meta[1728];
+            frame_h = GameCanvas.screen_height - 10;
+            frame_w = GameCanvas.screen_width - 26;
+            GameCanvas.draw_sprite_frame(GameCanvas.screen_width >> 1, 3, 157, 0, graphics);
+            graphics.setColor(GameCanvas.color_palette[4]);
+            int title_h = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF) + 5;
+            graphics.fillRect(13, frame_y, frame_w, title_h);
+            graphics.setColor(GameCanvas.color_palette[6]);
+            graphics.drawRect(13, frame_y, frame_w, title_h);
+            graphics.drawRect(14, frame_y + 1, frame_w - 1, title_h - 1);
+            graphics.setColor(GameCanvas.color_palette[5]);
+            graphics.drawRect(13, frame_y, frame_w - 1, title_h - 1);
+            frame_y += title_h - 1;
+        }
+        frame_w = GameCanvas.screen_width - 26;
+        graphics.setColor(GameCanvas.color_palette[3]);
+        graphics.fillRect(
+                13, frame_y, frame_w, frame_h -= frame_y + GameCanvas.sprite_meta[1486] + 3);
+        graphics.setColor(GameCanvas.color_palette[6]);
+        graphics.drawRect(13, frame_y, frame_w, frame_h);
+        graphics.drawRect(14, frame_y + 1, frame_w - 1, frame_h - 1);
+        graphics.setColor(GameCanvas.color_palette[5]);
+        graphics.drawRect(13, frame_y, frame_w - 1, frame_h - 1);
+        GameCanvas.draw_sprite_frame(13, frame_y, 152, 0, graphics);
+        GameCanvas.draw_sprite_frame_transformed(13 + frame_w, frame_y, 152, 0, 0, 2, graphics);
+        center_x = GameCanvas.screen_width >> 1;
+        GameCanvas.draw_sprite_frame(center_x, frame_y += frame_h, 152, 0, graphics);
+        GameCanvas.draw_sprite_frame_transformed(center_x, frame_y, 152, 0, 0, 2, graphics);
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;)I} —
+     * {@code paint_menu_footer}: the two soft-key hint sprites (overridden by
+     * the type-2/type-3 action-override rows, suppressed for override 35 or a
+     * scroll-content selection) and the up/down scroll arrows when content
+     * extends past the panel.
+     */
+    public static int paint_menu_footer(javax.microedition.lcdui.Graphics graphics) {
+        graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        if (graphics != null) {
+            int kind;
+            int anchor_y;
+            boolean draw_left = false;
+            boolean draw_right = false;
+            int left_frame = 0;
+            int right_frame = 2;
+            int left_sprite = 135;
+            int right_sprite = 135;
+            if (hud_overlay_active) {
+                anchor_y = menu_selected_index;
+                short[] rows = menus[current_menu_id];
+                if (anchor_y >= 0) {
+                    kind = rows[(anchor_y << 2) + 2];
+                    draw_left = kind != 103 && kind != 104 && kind != 108;
+                }
+                boolean has_stack = draw_right = screen_stack.size() > 0;
+                if (menu_row3_f3 >= 0) {
+                    left_frame = menu_row3_f3;
+                    left_sprite = menu_row3_f0;
+                    draw_left = true;
+                }
+                if (menu_row2_f3 >= 0) {
+                    right_frame = menu_row2_f3;
+                    right_sprite = menu_row2_f0;
+                    draw_right = true;
+                }
+                if (menu_row2_f1 == 35) {
+                    draw_right = false;
+                }
+                if (menu_row3_f1 == 35) {
+                    draw_left = false;
+                }
+            }
+            int inset = 0;
+            if (current_menu_id <= 17) {
+                inset = 10 + (GameCanvas.sprite_meta[left_sprite * 11 + 0]
+                        / GameCanvas.sprite_meta[left_sprite * 11 + 5] >> 1);
+                anchor_y = GameCanvas.screen_height - 10;
+            } else {
+                anchor_y = GameCanvas.screen_height;
+                inset = GameCanvas.sprite_meta[1606] >> 1;
+            }
+            if (draw_left) {
+                GameCanvas.draw_sprite_frame(inset, anchor_y, left_sprite, left_frame, graphics);
+            }
+            if (draw_right) {
+                GameCanvas.draw_sprite_frame(
+                        GameCanvas.screen_width - inset, anchor_y, right_sprite, right_frame, graphics);
+            }
+            anchor_y = menu_layout_y + menu_layout_h + 2;
+            kind = GameCanvas.sprite_meta[1639] / GameCanvas.sprite_meta[1644];
+            int scrolled = menu_scroll_baseline - menu_layout_y;
+            if (scrolled < 0) {
+                GameCanvas.draw_sprite_frame(
+                        (GameCanvas.screen_width >> 1) - kind, anchor_y, 149, 0, graphics);
+            }
+            if (scrolled > menu_layout_h - menu_total_height) {
+                GameCanvas.draw_sprite_frame(
+                        GameCanvas.screen_width >> 1, anchor_y, 149, 1, graphics);
+            }
+        }
+        return 0;
+    }
+
+    /** {@code HG.C:I} — the quest row whose detail screen (menu 26) is open. */
+    public static int quest_detail_row;
+
+    /** {@code HG.a:()Z} — {@code request_promo_url}: platformRequest the promo URL. NOT YET RECOVERED. */
+    public static boolean request_promo_url() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()Z");
+    }
+
+    /** {@code HG.f:(I)I} — {@code build_dialogue_menu}. NOT YET RECOVERED. */
+    public static int build_dialogue_menu(int menu) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)I");
+    }
+
+    /**
+     * {@code HG.c:()V} — {@code persist_context_register}: write the
+     * settings/context byte block into RMS slot 0, ignoring the status.
+     */
+    public static void persist_context_register() {
+        write_save_record(0, context_register);
+    }
+
+    /**
+     * {@code HG.q:()V} — {@code load_context_register}: read the
+     * settings/context byte block from RMS slot 0; a length mismatch replaces
+     * it with a fresh block WITHOUT persisting, a missing slot zeroes the
+     * live block and persists it.
+     */
+    public static void load_context_register() {
+        if (save_slot_openable(0)) {
+            context_register = read_save_record(0);
+            if (context_register.length != 7) {
+                context_register = new byte[7];
+                return;
+            }
+        } else {
+            context_register[0] = 0;
+            context_register[1] = 0;
+            context_register[2] = 0;
+            context_register[5] = 0;
+            context_register[6] = 0;
+            context_register[3] = 0;
+            context_register[4] = 0;
+            persist_context_register();
+        }
+    }
+
+    /**
+     * {@code HG.q:(I)V} — {@code menu_action}: the menu-action dispatcher
+     * behind row activation (types 101/105/106/109), the soft keys, and the
+     * modal confirm boxes. Case 4 (Save &amp; Exit) deliberately falls through
+     * into case 34 (Exit to main menu). Cases 23 and 24 call DIFFERENT
+     * {@code c.a(boolean)} overloads — the sell/give commit
+     * {@code give_transfer} ({@code (Z)V}) versus the container/shop buy
+     * commit {@code take_or_buy_container_item} ({@code (Z)Z}) — see finding
+     * G-17.
+     */
     public static void menu_action(int action) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.q:(I)V");
+        switch (action) {
+            case 6: {
+                menu_back();
+                return;
+            }
+            case 103: {
+                int sp = GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9];
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][sp++] = 1;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9] = sp;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][0] = 1;
+                return;
+            }
+            case 104: {
+                int sp = GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9];
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][sp++] = 0;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][9] = sp;
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][0] = 1;
+                return;
+            }
+            case 105: {
+                GameCanvas.active_scripts[GameCanvas.dialog_resume_slot][0] = 1;
+                return;
+            }
+            case 102: {
+                GameCanvas.dispatch_trigger(10, 0, 0, 0, 0, true);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.dialog_resume_slot,
+                        GameCanvas.dialog_resume_r,
+                        GameCanvas.dialog_resume_ag,
+                        true);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 100: {
+                GameCanvas.travel_resume_regs[0] = 1;
+                GameCanvas.run_script_action(
+                        GameCanvas.travel_resume_regs, GameCanvas.travel_resume_slot);
+                GameCanvas.travel_resume_regs = null;
+                GameCanvas.travel_resume_slot = -1;
+                GameCanvas.dispatch_trigger(10, 0, 0, 0, 0, true);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.dialog_resume_slot,
+                        GameCanvas.dialog_resume_r,
+                        GameCanvas.dialog_resume_ag,
+                        false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 101: {
+                if (GameCanvas.travel_resume_regs != null) {
+                    GameCanvas.travel_resume_regs[0] = 0;
+                    GameCanvas.travel_resume_regs = null;
+                    GameCanvas.travel_resume_slot = -1;
+                }
+                GameCanvas.in_message_box = false;
+                return;
+            }
+            case 11: {
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.reset_key_release_state();
+                return;
+            }
+            case 40: {
+                set_menu_state(15);
+                return;
+            }
+            case 27: {
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(24);
+                return;
+            }
+            case 21: {
+                short[] rows = menus[current_menu_id];
+                int subject = rows[menu_selected_index * 4 + 3] & 32767;
+                info_subject_item = World.entities[subject];
+                shop_row_B = menu_selected_index - 1;
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(22);
+                return;
+            }
+            case 12: {
+                short[] rows = menus[current_menu_id];
+                selected_item_ref = rows[menu_selected_index * 4 + 3] & 32767;
+                info_subject_item = GameCanvas.inventory[inventory_category][selected_item_ref];
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(20);
+                return;
+            }
+            case 13: {
+                int[] item = GameCanvas.inventory[inventory_category][selected_item_ref];
+                if ((item[3] & 256) != 0) {
+                    String body = localized_text(224) + "\n" + localized_text(242) + ": @x@@";
+                    GameCanvas.show_quantity_box(
+                            body, World.entity_display_name(item), 26, 101, 1, item[6], 0);
+                    return;
+                }
+                GameCanvas.remove_item_slot(inventory_category, selected_item_ref, 1, false, true);
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 29: {
+                short saved_x = (short) (GameCanvas.player_state[0] & 0xFFFF);
+                short saved_y = (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16);
+                short target_x =
+                        (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF);
+                short target_y =
+                        (short) ((World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF0000)
+                                >> 16);
+                GameCanvas.player_state[0] =
+                        (short) target_x & 0xFFFF | (short) target_y << 16 & 0xFFFF0000;
+                GameCanvas.remove_item_slot(
+                        inventory_category, selected_item_ref, GameCanvas.spinner_value, false, true);
+                GameCanvas.player_state[0] =
+                        (short) saved_x & 0xFFFF | (short) saved_y << 16 & 0xFFFF0000;
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 26: {
+                GameCanvas.remove_item_slot(
+                        inventory_category, selected_item_ref, GameCanvas.spinner_value, false, true);
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 25: {
+                GameCanvas.give_transfer(false);
+                return;
+            }
+            case 22: {
+                boolean unused = false;
+                int[] item = GameCanvas.inventory[inventory_category][selected_item_ref];
+                if ((World.entities[GameCanvas.interaction_target_id][3] & 32) != 0
+                        && (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0) {
+                    String body = localized_text(249) + "\n" + localized_text(252) + ": ";
+                    int value = World.entity_value(item);
+                    if (value % 2 != 0) {
+                        ++value;
+                    }
+                    value = value * 40 / 100;
+                    if ((item[3] & 256) != 0) {
+                        body = body + "@1@@\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body, World.entity_display_name(item), 23, 101, 1, item[6], value);
+                    } else {
+                        body = body + value;
+                        GameCanvas.show_message_box(body, World.entity_display_name(item), 23, 101);
+                    }
+                } else if ((10176 & World.entities[GameCanvas.interaction_target_id][3]) > 0) {
+                    if ((item[3] & 256) != 0) {
+                        String body = localized_text(224) + "\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body, World.entity_display_name(item), 29, 101, 1, item[6], 0);
+                    } else {
+                        GameCanvas.spinner_value = 1;
+                        menu_action(29);
+                        return;
+                    }
+                } else {
+                    if ((item[3] & 256) != 0) {
+                        String body = localized_text(224) + "\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body,
+                                World.entity_display_name(item),
+                                25,
+                                101,
+                                1,
+                                item[6],
+                                World.entity_value(item));
+                    } else {
+                        if (current_menu_id != 19 && current_menu_id != 21) {
+                            menu_back();
+                        }
+                        GameCanvas.give_transfer(false);
+                        return;
+                    }
+                }
+                if (current_menu_id == 19 || current_menu_id == 21) {
+                    return;
+                }
+                menu_back();
+                return;
+            }
+            case 23: {
+                GameCanvas.give_transfer(true);
+                return;
+            }
+            case 24: {
+                GameCanvas.take_or_buy_container_item(true);
+                return;
+            }
+            case 19: {
+                int head = 0;
+                int first_head = 0;
+                int target_flags = World.entities[GameCanvas.interaction_target_id][3];
+                int unused = 0;
+                if ((target_flags & 32) != 0 || (target_flags & 4096) != 0) {
+                    int base =
+                            World.resolve_container_slot_base(GameCanvas.interaction_target_id, null)
+                                    + menu_slot_G;
+                    head = (short) (GameCanvas.container_contents[base] & 0xFFFF);
+                } else {
+                    short lo = (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF);
+                    short hi =
+                            (short) ((World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF0000)
+                                    >> 16);
+                    head = World.entity_spatial_grid[hi][lo];
+                    while (head >= 0 && (World.entities[head][3] & 10176) <= 0) {
+                        head = (short) (World.entities[head][1] & 0xFFFF);
+                    }
+                }
+                first_head = head;
+                int row = 0;
+                int shop_item = -1;
+                while (head != -1) {
+                    if (shop_row_B == row) {
+                        shop_item = (short) (World.entities[head][2] & 0xFFFF);
+                        break;
+                    }
+                    ++row;
+                    head = (short) (World.entities[head][1] & 0xFFFF);
+                    while (head >= 0 && (World.entities[head][3] & 10176) <= 0) {
+                        head = (short) (World.entities[head][1] & 0xFFFF);
+                    }
+                }
+                if ((World.entities[GameCanvas.interaction_target_id][3] & 32) != 0
+                        && (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0) {
+                    String body = localized_text(219) + "\n" + localized_text(252) + ": ";
+                    if ((World.entities[shop_item][3] & 256) != 0) {
+                        body = body + "@1@@\n" + localized_text(242) + ": @x@@";
+                        GameCanvas.show_quantity_box(
+                                body,
+                                World.entity_display_name(World.entities[shop_item]),
+                                24,
+                                101,
+                                1,
+                                World.entities[shop_item][6],
+                                World.entity_value(World.entities[shop_item]));
+                    } else {
+                        body = body + World.entity_value(World.entities[shop_item]);
+                        GameCanvas.show_message_box(
+                                body, World.entity_display_name(World.entities[shop_item]), 24, 101);
+                    }
+                    if (current_menu_id == 19 || current_menu_id == 21) {
+                        return;
+                    }
+                    menu_back();
+                    return;
+                }
+                if ((10176 & World.entities[GameCanvas.interaction_target_id][3]) > 0) {
+                    GameCanvas.pick_up_object(shop_item);
+                    int status = build_dialogue_menu(21);
+                    if (status == 0) {
+                        menu_action(11);
+                        return;
+                    }
+                    if (status == 1) {
+                        World.entities[first_head][3] &= ~0x80000;
+                        World.entities[first_head][3] &= ~0x100000;
+                    }
+                    if (current_menu_id == 19 || current_menu_id == 21) {
+                        return;
+                    }
+                    GameCanvas.probe_interaction(
+                            (short) (GameCanvas.player_state[0] & 0xFFFF),
+                            (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16));
+                    menu_back();
+                    return;
+                }
+                if (GameCanvas.take_or_buy_container_item(false)) {
+                    menu_back();
+                    return;
+                }
+                menu_action(11);
+                return;
+            }
+            case 14: {
+                GameCanvas.use_inventory_item(inventory_category, selected_item_ref);
+                if (current_menu_id != 19 && current_menu_id != 21) {
+                    menu_back();
+                    return;
+                }
+                build_menu_strings(current_menu_id);
+                return;
+            }
+            case 15: {
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.build_quickslot_name();
+                GameCanvas.info_overlay_open = true;
+                return;
+            }
+            case 28: {
+                for (int quest = 0; quest < GameCanvas.quest_table.length; ++quest) {
+                    if (GameCanvas.quest_table[quest][3] == menu_selected_index) {
+                        quest_detail_row = quest;
+                        break;
+                    }
+                }
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                set_menu_state(26);
+                return;
+            }
+            case 9: {
+                if (test_context(0)) {
+                    set_context(1, 1);
+                    persist_context_register();
+                }
+                canvas.set_state(2);
+                return;
+            }
+            case 10: {
+                set_context(0, 1);
+                persist_context_register();
+                canvas.set_state(2);
+                return;
+            }
+            case 31: {
+                if (save_slot_openable(2) || save_slot_openable(3)) {
+                    screen_stack.push(new Integer(current_menu_id));
+                    screen_stack.push(new Integer(menu_selected_index));
+                    set_menu_state(1);
+                    return;
+                }
+                menu_action(1);
+                return;
+            }
+            case 30: {
+                game_in_progress = true;
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.game_state = 5;
+                GameCanvas.alloc_core_arrays();
+                GameCanvas.init_new_game_player();
+                GameCanvas.load_game(2);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.player_state[11],
+                        (short) (GameCanvas.player_state[0] & 0xFFFF),
+                        (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16),
+                        false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 39: {
+                game_in_progress = true;
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.game_state = 5;
+                GameCanvas.alloc_core_arrays();
+                GameCanvas.init_new_game_player();
+                GameCanvas.load_game(3);
+                GameCanvas.load_task.configure_map_load(
+                        canvas,
+                        GameCanvas.player_state[11],
+                        (short) (GameCanvas.player_state[0] & 0xFFFF),
+                        (short) ((GameCanvas.player_state[0] & 0xFFFF0000) >> 16),
+                        false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 1: {
+                game_in_progress = true;
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.reset_key_release_state();
+                GameCanvas.alloc_core_arrays();
+                GameCanvas.init_new_game_player();
+                GameCanvas.load_task.configure_map_load(canvas, 13, 7, 3, false);
+                new Thread(GameCanvas.load_task).start();
+                return;
+            }
+            case 2: {
+                canvas.set_state(4);
+                instance.destroyApp(false);
+                return;
+            }
+            case 3: {
+                screen_stack.removeAllElements();
+                hud_overlay_active = false;
+                menu_flags = 0;
+                menu_selected_index = -1;
+                GameCanvas.reset_key_release_state();
+                return;
+            }
+            case 33: {
+                if ((short) (GameCanvas.player_state[12] & 0xFFFF) <= 0) {
+                    menu_action(34);
+                    return;
+                }
+                screen_stack.push(new Integer(current_menu_id));
+                screen_stack.push(new Integer(menu_selected_index));
+                if (GameCanvas.player_state[11] == -1) {
+                    set_menu_state(16);
+                    return;
+                }
+                set_menu_state(15);
+                return;
+            }
+            case 4: {
+                GameCanvas.save_game(2);
+            }
+            case 34: {
+                game_in_progress = false;
+                screen_stack.removeAllElements();
+                World.unload_world();
+                canvas.set_state(5);
+                set_menu_state(0);
+                stop_all_sounds();
+                request_sound(1);
+                hud_overlay_active = true;
+                return;
+            }
+            case 38: {
+                GameCanvas.show_message_box_localized(313, 238, 39, 6);
+                return;
+            }
+            case 36: {
+                GameCanvas.show_message_box_localized(312, 238, 30, 6);
+                return;
+            }
+            case 37: {
+                GameCanvas.show_message_box_localized(462, 247, 32, 6);
+                return;
+            }
+            case 32: {
+                GameCanvas.save_game(2);
+                return;
+            }
+            case 7: {
+                persist_context_register();
+                if (test_context(0)) {
+                    stop_all_sounds();
+                } else if (test_context(2)) {
+                    if (sound_state(0) != 0) {
+                        stop_all_sounds();
+                    }
+                } else if (game_in_progress) {
+                    if (GameCanvas.active_enemy_count > 0) {
+                        if (sound_state(2) != 0) {
+                            stop_all_sounds();
+                            request_sound(2);
+                        }
+                    } else if (sound_state(GameCanvas.region_music_track) != 0) {
+                        stop_all_sounds();
+                        request_sound(GameCanvas.region_music_track);
+                    }
+                } else if (sound_state(1) != 0 && sound_state(0) != 0) {
+                    stop_all_sounds();
+                    request_sound(1);
+                }
+                menu_back();
+                return;
+            }
+            case 8: {
+                load_context_register();
+                menu_back();
+                return;
+            }
+            case 35: {
+                return;
+            }
+            case 5: {
+                if (promo_url != null) {
+                    if (request_promo_url()) {
+                        canvas.set_state(4);
+                        return;
+                    }
+                    set_menu_state(0);
+                    return;
+                }
+                set_menu_state(13);
+            }
+        }
     }
 
-    /** {@code HG.i:()V} — {@code select_menu_row}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.i:()V} — {@code select_menu_row}: activate the current row. A
+     * submenu row (100/107) pushes {@code (current_menu_id,
+     * menu_selected_index)} onto the screen back-stack and enters the target
+     * submenu; an action row (101/105/106/109) dispatches {@code menu_action};
+     * a settings-radio row (102) recomputes the radio ordinals, clears the
+     * other members of the row's group, sets this row's flag, and applies the
+     * context write. An out-of-range selection (and every other row type) is a
+     * no-op.
+     */
     public static void select_menu_row() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:()V");
+        int total = menus[current_menu_id].length / 4;
+        if (menu_selected_index >= 0 && menu_selected_index < total) {
+            short[] rows = menus[current_menu_id];
+            int base = menu_selected_index * 4;
+            short field1 = rows[base + 1];
+            short group = rows[base + 3];
+            short kind = rows[base + 2];
+            switch (kind) {
+                case 100:
+                case 107: {
+                    screen_stack.push(new Integer(current_menu_id));
+                    screen_stack.push(new Integer(menu_selected_index));
+                    set_menu_state(field1);
+                    return;
+                }
+                case 101:
+                case 105:
+                case 106:
+                case 109: {
+                    menu_action(field1);
+                    return;
+                }
+                case 102: {
+                    int radio_ordinal = -1;
+                    for (int row = 0; row <= menu_selected_index; ++row) {
+                        short[] rows2 = menus[current_menu_id];
+                        short kind2 = rows2[(row << 2) + 2];
+                        if (kind2 == 102) {
+                            ++radio_ordinal;
+                        }
+                    }
+                    int count = count_menu_rows(current_menu_id);
+                    int wanted_group = group;
+                    if (wanted_group >= 0) {
+                        int ordinal = 0;
+                        for (int row = 0; row < count; ++row) {
+                            short[] rows3 = menus[current_menu_id];
+                            short kind3 = rows3[(row << 2) + 2];
+                            if (kind3 == 102) {
+                                short other_group = rows3[(row << 2) + 3];
+                                if (other_group == wanted_group) {
+                                    menu_context_flags[ordinal] = 0;
+                                }
+                                ++ordinal;
+                            }
+                        }
+                    }
+                    menu_context_flags[radio_ordinal] = 1;
+                    apply_context_choice(field1, 1);
+                }
+            }
+        }
     }
 
-    /** {@code HG.n:()V} — {@code menu_back}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.c:(II)V} — {@code apply_context_choice}: the tail of the
+     * settings-radio arm. Map the activated radio row's field-1 to its context
+     * write (only when {@code value == 1}): rows 0/1/2 arm context slots
+     * 0/1/2, row 8 arms slot 6, row 9 CLEARS slot 6; rows 3..7 and every other
+     * argument are no-ops.
+     */
+    public static void apply_context_choice(int row_arg, int value) {
+        switch (row_arg) {
+            case 0: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(0, 1);
+                return;
+            }
+            case 1: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(1, 1);
+                return;
+            }
+            case 2: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(2, 1);
+                return;
+            }
+            case 8: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(6, 1);
+                return;
+            }
+            case 9: {
+                if (value != 1) {
+                    break;
+                }
+                set_context(6, 0);
+            }
+        }
+    }
+
+    /**
+     * {@code HG.n:()V} — {@code menu_back}: pop the screen back-stack (saved
+     * selection, then saved menu id), re-enter the saved menu, and restore the
+     * saved selection when that row is still selectable. Empty stack: no-op.
+     */
     public static void menu_back() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:()V");
+        if (!screen_stack.empty()) {
+            int saved_row = ((Integer) screen_stack.pop()).intValue();
+            int saved_menu = ((Integer) screen_stack.pop()).intValue();
+            menu_selected_index = saved_row;
+            set_menu_state(saved_menu);
+            if (menus[current_menu_id][saved_row * 4 + 2] > 99
+                    && menus[current_menu_id][saved_row * 4 + 2] < 200) {
+                menu_selected_index = saved_row;
+            }
+        }
     }
 
-    /** {@code HG.o:()V} — {@code navigate_up}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.o:()V} — {@code navigate_up}: step the selection to the
+     * previous selectable row (type 100..199), recursing past decorative rows
+     * and wrapping above the first selectable row to the last one. On a
+     * scroll-area row (103/104/108) it instead raises the scroll baseline
+     * toward {@code menu_layout_y} (by the font-2 glyph height) before
+     * stepping, consuming {@code paint_can_scroll_up}; on a plain row it jumps
+     * to {@code paint_scroll_marker_row} when the paint recorded one below the
+     * selection. Does NOT reset the font offsets.
+     */
     public static void navigate_up() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:()V");
+        boolean has_selectable = count_selectable_rows(current_menu_id) > 0;
+        int previous = menu_selected_index;
+        if (has_selectable) {
+            short[] rows = menus[current_menu_id];
+            short kind = rows[menu_selected_index * 4 + 2];
+            boolean unused = false;
+            if (kind == 103 || kind == 104 || kind == 108) {
+                if (menu_scroll_baseline < menu_layout_y) {
+                    menu_scroll_baseline += (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+                } else {
+                    --menu_selected_index;
+                }
+                if (paint_can_scroll_up && previous == menu_selected_index) {
+                    --menu_selected_index;
+                }
+            } else if (paint_scroll_marker_row >= 0 && paint_scroll_marker_row < menu_selected_index) {
+                menu_selected_index = paint_scroll_marker_row;
+            } else {
+                --menu_selected_index;
+            }
+            int first = default_menu_index(current_menu_id);
+            int last = last_selectable_row(current_menu_id);
+            if (menu_selected_index < first) {
+                menu_selected_index = last;
+            }
+            if ((kind = rows[menu_selected_index * 4 + 2]) <= 99 || kind >= 200) {
+                navigate_up();
+            }
+        }
     }
 
-    /** {@code HG.e:()V} — {@code navigate_down}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.e:()V} — {@code navigate_down}: advance the selection to the
+     * next selectable row (type 100..199), recursing past decorative rows and
+     * wrapping to row 0 (resetting the scroll baseline). On a scroll-area row
+     * (103/104/108) it instead lowers the scroll baseline while content
+     * remains below, then — when {@code paint_can_scroll_down} — jumps to
+     * {@code paint_first_hidden_row} (or steps once) and returns WITHOUT
+     * resetting the font offsets; every other path ends in
+     * {@code reset_font_offsets}.
+     */
     public static void navigate_down() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:()V");
+        boolean has_selectable = count_selectable_rows(current_menu_id) > 0;
+        if (has_selectable) {
+            short[] rows = menus[current_menu_id];
+            short kind = rows[menu_selected_index * 4 + 2];
+            int total = rows.length / 4;
+            if (kind == 103 || kind == 104 || kind == 108) {
+                int limit = menu_total_height - menu_layout_y - menu_layout_h;
+                if (-menu_scroll_baseline < limit) {
+                    menu_scroll_baseline -= (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+                }
+                if (paint_can_scroll_down) {
+                    if (paint_first_hidden_row >= 0) {
+                        menu_selected_index = paint_first_hidden_row;
+                        return;
+                    }
+                    ++menu_selected_index;
+                }
+                return;
+            }
+            ++menu_selected_index;
+            if (menu_selected_index >= total) {
+                menu_selected_index = 0;
+                menu_scroll_baseline = menu_layout_y;
+            }
+            if ((kind = rows[menu_selected_index * 4 + 2]) <= 99 || kind >= 200) {
+                navigate_down();
+            }
+        }
+        reset_font_offsets();
     }
 
-    /** {@code HG.a:(I)V} — rebuild the given menu's rows (behavioral name). NOT YET RECOVERED. */
-    public static void rebuild_menu(int menu_id) {
+    /**
+     * {@code HG.a:(I)V} — the in-game menu (14) content builder (behavioral
+     * name; jadx m18a). NOT YET RECOVERED.
+     */
+    public static void build_ingame_menu(int menu_id) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)V");
+    }
+
+    /**
+     * {@code HG.b:(I)V} — the save/load slot menu (1) content builder
+     * (behavioral name; jadx m19b). NOT YET RECOVERED.
+     */
+    public static void build_save_slot_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)V");
+    }
+
+    /**
+     * {@code HG.p:(I)V} — the inventory-item info menu (20) content builder
+     * (behavioral name). NOT YET RECOVERED.
+     */
+    public static void build_item_info_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.p:(I)V");
+    }
+
+    /**
+     * {@code HG.n:(I)V} — the world-entity info menu (22) content builder
+     * (behavioral name). NOT YET RECOVERED.
+     */
+    public static void build_entity_info_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:(I)V");
+    }
+
+    /**
+     * {@code HG.o:(I)V} — the quest-detail menu (26) content builder
+     * (behavioral name). NOT YET RECOVERED.
+     */
+    public static void build_quest_detail_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:(I)V");
+    }
+
+    /** {@code HG.b:()V} — {@code build_inventory_menu}. NOT YET RECOVERED. */
+    public static void build_inventory_menu() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:()V");
+    }
+
+    /** {@code HG.i:(I)V} — {@code build_stats_page}. NOT YET RECOVERED. */
+    public static void build_stats_page(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:(I)V");
+    }
+
+    /** {@code HG.k:(I)V} — {@code build_quest_menu}. NOT YET RECOVERED. */
+    public static void build_quest_menu(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.k:(I)V");
+    }
+
+    /** {@code HG.f:(I)V} — {@code build_item_detail_page}. NOT YET RECOVERED. */
+    public static void build_item_detail_page(int menu_id) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)V");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZ)I} —
+     * {@code paint_menu_item}: one 100/101 label row at running-y {@code y}.
+     * A selected row gets the highlight bar, its scroll region, the label, and
+     * the scroll nudge; an unselected VISIBLE row gets its region and label; a
+     * null graphics or label just measures the height.
+     */
+    public static int paint_menu_item(
+            javax.microedition.lcdui.Graphics graphics, String label, int y, boolean selected) {
+        byte line = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            graphics.setFont(GameCanvas.fonts[2]);
+            if (selected) {
+                graphics.setColor(GameCanvas.color_palette[10]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 2);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(1, menu_layout_x, y, menu_layout_w, line, 284);
+                GameCanvas.draw_text_line(label, 1, 2, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(0, menu_layout_x, y, menu_layout_w, line, 284);
+                GameCanvas.draw_text_line(label, 0, 2, graphics);
+            }
+        }
+        return height;
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;ZII)I} —
+     * {@code paint_item_row}: one type-105 inventory/character item row at
+     * running-y {@code y} for the packed item reference {@code item} (bit
+     * 0x8000 dims a not-yet-usable item). The name and icon resolve from the
+     * inventory (menu 19) or the master entity list (menu 21); the equipped
+     * weapon/off-hand/ammo/spell slots light the highlight colors; a stack
+     * (category 2, count &gt; 1) prefixes {@code "<n>x "}. A null graphics or
+     * label just measures.
+     */
+    public static int paint_item_row(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            boolean selected,
+            int y,
+            int item) {
+        byte line = (byte) (GameCanvas.font_metrics[1] >> 16 & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            boolean dimmed = (item & 0x8000) != 0;
+            item &= 32767;
+            int unselected_fill = GameCanvas.color_palette[9];
+            int selected_fill = GameCanvas.color_palette[10];
+            int icon_frame = 0;
+            int icon_w = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655];
+            int icon_h = GameCanvas.sprite_meta[1651] / GameCanvas.sprite_meta[1656];
+            if (current_menu_id == 19) {
+                label = World.entity_display_name(GameCanvas.inventory[inventory_category][item]);
+                int[] descriptor =
+                        GameCanvas.entity_descriptor(GameCanvas.inventory[inventory_category][item]);
+                icon_frame = descriptor[2];
+                if (inventory_category == 0 && item == GameCanvas.player_state[42]) {
+                    unselected_fill = GameCanvas.color_palette[11];
+                    selected_fill = GameCanvas.color_palette[12];
+                } else if (inventory_category == 2
+                        && GameCanvas.inventory[inventory_category][item][6] > 1) {
+                    label = GameCanvas.inventory[inventory_category][item][6] + "x " + label;
+                } else if (inventory_category == 1 && item == GameCanvas.player_state[41]) {
+                    unselected_fill = GameCanvas.color_palette[11];
+                    selected_fill = GameCanvas.color_palette[12];
+                } else if (inventory_category == 4 && item == GameCanvas.player_state[45]) {
+                    unselected_fill = GameCanvas.color_palette[11];
+                    selected_fill = GameCanvas.color_palette[12];
+                } else if (inventory_category == 3) {
+                    if (descriptor[10] == 1 && GameCanvas.player_state[44] == item) {
+                        unselected_fill = GameCanvas.color_palette[11];
+                        selected_fill = GameCanvas.color_palette[12];
+                    } else if (descriptor[10] == 0
+                            && ((short) (GameCanvas.player_state[43] & 0xFFFF) == item
+                                    || (short) ((GameCanvas.player_state[43] & 0xFFFF0000) >> 16)
+                                            == item)) {
+                        unselected_fill = GameCanvas.color_palette[11];
+                        selected_fill = GameCanvas.color_palette[12];
+                    }
+                }
+            } else if (current_menu_id == 21) {
+                label = World.entity_display_name(World.entities[item]);
+                icon_frame = GameCanvas.entity_descriptor(World.entities[item])[2];
+                if ((World.entities[item][3] & 0x100) != 0 && World.entities[item][6] > 1) {
+                    label = World.entities[item][6] + "x " + label;
+                }
+            }
+            graphics.setFont(GameCanvas.fonts[1]);
+            if (selected) {
+                graphics.setColor(selected_fill);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                int icon_y = (line + 5 - icon_h >> 1) + 1;
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + icon_y, 150, icon_frame, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        1,
+                        menu_layout_x + 2 + icon_w + 5,
+                        y + 1,
+                        menu_layout_w - icon_w - 5 - 4,
+                        line + 5,
+                        409);
+                if (dimmed) {
+                    graphics.setColor(GameCanvas.color_palette[16]);
+                }
+                GameCanvas.draw_text_line(label, 1, 1, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(unselected_fill);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                int icon_y = (line + 5 - icon_h >> 1) + 1;
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + icon_y, 150, icon_frame, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        0,
+                        menu_layout_x + 2 + icon_w + 5,
+                        y + 1,
+                        menu_layout_w - icon_w - 5 - 4,
+                        line + 5,
+                        281);
+                if (dimmed) {
+                    graphics.setColor(GameCanvas.color_palette[16]);
+                }
+                GameCanvas.draw_text_line(label, 0, 1, graphics);
+            }
+        }
+        return height;
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;I)I} —
+     * {@code paint_detail_lines}: the item-detail screen's label/value rows —
+     * {@code info_lines} left-anchored, {@code info_values} right-anchored,
+     * the {@code info_value_cursor} line in the accent color — culled to the
+     * content rect; returns the block height.
+     */
+    public static int paint_detail_lines(javax.microedition.lcdui.Graphics graphics, int y) {
+        int count = info_lines.size();
+        byte line = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF);
+        if (graphics != null) {
+            int pen_y = y + 5;
+            graphics.setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h - 2);
+            graphics.setFont(GameCanvas.fonts[2]);
+            for (int i = 0; i < count; ++i) {
+                if (pen_y >= menu_layout_y + 5 && pen_y + line <= menu_layout_y + menu_layout_h) {
+                    graphics.drawString(
+                            (String) info_lines.elementAt(i),
+                            menu_layout_x + 8 + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) (GameCanvas.font_metrics[2] >> 8 & 0xFF),
+                            20);
+                    if (info_value_cursor == i) {
+                        graphics.setColor(GameCanvas.color_palette[16]);
+                    } else {
+                        graphics.setColor(GameCanvas.color_palette[5]);
+                    }
+                    graphics.drawString(
+                            (String) info_values.elementAt(i),
+                            menu_layout_x + menu_layout_w - 8
+                                    + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) (GameCanvas.font_metrics[2] >> 8 & 0xFF),
+                            24);
+                }
+                pen_y += line;
+            }
+        }
+        return line * count + 5 + 10;
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I} —
+     * {@code paint_list_block}. NOT YET RECOVERED.
+     */
+    public static int paint_list_block(
+            javax.microedition.lcdui.Graphics graphics, String[] lines, int y) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I} —
+     * {@code paint_scroll_list_block}. NOT YET RECOVERED.
+     */
+    public static int paint_scroll_list_block(
+            javax.microedition.lcdui.Graphics graphics,
+            String[] lines,
+            int y,
+            int selection,
+            int style) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I} —
+     * {@code paint_radio_row}. NOT YET RECOVERED.
+     */
+    public static int paint_radio_row(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            int y,
+            boolean on,
+            int index) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I");
+    }
+
+    /**
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I} —
+     * {@code paint_shortcut_row}. NOT YET RECOVERED.
+     */
+    public static int paint_shortcut_row(
+            javax.microedition.lcdui.Graphics graphics,
+            String label,
+            int y,
+            int index,
+            boolean selected) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I");
     }
 
     /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
@@ -1280,9 +2750,581 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(II)I");
     }
 
-    /** {@code HG.g:(I)V} — {@code set_menu_state}. */
+    /**
+     * {@code HG.g:(I)V} — {@code set_menu_state}: enter menu screen
+     * {@code state} — clear the previous menu's model, set the current id, and
+     * (re)build the new menu's row model.
+     */
     public static void set_menu_state(int state) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.g:(I)V");
+        short id = (short) state;
+        clear_menu(current_menu_id);
+        current_menu_id = id;
+        build_menu_strings(id);
+    }
+
+    /**
+     * {@code HG.a:(S)Z} — {@code menu_layout}: compute the menu panel
+     * rectangle and scroll regions — a full-screen framed menu (first row type
+     * 6 with field-3 1) sizes from the sprite-atlas frame metrics, the main
+     * menu (id 0) and every titled sub-menu from the fixed 17-pixel margin —
+     * then run the per-menu-id content builder. Returns whether the builder
+     * drives its own selection (the inventory and dialogue screens).
+     */
+    public static boolean menu_layout(short menu) {
+        short[] rows = menus[menu];
+        short row3 = rows[3];
+        short row2 = rows[2];
+        boolean keep_selection = false;
+        if (row2 == 6 && row3 == 1) {
+            menu_layout_x = GameCanvas.sprite_meta[1617] / GameCanvas.sprite_meta[1622];
+            menu_layout_y = GameCanvas.menu_header_height(true) + 3;
+            menu_layout_w =
+                    GameCanvas.screen_width
+                            - (GameCanvas.sprite_meta[1617] / GameCanvas.sprite_meta[1622]
+                                    + GameCanvas.sprite_meta[1617] / GameCanvas.sprite_meta[1622]);
+            menu_layout_h =
+                    GameCanvas.screen_height
+                            - (GameCanvas.menu_header_height(true) + 3
+                                    + (GameCanvas.sprite_meta[1607]
+                                            + GameCanvas.sprite_meta[1387]
+                                            + GameCanvas.sprite_meta[1617]
+                                                    / GameCanvas.sprite_meta[1622]
+                                            + GameCanvas.sprite_meta[1640]
+                                            + 5));
+            int inset = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655] + 5;
+            GameCanvas.set_scroll_region(
+                    0, menu_layout_x + inset, menu_layout_y, menu_layout_w, menu_layout_h);
+            GameCanvas.set_scroll_region(
+                    1, menu_layout_x + inset, menu_layout_y, menu_layout_w, menu_layout_h);
+        } else if (current_menu_id == 0) {
+            menu_layout_x = 17;
+            menu_layout_y = 20 + GameCanvas.sprite_meta[1750] + GameCanvas.sprite_meta[1486];
+            menu_layout_w = GameCanvas.screen_width - 2 * menu_layout_x;
+            menu_layout_h =
+                    GameCanvas.screen_height
+                            - 10
+                            - 5
+                            - GameCanvas.sprite_meta[1486]
+                            - menu_layout_y
+                            - (GameCanvas.sprite_meta[1640] + 5);
+            GameCanvas.set_scroll_region(
+                    0, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+            GameCanvas.set_scroll_region(
+                    1, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+        } else {
+            int line = (byte) (GameCanvas.font_metrics[2] >> 16 & 0xFF) + 5;
+            menu_layout_x = 17;
+            menu_layout_y = GameCanvas.sprite_meta[1728] + 8 + line + GameCanvas.sprite_meta[1486];
+            menu_layout_w = GameCanvas.screen_width - 2 * menu_layout_x;
+            menu_layout_h =
+                    GameCanvas.screen_height
+                            - 10
+                            - (menu_layout_y + GameCanvas.sprite_meta[1486] + 4)
+                            - (GameCanvas.sprite_meta[1640] + 5);
+            GameCanvas.set_scroll_region_bounds(
+                    2,
+                    menu_layout_x + 2,
+                    GameCanvas.sprite_meta[1728] + 6,
+                    menu_layout_w - 4,
+                    line,
+                    28);
+            GameCanvas.set_scroll_region(
+                    0, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+            GameCanvas.set_scroll_region(
+                    1, menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+        }
+        switch (menu) {
+            case 1: {
+                build_save_slot_menu(menu);
+                break;
+            }
+            case 19: {
+                build_inventory_menu();
+                keep_selection = true;
+                break;
+            }
+            case 21: {
+                build_dialogue_menu(menu);
+                keep_selection = true;
+                break;
+            }
+            case 22: {
+                build_entity_info_menu(menu);
+                break;
+            }
+            case 20: {
+                build_item_info_menu(menu);
+                break;
+            }
+            case 23: {
+                menu_flags |= 8;
+                build_stats_page(menu);
+                break;
+            }
+            case 24: {
+                build_item_detail_page(menu);
+                break;
+            }
+            case 25: {
+                menu_flags |= 4;
+                build_quest_menu(menu);
+                break;
+            }
+            case 26: {
+                build_quest_detail_menu(menu);
+                break;
+            }
+            case 14: {
+                build_ingame_menu(menu);
+                break;
+            }
+            case 18: {
+                menu_flags = 0;
+            }
+        }
+        reset_font_offsets();
+        return keep_selection;
+    }
+
+    /**
+     * {@code HG.g:(I)I} — {@code measure_menu_height}: sum the menu's row
+     * heights for the scroll extent by running every measurable row's painter
+     * with a null Graphics — list blocks (50), item rows (105), scroll-list
+     * blocks (103/104 with the row's low-byte style), radio rows (102),
+     * detail blocks (108), shortcut rows (109), and plain label rows
+     * (100/101). Also refreshes the row count.
+     */
+    public static int measure_menu_height(int menu) {
+        int height = 0;
+        short[] rows = menus[menu];
+        menu_row_count = count_menu_rows(menu);
+        int block = 0;
+        int unused = 0;
+        int unused2 = 0;
+        for (int row = 0; row < menu_row_count; ++row) {
+            short kind = rows[(row << 2) + 2];
+            switch (kind) {
+                case 50: {
+                    String[] lines = menu_list_content[block++];
+                    height += paint_list_block(null, lines, 0);
+                    break;
+                }
+                case 105: {
+                    height += paint_item_row(null, null, false, 0, 0);
+                    break;
+                }
+                case 103:
+                case 104: {
+                    String[] lines = menu_list_content[block++];
+                    height +=
+                            paint_scroll_list_block(
+                                    null, lines, 0, -1, (byte) (rows[(row << 2) + 3] & 0xFF));
+                    break;
+                }
+                case 102: {
+                    height += paint_radio_row(null, null, 0, false, 0);
+                    break;
+                }
+                case 108: {
+                    height += paint_detail_lines(null, 0);
+                    break;
+                }
+                case 109: {
+                    height += paint_shortcut_row(null, null, 0, 0, false);
+                    break;
+                }
+                case 100:
+                case 101: {
+                    height += paint_menu_item(null, null, 0, false);
+                }
+            }
+        }
+        return height;
+    }
+
+    /**
+     * {@code HG.a:(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;}
+     * — {@code word_wrap}. NOT YET RECOVERED.
+     */
+    public static String[] word_wrap(
+            String text, javax.microedition.lcdui.Font font, int width, int mode) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;");
+    }
+
+    /**
+     * {@code HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;} —
+     * {@code wrap_localized_text}. NOT YET RECOVERED.
+     */
+    public static String[] wrap_localized_text(
+            int text_id, javax.microedition.lcdui.Font font, int width) {
+        throw new UnsupportedOperationException(
+                "NOT YET RECOVERED: HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;");
+    }
+
+    /**
+     * {@code HG.a:(S)V} — {@code build_menu_strings}: (re)build menu
+     * {@code menu}'s row model — run the per-menu layout/content pass, reset
+     * the scroll baseline, size the label array, capture the type-2/type-3
+     * action-override rows, count the option rows, build the labels, fill the
+     * settings-radio flags from the context register, word-wrap the list
+     * content blocks, measure the total height, and (re)validate the
+     * selection.
+     */
+    public static void build_menu_strings(short menu) {
+        boolean keep_selection = menu_layout(menu);
+        menu_scroll_baseline = menu_layout_y;
+        short[] rows = null;
+        rows = menus[current_menu_id];
+        menu_row_count = count_menu_rows(menu);
+        if (menu_item_strings == null || menu_item_strings.length != menu_row_count) {
+            menu_item_strings = new String[menu_row_count];
+        }
+        int list_rows = 0;
+        int radio_rows = 0;
+        menu_option_count = 0;
+        menu_row3_f1 = -1;
+        menu_row2_f1 = -1;
+        menu_row3_f3 = -1;
+        menu_row2_f3 = -1;
+        menu_row3_f0 = -1;
+        menu_row2_f0 = -1;
+        for (short row = 0; row < menu_row_count; row = (short) (row + 1)) {
+            short kind = rows[(row << 2) + 2];
+            switch (kind) {
+                case 50:
+                case 103:
+                case 104: {
+                    ++list_rows;
+                    continue;
+                }
+                case 106:
+                case 107: {
+                    ++menu_option_count;
+                    menu_item_strings[row] = localized_text_by_parts(menu, row);
+                    continue;
+                }
+                case 3: {
+                    menu_row3_f1 = rows[(row << 2) + 1];
+                    menu_row3_f3 = rows[(row << 2) + 3];
+                    menu_row3_f0 = rows[(row << 2) + 0];
+                    continue;
+                }
+                case 2: {
+                    menu_row2_f1 = rows[(row << 2) + 1];
+                    menu_row2_f3 = rows[(row << 2) + 3];
+                    menu_row2_f0 = rows[(row << 2) + 0];
+                    continue;
+                }
+                case 4:
+                case 5:
+                case 6: {
+                    continue;
+                }
+                case 102: {
+                    ++radio_rows;
+                }
+                default: {
+                    menu_item_strings[row] = localized_text_by_parts(menu, row);
+                }
+            }
+        }
+        if (radio_rows > 0) {
+            if (menu_context_flags == null || menu_context_flags.length != radio_rows) {
+                menu_context_flags = new byte[radio_rows];
+            }
+            int flag = 0;
+            for (int row = 0; row < menu_row_count; ++row) {
+                short kind = rows[(row << 2) + 2];
+                if (kind == 102) {
+                    short row_arg = rows[(row << 2) + 1];
+                    menu_context_flags[flag] = context_byte_for_row(row_arg);
+                    ++flag;
+                }
+            }
+        }
+        if (list_rows > 0) {
+            menu_list_content = new String[list_rows][];
+            int block = 0;
+            for (short row = 0; row < menu_row_count; row = (short) (row + 1)) {
+                short kind = rows[(row << 2) + 2];
+                if (kind == 103 || kind == 50) {
+                    menu_list_content[block] =
+                            word_wrap(
+                                    localized_text_by_parts(menu, row),
+                                    GameCanvas.fonts[2],
+                                    menu_layout_w - 6,
+                                    0);
+                    ++block;
+                    continue;
+                }
+                if (kind != 104) {
+                    continue;
+                }
+                short text_id = rows[(row << 2) + 1];
+                menu_list_content[block] =
+                        wrap_localized_text(text_id, GameCanvas.fonts[2], menu_layout_w - 8 - 8);
+                ++block;
+            }
+        }
+        menu_total_height = measure_menu_height(menu);
+        if (!keep_selection) {
+            menu_selected_index = default_menu_index(menu);
+        }
+        if (menu_selected_index < 0
+                || menu_selected_index * 4 + 2 >= menus[menu].length
+                || menus[menu][menu_selected_index * 4 + 2] <= 99
+                || menus[menu][menu_selected_index * 4 + 2] >= 200) {
+            menu_selected_index = default_menu_index(menu);
+        }
+    }
+
+    /**
+     * {@code HG.j:(I)V} — {@code clear_menu}: drop the built row model (labels,
+     * list content, row count). The argument is unused.
+     */
+    public static void clear_menu(int menu) {
+        menu_item_strings = null;
+        menu_list_content = null;
+        menu_row_count = 0;
+    }
+
+    /**
+     * {@code HG.j:()V} — {@code reset_font_offsets}: reset the three menu font
+     * slots to their default (dx, dy) offsets.
+     */
+    public static void reset_font_offsets() {
+        GameCanvas.set_font_slot(0, 0, 0);
+        GameCanvas.set_font_slot(1, -2, 0);
+        GameCanvas.set_font_slot(2, -2, 0);
+    }
+
+    /**
+     * {@code HG.g:()V} — {@code load_promo_url}: read the {@code /mi} promo
+     * string (u16 big-endian length + bytes) into {@code promo_url}; any
+     * failure (missing resource, short read) leaves it null, and the stream
+     * close is forced in a finally with its own swallowed failure. When a URL
+     * was found, patch the main menu (id 0): insert a promo action row after
+     * the row tagged 383 (or at the end when absent).
+     */
+    public static void load_promo_url() {
+        java.io.InputStream stream = null;
+        promo_url = null;
+        try {
+            stream = instance.getClass().getResourceAsStream("/mi");
+            byte[] buffer = new byte[2];
+            stream.read(buffer, 0, 2);
+            int length = (buffer[0] & 0xFF) << 8 | buffer[1] & 0xFF;
+            if (length > 0) {
+                buffer = new byte[length];
+                if (stream.read(buffer, 0, length) == length) {
+                    promo_url = new String(buffer);
+                }
+            }
+        } catch (Exception exception) {
+        } finally {
+            try {
+                stream.close();
+            } catch (Exception exception) {
+            }
+        }
+        if (promo_url != null) {
+            int row = find_menu_row_by_arg0(0, 383);
+            if (row == -1) {
+                row = menus[0].length / 4 - 1;
+            }
+            insert_menu_row(0, row + 1, 388, 5, 101, -1);
+        }
+    }
+
+    /**
+     * {@code HG.j:(I)I} — {@code count_menu_rows}: the number of 4-short rows
+     * in menu {@code menu} ({@code menus[menu].length / 4}, accumulated with
+     * short narrowing). The cursor and per-row locals are vestigial — this is
+     * {@code count_selectable_rows} with the type filter deleted.
+     */
+    public static int count_menu_rows(int menu) {
+        short count = 0;
+        short[] rows = menus[menu];
+        int total = rows.length / 4;
+        int cursor = 0;
+        for (int row = 0; row < total; ++row) {
+            int unused = 0;
+            count = (short) (count + 1);
+        }
+        return count;
+    }
+
+    /**
+     * {@code HG.i:(I)I} — {@code count_selectable_rows}: the number of
+     * selectable rows in menu {@code menu} (type field {@code rows[row*4+2]}
+     * in 100..199), accumulated with short narrowing.
+     */
+    public static int count_selectable_rows(int menu) {
+        short count = 0;
+        short[] rows = menus[menu];
+        int total = rows.length / 4;
+        int cursor = 0;
+        for (int row = 0; row < total; ++row) {
+            short kind = rows[cursor + 2];
+            cursor += 4;
+            if (kind > 99 && kind < 200) {
+                count = (short) (count + 1);
+            }
+        }
+        return count;
+    }
+
+    /**
+     * {@code HG.d:(I)I} — {@code default_menu_index}: the row index of the
+     * FIRST selectable entry (type in 100..199), or -1 when none. The bounds
+     * probe is {@code offset <= rows.length} — on a hypothetical misaligned
+     * row array an offset EQUAL to the length passes the probe and the read
+     * throws; with 4-short rows the offset parity makes equality unreachable.
+     */
+    public static int default_menu_index(int menu) {
+        int result = -1;
+        boolean unused = false;
+        short[] rows = menus[menu];
+        boolean done = false;
+        int row = 0;
+        while (!done) {
+            int offset = (row << 2) + 2;
+            if (offset <= rows.length) {
+                short kind = rows[offset];
+                if (kind > 99 && kind < 200) {
+                    result = row;
+                    done = true;
+                }
+            } else {
+                done = true;
+            }
+            ++row;
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.c:(I)I} — {@code last_selectable_row}: the row index of the
+     * LAST selectable entry (type in 100..199), or -1. {@code navigate_up}
+     * wraps to it when stepping above the first selectable row.
+     */
+    public static int last_selectable_row(int menu) {
+        int result = -1;
+        short[] rows = menus[menu];
+        int total = rows.length / 4;
+        for (int row = total - 1; row >= 0; --row) {
+            short kind = rows[(row << 2) + 2];
+            if (kind > 99 && kind < 200) {
+                result = row;
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@code HG.a:(I)B} — {@code context_byte_for_row}: map a settings-radio
+     * row argument to its current on/off byte by querying the context register
+     * — rows 0/1/2 read slots 0/1/2, rows 7/8 read slots 5/6, row 9 reads slot
+     * 6 INVERTED; every other argument reads 0.
+     */
+    public static byte context_byte_for_row(int row_arg) {
+        byte on = 0;
+        switch (row_arg) {
+            case 0: {
+                if (!test_context(0)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 1: {
+                if (!test_context(1)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 2: {
+                if (!test_context(2)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 7: {
+                if (!test_context(5)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 8: {
+                if (!test_context(6)) {
+                    break;
+                }
+                on = 1;
+                break;
+            }
+            case 9: {
+                if (test_context(6)) {
+                    break;
+                }
+                on = 1;
+            }
+        }
+        return on;
+    }
+
+    /**
+     * {@code HG.a:(II)I} — {@code find_menu_row_by_arg0}: the row index in
+     * menu {@code menu} whose field-0 short equals {@code wanted}, or -1 (a
+     * menu index out of range is also -1).
+     */
+    public static int find_menu_row_by_arg0(int menu, int wanted) {
+        if (menu < 0 || menu >= menus.length) {
+            return -1;
+        }
+        short[] rows = menus[menu];
+        for (int offset = 0; offset < rows.length; offset += 4) {
+            if (rows[offset + 0] == wanted) {
+                return offset / 4;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@code HG.a:(IIIIII)V} — {@code insert_menu_row}: splice the 4-short row
+     * {@code [field0, field1, kind, field3]} into menu {@code menu} at row
+     * position {@code at}, growing the array by one row via the three
+     * arraycopy cases (front, end, middle). A menu index or byte offset out of
+     * range is a no-op.
+     */
+    public static void insert_menu_row(int menu, int at, int field0, int field1, int kind, int field3) {
+        if (menu < 0 || menu >= menus.length) {
+            return;
+        }
+        short[] rows = menus[menu];
+        int offset = at * 4;
+        if (offset < 0 || offset > rows.length) {
+            return;
+        }
+        short[] grown = new short[rows.length + 4];
+        if (offset == 0) {
+            System.arraycopy(rows, 0, grown, 4, rows.length);
+        } else if (offset == rows.length) {
+            System.arraycopy(rows, 0, grown, 0, rows.length);
+        } else {
+            System.arraycopy(rows, 0, grown, 0, offset);
+            System.arraycopy(rows, offset, grown, offset + 4, rows.length - offset);
+        }
+        grown[offset + 0] = (short) field0;
+        grown[offset + 1] = (short) field1;
+        grown[offset + 2] = (short) kind;
+        grown[offset + 3] = (short) field3;
+        menus[menu] = grown;
     }
 
     // -----------------------------------------------------------------------

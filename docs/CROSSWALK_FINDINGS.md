@@ -251,6 +251,180 @@ macros, const blocks, attribute-gated items) must map to at least one node,
 or exhaustiveness quietly excludes it. The sibling project's emitter shares
 this hole.
 
+**Back-port recipe for stalker** (`transliteration/tools/stalker-ast-audit/
+src/main.rs`, `impl Visit for BodyNodes`): add
+
+```rust
+fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+    if let syn::Stmt::Macro(statement) = node {
+        self.push("MACRO", statement.mac.to_token_stream());
+    }
+    visit::visit_stmt(self, node);
+}
+```
+
+then re-run `just port-method-audit-check`: any body whose node count grows
+contains a previously invisible statement macro and needs its crosswalk
+extended (the counts are ratcheted, so the gate itself lists them).
+
+## G-13 — `c.a` (sprite draw): the guard ladder's crash surface was coalesced into silent no-ops
+
+**Node discrepancy.** The bytecode's guard order is: regions-table null,
+meta-table null, `sprite_meta[sprite*11+3]` page read (**before** the sprite
+bounds check — an out-of-range or negative sprite id is an uncaught AIOOBE),
+bounds, regions-row null, stride bounds, `sprite_frames[sprite][0]` null (a
+missing frames row is an uncaught NPE/AIOOBE). The port had reordered this
+into safe `get()` chains that silently painted nothing for every state
+retail crashes on — and the sprite_flip test harness *exploited* the lenient
+guard (an empty meta table "passed" where retail's null-check returns).
+
+**Fix.** The exact bytecode ladder with faithful panics; the harness now
+models the initialized atlas. Red-first test
+`out_of_range_sprite_id_crashes_like_retail`.
+
+**Lesson.** *Guard ladders are ordered crash surfaces, not interchangeable
+predicate soup.* Translate them in bytecode order and let each read fail the
+way retail fails — a "defensive" reordering silently invents tolerance, and
+test harnesses then grow to depend on it.
+
+## G-14 — `c.a` (sprite draw): the transform switch's default DRAWS; the port painted nothing
+
+**Node discrepancy.** The transform `tableswitch (0..7)`'s default target
+(bytecode offset 571/1099) is the `clipRect` + `drawImage` tail with the
+offsets and manipulation still 0 — an unknown transform paints the ATLAS'S
+TOP-LEFT CORNER through the frame-sized clip at the common destination. The
+Rust `_ => return` painted nothing.
+
+**Fix.** A faithful default arm (zero offsets, manip 0). Red-first test
+`unknown_transform_paints_the_atlas_corner_like_retail` (pixel-verified
+against the coordinate-encoding atlas).
+
+**Lesson.** *A switch default that falls through to shared tail code is
+behavior, not absence* — the same class as G-5, but on the RENDER path where
+the divergence is visible garbage vs. an invisible sprite. When porting a
+switch, trace the default's target offset before writing `_ => return`.
+
+**The tile twin (same batch):** the shared tile blit's orientation switch has
+the same drawing default — and its selector is a FOUR-bit map nibble, so
+values 8..15 are real map data, making the divergence reachable from shipped
+content. Fixed in `blit_tile_oriented` alongside `render_tile`'s guard-order
+fix (the page check now precedes the coordinate math; the one remaining
+lenient arm — a still-absent page row — is a RECORDED COMPENSATION for the
+unported map-load marking, not a claim about retail). En route, the
+`build_render_progress` no-op collapse was retired: `c.a:(ZII)V`
+`load_flagged_sprites` is ported whole (compaction, page-order sort, the
+progress ladder, frame-bit loads, index close), so the live build loads its
+marked pages exactly as retail.
+
+## G-15 — `symbols.toml`: one bytecode member, two accepted names — the ledger was not injective
+
+**Node discrepancy.** The naming authority held 20 duplicate claims: two
+entries mapping the same `(class, obfuscated name, descriptor)` member to
+DIFFERENT canonical names (e.g. `c.b:([I)I` was both `occupancy_tile` and
+`entity_combat_tile`; `c.j:[[I` was both `projectiles` and `table_j`).
+Nothing validated injectivity, so both names looked equally authoritative and
+downstream work picked whichever it found first.
+
+**Fix.** `tools/java/validate_symbols.py` now tracks every
+`(kind, obf, descriptor)` per class and fails on a second claim (proven red
+with an injected duplicate). All 20 duplicates were adjudicated — the
+Rust-used name kept, evidence text merged into the surviving entry — leaving
+559 injective entries.
+
+**Lesson.** *A naming ledger must be injective per member and a gate must
+enforce it.* Every duplicate is a fork in the road: half the port walks one
+name, half the other, and the two halves stop finding each other — which is
+exactly how the G-16 duplicate owners were born. Add the duplicate-member
+check on day one, not after the ledger has grown by accretion.
+
+## G-16 — duplicate Rust owners for one original static (R4 splits the G-15 forks created)
+
+**Node discrepancy.** Four of the G-15 name forks had matured into real R4
+violations:
+
+* `c.j`/`c.o`/`c.v` (`int[][]`) each had TWO Rust fields — the live
+  `table_j`/`table_o`/`table_v` owners plus dormant
+  `projectiles`/`particles`/`active_spells` duplicates with zero code
+  references. Had the combat port started from the dormant trio, the build
+  writes and the projectile/particle/spell reads would have used
+  unsynchronized mirrors of one original static.
+* `c.b:([I)I` was transliterated TWICE — `occupancy_tile` (2 callers) and
+  `entity_combat_tile` (16 callers), byte-identical math — two audit surfaces
+  for one bytecode body.
+
+**Fix.** The dormant field trio deleted (their real roles folded into the
+`table_j`/`table_o`/`table_v` doc comments: after the build those rows ARE
+the live projectile/particle/spell records); `occupancy_tile` deleted and its
+callers redirected to `entity_combat_tile`; the `gamecanvas-static-owner`
+group re-locked without the ghosts.
+
+**Lesson.** *Every duplicate name becomes a duplicate owner eventually.*
+When a naming fork is found, don't just fix the ledger — grep the port for
+BOTH names, because each may have accreted its own field or function by the
+time the fork is noticed. The declaration-group inventory hashes are what
+made the ghosts visible as `rust_only` residue rather than silent spares.
+
+## G-17 — `menu_action` 23 vs 24: two `c.a(boolean)` OVERLOADS, one Rust callee
+
+**Node discrepancy.** The action dispatcher's SELL confirm (case 23) calls
+`c.a:(Z)V` — `give_transfer`, the sell/give commit — but the BUY confirm
+(case 24) calls `c.a:(Z)Z` — a completely different method (the
+container/shop take-or-buy commit, walking `container_contents` and paying
+via `add_gold`), whose boolean result is popped. CFR renders BOTH call sites
+as `c.a(true)`, and the port had merged them: `23 | 24 =>
+give_transfer(g, true)` — a BUY would have silently run the SELL commit.
+The ledger had no name for `c.a:(Z)Z` at all (it now carries
+`take_or_buy_container_item`); case 19's two `c.a(false)` sites are the same
+overload, caught in the canonical recovery.
+
+**Fix.** Case 24 split into its own loud boundary (the buy commit's
+subsystem — the case-19 shop arm that opens the box — is equally unported),
+with the regression test
+`menu_action_buy_confirm_is_a_loud_boundary_not_give_transfer`; the
+canonical Java calls `take_or_buy_container_item(true)` and the overload is
+named and evidenced in `symbols.toml`.
+
+**Lesson.** *Obfuscated overloads are invisible in decompiled source* — `a(Z)V`,
+`a(Z)Z`, and `a(Z)I` all print as `a(...)`, and a port that wires call sites
+from CFR text alone will conflate them. Resolve EVERY call site to its exact
+`invokestatic` descriptor before wiring it, and make the naming ledger carry
+one entry per (name, descriptor) — an unnamed sibling overload is a wiring
+bug waiting to happen. The same class as G-15's duplicate names, from the
+opposite direction: there one member had two names; here two members shared
+one.
+
+**The canonical-tree instance (same sweep):** eight input-controller call
+sites in the canonical `GameCanvas.java` invoked `rebuild_menu`
+(`HG.a:(I)V`, the menu-14 content builder) where the bytecode's ten `HG.a`
+call sites in `c` ALL resolve to `HG.a:(S)V` `build_menu_strings` —
+`current_menu_id` is a `short`, so the mis-named call still compiled by
+widening. Fixed to `build_menu_strings`; `menu_layout`'s recovery pinned the
+`f:(I)I` (case 21, `build_dialogue_menu`) vs `f:(I)V` (case 24,
+`build_item_detail_page`) split the same way. The canonical reconstruction
+is subject to the same descriptor discipline as the port.
+
+## G-18 — the stack-count separator is `"x "` — the port dropped the space
+
+**Node discrepancy.** Both stack-count prefixes — the inventory item row
+(`HG.a:(G,S,ZII)I`, constant `#461`) and the interaction tooltip
+(`c.c:(II)V`, constant `#793`) — append the two-character string `"x "`
+(x + SPACE): retail renders `5x Arrows`. The Rust used a bare `"x"` in both
+places (`5xArrows`). Invisible in javap's comment column (`// String x`
+prints identically for both pool entries — the trailing space is trimmed);
+only decoding the raw CONSTANT_Utf8 length disambiguates (`HG`'s pool holds
+BOTH `"x"` and `"x "`; the used one is `"x "`).
+
+**Fix.** Both format strings carry the space; regression test
+`probe_tooltip_stack_prefix_keeps_the_retail_space` locks the tooltip
+prefix.
+
+**Lesson.** *String constants must be verified from the raw constant pool,
+not from javap's echo* — javap and some decompilers trim or fold
+trailing/invisible characters, and a one-character text divergence is
+exactly the kind of drift a pixel diff of a font-rendered label will not
+catch either. When a class pool holds near-identical string constants,
+resolve the ldc INDEX, not the printed text.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

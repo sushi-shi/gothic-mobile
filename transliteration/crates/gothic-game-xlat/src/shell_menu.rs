@@ -1513,9 +1513,19 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 menu_back(g); // HG.n()
             }
         }
-        // cases 23/24 — the SELL confirm (the merchant value/quantity box OK): transfer the
-        // item and pay the player (`give_transfer(true)`, `c.a(true)`).
-        23 | 24 => crate::canvas::give_transfer(g, true), // c.a(true)
+        // case 23 — the SELL confirm (the merchant value/quantity box OK): transfer the
+        // item and pay the player (`give_transfer(true)`, `c.a:(Z)V`).
+        23 => crate::canvas::give_transfer(g, true), // c.a(true) — the (Z)V overload
+        // case 24 — the BUY confirm (the shop value/quantity box OK). Retail calls
+        // `c.a:(Z)Z` `take_or_buy_container_item(true)` — a DIFFERENT `c.a(boolean)`
+        // overload than case 23's give_transfer (`c.a:(Z)V`); the CFR renders both as
+        // `c.a(true)` and this port had wired 24 to give_transfer (finding G-17). The
+        // buy commit reaches the unported container/shop subsystem (its opener, the
+        // case-19 shop arm, is the same boundary), so 24 is a loud boundary until that
+        // subsystem is ported — never a silent wrong-callee.
+        24 => boundary!(
+            "menu_action 24: the BUY confirm — c.a:(Z)Z take_or_buy_container_item(true) (G-17), unported container/shop subsystem"
+        ),
         // case 25 — the GIVE-into-list confirm (`give_transfer(false)`, `c.a(false)`).
         25 => crate::canvas::give_transfer(g, false), // c.a(false)
         // case 26 — the stackable-DROP quantity confirm: DROP `spinner_value` (`c.O`) units at
@@ -1828,5 +1838,17 @@ mod tests {
         let mut g = Game::default();
         class_init_all(&mut g);
         menu_action(&mut g, 30, &gothic_jvm::VirtualClock::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "take_or_buy_container_item")]
+    fn menu_action_buy_confirm_is_a_loud_boundary_not_give_transfer() {
+        // G-17: retail case 24 calls c.a:(Z)Z take_or_buy_container_item(true), a
+        // DIFFERENT overload than case 23's give_transfer (c.a:(Z)V). Before the fix
+        // the port silently ran give_transfer here; the arm must be loud until the
+        // container/shop subsystem is ported.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        menu_action(&mut g, 24, &gothic_jvm::VirtualClock::new(0));
     }
 }

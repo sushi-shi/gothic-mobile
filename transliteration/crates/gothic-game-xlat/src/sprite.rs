@@ -124,9 +124,9 @@ pub fn init_sprite_atlas(g: &mut Game) {
         }
         i6 = i6.wrapping_add(1);
     }
-    schedule_preloads(g); // a(true, 0, 75)
-                          // The DataInputStream close is a no-op here (the cursor persists on Game so
-                          // the lazy loads reuse it); System.gc() is a no-op (single-threaded model).
+    load_flagged_sprites(g, true, 0, 75); // a(true, 0, 75)
+                                          // The DataInputStream close is a no-op here (the cursor persists on Game so
+                                          // the lazy loads reuse it); System.gc() is a no-op (single-threaded model).
 }
 
 /// The number of frames a model id resolves to. `f179b` (the scaled-variant
@@ -158,13 +158,63 @@ fn mark_sprite_request(g: &mut Game, i2: i32, i3: i32) {
     }
 }
 
-/// `c.a:(ZII)V` — `schedule_preloads`. Compact the requested sprites
-/// (`sprite_load_flags & 1`) to the front of the table, packing each sprite id
-/// into the high 16 bits, then insertion-sort them by their page id (the
-/// `sprite_meta` field-3 of each) so the loading screen fetches pages in stream
-/// order. Pure bookkeeping — no pixels. The `boolean`/`int,int` arguments select
-/// preload extent and are unused by the compaction/sort themselves.
-fn schedule_preloads(g: &mut Game) {
+/// `c.a:(ZII)V` — `load_flagged_sprites`. The staged sprite load: compact + sort
+/// the requests ([`schedule_preloads`]), ensure the `/i` index is open (`c.h`),
+/// load every flagged frame of every requested sprite in page order
+/// ([`load_sprite_frame`], `c.c(II)Z`) — stepping the load bar across
+/// `[from, to)` when `bl` — then close the index (`c.N`) and clear every
+/// request flag. Retires the `build_render_progress` no-op collapse: the live
+/// build now loads the marked pages exactly as retail does, which is what lets
+/// the tile/entity painters keep retail's `a[s][n4]` crash surface (G-13).
+pub fn load_flagged_sprites(g: &mut Game, bl: bool, from: i32, to: i32) {
+    let count = schedule_preloads(g); // the compaction + page-order sort (n7)
+    ensure_sprite_index_open(g); // c.h()
+    let mut done = 0i32; // n8
+    for i in 0..count {
+        let packed = g.canvas.sprite_load_flags[i as usize]; // j[n5]
+        let page = ishr(packed & (-65536), 16); // (j[n5] & 0xFFFF0000) >> 16
+        if bl {
+            // b.f96a = (n2 - n) * n8 / n7 + n;
+            g.level_load_task.progress_percent =
+                java_div(to.wrapping_sub(from).wrapping_mul(done), count)
+                    .expect("count > 0 inside the loop")
+                    .wrapping_add(from);
+        }
+        for bit in 0..15 {
+            // if ((j[n5] & 1 << 1 + n3) == 0) continue; c.c(n4, n3);
+            if packed & 1i32.wrapping_shl((1 + bit) as u32) == 0 {
+                continue;
+            }
+            load_sprite_frame(g, page, bit);
+        }
+        done = done.wrapping_add(1);
+    }
+    close_sprite_index(g); // c.N()
+    for i in 0..SPRITE_SLOTS {
+        g.canvas.sprite_load_flags[i] = 0;
+    }
+}
+
+/// `c.h:()V` — ensure the `/i` sprite index is open: a no-op when the stream
+/// exists, else the reopen (`c.u`).
+fn ensure_sprite_index_open(g: &mut Game) {
+    if g.canvas.sprite_index_stream.is_some() {
+        return;
+    }
+    reopen_sprite_index(g);
+}
+
+/// `c.N:()V` — close the `/i` sprite index and null the handle (the close
+/// failure is swallowed; the finally always nulls).
+fn close_sprite_index(g: &mut Game) {
+    g.canvas.sprite_index_stream = None;
+}
+
+/// The compaction + page-order insertion sort half of `c.a:(ZII)V`: compact the
+/// requested sprites (`sprite_load_flags & 1`) to the front, packing each sprite
+/// id into the high 16 bits, then sort the run by page id (`sprite_meta` field 3)
+/// so the loader fetches pages in stream order. Returns the run length (`n7`).
+fn schedule_preloads(g: &mut Game) -> i32 {
     let flags = &mut g.canvas.sprite_load_flags;
     let mut i4 = 0i32;
     let mut i6 = 0i32;
@@ -202,6 +252,7 @@ fn schedule_preloads(g: &mut Game) {
             }
         }
     }
+    i4
 }
 
 /// `c.b:(II)Z` — `read_packed_sprite`. Forward-seek the packed `/i` cursor to the
@@ -660,33 +711,36 @@ fn draw_sprite(
     i9: i32,
 ) {
     let i10 = frame.wrapping_mul(7); // i6 * 7
-    let regions = match g
-        .canvas
-        .sprite_regions
-        .get(sprite as usize)
-        .and_then(|r| r.as_ref())
-    {
+                                     // The EXACT Java guard ladder, in bytecode order (crosswalk finding G-13 —
+                                     // the port had coalesced it into safe gets, silently no-opping three states
+                                     // retail CRASHES on). Empty tables model the pre-init Java nulls.
+    if g.canvas.sprite_regions.is_empty() {
+        return; // if (c == null) return;
+    }
+    if g.canvas.sprite_meta.is_empty() {
+        return; // if (b == null) return;
+    }
+    // if (b[n3*11+3] == -1) return; — the saload runs BEFORE the bounds check:
+    // an out-of-range sprite id panics exactly as retail's AIOOBE.
+    if g.canvas.sprite_meta[(sprite.wrapping_mul(11).wrapping_add(3)) as usize] == -1 {
+        return;
+    }
+    if sprite < 0 || sprite >= g.canvas.sprite_regions.len() as i32 {
+        return; // if (n3 < 0 || n3 >= c.length) return;
+    }
+    let regions = match g.canvas.sprite_regions[sprite as usize].as_ref() {
         Some(r) => r,
-        None => return, // f176c[i4] == null (or i4 out of range)
+        None => return, // if (c[n3] == null) return;
     };
-    // Guard: valid page, in-range frame stride, and a decoded page image.
-    let page_id = g
-        .canvas
-        .sprite_meta
-        .get((sprite.wrapping_mul(11).wrapping_add(3)) as usize);
-    let has_image = g
-        .canvas
-        .sprite_frames
-        .get(sprite as usize)
-        .and_then(|row| row.as_ref())
-        .and_then(|row| row.first())
-        .map(|slot| slot.is_some())
-        .unwrap_or(false);
-    if page_id.copied() == Some(-1)
-        || sprite < 0
-        || i10 < 0
-        || i10 >= regions.len() as i32
-        || !has_image
+    if i10 < 0 || i10 >= regions.len() as i32 {
+        return; // if (n9 < 0 || n9 >= c[n3].length) return;
+    }
+    // if (a[n3][0] == null) return; — a missing/short frames row is retail's
+    // uncaught NPE/AIOOBE, modeled as the panic it is.
+    if g.canvas.sprite_frames[sprite as usize]
+        .as_ref()
+        .expect("Java NPE: null sprite_frames row (a[n3])")[0]
+        .is_none()
     {
         return;
     }
@@ -877,8 +931,23 @@ fn draw_sprite(
                 rev_v: true,
             },
         ),
-        // The Java switch has no other cases; an unknown transform paints nothing.
-        _ => return,
+        // The Java tableswitch's DEFAULT falls through to the draw tail with the
+        // offsets and manipulation still 0 (crosswalk finding G-14): an unknown
+        // transform CLIPS at the common destination and draws the atlas with NO
+        // source offset — retail paints the atlas's top-left corner through the
+        // frame-sized clip; it does not paint nothing.
+        _ => (
+            x.wrapping_add(off_x),
+            y.wrapping_add(off_y),
+            0,
+            0,
+            frame_w,
+            frame_h,
+            Xform::Flip {
+                flip_h: false,
+                flip_v: false,
+            },
+        ),
     };
 
     // Save the clip, blit the atlas under a clip that exposes only the frame's

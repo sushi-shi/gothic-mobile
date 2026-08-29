@@ -1075,7 +1075,21 @@ fn blit_tile_oriented(
                 rev_v: true,
             },
         ),
-        _ => return, // the Java switch has no other cases.
+        // The orientation nibble is FOUR bits (0..15) and the Java tableswitch
+        // has NO returning default: 8..15 fall through with the offsets and
+        // manipulation still 0 and the tail STILL DRAWS the page corner through
+        // the tile-sized clip (crosswalk finding G-14, the tile twin — and this
+        // one is reachable from real map data).
+        _ => (
+            0,
+            0,
+            tw,
+            th,
+            TileXform::Flip {
+                flip_h: false,
+                flip_v: false,
+            },
+        ),
     };
     let (cx, cy, cw, ch) = (
         gfx.clip_x(),
@@ -1125,6 +1139,23 @@ pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32)
     };
     // n4 = a.b (the animated page column, a.f56b) when the page's meta-4 == 5.
     let n4 = if sm(g, s, 4) == 5 { A_F56B } else { 0 };
+    // if (a[s][n4] == null) return; — checked HERE, before any coordinate math
+    // (crosswalk finding G-13 family: the port resolved the page late through
+    // safe gets, so a null page with out-of-range coordinates panicked on the
+    // tile read where retail returns, and an out-of-range page index painted
+    // nothing where retail crashes). An out-of-range `s` / a short row is the
+    // faithful AIOOBE panic; a NULL slot returns. RECORDED COMPENSATION: a
+    // still-absent row (`a[s]` null) also returns — retail never reaches that
+    // state here because the map loader's mark+load pass creates the row, and
+    // that marking still lives in unported loader arms; retail's own reaction
+    // would be the NPE crash.
+    let page = match g.canvas.sprite_frames[s as usize].as_ref() {
+        Some(row) => match row[n4 as usize].as_ref() {
+            Some(img) => img,
+            None => return,
+        },
+        None => return,
+    };
     let tw = g.world.tile_w; // a.i
     let th = g.world.tile_h; // a.p
     let n5 = col.wrapping_mul(tw).wrapping_sub(g.canvas.camera_x); // n * a.i - q
@@ -1141,20 +1172,7 @@ pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32)
     let n8 = java_rem(java_div(by, s2).unwrap(), s3)
         .unwrap()
         .wrapping_mul(th); // by / s2 % s3 * a.p  (src y)
-                           // a[s][n4] — the decoded page image (None ⇒ unloaded; Java would NPE, the game
-                           // guarantees it loaded before this runs; guarded, not painted).
-    let page = match g
-        .canvas
-        .sprite_frames
-        .get(s as usize)
-        .and_then(|r| r.as_ref())
-        .and_then(|r| r.get(n4 as usize))
-        .and_then(|slot| slot.as_ref())
-    {
-        Some(img) => img,
-        None => return,
-    };
-    // clipRect(n5, n6, …); drawImage(page, n5 + n16, n6 + n17, TOP|LEFT, manip).
+                           // clipRect(n5, n6, …); drawImage(page, n5 + n16, n6 + n17, TOP|LEFT, manip).
     blit_tile_oriented(gfx, page, n5, n6, n7, n8, tw, th, by2);
 }
 

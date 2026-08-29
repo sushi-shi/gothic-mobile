@@ -72,7 +72,10 @@ fn game_with_sprite() -> Game {
         OFF_Y,
     ])];
     g.canvas.sprite_frames = vec![Some(vec![Some(reference_atlas())])];
-    // `sprite_meta` left empty: the page-id guard reads `None`, never `-1`.
+    // A real 11-short meta row (page id at [3] = 0, not -1): the faithful G-13
+    // guard ladder treats an EMPTY meta table as Java's null `b` and paints
+    // nothing, so the harness must model the initialized atlas state.
+    g.canvas.sprite_meta = vec![0i16; 11];
     g
 }
 
@@ -414,4 +417,66 @@ fn red_proof_a_perturbed_cell_breaks_the_tile_rotation_gate() {
         rot, expected,
         "red-proof: a perturbed expected cell must break the tile rotation gate"
     );
+}
+
+// --- CROSSWALK REGRESSIONS (findings G-13/G-14, docs/CROSSWALK_FINDINGS.md) -----
+
+/// G-14: the Java transform tableswitch has NO returning default — an unknown
+/// transform falls to the draw tail with zero offsets and manipulation 0, so
+/// retail paints the ATLAS'S TOP-LEFT CORNER through the frame-sized clip at the
+/// common destination. The port previously painted nothing.
+#[test]
+fn unknown_transform_paints_the_atlas_corner_like_retail() {
+    let img = blit(9); // outside 0..7
+    let (bx, by, bw, bh) = painted_bbox(&img);
+    assert_eq!(
+        (bx, by),
+        (PLACE_X + OFF_X as i32, PLACE_Y + OFF_Y as i32),
+        "the default paints at the common destination (x+off, y+off)"
+    );
+    assert_eq!((bw, bh), (FRAME_W, FRAME_H), "clipped to the frame extent");
+    // With zero source offset the clip window shows atlas pixels (0,0)..(w,h):
+    // the coordinate-encoding atlas puts (ax+1, ay+1) in G/B.
+    for c in 0..FRAME_W {
+        for r in 0..FRAME_H {
+            let px = img.get(bx + c, by + r).unwrap();
+            assert_eq!(
+                px,
+                0xFF00_0000 | (((c as u32) + 1) << 8) | ((r as u32) + 1),
+                "atlas corner pixel ({c},{r})"
+            );
+        }
+    }
+}
+
+/// G-13: the guard ladder reads `sprite_meta[sprite*11+3]` BEFORE the bounds
+/// check — an out-of-range sprite id is retail's uncaught AIOOBE, a crash, not
+/// a silent no-op.
+#[test]
+#[should_panic]
+fn out_of_range_sprite_id_crashes_like_retail() {
+    let g = game_with_sprite(); // meta holds exactly one 11-short row
+    let mut target = Image::create_mutable(TARGET, TARGET);
+    target.pixels_mut().fill(SENTINEL);
+    let mut gfx = Graphics::new(&mut target);
+    // Sprite 5: 5*11+3 = 58, far past the one meta row -> the faithful panic.
+    draw_sprite_frame_t(&g, &mut gfx, PLACE_X, PLACE_Y, 5, 0, 0, 0);
+}
+
+/// G-13 companion: the PRE-INIT state (all tables empty = Java null) still
+/// paints nothing and does not crash — the first two guards return.
+#[test]
+fn uninitialized_atlas_paints_nothing() {
+    let g = Game::default();
+    let mut target = Image::create_mutable(TARGET, TARGET);
+    target.pixels_mut().fill(SENTINEL);
+    {
+        let mut gfx = Graphics::new(&mut target);
+        draw_sprite_frame_t(&g, &mut gfx, PLACE_X, PLACE_Y, 0, 0, 0, 0);
+    }
+    for y in 0..TARGET {
+        for x in 0..TARGET {
+            assert_eq!(target.get(x, y), Some(SENTINEL));
+        }
+    }
 }

@@ -315,18 +315,24 @@ def java_asts(source_dir: Path = CANONICAL) -> dict[tuple[str, str], AstEvidence
     if cached is not None:
         return cached
     sources = sorted(source_dir.glob("*.java"))
+    # Run the JDK tools with cwd under git-ignored _temp/ so any argfile the
+    # launcher drops (javac.<timestamp>.args) never lands in the repo root.
+    scratch = ROOT / "_temp"
+    scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="gothic-java-ast-") as directory:
         subprocess.run(
             ["javac", "-d", directory, str(JAVA_DUMPER)],
             check=True,
             capture_output=True,
             text=True,
+            cwd=scratch,
         )
         output = subprocess.run(
             ["java", "-cp", directory, "JavaAstAuditDump", *map(str, sources)],
             check=True,
             capture_output=True,
             text=True,
+            cwd=scratch,
         ).stdout
     result: dict[tuple[str, str], AstEvidence] = {}
     for line in output.splitlines():
