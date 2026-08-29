@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 420
-semantic_reviewed_body_count = 420
+reviewed_body_count = 421
+semantic_reviewed_body_count = 421
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -115,6 +115,24 @@ rust_node_counts = [103]
 operation = [{ semantic = "for slots 3 and 2: when the slot store opens, read its 8-byte timestamp into save_time_slot3/save_time_slot2 inside a swallowing try/catch, nulling the four serialization handles either way", java_node_ranges = [[0, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 102 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:load_save_times", ast_sha256 = "00284ae7bda2d32e5b44e407bce3e2563531b2fffe5854fedb9d65443dd92431" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "z"
+java_descriptor = "()V"
+java_item = "alloc_core_arrays()"
+original_code_sha256 = "326a077e2745ec6da314b3f95fc245eb2b34a2c7a4fa9a42a4384a9b549a9424"
+java_ast_sha256 = "9e5c1fc1def649e4f96dc3e6f7a91fe4b9090fe5ba2cecad8823494bbd31c2c3"
+classification = "adapted"
+reason = "The New-Game character reset (c.z, menu_action case 1's first half), reviewed against the bytecode: player_state = new int[55]; inventory = new int[6][15][] then the 15-iteration loop filling each category row to the widths 9/9/7/8/6/6; progress_mask_D = new int[23]; quest_table = new int[19][4] (c.s:[[I, distinct from enemies_killed_mask c.s:[I); then null the eight per-level bitmask tables (n/o, enemies_killed_mask, k/t/m/j/p). Adaptations: A-1 the eight nulls become empty Vecs and the inventory jagged fill is the Rust `widths.iter().map(|wd| vec![vec![0;wd];15]).collect()` (same 6x15x[width] result); progress_mask_D carries the N-1 rename to the Rust progress_mask_d owner."
+semantic_status = "crosswalked"
+java_node_count = 132
+rust_node_counts = [107]
+operation = [{ semantic = "reallocate the player record, the six-category inventory at its per-category widths, the progress and quest tables, and null the eight per-level bitmask tables", java_node_ranges = [[0, 131]], rust_node_ranges = [{ target = 0, start = 0, end = 106 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_core_arrays", ast_sha256 = "9113640255d1b2e17db5f427cd51596ce1f89920056fcd77da5f2636e56a20da" },
 ]
 
 # ===========================================================================

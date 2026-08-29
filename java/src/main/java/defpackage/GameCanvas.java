@@ -4331,9 +4331,35 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 "NOT YET RECOVERED: c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V");
     }
 
-    /** {@code c.z:()V} — {@code alloc_core_arrays}. NOT YET RECOVERED. */
+    /**
+     * {@code c.z:()V} — {@code alloc_core_arrays}: the New-Game character reset (the
+     * first half of {@code menu_action} case 1). Reallocate the player record
+     * ({@code new int[55]}), the six-category inventory ({@code new int[6][15][]}, the
+     * per-category slot widths 9/9/7/8/6/6), the progress bitmask ({@code new int[23]}),
+     * and the quest/journal table ({@code new int[19][4]}), then null the eight per-level
+     * bitmask tables so the next map load reallocates them fresh.
+     */
     public static void alloc_core_arrays() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
+        player_state = new int[55];
+        inventory = new int[6][15][];
+        for (int i = 0; i < 15; i++) {
+            inventory[0][i] = new int[9];
+            inventory[1][i] = new int[9];
+            inventory[2][i] = new int[7];
+            inventory[3][i] = new int[8];
+            inventory[4][i] = new int[6];
+            inventory[5][i] = new int[6];
+        }
+        progress_mask_D = new int[23];
+        quest_table = new int[19][4];
+        level_bitmask_n = null;
+        level_bitmask_o = null;
+        enemies_killed_mask = null;
+        level_bitmask_k = null;
+        level_bitmask_t = null;
+        level_bitmask_m = null;
+        level_bitmask_j = null;
+        level_bitmask_p = null;
     }
 
     /**
