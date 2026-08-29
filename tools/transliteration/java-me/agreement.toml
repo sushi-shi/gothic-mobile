@@ -80,3 +80,18 @@ differing_pixels = 5809
 layer = "2d"
 verdict = "compared"
 differing_pixels = 6532
+
+[shots."06-help-menu/help-menu"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 6176
+
+[shots."06-help-menu/help-row"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 3245
+
+[shots."06-help-menu/help-topic"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 7768
