@@ -417,6 +417,133 @@ fn build_item_info_menu(g: &mut Game, i2: usize) {
     row[19] = 47;
 }
 
+/// `HG.i:(I)V` — `build_stats_page` (menu 23): rebuild the info line/value
+/// columns for the current stats page (`f28m`) — 0: gold/XP with the next level
+/// threshold (or the max-level line 63), learning points; 1: HP/MP current/max
+/// with the base-delta suffixes (against `w[54]`'s halves), the two `w[14]/w[15]`
+/// split stats; 2: the four melee/ranged skill pairs (`w[20..23]`), the equipped
+/// weapon's class routing `w[51]` into its skill's delta, and the `w[25]` split;
+/// 3: the kills header and the two `w[27]/w[28]` counters (indented).
+fn build_stats_page(g: &mut Game, _i2: usize) {
+    g.shell.info_value_cursor = -1; // f31b = -1
+    g.shell.screen_tabs_visible = true; // f27d = true
+    g.shell.info_lines.clear(); // f29a.removeAllElements()
+    g.shell.info_values.clear(); // f30b.removeAllElements()
+    let m = g.shell.stats_page;
+    let title = crate::shell_localization::localized_text(g, 51i32.wrapping_add(m));
+    g.shell.info_title = Some(title); // f26d = m9a(51 + m)
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+    match m {
+        0 => {
+            let l58 = crate::shell_localization::localized_text(g, 58);
+            let v = g.canvas.player_state[18].to_string();
+            append_info_lines(g, &l58, &v, false);
+            let l51 = crate::shell_localization::localized_text(g, 51);
+            let v = g.canvas.player_state[17].to_string();
+            append_info_lines(g, &l51, &v, false);
+            let i_f = crate::world::level_xp_threshold(g.canvas.player_state[18]); // c.f(w[18])
+            if i_f >= 0 {
+                let l66 = crate::shell_localization::localized_text(g, 66);
+                append_info_lines(g, &l66, &i_f.to_string(), false);
+            } else {
+                let l63 = crate::shell_localization::localized_text(g, 63);
+                append_info_lines(g, &l63, "", false);
+            }
+            let l57 = crate::shell_localization::localized_text(g, 57);
+            let v = g.canvas.player_state[19].to_string();
+            append_info_lines(g, &l57, &v, false);
+        }
+        1 => {
+            let w12 = g.canvas.player_state[12];
+            let w13 = g.canvas.player_state[13];
+            let w54 = g.canvas.player_state[54];
+            let hp = format!(
+                "{}/{}{}",
+                (w12 & 0xFFFF) as i16 as i32,
+                ((w12 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                format_signed_delta(
+                    ((w12 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                        - (w54 & 0xFFFF) as i16 as i32
+                )
+            );
+            let l55 = crate::shell_localization::localized_text(g, 55);
+            append_info_lines(g, &l55, &hp, false);
+            let mp = format!(
+                "{}/{}{}",
+                (w13 & 0xFFFF) as i16 as i32,
+                ((w13 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                format_signed_delta(
+                    ((w13 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                        - ((w54 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                )
+            );
+            let l61 = crate::shell_localization::localized_text(g, 61);
+            append_info_lines(g, &l61, &mp, false);
+            for (id, col) in [(33, 14), (34, 15)] {
+                let wv = g.canvas.player_state[col];
+                let line = format!(
+                    "{}{}",
+                    (wv & 0xFFFF) as i16 as i32,
+                    format_signed_delta(
+                        (wv & 0xFFFF) as i16 as i32
+                            - ((wv & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                    )
+                );
+                let label = crate::shell_localization::localized_text(g, id);
+                append_info_lines(g, &label, &line, false);
+            }
+        }
+        2 => {
+            let d = |v: i32| {
+                (v & 0xFFFF) as i16 as i32 - ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+            };
+            let mut i3 = d(g.canvas.player_state[20]);
+            let mut i4 = d(g.canvas.player_state[21]);
+            let mut i5 = d(g.canvas.player_state[22]);
+            let mut i6 = d(g.canvas.player_state[23]);
+            let wk = {
+                let eq = crate::npc::equipped_weapon(g); // c.a()
+                crate::npc::weapon_class(g, eq.as_deref()) // c.l(...)
+            };
+            match wk {
+                0 => i3 = i3.wrapping_add(g.canvas.player_state[51]),
+                1 => i4 = i4.wrapping_add(g.canvas.player_state[51]),
+                2 => i5 = i5.wrapping_add(g.canvas.player_state[51]),
+                3 => i6 = i6.wrapping_add(g.canvas.player_state[51]),
+                _ => {}
+            }
+            for (id, col, delta) in [(67, 20, i3), (72, 21, i4), (43, 22, i5), (44, 23, i6)] {
+                let base = (g.canvas.player_state[col] & 0xFFFF) as i16 as i32;
+                let line = format!("{}{}", base, format_signed_delta(delta));
+                let label = crate::shell_localization::localized_text(g, id);
+                append_info_lines(g, &label, &line, false);
+            }
+            let w25 = g.canvas.player_state[25];
+            let line = format!(
+                "{}{}",
+                (w25 & 0xFFFF) as i16 as i32,
+                format_signed_delta(
+                    (w25 & 0xFFFF) as i16 as i32
+                        - ((w25 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                )
+            );
+            let l46 = crate::shell_localization::localized_text(g, 46);
+            append_info_lines(g, &l46, &line, false);
+        }
+        3 => {
+            let l68 = crate::shell_localization::localized_text(g, 68);
+            append_info_lines(g, &l68, "", false);
+            let l47 = format!("  {}", crate::shell_localization::localized_text(g, 47));
+            let v = g.canvas.player_state[27].to_string();
+            append_info_lines(g, &l47, &v, false);
+            let l70 = format!("  {}", crate::shell_localization::localized_text(g, 70));
+            let v = g.canvas.player_state[28].to_string();
+            append_info_lines(g, &l70, &v, false);
+        }
+        _ => {}
+    }
+}
+
 /// `HG.k:(I)V` — `build_quest_menu` (menu 25): title the screen from the quest
 /// tab (`244 + (h - 1)`), set the header sprite 126 and the tabs visible, clear
 /// every quest's col-3 row cursor, count the tab's quests (col-0 low == the tab)
@@ -1080,7 +1207,7 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
         22 => build_entity_info_menu(g, s2 as usize), // n(s2)
         23 => {
             g.shell.menu_flags |= 8; // v |= 8
-            boundary!("menu_layout case 23: i content builder")
+            build_stats_page(g, s2 as usize); // i(s2)
         }
         24 => build_item_detail_page(g, s2 as i32), // f((int) s2)
         25 => {

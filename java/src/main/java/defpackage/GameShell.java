@@ -2689,9 +2689,189 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:()V");
     }
 
-    /** {@code HG.i:(I)V} — {@code build_stats_page}. NOT YET RECOVERED. */
+    /** {@code HG.b:(I)Ljava/lang/String;} — {@code format_signed_delta}: " (+N)" / " (N)". NOT YET RECOVERED. */
+    public static String format_signed_delta(int delta) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)Ljava/lang/String;");
+    }
+
+    /** {@code HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V} — {@code append_info_lines}. NOT YET RECOVERED. */
+    public static void append_info_lines(String label, String value, boolean highlight) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(SSZ)V");
+    }
+
+    /**
+     * {@code HG.i:(I)V} — {@code build_stats_page} (menu 23): rebuild the info
+     * line/value columns for the current stats page — 0: gold/XP/next-level (or
+     * max-level)/learning points; 1: HP/MP current/max with base-delta suffixes
+     * and the two split stats; 2: the four skill pairs with the equipped weapon's
+     * class routing {@code w[51]} into its skill, and the crit split; 3: the
+     * kills header and two counters.
+     */
     public static void build_stats_page(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:(I)V");
+        info_value_cursor = -1;
+        screen_tabs_visible = true;
+        info_lines.removeAllElements();
+        info_values.removeAllElements();
+        info_title = localized_text(51 + stats_page);
+        GameCanvas.screen_header_sprite = 126;
+        switch (stats_page) {
+            case 0: {
+                append_info_lines(
+                        localized_text(58),
+                        new StringBuffer().append("").append(GameCanvas.player_state[18]).toString(),
+                        false);
+                append_info_lines(
+                        localized_text(51),
+                        new StringBuffer().append("").append(GameCanvas.player_state[17]).toString(),
+                        false);
+                int threshold = GameCanvas.level_xp_threshold(GameCanvas.player_state[18]);
+                if (threshold >= 0) {
+                    append_info_lines(
+                            localized_text(66),
+                            new StringBuffer().append("").append(threshold).toString(),
+                            false);
+                } else {
+                    append_info_lines(localized_text(63), "", false);
+                }
+                append_info_lines(
+                        localized_text(57),
+                        new StringBuffer().append("").append(GameCanvas.player_state[19]).toString(),
+                        false);
+                break;
+            }
+            case 1: {
+                append_info_lines(
+                        localized_text(55),
+                        new StringBuffer()
+                                .append((int) (short) (GameCanvas.player_state[12] & 0xFFFF))
+                                .append("/")
+                                .append((int) (short) ((GameCanvas.player_state[12] & 0xFFFF0000) >> 16))
+                                .append(format_signed_delta(
+                                        (short) ((GameCanvas.player_state[12] & 0xFFFF0000) >> 16)
+                                                - (short) (GameCanvas.player_state[54] & 0xFFFF)))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(61),
+                        new StringBuffer()
+                                .append((int) (short) (GameCanvas.player_state[13] & 0xFFFF))
+                                .append("/")
+                                .append((int) (short) ((GameCanvas.player_state[13] & 0xFFFF0000) >> 16))
+                                .append(format_signed_delta(
+                                        (short) ((GameCanvas.player_state[13] & 0xFFFF0000) >> 16)
+                                                - (short) ((GameCanvas.player_state[54] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(33),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[14] & 0xFFFF))
+                                .append(format_signed_delta(
+                                        (short) (GameCanvas.player_state[14] & 0xFFFF)
+                                                - (short) ((GameCanvas.player_state[14] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(34),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[15] & 0xFFFF))
+                                .append(format_signed_delta(
+                                        (short) (GameCanvas.player_state[15] & 0xFFFF)
+                                                - (short) ((GameCanvas.player_state[15] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                break;
+            }
+            case 2: {
+                int melee =
+                        (short) (GameCanvas.player_state[20] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[20] & 0xFFFF0000) >> 16);
+                int ranged =
+                        (short) (GameCanvas.player_state[21] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[21] & 0xFFFF0000) >> 16);
+                int sneak =
+                        (short) (GameCanvas.player_state[22] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[22] & 0xFFFF0000) >> 16);
+                int lockpick =
+                        (short) (GameCanvas.player_state[23] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[23] & 0xFFFF0000) >> 16);
+                switch (GameCanvas.weapon_class(GameCanvas.equipped_weapon())) {
+                    case 0: {
+                        melee += GameCanvas.player_state[51];
+                        break;
+                    }
+                    case 1: {
+                        ranged += GameCanvas.player_state[51];
+                        break;
+                    }
+                    case 2: {
+                        sneak += GameCanvas.player_state[51];
+                        break;
+                    }
+                    case 3: {
+                        lockpick += GameCanvas.player_state[51];
+                        break;
+                    }
+                }
+                append_info_lines(
+                        localized_text(67),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[20] & 0xFFFF))
+                                .append(format_signed_delta(melee))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(72),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[21] & 0xFFFF))
+                                .append(format_signed_delta(ranged))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(43),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[22] & 0xFFFF))
+                                .append(format_signed_delta(sneak))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(44),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[23] & 0xFFFF))
+                                .append(format_signed_delta(lockpick))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(46),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[25] & 0xFFFF))
+                                .append(format_signed_delta(
+                                        (short) (GameCanvas.player_state[25] & 0xFFFF)
+                                                - (short) ((GameCanvas.player_state[25] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                break;
+            }
+            case 3: {
+                append_info_lines(localized_text(68), "", false);
+                append_info_lines(
+                        new StringBuffer().append("  ").append(localized_text(47)).toString(),
+                        new StringBuffer().append("").append(GameCanvas.player_state[27]).toString(),
+                        false);
+                append_info_lines(
+                        new StringBuffer().append("  ").append(localized_text(70)).toString(),
+                        new StringBuffer().append("").append(GameCanvas.player_state[28]).toString(),
+                        false);
+                break;
+            }
+        }
     }
 
     /**

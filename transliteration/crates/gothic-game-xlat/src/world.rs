@@ -3789,7 +3789,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm
 }
 
 /// `c.f:(I)I` — the XP threshold for level `i2` (`i2*i2*60`, or -1 past level 30).
-fn level_xp_threshold(i2: i32) -> i32 {
+pub(crate) fn level_xp_threshold(i2: i32) -> i32 {
     if i2 >= 30 {
         return -1;
     }
