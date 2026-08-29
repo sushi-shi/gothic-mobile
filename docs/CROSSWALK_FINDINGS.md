@@ -576,6 +576,24 @@ and surfaced five mismatches, each now a locked `rename` in its group:
 this comparison mechanically, because two names for one member is how R4
 splits (G-6) start.
 
+## N-2 — two behavioral placeholder names proven wrong by their consumers
+
+* `HG.h:I` was declared in the canonical as `settings_page_h` ("the settings
+  screen's page", low confidence). Its only writers/readers are
+  `build_quest_menu` (titles from `244 + (h - 1)`, filters `quest_table` col-0
+  low == h) and the menu-25 LEFT/RIGHT handler cycling it 1..2 — it is the
+  quest screen's ACTIVE/COMPLETED tab. Renamed `quest_tab` and given its
+  authoritative symbols.toml entry (it had none — the mislabel lived only in
+  the canonical).
+* `a.p:()V`/`a.b:()V` were doc-tagged "world path/nav builders" (behavioral,
+  low). Their bodies build the `c.Q` container stock (the merchant/chest
+  four-slot rolls and the chest-door tile sweeps) — named
+  `build_container_stock`/`build_door_stock` in batch 5/6.
+
+Lesson (extends G-23): a low-confidence behavioral name is a HYPOTHESIS —
+re-test it the moment a consumer is crosswalked, and promote or replace it in
+symbols.toml so the placeholder cannot ossify.
+
 ---
 
 ## Verified clean (crosswalked, no divergence — recorded so the review is durable)
