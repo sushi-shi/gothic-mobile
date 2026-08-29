@@ -5662,6 +5662,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return v >= lo && v < hi;
     }
 
+    /** {@code c.r:([I)I} — {@code vec_magnitude}: the overflow-guarded vector length. NOT YET RECOVERED. */
+    public static int vec_magnitude(int[] v) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:([I)I");
+    }
+
     /** {@code c.a:([II[I)V} — {@code normalize_step}: the clamped speed-length step along a delta. NOT YET RECOVERED. */
     public static void normalize_step(int[] delta, int speed, int[] out) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([II[I)V");
@@ -7344,9 +7349,93 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 && World.has_clear_shot(player_state, npc_entities[target]);
     }
 
-    /** {@code c.j:(I)V} — the spell/ranged cast dispatch (behavioral name). NOT YET RECOVERED. */
+    /** {@code c.a:()I} — {@code find_free_spell_slot}: the first inactive table_v slot, else -1. */
+    public static int find_free_spell_slot() {
+        for (int i = 0; i < table_v.length; ++i) {
+            if (table_v[i][6] == -1) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@code c.j:(I)V} — {@code cast_spell}: a mid-cast fire CANCELS (the sim
+     * unfreezes, the key edges reset); else a free slot arms the cast — the
+     * mana gate, the target resolve (self / the locked creature / the
+     * facing-offset point), the col-6 pack [def | 1 | 0 | 2], the silent-cast
+     * sound, the frame meter, the caster position, and the sim freeze.
+     */
     public static void cast_spell(int spell) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(I)V");
+        if (sim_frozen) {
+            sim_frozen = false;
+            reset_key_release_state();
+            clear_action_state();
+            return;
+        }
+        int slot = find_free_spell_slot();
+        if (slot >= 0) {
+            int def = inventory[4][spell][4];
+            int[] row = def_u[def];
+            if (row[4] * (short) ((player_state[13] & 0xFFFF0000) >> 16) / 100
+                    > (short) (player_state[13] & 0xFFFF)) {
+                return;
+            }
+            if ((short) ((row[6] & 0xFFFF0000) >> 16) <= 0) {
+                if ((short) (row[6] & 0xFFFF) != 0) {
+                    if (combat_target < 0) {
+                        spell_targets[slot] = null;
+                        int reach = row[7] * 4096 / 10;
+                        switch (player_state[30]) {
+                            case 0: {
+                                table_v[slot][9] = player_state[4];
+                                table_v[slot][10] = player_state[5] - reach;
+                                break;
+                            }
+                            case 1: {
+                                table_v[slot][9] = player_state[4] + reach;
+                                table_v[slot][10] = player_state[5];
+                                break;
+                            }
+                            case 2: {
+                                table_v[slot][9] = player_state[4];
+                                table_v[slot][10] = player_state[5] + reach;
+                                break;
+                            }
+                            case 3: {
+                                table_v[slot][9] = player_state[4] - reach;
+                                table_v[slot][10] = player_state[5];
+                                break;
+                            }
+                        }
+                    } else {
+                        spell_targets[slot] = npc_entities[combat_target];
+                    }
+                } else {
+                    spell_targets[slot] = player_state;
+                }
+            } else {
+                spell_targets[slot] = null;
+            }
+            table_v[slot][6] = table_v[slot][6] & -256;
+            table_v[slot][6] = table_v[slot][6] | (byte) def & 0xFF;
+            table_v[slot][6] = table_v[slot][6] & -65281;
+            table_v[slot][6] = table_v[slot][6] | 0x100;
+            table_v[slot][6] = table_v[slot][6] & -16711681;
+            table_v[slot][6] = table_v[slot][6] | 0;
+            table_v[slot][6] = table_v[slot][6] & 0xFFFFFF;
+            table_v[slot][6] = table_v[slot][6] | 0x2000000;
+            if (row[5] == -1 && !sim_frozen) {
+                GameShell.request_sound(row[9]);
+            }
+            table_v[slot][7] = 0;
+            table_v[slot][8] = 655360;
+            table_v[slot][4] = player_state[4];
+            table_v[slot][5] = player_state[5];
+            sim_frozen = true;
+            reset_key_release_state();
+            clear_action_state();
+        }
     }
 
     /**
@@ -7555,9 +7644,512 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.p:()V} — {@code update_spells}. NOT YET RECOVERED. */
+    /**
+     * {@code c.p:()V} — {@code update_spells}: the four-phase spell machine per
+     * active slot — 0 CASTS (the range gate with the mana refund, the timer
+     * with the 12+facing pose, the commit: the AoE burst-point seed, the
+     * flyer's 8+facing release into phase 2, the instant/charge applies),
+     * 3 CHANNELS (the 10-step meter with the repeated apply), 2 FLIES the
+     * bolt, 4 EXPIRES through the frame advance.
+     */
     public static void update_spells() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
+        for (int i = 0; i < table_v.length; ++i) {
+            if (table_v[i][6] == -1) {
+                continue;
+            }
+            int[] row = def_u[(byte) (table_v[i][6] & 0xFF)];
+            int mana = row[4] * (short) ((player_state[13] & 0xFFFF0000) >> 16) / 100;
+            if (mana < 1) {
+                mana = 1;
+            }
+            if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 0) {
+                if ((short) (row[6] & 0xFFFF) == 0
+                        || combat_target < 0
+                        || World.reachable_within(
+                                player_state, npc_entities[combat_target], row[7] * 4096 / 10)) {
+                    byte charge = (byte) ((table_v[i][6] >> 8) & 0xFF);
+                    int duration = row[5];
+                    byte timer = (byte) ((table_v[i][6] >> 24) & 0xFF);
+                    if (timer >= 0 && sim_frozen) {
+                        if (combat_target != -1) {
+                            player_state[30] = facing(
+                                    npc_entities[combat_target][4] - player_state[4],
+                                    npc_entities[combat_target][5] - player_state[5]);
+                            set_anim(player_state, 12 + player_state[30]);
+                        }
+                        int next = timer - 1;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | (byte) next << 24 & 0xFF000000;
+                    } else if ((short) (player_state[13] & 0xFFFF) - mana < 0 || !sim_frozen) {
+                        if ((short) ((row[6] & 0xFFFF0000) >> 16) > 0) {
+                            if ((short) (row[6] & 0xFFFF) == 0) {
+                                table_v[i][0] = (short) (player_state[0] & 0xFFFF) & 0xFFFF
+                                        | (short) ((player_state[0] & 0xFFFF0000) >> 16) << 16
+                                                & 0xFFFF0000;
+                                table_v[i][4] = player_state[4];
+                                table_v[i][5] = player_state[5];
+                                table_v[i][9] = player_state[4];
+                                table_v[i][10] = player_state[5];
+                            } else if (combat_target < 0 || spell_targets[i] != null) {
+                                table_v[i][4] = player_state[4];
+                                table_v[i][5] = player_state[5];
+                                table_v[i][9] = player_state[4];
+                                table_v[i][10] = player_state[5];
+                            } else {
+                                table_v[i][0] = (short) (npc_entities[combat_target][0] & 0xFFFF)
+                                                & 0xFFFF
+                                        | (short) ((npc_entities[combat_target][0] & 0xFFFF0000)
+                                                        >> 16)
+                                                << 16 & 0xFFFF0000;
+                                table_v[i][4] = npc_entities[combat_target][4];
+                                table_v[i][5] = npc_entities[combat_target][5];
+                                table_v[i][9] = npc_entities[combat_target][4];
+                                table_v[i][10] = npc_entities[combat_target][5];
+                            }
+                        }
+                        if (duration != -1) {
+                            apply_stat_delta(1, -mana, true, false, player_state);
+                            set_anim(player_state, 8 + player_state[30]);
+                            table_v[i][6] = table_v[i][6] & -16711681;
+                            table_v[i][6] = table_v[i][6] | 0x20000;
+                            GameShell.request_sound(row[9]);
+                            World.place_entity(
+                                    table_v[i],
+                                    (short) (player_state[0] & 0xFFFF),
+                                    (short) ((player_state[0] & 0xFFFF0000) >> 16));
+                        } else {
+                            table_v[i][6] = -1;
+                            set_anim(player_state, 0 + player_state[30]);
+                        }
+                        sim_frozen = false;
+                        attack_cooldown = 10;
+                    } else if (duration != -1) {
+                        apply_stat_delta(1, -mana, true, false, player_state);
+                        table_v[i][6] = table_v[i][6] & -65281;
+                        table_v[i][6] = table_v[i][6] | (byte) (charge + 1) << 8 & 0xFF00;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | 0x2000000;
+                    } else if (apply_spell_effect(i, charge, spell_targets[i])) {
+                        charge = 0;
+                        apply_stat_delta(1, -mana, true, false, player_state);
+                        table_v[i][6] = table_v[i][6] & -65281;
+                        table_v[i][6] = table_v[i][6] | (byte) (charge + 1) << 8 & 0xFF00;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | 0x2000000;
+                    } else {
+                        apply_stat_delta(1, -mana, true, false, player_state);
+                        attack_cooldown = 10;
+                        table_v[i][6] = -1;
+                        sim_frozen = false;
+                    }
+                } else {
+                    apply_stat_delta(
+                            1,
+                            mana * ((byte) ((table_v[i][6] >> 8) & 0xFF) - 1),
+                            true,
+                            false,
+                            player_state);
+                    table_v[i][6] = -1;
+                    sim_frozen = false;
+                }
+            } else if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 3) {
+                byte charge = (byte) ((table_v[i][6] >> 8) & 0xFF);
+                int duration = row[5];
+                int total = row[3] > 0 ? duration * (charge >> 1) : duration * charge;
+                if (total <= 0) {
+                    table_v[i][6] = table_v[i][6] & -16711681;
+                    table_v[i][6] = table_v[i][6] | 0x40000;
+                } else {
+                    byte timer = (byte) ((table_v[i][6] >> 24) & 0xFF);
+                    if (timer < 0) {
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | 0xA000000;
+                        apply_spell_effect(i, charge, spell_targets[i]);
+                        table_v[i][7] = table_v[i][7] + 10;
+                        if (table_v[i][7] >= total * mana) {
+                            if (row[8] == 3) {
+                                apply_spell_effect(i, charge, spell_targets[i]);
+                            }
+                            table_v[i][6] = table_v[i][6] & -16711681;
+                            table_v[i][6] = table_v[i][6] | 0x40000;
+                        }
+                    } else {
+                        int next = timer - 1;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | (byte) next << 24 & 0xFF000000;
+                    }
+                    advance_spell_frame(i, true);
+                }
+            } else if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 2) {
+                if (!fly_spell_bolt(i)) {
+                    table_v[i][6] = table_v[i][6] & -16711681;
+                    table_v[i][6] = table_v[i][6] | 0x30000;
+                    table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                    table_v[i][6] = table_v[i][6] | 0xA000000;
+                    apply_spell_effect(i, (byte) ((table_v[i][6] >> 8) & 0xFF), spell_targets[i]);
+                }
+            } else if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 4 && !advance_spell_frame(i, false)) {
+                table_v[i][6] = -1;
+                World.place_entity(table_v[i], -1, -1);
+            }
+        }
+    }
+
+    /**
+     * {@code c.a:(IZ)Z} — {@code advance_spell_frame}: step the col-8 frame
+     * counter toward its cap; at the cap, wrap when looping else report false.
+     */
+    public static boolean advance_spell_frame(int i, boolean loop) {
+        int next = (short) (table_v[i][8] & 0xFFFF) + 1;
+        if (next >= (short) ((table_v[i][8] & 0xFFFF0000) >> 16)) {
+            if (!loop) {
+                return false;
+            }
+            next = 0;
+        }
+        table_v[i][8] = table_v[i][8] & 0xFFFF0000;
+        table_v[i][8] = table_v[i][8] | (short) next & 0xFFFF;
+        return true;
+    }
+
+    /**
+     * {@code c.a:(II[I)Z} — {@code apply_spell_effect}: the spell's per-target
+     * application — the visual spawn, then the def_u col-8 kind switch (0 heal /
+     * 1 direct damage with the retaliation link / 2 the DoT arm / 3 the sleep
+     * meter) over the target-mode gates; a radius spell recurses over the AoE
+     * box scan (the self arm first for classes 0/2).
+     */
+    public static boolean apply_spell_effect(int i, int charge, int[] target) {
+        int[] row = def_u[(byte) (table_v[i][6] & 0xFF)];
+        int duration = row[5];
+        int radius = (short) ((row[6] & 0xFFFF0000) >> 16) * 4096;
+        short cls = (short) (row[6] & 0xFFFF);
+        int mana = row[4] * (short) ((player_state[13] & 0xFFFF0000) >> 16) / 100;
+        if (mana < 1) {
+            mana = 1;
+        }
+        if (target != null) {
+            spawn_spell_visual(i, target);
+        }
+        if ((short) ((row[6] & 0xFFFF0000) >> 16) > 0 && target == null) {
+            if (cls == 0 || cls == 2) {
+                apply_spell_effect(i, charge, player_state);
+            }
+            spell_aoe_scratch[0] = table_v[i][9] - radius;
+            spell_aoe_scratch[2] = table_v[i][9] + radius;
+            spell_aoe_scratch[1] = table_v[i][10] - radius;
+            spell_aoe_scratch[3] = table_v[i][10] + radius;
+            int walk = World.scan_entities(spell_aoe_scratch, 32);
+            while (walk != -1) {
+                if ((World.entities[walk][13] & 2) == 0 && (World.entities[walk][3] & 0x10000) == 0) {
+                    apply_spell_effect(i, charge, World.entities[walk]);
+                }
+                walk = (short) ((World.entities[walk][1] & 0xFFFF0000) >> 16);
+            }
+            return true;
+        }
+        if (target == null) {
+            return false;
+        }
+        boolean self = (target[3] & 0x10) != 0 && (cls == 0 || cls == 2);
+        boolean creature = (target[3] & 0x20) != 0
+                && (cls == 2
+                        || cls == 1
+                                        && !entity_def_type_is_hostile(
+                                                (short) ((target[2] & 0xFFFF0000) >> 16))
+                        || cls == 4
+                                        && (entity_def_type_is_hostile(
+                                                        (short) ((target[2] & 0xFFFF0000) >> 16))
+                                                || (target[13] & 0x80) != 0)
+                        || cls == 3
+                                && !entity_def_type_is_hostile(
+                                        (short) ((target[2] & 0xFFFF0000) >> 16))
+                                && (target[13] & 0x80) == 0);
+        switch (row[8]) {
+            case 0: {
+                if (self) {
+                    if (duration < 0
+                            && (short) (player_state[12] & 0xFFFF)
+                                    == (short) ((player_state[12] & 0xFFFF0000) >> 16)) {
+                        return false;
+                    }
+                    apply_stat_delta(0, row[3] * charge * mana, true, false, player_state);
+                    return true;
+                }
+                if (!creature) {
+                    return true;
+                }
+                if (duration < 0
+                        && (short) (target[12] & 0xFFFF)
+                                == (short) ((target[12] & 0xFFFF0000) >> 16)) {
+                    return false;
+                }
+                apply_stat_delta(0, row[3] * charge * mana, true, false, target);
+                set_target_plate(combat_target);
+                return true;
+            }
+            case 1: {
+                int base = row[3] * mana;
+                int hit = (duration >= 0 ? base * (charge >> 1) : base * charge)
+                        - armor_by_type(4, target);
+                if (hit <= 0) {
+                    hit = 1;
+                }
+                if (self) {
+                    if (duration < 0 && (short) (player_state[12] & 0xFFFF) <= 0) {
+                        return false;
+                    }
+                    apply_stat_delta(0, -hit, true, false, player_state);
+                }
+                if (!creature) {
+                    return true;
+                }
+                if ((short) (target[20] & 0xFFFF) == -1 || (short) (target[26] & 0xFFFF) < 3) {
+                    short self_id = (short) (player_state[2] & 0xFFFF);
+                    target[20] = target[20] & 0xFFFF0000;
+                    target[20] = target[20] | self_id & 0xFFFF;
+                    target[22] = entity_combat_tile(player_state);
+                    target[26] = 10;
+                    if ((npc_defs[target[11]][13] & 0x80) != 0) {
+                        aggro_pack((short) ((target[2] & 0xFFFF0000) >> 16), true);
+                    }
+                }
+                apply_hp_damage(hit, target, player_state);
+                set_target_plate(combat_target);
+                return true;
+            }
+            case 2: {
+                if (creature && table_v[i][7] == 0 && npc_defs[target[11]][27] != 4) {
+                    target[13] = target[13] | 0x80;
+                    target[20] = -1;
+                    target[22] = entity_combat_tile(target);
+                    target[25] = duration * charge * mana * (100 - armor_by_type(4, target)) / 100;
+                }
+                if (target[25] > 0) {
+                    return true;
+                }
+                table_v[i][6] = table_v[i][6] & -16711681;
+                table_v[i][6] = table_v[i][6] | 0x40000;
+                return true;
+            }
+            case 3: {
+                if (!creature) {
+                    return true;
+                }
+                if (table_v[i][7] >= duration * charge * mana * (100 - armor_by_type(4, target)) / 100) {
+                    target[13] = target[13] & -9;
+                    set_anim(target, 0 + (short) (target[27] & 0xFFFF));
+                    table_v[i][6] = table_v[i][6] & -16711681;
+                    table_v[i][6] = table_v[i][6] | 0x40000;
+                    return true;
+                }
+                if (table_v[i][7] != 0 || npc_defs[target[11]][27] == 4) {
+                    return true;
+                }
+                target[13] = target[13] | 8;
+                set_anim(target, 16);
+                short self_id = (short) (player_state[2] & 0xFFFF);
+                target[20] = target[20] & 0xFFFF0000;
+                target[20] = target[20] | self_id & 0xFFFF;
+                if ((npc_defs[target[11]][13] & 0x80) == 0) {
+                    return true;
+                }
+                aggro_pack((short) ((target[2] & 0xFFFF0000) >> 16), true);
+                return true;
+            }
+            default: {
+                return true;
+            }
+        }
+    }
+
+    /** {@code c.H:[I} — {@code spell_aoe_scratch}: the AoE box (D6 scratch). */
+    public static int[] spell_aoe_scratch = new int[4];
+
+    /** {@code c.N:[I} — {@code spell_bolt_scratch}: the bolt's LOS landing point (D6 scratch). */
+    public static int[] spell_bolt_scratch = new int[2];
+
+    /**
+     * {@code c.h:(I)Z} — {@code fly_spell_bolt}: step the bolt 2048 toward its
+     * target point through the 4128-masked LOS walk; within 2048 it lands
+     * (false); off-map drops the target; a 0x20 blocker becomes the locked
+     * target.
+     */
+    public static boolean fly_spell_bolt(int i) {
+        int tx;
+        int ty;
+        int x = table_v[i][4];
+        int y = table_v[i][5];
+        if (spell_targets[i] != null) {
+            tx = spell_targets[i][4];
+            ty = spell_targets[i][5];
+        } else {
+            tx = table_v[i][9];
+            ty = table_v[i][10];
+        }
+        dist_scratch_y[0] = tx - x;
+        dist_scratch_y[1] = ty - y;
+        if (vec_magnitude(dist_scratch_y) <= 2048) {
+            return false;
+        }
+        normalize_step(dist_scratch_y, 2048, dist_scratch_q);
+        int hit = World.los_clear(
+                x, y, x + dist_scratch_q[0], y + dist_scratch_q[1], 4128, spell_bolt_scratch, true);
+        table_v[i][4] = spell_bolt_scratch[0];
+        table_v[i][5] = spell_bolt_scratch[1];
+        int cx = spell_bolt_scratch[0] >> 12;
+        if (spell_bolt_scratch[0] < 0) {
+            --cx;
+        }
+        int cy = spell_bolt_scratch[1] >> 12;
+        if (spell_bolt_scratch[1] < 0) {
+            --cy;
+        }
+        World.place_entity(table_v[i], cx, cy);
+        if (cx < 0 || cx >= World.tile_grid_width || cy < 0 || cy >= World.tile_grid_height) {
+            hit = -1;
+        }
+        if (hit == -2) {
+            spell_travel_visual(table_v[i]);
+            return true;
+        }
+        if (hit == -1) {
+            spell_targets[i] = null;
+            return false;
+        }
+        if ((World.entities[hit][3] & 0x20) != 0) {
+            spell_targets[i] = World.entities[hit];
+            return false;
+        }
+        spell_targets[i] = null;
+        return false;
+    }
+
+    /** {@code c.k:[I} — {@code spell_point_scratch}: the resolve point (D6 scratch). */
+    public static int[] spell_point_scratch = new int[2];
+
+    /** {@code c.x:[I} — {@code spell_direction_scratch}: the direction out (D6 scratch). */
+    public static int[] spell_direction_scratch = new int[2];
+
+    /** {@code c.P:[I} — {@code spell_travel_scratch}: the travel-visual direction (D6 scratch). */
+    public static int[] spell_travel_scratch = new int[2];
+
+    /** {@code c.b:[I} — {@code spell_dir_delta_scratch}: the direction delta (D6 scratch). */
+    public static int[] spell_dir_delta_scratch = new int[2];
+
+    /** {@code c.d:[I} — {@code spell_dir_point_scratch}: the direction target point (D6 scratch). */
+    public static int[] spell_dir_point_scratch = new int[2];
+
+    /**
+     * {@code c.a:(I[I[I)V} — {@code resolve_spell_point}: the target's point
+     * (+ the depth key + 1 as y) or the slot's stored burst point.
+     */
+    public static void resolve_spell_point(int i, int[] target, int[] out) {
+        if (target != null) {
+            World.entity_point(target, out);
+            out[1] = World.entity_depth_key(target) + 1;
+        } else {
+            out[0] = table_v[i][9];
+            out[1] = table_v[i][10];
+        }
+    }
+
+    /**
+     * {@code c.c:(I[I)V} — {@code spell_direction}: the 2048-normalized
+     * direction from the slot's position toward its target.
+     */
+    public static void spell_direction(int i, int[] out) {
+        if (spell_targets[i] != null) {
+            World.entity_point(spell_targets[i], spell_dir_point_scratch);
+        } else {
+            spell_dir_point_scratch[0] = table_v[i][9];
+            spell_dir_point_scratch[1] = table_v[i][10];
+        }
+        spell_dir_delta_scratch[0] = spell_dir_point_scratch[0] - table_v[i][4];
+        spell_dir_delta_scratch[1] = spell_dir_point_scratch[1] - table_v[i][5];
+        int mag = vec_magnitude(spell_dir_delta_scratch);
+        out[0] = spell_dir_delta_scratch[0] * 2048 / (mag + 1);
+        out[1] = spell_dir_delta_scratch[1] * 2048 / (mag + 1);
+    }
+
+    /**
+     * {@code c.a:(I[I)V} — {@code spawn_spell_visual}: the def_u col-0 name-id
+     * switch (448..460) into the eight effect spawners at the resolved point.
+     */
+    public static void spawn_spell_visual(int i, int[] target) {
+        int[] row = def_u[(byte) (table_v[i][6] & 0xFF)];
+        resolve_spell_point(i, target, spell_point_scratch);
+        short ref = -1;
+        if (target != null) {
+            ref = (short) (target[2] & 0xFFFF);
+        }
+        switch (row[0]) {
+            case 448: {
+                spawn_glow_effect(spell_point_scratch[0], spell_point_scratch[1], 4096, ref);
+                break;
+            }
+            case 450: {
+                spawn_ring_effect(spell_point_scratch[0], spell_point_scratch[1], ref);
+                break;
+            }
+            case 452: {
+                spell_direction(i, spell_direction_scratch);
+                spawn_burst_effect(
+                        table_v[i][4],
+                        table_v[i][5],
+                        4096,
+                        spell_direction_scratch[0],
+                        spell_direction_scratch[1],
+                        0);
+                break;
+            }
+            case 454: {
+                spawn_falling_effect(spell_point_scratch[0], spell_point_scratch[1]);
+                break;
+            }
+            case 456: {
+                spawn_heal_effect(spell_point_scratch[0], spell_point_scratch[1], ref);
+                break;
+            }
+            case 458: {
+                spell_direction(i, spell_direction_scratch);
+                spawn_flash_effect(
+                        table_v[i][4],
+                        table_v[i][5],
+                        4096,
+                        spell_direction_scratch[0],
+                        spell_direction_scratch[1],
+                        0);
+                break;
+            }
+            case 460: {
+                spawn_rising_effect(spell_point_scratch[0], spell_point_scratch[1], ref);
+                break;
+            }
+        }
+    }
+
+    /**
+     * {@code c.e:([I)V} — {@code spell_travel_visual}: the flying bolt's
+     * per-step direction refresh for the directed visuals (448/452/458).
+     */
+    public static void spell_travel_visual(int[] slot_row) {
+        int[] row = def_u[(byte) (slot_row[6] & 0xFF)];
+        short slot = (short) ((slot_row[2] & 0xFFFF0000) >> 16);
+        switch (row[0]) {
+            case 448: {
+                spell_direction(slot, spell_travel_scratch);
+                break;
+            }
+            case 452: {
+                spell_direction(slot, spell_travel_scratch);
+                break;
+            }
+            case 458: {
+                spell_direction(slot, spell_travel_scratch);
+                break;
+            }
+        }
     }
 
     /** {@code c.b:([I)I} — {@code entity_combat_tile}: the packed double-res combat tile. NOT YET RECOVERED. */
