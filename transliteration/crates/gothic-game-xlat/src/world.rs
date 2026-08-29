@@ -4056,6 +4056,7 @@ pub fn apply_stat_delta(n: i32, n2: i32, bl: bool, bl2: bool, arr: &mut [i32], g
 /// clock into the interpreter. The movement scans pass `bl = false`, so the clock is
 /// unused on this path, but the signature must carry it (the Java `c.Z` has no time
 /// source of its own; the clock models the transitive `System.currentTimeMillis`).
+#[allow(clippy::if_same_then_else)] // the ammo gate's two Java arms share a body
 pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     let mut z2 = false; // bl — the player moved this tick
     let mut z3 = false; // bl2 — a melee contact/swing is underway (skip the move + walk anim)
@@ -4260,14 +4261,51 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
             g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
         }
     }
-    // 4588 `if (c.a())` — the auto-target acquisition/validation arm. COLLAPSED
-    // (D41): the block maintains `combat_target` (ae) / `has_combat_target` (g) /
-    // `auto_target_suppressed` (m) through the unseen combat-target sub-methods
-    // `c.b()` (acquire), `c.Q()`, `c.b(ae)`/`c.p(ae)` (validate the link), `c.l()`
-    // (weapon type) — none of which are cleanly decompiled. The acquisition is
-    // deferred (no self-driven auto-target), so a moving/idle player animates but
-    // does not lock a target on its own; the fire path (below) attacks whatever
-    // `combat_target` already holds. Recorded boundary (m72a/m73b/m74b).
+    // 4588 `if (c.a())` — the AUTO-TARGET arm (batch 7, the D41 collapse RETIRED):
+    // the action-key manual cycle, the link validation, the attackability, the
+    // nearest-creature auto-acquire under the suppression rules, and the
+    // ammo-empty gate (bow 3 needs the w[53] HIGH arrows, crossbow 2 the LOW
+    // bolts). The gate off (a utility spell) clears the lock.
+    if crate::npc::auto_target_enabled(g) {
+        if g.canvas.move_intent_action {
+            crate::npc::acquire_action_target(g); // Q()
+            let ae2 = g.canvas.combat_target;
+            set_target_plate(g, ae2); // d(ae)
+        }
+        let t = g.canvas.combat_target;
+        if !crate::npc::validate_combat_target(g, t) {
+            g.canvas.combat_target = -1;
+            set_target_plate(g, -1);
+        }
+        let t = g.canvas.combat_target;
+        g.canvas.has_combat_target = crate::npc::target_attackable(g, t); // g = p(ae)
+        if (g.canvas.combat_target == -1 && !g.canvas.auto_target_suppressed)
+            || (!g.canvas.has_combat_target && g.canvas.move_intent_walk)
+        {
+            let acquired = crate::npc::acquire_combat_target(g); // b()
+            if acquired != -1 {
+                if g.canvas.move_intent_walk {
+                    g.canvas.auto_target_suppressed = false; // m = false
+                }
+                g.canvas.combat_target = acquired;
+                set_target_plate(g, acquired);
+                g.canvas.has_combat_target = true;
+            }
+        }
+        let weapon = crate::npc::equipped_weapon(g);
+        let weapon_kind = crate::npc::weapon_class(g, weapon.as_deref()); // l(a())
+        if weapon_kind == 3
+            && ((g.canvas.player_state[53] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 <= 0
+        {
+            g.canvas.has_combat_target = false;
+        } else if weapon_kind == 2 && (g.canvas.player_state[53] & 0xFFFF) as i16 as i32 <= 0 {
+            g.canvas.has_combat_target = false;
+        }
+    } else {
+        g.canvas.combat_target = -1;
+        g.canvas.has_combat_target = false;
+        set_target_plate(g, -1);
+    }
 
     // 4618: `--attack_cooldown` (`d`). Fully visible scalar.
     g.canvas.attack_cooldown = g.canvas.attack_cooldown.wrapping_sub(1);
@@ -6629,6 +6667,8 @@ mod tests {
         w[3] = 16 | 4 | 8; // sprite | def-linked | movable
         w[11] = 71; // map != 0
         w[12] = 1; // (short) w[12] > 0
+        w[42] = -1; // no equipped weapon (the new-game default)
+        w[45] = -1; // no equipped spell (the auto-target arm reads both, batch 7)
         w[17] = 0; // current XP
         w[18] = 1; // level 1 -> threshold 60 > XP, so no level-up
         w[16] = 3000; // base speed
@@ -6929,7 +6969,11 @@ mod tests {
         g.canvas.active_enemy_count = 1;
         g.canvas.enemies_killed_mask = vec![0i32; 2];
 
-        // Pre-acquired combat target (the auto-target arm is a boundary).
+        // The device viewport — the LIVE auto-target arm (batch 7) validates the
+        // target ON SCREEN (camera-relative within the viewport).
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+        // The preset target; the live arm re-validates and re-acquires it each tick.
         g.canvas.combat_target = 0;
         g.canvas.has_combat_target = true;
         g.canvas.melee_lock_target = -1;
@@ -6950,7 +6994,57 @@ mod tests {
         g.canvas.tile_render = vec![0i32; (20 * 2) * (20 * 2) * 3];
         g.canvas.game_state = 6;
         g.canvas.frame_counter = 1; // off the % 20 HP-regen tick
+
         g
+    }
+
+    /// THE AUTO-TARGET ARM (batch 7, the D41 retirement): with NO preset target,
+    /// holding fire self-acquires the nearest valid on-screen creature, and the
+    /// action-key cycle wrapping past the table end SUPPRESSES auto-targeting.
+    #[test]
+    fn auto_target_self_acquires_and_the_cycle_wrap_suppresses() {
+        let mut g = game_player_attacks_target();
+        g.canvas.combat_target = -1; // no preset: the live arm must acquire
+        g.canvas.has_combat_target = false;
+        g.canvas.move_intent_walk = true; // fire held
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.combat_target, 0,
+            "the arm did not self-acquire the nearest creature"
+        );
+        assert!(
+            g.canvas.has_combat_target,
+            "the acquired target is attackable"
+        );
+        assert!(
+            g.canvas.target_plate_text.is_some(),
+            "the acquire refreshed the target plate"
+        );
+
+        // The action-key cycle: one valid creature -> the probe past it wraps and
+        // SUPPRESSES; the suppressed idle player stays untargeted.
+        g.canvas.move_intent_walk = false;
+        g.canvas.move_intent_action = true; // the cycle key
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(g.canvas.combat_target, -1, "the wrap left no target");
+        assert!(
+            g.canvas.auto_target_suppressed,
+            "the cycle wrap must suppress auto-targeting"
+        );
+        g.canvas.move_intent_action = false;
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.combat_target, -1,
+            "a suppressed idle player must not re-acquire"
+        );
+        // Fire lifts the suppression through the acquire path.
+        g.canvas.move_intent_walk = true;
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.combat_target, 0,
+            "fire re-acquires past the suppression"
+        );
+        assert!(!g.canvas.auto_target_suppressed);
     }
 
     /// THE INCREMENT-23 HEADLINE (hermetic): the PLAYER attacks an NPC and it can die.

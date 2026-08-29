@@ -7032,29 +7032,108 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return died;
     }
 
-    /** {@code c.a:()Z} — the auto-target gate (behavioral name, low). NOT YET RECOVERED. */
+    /**
+     * {@code c.a:()Z} — {@code auto_target_enabled}: the auto-target gate —
+     * true with no equipped spell, a voided spell slot, or a spell whose def
+     * col-6 is non-zero (an offensive spell keeps targeting; only a col-6-zero
+     * utility spell disables it).
+     */
     public static boolean auto_target_enabled() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()Z");
+        return player_state[45] == -1
+                || inventory[4][player_state[45]][4] == -1
+                || def_u[inventory[4][player_state[45]][4]][6] != 0;
     }
 
-    /** {@code c.Q:()V} — the action-key target acquire (behavioral name, low). NOT YET RECOVERED. */
+    /**
+     * {@code c.Q:()V} — {@code acquire_action_target}: the action-key manual
+     * target CYCLE — probe from the slot after the current target, take the
+     * first valid one (clearing the suppression); wrapping past the end
+     * SUPPRESSES auto-targeting and leaves no target.
+     */
     public static void acquire_action_target() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.Q:()V");
+        if (npc_entities.length == 0) {
+            combat_target = -1;
+            return;
+        }
+        int probe = combat_target == -1 ? 0 : combat_target + 1;
+        combat_target = -1;
+        for (int i = 0; i < npc_entities.length; ++i) {
+            if (probe == npc_entities.length) {
+                auto_target_suppressed = true;
+                return;
+            }
+            if (validate_combat_target(probe)) {
+                combat_target = probe;
+                auto_target_suppressed = false;
+                return;
+            }
+            ++probe;
+        }
     }
 
-    /** {@code c.b:()I} — acquire the nearest auto combat target (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.b:()I} — {@code acquire_combat_target}: the nearest valid,
+     * attackable creature by squared screen-scaled distance, else -1.
+     */
     public static int acquire_combat_target() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()I");
+        int best = -1;
+        int best_d = -1;
+        for (int i = 0; i < npc_entities.length; ++i) {
+            if (validate_combat_target(i) && target_attackable(i)) {
+                int dx = (npc_entities[i][4] - player_state[4]) * World.tile_cell_width >> 12;
+                int dy = (npc_entities[i][5] - player_state[5]) * World.tile_cell_width >> 12;
+                int d = dx * dx + dy * dy;
+                if (d < best_d || best_d == -1) {
+                    best_d = d;
+                    best = i;
+                }
+            }
+        }
+        return best;
     }
 
-    /** {@code c.b:(I)Z} — validate the combat-target link (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(I)Z} — {@code validate_combat_target}: a live target link —
+     * in range of the table, def-linked (col 11), not dead/gone (col-13 bit 2),
+     * not hidden (col-3 0x10000), not a def-class-6..9 creature
+     * ({@code entity_def_type_is_hostile} — the auto-target never locks those
+     * classes), and ON SCREEN (the camera-relative scaled position within the
+     * viewport).
+     */
     public static boolean validate_combat_target(int target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)Z");
+        if (target < 0
+                || target >= npc_entities.length
+                || npc_entities[target][11] == -1
+                || (npc_entities[target][13] & 2) != 0
+                || (npc_entities[target][3] & 0x10000) != 0
+                || entity_def_type_is_hostile(target)) {
+            return false;
+        }
+        int sx = (npc_entities[target][4] * World.tile_cell_width >> 12) - camera_x;
+        int sy = (npc_entities[target][5] * World.tile_cell_width >> 12) - camera_y;
+        return sx >= 0 && sx <= screen_width && sy >= 0 && sy <= screen_height;
     }
 
-    /** {@code c.p:(I)Z} — whether the target is attackable (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.p:(I)Z} — {@code target_attackable}: the target is within the
+     * weapon's reach (an equipped offensive spell overrides the reach with
+     * {@code def col-7 * 4096 / 10}) and there is a clear shot (the LOS walk).
+     * The upper guard is {@code target > length} — the retail off-by-one; an
+     * index equal to the length would throw exactly as the Java does.
+     */
     public static boolean target_attackable(int target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:(I)Z");
+        if (target < 0 || target > npc_entities.length) {
+            return false;
+        }
+        int reach = weapon_range(equipped_weapon());
+        if (player_state[45] != -1 && inventory[4][player_state[45]][4] != -1) {
+            int[] spell = def_u[inventory[4][player_state[45]][4]];
+            if (spell[6] > 0) {
+                reach = spell[7] * 4096 / 10;
+            }
+        }
+        return World.reachable_within(player_state, npc_entities[target], reach)
+                && World.has_clear_shot(player_state, npc_entities[target]);
     }
 
     /** {@code c.j:(I)V} — the spell/ranged cast dispatch (behavioral name). NOT YET RECOVERED. */

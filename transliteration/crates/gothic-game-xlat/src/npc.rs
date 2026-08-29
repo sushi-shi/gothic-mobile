@@ -1360,6 +1360,115 @@ pub(crate) fn weapon_range(g: &Game, row: Option<&[i32]>) -> i32 {
     }
 }
 
+/// `c.a:()Z` (jadx `m72a`) — `auto_target_enabled` (batch 7, the D41
+/// retirement): the auto-target gate — true with no equipped spell
+/// (`w[45] == -1`), a voided spell slot, or a spell whose `def_u` col-6 is
+/// non-zero (only a col-6-zero utility spell disables targeting).
+pub(crate) fn auto_target_enabled(g: &Game) -> bool {
+    let w45 = g.canvas.player_state[45];
+    w45 == -1
+        || g.canvas.inventory[4][w45 as usize][4] == -1
+        || g.canvas.def_u[g.canvas.inventory[4][w45 as usize][4] as usize][6] != 0
+}
+
+/// `c.Q:()V` — `acquire_action_target` (batch 7): the action-key manual target
+/// CYCLE — probe from `combat_target + 1`, take the first valid slot (clearing
+/// the suppression); wrapping past the table end SUPPRESSES auto-targeting.
+#[allow(clippy::explicit_counter_loop)] // the Java probe counter pairs node for node
+pub(crate) fn acquire_action_target(g: &mut Game) {
+    if g.canvas.npc_entities.is_empty() {
+        g.canvas.combat_target = -1;
+        return;
+    }
+    let mut probe = if g.canvas.combat_target == -1 {
+        0
+    } else {
+        g.canvas.combat_target + 1
+    };
+    g.canvas.combat_target = -1;
+    for _ in 0..g.canvas.npc_entities.len() {
+        if probe == g.canvas.npc_entities.len() as i32 {
+            g.canvas.auto_target_suppressed = true; // m = true
+            return;
+        }
+        if validate_combat_target(g, probe) {
+            g.canvas.combat_target = probe;
+            g.canvas.auto_target_suppressed = false;
+            return;
+        }
+        probe += 1;
+    }
+}
+
+/// `c.b:()I` (jadx `m73b`) — `acquire_combat_target` (batch 7): the nearest
+/// valid, attackable creature by squared screen-scaled distance, else -1.
+pub(crate) fn acquire_combat_target(g: &mut Game) -> i32 {
+    let mut best = -1i32;
+    let mut best_d = -1i32;
+    for i in 0..g.canvas.npc_entities.len() as i32 {
+        if validate_combat_target(g, i) && target_attackable(g, i) {
+            let dx = (g.canvas.npc_entities[i as usize][4] - g.canvas.player_state[4])
+                .wrapping_mul(g.world.tile_w)
+                >> 12;
+            let dy = (g.canvas.npc_entities[i as usize][5] - g.canvas.player_state[5])
+                .wrapping_mul(g.world.tile_w)
+                >> 12;
+            let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+            if d < best_d || best_d == -1 {
+                best_d = d;
+                best = i;
+            }
+        }
+    }
+    best
+}
+
+/// `c.b:(I)Z` (jadx `m74b`) — `validate_combat_target` (batch 7): a live
+/// target link — in table range, def-linked (col 11), not dead/gone (col-13
+/// bit 2), not hidden (col-3 0x10000), not a def-class-6..9 creature
+/// ([`entity_def_type_is_hostile`] — the auto-target never locks those), and
+/// ON SCREEN (the camera-relative scaled position within the viewport).
+pub(crate) fn validate_combat_target(g: &Game, target: i32) -> bool {
+    if target < 0
+        || target >= g.canvas.npc_entities.len() as i32
+        || g.canvas.npc_entities[target as usize][11] == -1
+        || (g.canvas.npc_entities[target as usize][13] & 2) != 0
+        || (g.canvas.npc_entities[target as usize][3] & 0x10000) != 0
+        || entity_def_type_is_hostile(g, target as usize)
+    {
+        return false;
+    }
+    let sx = (g.canvas.npc_entities[target as usize][4].wrapping_mul(g.world.tile_w) >> 12)
+        - g.canvas.camera_x;
+    let sy = (g.canvas.npc_entities[target as usize][5].wrapping_mul(g.world.tile_w) >> 12)
+        - g.canvas.camera_y;
+    sx >= 0 && sx <= g.canvas.screen_width && sy >= 0 && sy <= g.canvas.screen_height
+}
+
+/// `c.p:(I)Z` — `target_attackable` (batch 7): within the weapon's reach (an
+/// equipped offensive spell — `def_u` col-6 > 0 — overrides the reach with
+/// `col-7 * 4096 / 10`) and with a clear LOS shot. The upper guard is
+/// `target > length` — the retail off-by-one kept; `== length` panics on the
+/// row index exactly as the Java throws (R8).
+pub(crate) fn target_attackable(g: &mut Game, target: i32) -> bool {
+    if target < 0 || target > g.canvas.npc_entities.len() as i32 {
+        return false;
+    }
+    let weapon = equipped_weapon(g);
+    let mut reach = weapon_range(g, weapon.as_deref());
+    let w45 = g.canvas.player_state[45];
+    if w45 != -1 && g.canvas.inventory[4][w45 as usize][4] != -1 {
+        let spell = &g.canvas.def_u[g.canvas.inventory[4][w45 as usize][4] as usize];
+        if spell[6] > 0 {
+            reach = gothic_jvm::java_div(spell[7].wrapping_mul(4096), 10).unwrap();
+        }
+    }
+    let player = g.canvas.player_state.clone();
+    let trow = g.canvas.npc_entities[target as usize].clone();
+    crate::world::reachable_within(g, &player, &trow, reach)
+        && crate::world::has_clear_shot(g, &player, &trow)
+}
+
 /// `c.a:()[I` (jadx `a`) — `equipped_weapon`. The player's currently-equipped weapon slot
 /// from the ONE inventory owner (`inventory[0][w[42]]` = `c.a[0][w[42]]`, R4/R6), or
 /// `None` (Java null) when no weapon is equipped (`w[42] == -1`) or that slot was vacated
