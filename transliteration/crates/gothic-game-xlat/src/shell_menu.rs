@@ -1979,7 +1979,7 @@ pub fn select_menu_row(g: &mut Game, clock: &dyn Clock) {
     }
     let i2 = g.shell.menu_selected_index.wrapping_mul(4); // int i2 = f41j * 4
     let s2 = g.shell.menus[cur as usize][(i2 + 1) as usize] as i32; // sArr[i2 + 1]
-                                                                    // short s3 = sArr[i2 + 3]; (read but only used by the boundary arms)
+    let s3 = g.shell.menus[cur as usize][(i2 + 3) as usize]; // sArr[i2 + 3] (the radio group)
     let kind = g.shell.menus[cur as usize][(i2 + 2) as usize] as i32; // sArr[i2 + 2]
     match kind {
         100 | 107 => {
@@ -1991,9 +1991,83 @@ pub fn select_menu_row(g: &mut Game, clock: &dyn Clock) {
             menu_action(g, s2, clock); // q(s2)
         }
         102 => {
-            boundary!("select_menu_row: settings-radio toggle (102) — context register + c(s2,1)")
+            // The settings-radio toggle (batch 6): find this row's ordinal among the
+            // 102 rows, clear every flag in its radio group, set this one, and map the
+            // row's field-1 to its context write (apply_context_choice, HG.c:(II)V).
+            let menu = g.shell.current_menu_id as usize;
+            let mut radio_ordinal = -1i32;
+            for row in 0..=g.shell.menu_selected_index {
+                let kind2 = g.shell.menus[menu][((row << 2) + 2) as usize];
+                if kind2 == 102 {
+                    radio_ordinal += 1;
+                }
+            }
+            let count = menu_row_count(g, cur); // HG.j(f40a)
+            let wanted_group = s3 as i32;
+            if wanted_group >= 0 {
+                let mut ordinal = 0usize;
+                for row in 0..count {
+                    let kind3 = g.shell.menus[menu][((row << 2) + 2) as usize];
+                    if kind3 == 102 {
+                        let other_group = g.shell.menus[menu][((row << 2) + 3) as usize];
+                        if other_group as i32 == wanted_group {
+                            g.shell
+                                .menu_context_flags
+                                .as_mut()
+                                .expect("the radio screen built its context flags")[ordinal] = 0;
+                        }
+                        ordinal += 1;
+                    }
+                }
+            }
+            g.shell
+                .menu_context_flags
+                .as_mut()
+                .expect("the radio screen built its context flags")[radio_ordinal as usize] = 1;
+            apply_context_choice(g, s2, 1); // c(s2, 1)
         }
         _ => {} // no case
+    }
+}
+
+/// `HG.c:(II)V` — `apply_context_choice` (batch 6): the tail of the
+/// settings-radio arm — map the activated radio row's field-1 to its context
+/// write (only when `value == 1`): rows 0/1/2 arm context slots 0/1/2, row 8
+/// arms slot 6, row 9 CLEARS slot 6; rows 3..7 and every other argument are
+/// no-ops. Distinct by descriptor from the many same-letter HG.c members (R10).
+pub(crate) fn apply_context_choice(g: &mut Game, row_arg: i32, value: i32) {
+    match row_arg {
+        0 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 0, 1);
+        }
+        1 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 1, 1);
+        }
+        2 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 2, 1);
+        }
+        8 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 6, 1);
+        }
+        9 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 6, 0);
+        }
+        _ => {}
     }
 }
 
@@ -2463,6 +2537,19 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             } else {
                 build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
             }
+        }
+        // case 102 — the sibling travel-confirm OK (batch 6): no blocked script to
+        // resume — fire the leave triggers (10) and arm the dialog-resume map load
+        // (slot/r/ag with the resume flag), run by the load task.
+        102 => {
+            let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
+            let (m, x, y) = (
+                g.canvas.dialog_resume_slot,
+                g.canvas.dialog_resume_r,
+                g.canvas.dialog_resume_ag,
+            );
+            crate::level_load_task::configure_map_load(g, m, x, y, true);
+            g.canvas.load_task_active = true; // new Thread(c.a).start()
         }
         // case 9 — the language-radio accept over context 0 set (batch 6): arm
         // context 1 and persist only when none of 1/2/5 is set, then canvas state 2.

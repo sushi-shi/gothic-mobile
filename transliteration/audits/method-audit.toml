@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 205
-semantic_reviewed_body_count = 205
+reviewed_body_count = 206
+semantic_reviewed_body_count = 206
 semantic_reviewed_helper_count = 1
 total_field_count = 305
 semantic_reviewed_field_count = 259
@@ -2159,24 +2159,23 @@ java_item = "select_menu_row()"
 original_code_sha256 = "40aabb9bc74c0452334b348fa856e6f3196624b813eaa5ad0c480b96fc5b18d4"
 java_ast_sha256 = "cd6670af025edffd5cd7e67a61352124be14d3845ead411813af55083e7ebec2"
 classification = "adapted"
-reason = "Reviewed against the bytecode's tableswitch (100..109): 100/107 push (menu, selection) and enter the submenu, 101/105/106/109 dispatch menu_action, 102 is the settings-radio body, and 103/104/108 share the default's fall-to-return. The Java guard scopes the body inside if (j >= 0 && j < total); the Rust inverts it into an early return - the same branch table. The screen stack holds Java Integer boxes; the Rust Vec<i32> erases the boxing (the reviewed representation). The Rust menu_action call threads the Clock capability - the Java reads the ambient clock inside the callee. The 102 arm is recovered in canonical Java (ordinal of the activated 102 row by counting 102-rows through the selection with <=; clear every flag in the row's group; set this row's flag; apply_context_choice(field1, 1)) and stays a loud Rust boundary until the settings screen is ported."
+reason = "Reviewed against the bytecode's tableswitch (100..109): 100/107 push (menu, selection) and enter the submenu, 101/105/106/109 dispatch menu_action, 102 is the settings-radio body (PORTED batch 6: the ordinal of the activated 102 row counted through the selection with <=, the group-wide flag clear over menu_context_flags, this row's flag set, and apply_context_choice(field1, 1)), and 103/104/108 share the default's fall-to-return. The Java guard scopes the body inside if (j >= 0 && j < total); the Rust inverts it into an early return - the same branch table. The screen stack holds Java Integer boxes; the Rust Vec<i32> erases the boxing (the reviewed representation). The Rust menu_action call threads the Clock capability - the Java reads the ambient clock inside the callee. The group read (rows[base+3]) is live on both sides now; the Option-wrapped menu_context_flags expects are the A-1 rendering of the Java null-until-built array (the radio screen's builder always allocates it before a 102 row can be selected)."
 semantic_status = "crosswalked"
 java_node_count = 237
-rust_node_counts = [139]
+rust_node_counts = [320]
 operation = [
   { semantic = "the selection-in-range guard (Rust-inverted early return)", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 42 }] },
-  { semantic = "the row-base offset and the field-1/kind reads", java_node_ranges = [[20, 40], [49, 56]], rust_node_ranges = [{ target = 0, start = 43, end = 89 }] },
-  { semantic = "the kind dispatch", java_node_ranges = [[57, 59]], rust_node_ranges = [{ target = 0, start = 90, end = 92 }] },
-  { semantic = "the submenu arm (100/107): push the return frame, enter the target", java_node_ranges = [[60, 83]], rust_node_ranges = [{ target = 0, start = 93, end = 121 }] },
-  { semantic = "the action arm (101/105/106/109): dispatch menu_action", java_node_ranges = [[84, 97]], rust_node_ranges = [{ target = 0, start = 122, end = 132 }] },
+  { semantic = "the row-base offset and the field-1/group/kind reads (the group read joins live with the 102 port)", java_node_ranges = [[20, 56]], rust_node_ranges = [{ target = 0, start = 43, end = 107 }] },
+  { semantic = "the kind dispatch", java_node_ranges = [[57, 59]], rust_node_ranges = [{ target = 0, start = 108, end = 110 }] },
+  { semantic = "the submenu arm (100/107): push the return frame, enter the target", java_node_ranges = [[60, 83]], rust_node_ranges = [{ target = 0, start = 111, end = 139 }] },
+  { semantic = "the action arm (101/105/106/109): dispatch menu_action", java_node_ranges = [[84, 97]], rust_node_ranges = [{ target = 0, start = 140, end = 150 }] },
+  { semantic = "the settings-radio arm (102, batch 6): the 102-row ordinal, the radio-group flag clear, the flag set, apply_context_choice", java_node_ranges = [[98, 236]], rust_node_ranges = [{ target = 0, start = 151, end = 317 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[41, 48]], reason = "the group read (rows[base+3], the bytecode's unconditional istore 4) - consumed only by the 102 arm, which is a Rust boundary; the Rust never reads it." },
-  { side = "java", java_node_ranges = [[98, 236]], reason = "the 102 settings-radio arm - recovered in canonical Java (radio ordinal, group clear, flag set, apply_context_choice); a recorded Rust boundary until the settings screen is ported." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 133, end = 138 }], reason = "the loud boundary! macro rendering the 102 arm (G-12 visible node) plus the explicit empty wildcard arm rendering the tableswitch's fall-to-return cases (103/104/108/default) - Java needs no nodes for cases that fall to the shared return." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 318, end = 319 }], reason = "the explicit empty wildcard arm rendering the tableswitch's fall-to-return cases (103/104/108/default) - Java needs no nodes for cases that fall to the shared return." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:select_menu_row", ast_sha256 = "3fafd303b4b72b8e6c2fe55d22459de1697d73deb462c58321737d1c77fc9780" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:select_menu_row", ast_sha256 = "e440396f27f95160f5a24ff81a0ebc6161a42d880c6851b1a748b88eaeb26f67" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -2206,33 +2205,34 @@ java_item = "menu_action(int)"
 original_code_sha256 = "8fdf8f85030cc4eb395cf14fdcb0065bbfbdcc7cd67bb81aef9583157d330945"
 java_ast_sha256 = "d87bca37c616064e91ad10a15207f422bb3fa9e53c80e1251d859a3fe6e62a1c"
 classification = "adapted"
-reason = "The whole 42-arm action dispatcher, recovered arm by arm against the bytecode tableswitch (1..105, offsets 436..3045) - the mangled CFR arms (22's lbl-goto ladder, 19's container walk, 7's mixed b-overloads, the g()V try/finally caller) were reconstructed from the raw bytecode. This crosswalk surfaced G-17: cases 23 and 24 call DIFFERENT c.a(boolean) overloads - 23 the sell/give commit c.a:(Z)V give_transfer, 24 the container/shop BUY commit c.a:(Z)Z take_or_buy_container_item (CFR renders both as c.a(true)); the Rust had merged 23|24 into give_transfer, split loud at the finding and PORTED batch 6 - the G-17 guard graduated into the behavioral buy-back round trip shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner (drop_trade.rs). Case 19 (the shop/container row activation) and its take_or_buy_container_item callee are ported the same batch, and the four detail/save openers (40/21/12/28) follow — every builder they raise (menus 15/20/22/26) is live in menu_layout. The batch-6 completion pass ports Continue/map-change (30/39, the load_game twins of New Game), clear-to-HUD (3), the death/end action (33), Save (32), the three confirm-box openers (38/36/37), and the retail no-op 35 (which had wrongly fallen into the loud wildcard). The context-register persistence port (HG.c/HG.q) then lands the language accepts 9/10 and the settings apply/cancel 7/8. Still one-sided: the sibling travel-confirm 102, the save-and-exit 4->34 fall-through and exit-to-menu 34 (unload_world and its nine unmapped teardown callees), Exit 2 (destroyApp), and the promo arm 5 (platformRequest). Also reconstructed en route: case 19's two c.a:(Z)Z call sites, its pick_up_object (I)Z pop, the case-7 b:(I)Z test_context vs b:(I)I sound_state split, and the case-4 -> 34 fall-through. The ported arms pair node for node; the clock capability threads through the Rust calls (the Java reads the ambient clock in the callees); the screen-stack Integer boxing erases per the menu_back review."
+reason = "The whole 42-arm action dispatcher, recovered arm by arm against the bytecode tableswitch (1..105, offsets 436..3045) - the mangled CFR arms (22's lbl-goto ladder, 19's container walk, 7's mixed b-overloads, the g()V try/finally caller) were reconstructed from the raw bytecode. This crosswalk surfaced G-17: cases 23 and 24 call DIFFERENT c.a(boolean) overloads - 23 the sell/give commit c.a:(Z)V give_transfer, 24 the container/shop BUY commit c.a:(Z)Z take_or_buy_container_item (CFR renders both as c.a(true)); the Rust had merged 23|24 into give_transfer, split loud at the finding and PORTED batch 6 - the G-17 guard graduated into the behavioral buy-back round trip shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner (drop_trade.rs). Case 19 (the shop/container row activation) and its take_or_buy_container_item callee are ported the same batch, and the four detail/save openers (40/21/12/28) follow — every builder they raise (menus 15/20/22/26) is live in menu_layout. The batch-6 completion pass ports Continue/map-change (30/39, the load_game twins of New Game), clear-to-HUD (3), the death/end action (33), Save (32), the three confirm-box openers (38/36/37), and the retail no-op 35 (which had wrongly fallen into the loud wildcard). The context-register persistence port (HG.c/HG.q) then lands the language accepts 9/10 and the settings apply/cancel 7/8. The sibling travel-confirm 102 and the select_menu_row settings-radio arm land with the same pass. Still one-sided: the save-and-exit 4->34 fall-through and exit-to-menu 34 (unload_world and its nine unmapped teardown callees), Exit 2 (destroyApp), and the promo arm 5 (platformRequest). Also reconstructed en route: case 19's two c.a:(Z)Z call sites, its pick_up_object (I)Z pop, the case-7 b:(I)Z test_context vs b:(I)I sound_state split, and the case-4 -> 34 fall-through. The ported arms pair node for node; the clock capability threads through the Rust calls (the Java reads the ambient clock in the callees); the screen-stack Integer boxing erases per the menu_back review."
 semantic_status = "crosswalked"
 java_node_count = 2157
-rust_node_counts = [2691, 3]
+rust_node_counts = [2739, 3]
 operation = [
   { semantic = "the action dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }] },
-  { semantic = "back one screen (6)", java_node_ranges = [[4, 10]], rust_node_ranges = [{ target = 0, start = 2655, end = 2659 }] },
+  { semantic = "back one screen (6)", java_node_ranges = [[4, 10]], rust_node_ranges = [{ target = 0, start = 2703, end = 2707 }] },
   { semantic = "the dialogue-resume YES/NO (103/104): push the answer at the slot's stack pointer, bump it, re-arm [0]=1", java_node_ranges = [[11, 100]], rust_node_ranges = [{ target = 0, start = 162, end = 231 }] },
   { semantic = "the dialogue-resume acknowledge (105): re-arm only", java_node_ranges = [[101, 114]], rust_node_ranges = [{ target = 0, start = 232, end = 251 }] },
   { semantic = "the travel-confirm OK (100): re-arm and resume the blocked script, clear the pending-resume owner, fire the leave triggers, arm the map load", java_node_ranges = [[149, 207]], rust_node_ranges = [{ target = 0, start = 252, end = 335 }] },
   { semantic = "the travel-confirm Cancel (101): free the blocked slot, dismiss the box", java_node_ranges = [[208, 240]], rust_node_ranges = [{ target = 0, start = 336, end = 377 }] },
-  { semantic = "close the menu overlay (11)", java_node_ranges = [[241, 260]], rust_node_ranges = [{ target = 0, start = 2660, end = 2685 }] },
+  { semantic = "close the menu overlay (11)", java_node_ranges = [[241, 260]], rust_node_ranges = [{ target = 0, start = 2708, end = 2733 }] },
   { semantic = "EXAMINE (27): push the frame, open the item-detail screen 24", java_node_ranges = [[269, 290]], rust_node_ranges = [{ target = 0, start = 378, end = 405 }] },
   { semantic = "the save-menu open (40 -> menu 15), batch 6", java_node_ranges = [[261, 268]], rust_node_ranges = [{ target = 0, start = 406, end = 411 }] },
   { semantic = "the container-row detail (21 -> menu 22, batch 6): the row's masked entity into info_subject_item, shop_row_B stamped, the frame pushed", java_node_ranges = [[291, 344]], rust_node_ranges = [{ target = 0, start = 412, end = 503 }] },
   { semantic = "the inventory-row detail (12 -> menu 20, batch 6): selected_item_ref/info_subject_item from the row, the frame pushed", java_node_ranges = [[345, 394]], rust_node_ranges = [{ target = 0, start = 504, end = 598 }] },
   { semantic = "the quest-detail open (28 -> menu 26, batch 6): scan quest_table col 3 for the selected display row -> quest_detail_row, the frame pushed", java_node_ranges = [[1500, 1551]], rust_node_ranges = [{ target = 0, start = 599, end = 661 }] },
-  { semantic = "CONTINUE (30, batch 6): flags, canvas load state 5, fresh core arrays + character, load_game(2), the saved-spawn (w[11], w[0]) map load via the load task (D6: load_task_active arms the deferred run)", java_node_ranges = [[1629, 1705]], rust_node_ranges = [{ target = 0, start = 2314, end = 2412 }] },
-  { semantic = "the MAP-CHANGE continue (39, batch 6): the slot-3 twin of case 30", java_node_ranges = [[1706, 1782]], rust_node_ranges = [{ target = 0, start = 2413, end = 2511 }] },
-  { semantic = "clear-to-HUD (3, batch 6): empty the screen stack, close the overlay, reset the key edges", java_node_ranges = [[1846, 1869]], rust_node_ranges = [{ target = 0, start = 2512, end = 2542 }] },
-  { semantic = "the death/end-screen action (33, batch 6): HP <= 0 exits via menu_action(34) (the still-loud exit arm), else the frame push + menu 16 (no level) / 15", java_node_ranges = [[1870, 1924]], rust_node_ranges = [{ target = 0, start = 2543, end = 2614 }] },
-  { semantic = "SAVE (32, batch 6): save_game(2)", java_node_ranges = [[2005, 2013]], rust_node_ranges = [{ target = 0, start = 2615, end = 2625 }] },
-  { semantic = "the three confirm-box openers (38/36/37, batch 6): the localized 313/312/462 boxes wired to confirm arms 39/30/32", java_node_ranges = [[1969, 2004]], rust_node_ranges = [{ target = 0, start = 2626, end = 2652 }] },
-  { semantic = "the retail no-op arm (35, batch 6): an explicit empty body - the arm EXISTS in the tableswitch, so it must not fall into the loud wildcard", java_node_ranges = [[2124, 2127]], rust_node_ranges = [{ target = 0, start = 2653, end = 2654 }] },
-  { semantic = "the language-radio accepts (9/10, batch 6): 9 arms context 1 + persists only when context 0 is set, 10 arms context 0 + persists; both re-enter canvas state 2 (the language boot re-run)", java_node_ranges = [[1552, 1591]], rust_node_ranges = [{ target = 0, start = 2101, end = 2152 }] },
-  { semantic = "the SETTINGS APPLY (7, batch 6): persist_context_register, then the master-off / effects-only / in-game (combat 2 vs region track) / menu-song restart ladder over test_context (b:(I)Z) and sound_state (b:(I)I) - the two same-letter b overloads the CFR conflates (R10) - then back", java_node_ranges = [[2014, 2113]], rust_node_ranges = [{ target = 0, start = 2153, end = 2301 }] },
-  { semantic = "the SETTINGS CANCEL (8, batch 6): load_context_register + back", java_node_ranges = [[2114, 2123]], rust_node_ranges = [{ target = 0, start = 2302, end = 2313 }] },
+  { semantic = "CONTINUE (30, batch 6): flags, canvas load state 5, fresh core arrays + character, load_game(2), the saved-spawn (w[11], w[0]) map load via the load task (D6: load_task_active arms the deferred run)", java_node_ranges = [[1629, 1705]], rust_node_ranges = [{ target = 0, start = 2362, end = 2460 }] },
+  { semantic = "the MAP-CHANGE continue (39, batch 6): the slot-3 twin of case 30", java_node_ranges = [[1706, 1782]], rust_node_ranges = [{ target = 0, start = 2461, end = 2559 }] },
+  { semantic = "clear-to-HUD (3, batch 6): empty the screen stack, close the overlay, reset the key edges", java_node_ranges = [[1846, 1869]], rust_node_ranges = [{ target = 0, start = 2560, end = 2590 }] },
+  { semantic = "the death/end-screen action (33, batch 6): HP <= 0 exits via menu_action(34) (the still-loud exit arm), else the frame push + menu 16 (no level) / 15", java_node_ranges = [[1870, 1924]], rust_node_ranges = [{ target = 0, start = 2591, end = 2662 }] },
+  { semantic = "SAVE (32, batch 6): save_game(2)", java_node_ranges = [[2005, 2013]], rust_node_ranges = [{ target = 0, start = 2663, end = 2673 }] },
+  { semantic = "the three confirm-box openers (38/36/37, batch 6): the localized 313/312/462 boxes wired to confirm arms 39/30/32", java_node_ranges = [[1969, 2004]], rust_node_ranges = [{ target = 0, start = 2674, end = 2700 }] },
+  { semantic = "the retail no-op arm (35, batch 6): an explicit empty body - the arm EXISTS in the tableswitch, so it must not fall into the loud wildcard", java_node_ranges = [[2124, 2127]], rust_node_ranges = [{ target = 0, start = 2701, end = 2702 }] },
+  { semantic = "the sibling travel-confirm OK (102, batch 6): no blocked script to resume - fire the leave triggers (10) and arm the dialog-resume (slot/r/ag) map load with the resume flag, run by the load task (D6)", java_node_ranges = [[115, 148]], rust_node_ranges = [{ target = 0, start = 2101, end = 2148 }] },
+  { semantic = "the language-radio accepts (9/10, batch 6): 9 arms context 1 + persists only when context 0 is set, 10 arms context 0 + persists; both re-enter canvas state 2 (the language boot re-run)", java_node_ranges = [[1552, 1591]], rust_node_ranges = [{ target = 0, start = 2149, end = 2200 }] },
+  { semantic = "the SETTINGS APPLY (7, batch 6): persist_context_register, then the master-off / effects-only / in-game (combat 2 vs region track) / menu-song restart ladder over test_context (b:(I)Z) and sound_state (b:(I)I) - the two same-letter b overloads the CFR conflates (R10) - then back", java_node_ranges = [[2014, 2113]], rust_node_ranges = [{ target = 0, start = 2201, end = 2349 }] },
+  { semantic = "the SETTINGS CANCEL (8, batch 6): load_context_register + back", java_node_ranges = [[2114, 2123]], rust_node_ranges = [{ target = 0, start = 2350, end = 2361 }] },
   { semantic = "DROP (13): a stackable opens the quantity box (confirm 26), else remove one and rebuild/pop", java_node_ranges = [[395, 478]], rust_node_ranges = [{ target = 0, start = 662, end = 791 }] },
   { semantic = "the GIVE-at-target quantity confirm (29): w[0] saved, swapped to the target tile around the drop, restored", java_node_ranges = [[479, 608]], rust_node_ranges = [{ target = 0, start = 1955, end = 2100 }] },
   { semantic = "the stackable-DROP quantity confirm (26): drop spinner_value units, rebuild/pop", java_node_ranges = [[609, 640]], rust_node_ranges = [{ target = 0, start = 1897, end = 1954 }] },
@@ -2248,15 +2248,14 @@ operation = [
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[653, 656]], reason = "case 22's dead flag local (iconst_0 istore_1) - never read; the Rust has no counterpart." },
-  { side = "java", java_node_ranges = [[115, 148]], reason = "the sibling travel-confirm OK (102, no pending-resume script) - recovered; a recorded Rust boundary (falls to the wildcard)." },
   { side = "java", java_node_ranges = [[982, 985]], reason = "case 19's dead `int unused = 0` local (iconst_0 istore) - never read; the Rust has no counterpart (the case-22 dead-flag pattern)." },
   { side = "java", java_node_ranges = [[1832, 1845]], reason = "Exit (2): canvas state 4 + destroyApp(false) - recovered; a Rust boundary." },
   { side = "java", java_node_ranges = [[1925, 1968]], reason = "Save-and-exit (4, save_game(2)) FALLING THROUGH into exit-to-main-menu (34: unload_world, canvas state 5, menu 0, the menu song) - recovered with the fall-through; Rust boundaries." },
   { side = "java", java_node_ranges = [[2128, 2156]], reason = "the promo/about arm (5): request_promo_url -> canvas state 4, else menu 0; no URL -> menu 13 - recovered; a Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 2686, end = 2690 }, { target = 1, start = 0, end = 2 }], reason = "the wildcard dispatch into fn menu_action_boundary and that boundary fn's body - the loud rendering of every recovered-but-unported arm; Java needs no wildcard (the tableswitch default is the shared return)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 2734, end = 2738 }, { target = 1, start = 0, end = 2 }], reason = "the wildcard dispatch into fn menu_action_boundary and that boundary fn's body - the loud rendering of every recovered-but-unported arm; Java needs no wildcard (the tableswitch default is the shared return)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "3c60f4467024855ddf1c78eb68e515e5ce765d8ae16f09b9ce5e0541a036b149" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "e6797efb74eaca63a04d2ec09f01ed7437afc187b29ae3443a8a821dc3e05d2f" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action_boundary", ast_sha256 = "058acdbf83e37361f0fc648043568deec3aac11e186fffa149b9df144c68abfb" },
 ]
 [[body]]
@@ -4814,4 +4813,21 @@ rust_node_counts = [101]
 operation = [{ semantic = "the openable read-with-length-guard, else the zero-and-persist first-boot path", java_node_ranges = [[0, 72]], rust_node_ranges = [{ target = 0, start = 0, end = 100 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:load_context_register", ast_sha256 = "6b3c5841c19ddbf8030ac8c4c5e2f6c24decf10316ac9ffa42315bd4e1479b5d" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "c"
+java_descriptor = "(II)V"
+java_item = "apply_context_choice(int,int)"
+original_code_sha256 = "f5aa36938066b4360935ca277d450eadb1426fa053c93a2b2a1e0c517017f3f6"
+java_ast_sha256 = "83ca197110fb26569d23412a51dc72a17e6949096bdde6a3cd416fef40557f99"
+classification = "adapted"
+reason = "The settings-radio tail (batch 6): map the activated radio row's field-1 to its context write, gated on value == 1 in every live arm - rows 0/1/2 arm context slots 0/1/2, row 8 arms slot 6, row 9 CLEARS slot 6; rows 3..7 and other arguments are no-ops. The Java break-vs-return arms fold to the Rust early-return + match fall-through (the same reachable writes); the explicit empty wildcard renders the absent default. Descriptor-disambiguated from persist_context_register (HG.c:()V) and the other same-letter HG.c members (R10)."
+semantic_status = "crosswalked"
+java_node_count = 83
+rust_node_counts = [86]
+operation = [{ semantic = "the five gated context writes over the one register owner", java_node_ranges = [[0, 82]], rust_node_ranges = [{ target = 0, start = 0, end = 85 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:apply_context_choice", ast_sha256 = "8a941c8e7c840ac3eecfc3ca8a4f0136058a05b73272436776264711ae2468e1" },
 ]
