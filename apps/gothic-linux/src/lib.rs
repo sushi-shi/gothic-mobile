@@ -8,4 +8,5 @@ pub mod frame;
 pub mod host;
 pub mod jar;
 pub mod keymap;
+pub mod persist;
 pub mod shell;

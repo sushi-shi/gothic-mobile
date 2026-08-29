@@ -607,6 +607,7 @@ dependencies = [
  "j2me-jvm",
  "j2me-me",
  "png",
+ "sha2",
  "softbuffer",
  "winit",
  "zip",
