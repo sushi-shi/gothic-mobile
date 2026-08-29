@@ -539,6 +539,32 @@ row or its index — invisible in obfuscated CFR reading, decisive in the
 bytecode descriptor. Every `X(<row-or-index>, bool)` call in a port must be
 re-verified against the invoked descriptor, not the CFR argument spelling.
 
+## G-23 — the canonical `placement_items` declaration was bound to the wrong raw field
+
+**Node discrepancy.** The canonical GameCanvas declared `placement_items`
+doc-tagged `c.l:[[I` — but the ledger (the naming authority) binds `c.l` to
+`placement_objects` and reserves `placement_items` for `c.d:[[I`, and the
+Rust owners agree (`c.f115l` → `placement_objects`, `c.f116d` →
+`placement_items`). The one canonical use — the panic potion-drink arm's
+`entity_descriptor(placement_items[t3])`, whose retail read is `c.a(c.l[n3])`
+— therefore wore the wrong table's name, and the declaration group happily
+paired the canonical `placement_items` (really c.l) to the RUST
+`placement_items` (really c.d) by exact-name match: a cross-field bind.
+
+**Fix.** The declaration is renamed `placement_objects` (its c.l tag kept),
+a real `placement_items` (c.d) declaration added, and the potion arm reads
+`placement_objects[t3]`. Surfaced while crosswalking the placement parsers
+(`a.g` fills c.l sized `n + tally_j + 15`; `a.a(DIS)` fills c.d sized
+`n + tally_n` — the parsers pin the identities beyond doubt).
+
+**Lesson.** *Name-for-name group pairing is only as safe as each side's
+binding to the RAW field.* A java-side one-sided adaptation (the potion arm
+carried no Rust nodes) can smuggle a wrong-field name into the tree, and the
+exact-name pair then "confirms" it against the other side's correct field.
+When recovering a body whose nodes will be one-sided, resolve every field
+reference against the ledger's (obf, descriptor) — not against a
+neighboring doc comment.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

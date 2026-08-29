@@ -1569,7 +1569,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.i:[[I} — {@code placement_category_0}: the carried-item placement rows. */
     public static int[][] placement_category_0;
 
-    /** {@code c.l:[[I} — {@code placement_items}: the loose-item placement rows. */
+    /** {@code c.l:[[I} — {@code placement_objects}: the object/loose-item placement rows (G-23: was mislabeled placement_items). */
+    public static int[][] placement_objects;
+
+    /** {@code c.d:[[I} — {@code placement_items}: the item placement rows. */
     public static int[][] placement_items;
 
     /** {@code c.v:[I} (1-D) — {@code dist_scratch_v}: the first dist_sq operand. */
@@ -4996,7 +4999,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                             continue;
                         }
                         t1 = 0;
-                        int[] potion = entity_descriptor(placement_items[t3]);
+                        int[] potion = entity_descriptor(placement_objects[t3]);
                         if (potion[6] != 0 || potion[3] <= 0) {
                             continue;
                         }

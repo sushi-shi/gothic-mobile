@@ -16,8 +16,8 @@ total_body_count = 515
 reviewed_body_count = 150
 semantic_reviewed_body_count = 150
 semantic_reviewed_helper_count = 0
-total_field_count = 272
-semantic_reviewed_field_count = 239
+total_field_count = 273
+semantic_reviewed_field_count = 240
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,11 +1374,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 147
+java_count = 148
 rust_count = 162
-java_inventory_sha256 = "942f02e017460a22bad33f04bc5ad2d0baffff4c0aa81e1d95266eeece61bdd5"
+java_inventory_sha256 = "37aee6e58a2487558bad1dae466bfae36f7de72910456d82e9f55ba0146fae37"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "121 of the 147 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "123 of the 148 canonical GameCanvas statics map name-for-name (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1438,7 +1438,6 @@ rust_only = [
   "placement_category_2",
   "placement_exits",
   "placement_markers",
-  "placement_objects",
   "probe_scan_priority",
   "quickslot_info_text",
   "table_j",
@@ -3267,7 +3266,7 @@ java_method = "w"
 java_descriptor = "()V"
 java_item = "update_npcs()"
 original_code_sha256 = "23382ff54f8d8dc6c33d94d6680d1e0ebc820e766dc19291dec58541736aa0a5"
-java_ast_sha256 = "8dd4747934a6f17732905eec830df3669caebeabe8d8ec99e1232646cc69ae33"
+java_ast_sha256 = "2f4afd5bde2a99d56cab7ef68d92c88d0d60b74d4bff613ac52622fe2676f564"
 classification = "adapted"
 reason = "The per-frame NPC-AI switch, recovered whole against the bytecode and paired across the Rust's five-way structural split (the driver update_npcs, the col-21/26 timer advance, the predicate block, the behavior dispatch, and the linked combat tree). Paired node-for-node: the loop with its per-iteration q.length read and the hidden/death gate; the twelve predicates (the wounded/critical percent tests with their high-short guards); the cooldown countdown and the packed col-26 target-anim advance (gated on the col-20 link); the flee (0x80) expiry with the MUTUAL unlink of both ends of the link; the timed-flee (0x200) countdown against the transient c.n force-clear; the scripted-idle skip; the def-0x200 panic RNG gates (60 percent under 20 percent HP, else 25 percent under 50, the || short-circuit preserving Java's draw order); the linked tree - target validation, both combat-tile centres into the dist scratch pair, the def[29] base reach, the in-reach test (dist <= reach_sq, or reach*reach with the anim window > 3), the swing start (facing both packed halves of col 27, pose 8+facing, the 0x10 attack flag, the pack alarm, the patrol commit, the 0x40/col22 clears), the give-up pose, the reachable_within pursuit with the passive-observer sub-arm (the 12+facing lunge inside the 20-tick window and the anim-completion pose reset), the target-drop (col20 low to -1 keeping the high half, col22 to the col23 spawn tile, col26 seeded 0x150000), the re-aim, and the def-flag-scaled leash (x4/x3/x2 by def13 bits 2/4/8) with the col-20 high-short retag; the pursue guard + the waypoint step; the acquire arm; and the trailing model-anim advance every path funnels into. One-sided java: the panic potion-drink loop (the item tables are the Rust's loud panic-drop boundary), the col-14/15 armed weapon-range bodies (their gates pair against the Rust's loud macros), the periodic pursue re-evaluation and the idle wander (both DEFERRED skip-with-count omissions - reachable, recorded, no Rust nodes yet), and the trailing c.n = false reset (c.n is the dormant-false D36 model, never set in the port). One-sided rust: the three loud macros and the UpdateNpcsStats test instrumentation (the stats local, the two += counters, and the returned struct - a test-only decomposition with no Java counterpart)."
 semantic_status = "crosswalked"
