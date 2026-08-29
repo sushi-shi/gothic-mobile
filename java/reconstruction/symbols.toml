@@ -1291,6 +1291,12 @@ semantic = "segment_clip"
 evidence = "jadx a.a(int,int,int,int,int[],int[]): clip the segment (i2,i3)->(i4,i5) against the AABB iArr, writing the entry point into iArr2 and returning whether it crosses a near edge. Pure geometry; the per-entity test los_clear runs."
 confidence = "high"
 [[classes.a.method]]
+obf = "b"
+descriptor = "([I[I)Z"
+semantic = "has_clear_shot"
+evidence = "jadx a.b(int[],int[]): reference-points both entities (a.c = entity_point into the a.n/a.g scratch vectors), raycasts between them with los_clear mask 4144, and returns true for a fully clear line (-2) or one whose first blocker id equals the target's col-2 low short. The ranged (weapon class 2/3) arm of attack_decision (c.a:(IIZ)I) gates its shot on it, bytecode offsets 132/294."
+confidence = "high"
+[[classes.a.method]]
 obf = "a"
 descriptor = "([I[II)Z"
 semantic = "reachable_within"

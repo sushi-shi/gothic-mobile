@@ -4130,9 +4130,89 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return false;
     }
 
-    /** {@code c.a:(IIZ)I} — {@code attack_decision}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(IIZ)I} — {@code attack_decision}: commit the swing. Stores the
+     * target id in col 20's HIGH half, then tries each worn slot (col 14 main hand
+     * — a commit clears {@code col13 & 0x2000} — then col 15 off hand — sets it):
+     * the slot rearms col 29 from its weapon's range and commits when the caller's
+     * scratch distance is within that range squared; a ranged class (2/3)
+     * additionally needs a clear shot to the target, ammo (col 28), and
+     * {@code !in_reach}, spending one ammo. The commit picks the weapon attack
+     * pose and returns the weapon class. Unarmed (both slots -1): col 29 back to
+     * {@code def[29]}, return 5. Otherwise -1 (no swing).
+     */
     public static int attack_decision(int index, int target, boolean in_reach) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZ)I");
+        int kind;
+        boolean commit;
+        int reach;
+        int slot;
+        int[] armed = npc_entities[index];
+        armed[20] = armed[20] & 0xFFFF;
+        int[] armed2 = npc_entities[index];
+        armed2[20] = armed2[20] | (short) target << 16 & 0xFFFF0000;
+        long dist = dist_sq(dist_scratch_v, dist_scratch_y);
+        if (npc_entities[index][14] >= 0) {
+            slot = npc_entities[index][14];
+            npc_entities[index][29] = reach = weapon_range(placement_category_0[slot]);
+            if (dist <= (long) (reach * reach)) {
+                commit = true;
+                kind = weapon_class(placement_category_0[slot]);
+                if (kind == 2 || kind == 3) {
+                    if (!World.has_clear_shot(npc_entities[index], World.entities[target])
+                            || npc_entities[index][28] <= 0
+                            || in_reach) {
+                        commit = false;
+                    } else {
+                        int[] ammo = npc_entities[index];
+                        ammo[28] = ammo[28] - 1;
+                    }
+                }
+                if (commit) {
+                    weapon_anim_select(index, entity_descriptor(placement_category_0[slot]));
+                    int[] hand = npc_entities[index];
+                    hand[13] = hand[13] & 0xFFFFDFFF;
+                    return kind;
+                }
+            }
+        }
+        if (npc_entities[index][15] >= 0) {
+            slot = npc_entities[index][15];
+            npc_entities[index][29] = reach = weapon_range(placement_category_0[slot]);
+            if (dist <= (long) (reach * reach)) {
+                commit = true;
+                kind = weapon_class(placement_category_0[slot]);
+                if (kind == 2 || kind == 3) {
+                    if (!World.has_clear_shot(npc_entities[index], World.entities[target])
+                            || npc_entities[index][28] <= 0
+                            || in_reach) {
+                        commit = false;
+                    } else {
+                        int[] ammo2 = npc_entities[index];
+                        ammo2[28] = ammo2[28] - 1;
+                    }
+                }
+                if (commit) {
+                    weapon_anim_select(index, entity_descriptor(placement_category_0[slot]));
+                    int[] hand2 = npc_entities[index];
+                    hand2[13] = hand2[13] | 0x2000;
+                    return kind;
+                }
+            }
+        }
+        if (npc_entities[index][14] == -1 && npc_entities[index][15] == -1) {
+            npc_entities[index][29] = npc_defs[npc_entities[index][11]][29];
+            return 5;
+        }
+        return -1;
+    }
+
+    /**
+     * {@code c.b:(I[I)V} — {@code weapon_anim_select}: pick creature {@code index}'s
+     * attack pose from the model anim-state map by the weapon def's class (col 15).
+     * NOT YET RECOVERED.
+     */
+    public static void weapon_anim_select(int index, int[] weapon_def) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I[I)V");
     }
 
     /** {@code c.m:(I)Z} — {@code apply_melee_attack}. NOT YET RECOVERED. */

@@ -547,6 +547,15 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[I)V");
     }
 
+    /**
+     * {@code a.b:([I[I)Z} — {@code has_clear_shot}: the ranged-attack clear-shot gate —
+     * reference-point both entities, raycast between them (los mask 4144), and accept a
+     * fully clear line or one whose first blocker is the target itself. NOT YET RECOVERED.
+     */
+    public static boolean has_clear_shot(int[] attacker, int[] target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)Z");
+    }
+
     /** {@code a.c:([I)I} — {@code entity_depth_key}. NOT YET RECOVERED. */
     public static int entity_depth_key(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");

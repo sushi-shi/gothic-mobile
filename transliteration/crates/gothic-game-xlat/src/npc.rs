@@ -629,21 +629,33 @@ fn combat_target_arm(
             (((tgt_tile & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32).wrapping_shl(11),
         ];
 
-        // n12 = def[29] base attack range; n13 = n12². Armed slots override via the
-        // unmodeled `c.i`/`c.k`/`c.l` weapon-def tables — a recorded boundary.
-        let n12 = g.canvas.npc_defs[def_id][29];
-        let n13 = n12.wrapping_mul(n12);
+        // n12 = def[29] base attack range; n13 = n12². Worn slots (col14/col15) rearm
+        // through the weapon tables — RETIRED collapse (batch 5): `c.i` =
+        // placement_category_0 and `c.k`/`c.l` = weapon_range/weapon_class are modeled.
+        // A melee class (0/1) also narrows the squared reach; the off hand keeps the
+        // larger range.
+        let mut n12 = g.canvas.npc_defs[def_id][29];
+        let mut n13 = n12.wrapping_mul(n12);
         if g.canvas.npc_entities[i6][14] >= 0 {
-            boundary!(
-                "z8 armed weapon range (col14 >= 0): n12/n13 = c.k(i[col14])/c.l — the \
-                 `c.i`/weapon-def tables are unmodeled (increment 17)"
-            )
+            let wrow =
+                g.canvas.placement_category_0[g.canvas.npc_entities[i6][14] as usize].clone();
+            n12 = weapon_range(g, Some(&wrow)); // n12 = c.k(i[col14])
+            let k = weapon_class(g, Some(&wrow)); // c.l(i[col14])
+            if k == 0 || k == 1 {
+                n13 = n12.wrapping_mul(n12);
+            }
         }
         if g.canvas.npc_entities[i6][15] >= 0 {
-            boundary!(
-                "z8 armed weapon range (col15 >= 0): n12/n13 = c.k(i[col15])/c.l — the \
-                 `c.i`/weapon-def tables are unmodeled (increment 17)"
-            )
+            let wrow =
+                g.canvas.placement_category_0[g.canvas.npc_entities[i6][15] as usize].clone();
+            let r2 = weapon_range(g, Some(&wrow)); // c.k(i[col15])
+            let k2 = weapon_class(g, Some(&wrow)); // c.l(i[col15])
+            if k2 == 0 || k2 == 1 {
+                n13 = r2.wrapping_mul(r2);
+            }
+            if r2 > n12 {
+                n12 = r2;
+            }
         }
 
         // boolean bl13 = (l = c.a(v, y)) <= (long) n13;  — in weapon range.
@@ -668,7 +680,7 @@ fn combat_target_arm(
             }
             if g.canvas.npc_entities[i6][21] < 0 {
                 // n10 = c.a(i, n4, bl13);  — m78a arms the attack (unarmed ⇒ returns 5).
-                let n10 = attack_decision(g, i6, n4, bl13);
+                let n10 = attack_decision(g, i6, n4, bl13, l);
                 if n10 != -1 {
                     // Face the target (col27 from the delta direction), set the attacking
                     // flag (col13 & 0x10), drop the patrol flag + waypoint, and `continue`.
@@ -817,28 +829,89 @@ fn combat_target_arm(
 }
 
 /// `c.a:(IIZ)I` (`m78a`) — the attack decision the z8 tree runs as `c.a(i, n4, bl13)`.
-/// Writes the target link into `col20`'s HIGH half (`= n2`), then selects the weapon.
-/// For an UNARMED creature (`col14 == -1 && col15 == -1` — the only case the ported
-/// in-range block reaches, since armed slots trip the weapon-range boundary earlier) it
-/// restores the base attack range (`col29 = def[29]`) and returns the unarmed weapon-type
-/// `5`. The armed weapon-slot branches (types 0..3, the ranged `c.b(n, c.a(i[n5]))`
-/// projectile spawn, and the `col28` ammo decrement over the unmodeled `c.i`/`c.e` tables)
-/// are recorded boundaries. R8: the `col20` high write is `(short) n2 << 16 & 0xFFFF0000`.
-fn attack_decision(g: &mut Game, i6: usize, n2: i32, _bl13: bool) -> i32 {
+/// Writes the target link into `col20`'s HIGH half (`= n2`), then selects the weapon:
+/// each worn slot (`col14` main hand — clears `col13 & 0x2000` — then `col15` off hand —
+/// sets it) rearms `col29` from its weapon's range and, when the caller's distance `l`
+/// (Java reads the `c.v`/`c.y` scratch globals; the Rust threads the value, D6) is within
+/// the squared range, commits to it: a ranged class (2/3) additionally needs a clear shot
+/// to the target ([`crate::world::has_clear_shot`] on `a.d[n2]`), ammo (`col28 > 0`), and
+/// `!bl13`, spending one ammo on success; the commit selects the weapon attack pose
+/// (`c.b(n, c.a(i[n5]))` = `weapon_anim_select` over the unmodeled `c.a:[[B` sprite-anim
+/// state map — a cosmetic pose select, recorded one-sided with D25/D28/D29) and returns
+/// the weapon class. An UNARMED creature (`col14 == -1 && col15 == -1`) restores the base
+/// attack range (`col29 = def[29]`) and returns the unarmed weapon-type `5`; anything
+/// else returns `-1` (not ready). R8: the `col20` high write is
+/// `(short) n2 << 16 & 0xFFFF0000`; `n4 * n4` is an int product widened after.
+fn attack_decision(g: &mut Game, i6: usize, n2: i32, bl: bool, l: i64) -> i32 {
     // nArray[20] = (nArray[20] & 0xFFFF) | ((short) n2 << 16 & 0xFFFF0000);
     g.canvas.npc_entities[i6][20] &= 0xFFFF;
     g.canvas.npc_entities[i6][20] |= (n2 as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
-    if g.canvas.npc_entities[i6][14] >= 0 || g.canvas.npc_entities[i6][15] >= 0 {
-        boundary!(
-            "m78a armed weapon attack (col14/col15 >= 0): ranged/projectile via \
-             c.k/c.l/c.b(n, c.a(i[n5])) — the `c.i`/`c.e` weapon-def tables are unmodeled \
-             (increment 17)"
-        );
+    // long l = c.a(v, y);  — threaded in by the caller (D6).
+    // --- the main-hand slot (col14): commit clears col13 & 0x2000 ---
+    if g.canvas.npc_entities[i6][14] >= 0 {
+        let n5 = g.canvas.npc_entities[i6][14] as usize;
+        let wrow = g.canvas.placement_category_0[n5].clone(); // i[n5]
+        let n4 = weapon_range(g, Some(&wrow)); // q[n][29] = n4 = c.k(i[n5])
+        g.canvas.npc_entities[i6][29] = n4;
+        if l <= n4.wrapping_mul(n4) as i64 {
+            let mut bl2 = true;
+            let n3 = weapon_class(g, Some(&wrow)); // c.l(i[n5])
+            if n3 == 2 || n3 == 3 {
+                // The ranged gate: a.b(q[n], a.d[n2]) clear shot, ammo, !bl.
+                let self_row = g.canvas.npc_entities[i6].clone();
+                let tgt = crate::world::entity_row(g, g.world.entities[n2 as usize]).clone();
+                if !crate::world::has_clear_shot(g, &self_row, &tgt)
+                    || g.canvas.npc_entities[i6][28] <= 0
+                    || bl
+                {
+                    bl2 = false;
+                } else {
+                    g.canvas.npc_entities[i6][28] -= 1; // spend one ammo
+                }
+            }
+            if bl2 {
+                // c.b(n, c.a(i[n5])) — weapon_anim_select: the attack-pose pick over
+                // the unmodeled sprite-anim state map (cosmetic; recorded one-sided).
+                g.canvas.npc_entities[i6][13] &= !0x2000;
+                return n3;
+            }
+        }
+    }
+    // --- the off-hand slot (col15): commit sets col13 | 0x2000 ---
+    if g.canvas.npc_entities[i6][15] >= 0 {
+        let n5 = g.canvas.npc_entities[i6][15] as usize;
+        let wrow = g.canvas.placement_category_0[n5].clone();
+        let n4 = weapon_range(g, Some(&wrow));
+        g.canvas.npc_entities[i6][29] = n4;
+        if l <= n4.wrapping_mul(n4) as i64 {
+            let mut bl2 = true;
+            let n3 = weapon_class(g, Some(&wrow));
+            if n3 == 2 || n3 == 3 {
+                let self_row = g.canvas.npc_entities[i6].clone();
+                let tgt = crate::world::entity_row(g, g.world.entities[n2 as usize]).clone();
+                if !crate::world::has_clear_shot(g, &self_row, &tgt)
+                    || g.canvas.npc_entities[i6][28] <= 0
+                    || bl
+                {
+                    bl2 = false;
+                } else {
+                    g.canvas.npc_entities[i6][28] -= 1;
+                }
+            }
+            if bl2 {
+                // weapon_anim_select — cosmetic; recorded one-sided (see above).
+                g.canvas.npc_entities[i6][13] |= 0x2000;
+                return n3;
+            }
+        }
     }
     // if (q[n][14] == -1 && q[n][15] == -1) { q[n][29] = a[q[n][11]][29]; return 5; }
-    let def_id = g.canvas.npc_entities[i6][11] as usize;
-    g.canvas.npc_entities[i6][29] = g.canvas.npc_defs[def_id][29];
-    5
+    if g.canvas.npc_entities[i6][14] == -1 && g.canvas.npc_entities[i6][15] == -1 {
+        let def_id = g.canvas.npc_entities[i6][11] as usize;
+        g.canvas.npc_entities[i6][29] = g.canvas.npc_defs[def_id][29];
+        return 5;
+    }
+    -1
 }
 
 /// `c.m:(I)Z` — the per-tick melee/contact application. When the creature holds the
@@ -2098,6 +2171,57 @@ mod tests {
     }
 
     #[test]
+    fn attack_decision_armed_slots_follow_the_weapon_tables() {
+        // Batch 5 (the m78a armed-boundary retirement): a worn col-14 weapon rearms
+        // col29 from def_e[wrow[4]][13] and returns its class (def_e col 15); a
+        // ranged class without ammo refuses; unarmed falls back to def[29] and 5.
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        // def_e row 0: range 3000, class 0 (melee).
+        let mut def_e = vec![0i32; 16];
+        def_e[13] = 3000;
+        def_e[15] = 0;
+        g.canvas.def_e = vec![def_e];
+        // The worn item instance: placement_category_0[0], col 4 -> def_e row 0.
+        let mut item = vec![0i32; 8];
+        item[4] = 0;
+        g.canvas.placement_category_0 = vec![item];
+        g.canvas.npc_entities[0][14] = 0; // wear it (main hand)
+        g.canvas.npc_entities[0][13] |= 0x2000; // stale off-hand bit: the commit clears it
+
+        // In range (l < 3000²): commit — class 0, col29 rearmed, 0x2000 cleared.
+        let k = attack_decision(&mut g, 0, 0, false, 2_000_000);
+        assert_eq!(k, 0, "the melee class commits");
+        assert_eq!(g.canvas.npc_entities[0][29], 3000, "col29 = weapon range");
+        assert_eq!(
+            g.canvas.npc_entities[0][13] & 0x2000,
+            0,
+            "the main-hand commit clears col13 & 0x2000"
+        );
+
+        // Out of range: no slot commits and the armed creature returns -1 (NOT 5).
+        let k2 = attack_decision(&mut g, 0, 0, false, 10_000_000);
+        assert_eq!(k2, -1, "out of range, armed: no swing");
+
+        // Ranged class (2) without ammo refuses even in range (the clear shot is
+        // there — an empty walkable map — but col28 == 0 fails the ammo gate).
+        g.canvas.def_e[0][15] = 2;
+        g.canvas.npc_entities[0][28] = 0;
+        let k3 = attack_decision(&mut g, 0, 0, false, 2_000_000);
+        assert_eq!(k3, -1, "ranged without ammo: no swing");
+        // With ammo it commits and spends one round.
+        g.canvas.npc_entities[0][28] = 3;
+        let k4 = attack_decision(&mut g, 0, 0, false, 2_000_000);
+        assert_eq!(k4, 2, "ranged with ammo commits");
+        assert_eq!(g.canvas.npc_entities[0][28], 2, "one ammo spent");
+
+        // Unarmed: col29 restored to def[29], weapon-type 5.
+        g.canvas.npc_entities[0][14] = -1;
+        let k5 = attack_decision(&mut g, 0, 0, false, 2_000_000);
+        assert_eq!(k5, 5, "unarmed returns the fist type");
+        assert_eq!(g.canvas.npc_entities[0][29], 8192, "col29 = def[29]");
+    }
+
+    #[test]
     fn acquire_target_selects_the_player() {
         // The idle creature one tile from the player runs the `!bl5` acquire arm, which
         // links the player id into col 20's low half and sets the col 22 waypoint.
@@ -2373,17 +2497,31 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "armed weapon range")]
-    fn armed_npc_reaches_the_ranged_weapon_boundary() {
-        // The ranged/projectile attack (task arm 2) has no fully-visible slice: the moment
-        // a linked NPC carries a weapon (col14 >= 0), the z8 tree reads the unmodeled
-        // `c.i`/`c.k`/`c.l` weapon-def tables for its range. This proves that boundary is
-        // reachable and precise (R10) — the ranged path stays deferred until those tables
-        // are modeled.
+    fn armed_npc_swings_with_its_weapon_reach() {
+        // Batch 5 (the z8 armed-range retirement): a linked NPC wearing a col-14 melee
+        // weapon reads its REAL reach through placement_category_0 -> def_e (no longer a
+        // boundary), commits the swing (attack_decision), and arms the attack flag with
+        // col29 rearmed to the weapon range.
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        let mut def_e = vec![0i32; 16];
+        def_e[13] = 8192; // range: the adjacent player is within it
+        def_e[15] = 0; // class 0: melee
+        g.canvas.def_e = vec![def_e];
+        let mut item = vec![0i32; 8];
+        item[4] = 0; // -> def_e row 0
+        g.canvas.placement_category_0 = vec![item];
         g.canvas.npc_entities[0][20] = 0; // bl5 true (linked to the player) ⇒ the z8 tree
-        g.canvas.npc_entities[0][14] = 0; // armed slot 0 ⇒ the weapon-range boundary
+        g.canvas.npc_entities[0][14] = 0; // armed main hand
         update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_ne!(
+            g.canvas.npc_entities[0][13] & 0x10,
+            0,
+            "the armed melee swing armed the attack flag"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][29], 8192,
+            "col29 rearmed from the weapon table"
+        );
     }
 
     #[test]

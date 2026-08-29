@@ -1518,6 +1518,22 @@ pub fn entity_point(row: &[i32]) -> [i32; 2] {
     [x, y]
 }
 
+/// `a.b:([I[I)Z` — `has_clear_shot`: the ranged-attack clear-shot gate. Reference-point
+/// both entities ([`entity_point`] = `a.c`, the Java scratch vectors `a.n`/`a.g` are
+/// locals here, D6), raycast between them with the los mask `4144`
+/// (`0x1000 | 0x20 | 0x10`, per-entity scan on), and accept a fully clear line (`-2`)
+/// or one whose FIRST blocker is the target itself (the returned blocker id equals the
+/// target's `col2` low short). Consumed by [`crate::npc::attack_decision`]'s
+/// weapon-class 2/3 (ranged) arm.
+pub(crate) fn has_clear_shot(g: &mut Game, a_row: &[i32], b_row: &[i32]) -> bool {
+    let n = entity_point(a_row); // a.c(nArray, a.n)
+    let gv = entity_point(b_row); // a.c(nArray2, a.g)
+    let mut c = [0i32; 2]; // a.c (the los out scratch)
+    let r = los_clear(g, n[0], n[1], gv[0], gv[1], 4144, &mut c, true);
+    let s = (b_row[2] & 0xFFFF) as i16 as i32;
+    r == -2 || r == s
+}
+
 /// `c.a:(I[I)Z` — the target-eligibility test the AI runs as `a(i6, a.d[link])`
 /// (jadx `a(int, int[])`): may creature `i2` (a row of `npc_entities`) engage the
 /// candidate `target` row? A candidate flagged the player (`col3 & 16`) is engageable
