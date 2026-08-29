@@ -53,6 +53,9 @@ public final class World {
     /** {@code a.b:I} — {@code map_category}: the map-category selector the placement parsers consume. */
     public static int map_category;
 
+    /** {@code a.j:I} — {@code placement_item_count}: the live item-row count {@code read_placement_items} stamps. */
+    public static int placement_item_count;
+
     /** {@code a.B:I} — {@code tally_b}: a placement tally {@code read_map_section} zeroes. */
     public static int tally_b;
 
@@ -875,25 +878,273 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.m:(DIS)V");
     }
 
-    /** {@code a.f:(Ljava/io/DataInputStream;)V} — {@code read_placement_creatures}. NOT YET RECOVERED. */
+    /**
+     * {@code a.f:(Ljava/io/DataInputStream;)V} — {@code read_placement_creatures}:
+     * the creature section — per row the def id, spawn tile, worn slots, the
+     * flag byte (0x400/0x800/0x1000), the loot-sizing tallies, the two carried
+     * entries (kinds 2/3/5), the rolled col-19 stat, the persistent kill-bit
+     * replay (a boss re-arms instead of despawning), and the facing byte.
+     */
     public static void read_placement_creatures(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:(DIS)V");
+        int count = dis.readByte();
+        GameCanvas.npc_entities = new int[count][32];
+        GameCanvas.creature_aux = new int[count][];
+        if (GameCanvas.player_state[11] <= 2) {
+            rebuild_tiles = false;
+        }
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.npc_entities[i][11] = dis.readByte();
+            int kind = GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27];
+            if (kind != 9 && (kind < 6 || kind > 8)) {
+                rebuild_tiles = true;
+            }
+            byte bx = dis.readByte();
+            byte by = dis.readByte();
+            GameCanvas.npc_entities[i][4] = bx * 4096 + 2048;
+            GameCanvas.npc_entities[i][5] = by * 4096 + 4095;
+            GameCanvas.npc_entities[i][12] =
+                    (short) GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][6] & 0xFFFF
+                            | (short) GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][6] << 16
+                                    & 0xFFFF0000;
+            GameCanvas.npc_entities[i][14] = dis.readByte();
+            GameCanvas.npc_entities[i][15] = dis.readByte();
+            byte flags = dis.readByte();
+            if ((flags & 1) != 0) {
+                int[] row = GameCanvas.npc_entities[i];
+                row[13] = row[13] | 0x400;
+            }
+            if ((flags & 2) != 0) {
+                int[] row = GameCanvas.npc_entities[i];
+                row[13] = row[13] | 0x800;
+            }
+            if ((flags & 4) != 0) {
+                int[] row = GameCanvas.npc_entities[i];
+                row[13] = row[13] | 0x1000;
+            }
+            if (GameCanvas.npc_entities[i][14] >= 0
+                    || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][23] >= 0
+                            && GameCanvas.npc_entities[i][14] != -2) {
+                ++tally_b;
+            }
+            if (GameCanvas.npc_entities[i][15] >= 0
+                    || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][24] >= 0
+                            && GameCanvas.npc_entities[i][15] != -2) {
+                ++tally_b;
+            }
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][26] >= 0) {
+                ++tally_l;
+            }
+            int weapon_kind = -1;
+            if (GameCanvas.npc_entities[i][14] >= 0) {
+                weapon_kind = GameCanvas.def_e[GameCanvas.npc_entities[i][14]][15];
+            }
+            if (GameCanvas.npc_entities[i][15] >= 0 && weapon_kind != 2 && weapon_kind != 3) {
+                weapon_kind = GameCanvas.def_e[GameCanvas.npc_entities[i][15]][15];
+            }
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][23] >= 0
+                    && weapon_kind != 2
+                    && weapon_kind != 3) {
+                weapon_kind = GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][23];
+            }
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][24] >= 0
+                    && weapon_kind != 2
+                    && weapon_kind != 3) {
+                weapon_kind = GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][24];
+            }
+            if (weapon_kind == 2 || weapon_kind == 3) {
+                ++tally_j;
+            }
+            boolean latched = false;
+            for (int j = 0; j < 2; ++j) {
+                byte carried = dis.readByte();
+                switch (carried) {
+                    case 2: {
+                        GameCanvas.npc_entities[i][17 + j] =
+                                (short) carried & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                        ++tally_j;
+                        break;
+                    }
+                    case 3: {
+                        GameCanvas.npc_entities[i][17 + j] =
+                                (short) carried & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                        ++tally_k;
+                        break;
+                    }
+                    case 5: {
+                        GameCanvas.npc_entities[i][17 + j] =
+                                (short) carried & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                        latched = true;
+                        ++tally_n;
+                        break;
+                    }
+                    default: {
+                        GameCanvas.npc_entities[i][17 + j] = -1;
+                    }
+                }
+                if (GameCanvas.npc_entities[i][17 + j] != -1
+                        || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][21 + j] == -1) {
+                    continue;
+                }
+                ++tally_j;
+            }
+            GameCanvas.npc_entities[i][19] = GameCanvas.creature_init(i);
+            GameCanvas.npc_entities[i][21] = -1;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7
+                    || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 8) {
+                tally_b += 25;
+                tally_j += 25;
+                tally_l += 25;
+                tally_k += 25;
+                tally_c += 4;
+            } else {
+                ++tally_c;
+            }
+            if ((GameCanvas.enemies_killed_mask[GameCanvas.player_state[11]] & 1 << i) != 0) {
+                if (latched) {
+                    GameCanvas.npc_entities[i][14] = -1;
+                    GameCanvas.npc_entities[i][15] = -1;
+                    GameCanvas.npc_entities[i][19] = 0;
+                    if ((short) (GameCanvas.npc_entities[i][17] & 0xFFFF) != 5) {
+                        GameCanvas.npc_entities[i][17] = -1;
+                    }
+                    if ((short) (GameCanvas.npc_entities[i][18] & 0xFFFF) != 5) {
+                        GameCanvas.npc_entities[i][18] = -1;
+                    }
+                    int[] row = GameCanvas.npc_entities[i];
+                    row[12] = row[12] & 0xFFFF0000;
+                    int[] row2 = GameCanvas.npc_entities[i];
+                    row2[12] = row2[12] | 0xFFFF;
+                    int map = GameCanvas.player_state[11];
+                    GameCanvas.enemies_killed_mask[map] =
+                            GameCanvas.enemies_killed_mask[map] & ~(1 << i);
+                } else {
+                    int[] row = GameCanvas.npc_entities[i];
+                    row[3] = row[3] | 0x10000;
+                    GameCanvas.npc_entities[i][0] = -1;
+                }
+            }
+            int[] row = GameCanvas.npc_entities[i];
+            row[27] = row[27] & 0xFFFF0000;
+            int[] row2 = GameCanvas.npc_entities[i];
+            row2[27] = row2[27] | (short) dis.readByte() & 0xFFFF;
+            if (GameCanvas.player_state[11] > 2 || kind != 9) {
+                continue;
+            }
+            int[] row3 = GameCanvas.npc_entities[i];
+            row3[3] = row3[3] | 0x10000;
+        }
     }
 
-    /** {@code a.g:(Ljava/io/DataInputStream;)V} — {@code read_placement_objects}. NOT YET RECOVERED. */
+    /**
+     * {@code a.g:(Ljava/io/DataInputStream;)V} — {@code read_placement_objects}:
+     * the 7-column object table, sized {@code count + tally_j + 15}; per row the
+     * id, two packed byte-pairs, a type byte, and the consumed flag from the
+     * per-level bitmask {@code level_bitmask_o}.
+     */
     public static void read_placement_objects(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.g:(DIS)V");
+        int count = dis.readByte();
+        GameCanvas.placement_objects = new int[count + tally_j + 15][7];
+        GameCanvas.clear_placement_table(GameCanvas.placement_objects);
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.placement_objects[i][4] = dis.readByte();
+            GameCanvas.placement_objects[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_objects[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_objects[i][6] = dis.readByte();
+            if (GameCanvas.player_state[11] < 0
+                    || (GameCanvas.level_bitmask_o[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row = GameCanvas.placement_objects[i];
+            row[3] = row[3] | 0x10000;
+        }
     }
 
-    /** {@code a.a:(Ljava/io/DataInputStream;)V} — {@code read_placement_items}. NOT YET RECOVERED. */
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;)V} — {@code read_placement_items}:
+     * the 6-column item table, sized {@code count + tally_n}; stamps
+     * {@code placement_item_count}; the consumed flag comes from
+     * {@code level_bitmask_k}.
+     */
     public static void read_placement_items(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(DIS)V");
+        int count = dis.readByte();
+        placement_item_count = count;
+        GameCanvas.placement_items = new int[count + tally_n][6];
+        GameCanvas.clear_placement_table(GameCanvas.placement_items);
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.placement_items[i][4] = dis.readByte();
+            GameCanvas.placement_items[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_items[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            if (GameCanvas.player_state[11] < 0
+                    || (GameCanvas.level_bitmask_k[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row = GameCanvas.placement_items[i];
+            row[3] = row[3] | 0x10000;
+        }
     }
 
-    /** {@code a.a:(Ljava/io/DataInputStream;I)V} — {@code read_placement_category}. NOT YET RECOVERED. */
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;I)V} — {@code read_placement_category}:
+     * one of the three category tables (0 -> {@code placement_category_0} sized
+     * {@code + tally_b + 15}, type bit 6, bitmask t; 1 -> {@code
+     * placement_category_1} sized {@code + tally_l + 15}, bit 7, bitmask m; 2 ->
+     * {@code placement_category_2} sized {@code + tally_k + 15}, bit 13, bitmask
+     * j); per row the id, two packed byte-pairs, the 0x20000 flag byte, the
+     * def-applied seed, and the consumed flag.
+     */
     public static void read_placement_category(DataInputStream dis, int category)
             throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(DIS,I)V");
+        int count = dis.readByte();
+        int[][] table = null;
+        int[] bitmask = null;
+        int type_bit = 0;
+        switch (category) {
+            case 0: {
+                GameCanvas.placement_category_0 = new int[count + tally_b + 15][9];
+                table = GameCanvas.placement_category_0;
+                type_bit = 6;
+                bitmask = GameCanvas.level_bitmask_t;
+                break;
+            }
+            case 1: {
+                GameCanvas.placement_category_1 = new int[count + tally_l + 15][9];
+                table = GameCanvas.placement_category_1;
+                type_bit = 7;
+                bitmask = GameCanvas.level_bitmask_m;
+                break;
+            }
+            case 2: {
+                GameCanvas.placement_category_2 = new int[count + tally_k + 15][8];
+                table = GameCanvas.placement_category_2;
+                type_bit = 13;
+                bitmask = GameCanvas.level_bitmask_j;
+            }
+        }
+        GameCanvas.clear_placement_table(table);
+        for (int i = 0; i < count; ++i) {
+            table[i][4] = dis.readByte();
+            table[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            table[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            if (dis.readByte() == 1) {
+                int[] row = table[i];
+                row[3] = row[3] | 0x20000;
+            }
+            int[] row = table[i];
+            row[3] = row[3] | 1 << type_bit;
+            apply_placement_category_def(table[i][4], (table[i][3] & 0x20000) != 0, table[i]);
+            if (GameCanvas.player_state[11] < 0
+                    || (bitmask[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row2 = table[i];
+            row2[3] = row2[3] | 0x10000;
+        }
     }
 
     /** {@code a.h:(Ljava/io/DataInputStream;)V} — {@code read_placement_exits}. NOT YET RECOVERED. */
@@ -901,19 +1152,96 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.h:(DIS)V");
     }
 
-    /** {@code a.n:(Ljava/io/DataInputStream;)V} — {@code read_placement_markers}. NOT YET RECOVERED. */
+    /**
+     * {@code a.n:(Ljava/io/DataInputStream;)V} — {@code read_placement_markers}:
+     * the 6-column marker table; the consumed flag comes from
+     * {@code level_bitmask_p}.
+     */
     public static void read_placement_markers(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.n:(DIS)V");
+        int count = dis.readByte();
+        GameCanvas.placement_markers = new int[count][6];
+        GameCanvas.clear_placement_table(GameCanvas.placement_markers);
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.placement_markers[i][4] = dis.readByte();
+            GameCanvas.placement_markers[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_markers[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            if (GameCanvas.player_state[11] < 0
+                    || (GameCanvas.level_bitmask_p[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row = GameCanvas.placement_markers[i];
+            row[3] = row[3] | 0x10000;
+        }
     }
 
-    /** {@code a.k:(Ljava/io/DataInputStream;)V} — {@code read_placement_triggers}. NOT YET RECOVERED. */
+    /**
+     * {@code a.k:(Ljava/io/DataInputStream;)V} — {@code read_placement_triggers}:
+     * the 7-column trigger table — the type byte, the armed flag (col 1 = 1), the
+     * per-type argument shapes (8/13/18: four bytes; 3/11: byte + short; 12: byte
+     * + short + byte; 4/9: short; 14: short + two bytes), and the script id.
+     */
     public static void read_placement_triggers(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.k:(DIS)V");
+        int count = dis.readByte();
+        GameCanvas.triggers = new int[count][7];
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.triggers[i][0] = dis.readByte();
+            GameCanvas.triggers[i][1] = 1;
+            switch (GameCanvas.triggers[i][0]) {
+                case 8:
+                case 13:
+                case 18: {
+                    GameCanvas.triggers[i][2] = dis.readByte();
+                    GameCanvas.triggers[i][3] = dis.readByte();
+                    GameCanvas.triggers[i][4] = dis.readByte();
+                    GameCanvas.triggers[i][5] = dis.readByte();
+                    break;
+                }
+                case 3:
+                case 11: {
+                    GameCanvas.triggers[i][2] = dis.readByte();
+                    GameCanvas.triggers[i][3] = dis.readShort();
+                    break;
+                }
+                case 12: {
+                    GameCanvas.triggers[i][2] = dis.readByte();
+                    GameCanvas.triggers[i][3] = dis.readShort();
+                    GameCanvas.triggers[i][4] = dis.readByte();
+                    break;
+                }
+                case 4:
+                case 9: {
+                    GameCanvas.triggers[i][2] = dis.readShort();
+                    break;
+                }
+                case 14: {
+                    GameCanvas.triggers[i][2] = dis.readShort();
+                    GameCanvas.triggers[i][3] = dis.readByte();
+                    GameCanvas.triggers[i][4] = dis.readByte();
+                }
+            }
+            GameCanvas.triggers[i][6] = dis.readByte();
+        }
     }
 
-    /** {@code a.j:(Ljava/io/DataInputStream;)V} — {@code read_placement_blobs}. NOT YET RECOVERED. */
+    /**
+     * {@code a.j:(Ljava/io/DataInputStream;)V} — {@code read_placement_blobs}: the
+     * per-map byte-script blobs, each a length-prefixed byte block.
+     */
     public static void read_placement_blobs(DataInputStream dis) throws IOException {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.j:(DIS)V");
+        int count = dis.readByte();
+        GameCanvas.placement_blobs = new byte[count][];
+        for (int i = 0; i < count; ++i) {
+            short len = dis.readShort();
+            GameCanvas.placement_blobs[i] = new byte[len];
+            dis.read(GameCanvas.placement_blobs[i], 0, len);
+        }
+    }
+
+    /** {@code a.a:(IZ[I)V} — {@code apply_placement_category_def}: seed a category row from its def. NOT YET RECOVERED. */
+    public static void apply_placement_category_def(int id, boolean flagged, int[] row) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IZ[I)V");
     }
 
     /** {@code a.o:()V} — {@code build_entity_table}. */

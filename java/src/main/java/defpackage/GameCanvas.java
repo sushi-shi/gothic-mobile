@@ -1238,6 +1238,23 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
     }
 
+    /**
+     * {@code c.a:([[I)V} — {@code clear_placement_table}: reset every row's id
+     * columns 4 and 0 to -1 (the reserved tail included) — the seed the placement
+     * parsers apply before writing rows.
+     */
+    public static void clear_placement_table(int[][] table) {
+        for (int i = 0; i < table.length; ++i) {
+            table[i][4] = -1;
+            table[i][0] = -1;
+        }
+    }
+
+    /** {@code c.c:(I)I} — {@code creature_init}: a creature's rolled initial derived stat (col 19). NOT YET RECOVERED. */
+    public static int creature_init(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)I");
+    }
+
     /** {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity, or null. */
     public static int[] entity_descriptor(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)[I");
@@ -1565,6 +1582,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.n:[[I} — {@code placement_category_1}: the worn-equipment placement rows. */
     public static int[][] placement_category_1;
+
+    /** {@code c.y:[[I} — {@code placement_category_2}: the third placement-category rows. */
+    public static int[][] placement_category_2;
+
+    /** {@code c.f:[[I} — {@code placement_markers}: the marker placement rows. */
+    public static int[][] placement_markers;
+
+    /** {@code c.x:[[I} — {@code placement_exits}: the exit/door placement rows. */
+    public static int[][] placement_exits;
 
     /** {@code c.i:[[I} — {@code placement_category_0}: the carried-item placement rows. */
     public static int[][] placement_category_0;

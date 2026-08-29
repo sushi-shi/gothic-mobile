@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 150
-semantic_reviewed_body_count = 150
+reviewed_body_count = 157
+semantic_reviewed_body_count = 157
 semantic_reviewed_helper_count = 0
-total_field_count = 273
-semantic_reviewed_field_count = 240
+total_field_count = 277
+semantic_reviewed_field_count = 244
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,11 +1374,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 148
+java_count = 151
 rust_count = 162
-java_inventory_sha256 = "37aee6e58a2487558bad1dae466bfae36f7de72910456d82e9f55ba0146fae37"
+java_inventory_sha256 = "a2354819c146d0f60cfb0345d7c8802c3b6d50f88796c9c2b0771c564fb45326"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "123 of the 148 canonical GameCanvas statics map name-for-name (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "126 of the 151 canonical GameCanvas statics map name-for-name (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1435,9 +1435,6 @@ rust_only = [
   "message_box_height",
   "message_box_top",
   "models",
-  "placement_category_2",
-  "placement_exits",
-  "placement_markers",
   "probe_scan_priority",
   "quickslot_info_text",
   "table_j",
@@ -1595,11 +1592,11 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 27
+java_count = 28
 rust_count = 32
-java_inventory_sha256 = "8cdeea026e2386d6ae0ba346459f5e56bcb5ff7d48c4318b852952c512bd391c"
+java_inventory_sha256 = "54e67381b06b9a576b7e0bf56034f15a217a4e7ae341bc0a503b63e40235f1b4"
 rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
-reason = "25 of the 27 canonical World statics map to the sole Rust owners (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
+reason = "26 of the 28 canonical World statics map to the sole Rust owners (placement_item_count joins from the item-parser recovery) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
 rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
 java_unpaired = [
   "animated_page_column_b",
@@ -1608,7 +1605,6 @@ rust_only = [
   "departed_level",
   "gen_h",
   "gen_w",
-  "placement_item_count",
   "scratch_e",
   "scratch_f60a",
 ]
@@ -3711,4 +3707,145 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:alloc_entity_spatial_grid", ast_sha256 = "1789b21bbd51e2d7bc1ea752320de00efaf4b2ad370924c9f9f1e5f9dd555db2" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "f"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_creatures(DataInputStream)"
+original_code_sha256 = "d2b9a79a353b503cb9cc3fb894facd167babb75d5195a2c12fa47b49cfa59a92"
+java_ast_sha256 = "7fba0629e7c87f71153277a987fdc6827a5110e91536f6148c659913833a005c"
+classification = "adapted"
+reason = "The creature-section parser, crosswalked against the bytecode: the fresh 32-col npc_entities + null creature_aux rows; the rebuild_tiles derivation (maps <= 2 preset false, any non-9/non-6..8 def type sets it); per row the def id, the byte spawn tile (x*4096+2048 / y*4096+4095), the packed HP from def col 6, the worn col14/15 slots, the 0x400/0x800/0x1000 flag byte, the loot-sizing tallies (worn/def-23/24 -> tally_b, def-26 -> tally_l, the ranged weapon-kind chain -> tally_j), the two carried kind-2/3/5 entries (tally_j/k/n; kind 5 latches the boss-replay flag), the creature_init col-19 roll, the type-7/8 tally bursts (+25 x4 and +4 tally_c else +1), the persistent kill-bit replay (a latched boss re-arms: slots/col19 cleared, non-5 carried dropped, HP low 0xFFFF, the bit cleared; otherwise hidden 0x10000 + col0 = -1), the facing byte, and the map<=2 type-9 hide. Rust: Result ? threading; the tallies wrap as int."
+semantic_status = "crosswalked"
+java_node_count = 1029
+rust_node_counts = [1087, 3]
+operation = [
+  { semantic = "the whole section: the allocs, the rebuild flag, and the per-creature row decode with the tallies and the kill-bit replay (MASK_HI bound)", java_node_ranges = [[0, 1028]], rust_node_ranges = [{ target = 0, start = 0, end = 1086 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_creatures", ast_sha256 = "7a8814f6682b4eb32c3324f488c854aa9629c7e681fb85878ef7df7640ed4380" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "g"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_objects(DataInputStream)"
+original_code_sha256 = "63c2d066ecf5050d3c6da153c3bd233fe6b357257d62d1a66f69207dddc9bfbd"
+java_ast_sha256 = "1ec8394837395be428615ac2d5d272d46f4f49ec57ab8d143af4ce4aedbde71d"
+classification = "adapted"
+reason = "The object-section parser, crosswalked against the bytecode: the 7-col c.l table sized count + tally_j + 15 (the loot tail), the clear_placement_table seed, per row the id + two packed byte-pairs + the type byte, and the level_bitmask_o consumed flag (0x10000)."
+semantic_status = "crosswalked"
+java_node_count = 152
+rust_node_counts = [171]
+operation = [
+  { semantic = "the alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 151]], rust_node_ranges = [{ target = 0, start = 0, end = 170 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_objects", ast_sha256 = "6b39ccda4c0cf2574299fac7b681a6b26e0d1cebc8984f6211313acc1083657e" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_items(DataInputStream)"
+original_code_sha256 = "114adf5bb2450f8754d7c72f7d7981279d4dae18c9abad2068217a85205603c7"
+java_ast_sha256 = "894aa6d119078e5bd18b07438072c548524b92296573b7881d56c9ea145e723c"
+classification = "adapted"
+reason = "The item-section parser, crosswalked against the bytecode: placement_item_count stamped, the 6-col c.d table sized count + tally_n, the clear seed, per row the id + two packed byte-pairs, and the level_bitmask_k consumed flag."
+semantic_status = "crosswalked"
+java_node_count = 143
+rust_node_counts = [160]
+operation = [
+  { semantic = "the count stamp + alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 142]], rust_node_ranges = [{ target = 0, start = 0, end = 159 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_items", ast_sha256 = "1bdd3051e27d246e45c7bff524a0b52a11d614f8a300b7c4f4d6784a3ad60066" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(Ljava/io/DataInputStream;I)V"
+java_item = "read_placement_category(DataInputStream,int)"
+original_code_sha256 = "77817459766efb5bb884bb2c52e20dfccc34ebf64815071f358f1e7b3b306a5d"
+java_ast_sha256 = "fd7561d6070691bf4f38e5448b84ef05ed2bfaa03144559a3b3377678a360026"
+classification = "adapted"
+reason = "The category-section parser, crosswalked against the bytecode: the three category tables (0: c.i 9-col sized + tally_b + 15, type bit 6, bitmask t; 1: c.n 9-col + tally_l + 15, bit 7, bitmask m; 2: c.y 8-col + tally_k + 15, bit 13, bitmask j), the clear seed, per row the id + two packed byte-pairs + the 0x20000 flag byte + the type bit + the apply_placement_category_def seed + the consumed flag. The Rust selects the table by a category handle where Java aliases the array reference (the borrow split) - the paired shapes are identical."
+semantic_status = "crosswalked"
+java_node_count = 295
+rust_node_counts = [267]
+operation = [
+  { semantic = "the per-category table select + alloc + clear + the row decode with the def seed and consumed flags", java_node_ranges = [[0, 294]], rust_node_ranges = [{ target = 0, start = 0, end = 266 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_category", ast_sha256 = "cad1312b1a9f5868e4f701ba9438bdf4328f6fccfdeb0750db9ba4d84709ea66" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "n"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_markers(DataInputStream)"
+original_code_sha256 = "bbfb1cd48ac73be7f8490339bf13d30c3deeb2ca1d0e66e94e70521e422f8d20"
+java_ast_sha256 = "38f016788a7e71b47363674f8267548c1b140a9e771e257d35083419ffb6d7bc"
+classification = "adapted"
+reason = "The marker-section parser, crosswalked against the bytecode: the 6-col c.f table, the clear seed, per row the id + two packed byte-pairs, and the level_bitmask_p consumed flag."
+semantic_status = "crosswalked"
+java_node_count = 137
+rust_node_counts = [145]
+operation = [
+  { semantic = "the alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 136]], rust_node_ranges = [{ target = 0, start = 0, end = 144 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_markers", ast_sha256 = "4863272424ca7c43b2ec097dec9de091b03e352ef4baf29a53e06e54516e9326" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "k"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_triggers(DataInputStream)"
+original_code_sha256 = "5b2c9f211613114be94523618146898ce10bfb52744f015978d4068cd7406d6f"
+java_ast_sha256 = "b5f354d06dcd59f7ecb488b62a752183d9110841227afa3852167ea8d2aa25fd"
+classification = "adapted"
+reason = "The trigger-section parser, crosswalked against the bytecode: the 7-col trigger table (the trigger_table rename), each row armed (col 1 = 1) with the per-type argument shapes - 8/13/18 four bytes, 3/11 byte + short, 12 byte + short + byte, 4/9 short, 14 short + two bytes - and the col-6 script id; unknown types read no arguments (the switch default)."
+semantic_status = "crosswalked"
+java_node_count = 236
+rust_node_counts = [300]
+operation = [
+  { semantic = "the alloc + the per-type argument decode + the script id", java_node_ranges = [[0, 235]], rust_node_ranges = [{ target = 0, start = 0, end = 299 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_triggers", ast_sha256 = "f1807940413517f5af6e14cd4102d2973948a105b94763262dd6e61f0c7c0762" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "j"
+java_descriptor = "(Ljava/io/DataInputStream;)V"
+java_item = "read_placement_blobs(DataInputStream)"
+original_code_sha256 = "da7416285ab943d6e8bc14f62ad691cc2908f4b7989a864921b28430a13699ca"
+java_ast_sha256 = "386b09d6aea6edd8f15b4a1d1911281413c89a26600f70b45bd9d908c8a0ba0f"
+classification = "adapted"
+reason = "The blob-section parser, crosswalked against the bytecode: each per-map byte-script blob a length-prefixed block read whole (the Java read(buf, 0, len) is the Rust exact-length read; a short read rejects, no panic)."
+semantic_status = "crosswalked"
+java_node_count = 52
+rust_node_counts = [63]
+operation = [
+  { semantic = "the count + the length-prefixed blob reads", java_node_ranges = [[0, 51]], rust_node_ranges = [{ target = 0, start = 0, end = 62 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_blobs", ast_sha256 = "83ac83365104e7335f7d08b01856dac6fee9172f6c41bf906eac940b044fe5ca" },
 ]
