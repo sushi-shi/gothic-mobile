@@ -20,6 +20,20 @@ total_field_count = 414
 semantic_reviewed_field_count = 334
 reviewed_rust_only_count = 0
 
+# The per-node crosswalk migration floor (schema-2 burn-down). A body opts into
+# the strict per-node contract with `crosswalk = "per-node"`; for such a body
+# every operation must be a semantically ATOMIC step within policy.blanket_max_span
+# whose Java arithmetic is realized on the Rust side and whose numeric constants
+# match (the four teeth in tools/transliteration/validate_port_method_audit.py,
+# mirrored generically in tools/ast/validate_crosswalk.py). This floor may only
+# rise: `just port-method-audit-coverage` prints the live burn-down. The
+# remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
+# `just check` stays green while the burn-down proceeds.
+crosswalk_migrated_body_count = 74
+
+[policy]
+blanket_max_span = 48
+
 # ===========================================================================
 # The campaign save/load wire — class `c` (GameCanvas).
 # ===========================================================================
@@ -35,6 +49,7 @@ java_ast_sha256 = "6f076b77ec81eb3ce0ecbfa59eef8982ed41f2d122d072b52c5d41025aff9
 classification = "adapted"
 reason = "Reviewed against the bytecode: a bare `return HG.c(n)` delegate (iload_0, invokestatic HG.c:(I)Z, ireturn) and nothing else. Rust delegates identically to save_slot_openable over the sole Game owner."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 6
 rust_node_counts = [8]
 operation = [{ semantic = "delegate the slot-exists question to the shell's RMS open probe and return its boolean", java_node_ranges = [[0, 5]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] }]
@@ -168,6 +183,7 @@ java_ast_sha256 = "99d6fd0b5c15456609c2959e3ac0c82b6e4cfc6d68b98b5aa40ca06494835
 classification = "adapted"
 reason = "Reviewed both null checks: the buffer is created once or reset in place, and the writer is created only when null so it keeps wrapping the same backing buffer. Rust's Some/None arms mirror the two ifnonnull branches exactly; the DataOutputStream-over-ByteArrayOutputStream pair is represented by one ByteSink owner plus the save_out unit marker (adaptation A-2, docs/CROSSWALK_FINDINGS.md), so null-ness of both handles is preserved observably."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 29
 rust_node_counts = [42]
 operation = [{ semantic = "create-or-reset the save buffer, then create the writer only when absent", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
@@ -204,6 +220,7 @@ java_ast_sha256 = "7bafccda6866f7e39bbaf1ef9d3961320272e1a0c9034f9c53c90725d6a41
 classification = "adapted"
 reason = "Reviewed the begin_save_buffer prologue (the original resets the WRITE buffer before every read), the record fetch, and the conditional wrap: a missing/unreadable record leaves the PREVIOUS load streams untouched (stale or null), which the load-side readers then observe exactly as retail does. Rust preserves the stale-stream behavior by only assigning on Some."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 29
 rust_node_counts = [42]
 operation = [{ semantic = "reset the save buffer, read the slot record, and wrap it in fresh load streams only when the record exists", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
@@ -258,6 +275,7 @@ java_ast_sha256 = "9798d90d4abdd3e0be52f9417fbb14025600af466fcd944dcef776b72220f
 classification = "adapted"
 reason = "Reviewed the RECSTR+slot StringBuffer name build (fn:store_name), the open(create=false) probe whose catch returns false, the null-guarded close with its swallowed exception, and the true tail; the bytecode's dead `boolean` local is kept in the canonical Java and erased by Rust (the store model has no close, adaptation A-3 in docs/CROSSWALK_FINDINGS.md, so the close-try and the non-null store check erase with it)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 47
 rust_node_counts = [17, 3]
 operation = [{ semantic = "build RECSTR+slot and probe openRecordStore(false): failure is false, success (close swallowed/erased) is true", java_node_ranges = [[0, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }, { target = 1, start = 0, end = 2 }] }]
@@ -416,6 +434,7 @@ java_ast_sha256 = "4900c8c03274cf9a7e3e766d19bd1fd1140fa6bcb145915a586040eee401c
 classification = "erased"
 reason = "The implicit default constructor - a bare super() (invokespecial Object.<init>) and return. World's entire state is static (its class fields, initialized by a.<clinit> = class_init_a); the Rust holds those on the Game struct and never instantiates a World object, so the instance constructor has no Rust equivalent (erased)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 2
 rust_node_counts = []
 adaptation = [{ side = "java", java_node_ranges = [[0, 1]], reason = "the synthetic super() call and the empty constructor body - erased: World's statics live on the Game struct, there is no Rust instance constructor." }]
@@ -451,6 +470,7 @@ java_ast_sha256 = "6f6bb553ade3fd7852f8b403c259f339d6eb4345c05b437ab35089ee96d1d
 classification = "adapted"
 reason = "Apply a consumable item slot's effect (c.d), reviewed against the bytecode: read the item's def_r row (def_r[slot[4]]), apply apply_stat_delta(def[6], def[3], true, false, player_state) over the player record, then request_sound(33) for the use sound. Adaptations: the Rust threads god_mode as a 6th arg to apply_stat_delta (R4 - retail's c.a:(IIZZ[I)V reads the god_mode global internally; the Rust passes it, so apply_consumable_effect reads it - a rust-only node) and the clock to request_sound (D9 timing); the canonical Java calls the 5-arg apply_stat_delta and 1-arg request_sound with no god/clock. Confirming crosswalk."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 27
 rust_node_counts = [47]
 operation = [{ semantic = "read the item's def_r row and apply its stat delta over the player record, then play the use sound 33", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 46 }] }]
@@ -763,6 +783,7 @@ java_ast_sha256 = "cba7d270e98ddc5203fea8a7b8b7f820c010bea502b29423803087c7a6b13
 classification = "adapted"
 reason = "Reviewed the loop over sound_channels[i][0] into stop_sound — including the -1 ids of unallocated channels, which stop_sound's id guard drops."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [28]
 operation = [{ semantic = "stop every channel's logical id", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] }]
@@ -1018,6 +1039,7 @@ java_ast_sha256 = "80d110ade1065d9ef139dd8e0ea3b65b4cc01f41524b317cf6083933d6c98
 classification = "adapted"
 reason = "Reviewed the guard and the HG.t delegate."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 12
 rust_node_counts = [14]
 operation = [{ semantic = "stop a non-negative id's player", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] }]
@@ -1141,6 +1163,7 @@ java_ast_sha256 = "8c49df7c83758b27d5a8e59c14b15056fb1c03e82ad9c4230ccdeac04b6f1
 classification = "adapted"
 reason = "Reviewed: an empty body on both sides — the game synthesizes repeat through the edge machine's row[1]==15 flag."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 1
 rust_node_counts = [1]
 operation = [{ semantic = "the empty device-repeat handler", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] }]
@@ -1210,6 +1233,7 @@ java_ast_sha256 = "28f0c8c8a58a1115023eb1f0a4ac66f59d45d8f72c8b5d5ac432f9029b222
 classification = "adapted"
 reason = "Reviewed the length-bound constant store loop."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 24
 rust_node_counts = [22]
 operation = [{ semantic = "zero every action_state entry", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
@@ -1868,6 +1892,7 @@ java_ast_sha256 = "b6207cbf688934437da4ff622bce86c22005ae493e2b887fa220c8040077f
 classification = "adapted"
 reason = "Reviewed the plain forward with zero shear into the private draw."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 13
 rust_node_counts = [22]
 operation = [{ semantic = "the transform entry: forward with zero shear", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
@@ -2065,6 +2090,7 @@ java_ast_sha256 = "ce8a52597b0532087e622e4019b77e75e0014fa54324036b40c7ee6d68fcc
 classification = "adapted"
 reason = "A bare delegate: return load_sprite_frame(sprite, 0) (iload_0, iconst_0, invokestatic c.c:(II)Z, ireturn). The Rust forwards identically to load_sprite_frame with frame 0. Called by build_particles (c.m)'s two default plate-sprite loads (155/152)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 6
 rust_node_counts = [9]
 operation = [{ semantic = "delegate to load_sprite_frame with the default frame 0 and return its availability", java_node_ranges = [[0, 5]], rust_node_ranges = [{ target = 0, start = 0, end = 8 }] }]
@@ -2082,6 +2108,7 @@ java_ast_sha256 = "73750c9799271975b92bb779df5afe42f7ed1abab78f4db119b810a0a580b
 classification = "adapted"
 reason = "Reviewed the null check and the c.u delegate. The Rust checks the Option and calls the ported reopen."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 11
 rust_node_counts = [14]
 operation = [{ semantic = "a no-op when the /i stream is open, else the reopen", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] }]
@@ -2099,6 +2126,7 @@ java_ast_sha256 = "e3b3428b5dd21e9254178d3a74ffaf67a0595cfe2dd816cd773fd83b2848c
 classification = "adapted"
 reason = "Reviewed the try/catch/finally: close's exception is swallowed and the handle is nulled on every path. The Rust models close-as-drop: setting the Option to None both closes and nulls (the model's close cannot fail) — the whole try/finally collapses into the one assignment."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 19
 rust_node_counts = [8]
 operation = [{ semantic = "close the /i stream, swallowing the failure; the finally always nulls the handle", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] }]
@@ -2332,6 +2360,7 @@ java_ast_sha256 = "8fe729001a1678dc56e7b88e7421fa52aa456be8cb41b277f9908bec1cc01
 classification = "adapted"
 reason = "Reviewed against the bytecode: null the label array and the list-content array and zero the row count; the int argument is never read (Java keeps it, the Rust fn takes only the Game owner). The Rust None/None/0 writes are the reviewed null representation."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 13
 rust_node_counts = [21]
 operation = [
@@ -2351,6 +2380,7 @@ java_ast_sha256 = "98cd0e10051b626a74bfdf9c10d0bbea9f198388eeca72162f57ea446800c
 classification = "adapted"
 reason = "Reviewed against the bytecode: the argument narrows FIRST (i2s), clear_menu runs with the OLD current id as its (unused) argument, then the id is stored and build_menu_strings runs with the narrowed short. The Rust preserves the order exactly."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 19
 rust_node_counts = [25]
 operation = [
@@ -2863,6 +2893,7 @@ java_ast_sha256 = "f1b71d9eece3a448c1e1e4f34be8f9308d4a5df4b02ba75e6d5cd32daa65e
 classification = "adapted"
 reason = "Reviewed against the bytecode: store the id, run the enter dispatch. Instance in Java (an invokevirtual pair with enter_state), a free fn over the one Game owner in Rust; the clock threads through for the dispatch's sound start."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 9
 rust_node_counts = [15]
 operation = [
@@ -2929,6 +2960,7 @@ java_ast_sha256 = "30fb45290ae72b733df1c16049f7af5d534a9c3d72cd4ae23b01f73b9dcd3
 classification = "adapted"
 reason = "The main frame thread, crosswalked against the bytecode: each iteration services the input controller (c.Y), runs the state update when not paused, flushes a deferred sound (HG.b -> HG.a), and pays the owed paint (repaint + serviceRepaints -> the composed world_paint::paint under the serial model, R9). The while(loop_running) wrapper, the 110 ms pacing with the 100000-wrap frame counter and the end-of-frame last_tick_ms stamp, and the loop-EXIT sweep (releasing every stuck pressed action edge, 5 -> 10, via action_row_index over action_key_map) are one-sided Java: the Rust models ONE tick (D40 - the host drives the loop, paces, and owns shutdown; the d.run pattern). The Rust-side load-thread pump (load_task_active -> level_load_task::run) is the one-sided D6 collapse of the Java thread spawn."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 125
 rust_node_counts = [61]
 operation = [
@@ -2957,6 +2989,7 @@ java_ast_sha256 = "7e69307ad8ef10e15eb6cce0744819990fb2d868396a1b6a285ec44cf32bc
 classification = "adapted"
 reason = "Reviewed against the bytecode: the pause flag rises only past the loading states (game_state > 3); music-enabled contexts pause the channels, otherwise everything stops. The Java's early return after pause_all_sounds is the Rust's if/else - the same branch table."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 27
 rust_node_counts = [37]
 operation = [
@@ -2976,6 +3009,7 @@ java_ast_sha256 = "1e6a7cd45fb52fc773cba8d0f043d1d3d0eee38507aaebeaaa9c44a811517
 classification = "adapted"
 reason = "Reviewed against the bytecode: clear the pause flag, resume the paused audio (the Rust threads the clock for the pause-gap shift), zero the cheat accumulator."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 13
 rust_node_counts = [20]
 operation = [
@@ -3014,6 +3048,7 @@ java_ast_sha256 = "d4d168c239d4cdb81da1af192f054091d1c8f6a22f4cd12099e9d31309c38
 classification = "adapted"
 reason = "Reviewed against the bytecode: all 20 slots of key_up_state set to 10 (the released FSM state). A constant store; no arithmetic."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 19
 rust_node_counts = [15]
 operation = [
@@ -3148,6 +3183,7 @@ java_ast_sha256 = "bfa9a93ac0ef7dc32765f77d9f1e09485544cc331b6f0a7cf138550eb15af
 classification = "adapted"
 reason = "Reviewed against the bytecode: the equipped weapon's class from def_e col 15; null (unarmed) is 5 (fists). The Rust models the null row as Option::None."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 21
 rust_node_counts = [19]
 operation = [{ semantic = "the def_e col-15 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -3165,6 +3201,7 @@ java_ast_sha256 = "60b718d72f147285760e93713a6fb1e7768715f92634b78670c2febab0ab1
 classification = "adapted"
 reason = "Reviewed against the bytecode: def_e col 12; null is 100. Option::None models the null row."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 21
 rust_node_counts = [19]
 operation = [{ semantic = "the def_e col-12 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -3182,6 +3219,7 @@ java_ast_sha256 = "df91c2490ec81302c5f17ccfbfa60a502ee2dd8dad4cc1816846954a49873
 classification = "adapted"
 reason = "Reviewed against the bytecode: def_e col 14; null is 0. Option::None models the null row."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 21
 rust_node_counts = [19]
 operation = [{ semantic = "the def_e col-14 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -3199,6 +3237,7 @@ java_ast_sha256 = "c8263cf58877ead4224bf97af562315d4303099fb3e7598c46db2e263814f
 classification = "adapted"
 reason = "Reviewed against the bytecode: def_e col 11; null is 2. Option::None models the null row."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 21
 rust_node_counts = [19]
 operation = [{ semantic = "the def_e col-11 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -3216,6 +3255,7 @@ java_ast_sha256 = "7d4dbe55434a4b9da4468ee2cb1f1e981e7a7310335609d75d0024c61402a
 classification = "adapted"
 reason = "Reviewed against the bytecode: def_e col 13; null is 1024. Option::None models the null row."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 21
 rust_node_counts = [19]
 operation = [{ semantic = "the def_e col-13 read with the unarmed default", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -3318,6 +3358,7 @@ java_ast_sha256 = "18834b6e49e83a557bccbf77a19802f06cee9c1ce5b624fe288aa250fdc9a
 classification = "adapted"
 reason = "Reviewed against the bytecode: 5000 / max(1, 3*speed + s1 + s2), the 3* rendered as (n3<<1)+n3 exactly as the bytecode; the Java keeps the result local (n5) the Rust returns directly."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 32
 rust_node_counts = [30]
 operation = [{ semantic = "the cooldown curve", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
@@ -3369,6 +3410,7 @@ java_ast_sha256 = "0ebe40d1ce17873837218d4b286c297b9a1e3e1c68fce60bc36177aa56ac7
 classification = "adapted"
 reason = "Reviewed against the bytecode: (30*cb + 2*s1 + 2*s2 + 3*s3) / 30 with the compound return-assign."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 23
 rust_node_counts = [25]
 operation = [{ semantic = "the crit-chance curve", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] }]
@@ -3386,6 +3428,7 @@ java_ast_sha256 = "5582679127cb273acffe95127488a4ec682821f040c74f8f8c8d6f7eb22bb
 classification = "adapted"
 reason = "Reviewed against the bytecode: crit_chance beats HG.e(100) - random_below over the one shell RNG."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 13
 rust_node_counts = [19]
 operation = [{ semantic = "the crit d100 roll", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -3403,6 +3446,7 @@ java_ast_sha256 = "91dbf3cc89c90941965747b03585cb80a72d048b4da9c2a21d399469c9faa
 classification = "adapted"
 reason = "Reviewed against the bytecode: (200 + 2*s1 + s2) >> 2 - the arithmetic shift binds after the additions (no parens in the original)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 12
 rust_node_counts = [13]
 operation = [{ semantic = "the to-hit curve", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] }]
@@ -3420,6 +3464,7 @@ java_ast_sha256 = "17e1ad1b6f60ed048ae87f596218be555f57674c85ecfff9743182948f825
 classification = "adapted"
 reason = "Reviewed against the bytecode: hit_chance beats HG.e(100) over the one shell RNG."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 11
 rust_node_counts = [15]
 operation = [{ semantic = "the hit d100 roll", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
@@ -4500,6 +4545,7 @@ java_ast_sha256 = "1a4b2108f037b4bd7119f4306207d865e85fa2edd38a56fcb020a84dcaaed
 classification = "adapted"
 reason = "The d class initializer: thread_running/queue_aborted/idle = false and tick_count = 0. The command_queue Vector stays null until the first enqueue allocates it (not a <clinit> store). fn:class_init_d is the collapsed-singleton owner (claimed whole by both d entries)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 4
 rust_node_counts = [32]
 operation = [
@@ -4583,6 +4629,7 @@ java_ast_sha256 = "5f6761a88b35ec436edab18705324da2220447a8ead119125b7c5a9240c1b
 classification = "adapted"
 reason = "The MIDlet constructor, crosswalked against the bytecode: the singleton back-reference, then (once, canvas == null) the canvas construction, c.F = load_palette() and c.a = load_fonts() (the bytecode resolves the two same-letter HG.a getters - the palette int[] and the Font[]), build_font_metrics, the Display.setCurrent hookup, the frame-loop Thread over the canvas Runnable, load_context_register, and set_state(1). The Rust has no MIDlet: the hosts (desktop/wasm/tests) drive class_init_all + the boot ops and supply the display; the loop thread is the D6 single-thread collapse (the frame loop is the host tick); set_state(1) is the host's boot_engine path. All java nodes are one-sided against that host split; class_init_all anchors reachability."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 64
 rust_node_counts = []
 operation = []
@@ -4604,6 +4651,7 @@ java_ast_sha256 = "53cfd7896f6b4604ec6b81c724aa86f371e8b40c48721c64a03297763ed44
 classification = "adapted"
 reason = "The canvas constructor, crosswalked against the bytecode: the shell back-reference (R4 - the Rust singleton collapse holds no handle) and the full-screen extent (screen_width/height from getWidth/getHeight - host-supplied in Rust: each host/test writes the real device extent into the one canvas owner). All java nodes are one-sided against the host split; class_init_all anchors reachability."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 16
 rust_node_counts = []
 operation = []
@@ -4645,6 +4693,7 @@ java_ast_sha256 = "8e01863183080c318cb72db9709bb883e1c14fa07ff15b0053fd1a51078f7
 classification = "adapted"
 reason = "The menu-1 (boot main menu) content builder (jadx m19b): the one set_menu_entry call patching the continue/load pair at rows 4..11 with the boot actions 30/39."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 14
 rust_node_counts = [11]
 operation = [
@@ -4705,6 +4754,7 @@ java_ast_sha256 = "51cdeb9473d92cd3e19be3ec76d65f157c8229eed6b1233b451b0a315687d
 classification = "adapted"
 reason = "The menu-26 quest-detail builder, crosswalked against the bytecode: the title from the selected quest's (quest_detail_row) col-1 text id; tabs off."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 16
 rust_node_counts = [39]
 operation = [
@@ -5125,6 +5175,7 @@ java_ast_sha256 = "407542b3ec44fc7f77c0230ea378f7c045264a46c097635c4f5b4399ff512
 classification = "adapted"
 reason = "Write the settings/context byte block into RMS slot 0 via write_save_record, status ignored (Java discards the int; Rust let _). The Rust clones the register out of the owner for the borrow (the write does not alias it)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 6
 rust_node_counts = [17]
 operation = [{ semantic = "the slot-0 settings write, status discarded", java_node_ranges = [[0, 5]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] }]
@@ -5281,6 +5332,7 @@ java_ast_sha256 = "c0824e3740feb479062cd3ee679b5662f478eb7e710dc1070f3a8e0720c3c
 classification = "adapted"
 reason = "The pick-break roll (batch 6): threshold 100 - (short)(w[25] & 0xFFFF); breaks when the threshold is non-negative and random_below(100) <= it (the seeded shell RNG - deterministic under tests per R3)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [32]
 operation = [{ semantic = "the skill threshold and the gated random roll", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
@@ -5417,6 +5469,7 @@ java_ast_sha256 = "6ecb545c00b1b9ddc562052fa8c279aea099e478ef0b6d44a2e45afe0ff18
 classification = "adapted"
 reason = "Run the target-plate layout (batch 6; nee the build_scripts placeholder the level-build collapse carried). Called at build progress 84."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 4
 rust_node_counts = [6]
 operation = [{ semantic = "the layout call", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] }]
@@ -6143,6 +6196,7 @@ java_ast_sha256 = "e5919b5de1f3c80a90d80c63fdfeeee3c08af63db7a325dfb3f6b3be4f251
 classification = "adapted"
 reason = "One store: location_banner (c.d:String) = null. Descriptor-disambiguated from the c.J field pair (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [8]
 operation = [
@@ -6162,6 +6216,7 @@ java_ast_sha256 = "b2dce5e67c6969c5764b1906809398dd97b62c8e838bd94700ca22f71f2e3
 classification = "adapted"
 reason = "One store: quickslot_info_text (c.a:String, jadx f145a) = null. Descriptor-disambiguated from lockpick_break_roll c.c:()Z (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [8]
 operation = [
@@ -6181,6 +6236,7 @@ java_ast_sha256 = "092c333e1a437151b0d9e2e0df4775297ec4b72a6631b3dd17eae83983bd5
 classification = "adapted"
 reason = "One store: table_j (c.j:[[I, the projectile table) = null - an empty Vec in Rust (A-1). Descriptor-disambiguated from color_palette c.F:[I / camera_target_x c.F:I (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [9]
 operation = [
@@ -6200,6 +6256,7 @@ java_ast_sha256 = "b91296e15de7c34b6623c33bc7be568753239939659c5f6bd8d0370035c57
 classification = "adapted"
 reason = "Two stores: table_o (the temp-effect arena) and effect_particles nulled - empty Vecs in Rust (A-1). The build_table_o twin re-allocates both on the next map load."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 9
 rust_node_counts = [17]
 operation = [
@@ -6219,6 +6276,7 @@ java_ast_sha256 = "3b5d853f81611e2f891d9dbc911cc79f81060d6368374b457be7028d223e1
 classification = "adapted"
 reason = "One store: entity_spatial_grid (a.a:[[I) = null - an empty Vec in Rust (A-1). The alloc_entity_spatial_grid twin rebuilds it on the next map load. Descriptor-disambiguated from tile_cell_width a.i:I / read_entity_defs a.i:(DataInputStream)V (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [9]
 operation = [
@@ -6238,6 +6296,7 @@ java_ast_sha256 = "3f9c427660c37f30587e8173e7e50b1e3f1b2cd60b65454ee4c787c658c9c
 classification = "adapted"
 reason = "One store: entities (a.d:[[I, the master entity table) = null - an empty Vec in Rust (A-1). Descriptor-disambiguated from door_facing a.e:I / scratch_e a.e:[I / read_def_u a.e:(DataInputStream)V (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [9]
 operation = [
@@ -6257,6 +6316,7 @@ java_ast_sha256 = "9fadb7a720037edae3c906e008d8c210d3fd77c79d758fc9a4a5093d6e9dd
 classification = "adapted"
 reason = "The transient-sprite eviction, crosswalked against the bytecode: zero every sprite_load_flags slot (the f178j request bitmask), then for every sprite WITHOUT the sprite_meta keep bit ([(i*11)+9] & 2 - the java skips persistent sprites via continue, the rust enters the evict branch on the inverted predicate, the same set) null its sprite_frames and sprite_regions rows. The trailing loose_png_bytes/loose_off_bytes nulls are java one-sided: the Rust loader reads loose resources without persistent scratch fields (D6). Previously the partial reset_sprite_caches (the flags loop wrongly labeled unmodeled while sprite_load_flags was live) - completed and renamed to the ledger identity this batch."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 70
 rust_node_counts = [67]
 operation = [
@@ -6280,6 +6340,7 @@ java_ast_sha256 = "9785016a48c5324fbe3a00c4690045293e96e775455ab9690bff15d7af36a
 classification = "adapted"
 reason = "One store: target_plate_text (c.c:String, jadx f146c) = null."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [8]
 operation = [
@@ -6299,6 +6360,7 @@ java_ast_sha256 = "b18530abff0280ae78b0090ffe17116b67545a445a528885404932a9c02c3
 classification = "adapted"
 reason = "Two stores: tile_buffer (c.a:Image, the camera tile back-buffer) and tile_buffer_gfx (c.a:Graphics) = null - None in Rust."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 9
 rust_node_counts = [15]
 operation = [
@@ -6318,6 +6380,7 @@ java_ast_sha256 = "119acbdfdaa0cfe5b4d54cc0de33118902698bce78617c18adfa30e9b7f6b
 classification = "adapted"
 reason = "text_cache.clear() - recovered in canonical Java; the packed-string cache is unmodeled in Rust (the text table decodes on demand without a cache), so the Rust body is an empty documented no-op (D28). Descriptor-disambiguated from target_plate_w c.aa:I (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 5
 rust_node_counts = [1]
 operation = [
@@ -6400,6 +6463,7 @@ java_ast_sha256 = "fb28eea548d37102d64bb93086ba6323083e2cf20876c1d9649faa4373a53
 classification = "adapted"
 reason = "Two calls: setColor(c.F[5]) then c.a(str, 2, 2, graphics) - the type-1 titled label into scroll region 2, font 2. No y advance (the caller break-s without an iA +=)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 17
 rust_node_counts = [21]
 operation = [
@@ -6664,6 +6728,7 @@ java_ast_sha256 = "65ea3091b85f06ff4c955fa83021eb9e03eadb52fa9f5a4c73b2b73fca0a3
 classification = "adapted"
 reason = "the one-line delegate: edge_form_of against the cell's own effective value. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 10
 rust_node_counts = [19]
 operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -6700,6 +6765,7 @@ java_ast_sha256 = "9d27a75d2272561fff257d8e039e396eaf5124a1f90ad48a832e95ad1e88b
 classification = "adapted"
 reason = "the one-line delegate: corner_form_of against the cell's own effective value. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 10
 rust_node_counts = [19]
 operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -7308,6 +7374,7 @@ java_ast_sha256 = "fbd1fdd51729891fd3b0f472f951878667476d6342d490d30356c37e92265
 classification = "adapted"
 reason = "a pure inclusive-overlap predicate over [i32; 4] boxes; slices become fixed arrays with the same four comparisons"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [40]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] }]
@@ -7462,6 +7529,7 @@ java_ast_sha256 = "febc0b622c9b68cb0836148a8c9bcadd3888c63efe7cbde3963481158b461
 classification = "adapted"
 reason = "the int subtraction wraps before widening to i64 exactly as the Java int-sub-then-long-widen (R8); the square-sum is non-overflowing in the widened type"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 29
 rust_node_counts = [36]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 35 }] }]
@@ -7498,6 +7566,7 @@ java_ast_sha256 = "3f6ed1ee7e821c42867c543d5ca222276e87b50cc76e79f1ae788f0d8b1c3
 classification = "adapted"
 reason = "the shared java.util.Random static threads through the one Game owner (R4); nextInt() & Integer.MAX_VALUE then java_rem, whose expect can never fire under the n > 0 guard (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 19
 rust_node_counts = [27]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] }]
@@ -7516,6 +7585,7 @@ java_ast_sha256 = "2dda174fe5f89218c55a0a270fb49ec1d4f6ca062a02f506976f29b0c0940
 classification = "adapted"
 reason = "the shared java.util.Random static threads through the one Game owner (R4); the sign-bit mask is verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 8
 rust_node_counts = [9]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 8 }] }]
@@ -7646,6 +7716,7 @@ java_ast_sha256 = "01b95c38071d867fa24d226a28888df3d5681bb1207ca4928e4f287b5d278
 classification = "adapted"
 reason = "the host model stashes the URL for the embedder (platform_request_url) instead of calling MIDP platformRequest, and returns false where retail returns the must-exit flag - the hosts never force an exit (a reviewed host-capability decision, D35); the null promo_url guard maps to the Option (A-1)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 27
 rust_node_counts = [21]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] }]
@@ -7664,6 +7735,7 @@ java_ast_sha256 = "4a1dc80d6d5fb8648c38b2f151dc927db13f64abbf57523fc2de664f3e398
 classification = "adapted"
 reason = "the StringBuffer builds become format! with identical text; the sign branch is verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 19
 rust_node_counts = [13]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] }]
@@ -7848,6 +7920,7 @@ java_ast_sha256 = "2616df849337142cbaa3e0d6cf06cb3a97474f8ed73481d97bee8ae961469
 classification = "adapted"
 reason = "the sprite_meta/fonts/conversation statics resolve through the one Game owner (R4); the untyped Object Vector becomes the typed Vec<Vec<String>> view (D45); the b[1683] + 16 inset is wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 24
 rust_node_counts = [48]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 47 }] }]
@@ -7975,6 +8048,7 @@ java_ast_sha256 = "4e0de41583e13d04fc1a0494920c5cb045c663576de9362a4f9dbe0baa11e
 classification = "adapted"
 reason = "the single i2s store goes through the one scroll_region_table owner (R4) with wrapping index arithmetic (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 13
 rust_node_counts = [24]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] }]
@@ -8083,6 +8157,7 @@ java_ast_sha256 = "8af1b84d361e3e110ee9f8bc781f506c1d6ae71df7e37531a31c23ee17e8d
 classification = "adapted"
 reason = "the one-line forwarder to los_clear with z2 = false, verbatim (re-materialized batch 9: the port had inlined the false at the one retail call site in move_toward_target; the forwarder now carries it so the retail call structure survives)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 11
 rust_node_counts = [19]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
@@ -8246,6 +8321,7 @@ java_ast_sha256 = "0529d0e29c9a55ef9a4067a1d85cc744ff80bc2f27545f0987f9bb942ec66
 classification = "erased"
 reason = "an EMPTY retail body (the boot runs from the constructor path); the Rust host has no MIDlet lifecycle surface to carry a no-op - erased with the canonical empty body as the record (D35)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 1
 rust_node_counts = []
 operation = []
@@ -8265,6 +8341,7 @@ java_ast_sha256 = "edfe7f05ac581106e520773a09f395aff55f34f3f21deb9329217654139d7
 classification = "erased"
 reason = "the MIDlet pause callback: canvas != null -> enter_pause (c.I, ported and reachable from the in-game pause action). The Rust host has no MIDlet lifecycle surface; a host embedder that pauses the app calls enter_pause directly - the callback shell itself is erased (D35), the behavior it forwards to is fully ported"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 11
 rust_node_counts = []
 operation = []
@@ -8284,6 +8361,7 @@ java_ast_sha256 = "4f9e986620059de711995a27a3e001686806fdef72b29c2af10b9198c58cc
 classification = "erased"
 reason = "notifyDestroyed() unconditionally - the MIDP exit handshake. The host model inverts the direction: the retail callers of destroyApp(false) raise app_destroy_requested for the embedder (D35, the recorded host-capability flag); the callback shell and the notifyDestroyed call are erased with the flag as their observable"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 4
 rust_node_counts = []
 operation = []
@@ -8303,6 +8381,7 @@ java_ast_sha256 = "9fc7bd19e3e081ffd15d6d701f3e2e89a8c98887f796f26f4d8884346cedd
 classification = "erased"
 reason = "an EMPTY retail body (no LCDUI Commands are ever registered; the listener exists only to satisfy the CommandListener interface); nothing to port - erased with the canonical empty body as the record (D35)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 1
 rust_node_counts = []
 operation = []
@@ -8322,6 +8401,7 @@ java_ast_sha256 = "4d96d011619c69767db520908fe2fc400302c25c9086360f9abbdec5e496f
 classification = "adapted"
 reason = "three plain stores into the one Game owner (R4); verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 13
 rust_node_counts = [22]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
@@ -8340,6 +8420,7 @@ java_ast_sha256 = "f52a8113771951fd9a145920f99600da15987c690ba9fb83be3b976798a23
 classification = "adapted"
 reason = "the two localized_text resolves and the show_message_box forward are verbatim through the one Game owner (R4)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 14
 rust_node_counts = [32]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
@@ -8358,6 +8439,7 @@ java_ast_sha256 = "6214314d2972ccc4559f7422095981628646516a52663d742df1916b3e8b4
 classification = "adapted"
 reason = "the dialogue_text resolve + choice_append_string forward, verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 7
 rust_node_counts = [17]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] }]
@@ -8394,6 +8476,7 @@ java_ast_sha256 = "628a1bef35a48bfd10b6f76c8ebfa4306c84f0913ed17ac3dd0061108fea2
 classification = "adapted"
 reason = "the n coin flips thread the one shell RNG owner in order (R4); the shift OR is wrapping_shl (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 34
 rust_node_counts = [30]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 33]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
@@ -8412,6 +8495,7 @@ java_ast_sha256 = "f9da5ffeb49241d1045ae0017528877cbdbfb89fe0d1d6ea778ceb18facef
 classification = "adapted"
 reason = "the w[46] read-modify-write goes through the one player_state owner (R4); the negative-balance refusal and the wrapping add are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [33]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 32 }] }]
@@ -8484,6 +8568,7 @@ java_ast_sha256 = "40fb822e370c868ab588dfbe09749e96424b8631b6b88de13328f71a1b9a0
 classification = "erased"
 reason = "the LCDUI hide callback forwards to enter_pause (c.I, fully ported and reachable from the pause action); the Rust host has no LCDUI callback surface - an embedder that loses focus calls enter_pause directly (D35); the shell is erased with the canonical forward as the record"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 4
 rust_node_counts = []
 operation = []
@@ -8503,6 +8588,7 @@ java_ast_sha256 = "7d18195a84caa814fc4534e0667fc62537908dd3b0806186073e7be61a12a
 classification = "erased"
 reason = "an EMPTY retail body (the resume path runs through the pause menu, not the show callback); nothing to port - erased with the canonical empty body as the record (D35)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 1
 rust_node_counts = []
 operation = []
@@ -8522,6 +8608,7 @@ java_ast_sha256 = "db11a1057d7cc0adec62475d3ea7985646952ad16cf63414f0682a5da8075
 classification = "erased"
 reason = "the LCDUI resize callback stores the live screen dims (aC/l); the Rust host fixes screen_width/screen_height at construction (the fields are the live one-owner pair, R4) and has no resize surface - erased with the canonical stores as the record (D35)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 9
 rust_node_counts = []
 operation = []
@@ -8789,6 +8876,7 @@ java_ast_sha256 = "9ed5ec57e75642b9e5a6d7db7afe1267a75f96100baf4947960e1acc89eb1
 classification = "adapted"
 reason = "the 0..8 range gate and the 4-per-int byte extract across cols 9/10 are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 32
 rust_node_counts = [39]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 38 }] }]

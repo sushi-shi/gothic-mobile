@@ -79,6 +79,298 @@ RUST_ONLY_CATEGORIES = frozenset(
 
 RUST_VALUE_DECLARATION_PREFIXES = ("const:", "field:", "variant:")
 
+# ===========================================================================
+# Per-node crosswalk teeth (schema-2 reconciliation)
+# ---------------------------------------------------------------------------
+# The coarse whole-body `operation` false-passed real bugs: paint_radio_row's
+# `sm(..)` flat index vs the bytecode's idiv ratio (G-39), build_dialogue_menu's
+# `[13]` vs the faithful `[10]` column (G-41). A body opts in to the strict
+# per-node contract with `crosswalk = "per-node"`; for such a body every
+# `operation` must be a semantically ATOMIC step (bounded node span) whose Java
+# arithmetic is realized on the Rust side and whose numeric constants match.
+# These teeth are ADVISORY for every other crosswalked body (feeding the
+# burn-down classification) and FATAL for a body marked per-node.
+# ===========================================================================
+
+DEFAULT_BLANKET_MAX_SPAN = 48
+PER_NODE_MARKER = "per-node"
+
+# Rust integer-literal type suffix (13i32, 255u8, …), stripped before parsing.
+_RUST_INT_SUFFIX = re.compile(
+    r"(?:i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize)$"
+)
+# Common Rust char escapes, mapped to their code point for value comparison.
+_RUST_CHAR_ESCAPES = {
+    "\\n": 10,
+    "\\t": 9,
+    "\\r": 13,
+    "\\0": 0,
+    "\\\\": 92,
+    "\\'": 39,
+    '\\"': 34,
+}
+
+# A javac arithmetic Kind whose Rust realization a paired op must exhibit, and
+# the sanctioned Rust spellings that realize it: a bare operator token OR one of
+# the audited j2me-jvm helper families (transliteration/crates/j2me-jvm/src).
+# Gothic's live surface is java_div/java_rem (idiv/irem), the i32_/i64_ const
+# family, the wrapping_* std helpers, and the i/l-shift helpers.
+MUST_REALIZE = {
+    "DIVIDE": (
+        r"BINARY\t/",
+        ("java_div", "java_ldiv", "i32_div", "i64_div", "wrapping_div"),
+    ),
+    "REMAINDER": (
+        r"BINARY\t%",
+        ("java_rem", "java_lrem", "i32_rem", "i64_rem", "wrapping_rem"),
+    ),
+    "LEFT_SHIFT": (
+        r"BINARY\t<<",
+        ("i32_shl", "i64_shl", "ishl", "lshl", "wrapping_shl"),
+    ),
+    "RIGHT_SHIFT": (
+        r"BINARY\t>>",
+        ("i32_shr", "i64_shr", "ishr", "lshr", "wrapping_shr"),
+    ),
+    "UNSIGNED_RIGHT_SHIFT": (
+        r"BINARY\t>>",
+        ("i32_ushr", "i64_ushr", "iushr", "lushr"),
+    ),
+}
+
+
+def _java_literal_value(text: str) -> int | None:
+    """The integer value of a javac numeric/char literal node, else None."""
+
+    kind, _, detail = text.partition("\t")
+    if kind in ("INT_LITERAL", "LONG_LITERAL"):
+        try:
+            return int(detail, 10)
+        except ValueError:
+            return None
+    if kind == "CHAR_LITERAL":
+        if len(detail) == 1:
+            return ord(detail)
+        return _RUST_CHAR_ESCAPES.get(detail)
+    return None
+
+
+def _rust_literal_value(text: str) -> int | None:
+    """The integer value of a syn LITERAL node, normalizing base/suffix, else None.
+
+    Hex/octal/binary/decimal and type-suffixed forms all collapse to their
+    value, so a Rust ``0xff`` and a Java ``255`` compare equal without a note;
+    strings, booleans, and floats are not compared here.
+    """
+
+    kind, _, detail = text.partition("\t")
+    if kind != "LITERAL":
+        return None
+    token = detail.strip()
+    if not token or token.startswith('"') or token in ("true", "false"):
+        return None
+    if token.startswith("b'") and token.endswith("'"):
+        token = token[1:]
+    if token.startswith("'") and token.endswith("'") and len(token) >= 3:
+        inner = token[1:-1]
+        if len(inner) == 1:
+            return ord(inner)
+        return _RUST_CHAR_ESCAPES.get(inner)
+    token = _RUST_INT_SUFFIX.sub("", token.replace("_", ""))
+    try:
+        return int(token, 0)  # base 0: auto-detect 0x / 0o / 0b / decimal
+    except ValueError:
+        return None
+
+
+def _norm32(value: int) -> int:
+    """Collapse the signed/unsigned 32-bit image of one integer literal.
+
+    A Java ``int`` literal is signed (``0xFF000000`` is ``-16777216``); the port
+    writes the same ARGB word as an unsigned Rust literal (``4278190080``).
+    Both name the identical 32-bit machine word the bytecode's ``ldc`` pushes,
+    so the literal/index tooth must treat them as equal. This is a lossless
+    bijection over the 32-bit range and cannot merge two genuinely different
+    constants (13 and 10 stay distinct; 0xFF00FF00 and 0xFFFF0000 stay
+    distinct) — it only unifies the two spellings of one word. Values outside
+    the int32/uint32 range (large longs) are left untouched.
+    """
+
+    if -(2**31) <= value < 2**32:
+        return value & 0xFFFFFFFF
+    return value
+
+
+def _realizes(kind: str, rust_texts: list[str]) -> bool:
+    operator_pattern, helpers = MUST_REALIZE[kind]
+    for text in rust_texts:
+        if re.search(operator_pattern, text):
+            return True
+        if any(helper in text for helper in helpers):
+            return True
+    return False
+
+
+def expand_op_refs(op: dict) -> tuple[list[int], list[tuple[int, int]]]:
+    """Every Java index and (target, node) Rust ref one operation names.
+
+    Mirrors the range expansion in validate_semantic_crosswalk but returns the
+    explicit lists so the per-node teeth can read each covered node's text.
+    Invalid entries are dropped here; their validity is reported separately by
+    the coverage pass.
+    """
+
+    java: list[int] = [n for n in op.get("java_nodes", []) if isinstance(n, int)]
+    for value in op.get("java_node_ranges", []):
+        if (
+            isinstance(value, list)
+            and len(value) == 2
+            and all(isinstance(p, int) for p in value)
+            and value[0] <= value[1]
+        ):
+            java.extend(range(value[0], value[1] + 1))
+    rust: list[tuple[int, int]] = []
+    for node in op.get("rust_nodes", []):
+        try:
+            target, index = (int(part) for part in str(node).split(":", 1))
+            rust.append((target, index))
+        except (ValueError, TypeError):
+            continue
+    for value in op.get("rust_node_ranges", []):
+        if (
+            isinstance(value, dict)
+            and isinstance(value.get("target"), int)
+            and isinstance(value.get("start"), int)
+            and isinstance(value.get("end"), int)
+            and value["start"] <= value["end"]
+        ):
+            rust.extend(
+                (value["target"], index)
+                for index in range(value["start"], value["end"] + 1)
+            )
+    return java, rust
+
+
+def per_node_findings(
+    body: dict,
+    label: str,
+    java_evidence: AstEvidence,
+    rust_evidence: list[AstEvidence],
+    blanket_max_span: int,
+) -> list[str]:
+    """The three schema-2 teeth beyond exhaustive coverage, evaluated per op.
+
+    * coarse-blanket rejection — an op may not span more than
+      ``blanket_max_span`` nodes on either side (a whole-body blanket is the
+      false-pass the migration retires); ``blanket_ok`` + ``blanket_reason``
+      justify a rare genuinely-large atomic step;
+    * operator-realization parity — a Java DIVIDE/REMAINDER/shift inside an op
+      must be realized on the paired Rust nodes (``shape_note`` is the escape
+      hatch for a representation the tool cannot derive);
+    * literal / index parity — the numeric constants each side carries inside an
+      op must match by value (``literal_note`` / ``shape_note`` document a
+      sanctioned transform).
+
+    Coverage (every node owned exactly once) is checked by
+    validate_semantic_crosswalk; this is purely the per-op quality contract.
+    """
+
+    findings: list[str] = []
+    java_texts = list(java_evidence.nodes)
+    rust_texts = [list(evidence.nodes) for evidence in rust_evidence]
+    for index, op in enumerate(body.get("operation", [])):
+        context = f"operation {index} ({op.get('semantic', 'unnamed')})"
+        java_refs, rust_refs = expand_op_refs(op)
+        # --- coarse-blanket rejection ---
+        if len(java_refs) > blanket_max_span or len(rust_refs) > blanket_max_span:
+            if op.get("blanket_ok") and op.get("blanket_reason"):
+                pass
+            else:
+                findings.append(
+                    f"{label}: {context} is a coarse blanket — spans "
+                    f"{len(java_refs)} Java / {len(rust_refs)} Rust nodes "
+                    f"(> {blanket_max_span}); decompose into atomic steps"
+                )
+        op_java_texts = [java_texts[n] for n in java_refs if 0 <= n < len(java_texts)]
+        op_rust_texts = [
+            rust_texts[t][n]
+            for (t, n) in rust_refs
+            if 0 <= t < len(rust_texts) and 0 <= n < len(rust_texts[t])
+        ]
+        # --- operator-realization parity ---
+        if not op.get("shape_note"):
+            op_java_kinds = [text.split("\t", 1)[0] for text in op_java_texts]
+            for kind in MUST_REALIZE:
+                if op_java_kinds.count(kind) and not _realizes(kind, op_rust_texts):
+                    findings.append(
+                        f"{label}: {context} pairs a Java {kind} with no Rust "
+                        f"realization (expected {MUST_REALIZE[kind][0]!r} or one of "
+                        f"{MUST_REALIZE[kind][1]}); Rust nodes are {op_rust_texts!r}"
+                    )
+        # --- literal / index parity ---
+        if not (op.get("shape_note") or op.get("literal_note")):
+            java_literals = Counter(
+                _norm32(value)
+                for text in op_java_texts
+                if (value := _java_literal_value(text)) is not None
+            )
+            rust_literals = Counter(
+                _norm32(value)
+                for text in op_rust_texts
+                if (value := _rust_literal_value(text)) is not None
+            )
+            java_only = sorted((java_literals - rust_literals).elements())
+            rust_only = sorted((rust_literals - java_literals).elements())
+            if java_only or rust_only:
+                crisp = ""
+                if len(java_only) == 1 and len(rust_only) == 1:
+                    crisp = f" (literal {rust_only[0]} != {java_only[0]})"
+                findings.append(
+                    f"{label}: {context} pairs mismatched literal constants{crisp} — "
+                    f"Rust-only {rust_only}, Java-only {java_only}; wrong "
+                    "index/constant, or document a sanctioned transform in literal_note"
+                )
+    return findings
+
+
+def _adapt_node_count(adaptation: dict) -> int:
+    java = len(adaptation.get("java_nodes", []))
+    for value in adaptation.get("java_node_ranges", []):
+        if isinstance(value, list) and len(value) == 2:
+            java += max(0, value[1] - value[0] + 1)
+    rust = len(adaptation.get("rust_nodes", []))
+    for value in adaptation.get("rust_node_ranges", []):
+        if isinstance(value, dict) and "start" in value and "end" in value:
+            rust += max(0, value["end"] - value["start"] + 1)
+    return java + rust
+
+
+def _atomic_node_tally(
+    body: dict, rust_evidence: list, blanket_max_span: int
+) -> tuple[int, int]:
+    """(atomic-decided nodes, total nodes) for the burn-down.
+
+    A node is "atomic-decided" when its owner is an operation within the
+    blanket cap (or an explicitly justified large step) or a one-sided
+    adaptation — i.e. a genuine per-node decision rather than a whole-body
+    blanket. Nodes still buried under an over-cap blanket are the burn-down's
+    remaining work.
+    """
+
+    total = (body.get("java_node_count") or 0) + sum(
+        body.get("rust_node_counts") or []
+    )
+    atomic = 0
+    for op in body.get("operation", []):
+        java_refs, rust_refs = expand_op_refs(op)
+        oversize = len(java_refs) > blanket_max_span or len(rust_refs) > blanket_max_span
+        if oversize and not (op.get("blanket_ok") and op.get("blanket_reason")):
+            continue
+        atomic += len(java_refs) + len(rust_refs)
+    for adaptation in body.get("adaptation", []):
+        atomic += _adapt_node_count(adaptation)
+    return min(atomic, total), total
+
 
 @dataclass(frozen=True)
 class AstEvidence:
@@ -794,7 +1086,9 @@ def inventory(build_id: str) -> dict[tuple[str, str, str], str | None]:
     return result
 
 
-def validate(list_pending: bool, data: dict | None = None) -> int:
+def validate(
+    list_pending: bool, data: dict | None = None, coverage: bool = False
+) -> int:
     if data is None:
         data = tomllib.loads(MANIFEST.read_text())
     bodies = data.get("body", [])
@@ -802,6 +1096,16 @@ def validate(list_pending: bool, data: dict | None = None) -> int:
     rust_only = data.get("rust_only", [])
     original = inventory(data["build"])
     errors: list[str] = []
+
+    policy = data.get("policy", {})
+    blanket_max_span = policy.get("blanket_max_span", DEFAULT_BLANKET_MAX_SPAN)
+    if not isinstance(blanket_max_span, int) or blanket_max_span < 1:
+        errors.append("policy.blanket_max_span must be a positive integer")
+        blanket_max_span = DEFAULT_BLANKET_MAX_SPAN
+    # Per-body burn-down: (java_item, is_per_node_marked, is_fine, atomic_nodes,
+    # total_nodes, undecided_advisories). "fine" = passes all three schema-2
+    # teeth; "atomic_nodes" = nodes owned by an op within the blanket cap.
+    coverage_rows: list[tuple[str, bool, bool, int, int, int]] = []
     if data.get("total_body_count") != len(original):
         errors.append(
             f"total-body ratchet says {data.get('total_body_count')}, "
@@ -820,6 +1124,20 @@ def validate(list_pending: bool, data: dict | None = None) -> int:
             "semantic-review ratchet says "
             f"{data.get('semantic_reviewed_body_count', 0)}, manifest has "
             f"{len(semantic_bodies)} crosswalked bodies"
+        )
+    # The per-node migration ratchet is a FLOOR: the count of bodies that opt
+    # into the strict schema-2 contract may only rise. A regressed or unmarked
+    # migrated body drops the count below the floor and goes red (and, for a
+    # still-marked body, its per-node teeth fire individually above).
+    migrated_bodies = [b for b in bodies if b.get("crosswalk") == PER_NODE_MARKER]
+    migrated_floor = data.get("crosswalk_migrated_body_count", 0)
+    if not isinstance(migrated_floor, int) or migrated_floor < 0:
+        errors.append("crosswalk_migrated_body_count must be a non-negative integer")
+    elif len(migrated_bodies) < migrated_floor:
+        errors.append(
+            "per-node migration ratchet regressed: floor is "
+            f"{migrated_floor} but only {len(migrated_bodies)} bodies are marked "
+            f"crosswalk={PER_NODE_MARKER!r}"
         )
     if data.get("semantic_reviewed_helper_count", 0) != len(helpers):
         errors.append(
@@ -930,6 +1248,12 @@ def validate(list_pending: bool, data: dict | None = None) -> int:
                     errors.append(
                         f"{label}: Rust target role must be 'semantic' or 'reachability'"
                     )
+        marker = body.get("crosswalk")
+        per_node = marker == PER_NODE_MARKER
+        if marker is not None and not per_node:
+            errors.append(
+                f"{label}: crosswalk marker must be {PER_NODE_MARKER!r} when present"
+            )
         if body.get("semantic_status") == "crosswalked" and java_evidence is not None:
             if len(target_evidence) == len(targets):
                 errors.extend(
@@ -941,6 +1265,41 @@ def validate(list_pending: bool, data: dict | None = None) -> int:
                         selected_semantic_nodes,
                     )
                 )
+                # The three schema-2 teeth (blanket cap, operator parity,
+                # literal parity). FATAL for a body that opts in with
+                # `crosswalk = "per-node"`; ADVISORY (burn-down classification)
+                # for every other crosswalked body.
+                findings = per_node_findings(
+                    body,
+                    label,
+                    java_evidence,
+                    semantic_target_evidence,
+                    blanket_max_span,
+                )
+                if per_node:
+                    errors.extend(findings)
+                atomic, total = _atomic_node_tally(
+                    body, semantic_target_evidence, blanket_max_span
+                )
+                coverage_rows.append(
+                    (
+                        body["java_item"],
+                        per_node,
+                        not findings,
+                        atomic,
+                        total,
+                        len(findings),
+                    )
+                )
+            elif per_node:
+                errors.append(
+                    f"{label}: crosswalk=per-node but a Rust AST target is missing "
+                    "or drifted (cannot evaluate the per-node teeth)"
+                )
+        elif per_node:
+            errors.append(
+                f"{label}: crosswalk=per-node requires semantic_status=crosswalked"
+            )
         elif "semantic_status" in body:
             errors.append(f"{label}: semantic_status must be 'crosswalked' when present")
 
@@ -1236,6 +1595,28 @@ def validate(list_pending: bool, data: dict | None = None) -> int:
         "reviewed candidate-only Rust classifications: "
         f"{len(reviewed_rust_only_ids)} entries, {len(rust_only_coverage)} AST nodes"
     )
+
+    # --- Per-node burn-down -------------------------------------------------
+    fine = sum(1 for row in coverage_rows if row[2])
+    coarse = len(coverage_rows) - fine
+    marked = sum(1 for row in coverage_rows if row[1])
+    atomic_nodes = sum(row[3] for row in coverage_rows)
+    total_nodes = sum(row[4] for row in coverage_rows)
+    pct = (100.0 * atomic_nodes / total_nodes) if total_nodes else 100.0
+    print(
+        f"per-node crosswalk burn-down: {marked} migrated (floor "
+        f"{migrated_floor}); {fine} fine / {coarse} coarse of "
+        f"{len(coverage_rows)} crosswalked; {len(pending)} pending; "
+        f"{atomic_nodes}/{total_nodes} nodes atomic-decided ({pct:.1f}%)"
+    )
+    if coverage:
+        for item, is_marked, is_fine, atomic, total, adv in sorted(
+            coverage_rows, key=lambda r: (r[2], r[1], -(r[4] - r[3]), r[0])
+        ):
+            flag = "FINE" if is_fine else "COARSE"
+            mark = " [migrated]" if is_marked else ""
+            note = "" if is_fine else f"  <= {total - atomic} blanket, {adv} findings"
+            print(f"{flag}\t{atomic}/{total}\t{item}{mark}{note}")
     if list_pending:
         for owner, name, descriptor in sorted(pending):
             print(f"PENDING {owner}.{name}:{descriptor}")
@@ -1412,10 +1793,152 @@ def self_test() -> int:
             )
             return 1
 
+    # Part C: prove the three schema-2 per-node teeth fail on the LIVE gate.
+    # Each perturbation rebuilds one real body's crosswalk from scratch, forces
+    # `crosswalk = "per-node"` so the teeth are fatal, and constructs COMPLETE
+    # coverage (every other node parked in a one-sided adaptation) so the ONLY
+    # red is the tooth under test: a whole-body blanket, a Java division paired
+    # against a non-realizing Rust node, and a Java integer literal paired
+    # against a Rust node that carries no such literal.
+    blanket_cap = base.get("policy", {}).get("blanket_max_span", DEFAULT_BLANKET_MAX_SPAN)
+
+    def single_target(candidate: dict):
+        semantic = [
+            target
+            for target in candidate.get("rust", [])
+            if target.get("role", "semantic") == "semantic"
+        ]
+        if len(semantic) != 1:
+            return None
+        java_ev = java_asts().get((candidate["java_class"], candidate["java_item"]))
+        rust_ev = rust_asts({semantic[0]["file"]}).get(
+            (semantic[0]["file"], semantic[0]["item"])
+        )
+        if java_ev is None or rust_ev is None:
+            return None
+        return java_ev, rust_ev
+
+    per_node_case = None
+    for candidate in bodies:
+        if (candidate.get("java_node_count") or 0) <= blanket_cap:
+            continue
+        evidence = single_target(candidate)
+        if evidence is None:
+            continue
+        java_ev, rust_ev = evidence
+        div_idx = next(
+            (i for i, n in enumerate(java_ev.nodes) if n.split("\t", 1)[0] == "DIVIDE"),
+            None,
+        )
+        lit_idx = next(
+            (i for i, n in enumerate(java_ev.nodes) if _java_literal_value(n) is not None),
+            None,
+        )
+        plain_idx = next(
+            (
+                i
+                for i, n in enumerate(rust_ev.nodes)
+                if _rust_literal_value(n) is None and not _realizes("DIVIDE", [n])
+            ),
+            None,
+        )
+        if div_idx is not None and lit_idx is not None and plain_idx is not None:
+            per_node_case = (candidate, java_ev, rust_ev, div_idx, lit_idx, plain_idx)
+            break
+    if per_node_case is None:
+        print(
+            "self-test: no body with a DIVIDE + literal + single target to perturb",
+            file=sys.stderr,
+        )
+        return 1
+    case_body, case_java, case_rust, div_idx, lit_idx, plain_idx = per_node_case
+    case_index = bodies.index(case_body)
+    jc = len(case_java.nodes)
+    rc = len(case_rust.nodes)
+
+    def rebuild(data: dict, op: dict, keep_java: int, keep_rust: int) -> None:
+        """One op plus adaptations that park every other node (complete cover)."""
+
+        target = data["body"][case_index]
+        target["crosswalk"] = PER_NODE_MARKER
+        target["operation"] = [op]
+        adaptation = []
+        other_java = [i for i in range(jc) if i != keep_java]
+        if other_java:
+            adaptation.append(
+                {"side": "java", "reason": "selftest park", "java_nodes": other_java}
+            )
+        other_rust = [f"0:{i}" for i in range(rc) if i != keep_rust]
+        if other_rust:
+            adaptation.append(
+                {"side": "rust", "reason": "selftest park", "rust_nodes": other_rust}
+            )
+        target["adaptation"] = adaptation
+
+    def coarsen_blanket(data: dict) -> None:
+        target = data["body"][case_index]
+        target["crosswalk"] = PER_NODE_MARKER
+        target["operation"] = [
+            {
+                "semantic": "one blanket over the whole body",
+                "java_node_ranges": [[0, jc - 1]],
+                "rust_node_ranges": [{"target": 0, "start": 0, "end": rc - 1}],
+            }
+        ]
+        target["adaptation"] = []
+
+    def break_operator(data: dict) -> None:
+        rebuild(
+            data,
+            {
+                "semantic": "selftest: division paired with no Rust idiv",
+                "java_nodes": [div_idx],
+                "rust_nodes": [f"0:{plain_idx}"],
+            },
+            div_idx,
+            plain_idx,
+        )
+
+    def break_literal(data: dict) -> None:
+        rebuild(
+            data,
+            {
+                "semantic": "selftest: literal paired with a non-literal Rust node",
+                "java_nodes": [lit_idx],
+                "rust_nodes": [f"0:{plain_idx}"],
+            },
+            lit_idx,
+            plain_idx,
+        )
+
+    per_node_checks = [
+        (coarsen_blanket, "coarse blanket"),
+        (break_operator, "no Rust realization"),
+        (break_literal, "mismatched literal constants"),
+    ]
+    for mutate, expected in per_node_checks:
+        data = copy.deepcopy(base)
+        mutate(data)
+        captured = io.StringIO()
+        with contextlib.redirect_stderr(captured), contextlib.redirect_stdout(quiet):
+            status = validate(False, data)
+        if status == 0:
+            print(f"self-test: per-node perturbation {expected!r} stayed green", file=sys.stderr)
+            return 1
+        if expected not in captured.getvalue():
+            print(
+                f"self-test: per-node perturbation red lacks {expected!r}:\n"
+                f"{captured.getvalue()}",
+                file=sys.stderr,
+            )
+            return 1
+
     print(
         "self-test ok: 5 manifest perturbations went red on the live validator; "
         "a one-operator Rust drift and a one-operator canonical-Java drift both "
-        "break their locked digests"
+        "break their locked digests; and the three per-node teeth (coarse "
+        "blanket, unrealized division, mismatched literal) each go red on a "
+        f"per-node body ({case_body['java_item']})"
     )
     return 0
 
@@ -1449,6 +1972,11 @@ def main() -> int:
         metavar=("FILE", "ITEM"),
         help="print indexed syn body nodes for one Rust AST item",
     )
+    parser.add_argument(
+        "--coverage",
+        action="store_true",
+        help="print the per-node crosswalk burn-down (fine/coarse per body)",
+    )
     arguments = parser.parse_args()
     if arguments.self_test:
         return self_test()
@@ -1468,7 +1996,7 @@ def main() -> int:
         for index, node in enumerate(evidence.nodes):
             print(f"{index}\t{node}")
         return 0
-    status = validate(arguments.list_pending)
+    status = validate(arguments.list_pending, coverage=arguments.coverage)
     if status == 0:
         data = tomllib.loads(MANIFEST.read_text())
         if arguments.list_unmapped_rust:

@@ -88,6 +88,15 @@ port-rust-function-audit:
 crosswalk-selftest-check:
     python3 tools/ast/validate_crosswalk.py --self-test
 
+# The per-body per-node burn-down: which reviewed bodies pass all four schema-2
+# teeth (fine/migrated) vs still carry a coarse blanket, plus the decided/total
+# node count. `crosswalk_migrated_body_count` in the manifest is the ratchet
+# floor and may only rise; the strict teeth are FATAL for every body marked
+# `crosswalk = "per-node"` and advisory for the rest, so `just check` stays
+# green while the migration burns down.
+port-method-audit-coverage:
+    python3 tools/transliteration/validate_port_method_audit.py --coverage
+
 # --- Corpus classification (Phase 1) -----------------------------------------
 
 # Fingerprint the official builds' Java and emit class inventory/deltas.
