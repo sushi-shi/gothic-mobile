@@ -676,6 +676,27 @@ target against the ledger; a same-letter overload can hide an already-ported
 callee behind a stale label. Sweep the remaining boundary messages for call
 targets that the ledger now names.
 
+## G-29 — the boot engine-build boundary starved `init_sprite_atlas` of its caller
+
+The G-28 sweep found its sibling immediately: `boot_engine`'s case-1 arm —
+`S(); s(); HG.l(); l(159);` — stayed a boundary whose doc claimed `c.S` is
+"the renderer/world init" that "reaches the c simulation". The ledger names
+`c.S:()V` `init_sprite_atlas`, FULLY ported in `sprite.rs` (the /i header
+read, the 32767 catch fallback, the persistent-sprite preload pass) — and
+orphaned: nothing called it, the exact correct-orphan defect the rules name.
+`c.s:()V` (`alloc_model_slots`) is the nine 8-slot model-array alloc that
+collapses into the one `models` owner (R4); `HG.l` (`init_audio`) and
+`l(159)` were ported long ago. `engine_build` is now the four-call sequence,
+`init_sprite_atlas` has its production caller, and the two boot gates
+graduated from should-panic to positive proofs of the engine build's
+observables (the catch-fallback buffer, the model slots, the failed-soft
+sprite-159 warm).
+
+**Lesson:** the G-28 sweep generalizes — every boundary message naming obf
+letters is worth one `sym.py` pass; and an orphan port plus a boundary in the
+same subsystem is usually ONE defect (the boundary is standing where the
+orphan's caller belongs).
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

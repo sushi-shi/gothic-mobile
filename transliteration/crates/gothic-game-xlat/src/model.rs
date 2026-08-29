@@ -42,6 +42,15 @@ use crate::shell_resource::get_resource_stream;
 use crate::sprite::read_packed_sprite;
 use crate::world::{entity_row, entity_row_mut};
 
+/// `c.s:()V` — `alloc_model_slots`: (re)allocate the eight composed-character
+/// model slots. Retail sizes the NINE per-slot arrays (`f188b`/`f189a`/`f190c`/
+/// `f192a`/`f193b`/`f194a`/`f195c`/`f196a`/the `[[[[S`) to 8; the Rust `models`
+/// owner collapses those into one `Option<Model>` per slot (R4), so the alloc
+/// is one fresh `vec![None; 8]`. Called by the boot engine build (case 1).
+pub fn alloc_model_slots(g: &mut crate::game::Game) {
+    g.canvas.models = (0..8).map(|_| None).collect(); // new ...[8] x9 -> one owner
+}
+
 /// `c.f185d: [S` — the model-slot table: for slot `i`, `[i*2] = the /0NN.mdl file
 /// id`, `[i*2+1] = a flag`. Verbatim from the recovered `c.<clinit>` literal.
 /// Slot 0 → `100.mdl`, 1 → `101.mdl`, … 7 → `107.mdl`.

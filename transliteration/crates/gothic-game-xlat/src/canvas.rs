@@ -208,19 +208,21 @@ pub fn boot_engine(g: &mut Game, i2: i32) {
     crate::shell_menu::load_promo_url(g); // HG.g() — /mi promo + main-menu patch (inc 5)
     load_save_times(g); // ac() — read the slot-3/2 save timestamps (inc 5)
     if i2 == 1 {
-        // S(); s(); HG.l(); l(159); — the engine build. S() (the renderer/world
-        // init) is first and reaches the c simulation: recorded boundary. (init_audio
-        // HG.l() and the sprite loader l(159) are ported — both behind S.)
-        engine_build(g);
+        engine_build(g); // case 1: S(); s(); HG.l(); l(159); — the engine build
     }
 }
 
-/// `c.S:()V` — `engine_build` (boundary). The boot engine-build op: initialise the
-/// renderer/world/camera state (reaching the `c` simulation), then `c.s()`,
-/// `init_audio` (`HG.l()`, ported), and `load_sprite_frame(159)`. Reached only by
-/// `boot_engine`'s op-1 case; a recorded boundary (a later engine/render increment).
-pub fn engine_build(_g: &mut Game) -> ! {
-    boundary!("c.boot_engine case 1: engine build S()/s() + init_audio + load_sprite_frame(159)")
+/// `boot_engine`'s case-1 ENGINE BUILD (the four-call sequence, G-29): the sprite
+/// atlas init (`c.S`, `init_sprite_atlas` — this call retires its correct-orphan
+/// defect), the model-slot alloc (`c.s`, `alloc_model_slots`), `init_audio`
+/// (`HG.l`), and the loading-sprite warm `l(159)` (result popped). Previously a
+/// boundary whose message claimed `S()` "reaches the c simulation" — the same
+/// stale-label class as G-28; every callee was already ported or collapsed.
+pub fn engine_build(g: &mut Game) {
+    crate::sprite::init_sprite_atlas(g); // S()
+    crate::model::alloc_model_slots(g); // s()
+    crate::shell_sound::init_audio(g); // HG.l()
+    crate::sprite::load_sprite_frame_default(g, 159); // l(159) — result popped
 }
 
 /// `HG.f1a/f2a/f3a/f4a = null` — drop the four serialization stream handles
@@ -4549,15 +4551,32 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn boot_engine_runs_its_prefix_then_reaches_the_menu_boundary() {
-        // The deferred boot op: the language/version-string prefix (all ported HG
-        // leaves) runs, then HG.g() enters the menu subsystem — a recorded
-        // boundary. `expected = "boundary"` also proves the prefix itself does NOT
-        // panic on a bare game (any earlier panic would carry a different message).
+    fn boot_engine_runs_its_prefix_and_the_engine_build() {
+        // The deferred boot op end-to-end (G-29): the language/version-string
+        // prefix, the promo/save-time reads, then the case-1 ENGINE BUILD —
+        // init_sprite_atlas (the missing /i takes retail's catch: the 32767
+        // fallback buffer), alloc_model_slots, init_audio, and the sprite-159
+        // warm (missing page -> marked failed, meta bit 1). sprite_meta is the
+        // /a-pack table load_master_data sizes before the boot op in retail.
         let mut g = Game::default();
         class_init_all(&mut g);
+        g.canvas.sprite_meta = vec![0i16; 273 * 11];
         boot_engine(&mut g, 1);
+        assert_eq!(
+            g.canvas.image_read_buffer.len(),
+            32767,
+            "the /i catch fallback"
+        );
+        assert_eq!(g.canvas.models.len(), 8, "the model slots allocated");
+        assert!(
+            g.shell.sound_bank.is_some(),
+            "init_audio built the bank (empty here: no sound resources)"
+        );
+        assert_eq!(
+            g.canvas.sprite_meta[159 * 11 + 9] & 1,
+            1,
+            "the loading-sprite warm failed soft (no page bytes)"
+        );
     }
 
     // ---- world_step per-frame builders (increment 24) ----

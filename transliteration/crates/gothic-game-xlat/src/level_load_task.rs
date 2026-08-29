@@ -172,17 +172,24 @@ mod tests {
     }
 
     /// R3 control: the deferred-op branch is wired to the real `boot_engine`. With
-    /// `deferred_op > 0`, `run` takes the boot branch, whose prefix runs and then
-    /// reaches `boot_engine`'s menu/engine-build boundary — so it panics there,
-    /// proving the branch calls `canvas::boot_engine` (not the map-load path).
+    /// `deferred_op > 0`, `run` takes the boot branch, whose prefix runs and whose
+    /// case-1 engine build (G-29) leaves its observables — proving the branch
+    /// calls `canvas::boot_engine` (not the map-load path).
     #[test]
-    #[should_panic(expected = "boundary")]
     fn deferred_op_runs_boot_engine() {
         let clock = VirtualClock::new(0);
         let mut g = Game::default();
         class_init_all(&mut g);
+        g.canvas.sprite_meta = vec![0i16; 273 * 11]; // the /a table retail loads first
         configure_deferred_op(&mut g, 1); // deferred_op = 1 > 0
         run(&mut g, &clock);
+        assert_eq!(g.canvas.models.len(), 8, "the engine build ran");
+        assert_eq!(
+            g.canvas.image_read_buffer.len(),
+            32767,
+            "the /i catch fallback"
+        );
+        assert_eq!(g.canvas.save_time_slot3, 0, "the map-load path did NOT run");
     }
 
     #[test]
