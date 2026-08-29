@@ -434,6 +434,76 @@ pub(crate) fn entity_def_type_is_hostile(g: &Game, i2: usize) -> bool {
     }
 }
 
+/// `c.a:(IZ)V` (jadx `m83a`) — `aggro_pack`: alert the pack around creature `i2`.
+/// The alert box is the caller's position ± `2 * def[11] * 4096` per side; every
+/// live (`!0x10000`), non-friendly-flagged (`col13 & 2 == 0`) creature in it whose
+/// story def-type is not hostile-suppressed (`c.j`) and whose def id OR faction
+/// (`desc[1]`) matches joins in: with `z2` the CALLER's re-eval timer resets
+/// (`q[i2][26] = 10`, re-stamped per member); without it the member's attack range
+/// (`col29`) is TEMPORARILY overridden to `(box >> 1) - 2048` — consumed by the
+/// `flee_reposition` retarget below through the one aliased row — and restored
+/// after. A member whose target (`col20` lo) differs from the caller's gets the
+/// alerted flag (`0x8000`), the caller's target id, and a `flee_reposition`
+/// (`c.m79f`, result popped) toward it. The walk threads the `scan_entities`
+/// chain (col-1 HIGH). R8: `imul 4096`, `ishl 1`, `ishr 1`; the box scratch
+/// `a.f60a` is a call-scoped local (D6).
+pub(crate) fn aggro_pack(g: &mut Game, i2: i32, z2: bool) {
+    // int[] descA = a(q[i2]); — the caller's def row (faction col 1, radius col 11).
+    let (desc_a1, desc_a11) = {
+        let row = g.canvas.npc_entities[i2 as usize].clone();
+        let d =
+            crate::world::entity_descriptor(g, &row).expect("aggro_pack: a creature has a def row");
+        (d[1], d[11])
+    };
+    let i3 = g.canvas.npc_entities[i2 as usize][4];
+    let i4 = g.canvas.npc_entities[i2 as usize][5];
+    let i5 = desc_a11.wrapping_mul(4096); // descA[11] * 4096
+    let s2 = (g.canvas.npc_entities[i2 as usize][20] & 0xFFFF) as i16 as i32;
+    let i6 = i5.wrapping_shl(1); // i5 <<= 1
+                                 // a.f60a[0/2/1/3] = the box — a local (D6).
+    let bbox = [
+        i3.wrapping_sub(i6),
+        i4.wrapping_sub(i6),
+        i3.wrapping_add(i6),
+        i4.wrapping_add(i6),
+    ];
+    let i7 = (i6 >> 1).wrapping_sub(2048);
+    let mut i8 = crate::world::scan_entities(g, &bbox, 32); // a.a(f60a, 32)
+    while i8 != -1 {
+        let er = g.world.entities[i8 as usize];
+        let row = crate::world::entity_row(g, er).clone();
+        if (row[3] & 0x10000) == 0 && (row[13] & 2) == 0 {
+            // q-index: the member's col-2 HIGH half.
+            let q_idx = ((row[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+            let desc2_faction = crate::world::entity_descriptor(g, &row).map(|d| d[1]);
+            if !entity_def_type_is_hostile(g, q_idx as usize)
+                && (row[11] == g.canvas.npc_entities[i2 as usize][11]
+                    || desc2_faction == Some(desc_a1))
+            {
+                let i9 = crate::world::entity_row(g, er)[29]; // save col29
+                if z2 {
+                    g.canvas.npc_entities[i2 as usize][26] = 10;
+                } else {
+                    crate::world::entity_row_mut(g, er)[29] = i7;
+                }
+                if ((crate::world::entity_row(g, er)[20] & 0xFFFF) as i16 as i32) != s2 {
+                    {
+                        let r = crate::world::entity_row_mut(g, er);
+                        r[13] |= 0x8000; // the alerted flag
+                        r[20] = (r[20] & (0xFFFF0000u32 as i32)) | (s2 & 0xFFFF);
+                    }
+                    // m79f(q_idx) — the retarget reposition; result popped. Reads
+                    // the temporary col-29 override through the one aliased row.
+                    let _ = crate::world::m79f(g, q_idx as usize);
+                }
+                crate::world::entity_row_mut(g, er)[29] = i9; // restore col29
+            }
+        }
+        // i8 = (short)((a.d[i8][1] & -65536) >> 16) — the scan-chain link.
+        i8 = ((crate::world::entity_row(g, er)[1] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    }
+}
+
 /// Compute the per-iteration predicate block (D31) for alive entity `i6`. Faithful to
 /// `c.w` lines 5061–5070; the eager `npc_defs[col11]` load is restored (a negative /
 /// out-of-range col 11 AIOOBEs, as in Java). R8: the HP-ratio is an `int` multiply by
@@ -690,10 +760,15 @@ fn combat_target_arm(
                     let dir = direction_from_delta(dx, dy); // c.b(II)
                     g.canvas.npc_entities[i6][27] = ((dir as i16 as i32) & 0xFFFF)
                         | ((dir as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
-                    // c.f(q[i], 8 + dir) attack anim, the `def[13] & 0x80` c.a(i, true) anim,
-                    // and c.b(i) = m81b waypoint re-eval are collapsed (the anim/waypoint
-                    // subsystems are unmodeled; col22 is overwritten to -1 immediately below).
+                    // c.f(q[i], 8 + dir) — the swing pose (batch 8: set_anim ported;
+                    // the former "anim subsystem unmodeled" collapse retired).
+                    crate::model::set_anim(&mut g.canvas.npc_entities[i6], 8i32.wrapping_add(dir));
                     g.canvas.npc_entities[i6][13] |= 0x10; // arm the attack
+                                                           // if (bl) c.a(i, true); — alert the pack, stamping the caller timer.
+                    if p.z14 {
+                        aggro_pack(g, i6 as i32, true);
+                    }
+                    crate::world::commit_patrol_path(g, i6 as i32); // c.b(i) = m81b
                     g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag
                     g.canvas.npc_entities[i6][22] = -1; // drop the waypoint
                     return None;
@@ -729,18 +804,43 @@ fn combat_target_arm(
                     || (col20_lo == col20_hi && col20 != -1)
                     || col26_lo >= 3;
                 if !big_guard {
-                    // if (bl) c.a(i,false); if (col26 hi==20){face + c.f 12+dir}
-                    // if (!c.a(q[i],true)) continue; c.f(q[i], col27 lo); continue;
-                    // G-28-sweep note: advance_model_anim (c.a:([IZ)Z) and set_anim
-                    // (c.f:([II)V) ARE ported; the real unported piece is aggro_pack
-                    // (c.a:(IZ)V) — the pack-aggro propagation this arm fires first.
-                    boundary!(
-                        "z8 approach anim — aggro_pack (c.a:(IZ)V, unported) + the \
-                         advance_model_anim/set_anim attack-frame sequence; the Java \
-                         sub-branch always `continue`s (increment 18)"
-                    );
+                    // The reachable APPROACH ANIM arm (batch 8, closes the last z8
+                    // boundary). NOTE: jadx renders the first guard term as
+                    // `(def[13] & 1) != 0` — the BYTECODE (17870 region: `iand ifne
+                    // 1715` on every term) proves each set flag jumps AWAY to the
+                    // pursue, exactly the !big_guard rendering above.
+                    // if (bl) c.a(i, false); — alert the pack (no caller-timer stamp).
+                    if p.z14 {
+                        aggro_pack(g, i6 as i32, false);
+                    }
+                    // if (col26 hi == 20) { face the target; c.f(q[i], 12 + dir). }
+                    let col26_hi = ((g.canvas.npc_entities[i6][26] & (0xFFFF0000u32 as i32)) >> 16)
+                        as i16 as i32;
+                    if col26_hi == 20 {
+                        let tgt = crate::world::entity_row(g, target_ref).clone();
+                        let dx = tgt[4].wrapping_sub(g.canvas.npc_entities[i6][4]);
+                        let dy = tgt[5].wrapping_sub(g.canvas.npc_entities[i6][5]);
+                        let dir = direction_from_delta(dx, dy); // c.b(II)
+                        g.canvas.npc_entities[i6][27] = ((dir as i16 as i32) & 0xFFFF)
+                            | ((dir as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
+                        let pose = 12i32
+                            .wrapping_add((g.canvas.npc_entities[i6][27] & 0xFFFF) as i16 as i32);
+                        crate::model::set_anim(&mut g.canvas.npc_entities[i6], pose);
+                    }
+                    // if (c.a(q[i], true)) c.f(q[i], 0 + col27lo); — the completed
+                    // attack frame resets to the idle pose. Both paths `continue`.
+                    if crate::model::advance_model_anim(
+                        &g.canvas.models,
+                        &mut g.canvas.npc_entities[i6],
+                        true,
+                    ) {
+                        // 0 + col27lo — the retail `iconst_0 ... iadd` kept as the plain low half.
+                        let idle = (g.canvas.npc_entities[i6][27] & 0xFFFF) as i16 as i32;
+                        crate::model::set_anim(&mut g.canvas.npc_entities[i6], idle);
+                    }
+                    return None; // goto 3006 — the loop tail (both arm exits)
                 }
-                // if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
+                // else if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
                 if !bl6 {
                     g.canvas.npc_entities[i6][22] =
                         crate::world::entity_combat_tile(g, &target_row);
@@ -2453,6 +2553,67 @@ mod tests {
         ];
         g.canvas.tile_render = vec![0i32; (h * 2) * (w * 2) * 3]; // c.S occupancy grid
         g
+    }
+
+    #[test]
+    fn aggro_pack_alerts_a_same_def_packmate() {
+        use crate::game::{EntityRef, EntitySource};
+        // The caller (q0, targeting the player a.d[0]) alerts a same-def packmate
+        // (q1) two tiles away: the member gets the alerted flag (0x8000), the
+        // caller's target id in col20 low, and its col29 is RESTORED after the
+        // temporary flee_reposition override (the aliased-row dance).
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        let mut row2 = g.canvas.npc_entities[0].clone();
+        row2[2] = 2 | (1i32 << 16); // col2: lo = its a.d index (2), hi = its q index (1)
+        row2[4] = 3 * 4096 + 2048;
+        row2[5] = 5 * 4096 + 2048;
+        row2[0] = 3 | (5 << 16);
+        g.canvas.npc_entities.push(row2);
+        g.canvas.creature_aux.push(Vec::new());
+        g.world.entities.push(EntityRef {
+            src: EntitySource::Npc,
+            row: 1,
+        }); // a.d[2]
+        crate::world::link_entity(
+            &mut g,
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+        );
+        g.canvas.npc_entities[0][20] = 0; // the caller's target: a.d[0] (the player)
+                                          // A retail-scale pack radius (the harness's acquire-range 100 would give the
+                                          // temporary col-29 override a 199-tile flee_reposition scan).
+        g.canvas.npc_defs[0][11] = 2;
+
+        aggro_pack(&mut g, 0, false);
+        assert_ne!(
+            g.canvas.npc_entities[1][13] & 0x8000,
+            0,
+            "the packmate is alerted"
+        );
+        assert_eq!(
+            (g.canvas.npc_entities[1][20] & 0xFFFF) as i16 as i32,
+            0,
+            "the packmate takes the caller's target id"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[1][29], 0,
+            "col29 restored after the temporary reposition override"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][26], 10,
+            "alarm=false leaves the caller's re-eval timer alone"
+        );
+
+        // The alarm variant stamps the CALLER's re-eval timer instead.
+        g.canvas.npc_entities[1][13] &= !0x8000;
+        g.canvas.npc_entities[1][20] = -1;
+        aggro_pack(&mut g, 0, true);
+        assert_eq!(
+            g.canvas.npc_entities[0][26], 10,
+            "alarm=true stamps the caller's col26"
+        );
     }
 
     #[test]

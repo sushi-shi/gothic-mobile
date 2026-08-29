@@ -378,6 +378,7 @@ fn place_idle_creature_and_player(g: &mut Game, nx: i32, ny: i32, px: i32, py: i
     row[21] = -1;
     row[22] = -1; // no waypoint yet
     g.canvas.npc_entities = vec![row];
+    g.canvas.creature_aux = vec![Vec::new()]; // f123b sized with q (null rows = empty)
     g.canvas.frame_counter = 1;
     g.canvas.game_state = INGAME_STATE;
     g.shell.hud_overlay_active = false; // in-world (world_step runs)

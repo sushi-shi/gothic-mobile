@@ -3237,7 +3237,7 @@ fn node_parent(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
 /// waypoint. Returns whether a reposition tile was found. Reads the linked target entity
 /// `a.d[link]` (the [`World::entities`] list). Faithful to `c.m79f` (jadx 11757); the
 /// scratch vectors are locals (D6). R8: the range compare widens to `i64` ([`dist_sq`]).
-fn m79f(g: &mut Game, i2: usize) -> bool {
+pub(crate) fn m79f(g: &mut Game, i2: usize) -> bool {
     let s2 = (g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32; // link id
     let i5 = g.canvas.npc_entities[i2][29]; // attack range
     let i6 = i5 >> 11;

@@ -8347,9 +8347,59 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return weapon_stat_scratch;
     }
 
-    /** {@code c.a:(IZ)V} — {@code aggro_pack} (behavioral name, low). NOT YET RECOVERED. */
-    public static void aggro_pack(int group, boolean alarm) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)V");
+    /**
+     * {@code c.a:(IZ)V} — {@code aggro_pack}: alert the pack around creature
+     * {@code index}. The alert box is the creature's position ± twice its def
+     * col-11 radius (world units) per side; every live, non-friendly creature in
+     * it whose story def-type is not hostile-suppressed and whose def id OR
+     * faction matches joins in. With {@code alarm} the CALLER's re-eval timer
+     * resets (col 26 = 10, re-stamped per member); without it the member's attack
+     * range (col 29) is TEMPORARILY overridden — consumed by the
+     * {@code flee_reposition} retarget through the one aliased row — and restored
+     * after. A member whose target differs gets the alerted flag (0x8000), the
+     * caller's target id, and a {@code flee_reposition} toward it.
+     */
+    public static void aggro_pack(int index, boolean alarm) {
+        int[] desc = entity_descriptor(npc_entities[index]);
+        int x = npc_entities[index][4];
+        int y = npc_entities[index][5];
+        int range = desc[11] * 4096;
+        short target = (short) (npc_entities[index][20] & 0xFFFF);
+        range <<= 1;
+        World.scratch_a[0] = x - range;
+        World.scratch_a[2] = x + range;
+        World.scratch_a[1] = y - range;
+        World.scratch_a[3] = y + range;
+        int override = (range >> 1) - 2048;
+        int member = World.scan_entities(World.scratch_a, 32);
+        while (member != -1) {
+            if ((World.entities[member][3] & 0x10000) == 0
+                    && (World.entities[member][13] & 2) == 0) {
+                int[] member_desc = entity_descriptor(World.entities[member]);
+                if (!entity_def_type_is_hostile(
+                                (short) ((World.entities[member][2] & 0xFFFF0000) >> 16))
+                        && (World.entities[member][11] == npc_entities[index][11]
+                                || member_desc[1] == desc[1])) {
+                    int saved = World.entities[member][29];
+                    if (alarm) {
+                        npc_entities[index][26] = 10;
+                    } else {
+                        World.entities[member][29] = override;
+                    }
+                    if ((short) (World.entities[member][20] & 0xFFFF) != target) {
+                        int[] alerted = World.entities[member];
+                        alerted[13] = alerted[13] | 0x8000;
+                        int[] retarget = World.entities[member];
+                        retarget[20] = retarget[20] & 0xFFFF0000;
+                        int[] retarget2 = World.entities[member];
+                        retarget2[20] = retarget2[20] | (target & 0xFFFF);
+                        flee_reposition((short) ((World.entities[member][2] & 0xFFFF0000) >> 16));
+                    }
+                    World.entities[member][29] = saved;
+                }
+            }
+            member = (short) ((World.entities[member][1] & 0xFFFF0000) >> 16);
+        }
     }
 
     /** {@code c.a:([I[IIIII)V} — the projectile launch (behavioral name). NOT YET RECOVERED. */

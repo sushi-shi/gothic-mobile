@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 270
-semantic_reviewed_body_count = 270
+reviewed_body_count = 271
+semantic_reviewed_body_count = 271
 semantic_reviewed_helper_count = 1
 total_field_count = 346
 semantic_reviewed_field_count = 285
@@ -3277,14 +3277,14 @@ classification = "adapted"
 reason = "The per-frame NPC-AI switch, recovered whole against the bytecode and paired across the Rust's five-way structural split (the driver update_npcs, the col-21/26 timer advance, the predicate block, the behavior dispatch, and the linked combat tree). Paired node-for-node: the loop with its per-iteration q.length read and the hidden/death gate; the twelve predicates (the wounded/critical percent tests with their high-short guards); the cooldown countdown and the packed col-26 target-anim advance (gated on the col-20 link); the flee (0x80) expiry with the MUTUAL unlink of both ends of the link; the timed-flee (0x200) countdown against the transient c.n force-clear; the scripted-idle skip; the def-0x200 panic RNG gates (60 percent under 20 percent HP, else 25 percent under 50, the || short-circuit preserving Java's draw order); the linked tree - target validation, both combat-tile centres into the dist scratch pair, the def[29] base reach, the in-reach test (dist <= reach_sq, or reach*reach with the anim window > 3), the swing start (facing both packed halves of col 27, pose 8+facing, the 0x10 attack flag, the pack alarm, the patrol commit, the 0x40/col22 clears), the give-up pose, the reachable_within pursuit with the passive-observer sub-arm (the 12+facing lunge inside the 20-tick window and the anim-completion pose reset), the target-drop (col20 low to -1 keeping the high half, col22 to the col23 spawn tile, col26 seeded 0x150000), the re-aim, and the def-flag-scaled leash (x4/x3/x2 by def13 bits 2/4/8) with the col-20 high-short retag; the pursue guard + the waypoint step; the acquire arm; and the trailing model-anim advance every path funnels into. One-sided java: the panic potion-drink loop (the item tables are the Rust's loud panic-drop boundary), the col-14/15 armed weapon-range bodies (their gates pair against the Rust's loud macros), the periodic pursue re-evaluation and the idle wander (both DEFERRED skip-with-count omissions - reachable, recorded, no Rust nodes yet), and the trailing c.n = false reset (c.n is the dormant-false D36 model, never set in the port). One-sided rust: the three loud macros and the UpdateNpcsStats test instrumentation (the stats local, the two += counters, and the returned struct - a test-only decomposition with no Java counterpart)."
 semantic_status = "crosswalked"
 java_node_count = 2626
-rust_node_counts = [76, 136, 199, 1058, 1427]
+rust_node_counts = [76, 136, 199, 1058, 1673]
 operation = [
   { semantic = "the entity loop and the hidden/death gate", java_node_ranges = [[0, 76]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 5, end = 50 }, { target = 0, start = 56, end = 64 }, { target = 0, start = 70, end = 73 }] },
   { semantic = "the twelve predicates (split fn entity_predicates)", java_node_ranges = [[77, 280]], rust_node_ranges = [{ target = 2, start = 0, end = 198 }] },
   { semantic = "the col-21 cooldown and packed col-26 anim timers (split fn update_entity_timers)", java_node_ranges = [[281, 373]], rust_node_ranges = [{ target = 1, start = 0, end = 135 }] },
   { semantic = "the flee expiry with the mutual unlink, the timed flee, and the scripted-idle skip", java_node_ranges = [[374, 567]], rust_node_ranges = [{ target = 3, start = 0, end = 264 }] },
   { semantic = "the panic RNG gates (60/25 percent, the short-circuit draw order)", java_node_ranges = [[568, 591]], rust_node_ranges = [{ target = 3, start = 265, end = 312 }] },
-  { semantic = "the linked combat tree (split fn combat_target_arm) with the armed-range gates (batch 5: the col14/col15 weapon range/class rearm is PORTED over placement_category_0 - the two loud macros retired)", java_node_ranges = [[771, 2044]], rust_node_ranges = [{ target = 3, start = 317, end = 340 }, { target = 4, start = 0, end = 1426 }] },
+  { semantic = "the linked combat tree (split fn combat_target_arm) with the armed-range gates (batch 5: the col14/col15 weapon range/class rearm is PORTED over placement_category_0 - the two loud macros retired)", java_node_ranges = [[771, 2044]], rust_node_ranges = [{ target = 3, start = 317, end = 340 }, { target = 4, start = 0, end = 1672 }] },
   { semantic = "the pursue block (batch 5: the periodic re-evaluation RETIRED from skip-with-count - the frame_counter slot, the three single-res dist_sq compares, the drifted-target/reached-waypoint re-aim + commit_patrol_path) and the waypoint step", java_node_ranges = [[2045, 2397]], rust_node_ranges = [{ target = 3, start = 341, end = 746 }] },
   { semantic = "the unlinked acquire arm + the idle wander (batch 5: RETIRED from skip-with-count - the idle pose, the 0x4000 clear, the def-27 type-0/9 col31 jitter reload and the +-5 random hop over can_occupy_tile, the RNG draws in Java argument order)", java_node_ranges = [[2398, 2616]], rust_node_ranges = [{ target = 3, start = 747, end = 1040 }] },
   { semantic = "the trailing model-anim advance", java_node_ranges = [[2617, 2622]], rust_node_ranges = [{ target = 3, start = 1041, end = 1057 }] },
@@ -3300,7 +3300,7 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:update_entity_timers", ast_sha256 = "dfa45f8cdd8bc89087f796e82b5cc7181f26a216e55b0e71d48805024008d34e" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:entity_predicates", ast_sha256 = "a29e445eb41e14d8bea650d7c943ba0602891a2ef92b874deb14be8526335282" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:dispatch_entity_behavior", ast_sha256 = "86b50ad28d59cd460b1397cfad86ff21c900fde0e55b3b78c72f9e8700889e0c" },
-  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:combat_target_arm", ast_sha256 = "b5e63aa59727fb63683b274cb9cb728bf7c821661586f0bfdfcce3960053cc55" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:combat_target_arm", ast_sha256 = "fdc8e99b6631e34ffb226c74c831c986fe581d74d18816bfa01561282feecd4b" },
 ]
 
 # ===========================================================================
@@ -3561,7 +3561,7 @@ operation = [
   { semantic = "the col22 store / the false fall-through", java_node_ranges = [[355, 372]], rust_node_ranges = [{ target = 0, start = 421, end = 441 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:m79f", ast_sha256 = "2a9262b72ba83622e1bc002bd55571db3b917ad048212e13ac64b579f508e78f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:m79f", ast_sha256 = "07842f9fd94406145fed45356e1a2b1c302d3a1d5d59baa9f122948865dfffc8" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
@@ -6044,4 +6044,31 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_icon_grid_item", ast_sha256 = "8b63bc990f3851e725ac4927ee6be9e0c229c7d302bd39bc23e2c0ba9d9b2e2b" },
+]
+
+# ===========================================================================
+# The pack-aggro propagation (batch 8).
+# ===========================================================================
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IZ)V"
+java_item = "aggro_pack(int,boolean)"
+original_code_sha256 = "493a475e455ccc92ce501c97176f9bb0810a5968515a6643d970f5f8b47e59bc"
+java_ast_sha256 = "64d3f31520b46cba26e1e7ed91b14619cfefa59f7b3ff8b6498817ed6a3c944d"
+classification = "adapted"
+reason = "The pack-aggro propagation (jadx m83a), crosswalked against the bytecode: the caller's descriptor (faction col 1, radius col 11 - imul 4096, ishl 1), the +-2r alert box (the retail a.f60a scratch is a rust call-scoped local, D6 - the canonical keeps World.scratch_a), the (box>>1)-2048 override, the scan_entities(32) chain walk (col-1 HIGH), the live/non-friendly filter (col3 0x10000, col13 2), the story-hostile suppressor (c.j over the member's col-2-HIGH q index) and the same-def-or-same-faction gate, the saved/temporarily-overridden/restored col 29 (the override feeds the flee_reposition radius through the ONE aliased row - the alarm variant stamps the CALLER's col 26 = 10 instead, re-stamped per member as in retail), and the differing-target retarget: the 0x8000 alerted flag, the caller's target id into col 20 low, and the flee_reposition (c.m79f, result popped). This was the LAST blocker of the z8 approach-anim arm (its boundary retires with this port) and is fired by the projectile hit handler too. Gated by aggro_pack_alerts_a_same_def_packmate."
+semantic_status = "crosswalked"
+java_node_count = 336
+rust_node_counts = [394]
+operation = [
+  { semantic = "the caller prologue: the descriptor faction/radius, the +-2r alert box (rust local vs retail scratch, D6), the col-29 override value, the scan_entities(32) head", java_node_ranges = [[0, 104]], rust_node_ranges = [{ target = 0, start = 0, end = 127 }] },
+  { semantic = "the chain-walk head, the live/non-friendly filter, the member descriptor, and the story-hostile + same-def-or-faction gate", java_node_ranges = [[105, 188]], rust_node_ranges = [{ target = 0, start = 128, end = 246 }] },
+  { semantic = "the saved col 29 and the alarm-vs-override branch (caller col 26 = 10 / the temporary member radius)", java_node_ranges = [[189, 219]], rust_node_ranges = [{ target = 0, start = 247, end = 287 }] },
+  { semantic = "the differing-target retarget: the 0x8000 alerted flag, the caller's target id into col 20 low, the flee_reposition (result popped)", java_node_ranges = [[220, 309]], rust_node_ranges = [{ target = 0, start = 288, end = 356 }] },
+  { semantic = "the col-29 restore and the col-1-HIGH chain step", java_node_ranges = [[310, 335]], rust_node_ranges = [{ target = 0, start = 357, end = 393 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:aggro_pack", ast_sha256 = "a2f6a9696b78e865b79b07f1ecf0c867cf9d84c0629113f47fd3011ac4914cd8" },
 ]
