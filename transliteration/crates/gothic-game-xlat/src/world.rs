@@ -1998,8 +1998,11 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
             return Some(g.canvas.def_c[row[4] as usize].clone());
         }
         if flags & 0x20 != 0 {
-            // creature: a hostile, non-passive (`col13 & 2 == 0`), non-hidden
-            // (`col3 & 0x10000 == 0`) live creature is pickable.
+            // creature block (G-20: BOTH col-13 reads live INSIDE the 0x20 gate —
+            // Java's `break block22` skips them for every non-creature row, whose
+            // narrower category tables never reach col 13):
+            // a hostile, non-passive (`col13 & 2 == 0`), non-hidden
+            // (`col3 & 0x10000 == 0`) live creature is pickable…
             let ty = ((row[2] & MASK_HI) >> 16) as i16 as i32;
             if crate::npc::entity_def_type_is_hostile(g, ty as usize)
                 && row[13] & 2 == 0
@@ -2010,18 +2013,29 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
                 g.canvas.pick_object_style = 2;
                 return Some(g.canvas.npc_defs[row[11] as usize].clone());
             }
-        }
-        if row[13] & 2 != 0 {
-            // container: pickable only if it currently holds contents (`Q[i4] hi > 0`).
-            let i4 = (row[17] & 0xFFFF) as i16 as i32;
-            let i5 = ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32;
-            if i5 > 0 {
-                g.canvas.interaction_target_id = idx;
-                g.canvas.pick_object_kind = 7;
-                g.canvas.pick_object_style = 1;
-                return Some(g.canvas.npc_defs[row[11] as usize].clone());
+            // …and a creature CONTAINER picks only while it holds contents
+            // (`Q[i4] hi > 0`).
+            if row[13] & 2 != 0 {
+                let i4 = (row[17] & 0xFFFF) as i16 as i32;
+                // RECORDED COMPENSATION: the container-stock builder (`a.p`) is
+                // unported, so a live world may carry an UNBUILT (empty) `c.Q`;
+                // retail always builds it before any probe. An unbuilt table reads
+                // as "no contents" — a built one is indexed exactly as retail.
+                let i5 = if g.canvas.container_contents.is_empty() {
+                    0
+                } else {
+                    ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32
+                };
+                if i5 > 0 {
+                    g.canvas.interaction_target_id = idx;
+                    g.canvas.pick_object_kind = 7;
+                    g.canvas.pick_object_style = 1;
+                    return Some(g.canvas.npc_defs[row[11] as usize].clone());
+                }
             }
-            idx = (row[1] & 0xFFFF) as i16 as i32; // else: next in list (skips the door check)
+            // an 0x20 row that picked nothing: next in list (Java `break block23` —
+            // the door check below is creature-exclusive).
+            idx = (row[1] & 0xFFFF) as i16 as i32;
             continue;
         }
         if flags & 0x1000 != 0 {
@@ -2029,11 +2043,21 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
             let i4 = (row[8] & 0xFF) as i8 as i32;
             match i4 {
                 8 => {
-                    // Java passes a null int[] to offense_by_type here (see note above).
-                    let i5 = crate::npc::offense_by_type(g, idx, &[]);
-                    if ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32
-                        == 0
-                    {
+                    // G-21: retail calls a.a:(I[I)I `resolve_container_slot_base(idx,
+                    // null)` — the SAME descriptor exists on class c (`offense_by_type`),
+                    // and the port had wired that one, probing the wrong table (or
+                    // panicking on the null-model empty slice). The chest-door pick asks
+                    // for the door's container slot base.
+                    let i5 = crate::canvas::resolve_container_slot_base(g, idx, None);
+                    // RECORDED COMPENSATION: an unbuilt `c.Q` (the unported `a.p`
+                    // stock builder) reads as "no contents" — see the creature
+                    // container above.
+                    let hi = if g.canvas.container_contents.is_empty() {
+                        0
+                    } else {
+                        ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32
+                    };
+                    if hi == 0 {
                         idx = (row[1] & 0xFFFF) as i16 as i32; // 839: next
                         continue;
                     }
@@ -3885,7 +3909,7 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
                     row: g.canvas.melee_lock_target as usize,
                 };
                 g.canvas.attack_cooldown =
-                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1);
+                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1, clock);
             } else {
                 g.canvas.attack_cooldown = 10;
             }
@@ -4029,8 +4053,17 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     }
     // 4654: `c.X()` — the equipment/anim-page selector over the `a[0]` item-model
     // table — COLLAPSED (unmodeled equipment/item-model tables; extends D29/D40).
-    // 4655: `c.c(x, y)` — the 3×3 interaction-probe scan that sets the HUD object
-    // under the cursor — COLLAPSED (the HUD/interaction target is a later increment).
+    // 4655: `c.c(x, y)` — the 3×3 interaction probe at the player's tile. The
+    // collapse is RETIRED (batch 4): probe_interaction is ported, so the tooltip /
+    // HUD target refreshes after the move exactly as retail.
+    {
+        let w0 = g.canvas.player_state[0];
+        probe_interaction(
+            g,
+            (w0 & 0xFFFF) as i16 as i32,
+            (ishr(w0 & MASK_HI, 16) as i16) as i32,
+        ); // c.c((short)(w[0]&0xFFFF), (short)((w[0]&0xFFFF0000)>>16))
+    }
     // 4656-4661: clear the movement-intent flags for the next frame.
     g.canvas.move_intent_up = false;
     g.canvas.move_intent_down = false;
@@ -4846,6 +4879,33 @@ mod tests {
         assert!(
             g.canvas.tooltip_text.is_none(),
             "an unchanged probe key must NOT rebuild the tooltip"
+        );
+    }
+
+    #[test]
+    fn pick_skips_a_narrow_non_creature_row_without_reading_col13() {
+        // G-20: the container col-13 reads live INSIDE the creature (0x20) gate —
+        // Java's `break block22` skips them for every non-creature row. The
+        // narrow placement tables (9/11 cols) never reach col 13 in retail; the
+        // un-nested port read row[13] on them and panicked on the first live
+        // probe over a mixed tile list.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        let mut exit = vec![0i32; 11]; // an 11-wide EXIT row, no pickable flags
+        exit[1] = -1; // list terminator
+        g.canvas.placement_exits = vec![exit];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Exit,
+            row: 0,
+        }];
+        g.world.entity_spatial_grid[2][1] = 0;
+        assert!(
+            pick_object_at_tile(&mut g, 1, 2).is_none(),
+            "a flagless narrow row picks nothing (and must not read col 13)"
         );
     }
 
@@ -6179,7 +6239,7 @@ mod tests {
         );
 
         // The next AI tick despawns the dead target (the inc-17 D32 dead path).
-        crate::npc::update_npcs(&mut g);
+        crate::npc::update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_ne!(
             g.canvas.npc_entities[0][13] & 2,
             0,

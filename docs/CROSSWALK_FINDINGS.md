@@ -103,6 +103,25 @@ fixtures were written from the port instead of from the original data. When a
 VM's operand widths are ported, generate at least one fixture from a REAL
 script blob, not from hand-rolled bytes.
 
+**Batch-4 addendum — the ENDING hang, explained.** The campaign-ending
+freeze on the pre-G-4 build ("the game loops forever once the ending sound
+plays") is this bug's headline casualty. The finale script's chain is
+`latch → 73 (sound) → 81 (objective complete) → 64 (reward) → 76
+(info-overlay close) → finale dialogue → despawn → run-off-end`. The sound
+(73) was the LAST opcode to decode correctly: the old 81 arm consumed five
+bytes instead of four, so from 64 onward the interpreter read a stream
+offset by one byte — and whatever those shifted bytes decoded to (a
+backward jump keeps `run_script_action`'s inner loop from ever reaching a
+wait or the end; a garbage wait count parks the slot forever), the ending
+never completed while the sound it had just started kept audibly looping.
+The G-4 realignment fixes the desync class. The one remaining LOUD blocker
+on the chain — opcode 76, whose five member owners (the scripted input
+lock, the info lines, the menu overlay triple) all landed with the batch-3
+menu recovery — is now ported, retiring its boundary; the dialogue resume
+(103/104/105) and the spawn/despawn arms were already live. The whole
+ending-shaped chain is regression-gated by
+`ending_shaped_script_runs_to_completion_and_retires`.
+
 ## G-5 — `c.g:([II)V`: the dispatch default is a silent one-byte no-op; the Rust catch-all panicked
 
 **Node discrepancy.** The original dispatch `tableswitch`'s default target is
@@ -424,6 +443,76 @@ trailing/invisible characters, and a one-character text divergence is
 exactly the kind of drift a pixel diff of a font-rendered label will not
 catch either. When a class pool holds near-identical string constants,
 resolve the ldc INDEX, not the printed text.
+
+## G-19 — the ledger bound one overload's name and evidence to its sibling
+
+**Node discrepancy.** `a.a:([IIII)I` (the OUTER `move_entity`: unlink, sweep,
+diagonal split, relink) carried the name `axis_move` with evidence describing
+the INNER per-axis mover — which is the sibling overload `a.a:([IIIII)I`
+(one more `I` in the descriptor), itself absent from the ledger. Any future
+canonical body written from the ledger would have called the wrong mover, and
+the Rust names (`move_entity` calling `axis_move`) silently disagreed with
+the naming authority.
+
+**Fix.** `([IIII)I` renamed `move_entity` with outer-mover evidence;
+`([IIIII)I` added as `axis_move` with the inner-mover evidence. Caught while
+preparing `player_move_tick`'s canonical body (its `a.a(w, x, y, 4128)` call
+resolves to the outer overload).
+
+**Lesson.** *The G-17 descriptor discipline applies to the naming ledger
+itself* — an evidence paragraph that describes behavior must be checked
+against the descriptor it sits under, especially for overload families where
+the descriptors differ by one character. When naming one member of an
+overload family, name the siblings in the same pass so no evidence can drift
+onto the wrong row.
+
+## G-20 — `pick_object_at_tile`: the container branch was un-nested from the creature gate
+
+**Node discrepancy.** In the bytecode, BOTH col-13 reads (`(d[i][13] & 2)`)
+sit INSIDE the creature block — `if ((flags & 32) == 0) break block22;`
+skips them for every non-creature row, and an 0x20 row that picks nothing
+advances to the next list entry WITHOUT reaching the door check. The Rust
+had hoisted the container pick out of the gate: it read `row[13]` for every
+entity kind — and the placement tables' rows are 9/11 columns wide, so the
+first live probe over a mixed tile list (an exit row at the player's tile)
+crashed where retail never reads past the narrow rows' width; a wide
+non-creature row with bit 2 coincidentally set would instead have picked
+WRONGLY.
+
+**Fix.** The creature pick, the container pick, and the picked-nothing
+next-in-list advance are all inside the `0x20` gate, exactly as the
+`block22`/`block23` structure; regression test
+`pick_skips_a_narrow_non_creature_row_without_reading_col13`. Surfaced by
+retiring `player_move_tick`'s tail collapse — the newly-live per-move probe
+was the first caller to walk a real mixed list.
+
+**Lesson.** *A decompiler's labeled-break ladder is a nesting tree, not a
+sequence* — CFR renders `break block22`/`break block23` as flat code that
+reads like consecutive ifs, and flattening it changes which rows a guard
+protects. Reconstruct the block tree (which break exits what) before
+porting, and test object-walks over MIXED entity kinds, not just the kind
+the branch was written for.
+
+## G-21 — the door pick called class `c`'s `(I[I)I` where retail calls class `a`'s
+
+**Node discrepancy.** The chest-door arm (door type 8) calls
+`a.a:(I[I)I` — `resolve_container_slot_base(idx, null)` — to find the
+door's container slot. Class `c` carries a method with the IDENTICAL
+descriptor (`c.a:(I[I)I`, `offense_by_type`), and the port had wired that
+one: the pick probed an offense stat as if it were a container base (and
+panicked on the null-model empty slice). CFR prints both call sites as
+`a.a(...)`/`c.a(...)` — one character of class qualifier apart.
+
+**Fix.** The arm calls the ported `resolve_container_slot_base` (whose door
+branch reads `placement_exits[s][9]`). The unbuilt-`c.Q` reads in the two
+container picks are RECORDED COMPENSATIONS (the `a.p` stock builder is
+unported; an unbuilt table reads as "no contents", a built one is indexed
+exactly as retail).
+
+**Lesson.** *The G-17 descriptor discipline needs the CLASS too* — resolve
+every call to `(owner class, name, descriptor)`, not descriptor alone.
+Same-descriptor same-name methods on different classes are common in
+obfuscated code, and a wrong-class wire type-checks perfectly.
 
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 

@@ -119,7 +119,7 @@ pub struct UpdateNpcsStats {
 /// ([`entity_predicates`]), faithful to `c.w` — a corrupt col-11 def id AIOOBEs the
 /// tick exactly as Java does. The loop skeleton itself still touches only the entity's
 /// own row.
-pub fn update_npcs(g: &mut Game) -> UpdateNpcsStats {
+pub fn update_npcs(g: &mut Game, clock: &dyn gothic_jvm::Clock) -> UpdateNpcsStats {
     let mut stats = UpdateNpcsStats::default();
     let mut i6 = 0usize;
     // for (int i6 = 0; i6 < q.length; i6++)  — q.length is read each iteration.
@@ -130,7 +130,7 @@ pub fn update_npcs(g: &mut Game) -> UpdateNpcsStats {
             update_entity_timers(g, i6);
             stats.active += 1;
             // ---- the deferred flag-gated behavior tree (boundary, skip-with-count) ----
-            dispatch_entity_behavior(g, i6);
+            dispatch_entity_behavior(g, i6, clock);
             stats.deferred += 1;
         }
         i6 += 1;
@@ -587,7 +587,12 @@ pub(crate) fn acquire_target(g: &mut Game, i2: usize, z2: bool) {
 /// Returns `None` when the Java arm `continue`s (ends the entity's iteration — the caller
 /// skips the trailing move / acquire / anim blocks); `Some(bl6)` when it falls through,
 /// carrying the (possibly-modified) waypoint-follow flag the bottom move block reads.
-fn combat_target_arm(g: &mut Game, i6: usize, p: &EntityPredicates) -> Option<bool> {
+fn combat_target_arm(
+    g: &mut Game,
+    i6: usize,
+    p: &EntityPredicates,
+    clock: &dyn gothic_jvm::Clock,
+) -> Option<bool> {
     // n4 = (short) (nArray[20] & 0xFFFF);  int[] nArray9 = a.d[n4];
     let n4 = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32;
     let target_ref = g.world.entities[n4 as usize];
@@ -642,7 +647,7 @@ fn combat_target_arm(g: &mut Game, i6: usize, p: &EntityPredicates) -> Option<bo
         if bl13 || (l <= n12.wrapping_mul(n12) as i64 && n7 > 3) {
             g.canvas.npc_entities[i6][26] = 10;
             // if (c.m(i)) continue;  — apply any pending melee hit; still animating ⇒ continue.
-            if apply_melee_attack(g, i6) {
+            if apply_melee_attack(g, i6, clock) {
                 return None;
             }
             if g.canvas.npc_entities[i6][21] < 0 {
@@ -829,7 +834,7 @@ fn attack_decision(g: &mut Game, i6: usize, n2: i32, _bl13: bool) -> i32 {
 /// returned cooldown is stored in `col21`, and the attacking flag clears. Returns the Java
 /// value — `true` only while still animating (the caller `continue`s), `false` otherwise
 /// (not attacking, or the hit just landed and the tree falls through).
-fn apply_melee_attack(g: &mut Game, i6: usize) -> bool {
+fn apply_melee_attack(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clock) -> bool {
     if (g.canvas.npc_entities[i6][13] & 0x10) == 0 {
         return false;
     }
@@ -843,7 +848,7 @@ fn apply_melee_attack(g: &mut Game, i6: usize) -> bool {
     let s = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32; // target link
     let attacker = g.canvas.npc_entities[i6].clone();
     let target_ref = g.world.entities[s as usize];
-    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, slot);
+    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, slot, clock);
     g.canvas.npc_entities[i6][21] = cooldown;
     g.canvas.npc_entities[i6][13] &= !0x10; // clear the attacking flag
     false
@@ -866,6 +871,7 @@ pub(crate) fn compute_and_apply_damage(
     attacker: &[i32],
     target_ref: EntityRef,
     slot: i32,
+    clock: &dyn gothic_jvm::Clock,
 ) -> i32 {
     let def_id = attacker[11] as usize;
     if slot >= 0 {
@@ -885,7 +891,7 @@ pub(crate) fn compute_and_apply_damage(
     let n4 = 100i32;
     let n5 = 5i32;
     // int n7 = c.b(c.m(nArray), -1, n4);  — the cooldown (no RNG).
-    let mut n7 = attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
+    let mut n7 = compute_attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
     // 8800: `if ((nArray[3] & 0x10) != 0 && (n7 -= w[47]) < 10) n7 = 10;` — the
     // player-attacker cooldown reduction (`w` is the global player record). Ported.
     if (attacker[3] & 0x10) != 0 {
@@ -912,10 +918,20 @@ pub(crate) fn compute_and_apply_damage(
             n3,
             bl,
         );
-        // 8826-8834: the hit/miss SOUNDS (player `HG.m(18/19)`, creature-target
-        // `HG.m(22)`) are collapsed (the sound bank is unmodeled, D35).
-        // n5 == 5 ⇒ the melee (not the ranged 2/3) branch; the hit/miss `HG.m` sounds are
-        // collapsed. The creature-target retaliation (aggro-back) — 0x20 target with a free
+        // 8826-8834: the hit/miss SOUNDS — the D35 collapse is RETIRED (batch 4):
+        // request_sound is ported (a gated no-op over an unloaded bank), so the
+        // player swing sounds 18 (hit) / 19 (miss) and the creature-on-player hit
+        // sound 22 play exactly as retail. n5 == 5 ⇒ the melee branch.
+        if bl {
+            if n9 > 0 {
+                crate::shell_sound::request_sound(g, 18, clock); // HG.m(18)
+            } else {
+                crate::shell_sound::request_sound(g, 19, clock); // HG.m(19)
+            }
+        } else if (target[3] & 0x10) != 0 && n9 > 0 {
+            crate::shell_sound::request_sound(g, 22, clock); // HG.m(22)
+        }
+        // The creature-target retaliation (aggro-back) — 0x20 target with a free
         // or stale link — points the target at its attacker before the damage lands.
         if (target[3] & 0x20) != 0
             && ((target[20] & 0xFFFF) as i16 as i32 == -1
@@ -1021,14 +1037,18 @@ fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]
                               // c.d(ae) death/hit sound — collapsed (D35).
         }
     }
-    // 8695-8698: `if (nArray2 != null && bl && attacker==player && target==creature)
-    // { c.a(25, c.a(nArray)[12], true, false, w); }` — the player-kill XP/quest grant.
-    // COLLAPSED (D42): the reward table `c.a([I)[I` and the stat-grant `c.a(25,…)` (the
-    // same HP-regen / level-up front still a boundary in player_move_tick) are unmodeled,
-    // so the player's XP is not credited this increment. The observable kill and the
-    // update_npcs despawn proceed; the skipped grant is a recorded consequence (D29/D32).
+    // 8695-8698: the player-kill XP grant — the D42 collapse is RETIRED (batch 4):
+    // entity_descriptor and apply_stat_delta are both ported, so a player kill
+    // credits stat 25 with the target def's col 12 exactly as retail
+    // (`c.a(25, c.a(nArray)[12], true, false, w)`).
     if died && (attacker[3] & 0x10) != 0 && (target_flags & 0x20) != 0 {
-        // player XP/quest grant collapsed — no player-stat mutation this increment.
+        let xp = {
+            let target = crate::world::entity_row(g, target_ref).clone();
+            crate::world::entity_descriptor(g, &target)
+                .expect("apply_hp_damage: a killed creature has a def row (Java NPE)")[12]
+        };
+        let god = g.canvas.god_mode;
+        crate::world::apply_stat_delta(25, xp, true, false, &mut g.canvas.player_state, god);
     }
     died
 }
@@ -1134,7 +1154,7 @@ fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
 }
 
 /// `c.b:(III)I` — the attack cooldown (frames): `5000 / max(1, 3·n3 + n + n2)`. No RNG.
-fn attack_cooldown(n: i32, n2: i32, n3: i32) -> i32 {
+fn compute_attack_cooldown(n: i32, n2: i32, n3: i32) -> i32 {
     let mut n4 = (n3.wrapping_shl(1))
         .wrapping_add(n3)
         .wrapping_add(n)
@@ -1320,7 +1340,7 @@ fn abs_i(n: i32) -> i32 {
 /// routing). Every arm not ported here is the deferred boundary (skip-with-count); the
 /// caller counts every alive entity that reaches the dispatch ([`UpdateNpcsStats::deferred`]),
 /// so none is silently dropped.
-fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
+fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clock) {
     let p = entity_predicates(g, i6);
     // bl6 (the waypoint-follow flag the bottom move block reads) starts as z9 and is
     // threaded through the z8 arm, which may flip it (Java `boolean bl6` local, 4764).
@@ -1396,7 +1416,7 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize) {
     // in-range slice; approach/give-up/reposition (D34) remain a boundary. A Java `continue`
     // ends the iteration (None); a fall-through returns the (possibly-flipped) bl6.
     if p.z8 {
-        match combat_target_arm(g, i6, &p) {
+        match combat_target_arm(g, i6, &p, clock) {
             None => return,
             Some(new_bl6) => bl6 = new_bl6,
         }
@@ -1469,7 +1489,7 @@ mod tests {
         // col 21 armed so the countdown is observable this frame.
         g.canvas.npc_entities[0][21] = 5;
 
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
 
         assert_eq!(s.active, 1, "the one alive entity advanced its timers");
         assert_eq!(s.deferred, 1, "and reached the deferred behavior boundary");
@@ -1479,7 +1499,7 @@ mod tests {
         assert_eq!(g.canvas.npc_entities[0][26], 0x0014_0001);
 
         // A second tick: hi counts down 20 → 19, lo stays 1; col 21 4 → 3.
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(g.canvas.npc_entities[0][26], 0x0013_0001);
         assert_eq!(g.canvas.npc_entities[0][21], 3);
     }
@@ -1488,7 +1508,7 @@ mod tests {
     fn col21_countdown_floors_at_a_spent_timer() {
         // A fresh entity keeps col 21 = -1: the `>= 0` guard stops the countdown.
         let mut g = game_with_npcs(&[100]);
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g.canvas.npc_entities[0][21], -1,
             "spent col-21 does not advance"
@@ -1504,7 +1524,7 @@ mod tests {
         let mut g = game_with_npcs(&[100]);
         g.canvas.npc_entities[0][20] = -1; // (short)(-1 & 0xFFFF) = -1 < 0 ⇒ z8 false
         g.canvas.npc_entities[0][13] |= 0x20000; // suppress the acquire scan
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g.canvas.npc_entities[0][26], 0,
             "z8-false suppresses the col-26 timer"
@@ -1517,7 +1537,7 @@ mod tests {
         let mut g = game_with_npcs(&[100]);
         g.canvas.npc_entities[0][3] |= 0x10000;
         g.canvas.npc_entities[0][21] = 5;
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s.active, 0, "a hidden entity is not processed");
         assert_eq!(s.deferred, 0);
         assert_eq!(
@@ -1532,7 +1552,7 @@ mod tests {
         // Three alive entities: each runs the timer prologue AND is counted at the
         // deferred behavior boundary (skip-with-count — none silently dropped).
         let mut g = game_with_npcs(&[100, 50, 75]);
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s.active, 3);
         assert_eq!(
             s.deferred, 3,
@@ -1553,7 +1573,7 @@ mod tests {
         g.canvas.player_state = vec![-1i32; 56]; // map w[11] = -1 ⇒ skip the persistent kill-bit
         g.canvas.active_enemy_count = 1;
         g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // current HP = 0 ⇒ dead
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s.active, 0, "the dead entity is skipped by the AI loop");
         assert_ne!(
             g.canvas.npc_entities[0][13] & 2,
@@ -1574,7 +1594,7 @@ mod tests {
         let mut g2 = game_with_npcs(&[100]);
         g2.canvas.player_state = vec![-1i32; 56];
         g2.canvas.active_enemy_count = 1;
-        let s2 = update_npcs(&mut g2);
+        let s2 = update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s2.active, 1, "an alive entity is processed");
         assert_eq!(g2.canvas.npc_entities[0][13] & 2, 0, "not marked dead");
         assert_eq!(
@@ -1821,7 +1841,7 @@ mod tests {
             assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
         }
 
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s.active, 1);
         assert_eq!(
             g.canvas.npc_entities[0][4],
@@ -1855,7 +1875,7 @@ mod tests {
         let mut g = game_with_far_target_npc(20, 20, 5, 5, 15, 5, 4096);
         let x0 = g.canvas.npc_entities[0][4];
         for step in 1..=3 {
-            update_npcs(&mut g);
+            update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
             assert_eq!(
                 g.canvas.npc_entities[0][4],
                 x0 + step * 4096,
@@ -1884,7 +1904,7 @@ mod tests {
 
         let x0 = g.canvas.npc_entities[0][4];
 
-        update_npcs(&mut g); // must not panic
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0)); // must not panic
         assert_eq!(
             g.canvas.npc_entities[0][4], x0,
             "the creature did not move into the blocked/walled target"
@@ -1910,7 +1930,7 @@ mod tests {
             assert_eq!(g_notick.canvas.npc_entities[0][4], x0);
         }
 
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s.active, 1);
         assert_eq!(
             g.canvas.npc_entities[0][4],
@@ -1939,7 +1959,9 @@ mod tests {
 
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0))
+        }));
         std::panic::set_hook(prev);
 
         assert_eq!(
@@ -1959,7 +1981,7 @@ mod tests {
         g.canvas.npc_entities[0][22] = -1; // no waypoint
         g.canvas.npc_entities[0][13] = 0x20000; // no patrol (64) / committed-move (0x4000); keep skip-acquire
         let x0 = g.canvas.npc_entities[0][4];
-        let s = update_npcs(&mut g);
+        let s = update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(s.deferred, 1, "still counted at the dispatch");
         assert_eq!(
             g.canvas.npc_entities[0][4], x0,
@@ -1975,7 +1997,7 @@ mod tests {
         let mut g = game_with_moving_npc(16, 16, 5, 5, 6, 5);
         g.canvas.npc_entities[0][13] |= 0x200; // stunned/timed
         let x0 = g.canvas.npc_entities[0][4];
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g.canvas.npc_entities[0][4], x0,
             "the 0x200 stun bit suppresses the move arm"
@@ -2070,7 +2092,7 @@ mod tests {
             "starts without a waypoint"
         );
 
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
             0,
@@ -2085,7 +2107,7 @@ mod tests {
         // creature stays unlinked (col 20 low := 0xFFFF ⇒ (short) -1) and keeps no waypoint.
         let mut g2 = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
         g2.canvas.npc_defs[0][11] = 0;
-        update_npcs(&mut g2);
+        update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             (g2.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
             -1,
@@ -2118,7 +2140,7 @@ mod tests {
 
         // Run ticks: acquire (1), arm (2), land the hit (3). The col21 cooldown then re-arms.
         for _ in 0..3 {
-            update_npcs(&mut g);
+            update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         }
         let hp1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
         assert!(hp1 < hp0, "the player took melee damage: {hp0} -> {hp1}");
@@ -2150,7 +2172,7 @@ mod tests {
         let x0 = g.canvas.npc_entities[0][4];
 
         // One tick: reachable + out of melee ⇒ branch A sets the pursue waypoint + steps east.
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_ne!(
             g.canvas.npc_entities[0][22], -1,
             "the reachable approach arm set the col22 pursue-waypoint"
@@ -2162,7 +2184,7 @@ mod tests {
 
         // Enough ticks to close the gap and land a hit: the player HP drops.
         for _ in 0..40 {
-            update_npcs(&mut g);
+            update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         }
         let hp1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
         assert!(
@@ -2177,7 +2199,7 @@ mod tests {
         g2.canvas.npc_entities[0][20] = 0;
         g2.canvas.npc_defs[0][8] = 200;
         seed_shell_rng(&mut g2);
-        update_npcs(&mut g2);
+        update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g2.canvas.npc_entities[0][22], -1,
             "the adjacent NPC attacks in place: no pursue waypoint"
@@ -2206,7 +2228,7 @@ mod tests {
             "starts uncommitted"
         );
 
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_ne!(
             g.canvas.npc_entities[0][13] & 0x4000,
             0,
@@ -2225,7 +2247,7 @@ mod tests {
         g2.canvas.npc_entities[0][13] = 0x200;
         g2.canvas.npc_entities[0][23] =
             crate::world::entity_combat_tile(&g2, &g2.canvas.npc_entities[0].clone());
-        update_npcs(&mut g2);
+        update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g2.canvas.npc_entities[0][13] & 0x4000,
             0,
@@ -2247,7 +2269,7 @@ mod tests {
         g.canvas.player_state[20] = 5; // the linked target carries its own link/waypoint
         g.canvas.player_state[22] = 7;
 
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g.canvas.npc_entities[0][13] & 0x80,
             0,
@@ -2267,7 +2289,7 @@ mod tests {
         g2.canvas.npc_entities[0][13] = 0x80 | 8;
         g2.canvas.npc_entities[0][20] = 0;
         g2.canvas.npc_entities[0][25] = 5;
-        update_npcs(&mut g2);
+        update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             (g2.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
             0,
@@ -2289,7 +2311,7 @@ mod tests {
         g.canvas.npc_entities[0][20] = 3;
         g.canvas.npc_entities[0][30] = 1; // one tick of flee left
 
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             g.canvas.npc_entities[0][13] & 0x200,
             0,
@@ -2306,7 +2328,7 @@ mod tests {
         g2.canvas.npc_entities[0][13] = 0x200 | 8;
         g2.canvas.npc_entities[0][20] = 3;
         g2.canvas.npc_entities[0][30] = 5;
-        update_npcs(&mut g2);
+        update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert_ne!(
             g2.canvas.npc_entities[0][13] & 0x200,
             0,
@@ -2331,7 +2353,7 @@ mod tests {
         g.canvas.npc_entities[0][20] = -1; // bl5 false so the z8 tree is not the panicker
         g.canvas.npc_entities[0][13] |= 0x20000; // suppress the !bl5 acquire scan
         g.shell.rng = crate::jrandom::JavaRandom::with_seed(1); // first HG.e(100) = 23 (< 60) ⇒ the roll hits
-        update_npcs(&mut g); // reaches the boundary!(...) on a successful drop roll
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0)); // reaches the boundary!(...) on a successful drop roll
     }
 
     #[test]
@@ -2345,7 +2367,7 @@ mod tests {
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
         g.canvas.npc_entities[0][20] = 0; // bl5 true (linked to the player) ⇒ the z8 tree
         g.canvas.npc_entities[0][14] = 0; // armed slot 0 ⇒ the weapon-range boundary
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
     }
 
     #[test]
@@ -2363,7 +2385,7 @@ mod tests {
         g.canvas.npc_entities[0][26] = 0; // anim low → 1 after the timer (<= 3 ⇒ the give-up branch)
         let x0 = g.canvas.npc_entities[0][4];
 
-        update_npcs(&mut g);
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_eq!(
             (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
             -1,
@@ -2383,7 +2405,7 @@ mod tests {
         g2.canvas.npc_entities[0][23] = 68 | (40 << 16);
         g2.canvas.npc_entities[0][26] = 0;
         let x0b = g2.canvas.npc_entities[0][4];
-        update_npcs(&mut g2);
+        update_npcs(&mut g2, &gothic_jvm::VirtualClock::new(0));
         assert!(
             g2.canvas.npc_entities[0][4] < x0b,
             "the reachable NPC pursues WEST toward the player"
@@ -2493,7 +2515,7 @@ mod tests {
 
         // Early ticks: the target takes damage but is not yet dead (HP strictly drops).
         for _ in 0..3 {
-            update_npcs(&mut g);
+            update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         }
         let target_hp_mid = (g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32;
         assert!(
@@ -2503,7 +2525,7 @@ mod tests {
 
         // Drive it lethal: within a bounded number of ticks the target dies and DESPAWNS.
         for _ in 0..60 {
-            update_npcs(&mut g);
+            update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         }
         assert!(
             ((g.canvas.npc_entities[1][12] & 0xFFFF) as i16 as i32) <= 0,

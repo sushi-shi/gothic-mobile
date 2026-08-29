@@ -102,6 +102,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.q:[[I} — runtime NPC/creature records. */
     public static int[][] npc_entities;
 
+    /** {@code c.a:[[I} — {@code npc_defs}: the creature def rows. */
+    public static int[][] npc_defs;
+
     /** {@code c.S:[I} — the tile render grid; non-null only while a map is live. */
     public static int[] tile_render;
 
@@ -1551,8 +1554,56 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:I} — the kind of object under the interaction cursor (-1 none). */
     public static int pick_object_kind;
 
+    /** {@code c.V:I} — {@code pick_object_style}: the picked object's outline style. */
+    public static int pick_object_style;
+
+    /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
+    public static int[][] table_v;
+
+    /** {@code c.v:Z} — {@code god_mode}: the cheat flag suppressing player HP loss. */
+    public static boolean god_mode;
+
+    /** {@code c.n:[[I} — {@code placement_category_1}: the worn-equipment placement rows. */
+    public static int[][] placement_category_1;
+
+    /** {@code c.i:[[I} — {@code placement_category_0}: the carried-item placement rows. */
+    public static int[][] placement_category_0;
+
+    /** {@code c.l:[[I} — {@code placement_items}: the loose-item placement rows. */
+    public static int[][] placement_items;
+
+    /** {@code c.v:[I} (1-D) — {@code dist_scratch_v}: the first dist_sq operand. */
+    public static int[] dist_scratch_v = new int[2];
+
+    /** {@code c.y:[I} (1-D) — {@code dist_scratch_y}: the second dist_sq operand. */
+    public static int[] dist_scratch_y = new int[2];
+
     /** {@code c.ae:I} — the current combat target (-1 none). */
     public static int combat_target;
+
+    /** {@code c.C:I} — {@code melee_lock_target}: the npc row the started swing locked (-1 none). */
+    public static int melee_lock_target = -1;
+
+    /** {@code c.i:Z} — {@code melee_in_progress}: the started swing has a live target. */
+    public static boolean melee_in_progress;
+
+    /** {@code c.g:Z} — {@code has_combat_target}: {@code combat_target} resolves to an attackable npc. */
+    public static boolean has_combat_target;
+
+    /** {@code c.m:Z} — {@code auto_target_suppressed}: block re-acquiring until fire is pressed. */
+    public static boolean auto_target_suppressed;
+
+    /** {@code c.s:Z} — {@code sim_frozen}: the scripted freeze (no regen/move/anim select). */
+    public static boolean sim_frozen;
+
+    /** {@code c.aA:I} — {@code walk_anim_counter}: the 4-frame walk cadence. */
+    public static int walk_anim_counter;
+
+    /** {@code c.d:I} (int) — {@code attack_cooldown}: frames until the next swing may start. */
+    public static int attack_cooldown;
+
+    /** {@code c.h:Z} — a death-cleared interaction-hint flag (behavioral name, low). */
+    public static boolean hint_flag_h;
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
@@ -4016,14 +4067,1200 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.w:()V} — {@code update_npcs}. NOT YET RECOVERED. */
-    public static void update_npcs() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.w:()V");
+    /** {@code c.c:(I)Z} — {@code handle_entity_death}. NOT YET RECOVERED. */
+    public static boolean handle_entity_death(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)Z");
     }
 
-    /** {@code c.Z:()V} — {@code player_move_tick}. NOT YET RECOVERED. */
+    /** {@code c.a:(I[I)Z} — {@code can_target}: the AI link is still valid/visible. NOT YET RECOVERED. */
+    public static boolean can_target(int index, int[] target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I[I)Z");
+    }
+
+    /** {@code c.a:(IIZ)I} — {@code attack_decision}. NOT YET RECOVERED. */
+    public static int attack_decision(int index, int target, boolean in_reach) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZ)I");
+    }
+
+    /** {@code c.m:(I)Z} — {@code apply_melee_attack}. NOT YET RECOVERED. */
+    public static boolean apply_melee_attack(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:(I)Z");
+    }
+
+    /** {@code c.b:(I)V} — {@code commit_patrol_path}. NOT YET RECOVERED. */
+    public static void commit_patrol_path(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)V");
+    }
+
+    /** {@code c.b:(IZ)V} — {@code acquire_target}. NOT YET RECOVERED. */
+    public static void acquire_target(int index, boolean passive) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IZ)V");
+    }
+
+    /** {@code c.a:(IIIIZZ)Z} — {@code can_occupy_tile}. NOT YET RECOVERED. */
+    public static boolean can_occupy_tile(int index, int kind, int x, int y, boolean strict, boolean diagonal) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIZZ)Z");
+    }
+
+    /** {@code c.a:([I[I)J} — {@code dist_sq}: the widened squared distance. NOT YET RECOVERED. */
+    public static long dist_sq(int[] a, int[] b) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I)J");
+    }
+
+    /** {@code c.e:(I)V} — {@code move_toward_target}. NOT YET RECOVERED. */
+    public static void move_toward_target(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(I)V");
+    }
+
+    /** {@code c.h:(III)V} — {@code spawn_heal_effect} (behavioral name, low). NOT YET RECOVERED. */
+    public static void spawn_heal_effect(int x, int y, int tile) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(III)V");
+    }
+
+    /**
+     * {@code c.w:()V} — {@code update_npcs}: the per-frame NPC-AI switch. For
+     * every active, live creature: advance the swing cooldown and the packed
+     * col-26 target-anim timer; run the flee (0x80) expiry that also unlinks
+     * the mutual target; run the timed-flee (0x200) countdown; skip the
+     * scripted-idle (col-13 bit 8); the def-0x200 panic self-heal drinks a
+     * carried type-2 potion on the low-HP RNG gates; the LINKED arm validates
+     * the target, computes both centres, resolves the weapon-derived reach,
+     * and either starts a swing (facing, attack pose, the pack alarm, the
+     * patrol commit), keeps closing in (the 12+facing lunge pose within
+     * range), gives up (unlink + the 21-frame amnesty), re-aims the waypoint,
+     * or leashes back to the spawn tile by the def-flag-scaled radius; the
+     * un-linked arm acquires a target and idles/wanders (the 20..50-frame
+     * jittered random step over can_occupy_tile); a committed pursuer
+     * periodically re-evaluates the path and steps toward its waypoint; and
+     * every arm ends with the model animation advance.
+     */
+    public static void update_npcs() {
+        for (int i = 0; i < npc_entities.length; ++i) {
+            long dist;
+            int t4;
+            int t3;
+            int t2;
+            int t1;
+            boolean pack_flag;
+            int[] entity = npc_entities[i];
+            int[] def = npc_defs[entity[11]];
+            int flags13 = npc_entities[i][13];
+            if ((npc_entities[i][3] & 0x10000) != 0 || handle_entity_death(i)) {
+                continue;
+            }
+            boolean hostile_type = entity_def_type_is_hostile(i);
+            boolean fleeing = (flags13 & 0x80) != 0;
+            boolean scripted_idle = (flags13 & 8) != 0;
+            boolean linked = (short) (npc_entities[i][20] & 0xFFFF) >= 0;
+            boolean pursuing = npc_entities[i][22] >= 0 || (flags13 & 0x40) != 0;
+            boolean unused = false;
+            boolean passive_kind = ((def[13] & 1) != 0 || (def[13] & 2) != 0 || (def[13] & 4) != 0)
+                    && def[27] == 0;
+            boolean wounded = (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16) > 0
+                    && (short) (npc_entities[i][12] & 0xFFFF) * 100
+                                    / (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16)
+                            < 50;
+            boolean critical = (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16) > 0
+                    && (short) (npc_entities[i][12] & 0xFFFF) * 100
+                                    / (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16)
+                            < 20;
+            boolean panicked = false;
+            boolean pack = pack_flag = (def[13] & 0x80) != 0;
+            if (npc_entities[i][21] >= 0) {
+                int[] cool = npc_entities[i];
+                cool[21] = cool[21] - 1;
+            }
+            int anim_hi = (npc_entities[i][26] & 0xFFFF0000) >> 16;
+            int anim_lo = npc_entities[i][26] & 0xFFFF;
+            if (anim_hi >= 0 && linked) {
+                if (--anim_hi < 0) {
+                    anim_hi = 20;
+                    ++anim_lo;
+                }
+                npc_entities[i][26] = (short) anim_lo & 0xFFFF | (short) anim_hi << 16 & 0xFFFF0000;
+            }
+            if (fleeing) {
+                if (npc_entities[i][25] <= 0) {
+                    int[] unflee = npc_entities[i];
+                    unflee[13] = unflee[13] & 0xFFFFFF7F;
+                    t4 = npc_entities[i][20] & 0xFFFF;
+                    if (t4 >= 0) {
+                        World.entities[t4][20] = -1;
+                        World.entities[t4][22] = -1;
+                        npc_entities[i][20] = -1;
+                        npc_entities[i][22] = -1;
+                        continue;
+                    }
+                }
+                int[] tick = npc_entities[i];
+                tick[25] = tick[25] - 1;
+            }
+            if ((flags13 & 0x200) != 0 && (world_flag_n || npc_entities[i][30] > 0)) {
+                int[] tick2 = npc_entities[i];
+                tick2[30] = tick2[30] - 1;
+                if (world_flag_n || npc_entities[i][30] <= 0) {
+                    int[] unflee2 = npc_entities[i];
+                    unflee2[13] = unflee2[13] & 0xFFFFFDFF;
+                    npc_entities[i][20] = -1;
+                    npc_entities[i][22] = -1;
+                    npc_entities[i][30] = 0;
+                    continue;
+                }
+            }
+            if (scripted_idle) {
+                continue;
+            }
+            if ((def[13] & 0x200) != 0) {
+                if (critical && GameShell.random_below(100) < 60) {
+                    panicked = true;
+                } else if (wounded && GameShell.random_below(100) < 25) {
+                    panicked = true;
+                }
+                if (panicked) {
+                    panicked = false;
+                    for (t4 = 0; t4 < 2; ++t4) {
+                        t3 = (npc_entities[i][17 + t4] & 0xFFFF0000) >> 16;
+                        short kind = (short) (npc_entities[i][17 + t4] & 0xFFFF);
+                        t2 = kind;
+                        if (kind != 2 || t3 < 0) {
+                            continue;
+                        }
+                        t1 = 0;
+                        int[] potion = entity_descriptor(placement_items[t3]);
+                        if (potion[6] != 0 || potion[3] <= 0) {
+                            continue;
+                        }
+                        apply_stat_delta(potion[6], potion[3], true, false, npc_entities[i]);
+                        npc_entities[i][17 + t4] = -1;
+                        panicked = true;
+                        set_combat_target(combat_target);
+                        spawn_heal_effect(
+                                npc_entities[i][4],
+                                npc_entities[i][5],
+                                (short) (npc_entities[i][2] & 0xFFFF));
+                        npc_entities[i][21] = 20;
+                        break;
+                    }
+                    if (panicked) {
+                        continue;
+                    }
+                }
+            }
+            if (linked) {
+                t4 = entity[20] & 0xFFFF;
+                int[] target = World.entities[t4];
+                if (can_target(i, target)) {
+                    int facing_dy;
+                    int facing_dx;
+                    int decided;
+                    int reach_kind;
+                    t2 = entity_combat_tile(entity);
+                    t1 = entity_combat_tile(World.entities[t4]);
+                    dist_scratch_v[0] = (short) (t2 & 0xFFFF) << 11;
+                    dist_scratch_v[1] = (short) ((t2 & 0xFFFF0000) >> 16) << 11;
+                    dist_scratch_y[0] = (short) (t1 & 0xFFFF) << 11;
+                    dist_scratch_y[1] = (short) ((t1 & 0xFFFF0000) >> 16) << 11;
+                    int reach = def[29];
+                    int reach_sq = def[29] * def[29];
+                    if (entity[14] >= 0) {
+                        reach = weapon_range(placement_category_0[entity[14]]);
+                        reach_kind = weapon_class(placement_category_0[entity[14]]);
+                        if (reach_kind == 0 || reach_kind == 1) {
+                            reach_sq = reach * reach;
+                        }
+                    }
+                    if (entity[15] >= 0) {
+                        reach_kind = weapon_range(placement_category_0[entity[15]]);
+                        int off_kind = weapon_class(placement_category_0[entity[15]]);
+                        if (off_kind == 0 || off_kind == 1) {
+                            reach_sq = reach_kind * reach_kind;
+                        }
+                        if (reach_kind > reach) {
+                            reach = reach_kind;
+                        }
+                    }
+                    boolean in_reach = (dist = dist_sq(dist_scratch_v, dist_scratch_y)) <= (long) reach_sq;
+                    boolean gave_up = false;
+                    if ((def[13] & 1) != 0 || (def[13] & 2) != 0) {
+                        anim_lo = 10;
+                    }
+                    if (in_reach || dist <= (long) (reach * reach) && anim_lo > 3) {
+                        npc_entities[i][26] = 10;
+                        if (apply_melee_attack(i)) {
+                            continue;
+                        }
+                        if (npc_entities[i][21] < 0) {
+                            decided = attack_decision(i, t4, in_reach);
+                            if (decided != -1) {
+                                int dx2 = World.entities[t4][4] - npc_entities[i][4];
+                                facing_dy = World.entities[t4][5] - npc_entities[i][5];
+                                facing_dx = facing(dx2, facing_dy);
+                                npc_entities[i][27] =
+                                        (short) facing_dx & 0xFFFF | (short) facing_dx << 16 & 0xFFFF0000;
+                                set_anim(npc_entities[i], 8 + facing_dx);
+                                int[] swing = npc_entities[i];
+                                swing[13] = swing[13] | 0x10;
+                                if (pack) {
+                                    aggro_pack(i, true);
+                                }
+                                commit_patrol_path(i);
+                                int[] clear = npc_entities[i];
+                                clear[13] = clear[13] & 0xFFFFFFBF;
+                                npc_entities[i][22] = -1;
+                                continue;
+                            }
+                        } else {
+                            set_anim(npc_entities[i], 0 + (short) (npc_entities[i][27] & 0xFFFF));
+                            pursuing = false;
+                            gave_up = true;
+                        }
+                    }
+                    if (!gave_up) {
+                        decided = def[11] * 4096;
+                        if (World.reachable_within(npc_entities[i], World.entities[t4], decided)) {
+                            if (!((def[13] & 1) != 0
+                                    || (def[13] & 2) != 0
+                                    || (npc_entities[i][13] & 0x80) != 0
+                                    || hostile_type
+                                    || (short) (npc_entities[i][20] & 0xFFFF)
+                                                    == (short) ((npc_entities[i][20] & 0xFFFF0000) >> 16)
+                                            && npc_entities[i][20] != -1
+                                    || (short) (npc_entities[i][26] & 0xFFFF) >= 3)) {
+                                if (pack) {
+                                    aggro_pack(i, false);
+                                }
+                                if ((short) ((npc_entities[i][26] & 0xFFFF0000) >> 16) == 20) {
+                                    int dx3 = World.entities[t4][4] - npc_entities[i][4];
+                                    facing_dy = World.entities[t4][5] - npc_entities[i][5];
+                                    facing_dx = facing(dx3, facing_dy);
+                                    npc_entities[i][27] =
+                                            (short) facing_dx & 0xFFFF
+                                                    | (short) facing_dx << 16 & 0xFFFF0000;
+                                    set_anim(npc_entities[i], 12 + (short) (npc_entities[i][27] & 0xFFFF));
+                                }
+                                if (!advance_model_anim(npc_entities[i], true)) {
+                                    continue;
+                                }
+                                set_anim(npc_entities[i], 0 + (short) (npc_entities[i][27] & 0xFFFF));
+                                continue;
+                            }
+                            if (!pursuing) {
+                                npc_entities[i][22] = entity_combat_tile(World.entities[t4]);
+                                pursuing = true;
+                            }
+                        } else if ((def[13] & 1) == 0
+                                && (def[13] & 2) == 0
+                                && (short) (npc_entities[i][26] & 0xFFFF) <= 3) {
+                            if ((npc_entities[i][13] & 0x8000) == 0) {
+                                int[] drop = npc_entities[i];
+                                drop[20] = drop[20] & 0xFFFF0000;
+                                int[] drop2 = npc_entities[i];
+                                drop2[20] = drop2[20] | 0xFFFF;
+                                npc_entities[i][22] = npc_entities[i][23];
+                                npc_entities[i][26] = 0x150000;
+                            }
+                        } else if (npc_entities[i][22] == -1) {
+                            npc_entities[i][22] = entity_combat_tile(World.entities[t4]);
+                            int[] clear2 = npc_entities[i];
+                            clear2[13] = clear2[13] & 0xFFFFFFBF;
+                            int[] clear3 = npc_entities[i];
+                            clear3[13] = clear3[13] & 0xFFFFFDFF;
+                        } else {
+                            dist_scratch_v[0] = npc_entities[i][4];
+                            dist_scratch_v[1] = npc_entities[i][5];
+                            long leash = decided;
+                            if ((def[13] & 1) == 0 && (npc_entities[i][13] & 0x8000) == 0) {
+                                if ((def[13] & 2) != 0) {
+                                    leash *= 4L;
+                                } else if ((def[13] & 4) != 0) {
+                                    leash *= 3L;
+                                } else if ((def[13] & 8) != 0) {
+                                    leash *= 2L;
+                                }
+                                dist_scratch_y[0] = ((short) (npc_entities[i][23] & 0xFFFF) << 11) + 2048;
+                                dist_scratch_y[1] =
+                                        ((short) ((npc_entities[i][23] & 0xFFFF0000) >> 16) << 11) + 2048;
+                                if (dist_sq(dist_scratch_v, dist_scratch_y) > leash * leash
+                                        || (npc_entities[i][13] & 0x4000) != 0) {
+                                    if ((npc_entities[i][13] & 0x40) != 0) {
+                                        int[] clear4 = npc_entities[i];
+                                        clear4[13] = clear4[13] & 0xFFFFFFBF;
+                                        commit_patrol_path(i);
+                                    }
+                                    int[] mark = npc_entities[i];
+                                    mark[13] = mark[13] | 0x4000;
+                                    if (entity_combat_tile(npc_entities[i]) != npc_entities[i][23]) {
+                                        npc_entities[i][22] = npc_entities[i][23];
+                                        pursuing = true;
+                                    }
+                                    int[] retag = npc_entities[i];
+                                    retag[20] = retag[20] & 0xFFFF0000;
+                                    int[] retag2 = npc_entities[i];
+                                    retag2[20] = retag2[20] | 0xFFFF;
+                                    int[] retag3 = npc_entities[i];
+                                    retag3[20] = retag3[20] & 0xFFFF;
+                                    int[] retag4 = npc_entities[i];
+                                    retag4[20] = retag4[20] | (short) t4 << 16 & 0xFFFF0000;
+                                }
+                            }
+                        }
+                    }
+                } else if ((npc_defs[npc_entities[i][11]][13] & 8) == 0) {
+                    if ((npc_entities[i][13] & 0x20000) == 0) {
+                        acquire_target(i, passive_kind);
+                    }
+                } else {
+                    int[] untag = npc_entities[i];
+                    untag[20] = untag[20] & 0xFFFF0000;
+                    int[] untag2 = npc_entities[i];
+                    untag2[20] = untag2[20] | 0xFFFF;
+                }
+            }
+            if (pursuing && (npc_entities[i][13] & 0x200) == 0) {
+                if ((npc_entities[i][13] & 0x4000) == 0 && frame_counter % npc_entities.length == i) {
+                    t4 = npc_entities[i][29];
+                    t3 = entity[20] & 0xFFFF;
+                    if (t3 >= 0) {
+                        dist_scratch_v[0] = ((short) (npc_entities[i][0] & 0xFFFF) << 12) + 2048;
+                        dist_scratch_v[1] = ((short) ((npc_entities[i][0] & 0xFFFF0000) >> 16) << 12) + 2048;
+                        dist_scratch_y[0] = ((short) (World.entities[t3][0] & 0xFFFF) << 12) + 2048;
+                        dist_scratch_y[1] =
+                                ((short) ((World.entities[t3][0] & 0xFFFF0000) >> 16) << 12) + 2048;
+                        long to_target = dist_sq(dist_scratch_v, dist_scratch_y);
+                        dist_scratch_y[0] = ((short) (npc_entities[i][22] & 0xFFFF) / 2 << 12) + 2048;
+                        dist_scratch_y[1] =
+                                ((short) ((npc_entities[i][22] & 0xFFFF0000) >> 16) / 2 << 12) + 2048;
+                        long to_waypoint = dist_sq(dist_scratch_v, dist_scratch_y);
+                        dist_scratch_v[0] = ((short) (World.entities[t3][0] & 0xFFFF) << 12) + 2048;
+                        dist_scratch_v[1] =
+                                ((short) ((World.entities[t3][0] & 0xFFFF0000) >> 16) << 12) + 2048;
+                        dist = dist_sq(dist_scratch_v, dist_scratch_y) - (long) (t4 * t4);
+                        if (to_target < to_waypoint + dist && dist > (long) (t4 * t4)
+                                || entity_combat_tile(npc_entities[i]) == npc_entities[i][22]) {
+                            npc_entities[i][22] = entity_combat_tile(World.entities[t3]);
+                            int[] repath = npc_entities[i];
+                            repath[13] = repath[13] & 0xFFFFFFBF;
+                            int[] repath2 = npc_entities[i];
+                            repath2[13] = repath2[13] & 0xFFFFFDFF;
+                            commit_patrol_path(i);
+                            pursuing = true;
+                        }
+                    }
+                }
+                move_toward_target(i);
+            }
+            if (!linked) {
+                if ((npc_defs[npc_entities[i][11]][13] & 8) == 0
+                        && (npc_entities[i][13] & 0x20000) == 0) {
+                    acquire_target(i, passive_kind);
+                }
+                if (!pursuing && (short) (npc_entities[i][20] & 0xFFFF) == -1) {
+                    set_anim(npc_entities[i], 0 + (short) (npc_entities[i][27] & 0xFFFF));
+                    int[] unmark = npc_entities[i];
+                    unmark[13] = unmark[13] & 0xFFFFBFFF;
+                    if (def[27] == 0 || def[27] == 9) {
+                        int[] jitter = npc_entities[i];
+                        jitter[31] = jitter[31] - 1;
+                        if (npc_entities[i][31] <= 0) {
+                            int wy;
+                            npc_entities[i][31] = GameShell.random_in_range(20, 50);
+                            t4 = entity_combat_tile(npc_entities[i]);
+                            t3 = (short) (t4 & 0xFFFF) + GameShell.random_in_range(-5, 5);
+                            if (can_occupy_tile(
+                                    i,
+                                    0,
+                                    t3,
+                                    wy = (short) ((t4 & 0xFFFF0000) >> 16) + GameShell.random_in_range(-5, 5),
+                                    true,
+                                    false)) {
+                                npc_entities[i][22] =
+                                        (short) t3 & 0xFFFF | (short) wy << 16 & 0xFFFF0000;
+                            }
+                        }
+                    }
+                }
+            }
+            advance_model_anim(npc_entities[i], true);
+        }
+        world_flag_n = false;
+    }
+
+    /**
+     * {@code c.Z:()V} — {@code player_move_tick}: the per-frame player step.
+     * The death branch (HP low short &lt;= 0) plays the death pose, fires the
+     * type-17 triggers once (sound 30, vibra, the dead flags, the table-v and
+     * script-slot sweeps, the menu close), then offers the continue/load box
+     * keyed on the save slots and their timestamps. A live player regens every
+     * 20th frame, levels up past the XP threshold, steps a playing melee swing
+     * (landing the hit on the locked target when it completes), consumes the
+     * movement intents through the collision mover (speed ramps on a clear
+     * move, halves when blocked; a tile crossing scans the enter/leave/region
+     * triggers and may start an overworld encounter), maintains the auto
+     * combat target, starts a new swing or cast on fire, selects the walk/idle
+     * animation, and re-probes the interaction target — clearing every intent
+     * flag at the end.
+     */
     public static void player_move_tick() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.Z:()V");
+        int dx;
+        int threshold;
+        boolean moved = false;
+        boolean swinging = false;
+        if (player_state[11] == 0) {
+            move_intent_walk = false;
+        }
+        if ((short) (player_state[12] & 0xFFFF) <= 0) {
+            int row;
+            set_anim(player_state, 16);
+            if ((player_state[3] & 0x800000) == 0) {
+                dispatch_trigger(17, 0, 0, 0, 0, true);
+                GameShell.request_sound(30);
+                if (GameShell.test_context(3)) {
+                    try {
+                        com.nokia.mid.ui.DeviceControl.startVibra(50, 1000L);
+                    } catch (Exception exception) {
+                        Exception saved = exception;
+                        exception.printStackTrace();
+                    }
+                }
+                player_state[3] = player_state[3] | 0x800000;
+                player_state[3] = player_state[3] | 0x8000;
+                register_in_occupancy_grid(player_state, true);
+                combat_target = -1;
+                interaction_target_id = -1;
+                pick_object_kind = -1;
+                pick_object_style = -1;
+                hint_flag_h = false;
+                info_overlay_open = false;
+                sim_frozen = false;
+                for (row = 0; row < table_v.length; ++row) {
+                    if ((byte) (table_v[row][6] >> 16 & 0xFF) != 0) {
+                        continue;
+                    }
+                    table_v[row][6] = -1;
+                }
+                for (row = 0; row < active_scripts.length; ++row) {
+                    active_scripts[row][0] = 0;
+                }
+                if (GameShell.hud_overlay_active) {
+                    GameShell.menu_action(11);
+                }
+                set_combat_target(combat_target);
+            }
+            if (advance_model_anim(player_state, false) && move_intent_walk) {
+                if (GameShell.save_slot_openable(2) || GameShell.save_slot_openable(3)) {
+                    row = 30;
+                    int body_id = 312;
+                    if (save_time_slot3 >= 0L && save_time_slot2 >= 0L) {
+                        if (save_time_slot3 > save_time_slot2) {
+                            row = 39;
+                            body_id = 313;
+                        }
+                    } else if (save_time_slot3 >= 0L) {
+                        row = 39;
+                        body_id = 313;
+                    }
+                    show_message_box_localized(body_id, 382, row, 34);
+                } else {
+                    show_message_box_localized(390, 382, 1, 34);
+                }
+            }
+            move_intent_up = false;
+            move_intent_down = false;
+            move_intent_left = false;
+            move_intent_right = false;
+            move_intent_walk = false;
+            move_intent_action = false;
+            return;
+        }
+        if (frame_counter % 20 == 0 && !sim_frozen) {
+            threshold = (short) ((player_state[13] & 0xFFFF0000) >> 16) * 3 / 100;
+            if (threshold == 0) {
+                threshold = 1;
+            }
+            apply_stat_delta(1, threshold, true, false, player_state);
+        }
+        if ((threshold = level_xp_threshold(player_state[18])) >= 0 && threshold <= player_state[17]) {
+            player_state[18] = player_state[18] + 1;
+            GameShell.request_sound(7);
+            spawn_levelup_effect(player_state[4], player_state[5], (short) (player_state[2] & 0xFFFF));
+            apply_stat_delta(24, 10, true, false, player_state);
+            apply_stat_delta(2, 10, true, false, player_state);
+        }
+        if (p_field(player_state) == 8
+                || p_field(player_state) == 9
+                || p_field(player_state) == 10
+                || p_field(player_state) == 11) {
+            if (!advance_model_anim(player_state, true)) {
+                swinging = true;
+            } else if (player_state[45] == -1) {
+                int[] weapon = equipped_weapon();
+                attack_cooldown = melee_lock_target != -1 && melee_in_progress
+                        ? compute_and_apply_damage(player_state, npc_entities[melee_lock_target], weapon)
+                        : 10;
+                melee_lock_target = -1;
+                melee_in_progress = false;
+                set_combat_target(combat_target);
+            }
+        }
+        if (!swinging && !sim_frozen) {
+            int step = 0;
+            step = !(!move_intent_up && !move_intent_down || !move_intent_left && !move_intent_right)
+                    ? msqrt(player_state[52] * player_state[52] >> 1)
+                    : player_state[52];
+            dx = player_state[4];
+            int dy = player_state[5];
+            boolean unused = false;
+            if (move_intent_up) {
+                dy -= step;
+                player_state[30] = 0;
+                moved = true;
+            }
+            if (move_intent_down) {
+                dy += step;
+                player_state[30] = 2;
+                moved = true;
+            }
+            if (move_intent_left) {
+                dx -= step;
+                player_state[30] = 3;
+                moved = true;
+            }
+            if (move_intent_right) {
+                dx += step;
+                player_state[30] = 1;
+                moved = true;
+            }
+            if (moved) {
+                if (--walk_anim_counter <= 0) {
+                    walk_anim_counter = 4;
+                }
+                int old_tile = player_state[0];
+                int blocked = World.move_entity(player_state, dx, dy, 4128);
+                if (blocked == -2) {
+                    player_state[52] = player_state[52] + (player_state[16] >> 3);
+                    if (player_state[52] > player_state[16]) {
+                        player_state[52] = player_state[16];
+                    }
+                } else {
+                    player_state[52] = player_state[16] >> 1;
+                }
+                if (player_state[0] != old_tile) {
+                    boolean entered = dispatch_trigger(
+                            8,
+                            (short) (player_state[0] & 0xFFFF),
+                            (short) ((player_state[0] & 0xFFFF0000) >> 16),
+                            (short) (old_tile & 0xFFFF),
+                            (short) ((old_tile & 0xFFFF0000) >> 16),
+                            false);
+                    boolean left = dispatch_trigger(
+                            13,
+                            (short) (player_state[0] & 0xFFFF),
+                            (short) ((player_state[0] & 0xFFFF0000) >> 16),
+                            (short) (old_tile & 0xFFFF),
+                            (short) ((old_tile & 0xFFFF0000) >> 16),
+                            false);
+                    boolean region = player_state[11] == 0
+                            && dispatch_trigger(
+                                    18,
+                                    (short) (player_state[0] & 0xFFFF),
+                                    (short) ((player_state[0] & 0xFFFF0000) >> 16),
+                                    0,
+                                    0,
+                                    false);
+                    if (!region) {
+                        hud_action_id = -1;
+                    }
+                    if (!entered && !left && !region && overworld_random_encounter()) {
+                        return;
+                    }
+                }
+            } else {
+                player_state[52] = player_state[16] >> 1;
+            }
+        }
+        if (auto_target_enabled()) {
+            int weapon_kind;
+            int acquired;
+            if (move_intent_action) {
+                acquire_action_target();
+                set_combat_target(combat_target);
+            }
+            if (!validate_combat_target(combat_target)) {
+                combat_target = -1;
+                set_combat_target(combat_target);
+            }
+            has_combat_target = target_attackable(combat_target);
+            if ((combat_target == -1 && !auto_target_suppressed
+                            || !has_combat_target && move_intent_walk)
+                    && (acquired = acquire_combat_target()) != -1) {
+                if (move_intent_walk) {
+                    auto_target_suppressed = false;
+                }
+                combat_target = acquired;
+                set_combat_target(combat_target);
+                has_combat_target = true;
+            }
+            if ((weapon_kind = weapon_class(equipped_weapon())) == 3
+                    && (short) ((player_state[53] & 0xFFFF0000) >> 16) <= 0) {
+                has_combat_target = false;
+            } else if (weapon_kind == 2 && (short) (player_state[53] & 0xFFFF) <= 0) {
+                has_combat_target = false;
+            }
+        } else {
+            combat_target = -1;
+            has_combat_target = false;
+            set_combat_target(combat_target);
+        }
+        --attack_cooldown;
+        if (player_state[45] == -1) {
+            sim_frozen = false;
+        }
+        if (move_intent_walk && attack_cooldown < 0) {
+            if (player_state[45] >= 0) {
+                cast_spell(player_state[45]);
+                set_anim(player_state, 12 + player_state[30]);
+            } else if (combat_target != -1) {
+                if (has_combat_target) {
+                    int tx = npc_entities[combat_target][4] - player_state[4];
+                    dx = npc_entities[combat_target][5] - player_state[5];
+                    player_state[30] = facing(tx, dx);
+                    set_anim(player_state, 8 + player_state[30]);
+                    melee_lock_target = combat_target;
+                    melee_in_progress = has_combat_target;
+                    attack_cooldown = Integer.MAX_VALUE;
+                }
+            } else {
+                set_anim(player_state, 8 + player_state[30]);
+                melee_lock_target = -1;
+                melee_in_progress = false;
+                attack_cooldown = Integer.MAX_VALUE;
+            }
+            swinging = true;
+        }
+        if (!swinging) {
+            if (!sim_frozen) {
+                if (moved) {
+                    set_anim(player_state, 4 + player_state[30]);
+                } else {
+                    set_anim(player_state, 0 + player_state[30]);
+                }
+            }
+            advance_model_anim(player_state, true);
+        }
+        update_player_pose();
+        probe_interaction(
+                (short) (player_state[0] & 0xFFFF),
+                (short) ((player_state[0] & 0xFFFF0000) >> 16));
+        move_intent_up = false;
+        move_intent_down = false;
+        move_intent_left = false;
+        move_intent_right = false;
+        move_intent_walk = false;
+        move_intent_action = false;
+    }
+
+    /** {@code c.f:([II)V} — {@code set_anim}: select a model animation part. NOT YET RECOVERED. */
+    public static void set_anim(int[] entity, int part) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:([II)V");
+    }
+
+    /**
+     * {@code c.a:([IZ)Z} — {@code advance_model_anim}: step the entity's model
+     * animation one tick; true when the stream completed. NOT YET RECOVERED.
+     */
+    public static boolean advance_model_anim(int[] entity, boolean loop) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)Z");
+    }
+
+    /** {@code c.p:([I)I} — {@code p_field}: the entity's current animation part. NOT YET RECOVERED. */
+    public static int p_field(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:([I)I");
+    }
+
+    /** {@code c.f:(I)I} — {@code level_xp_threshold}. NOT YET RECOVERED. */
+    public static int level_xp_threshold(int level) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(I)I");
+    }
+
+    /** {@code c.g:(I)I} — {@code msqrt}: the integer square root. NOT YET RECOVERED. */
+    public static int msqrt(int n) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)I");
+    }
+
+    /** {@code c.a:()[I} — {@code equipped_weapon}: the wielded item's def row, or null. NOT YET RECOVERED. */
+    public static int[] equipped_weapon() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()[I");
+    }
+
+    /** {@code c.l:([I)I} — {@code weapon_class}: {@code def_e} col 15; 5 (fists) unarmed. */
+    public static int weapon_class(int[] weapon) {
+        if (weapon == null) {
+            return 5;
+        }
+        int def = weapon[4];
+        return def_e[def][15];
+    }
+
+    /** {@code c.v:([I)I} — {@code weapon_speed}: {@code def_e} col 12; 100 unarmed. */
+    public static int weapon_speed(int[] weapon) {
+        if (weapon == null) {
+            return 100;
+        }
+        int def = weapon[4];
+        return def_e[def][12];
+    }
+
+    /** {@code c.o:([I)I} — {@code weapon_crit_bonus}: {@code def_e} col 14; 0 unarmed. */
+    public static int weapon_crit_bonus(int[] weapon) {
+        if (weapon == null) {
+            return 0;
+        }
+        int def = weapon[4];
+        return def_e[def][14];
+    }
+
+    /** {@code c.n:([I)I} — {@code weapon_damage}: {@code def_e} col 11; 2 unarmed. */
+    public static int weapon_damage(int[] weapon) {
+        if (weapon == null) {
+            return 2;
+        }
+        int def = weapon[4];
+        return def_e[def][11];
+    }
+
+    /** {@code c.k:([I)I} — {@code weapon_range}: {@code def_e} col 13; 1024 unarmed. */
+    public static int weapon_range(int[] weapon) {
+        if (weapon == null) {
+            return 1024;
+        }
+        int def = weapon[4];
+        return def_e[def][13];
+    }
+
+    /** {@code c.f:([I)I} — {@code attacker_attack_stat1}: player {@code w[14]} low, creature def col 7. */
+    public static int attacker_attack_stat1(int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            return (short) (player_state[14] & 0xFFFF);
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            int def = attacker[11];
+            return npc_defs[def][7];
+        }
+        return 0;
+    }
+
+    /** {@code c.m:([I)I} — {@code attacker_attack_stat2}: player {@code w[15]} low, creature def col 8. */
+    public static int attacker_attack_stat2(int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            return (short) (player_state[15] & 0xFFFF);
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            int def = attacker[11];
+            return npc_defs[def][8];
+        }
+        return 0;
+    }
+
+    /** {@code c.i:([I)I} — {@code attacker_attack_stat3}: player {@code w[26]} low, creature 0. */
+    public static int attacker_attack_stat3(int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            return (short) (player_state[26] & 0xFFFF);
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            return 0;
+        }
+        return 0;
+    }
+
+    /**
+     * {@code c.a:(I[I)I} — {@code offense_by_type}: the attacker's offence for
+     * damage type {@code type} — player {@code w[20..24] + w[51]} (10 + bonus
+     * unarmed type 5), creature def cols 17..20 (0 for type 4, 10 for 5).
+     */
+    public static int offense_by_type(int type, int[] attacker) {
+        if ((attacker[3] & 0x10) != 0) {
+            switch (type) {
+                case 0: {
+                    return (short) (player_state[20] & 0xFFFF) + player_state[51];
+                }
+                case 1: {
+                    return (short) (player_state[21] & 0xFFFF) + player_state[51];
+                }
+                case 2: {
+                    return (short) (player_state[22] & 0xFFFF) + player_state[51];
+                }
+                case 3: {
+                    return (short) (player_state[23] & 0xFFFF) + player_state[51];
+                }
+                case 4: {
+                    return (short) (player_state[24] & 0xFFFF) + player_state[51];
+                }
+                case 5: {
+                    return 10 + player_state[51];
+                }
+            }
+        }
+        if ((attacker[3] & 0x20) != 0) {
+            int def = attacker[11];
+            switch (type) {
+                case 0: {
+                    return npc_defs[def][17];
+                }
+                case 1: {
+                    return npc_defs[def][18];
+                }
+                case 2: {
+                    return npc_defs[def][19];
+                }
+                case 3: {
+                    return npc_defs[def][20];
+                }
+                case 4: {
+                    return 0;
+                }
+                case 5: {
+                    return 10;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * {@code c.b:(I[I)I} — {@code armor_by_type}: the target's armour for
+     * damage type {@code type} — player {@code w[27..29]}; creature def cols
+     * 14..16 plus the worn-equipment bonus ({@code def_p} cols 11..13 through
+     * the col-16 placement row) when equipped.
+     */
+    public static int armor_by_type(int type, int[] target) {
+        if ((target[3] & 0x10) != 0) {
+            switch (type) {
+                case 0:
+                case 1:
+                case 5: {
+                    return player_state[27];
+                }
+                case 2:
+                case 3: {
+                    return player_state[28];
+                }
+                case 4: {
+                    return player_state[29];
+                }
+            }
+        }
+        if ((target[3] & 0x20) != 0) {
+            int def = target[11];
+            int bonus = 0;
+            switch (type) {
+                case 0:
+                case 1:
+                case 5: {
+                    if (target[16] != -1) {
+                        bonus = def_p[placement_category_1[target[16]][4]][11];
+                    }
+                    return npc_defs[def][14] + bonus;
+                }
+                case 2:
+                case 3: {
+                    if (target[16] != -1) {
+                        bonus = def_p[placement_category_1[target[16]][4]][12];
+                    }
+                    return npc_defs[def][15] + bonus;
+                }
+                case 4: {
+                    if (target[16] != -1) {
+                        bonus = def_p[placement_category_1[target[16]][4]][13];
+                    }
+                    return npc_defs[def][16] + bonus;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /** {@code c.b:(III)I} — {@code compute_attack_cooldown}: {@code 5000 / max(1, 3·speed + s1 + s2)}. */
+    public static int compute_attack_cooldown(int stat1, int stat2, int speed) {
+        int divisor = (speed << 1) + speed + stat1 + stat2;
+        if (divisor < 1) {
+            divisor = 1;
+        }
+        int frames = 5000 / divisor;
+        return frames;
+    }
+
+    /** {@code c.a:(III)I} — {@code damage_min}: {@code (s1 + s2 + 2·wd) · (100 - 20) / 200}. */
+    public static int damage_min(int stat1, int stat2, int wdamage) {
+        int base = stat1 + stat2 + (wdamage << 1);
+        int bias = -20 * base;
+        base *= 100;
+        base += bias;
+        return base /= 200;
+    }
+
+    /** {@code c.c:(III)I} — {@code damage_max}: the same curve with a ZERO bias term (kept). */
+    public static int damage_max(int stat1, int stat2, int wdamage) {
+        int base = stat1 + stat2 + (wdamage << 1);
+        int bias = 0 * base;
+        base *= 100;
+        base += bias;
+        return base /= 200;
+    }
+
+    /** {@code c.a:(IIII)I} — {@code crit_chance}: {@code (30·cb + 2·s1 + 2·s2 + 3·s3) / 30}. */
+    public static int crit_chance(int cbonus, int stat1, int stat2, int stat3) {
+        int pct = cbonus * 30 + stat1 * 2 + stat2 * 2 + stat3 * 3;
+        return pct /= 30;
+    }
+
+    /** {@code c.a:(IIII)Z} — {@code crit_roll}: the crit chance beats a d100. */
+    public static boolean crit_roll(int cbonus, int stat1, int stat2, int stat3) {
+        return crit_chance(cbonus, stat1, stat2, stat3) > GameShell.random_below(100);
+    }
+
+    /** {@code c.c:(II)I} — {@code hit_chance}: {@code (200 + 2·s1 + s2) >> 2}. */
+    public static int hit_chance(int stat1, int stat2) {
+        return 200 + (stat1 << 1) + stat2 >> 2;
+    }
+
+    /** {@code c.a:(II)Z} — {@code hit_roll}: the hit chance beats a d100. */
+    public static boolean hit_roll(int stat1, int stat2) {
+        return hit_chance(stat1, stat2) > GameShell.random_below(100);
+    }
+
+    /**
+     * {@code c.a:([I[I[I)I} — {@code compute_and_apply_damage}: the attack
+     * resolution. The weapon profile comes from the null (unarmed) constants
+     * or the weapon def; the returned cooldown derives from the attacker's
+     * speed stat (the player's reduced by w[47], floored at 10). In range, the
+     * roll lands: ranged classes 2/3 launch a projectile carrying the
+     * poison/fire effect mods; a melee hit plays the hit/miss sounds, points a
+     * free-linked creature target back at its attacker (aggroing its pack when
+     * flagged), applies the HP damage, and spawns the on-hit status particles
+     * for an effect-carrying weapon.
+     */
+    public static int compute_and_apply_damage(int[] attacker, int[] target, int[] weapon) {
+        int range = 0;
+        int crit_bonus = 0;
+        int wdamage = 0;
+        int wspeed = 0;
+        int wclass = 0;
+        int damage = 0;
+        int[] descriptor = null;
+        if (weapon == null) {
+            range = (attacker[3] & 0x20) != 0 ? npc_defs[attacker[11]][29] : 1024;
+            wdamage = 2;
+            crit_bonus = 0;
+            wspeed = 100;
+            wclass = 5;
+        } else {
+            descriptor = entity_descriptor(weapon);
+            range = weapon_range(weapon);
+            wdamage = weapon_damage(weapon);
+            crit_bonus = weapon_crit_bonus(weapon);
+            wspeed = weapon_speed(weapon);
+            wclass = weapon_class(weapon);
+        }
+        int cooldown = compute_attack_cooldown(attacker_attack_stat2(attacker), -1, wspeed);
+        if ((attacker[3] & 0x10) != 0 && (cooldown -= player_state[47]) < 10) {
+            cooldown = 10;
+        }
+        if (World.reachable_within(attacker, target, range)) {
+            damage = offense_by_type(wclass, attacker);
+            int armor = armor_by_type(wclass, target);
+            boolean player_swing = (attacker[3] & 0x10) != 0;
+            int hit = roll_melee_damage(
+                    attacker_attack_stat1(attacker),
+                    attacker_attack_stat2(attacker),
+                    damage,
+                    attacker_attack_stat3(attacker),
+                    armor,
+                    crit_bonus,
+                    wdamage,
+                    player_swing);
+            if (wclass == 2 || wclass == 3) {
+                int effects = 0;
+                if (weapon_effect_sum(weapon, descriptor, 8) != 0) {
+                    effects = 2;
+                }
+                if (weapon_effect_sum(weapon, descriptor, 7) != 0) {
+                    effects ^= 1;
+                }
+                switch (wclass) {
+                    case 2: {
+                        launch_projectile(attacker, target, weapon_range(weapon), 0, hit, effects);
+                        break;
+                    }
+                    case 3: {
+                        launch_projectile(attacker, target, weapon_range(weapon), 1, hit, effects);
+                    }
+                }
+            } else {
+                if ((attacker[3] & 0x10) != 0) {
+                    if (hit > 0) {
+                        GameShell.request_sound(18);
+                    } else {
+                        GameShell.request_sound(19);
+                    }
+                } else if ((target[3] & 0x10) != 0 && hit > 0) {
+                    GameShell.request_sound(22);
+                }
+                if ((target[3] & 0x20) != 0
+                        && ((short) (target[20] & 0xFFFF) == -1
+                                || (short) (target[26] & 0xFFFF) < 3)) {
+                    short self_id = (short) (attacker[2] & 0xFFFF);
+                    target[20] = target[20] & 0xFFFF0000;
+                    target[20] = target[20] | (short) self_id & 0xFFFF;
+                    target[22] = entity_combat_tile(attacker);
+                    target[26] = 10;
+                    if ((npc_defs[target[11]][13] & 0x80) != 0) {
+                        aggro_pack((short) ((target[2] & 0xFFFF0000) >> 16), true);
+                    }
+                }
+                apply_hp_damage(hit, target, attacker);
+                if (hit > 0) {
+                    if (weapon_effect_sum(weapon, descriptor, 8) != 0) {
+                        spawn_status_particles(
+                                target[4], World.entity_center_y(target) + 1, 4096, 0, 0, 512);
+                    }
+                    if (weapon_effect_sum(weapon, descriptor, 7) != 0) {
+                        spawn_fire_particles(
+                                target[4], World.entity_center_y(target) + 1, 4096, 0, 0, 2048);
+                    }
+                }
+            }
+        }
+        return cooldown;
+    }
+
+    /**
+     * {@code c.a:(IIIIIIIZ)I} — {@code roll_melee_damage}: the hit roll gates
+     * everything; on a hit the base draws uniformly between the min/max
+     * curves, the player swing adds the flat w[48..50] bonuses, the target
+     * armour subtracts, a player crit doubles (floored at 10, with the vibra
+     * buzz), and the result floors at 1.
+     */
+    public static int roll_melee_damage(
+            int stat1, int stat2, int offense, int stat3, int armor, int cbonus, int wdamage, boolean player_swing) {
+        if (!hit_roll(offense, stat2)) {
+            return 0;
+        }
+        int lo = damage_min(stat1, wdamage, stat2);
+        int hi = damage_max(stat1, wdamage, stat2);
+        int hit = GameShell.random_in_range(lo, hi);
+        if (player_swing) {
+            hit += player_state[48];
+            hit += player_state[49];
+            hit += player_state[50];
+        }
+        hit -= armor;
+        if (player_swing && crit_roll(stat3 + cbonus, stat1, stat2, offense)) {
+            if ((hit <<= 1) < 10) {
+                hit = 10;
+            }
+            if (GameShell.test_context(3)) {
+                try {
+                    com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+                } catch (Exception exception) {
+                    Exception saved = exception;
+                    exception.printStackTrace();
+                }
+            }
+        }
+        if (hit < 1) {
+            hit = 1;
+        }
+        return hit;
+    }
+
+    /**
+     * {@code c.a:(I[I[I)Z} — {@code apply_hp_damage}: subtract {@code damage}
+     * from the target's packed low-short HP (the player guarded by god mode;
+     * a creature also clears its col-13 bit 8 and refreshes the target link),
+     * returning whether the target just died — a player kill of a creature
+     * credits stat 25 with the target def's col-12 XP.
+     */
+    public static boolean apply_hp_damage(int damage, int[] target, int[] attacker) {
+        int before;
+        int after;
+        boolean died = false;
+        boolean unused = false;
+        boolean unused2 = false;
+        if ((target[3] & 0x10) != 0) {
+            before = after = (int) (target[12] & 0xFFFF);
+            if (!god_mode) {
+                target[12] = target[12] & 0xFFFF0000;
+                target[12] = target[12] | (short) (after -= damage) & 0xFFFF;
+            }
+            if (before > 0 && after <= 0) {
+                died = true;
+            }
+        }
+        if ((target[3] & 0x20) != 0) {
+            before = after = (int) (target[12] & 0xFFFF);
+            target[12] = target[12] & 0xFFFF0000;
+            target[12] = target[12] | (short) (after -= damage) & 0xFFFF;
+            if (before > 0 && after <= 0) {
+                died = true;
+            }
+            target[13] = target[13] & 0xFFFFFFF7;
+            set_combat_target(combat_target);
+        }
+        if (attacker != null && died && (attacker[3] & 0x10) != 0 && (target[3] & 0x20) != 0) {
+            int[] target_def = entity_descriptor(target);
+            apply_stat_delta(25, target_def[12], true, false, player_state);
+        }
+        return died;
+    }
+
+    /** {@code c.d:(I)V} — set the combat-target link (behavioral name). NOT YET RECOVERED. */
+    public static void set_combat_target(int target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:(I)V");
+    }
+
+    /** {@code c.a:()Z} — the auto-target gate (behavioral name, low). NOT YET RECOVERED. */
+    public static boolean auto_target_enabled() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()Z");
+    }
+
+    /** {@code c.Q:()V} — the action-key target acquire (behavioral name, low). NOT YET RECOVERED. */
+    public static void acquire_action_target() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.Q:()V");
+    }
+
+    /** {@code c.b:()I} — acquire the nearest auto combat target (behavioral name). NOT YET RECOVERED. */
+    public static int acquire_combat_target() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()I");
+    }
+
+    /** {@code c.b:(I)Z} — validate the combat-target link (behavioral name). NOT YET RECOVERED. */
+    public static boolean validate_combat_target(int target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)Z");
+    }
+
+    /** {@code c.p:(I)Z} — whether the target is attackable (behavioral name). NOT YET RECOVERED. */
+    public static boolean target_attackable(int target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:(I)Z");
+    }
+
+    /** {@code c.j:(I)V} — the spell/ranged cast dispatch (behavioral name). NOT YET RECOVERED. */
+    public static void cast_spell(int spell) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(I)V");
+    }
+
+    /** {@code c.g:(III)V} — the level-up effect spawn (behavioral name, low). NOT YET RECOVERED. */
+    public static void spawn_levelup_effect(int x, int y, int tile) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(III)V");
+    }
+
+    /** {@code c.X:()V} — {@code update_player_pose}. NOT YET RECOVERED. */
+    public static void update_player_pose() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.X:()V");
+    }
+
+    /** {@code c.e:()Z} — {@code overworld_random_encounter}. NOT YET RECOVERED. */
+    public static boolean overworld_random_encounter() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()Z");
     }
 
     /** {@code c.k:()V} — {@code update_camera}. NOT YET RECOVERED. */
@@ -4044,6 +5281,42 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.p:()V} — {@code update_spells}. NOT YET RECOVERED. */
     public static void update_spells() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
+    }
+
+    /** {@code c.b:([I)I} — {@code entity_combat_tile}: the packed double-res combat tile. NOT YET RECOVERED. */
+    public static int entity_combat_tile(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([I)I");
+    }
+
+    /** {@code c.a:([I[II)I} — {@code weapon_effect_sum}. NOT YET RECOVERED. */
+    public static int weapon_effect_sum(int[] weapon, int[] descriptor, int effect) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[II)I");
+    }
+
+    /** {@code c.a:(IZ)V} — {@code aggro_pack} (behavioral name, low). NOT YET RECOVERED. */
+    public static void aggro_pack(int group, boolean alarm) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)V");
+    }
+
+    /** {@code c.a:([I[IIIII)V} — the projectile launch (behavioral name). NOT YET RECOVERED. */
+    public static void launch_projectile(
+            int[] attacker, int[] target, int range, int kind, int damage, int effects) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[IIIII)V");
+    }
+
+    /** {@code c.b:(IIIIII)V} — the on-hit status particle spawn (behavioral name). NOT YET RECOVERED. */
+    public static void spawn_status_particles(int x, int y, int a1, int a2, int a3, int a4) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IIIIII)V");
+    }
+
+    /** {@code c.a:(IIIIII)V} — the on-hit fire particle spawn (behavioral name). NOT YET RECOVERED. */
+    public static void spawn_fire_particles(int x, int y, int a1, int a2, int a3, int a4) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIII)V");
+    }
+
+    /** {@code c.f:(II)Z} — {@code tile_walkable}. NOT YET RECOVERED. */
+    public static boolean tile_walkable(int x, int y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)Z");
     }
 
     /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */
