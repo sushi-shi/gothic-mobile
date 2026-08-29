@@ -35,3 +35,63 @@ differing_pixels = 1603
 layer = "2d"
 verdict = "compared"
 differing_pixels = 4369
+
+[shots."03-narrative/narrative-buthomar"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 5505
+
+[shots."03-narrative/narrative-ghost"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 4369
+
+[shots."03-narrative/narrative-xardas"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 3417
+
+[shots."04-dialogue-choice/choice-alt"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 9334
+
+[shots."04-dialogue-choice/choice-list"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 7533
+
+[shots."04-dialogue-choice/choice-tutorial"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 5687
+
+[shots."05-ingame-menu/menu-open"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 4298
+
+[shots."05-ingame-menu/menu-save-row"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 5809
+
+[shots."05-ingame-menu/menu-settings-row"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 6532
+
+[shots."06-help-menu/help-menu"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 6176
+
+[shots."06-help-menu/help-row"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 3245
+
+[shots."06-help-menu/help-topic"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 7768

@@ -1051,10 +1051,77 @@ bottom-left differs between the two runtimes (visible in
 `_reference/java-me-captures/diff/02-new-game/newgame-opening.diff.png`, and a
 component of the recorded 4369-px residual alongside the substituted font).
 
-**Root (to locate).** The portrait is drawn by `paint_conversation_header`
-(`c.a:(Graphics,ILjava/lang/String;)V`) from the speaker id (the opening line's
-`n = 115`). Whether the divergence is a wrong portrait-sprite selection, a
-different sprite frame/atlas region, or the same substitution class as the LCDUI
-font (a device-supplied glyph/asset the port renders differently) is not yet
-determined. Surfaced by the G-36 fix; low priority next to the closed screen-flow
-gap, but recorded so the residual is accounted for rather than assumed to be font.
+**Root (LOCATED, 2026-08-29; fix still open).** The portrait is NOT drawn by
+`paint_conversation_header` (whose `_portrait` arg is genuinely ignored — it draws
+only the name bar + corner sprites). It is drawn by the shared screen chrome
+`paint_screen_chrome` (`c.a:(Graphics,ZZZI)V`, `world_paint.rs` ~line 2258):
+`draw_sprite_frame(g, gfx, n6, n7, n, 0)` blits **sprite slot `n` frame 0**, where
+`n = conversation_speaker` (the speaker id doubles as a portrait sprite slot; the
+choice-list header uses the fixed slot 126). Crucially `draw_sprite_frame` does
+**not** lazy-load — it blits only frames already resident — and nothing in the
+conversation-open path (`start_conversation`, script opcodes 50/53) or the paint
+loads the speaker slot. So a speaker whose portrait slot the map load did not
+preload paints **no portrait at all** in the port, while the emulator shows one.
+
+**New multi-line evidence (route `03-narrative`).** The opening cut-scene is a long
+Ghost/Buthomar/Xardas exchange, and the three captured lines show the pattern
+directly: `narrative-ghost` and `narrative-buthomar` — the emulator draws a speaker
+face bottom-left, the port draws **none** (the slot is unloaded); `narrative-xardas`
+— BOTH draw a portrait but they differ slightly (the port's Xardas slot *is*
+resident, so this line is the "different frame/region/substitution" sub-case, not a
+missing one). So G-37 is really two things: (a) missing portraits for speakers whose
+slot the port never loads, and (b) a residual difference on the one that is loaded.
+
+**Fix direction (open).** Determine how the original makes speaker portrait slots
+resident — most likely map 13's `load_flagged_sprites` preload set (the `sprite_meta[i*11+9] & 4`
+flags) covers the opening speakers, and the port's flagged-preload either does not
+run for these slots or reads different flags; a per-conversation `load_sprite_frame_default(n)`
+on open is the other candidate. Needs the real map-13 flagged-sprite set vs the port's
+resident slots at the narrative frame. Low priority next to extending route coverage.
+Recorded so the ~1600–2100-px-per-line residual (font + this portrait gap) is
+accounted for by the ratchet rather than assumed to be font alone.
+
+## G-38 — a fresh in-game menu offered "Load manual save"/"Load autosave" that do not exist — RESOLVED (2026-08-29)
+
+**What the oracle shows.** Route `05-ingame-menu` drives New Game → the opening
+narrative → the tutorial choice ("get along alone") into the WALKABLE world, then
+SOFT2 opens the in-game system menu. The emulator shows FIVE rows — Continue / Close
+/ Save game / Settings / Help — because a fresh game has no saves; the port showed
+SEVEN, wrongly inserting a "Load manual save" / "Load autosave" pair. The extra rows
+also shifted every row below them, so the highlight-navigation shots diverged
+downstream (`menu-settings-row` 9899 → 6532 px after the fix).
+
+**Root cause (verified against the bytecode).** The in-game/load menus build their
+continue/load rows in `set_menu_entry` (`HG.a:([SISS)V`): a save-slot timestamp that
+is `>= 0` emits a real "Load …" row (label 373/374), a `-1` slot emits a type-4
+FILLER (blank). The two timestamps are `c.d:J` = `save_time_slot3` (autosave) and
+`c.a:J` = `save_time_slot2` (manual). `c.<clinit>` seeds BOTH to `-1L` — `javap -c`
+on the baseline: `ldc2_w -1L; putstatic d:J` / `putstatic a:J` at offsets 2627/2633.
+The port's `class_init_c` (the `GameCanvas.<clinit>` transliteration) **omitted these
+two sentinels**, and the canonical Java field declarations omitted the `= -1L`
+initializer too, so both defaulted to the Rust/Java `long` zero. `0 >= 0` reads as
+"a save exists", so a fresh New Game showed both Load rows. (New Game does NOT stamp
+a timestamp — the slot-3 map-change autosave, G-28, only fires on a real map
+*transition*, which New Game's preset `w[11]` skips — so the emulator's slots stay
+-1.)
+
+**Fix.** Seed `save_time_slot3 = -1` / `save_time_slot2 = -1` in `class_init_c` (and
+the paired `= -1L` initializers on the canonical `GameCanvas` fields, so the
+three-AST `<clinit>` crosswalk pairs the two bytecode `putstatic -1L` nodes on all
+three sides). Red-first regression test
+`save_slot_timestamps_start_unset_so_a_fresh_game_offers_no_load_rows` (class_init.rs)
+— it, and the pre-existing `deferred_op_runs_boot_engine` "did not run" sentinel,
+were both proven to depend on the -1 value.
+
+**Oracle evidence.** `05-ingame-menu/menu-open` 4628 → 4298 px; `menu-settings-row`
+9899 → 6532 px (the highlight now lands on the same 5-row layout); both runtimes now
+paint the identical five-row menu (residual = the substituted LCDUI font only).
+Ratchet recorded in `java-me/agreement.toml`; the crosswalk holds at 429/515.
+
+**Lesson.** A missing `<clinit>` constant-store is invisible to the happy path (the
+field is only *read* as a >=0/-1 predicate, and the buggy zero happens to be a valid
+`long`), so nothing crashed and the unit tests that touched it had simply baked in
+the wrong default. It took a route that reached the live in-game menu to expose it.
+When transliterating a `<clinit>`, enumerate the `putstatic` constant-stores from the
+bytecode — a numeric sentinel omitted on all three sides is internally consistent and
+still wrong; and audit unit tests for a hard-coded default that is really a sentinel.

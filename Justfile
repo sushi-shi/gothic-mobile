@@ -134,6 +134,20 @@ first-frame:
 first-ingame-frame:
     cargo test -p gothic-game-xlat --test first_ingame_frame
 
+# Save persistence: a real save made in one GameHost survives dropping the host and is
+# restored, byte-for-byte on the save wire, by a fresh host built from the same on-disk
+# directory. Its R3 proven-red controls (a different/empty dir does NOT see the save; a
+# corrupt file is rejected — R10) live in the same file. Fails if _originals absent.
+save-persistence:
+    cargo test -p gothic-linux --test save_persistence
+
+# Audio: the sim's MMAPI sound ops reach real PCM on the host output graph. A known
+# sound event (the menu song) driven through the REAL sound engine selects the correct
+# MIDI track and its rendered samples are non-silent; R3 controls prove silence without
+# the event and without the track bytes. Fails if _originals absent.
+audio-gate:
+    cargo test -p gothic-linux --test audio_engine
+
 # The native host headless loop: drive GameHost from real _originals with no
 # display, assert a real non-blank frame + clean exit. Fails on a blank frame (R3).
 native-smoke:

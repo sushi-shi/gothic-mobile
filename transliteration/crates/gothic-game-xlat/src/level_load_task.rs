@@ -191,7 +191,11 @@ mod tests {
             32767,
             "the /i catch fallback"
         );
-        assert_eq!(g.canvas.save_time_slot3, 0, "the map-load path did NOT run");
+        assert_eq!(
+            g.canvas.save_time_slot3, -1,
+            "the map-load path did NOT run (save_time_slot3 stays at the c.<clinit> \
+             -1 no-save sentinel; the boot-engine branch never stamps a timestamp)"
+        );
     }
 
     #[test]

@@ -1,0 +1,46 @@
+# Route: narrative -- drive the opening cut-scene conversation deeper than
+# 02-new-game does, line by line, through the real FIRE-advance path on both
+# runtimes.
+#
+# New Game plays a scripted, multi-line opening dialogue (map-13's type-2
+# map-entry trigger, G-36) before the world is walkable: the Ghost cries for help
+# ("Xardas!... Xardas!! Help me!!!"), then Buthomar and Xardas trade lines. FIRE
+# advances one line per press once the 500 ms advance-grace has elapsed
+# (`conversation_input`, `c.U` -> `c.H`); the port crosses that grace because the
+# capture drives a VirtualClock advanced by each command's millisecond budget, and
+# the emulator crosses it on wall time (each `tap FIRE` settles 3 s of real clock).
+# So each FIRE advances exactly one line on both -- the line SELECTION is
+# deterministic; only the substituted LCDUI font (and the G-37 speaker portrait)
+# differ, tracked by the ratchet.
+#
+# These are static text pages (no per-frame animation), so -- like stalker's
+# narrative route -- they compare pixel-for-pixel under wall-clock pacing without
+# frame-stepping. The Xardas lines carry the small speaker PORTRAIT bottom-left,
+# so `narrative-xardas` is where the open G-37 (portrait-sprite divergence) shows.
+#
+# Cost: about 40 s of emulator wall clock.
+
+# Boot both runtimes to the settled main menu (the shared preamble; the port skips
+# the emulator-only sound-prompt dismissal -- see 00-boot).
+wait 8000 frames=3
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+wait 6000 frames=3
+
+# FIRE on the default "Start" row begins a New Game; the map-entry trigger opens
+# the opening narrative's first line (the Ghost). (02-new-game captures this same
+# first line; here it is the anchor the deeper lines advance from.)
+tap FIRE 60 3000 frames=2 settle_frames=16
+shot narrative-ghost layer=2d
+
+# One FIRE -> Buthomar's first reply ("I swore to protect the knowledge of magic
+# ...") -- a longer, word-wrapped page.
+tap FIRE 60 3000 frames=2 settle_frames=16
+shot narrative-buthomar layer=2d
+
+# Four more lines reach a Xardas reply, which paints with the speaker PORTRAIT
+# bottom-left (the open G-37 divergence surfaces here).
+tap FIRE 60 3000 frames=2 settle_frames=16
+tap FIRE 60 3000 frames=2 settle_frames=16
+tap FIRE 60 3000 frames=2 settle_frames=16
+tap FIRE 60 3000 frames=2 settle_frames=16
+shot narrative-xardas layer=2d

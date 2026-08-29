@@ -48,14 +48,25 @@ carries a stable nonzero pixel difference that is not itself a bug. The ratchet
 records it; `differing_pixels = 0` (image/tile-only frames) is the clean state and
 the goal.
 
-**Divergences already surfaced** (see `docs/CROSSWALK_FINDINGS.md`, frame-oracle
-section): **G-35** the main-menu list is drawn over the logo (Help obscured, not
-missing — a `menu_layout` Y-origin divergence); **G-36** New Game skips the
-opening narrative and enters the world directly. Both are OPEN (the divergent code
-is in `gothic-game-xlat`, the transliteration lane's).
+**Divergences surfaced by the oracle** (see `docs/CROSSWALK_FINDINGS.md`, frame-oracle
+section): **G-35** the main-menu list drawn over the logo (RESOLVED); **G-36** New
+Game skipped the opening narrative (RESOLVED); **G-37** the conversation speaker
+portrait differs / is missing for some speakers (OPEN, root located); **G-38** a
+fresh in-game menu offered non-existent Load rows because the two save-slot timestamp
+`<clinit>` sentinels were omitted (RESOLVED — `class_init_c`).
 
-**Current suite:** 3 routes, 5 labels — 4 compared (ratcheted) + 1 declared
-`port-unreachable` (G-36). Both sides stable across 2 passes.
+**Current suite:** 7 routes, 17 labels, all compared (ratcheted); both sides stable
+across 2 passes. The routes drive the game from boot through the main menu, New Game,
+the multi-line opening cut-scene (`03-narrative`), a dialogue BRANCH (`04-dialogue-choice`,
+the tutorial choice), into the WALKABLE world + the in-game system menu
+(`05-ingame-menu`), and the main-menu Help submenu (`06-help-menu`). Conversation and full-screen-menu frames are static, so they
+compare under wall-clock pacing; the port crosses time gates (the 500 ms conversation
+grace) via a VirtualClock advanced by each command's ms budget. The live world's
+per-frame animation (torch/idle) and the boot-divergent loop counter make in-world
+frames with visible world content unstable on the free-running emulator, so those are
+not yet captured pixel-exact (they would need whole-route deterministic frame-stepping
+`fps` with aligned loop counters — a later increment); the static overlays reachable
+in-world (the system menu, and via it save/settings) are the current in-world frontier.
 
 ## Finding (2026-08-27)
 

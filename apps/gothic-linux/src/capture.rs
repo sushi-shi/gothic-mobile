@@ -45,7 +45,15 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use gothic_jvm::VirtualClock;
+
 use crate::host::{GameHost, InputEvent, Scene, H, W};
+
+/// The game clock's starting value under capture. A nonzero base keeps every
+/// time-gated read (the 500 ms conversation-advance grace, cooldowns) away from the
+/// `== 0` sentinels a few boot/slide timers special-case, and mirrors the
+/// conversation gate's `VirtualClock::new(1_000_000)` seed.
+const CLOCK_START_MS: i64 = 1_000_000;
 
 /// One parsed route command.
 struct Command {
@@ -75,13 +83,52 @@ impl Command {
     }
 
     /// The port's frame budget for this command: the `frames=` (or `settle_frames=`)
-    /// token, defaulting to `default` when absent. The emulator's millisecond
-    /// positionals are ignored — the port advances in whole frames.
+    /// token, defaulting to `default` when absent.
     fn frames(&self, key: &str, default: u64) -> u64 {
         self.named
             .get(key)
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
+    }
+
+    /// The game-time budget (milliseconds) this command advances, mirroring the
+    /// emulator driver's `millis(millisKey, millisIndex, fallback)`: a named token
+    /// (`java_ms=`, else `millis_key=`) wins, else the positional at `index`, else
+    /// `fallback`. The port advances its injected clock by this much so its game-time
+    /// tracks the emulator's deterministic clock (which advances by the same budget in
+    /// frame-stepping mode) — the two runtimes then cross every time gate together.
+    fn millis(&self, millis_key: &str, index: usize, fallback: i64) -> i64 {
+        if let Some(v) = self.named.get("java_ms").and_then(|v| v.parse().ok()) {
+            return v;
+        }
+        if let Some(v) = self.named.get(millis_key).and_then(|v| v.parse().ok()) {
+            return v;
+        }
+        self.positional
+            .get(index)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(fallback)
+    }
+}
+
+/// Advance `frames` host frames, spreading `budget_ms` of game-time across them
+/// (the emulator's frame-stepping split: every frame gets `budget/frames`, the last
+/// gets the remainder), delivering `event` on the FIRST frame. Advancing the injected
+/// [`VirtualClock`] is what keeps the port's game clock in lockstep with the
+/// emulator's deterministic clock: without it a fast headless loop never accrues real
+/// time, so the 500 ms conversation-advance grace would never elapse and a multi-line
+/// narrative could not be driven at all.
+fn step(host: &mut GameHost, frames: u64, budget_ms: i64, event: Option<InputEvent>) {
+    let frames = frames.max(1);
+    let share = budget_ms / frames as i64;
+    for i in 0..frames {
+        let step = if i + 1 == frames {
+            budget_ms - share * (frames as i64 - 1)
+        } else {
+            share
+        };
+        host.advance_clock(step);
+        tick_with(host, (i == 0).then_some(()).and(event));
     }
 }
 
@@ -140,7 +187,14 @@ pub fn run_route(
     let text = fs::read_to_string(route_file)
         .map_err(|e| format!("read {}: {e}", route_file.display()))?;
 
-    let mut host = GameHost::new(jar, scene).map_err(|e| format!("construct game: {e}"))?;
+    // Drive under a deterministic VirtualClock (not the window's WallClock): a
+    // headless capture loop runs far faster than real time, so wall-clock game-time
+    // would barely advance and every time-gated behaviour (the conversation grace,
+    // cooldowns) would misfire. Each command advances this clock by its declared
+    // millisecond budget, matching the emulator's deterministic clock under
+    // frame-stepping — the same lockstep the stalker port's capture uses.
+    let mut host = GameHost::with_clock(jar, scene, Box::new(VirtualClock::new(CLOCK_START_MS)))
+        .map_err(|e| format!("construct game: {e}"))?;
     let mut shots = 0usize;
 
     for raw in text.lines() {
@@ -163,37 +217,55 @@ pub fn run_route(
             "echo" | "fps" | "seed" | "expect" => {}
 
             "wait" => {
-                for _ in 0..cmd.frames("frames", 1) {
-                    host.tick(&[]);
-                }
+                // The emulator's `waitFor(.., "ms", 0, 0)`: budget = positional[0] ms.
+                step(
+                    &mut host,
+                    cmd.frames("frames", 1),
+                    cmd.millis("ms", 0, 0),
+                    None,
+                );
             }
 
             "tap" => {
                 let code = key_code(cmd.positional.first().ok_or("tap needs a key")?)?;
+                // Press: `frames` frames over the hold-ms budget (positional[1], fb 60);
+                // release + settle: `settle_frames` frames over the settle-ms budget
+                // (positional[2], fb 200). Mirrors the emulator's two `waitFor` calls.
                 let held = cmd.frames("frames", 1).max(1);
                 let settle = cmd.frames("settle_frames", 1);
-                for i in 0..held {
-                    tick_with(&mut host, (i == 0).then_some(InputEvent::Press(code)));
-                }
-                for i in 0..settle {
-                    tick_with(&mut host, (i == 0).then_some(InputEvent::Release(code)));
-                }
+                step(
+                    &mut host,
+                    held,
+                    cmd.millis("ms", 1, 60),
+                    Some(InputEvent::Press(code)),
+                );
+                step(
+                    &mut host,
+                    settle,
+                    cmd.millis("settle", 2, 200),
+                    Some(InputEvent::Release(code)),
+                );
             }
 
             "hold" | "down" => {
                 let code = key_code(cmd.positional.first().ok_or("hold needs a key")?)?;
-                for i in 0..cmd.frames("frames", 1).max(1) {
-                    tick_with(&mut host, (i == 0).then_some(InputEvent::Press(code)));
-                }
+                step(
+                    &mut host,
+                    cmd.frames("frames", 1).max(1),
+                    cmd.millis("ms", 1, 0),
+                    Some(InputEvent::Press(code)),
+                );
             }
 
             "release" | "up" => {
                 let code = key_code(cmd.positional.first().ok_or("release needs a key")?)?;
-                let frames = cmd.frames("frames", 1);
                 // Release on the first tick; a `frames=0` release still delivers it.
-                for i in 0..frames.max(1) {
-                    tick_with(&mut host, (i == 0).then_some(InputEvent::Release(code)));
-                }
+                step(
+                    &mut host,
+                    cmd.frames("frames", 1).max(1),
+                    cmd.millis("ms", 1, 0),
+                    Some(InputEvent::Release(code)),
+                );
             }
 
             "shot" => {

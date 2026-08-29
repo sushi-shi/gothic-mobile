@@ -21,6 +21,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use gothic_jvm::WallClock;
 use gothic_me::canvas::{KEY_DOWN, KEY_RIGHT};
 
 use gothic_linux::capture;
@@ -92,7 +93,9 @@ fn run_capture(
 /// interactive menu), and validate the resulting frame. Exits 0 on a real frame,
 /// 1 on a blank/degenerate one — a usable gate on the command line.
 fn run_headless(jar: &std::path::Path, scene: Scene, frames: u64) -> ExitCode {
-    let mut host = match GameHost::new(jar, scene) {
+    // The headless smoke is a gate, not a play session: run the RMS in memory so it
+    // never writes to the user's data directory.
+    let mut host = match GameHost::with_clock(jar, scene, Box::new(WallClock)) {
         Ok(h) => h,
         Err(e) => {
             eprintln!("gothic-linux: failed to construct the game: {e}");

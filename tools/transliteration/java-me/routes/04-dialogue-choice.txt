@@ -1,0 +1,59 @@
+# Route: dialogue-choice -- a conversation BRANCH: the opening cut-scene's tutorial
+# offer, navigated and committed through the real choice-list input on both runtimes.
+#
+# After the Ghost/Buthomar/Xardas exchange (03-narrative) the script reaches a
+# CHOICE line (trigger-script opcode 49 appends the options, opcode 50 opens the
+# prompt): "Slowly! I've got to find my bearings here first! (Activate the tutorial)"
+# vs "It's all right, I'll get along alone!". The first FIRE on the prompt line
+# enters choice mode (`conversation_input` `c.U`: choices non-empty + !choice_mode
+# -> B=true), highlighting option 0; DOWN/UP move `conversation_choice_index` (az);
+# a second FIRE commits it (`c.H`), and opcode 51 branches on `az`. Option 0 opens a
+# static tutorial line ("I have to use the Navigation keys ..."); option 1 skips
+# straight to the walkable world.
+#
+# All three captured frames are STATIC conversation pages (the choice list, its
+# navigated selection, and the tutorial branch text), so -- like 03-narrative --
+# they compare pixel-for-pixel under wall-clock pacing. Committing option 0 (not
+# option 1) keeps the branch outcome a deterministic text page rather than the
+# animated world. Each FIRE advances exactly one line on both runtimes, so the line
+# count to the choice, and the highlighted option, are deterministic; the residual
+# is the substituted LCDUI font (and the G-37 speaker portrait), tracked by the
+# ratchet.
+#
+# Cost: about 45 s of emulator wall clock.
+
+# Boot both runtimes to the settled main menu (shared preamble).
+wait 8000 frames=3
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+wait 6000 frames=3
+
+# FIRE begins New Game; then advance 15 lines to the choice PROMPT ("Now I'm even
+# talking to myself! ... And totally confused!"), and a 16th FIRE ENTERS the choice
+# list (highlighting option 0, "... Activate the tutorial").
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+tap FIRE 60 1500 frames=2 settle_frames=10
+shot choice-list layer=2d
+
+# DOWN moves the highlight to option 1 ("It's all right, I'll get along alone!").
+tap DOWN 60 800 frames=2 settle_frames=8
+shot choice-alt layer=2d
+
+# UP restores option 0, then FIRE COMMITS it: the tutorial branch opens its first
+# static line ("I have to use the Navigation keys or the number keys to move ...").
+tap UP 60 800 frames=2 settle_frames=8
+tap FIRE 60 1500 frames=2 settle_frames=12
+shot choice-tutorial layer=2d

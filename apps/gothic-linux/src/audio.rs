@@ -1,0 +1,612 @@
+//! Audio output for the native host — a HOST concern (never in the transliteration).
+//!
+//! The sim models MMAPI (`javax.microedition.media`) as a STATE MACHINE that emits an
+//! ordered log of [`HostAudioOp`]s ([`gothic_me::media::MediaRuntime`], owned by
+//! `g.shell.media`); it never synthesizes audio. This module is the host end of that
+//! contract: it drains those ops each frame and renders the selected track to PCM.
+//!
+//! **Single channel (MMAPI).** The `HG` sound engine arbitrates to ONE active player
+//! at a time (priority + context gating), so this engine plays at most one track: a
+//! `Start { track }` selects and plays it, a `Stop` halts it, a later `Start` on
+//! another track replaces it. `SetLoopCount`/`SetMediaTime` map onto the one player.
+//!
+//! **Pure-Rust synthesis, no committed asset (R1).** The game ships seven Standard
+//! MIDI files (`00.mid`..`06.mid`). We parse them here (a minimal SMF reader) and
+//! render note events through a tiny polyphonic oscillator + envelope — enough to make
+//! the music audible and, crucially, to put real PCM samples on the graph a test can
+//! assert. No SoundFont is bundled; a richer SoundFont-backed synth could be added
+//! behind the same [`AudioEngine`] later, degrading to this built-in synth (or to
+//! silence) when none is available.
+//!
+//! **Graceful device.** [`AudioDevice`] opens a cpal output stream that pulls from the
+//! shared engine; if no device/host is available it simply does not start, and the
+//! game stays fully playable in silence — audio is never load-bearing for play.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use gothic_me::media::HostAudioOp;
+
+/// The host output sample rate. MIDI is time-based, so any rate works; 44.1 kHz is the
+/// device default.
+pub const SAMPLE_RATE: u32 = 44_100;
+
+// ===========================================================================
+// Standard MIDI File parsing (minimal — note on/off + tempo + end-of-track)
+// ===========================================================================
+
+/// A note event resolved to an absolute sample index (at [`SAMPLE_RATE`]).
+#[derive(Debug, Clone, Copy)]
+struct TimedNote {
+    /// Sample at which the event fires.
+    sample: u64,
+    /// True for note-on (velocity > 0), false for note-off.
+    on: bool,
+    /// MIDI key 0..127.
+    key: u8,
+    /// Velocity 0..127 (0 on a note-on means note-off).
+    vel: u8,
+}
+
+/// A parsed song: note events in sample order and the total length in samples.
+#[derive(Debug, Clone, Default)]
+pub struct Song {
+    notes: Vec<TimedNote>,
+    total_samples: u64,
+}
+
+impl Song {
+    /// Whether the song carries any note events (an empty/parse-failed song is silent).
+    pub fn is_empty(&self) -> bool {
+        self.notes.is_empty()
+    }
+}
+
+/// A forward, bounds-checked reader over the SMF bytes — every read stays in range or
+/// returns `None`, so a truncated/corrupt file never panics (R10).
+struct Reader<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(buf: &'a [u8]) -> Self {
+        Reader { buf, pos: 0 }
+    }
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(n)?;
+        let s = self.buf.get(self.pos..end)?;
+        self.pos = end;
+        Some(s)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|s| s[0])
+    }
+    fn u16(&mut self) -> Option<u16> {
+        self.take(2).map(|s| u16::from_be_bytes([s[0], s[1]]))
+    }
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4)
+            .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    /// A MIDI variable-length quantity (7 bits per byte, high bit = continue).
+    fn vlq(&mut self) -> Option<u32> {
+        let mut value: u32 = 0;
+        for _ in 0..4 {
+            let b = self.u8()?;
+            value = (value << 7) | u32::from(b & 0x7F);
+            if b & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+}
+
+/// One raw event at an absolute tick (before tempo → sample conversion).
+struct RawEvent {
+    tick: u64,
+    kind: RawKind,
+}
+
+enum RawKind {
+    NoteOn { key: u8, vel: u8 },
+    NoteOff { key: u8 },
+    Tempo { us_per_qn: u32 },
+}
+
+/// Parse a Standard MIDI File (format 0/1) into a [`Song`] at [`SAMPLE_RATE`]. Returns
+/// an empty song for anything malformed — never panics (R10). Only note on/off and
+/// tempo meta events are kept; everything else (controllers, program change, sysex,
+/// other meta) is correctly skipped so the note stream stays aligned.
+pub fn parse_smf(bytes: &[u8]) -> Song {
+    parse_smf_inner(bytes).unwrap_or_default()
+}
+
+fn parse_smf_inner(bytes: &[u8]) -> Option<Song> {
+    let mut r = Reader::new(bytes);
+    if r.take(4)? != b"MThd" {
+        return None;
+    }
+    let header_len = r.u32()?;
+    if header_len < 6 {
+        return None;
+    }
+    let _format = r.u16()?;
+    let ntrks = r.u16()?;
+    let division = r.u16()?;
+    // Skip any extra header bytes beyond the standard 6.
+    r.take(header_len as usize - 6)?;
+    // SMPTE division (high bit set) is not used by these files; treat it as unsupported.
+    if division & 0x8000 != 0 || division == 0 {
+        return None;
+    }
+    let ticks_per_qn = u64::from(division);
+
+    // Merge every track's events onto one absolute-tick timeline.
+    let mut raw: Vec<RawEvent> = Vec::new();
+    for _ in 0..ntrks {
+        if r.take(4)? != b"MTrk" {
+            return None;
+        }
+        let len = r.u32()? as usize;
+        let start = r.pos;
+        let end = start.checked_add(len)?;
+        if end > bytes.len() {
+            return None;
+        }
+        let mut tr = Reader::new(&bytes[start..end]);
+        let mut tick: u64 = 0;
+        let mut running_status: u8 = 0;
+        while let Some(delta) = tr.vlq() {
+            tick += u64::from(delta);
+            let Some(mut status) = tr.u8() else { break };
+            if status < 0x80 {
+                // Running status: reuse the previous status byte; `status` was data.
+                tr.pos -= 1;
+                status = running_status;
+                if status < 0x80 {
+                    break;
+                }
+            } else if status < 0xF0 {
+                running_status = status;
+            }
+            match status & 0xF0 {
+                0x80 => {
+                    let key = tr.u8()?;
+                    let _vel = tr.u8()?;
+                    raw.push(RawEvent {
+                        tick,
+                        kind: RawKind::NoteOff { key },
+                    });
+                }
+                0x90 => {
+                    let key = tr.u8()?;
+                    let vel = tr.u8()?;
+                    raw.push(RawEvent {
+                        tick,
+                        kind: if vel == 0 {
+                            RawKind::NoteOff { key }
+                        } else {
+                            RawKind::NoteOn { key, vel }
+                        },
+                    });
+                }
+                // Two-data-byte channel messages we ignore (but must consume).
+                0xA0 | 0xB0 | 0xE0 => {
+                    tr.u8()?;
+                    tr.u8()?;
+                }
+                // One-data-byte channel messages.
+                0xC0 | 0xD0 => {
+                    tr.u8()?;
+                }
+                0xF0 => match status {
+                    0xFF => {
+                        let meta = tr.u8()?;
+                        let n = tr.vlq()? as usize;
+                        let data = tr.take(n)?;
+                        if meta == 0x51 && data.len() == 3 {
+                            let us =
+                                ((data[0] as u32) << 16) | ((data[1] as u32) << 8) | data[2] as u32;
+                            raw.push(RawEvent {
+                                tick,
+                                kind: RawKind::Tempo { us_per_qn: us },
+                            });
+                        }
+                        // 0x2F end-of-track ends this track's stream.
+                        if meta == 0x2F {
+                            break;
+                        }
+                    }
+                    0xF0 | 0xF7 => {
+                        let n = tr.vlq()? as usize;
+                        tr.take(n)?;
+                    }
+                    _ => break,
+                },
+                _ => break,
+            }
+        }
+        r.pos = end;
+    }
+
+    // Stable-sort by tick so tempo changes at a tick apply before notes at that tick.
+    raw.sort_by(|a, b| {
+        a.tick
+            .cmp(&b.tick)
+            .then_with(|| tempo_first(&a.kind).cmp(&tempo_first(&b.kind)))
+    });
+
+    // Second pass: accumulate seconds across tempo segments → sample indices.
+    let mut notes: Vec<TimedNote> = Vec::new();
+    let mut cur_tick: u64 = 0;
+    let mut cur_sample: f64 = 0.0;
+    let mut us_per_qn: f64 = 500_000.0; // MIDI default (120 BPM)
+    let sr = f64::from(SAMPLE_RATE);
+    let mut max_sample: u64 = 0;
+    for ev in &raw {
+        let dtick = ev.tick.saturating_sub(cur_tick);
+        if dtick > 0 {
+            let secs = (dtick as f64) * (us_per_qn / 1_000_000.0) / (ticks_per_qn as f64);
+            cur_sample += secs * sr;
+            cur_tick = ev.tick;
+        }
+        let sample = cur_sample as u64;
+        max_sample = max_sample.max(sample);
+        match ev.kind {
+            RawKind::Tempo { us_per_qn: t } => us_per_qn = f64::from(t),
+            RawKind::NoteOn { key, vel } => notes.push(TimedNote {
+                sample,
+                on: true,
+                key,
+                vel,
+            }),
+            RawKind::NoteOff { key } => notes.push(TimedNote {
+                sample,
+                on: false,
+                key,
+                vel: 0,
+            }),
+        }
+    }
+    // A short tail so the last note's release is audible.
+    Some(Song {
+        notes,
+        total_samples: max_sample + u64::from(SAMPLE_RATE) / 2,
+    })
+}
+
+fn tempo_first(k: &RawKind) -> u8 {
+    match k {
+        RawKind::Tempo { .. } => 0,
+        _ => 1,
+    }
+}
+
+// ===========================================================================
+// Synthesis — a tiny polyphonic oscillator with a linear attack/release envelope
+// ===========================================================================
+
+/// One sounding note.
+#[derive(Clone, Copy)]
+struct Voice {
+    key: u8,
+    phase: f32,
+    inc: f32,
+    /// Target amplitude while held (from velocity).
+    level: f32,
+    /// Current envelope value 0..level.
+    env: f32,
+    /// True once the note-off arrived (envelope releasing to 0).
+    releasing: bool,
+}
+
+/// The MIDI frequency for a key: `440 * 2^((key-69)/12)`.
+fn key_freq(key: u8) -> f32 {
+    440.0 * 2f32.powf((f32::from(key) - 69.0) / 12.0)
+}
+
+/// Plays one [`Song`], advancing an internal sample cursor and mixing active voices.
+/// Sample-accurate: events fire at their sample index as the cursor passes them.
+struct Player {
+    song: Song,
+    cursor: u64,
+    ev_idx: usize,
+    voices: Vec<Voice>,
+    /// Remaining loops (`i32::MAX` for indefinite). Decrements when the song wraps.
+    loops_left: i32,
+    finished: bool,
+}
+
+impl Player {
+    fn new(song: Song, loop_count: i32) -> Self {
+        Player {
+            song,
+            cursor: 0,
+            ev_idx: 0,
+            voices: Vec::new(),
+            loops_left: if loop_count <= 0 {
+                i32::MAX
+            } else {
+                loop_count
+            },
+            finished: false,
+        }
+    }
+
+    fn rewind(&mut self) {
+        self.cursor = 0;
+        self.ev_idx = 0;
+        self.voices.clear();
+    }
+
+    /// The attack/release rate (per sample) — ~8 ms ramps.
+    const ENV_RATE: f32 = 1.0 / (0.008 * SAMPLE_RATE as f32);
+
+    /// Render `out.len()` mono samples, ADDING into `out`. Returns false once the song
+    /// (and its loops) is exhausted and no voice is sounding.
+    fn render_add(&mut self, out: &mut [f32]) -> bool {
+        if self.finished {
+            return false;
+        }
+        for slot in out.iter_mut() {
+            // Fire every event scheduled at or before the cursor.
+            while self.ev_idx < self.song.notes.len()
+                && self.song.notes[self.ev_idx].sample <= self.cursor
+            {
+                let n = self.song.notes[self.ev_idx];
+                if n.on {
+                    self.voices.push(Voice {
+                        key: n.key,
+                        phase: 0.0,
+                        inc: key_freq(n.key) / SAMPLE_RATE as f32,
+                        level: (f32::from(n.vel) / 127.0) * 0.20,
+                        env: 0.0,
+                        releasing: false,
+                    });
+                } else if let Some(v) = self
+                    .voices
+                    .iter_mut()
+                    .find(|v| v.key == n.key && !v.releasing)
+                {
+                    v.releasing = true;
+                }
+                self.ev_idx += 1;
+            }
+
+            // Mix and advance the voices.
+            let mut sample = 0.0f32;
+            for v in self.voices.iter_mut() {
+                if v.releasing {
+                    v.env -= Self::ENV_RATE * v.level;
+                } else if v.env < v.level {
+                    v.env += Self::ENV_RATE * v.level;
+                    v.env = v.env.min(v.level);
+                }
+                // A soft triangle-ish tone (sine is fine; cheap and band-limited).
+                let s = (v.phase * std::f32::consts::TAU).sin();
+                sample += s * v.env.max(0.0);
+                v.phase += v.inc;
+                if v.phase >= 1.0 {
+                    v.phase -= 1.0;
+                }
+            }
+            self.voices.retain(|v| !(v.releasing && v.env <= 0.0));
+            *slot += sample;
+
+            // Advance the cursor; wrap at end for loops.
+            self.cursor += 1;
+            if self.cursor >= self.song.total_samples && self.ev_idx >= self.song.notes.len() {
+                if self.loops_left != i32::MAX {
+                    self.loops_left -= 1;
+                }
+                if self.loops_left <= 0 {
+                    self.finished = self.voices.is_empty();
+                    if self.finished {
+                        return false;
+                    }
+                } else {
+                    self.rewind();
+                }
+            }
+        }
+        true
+    }
+}
+
+// ===========================================================================
+// The engine — HostAudioOp-driven, single channel
+// ===========================================================================
+
+/// Renders the sim's audio: consumes [`HostAudioOp`]s to select/start/stop the one
+/// active track and renders it to PCM. Holds the parsed songs for every track it has
+/// seen. Cheap to construct with no songs (a silent host).
+#[derive(Default)]
+pub struct AudioEngine {
+    /// Parsed songs by track (file number). Filled lazily from `raw` on first play.
+    songs: HashMap<i32, Song>,
+    /// Raw `.mid` bytes by track, supplied by the host at boot.
+    raw: HashMap<i32, Vec<u8>>,
+    /// The one active player (MMAPI single channel).
+    current: Option<(i32, Player)>,
+    /// Loop count requested for the next `Start` (MMAPI `setLoopCount`).
+    pending_loops: i32,
+    /// Count of tracks whose samples have actually reached the graph (gate telemetry).
+    started_count: u64,
+}
+
+impl AudioEngine {
+    /// A silent engine with no tracks (used when audio is off).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An engine that can play the given raw `.mid` payloads, keyed by track (file
+    /// number). Parsing is deferred to first play so construction is cheap.
+    pub fn with_tracks(raw: HashMap<i32, Vec<u8>>) -> Self {
+        AudioEngine {
+            raw,
+            ..Self::default()
+        }
+    }
+
+    /// The parsed song for `track`, parsing and caching its raw bytes on first use.
+    fn song_for(&mut self, track: i32) -> Option<Song> {
+        if let Some(s) = self.songs.get(&track) {
+            return Some(s.clone());
+        }
+        let bytes = self.raw.get(&track)?;
+        let song = parse_smf(bytes);
+        self.songs.insert(track, song.clone());
+        Some(song)
+    }
+
+    /// Apply one host audio operation. Only the operations that reach the device
+    /// (`Start`, `Stop`, `SetLoopCount`, `SetMediaTime` rewind) change playback; the
+    /// lifecycle ops (`Create`/`Realize`/`Prefetch`/…) are state the sim already
+    /// tracks and need nothing here.
+    pub fn apply_op(&mut self, op: &HostAudioOp) {
+        match op {
+            HostAudioOp::SetLoopCount { count, .. } => self.pending_loops = *count,
+            HostAudioOp::Start { track, .. } => self.start(*track),
+            HostAudioOp::Stop { track, .. } => {
+                if matches!(&self.current, Some((t, _)) if t == track) {
+                    self.current = None;
+                }
+            }
+            HostAudioOp::SetMediaTime {
+                media_time_us: 0, ..
+            } => {
+                if let Some((_, p)) = self.current.as_mut() {
+                    p.rewind();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Select and start `track` (replacing any current one — single channel). A track
+    /// with no parseable notes plays nothing but still becomes current.
+    fn start(&mut self, track: i32) {
+        let loops = self.pending_loops;
+        self.pending_loops = 1;
+        match self.song_for(track) {
+            Some(song) => {
+                if !song.is_empty() {
+                    self.started_count += 1;
+                }
+                self.current = Some((track, Player::new(song, loops)));
+            }
+            // No bytes for this track: nothing to play, but honour the channel switch.
+            None => self.current = None,
+        }
+    }
+
+    /// The track currently selected for playback, if any.
+    pub fn current_track(&self) -> Option<i32> {
+        self.current.as_ref().map(|(t, _)| *t)
+    }
+
+    /// How many times a non-silent track has been started (the samples actually
+    /// reached the render path). Gate telemetry — a "ready" label would not move this.
+    pub fn started_count(&self) -> u64 {
+        self.started_count
+    }
+
+    /// Render `out.len()` mono samples of the current track into `out` (OVERWRITING).
+    /// Silence when nothing is playing. This is the graph the device pulls from and the
+    /// gate inspects.
+    pub fn render(&mut self, out: &mut [f32]) {
+        for s in out.iter_mut() {
+            *s = 0.0;
+        }
+        let done = match self.current.as_mut() {
+            Some((_, p)) => !p.render_add(out),
+            None => false,
+        };
+        if done {
+            self.current = None;
+        }
+    }
+}
+
+// ===========================================================================
+// Device output (cpal) — graceful; never load-bearing for play
+// ===========================================================================
+
+/// A live cpal output stream pulling mono samples from a shared [`AudioEngine`]. Held
+/// by the host; dropping it stops the stream. Construction NEVER fails the game — when
+/// no audio host/device is available it returns an engine handle with no stream, and
+/// the game runs in silence.
+pub struct AudioDevice {
+    engine: Arc<Mutex<AudioEngine>>,
+    // The live stream; `None` when no device could be opened (silent, still playable).
+    _stream: Option<cpal::Stream>,
+}
+
+impl AudioDevice {
+    /// Open the default output device and start pulling from a fresh engine seeded with
+    /// `raw` tracks. Any failure degrades to a silent, stream-less handle.
+    pub fn open(raw: HashMap<i32, Vec<u8>>) -> AudioDevice {
+        let engine = Arc::new(Mutex::new(AudioEngine::with_tracks(raw)));
+        let stream = Self::try_open_stream(Arc::clone(&engine));
+        if stream.is_none() {
+            eprintln!("gothic-linux: no audio output device — running silent");
+        }
+        AudioDevice {
+            engine,
+            _stream: stream,
+        }
+    }
+
+    fn try_open_stream(engine: Arc<Mutex<AudioEngine>>) -> Option<cpal::Stream> {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        let host = cpal::default_host();
+        let device = host.default_output_device()?;
+        let config = device.default_output_config().ok()?;
+        let channels = config.channels() as usize;
+        // Resample cheaply from our fixed 44.1 kHz to the device rate by nearest-step.
+        let device_rate = config.sample_rate().0 as f64;
+        let ratio = SAMPLE_RATE as f64 / device_rate;
+        let err = |e| eprintln!("gothic-linux: audio stream error: {e}");
+        // A small mono scratch buffer refilled per callback.
+        let mut mono: Vec<f32> = Vec::new();
+        let mut frac: f64 = 0.0;
+        let engine_cb = Arc::clone(&engine);
+        let stream = device
+            .build_output_stream(
+                &config.config(),
+                move |data: &mut [f32], _| {
+                    let frames = data.len() / channels.max(1);
+                    let need = ((frames as f64) * ratio).ceil() as usize + 2;
+                    mono.resize(need, 0.0);
+                    if let Ok(mut e) = engine_cb.lock() {
+                        e.render(&mut mono);
+                    } else {
+                        mono.iter_mut().for_each(|s| *s = 0.0);
+                    }
+                    let mut src = frac;
+                    for frame in data.chunks_mut(channels.max(1)) {
+                        let idx = (src as usize).min(mono.len().saturating_sub(1));
+                        let v = mono[idx];
+                        for ch in frame.iter_mut() {
+                            *ch = v;
+                        }
+                        src += ratio;
+                    }
+                    frac = src - src.floor();
+                },
+                err,
+                None,
+            )
+            .ok()?;
+        stream.play().ok()?;
+        Some(stream)
+    }
+
+    /// The shared engine — the host feeds it [`HostAudioOp`]s each frame.
+    pub fn engine(&self) -> &Arc<Mutex<AudioEngine>> {
+        &self.engine
+    }
+}

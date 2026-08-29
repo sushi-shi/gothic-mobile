@@ -1,0 +1,67 @@
+# Route: ingame-menu -- reach the WALKABLE world through the full opening, then open
+# and navigate the in-game system menu (SOFT2), on both runtimes.
+#
+# This is the first route to drive the game past the opening cut-scene into live
+# gameplay: New Game -> the Ghost/Buthomar/Xardas narrative -> the tutorial choice,
+# where "It's all right, I'll get along alone!" (option 1) skips the tutorial and
+# enters the world directly. SOFT2 then opens the in-game menu (the world input's
+# menu-open action -> HG.set_menu_state + hud_overlay_active): Continue / Close /
+# Save game / Load manual save / Load autosave / Settings / Help. DOWN walks the
+# rows through the same menu model the main menu uses (navigate_down, the F[13]
+# highlight bar).
+#
+# The menu is a FULL-SCREEN opaque overlay (it clears to F[3] and repaints the whole
+# frame via paint_screen_chrome), so -- unlike the animated world behind it -- it is
+# a static page that compares pixel-for-pixel WITHOUT frame-stepping: the live world's
+# per-frame torch/idle animation is entirely hidden, and the menu content is fixed
+# (independent of the world state). The residual is the substituted LCDUI font,
+# tracked by the ratchet.
+#
+# Cost: about 50 s of emulator wall clock.
+
+# Boot both runtimes to the settled main menu (shared preamble).
+wait 8000 frames=3
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+wait 6000 frames=3
+
+# FIRE begins New Game; advance the 15 narrative lines to the tutorial choice PROMPT,
+# a 16th FIRE enters the choice list (option 0 highlighted).
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8
+
+# DOWN selects option 1 ("get along alone"); FIRE commits it -> the walkable world.
+tap DOWN 60 800 frames=2 settle_frames=6
+tap FIRE 60 1200 frames=2 settle_frames=10
+wait 2000 frames=10
+
+# SOFT2 opens the in-game system menu (Continue highlighted). On a FRESH game with
+# no saves the menu is FIVE rows -- Continue / Close / Save game / Settings / Help --
+# the Load rows are omitted (set_menu_entry emits type-4 fillers for the -1 save-slot
+# timestamps). The port used to wrongly show seven rows (a "Load manual save" /
+# "Load autosave" pair) because its save-slot timestamps defaulted to 0 not -1; this
+# route CAUGHT that divergence and it is fixed (G-38).
+tap SOFT2 60 800 frames=2 settle_frames=8
+shot menu-open layer=2d
+
+# DOWN twice walks the highlight to "Save game" (row 2 of 5).
+tap DOWN 60 800 frames=2 settle_frames=6
+tap DOWN 60 800 frames=2 settle_frames=6
+shot menu-save-row layer=2d
+
+# One more DOWN reaches "Settings" (row 3 of 5).
+tap DOWN 60 800 frames=2 settle_frames=6
+shot menu-settings-row layer=2d

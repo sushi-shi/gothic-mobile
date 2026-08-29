@@ -36,9 +36,21 @@ zip = { workspace = true }
 # 8-bit RGB). Same encoder the content importer already pins at the workspace.
 png = { workspace = true }
 
+# Content-hash the loaded JAR so the on-disk save file is keyed by the build's
+# payload (identity is the content hash — rulebook R2/R10), never by a filename
+# two different builds could share. The persistence layer (`persist`) is a HOST
+# concern: it reads/writes the transliteration's in-memory RMS state to disk, with
+# no disk I/O inside the sim.
+sha2 = { workspace = true }
+
 # Windowing + CPU framebuffer presentation (the `shell` module only).
 winit = { workspace = true }
 softbuffer = { workspace = true }
+
+# In-process audio output for the `audio` module: the host renders the sim's MMAPI
+# HostAudioOps (the seven MIDI tracks) to PCM and pushes them to the default device
+# (cpal -> libasound, provisioned by the flake). Graceful — a missing device is silent.
+cpal = { workspace = true }
 
 [[bin]]
 name = "gothic-linux"

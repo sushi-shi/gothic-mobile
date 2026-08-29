@@ -1,0 +1,34 @@
+# Route: help-menu -- open the main-menu HELP submenu and navigate its topic list on
+# both runtimes.
+#
+# From the settled main menu, DOWN twice highlights "Help"; FIRE opens the Help
+# submenu (menu_action -> set_menu_state), a topic list -- Gothic 3 - The beginning /
+# Game flow / Skills / Items / Fighting / Magic / Controls / Extended controls / back
+# -- built by the same menu model the main menu uses. DOWN walks the topics.
+#
+# A full-screen opaque menu (paint_screen_chrome clears + repaints the whole frame),
+# so -- like 05-ingame-menu -- it is static and compares pixel-for-pixel under
+# wall-clock pacing, reached WITHOUT a New Game (fast). It verifies the main-menu ->
+# submenu transition and the topic list register on both runtimes; the residual is
+# the substituted LCDUI font, tracked by the ratchet.
+#
+# Cost: about 20 s of emulator wall clock.
+
+# Boot both runtimes to the settled main menu (shared preamble).
+wait 8000 frames=3
+tap SOFT1 60 1000 frames=1 settle_frames=3 port=skip
+wait 6000 frames=3
+
+# DOWN twice highlights "Help" (row 2 of Start/Settings/Help/About/Quit).
+tap DOWN 60 800 frames=2 settle_frames=6
+tap DOWN 60 800 frames=2 settle_frames=6
+shot help-row layer=2d
+
+# FIRE opens the Help submenu; its first topic is highlighted.
+tap FIRE 60 1000 frames=2 settle_frames=10
+shot help-menu layer=2d
+
+# DOWN twice walks the topic highlight down the list.
+tap DOWN 60 800 frames=2 settle_frames=6
+tap DOWN 60 800 frames=2 settle_frames=6
+shot help-topic layer=2d

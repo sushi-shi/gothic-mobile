@@ -39,16 +39,28 @@ use gothic_me::canvas::KEY_FIRE;
 use gothic_me::graphics::Graphics;
 use gothic_me::{Canvas, CanvasEvent, Display, Font, Image};
 
+use gothic_game_xlat::campaign_save;
 use gothic_game_xlat::canvas::{load_master_data, main_loop_tick};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::input::{key_pressed, key_released};
+use gothic_game_xlat::rms::RmsRuntime;
 use gothic_game_xlat::shell_menu::set_menu_state;
 use gothic_game_xlat::shell_paint::load_palette;
 use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame};
 use gothic_game_xlat::world_paint;
 use gothic_game_xlat::Game;
 
+use crate::audio::AudioDevice;
 use crate::jar::{Jar, JarError};
+use crate::persist::{self, Persist};
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// The music track file numbers the game ships (`00.mid`..`06.mid`) — the seven MIDI
+/// songs the sim starts through MMAPI. The host loads these at boot so the audio engine
+/// can render whichever one a `HostAudioOp::Start` selects.
+const MUSIC_TRACKS: std::ops::RangeInclusive<i32> = 0..=6;
 
 /// The MIDP `Canvas`/game dimensions (the Russian-N70-class 240×320 the paint code
 /// and the crate's tests use).
@@ -131,28 +143,115 @@ pub struct GameHost {
     fb: Image,
     scene: Scene,
     clock: Box<dyn Clock>,
+    /// Disk persistence for the RMS (settings + save slots), keyed by the build.
+    /// `None` runs entirely in memory (the headless gate; the frame oracle capture;
+    /// a host with no data dir).
+    persist: Option<Persist>,
+    /// The raw `.mid` payloads (track file number → bytes) loaded at boot, so
+    /// [`GameHost::enable_audio`] can seed the engine without re-reading the JAR.
+    midi_tracks: HashMap<i32, Vec<u8>>,
+    /// The live audio output. `None` until [`GameHost::enable_audio`] (the window path
+    /// opts in); the headless gate and the frame-oracle capture stay silent.
+    audio: Option<AudioDevice>,
 }
 
 impl GameHost {
     /// Construct the game from a real `_originals` JAR and boot it to `scene`, using
-    /// the production wall clock. See [`GameHost::with_clock`].
-    pub fn new(jar_path: &std::path::Path, scene: Scene) -> Result<GameHost, HostError> {
-        GameHost::with_clock(jar_path, scene, Box::new(WallClock))
+    /// the production wall clock, PERSISTING the RMS (settings + save slots) to the
+    /// per-user data directory keyed by the build. When no data directory is available
+    /// the host runs in memory (still fully playable — saves just won't outlive the
+    /// process). See [`GameHost::with_clock`] (in-memory) and
+    /// [`GameHost::with_clock_persistent`] (explicit directory).
+    pub fn new(jar_path: &Path, scene: Scene) -> Result<GameHost, HostError> {
+        let mut host = match persist::data_dir() {
+            Some(dir) => {
+                GameHost::with_clock_persistent(jar_path, scene, Box::new(WallClock), &dir)?
+            }
+            None => GameHost::with_clock(jar_path, scene, Box::new(WallClock))?,
+        };
+        // The real session gets sound: open the audio device and render the sim's music
+        // ops. Graceful — a missing device is silent, never a failure.
+        host.enable_audio();
+        Ok(host)
     }
 
-    /// Construct the game with an explicit [`Clock`] (a `WallClock` for the window; a
-    /// controllable `VirtualClock` for the deterministic smoke). Boots to the main
-    /// menu, paints the initial frame so [`GameHost::frame`] is valid before the first
-    /// [`GameHost::tick`], then — for [`Scene::Ingame`] — drives the real New Game
-    /// through the input controller until the loop enters the in-world state.
+    /// Open the audio output device and start rendering the sim's [`HostAudioOp`]s (the
+    /// MIDI music the `HG` sound engine drives). Idempotent; a no-op with no tracks. The
+    /// device degrades to silence when no output is available, so the game stays fully
+    /// playable. Left OFF by the headless smoke and the frame-oracle capture (they use
+    /// [`GameHost::with_clock`], which never calls this) so those stay deterministic and
+    /// touch no device.
+    pub fn enable_audio(&mut self) {
+        if self.audio.is_none() {
+            self.audio = Some(AudioDevice::open(self.midi_tracks.clone()));
+        }
+    }
+
+    /// Construct the game with an explicit [`Clock`], running the RMS entirely IN
+    /// MEMORY (no disk persistence). Used by the headless R3 smoke and the frame
+    /// oracle capture, which must not touch the user's data directory. See
+    /// [`GameHost::build`] for the boot sequence.
     pub fn with_clock(
-        jar_path: &std::path::Path,
+        jar_path: &Path,
         scene: Scene,
         clock: Box<dyn Clock>,
     ) -> Result<GameHost, HostError> {
+        GameHost::build(jar_path, scene, clock, None)
+    }
+
+    /// Construct the game with an explicit [`Clock`], persisting the RMS to a file
+    /// under `data_dir` keyed by the build's content hash. The persisted RMS is
+    /// restored BEFORE the boot's settings read, so a save made in an earlier session
+    /// (or persisted settings) is visible; it is written back whenever the RMS changes
+    /// (a menu Save, a map-transition autosave, the first-boot settings write) and on
+    /// a clean drop.
+    pub fn with_clock_persistent(
+        jar_path: &Path,
+        scene: Scene,
+        clock: Box<dyn Clock>,
+        data_dir: &Path,
+    ) -> Result<GameHost, HostError> {
+        GameHost::build(jar_path, scene, clock, Some(data_dir.to_path_buf()))
+    }
+
+    /// The shared boot. Opens the JAR, restores any persisted RMS (when `data_dir` is
+    /// set), boots to the main menu, paints the initial frame so [`GameHost::frame`]
+    /// is valid before the first [`GameHost::tick`], then — for [`Scene::Ingame`] —
+    /// drives the real New Game through the input controller until the loop enters the
+    /// in-world state.
+    fn build(
+        jar_path: &Path,
+        scene: Scene,
+        clock: Box<dyn Clock>,
+        data_dir: Option<PathBuf>,
+    ) -> Result<GameHost, HostError> {
         let mut jar = Jar::open(jar_path)?;
-        let mut game = boot_shared(&mut jar)?;
+
+        // Set up persistence and restore any on-disk RMS BEFORE booting, so the boot's
+        // settings read (`load_context_register`, RMS slot 0) sees persisted state and
+        // earlier saves are already present. A malformed file restores nothing (R10).
+        let (persist, restored) = match data_dir {
+            Some(dir) => {
+                let path = persist::rms_path(&dir, jar_path)
+                    .map_err(|e| HostError::Jar(JarError::Io(e)))?;
+                let (handle, restored) = Persist::load(path);
+                (Some(handle), restored)
+            }
+            None => (None, None),
+        };
+
+        let mut game = boot_shared(&mut jar, restored)?;
         boot_menu(&mut game, &mut jar)?;
+
+        // Load the seven MIDI music payloads (a missing one is simply skipped — the
+        // track then plays nothing). Cheap: seven small files. Kept for a later
+        // `enable_audio` so the engine need not re-open the JAR.
+        let mut midi_tracks = HashMap::new();
+        for track in MUSIC_TRACKS {
+            if let Ok(bytes) = jar.member_i8(&format!("{track:02}.mid")) {
+                midi_tracks.insert(track, bytes.into_iter().map(|b| b as u8).collect());
+            }
+        }
 
         // Show the canvas: becoming current owes the first paint (R9), which the
         // construction-time pump services into the framebuffer.
@@ -166,8 +265,14 @@ impl GameHost {
             fb: Image::create_mutable(W, H),
             scene,
             clock,
+            persist,
+            midi_tracks,
+            audio: None,
         };
         host.pump(); // service the initial owed paint -> the menu frame 0
+                     // The first-boot settings write (RMS slot 0) may have populated the RMS;
+                     // persist it so a brand-new profile exists on disk from frame 0.
+        host.flush_persist();
 
         if scene == Scene::Ingame {
             host.start_new_game()?; // drive the real New Game to the in-world state
@@ -202,11 +307,78 @@ impl GameHost {
 
         // One full frame through the single drive entry (input → world step → paint).
         self.drive();
+
+        // Mirror the RMS to disk if this tick changed it (a menu Save, a map-transition
+        // autosave, or the settings write). Change-detected, so a normal frame is free.
+        self.flush_persist();
+
+        // Feed this frame's audio operations (the sim's MMAPI Start/Stop/… on the one
+        // channel) to the output engine. Drained so the op log stays bounded; a no-op
+        // when audio is off (the ops simply accumulate for a short capture run).
+        self.drive_audio();
+    }
+
+    /// Hand the frame's [`HostAudioOp`]s to the audio engine (when audio is enabled),
+    /// draining the sim's op log so it stays bounded over a long session.
+    fn drive_audio(&mut self) {
+        if let Some(dev) = self.audio.as_ref() {
+            let ops = self.game.shell.media.drain_ops();
+            if !ops.is_empty() {
+                if let Ok(mut engine) = dev.engine().lock() {
+                    for op in &ops {
+                        engine.apply_op(op);
+                    }
+                }
+            }
+        }
     }
 
     /// The most recently painted framebuffer (ARGB `0xAARRGGBB`).
     pub fn frame(&self) -> &Image {
         &self.fb
+    }
+
+    /// Save the whole campaign into RMS slot `slot` through the sim's real save path
+    /// (`c.e`, [`campaign_save::save_game`]), then persist to disk immediately. Returns
+    /// whether the save committed. This is the host realization of the player choosing
+    /// Save — the same RMS the menu's in-game Save writes.
+    pub fn save_slot(&mut self, slot: i32) -> bool {
+        let ok = campaign_save::save_game(&mut self.game, slot, self.clock.as_ref());
+        self.flush_persist();
+        ok
+    }
+
+    /// Load the campaign from RMS slot `slot` through the sim's real load path (`c.d`,
+    /// [`campaign_save::load_game`]). Returns whether the restore completed (a missing
+    /// or malformed slot returns `false` without panicking — R10).
+    pub fn load_slot(&mut self, slot: i32) -> bool {
+        campaign_save::load_game(&mut self.game, slot)
+    }
+
+    /// Whether save slot `slot` currently has a stored record (the sim's `c.o`).
+    pub fn save_slot_exists(&mut self, slot: i32) -> bool {
+        campaign_save::save_slot_exists(&mut self.game, slot)
+    }
+
+    /// The campaign's whole player record (`c.w`): gold (`[46]`), world X/Y
+    /// (`[4]`/`[5]`), current map (`[11]`), HP (`[12]`), … — surfaced so a test can
+    /// assert a loaded campaign matches the one that was saved.
+    pub fn player_state(&self) -> &[i32] {
+        &self.game.canvas.player_state
+    }
+
+    /// Force the current RMS to disk if it changed since the last write (a no-op when
+    /// persistence is off or nothing changed). A persistence error is reported but
+    /// never fatal — the game stays fully playable without a writable data directory.
+    fn flush_persist(&mut self) {
+        if let Some(p) = self.persist.as_mut() {
+            if let Err(e) = p.flush(&self.game.shell.rms) {
+                eprintln!(
+                    "gothic-linux: could not persist saves to {}: {e}",
+                    p.path().display()
+                );
+            }
+        }
     }
 
     /// Which surface this host is presenting.
@@ -310,12 +482,29 @@ impl GameHost {
     }
 }
 
+impl Drop for GameHost {
+    /// A clean exit flushes any unpersisted RMS change — the last line of defense so a
+    /// save made just before quitting reaches disk even if no further tick ran.
+    fn drop(&mut self) {
+        self.flush_persist();
+    }
+}
+
 /// The boot every scene shares: class inits, the `/a`,`/i`,`/c` packs, the `d` map
 /// pack the New-Game load reads, master data, the sprite atlas, the palette, and the
-/// device metrics the paint code reads.
-fn boot_shared(jar: &mut Jar) -> Result<Game, HostError> {
+/// device metrics the paint code reads. `restored_rms` (when present) seeds
+/// `g.shell.rms` BEFORE the settings read, so a save from an earlier session and the
+/// persisted settings are visible.
+fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, HostError> {
     let mut game = Game::default();
     class_init_all(&mut game);
+
+    // Restore the persisted RMS (settings + save slots) BEFORE the settings read below,
+    // so a save from an earlier session is present and `load_context_register` reads the
+    // real persisted slot 0 rather than zeroing a fresh in-memory store.
+    if let Some(rms) = restored_rms {
+        game.shell.rms = rms;
+    }
 
     for member in ["a", "i", "c"] {
         let bytes = jar.member_i8(member)?;

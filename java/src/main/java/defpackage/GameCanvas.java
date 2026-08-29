@@ -86,11 +86,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:[[B} — the level placement blobs (spawn points and entity placement). */
     public static byte[][] placement_blobs;
 
-    /** {@code c.d:J} — the autosave (slot 3) timestamp. */
-    public static long save_time_slot3;
+    /**
+     * {@code c.d:J} — the autosave (slot 3) timestamp. {@code <clinit>} seeds it to
+     * {@code -1L} (bytecode {@code ldc2_w -1L; putstatic d:J}): a {@code >= 0} value
+     * means "a save exists" and reveals the in-game/load menus' load rows
+     * ({@link GameShell#set_menu_entry}). Omitting the sentinel (defaulting to 0)
+     * makes a fresh game read as having a save — frame oracle G-38.
+     */
+    public static long save_time_slot3 = -1L;
 
-    /** {@code c.a:J} — the manual-save timestamp. */
-    public static long save_time_slot2;
+    /** {@code c.a:J} — the manual-save timestamp; {@code <clinit>} seeds it to {@code -1L} (see {@link #save_time_slot3}). */
+    public static long save_time_slot2 = -1L;
 
     // -----------------------------------------------------------------------
     // The trigger byte-script interpreter's world (opcode dispatch surface).
