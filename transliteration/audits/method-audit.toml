@@ -13,9 +13,9 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 167
-semantic_reviewed_body_count = 167
-semantic_reviewed_helper_count = 0
+reviewed_body_count = 170
+semantic_reviewed_body_count = 170
+semantic_reviewed_helper_count = 1
 total_field_count = 282
 semantic_reviewed_field_count = 249
 reviewed_rust_only_count = 0
@@ -314,7 +314,7 @@ java_method = "c"
 java_descriptor = "(II)V"
 java_item = "build_level(int,int)"
 original_code_sha256 = "e68877438f5c06d0b9192bacada8050a32997b9bd5b8285e62cfe766e47114fc"
-java_ast_sha256 = "0b453ff4e5891139f50c48af73236b6eb24982577e06028da8caf8fba67fa9d8"
+java_ast_sha256 = "a4ff703e8945e733564947c389e2a38f03b7fc3b942452429990d9493faffd08"
 classification = "adapted"
 reason = "The level-build driver, reviewed call for call against the bytecode: the progress-percent stores (including the doubled 50/75 stores and the dead re-store of the switch operand, both kept in the canonical Java), the conditional render-grid allocation with every third cell's low short preset to -1 (exact & 0xFFFF0000 then | 0xFFFF pair), the c.V/c.K/c.n/c.T/c.j terrain builders, a.f/a.o entity build, the spawn/NPC/render/sim tail in exact order, the whole-grid occupancy staging over the ARRAY dims (b[0].length*2 x b.length*2, not a.r/a.F), the region-music switch on the level origin's high short (3|5->4, 4|6->5, 7->6, else 3), the Q=-1 and paused=false tail stores, and System.gc. The Rust splits the tail into finish_build_level (the seam call carries n2/n3); the still-collapsed builder callees (a.l, c.a(ZII), c.m/R/v/q, c.ad, a.b()V, a.p) are separate bodies — their CALLS are paired here, their bodies are documented no-op collapses pending their subsystems. This crosswalk surfaced G-6 (the ONE c.Q:I split into hud_action_id + pending_teleport, an R4 violation — merged) and G-7 (the c.r() step collapsed to a no-op while compute_conversation_region sat ported but orphaned — wired); System.gc is the documented D7 no-op."
 semantic_status = "crosswalked"
@@ -327,7 +327,7 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_level", ast_sha256 = "e69545c507f645112282380271097538b457ee459dd319aa04183bdc9ca0ad3b" },
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "dc95dde582c40dc3aa8dba2ae318a1a838e5fef78a1577af6ef28a39db90c50a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "356855a8a45fc5e9e5fc71c44fbda6dd593500013e643c9ee834d6d6d6694f5d" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
@@ -4055,4 +4055,83 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_entity_table", ast_sha256 = "7942058ca2291c55b1fae1ce37dadeacc46d25ff27bc9c11f628448aa2932814" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:append_entity_rows", ast_sha256 = "4a33ffe9a5beebda4ab5faaefe5039d26213e76c06dd32952b764b588b096b2d" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "p"
+java_descriptor = "()V"
+java_item = "build_container_stock()"
+original_code_sha256 = "7718b048807e096435ed42414de79e6bfc2b5c4b1b919c3009dafd739e62fada"
+java_ast_sha256 = "ae50b5035d120f0765ad8044034c460333153c7e4012d2ebe7eb1abdfd11b293"
+classification = "adapted"
+reason = "The merchant/chest stock builder (the a.p compensation retirement, batch 5), crosswalked against the bytecode: the once-only c.Q allocation (sized by the placement tally, which restarts as the slot cursor), then four consecutive slots per def-type-7/8 creature (col17 low takes the first; each slot seeded 0x0000FFFF by the retail four-store pattern): a type 7 rolls category-0 (def_e picks) and category-1 (def_p) stock, EVERY 7/8 rolls the def_r gold/consumable stock (rows gated on def_r[i][5] != 0 and the player's col-18 progress; the count roll 100..300 for a 7 else 5..10) into fresh placement_objects rows via free_instance_row, and a type 8 rolls category-2 (def_h). The bytecode INLINES the identical roll section three times; the canonical Java and the Rust both factor it into the stock_roll helper (its own crosswalked helper entry) - the def-pick bound, generate gate, hide/unlink, duplicate-merge, and prepend all live there."
+semantic_status = "crosswalked"
+java_node_count = 725
+rust_node_counts = [561, 38, 3]
+operation = [
+  { semantic = "the once-only Q alloc + cursor restart", java_node_ranges = [[0, 39]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }, { target = 2, start = 0, end = 2 }] },
+  { semantic = "the per-creature four-slot walk: the type gate, the col17 stamp, the q_seed slots (split fn), the three factored stock_roll calls, and the inline def_r stock section", java_node_ranges = [[40, 724]], rust_node_ranges = [{ target = 0, start = 40, end = 560 }, { target = 1, start = 0, end = 37 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_container_stock", ast_sha256 = "3e89b22789f345ed466bac5f3105fc6ea2c9d051092c1091a3b301465613142c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:q_seed", ast_sha256 = "09bd8280d11a1fd48e71ddc1f7489ae6b191d1b17022a72bee7424a9fafb09c6" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[helper]]
+java_class = "World"
+java_item = "stock_roll(int,int,int)"
+java_ast_sha256 = "7f678e85b86fa7f15162be1e5befe9ddc7880f21c4ccc8725f18ffeea9b7209b"
+reason = "The factored stock-roll section of build_container_stock - the bytecode inlines this body three times (category 0/def_e, 1/def_p, 2/def_h); one reviewed copy: the def-pick bound (the first affix-flagged row minus one), the 5..15 expected-count roll stamped into the slot high, and per pick the free_instance_row slot, the uniform def pick, the def[25] generate gate, apply_placement_category_def over the aliased entity row, the 0x10000 hide, the placed unlink, the duplicate-merge scan (same col4, both sides' cols 6/7 clear -> col4 = -1), and the linked-list prepend. The RNG draw order (expect, then per pick: pick then gate) matches the inlined originals."
+java_node_count = 378
+rust_node_counts = [449, 3]
+operation = [
+  { semantic = "the whole factored roll: the bound scan, the expected-count stamp, and the per-pick apply/hide/unlink/merge/prepend (MASK_HI bound)", java_node_ranges = [[0, 377]], rust_node_ranges = [{ target = 0, start = 0, end = 448 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:stock_roll", ast_sha256 = "6abd22f3d25fdf178d190f49b207488ec2a54c6a877629bff3cd8eb91fb9c37c" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "b"
+java_descriptor = "()V"
+java_item = "build_door_stock()"
+original_code_sha256 = "614d7935b2f05c6065725950c8b31482277d5ebae25e37c86bbf24aa86e9d807"
+java_ast_sha256 = "b201281f9d656912a7802df927187c7c02275ccf49b84022b1dd2431fdfb5e9d"
+classification = "adapted"
+reason = "The chest-door container sweep (a.b = jadx m47b; the second half of the container-compensation retirement), crosswalked against the bytecode: the shared once-only c.Q allocation, then for every exit row whose col-8 low byte is 4 or 8: the next slot into col-9 low, the head seeded -1, the door tile's spatial-grid chain swept for every item-category entity (col-3 flags 0x100/0x200/0x40/0x80/0x400/0x2000) - each hidden (0x10000), unlinked when placed, and prepended - and the collected count stamped into the slot high half. The Rust reads the chain next-pointer before mutating the row (the Java reads it from the aliased row after; the prepend rewrites col1 of the COLLECTED row only, so the value is identical)."
+semantic_status = "crosswalked"
+java_node_count = 424
+rust_node_counts = [466, 3]
+operation = [
+  { semantic = "the alloc + the per-door slot assignment, chain sweep, collect, and count stamp (MASK_HI bound)", java_node_ranges = [[0, 423]], rust_node_ranges = [{ target = 0, start = 0, end = 465 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_door_stock", ast_sha256 = "100394d7c3131155e312a67d716befec2f057f6c93cecd4c206033db815183fa" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([[I)I"
+java_item = "free_instance_row(int[][])"
+original_code_sha256 = "81cb24d8eea73c0078c8876ad2833090437282d8af6186183dcbfaf6ad0025c1"
+java_ast_sha256 = "b0d925634c730f0bb1247d13bbb4d00fbaba7780385ca5786b2bdc33878786ef"
+classification = "adapted"
+reason = "The free instance-row scan, crosswalked against the bytecode: the first row whose key col-4 is negative, else -1. Under R4 the placement tables ARE the instance tables (the +15 reserved rows carry col-4 = -1 from clear_placement_table)."
+semantic_status = "crosswalked"
+java_node_count = 28
+rust_node_counts = [22]
+operation = [
+  { semantic = "the scan + the -1 fall-through", java_node_ranges = [[0, 27]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:free_instance_row", ast_sha256 = "8c66de359986299abd1e75935eb73c16b7c66ad30b8920d130e4c4f2b2564508" },
 ]

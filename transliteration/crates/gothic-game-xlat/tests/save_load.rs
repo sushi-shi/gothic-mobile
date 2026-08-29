@@ -119,6 +119,10 @@ fn character_on_map71(jar: &Path) -> Game {
     g.world.tile_map = grid;
     alloc_entity_spatial_grid(&mut g);
     build_entity_table(&mut g);
+    // The retail build_level then stocks the containers (a.b/a.p, batch 5) —
+    // the pick probe indexes the built c.Q.
+    gothic_game_xlat::world::build_door_stock(&mut g);
+    gothic_game_xlat::world::build_container_stock(&mut g);
     g.canvas.player_state[11] = 71; // standing ON map 71
     g.canvas.game_state = 6;
     g

@@ -948,7 +948,7 @@ pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
 /// instance table whose key col-4 is free (`< 0`), else `-1`. Under R4 the placement
 /// tables ARE the instance tables (the `+15` spare rows [`crate::world::read_placement_category`]
 /// appends carry `col-4 == -1` from [`crate::world::clear_placement_table`]).
-fn free_instance_row(table: &[Vec<i32>]) -> i32 {
+pub(crate) fn free_instance_row(table: &[Vec<i32>]) -> i32 {
     for (i, row) in table.iter().enumerate() {
         if row[4] < 0 {
             return i as i32;

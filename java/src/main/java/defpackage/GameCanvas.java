@@ -1239,6 +1239,19 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.a:([[I)I} — {@code free_instance_row}: the first row of a runtime
+     * instance table whose key col-4 is free ({@code < 0}), else -1.
+     */
+    public static int free_instance_row(int[][] table) {
+        for (int i = 0; i < table.length; ++i) {
+            if (table[i][4] < 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * {@code c.a:([[I)V} — {@code clear_placement_table}: reset every row's id
      * columns 4 and 0 to -1 (the reserved tail included) — the seed the placement
      * parsers apply before writing rows.

@@ -126,9 +126,9 @@ public final class World {
         LevelLoadTask.PROGRESS_PERCENT = 88;
         GameCanvas.snap_camera_to_player();
         LevelLoadTask.PROGRESS_PERCENT = 90;
-        build_world_nav();
+        build_door_stock();
         LevelLoadTask.PROGRESS_PERCENT = 93;
-        build_world_paths();
+        build_container_stock();
         LevelLoadTask.PROGRESS_PERCENT = 95;
         GameCanvas.rebuild_occupancy_region(0, 0, tile_map[0].length * 2, tile_map.length * 2, true);
         LevelLoadTask.PROGRESS_PERCENT = 97;
@@ -1801,14 +1801,234 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.l:()V");
     }
 
-    /** {@code a.b:()V} — the world nav-graph builder (behavioral name, low). */
-    public static void build_world_nav() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:()V");
+    /**
+     * {@code a.b:()V} — {@code build_door_stock}: give every chest/container door
+     * (exit col-8 low byte 4 or 8) the next {@code container_contents} slot
+     * (col 9 low) and sweep its tile's spatial-grid chain, collecting every
+     * item-category entity into the container chain (hide, unlink when placed,
+     * prepend), stamping the count into the slot's high half.
+     */
+    public static void build_door_stock() {
+        if (GameCanvas.container_contents == null) {
+            GameCanvas.container_contents = new int[tally_c];
+            tally_c = 0;
+        }
+        for (int i = 0; i < GameCanvas.placement_exits.length; ++i) {
+            byte kind = (byte) (GameCanvas.placement_exits[i][8] & 0xFF);
+            if (kind != 4 && kind != 8) {
+                continue;
+            }
+            int[] door = GameCanvas.placement_exits[i];
+            door[9] = door[9] & 0xFFFF0000;
+            int[] door2 = GameCanvas.placement_exits[i];
+            door2[9] = door2[9] | (short) tally_c & 0xFFFF;
+            short slot = (short) (GameCanvas.placement_exits[i][9] & 0xFFFF);
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF0000;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] | 0xFFFF;
+            ++tally_c;
+            int walk =
+                    entity_spatial_grid[
+                            (short) ((GameCanvas.placement_exits[i][0] & 0xFFFF0000) >> 16)][
+                            (short) (GameCanvas.placement_exits[i][0] & 0xFFFF)];
+            int count = 0;
+            while (walk != -1) {
+                short next = (short) (entities[walk][1] & 0xFFFF);
+                if ((entities[walk][3] & 0x100) != 0
+                        || (entities[walk][3] & 0x200) != 0
+                        || (entities[walk][3] & 0x40) != 0
+                        || (entities[walk][3] & 0x80) != 0
+                        || (entities[walk][3] & 0x400) != 0
+                        || (entities[walk][3] & 0x2000) != 0) {
+                    int[] taken = entities[walk];
+                    taken[3] = taken[3] | 0x10000;
+                    if ((entities[walk][3] & 2) != 0) {
+                        unlink_entity(entities[walk]);
+                    }
+                    short at = (short) (GameCanvas.placement_exits[i][9] & 0xFFFF);
+                    short head = (short) (GameCanvas.container_contents[at] & 0xFFFF);
+                    int[] linked = entities[walk];
+                    linked[1] = linked[1] & 0xFFFF0000;
+                    int[] linked2 = entities[walk];
+                    linked2[1] = linked2[1] | head & 0xFFFF;
+                    GameCanvas.container_contents[at] =
+                            GameCanvas.container_contents[at] & 0xFFFF0000;
+                    GameCanvas.container_contents[at] =
+                            GameCanvas.container_contents[at] | (short) walk & 0xFFFF;
+                    ++count;
+                }
+                walk = next;
+            }
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF;
+            GameCanvas.container_contents[slot] =
+                    GameCanvas.container_contents[slot] | (short) count << 16 & 0xFFFF0000;
+        }
     }
 
-    /** {@code a.p:()V} — the world path builder (behavioral name, low). */
-    public static void build_world_paths() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.p:()V");
+    /**
+     * {@code a.p:()V} — {@code build_container_stock}: allocate the one
+     * {@code container_contents} table (sized by the placement tally, which then
+     * restarts as the slot cursor) and give every merchant/chest creature (def
+     * type 7/8) its four consecutive slots — a type 7 rolls category-0 (def_e
+     * picks) and category-1 (def_p) stock, every 7/8 rolls the def_r
+     * gold/consumable stock into fresh {@code placement_objects} rows, and a
+     * type 8 rolls category-2 (def_h) stock.
+     */
+    public static void build_container_stock() {
+        if (GameCanvas.container_contents == null) {
+            GameCanvas.container_contents = new int[tally_c];
+            tally_c = 0;
+        }
+        for (int i = 0; i < GameCanvas.npc_entities.length; ++i) {
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] != 7
+                    && GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] != 8) {
+                continue;
+            }
+            int[] holder = GameCanvas.npc_entities[i];
+            holder[17] = holder[17] & 0xFFFF0000;
+            int[] holder2 = GameCanvas.npc_entities[i];
+            holder2[17] = holder2[17] | (short) tally_c & 0xFFFF;
+            short slot = (short) (GameCanvas.npc_entities[i][17] & 0xFFFF);
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF0000;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] | 0xFFFF;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] | 0;
+            ++tally_c;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7) {
+                stock_roll(slot, GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][25], 0);
+            }
+            int slot_b = slot + 1;
+            GameCanvas.container_contents[slot_b] =
+                    GameCanvas.container_contents[slot_b] & 0xFFFF0000;
+            GameCanvas.container_contents[slot_b] = GameCanvas.container_contents[slot_b] | 0xFFFF;
+            GameCanvas.container_contents[slot_b] = GameCanvas.container_contents[slot_b] & 0xFFFF;
+            GameCanvas.container_contents[slot_b] = GameCanvas.container_contents[slot_b] | 0;
+            ++tally_c;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7) {
+                stock_roll(slot_b, GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][25], 1);
+            }
+            int slot_c = slot_b + 1;
+            GameCanvas.container_contents[slot_c] =
+                    GameCanvas.container_contents[slot_c] & 0xFFFF0000;
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] | 0xFFFF;
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] & 0xFFFF;
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] | 0;
+            ++tally_c;
+            int from = 3;
+            int to = GameCanvas.def_r.length - 1;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7) {
+                from = 1;
+                to = 2;
+            }
+            int expect = GameShell.random_in_range(5, 15);
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] & 0xFFFF;
+            GameCanvas.container_contents[slot_c] =
+                    GameCanvas.container_contents[slot_c] | (short) expect << 16 & 0xFFFF0000;
+            for (int r = from; r <= to; ++r) {
+                int free;
+                if (GameCanvas.def_r[r][5] == 0
+                        || GameCanvas.player_state[18] < GameCanvas.def_r[r][5]
+                        || (free = GameCanvas.free_instance_row(GameCanvas.placement_objects)) < 0) {
+                    continue;
+                }
+                short who = (short) (GameCanvas.placement_objects[free][2] & 0xFFFF);
+                GameCanvas.placement_objects[free][4] = r;
+                GameCanvas.placement_objects[free][6] =
+                        GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7
+                                ? GameShell.random_in_range(100, 300)
+                                : GameShell.random_in_range(5, 10);
+                int[] taken = entities[who];
+                taken[3] = taken[3] | 0x10000;
+                if ((entities[who][3] & 2) != 0) {
+                    unlink_entity(entities[who]);
+                }
+                short head = (short) (GameCanvas.container_contents[slot_c] & 0xFFFF);
+                int[] linked = entities[who];
+                linked[1] = linked[1] & 0xFFFF0000;
+                int[] linked2 = entities[who];
+                linked2[1] = linked2[1] | head & 0xFFFF;
+                GameCanvas.container_contents[slot_c] =
+                        GameCanvas.container_contents[slot_c] & 0xFFFF0000;
+                GameCanvas.container_contents[slot_c] =
+                        GameCanvas.container_contents[slot_c] | who & 0xFFFF;
+            }
+            int slot_d = slot_c + 1;
+            GameCanvas.container_contents[slot_d] =
+                    GameCanvas.container_contents[slot_d] & 0xFFFF0000;
+            GameCanvas.container_contents[slot_d] = GameCanvas.container_contents[slot_d] | 0xFFFF;
+            GameCanvas.container_contents[slot_d] = GameCanvas.container_contents[slot_d] & 0xFFFF;
+            GameCanvas.container_contents[slot_d] = GameCanvas.container_contents[slot_d] | 0;
+            ++tally_c;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 8) {
+                stock_roll(slot_d, GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][25], 2);
+            }
+        }
+    }
+
+    /**
+     * The shared stock-roll section of {@code build_container_stock} (the original
+     * inlines it three times; the canonical factors the identical body — the
+     * crosswalk records the inline). Rolls 5..15 picks from the category table
+     * into container slot {@code slot}: the def pick is uniform below the first
+     * affix-flagged def row minus one, {@code chance} gates the generate roll,
+     * each pick is def-applied, hidden, unlinked when placed, duplicate-merged
+     * against the chain, else prepended.
+     */
+    private static void stock_roll(int slot, int chance, int category) {
+        int[][] defs =
+                category == 0 ? GameCanvas.def_e : category == 1 ? GameCanvas.def_p : GameCanvas.def_h;
+        int[][] table =
+                category == 0
+                        ? GameCanvas.placement_category_0
+                        : category == 1 ? GameCanvas.placement_category_1 : GameCanvas.placement_category_2;
+        int bound = defs.length;
+        for (int i = 0; i < defs.length; ++i) {
+            if ((defs[i][3] & 1) != 0) {
+                bound = i - 1;
+                break;
+            }
+        }
+        int expect = GameShell.random_in_range(5, 15);
+        GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF;
+        GameCanvas.container_contents[slot] =
+                GameCanvas.container_contents[slot] | (short) expect << 16 & 0xFFFF0000;
+        for (int i = 0; i < expect; ++i) {
+            int free = GameCanvas.free_instance_row(table);
+            if (free < 0) {
+                continue;
+            }
+            int pick = GameShell.random_below(bound);
+            boolean flagged = GameShell.random_below(100) < chance;
+            short who = (short) (table[free][2] & 0xFFFF);
+            apply_placement_category_def(pick, flagged, entities[who]);
+            int[] taken = entities[who];
+            taken[3] = taken[3] | 0x10000;
+            if ((entities[who][3] & 2) != 0) {
+                unlink_entity(entities[who]);
+            }
+            short head = (short) (GameCanvas.container_contents[slot] & 0xFFFF);
+            boolean merged = false;
+            for (short at = head; at != -1; at = (short) (entities[at][1] & 0xFFFF)) {
+                if (entities[at][4] == entities[who][4]
+                        && entities[at][6] == -1
+                        && entities[at][7] == -1
+                        && entities[who][6] == -1
+                        && entities[who][7] == -1) {
+                    entities[who][4] = -1;
+                    merged = true;
+                    break;
+                }
+            }
+            if (merged) {
+                continue;
+            }
+            int[] linked = entities[who];
+            linked[1] = linked[1] & 0xFFFF0000;
+            int[] linked2 = entities[who];
+            linked2[1] = linked2[1] | head & 0xFFFF;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF0000;
+            GameCanvas.container_contents[slot] =
+                    GameCanvas.container_contents[slot] | who & 0xFFFF;
+        }
     }
 
     /** {@code a.a:([I)V} — {@code link_entity}: link an entity row into the live world. */

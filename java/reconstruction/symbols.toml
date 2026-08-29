@@ -1351,6 +1351,18 @@ semantic = "tally_c"
 evidence = "jadx a.c int: a placement tally zeroed by read_map_section (the c counter)."
 confidence = "high"
 [[classes.a.method]]
+obf = "p"
+descriptor = "()V"
+semantic = "build_container_stock"
+evidence = "jadx a.p(): allocates c.Q (sized by the placement tally c, then restarted as the slot cursor) and gives every def-type-7/8 creature four consecutive container slots (col17 low = the first): a type 7 rolls 5..15 category-0 picks below the first affix-flagged def_e row and 5..15 category-1/def_p picks, every 7/8 rolls the def_r gold/consumable stock into fresh placement_objects rows gated on c.w[18], and a type 8 rolls category-2/def_h; each pick is def-applied, hidden 0x10000, unlinked when placed, duplicate-merged, else prepended into the slot chain."
+confidence = "high"
+[[classes.a.method]]
+obf = "b"
+descriptor = "()V"
+semantic = "build_door_stock"
+evidence = "jadx a.m47b(): for every exit row whose col-8 low byte is 4 or 8 (chest/container doors) assigns the next c.Q slot into col-9 low and sweeps the door tile's spatial-grid chain, collecting every item-category entity (col-3 flags 0x100/0x200/0x40/0x80/0x400/0x2000) into the container chain and stamping the count into the slot high half."
+confidence = "high"
+[[classes.a.method]]
 obf = "a"
 descriptor = "(IIII)V"
 semantic = "write_node_parent"

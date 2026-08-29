@@ -2033,15 +2033,10 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
             // (`Q[i4] hi > 0`).
             if row[13] & 2 != 0 {
                 let i4 = (row[17] & 0xFFFF) as i16 as i32;
-                // RECORDED COMPENSATION: the container-stock builder (`a.p`) is
-                // unported, so a live world may carry an UNBUILT (empty) `c.Q`;
-                // retail always builds it before any probe. An unbuilt table reads
-                // as "no contents" — a built one is indexed exactly as retail.
-                let i5 = if g.canvas.container_contents.is_empty() {
-                    0
-                } else {
-                    ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32
-                };
+                // COMPENSATION RETIRED (batch 5): `build_container_stock` (`a.p`)
+                // is ported and runs in build_level, so a live world carries the
+                // built `c.Q` — indexed exactly as retail.
+                let i5 = ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32;
                 if i5 > 0 {
                     g.canvas.interaction_target_id = idx;
                     g.canvas.pick_object_kind = 7;
@@ -2065,14 +2060,10 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
                     // panicking on the null-model empty slice). The chest-door pick asks
                     // for the door's container slot base.
                     let i5 = crate::canvas::resolve_container_slot_base(g, idx, None);
-                    // RECORDED COMPENSATION: an unbuilt `c.Q` (the unported `a.p`
-                    // stock builder) reads as "no contents" — see the creature
-                    // container above.
-                    let hi = if g.canvas.container_contents.is_empty() {
-                        0
-                    } else {
-                        ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32
-                    };
+                    // COMPENSATION RETIRED (batch 5): `build_door_stock` (`a.b`)
+                    // fills the door slots in build_level; `c.Q` is the built table.
+                    let hi =
+                        ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32;
                     if hi == 0 {
                         idx = (row[1] & 0xFFFF) as i16 as i32; // 839: next
                         continue;
@@ -4503,9 +4494,9 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 88;
     center_camera(g); // c.ad()
     g.level_load_task.progress_percent = 90;
-    build_world_nav(g); // a.m47b()
+    build_door_stock(g); // a.b() = m47b — the chest-door container sweep
     g.level_load_task.progress_percent = 93;
-    build_world_paths(g); // a.p()
+    build_container_stock(g); // a.p() — the merchant/chest stock rolls
     g.level_load_task.progress_percent = 95;
     // c.a(0, 0, b[0].length * 2, b.length * 2, true) — the terrain/occupancy staging
     // over the WHOLE cell grid (the array dims, not a.r/a.F, faithfully).
@@ -4606,10 +4597,255 @@ fn build_scripts(_g: &mut Game) {}
 /// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
 /// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
 fn center_camera(_g: &mut Game) {}
-/// `a.m47b:()V` — world nav-graph build. Collapsed (unmodeled nav).
-fn build_world_nav(_g: &mut Game) {}
-/// `a.p:()V` — world path/region build. Collapsed (unmodeled).
-fn build_world_paths(_g: &mut Game) {}
+/// Seed one `c.Q` container slot to `0x0000FFFF` (head -1, count 0) — the retail
+/// four-store pattern nets to this single value.
+fn q_seed(g: &mut Game, slot: usize) {
+    g.canvas.container_contents[slot] &= MASK_HI;
+    g.canvas.container_contents[slot] |= 0xFFFF;
+    g.canvas.container_contents[slot] &= 0xFFFF;
+    g.canvas.container_contents[slot] |= 0;
+}
+
+/// One `build_container_stock` roll section: fill container slot `slot` with
+/// `HG.b(5, 15)` picks from the category table `cat` (0 -> `c.i`+`def_e`,
+/// 1 -> `c.n`+`def_p`, 2 -> `c.f121y`+`def_h`): the def pick is uniform below the
+/// first affix-flagged def (col3 & 1) minus one; `def25` gates the generate roll
+/// (`HG.e(100) < def[25]`); each materialized row is def-applied
+/// ([`apply_placement_category_def`]), hidden (0x10000), unlinked when placed
+/// (col3 & 2), duplicate-merged against the chain (same col4 and both sides'
+/// cols 6/7 clear -> col4 = -1), else PREPENDED (col1 low = the old head; the
+/// slot head low = this entity index). The slot's high half takes the expected
+/// count roll up front.
+fn stock_roll(g: &mut Game, slot: usize, def25: i32, cat: u8) {
+    // n5 = the pick bound: the first (col3 & 1) def row minus 1, else the length.
+    let bound = {
+        let table = match cat {
+            0 => &g.canvas.def_e,
+            1 => &g.canvas.def_p,
+            _ => &g.canvas.def_h,
+        };
+        let mut n5 = table.len() as i32;
+        for (i, r) in table.iter().enumerate() {
+            if (r[3] & 1) != 0 {
+                n5 = i as i32 - 1;
+                break;
+            }
+        }
+        n5
+    };
+    let ib = random_in_range(g, 5, 15);
+    g.canvas.container_contents[slot] &= 0xFFFF;
+    g.canvas.container_contents[slot] |= (ib as i16 as i32).wrapping_shl(16) & MASK_HI;
+    for _ in 0..ib {
+        let ia = crate::canvas::free_instance_row(match cat {
+            0 => &g.canvas.placement_category_0,
+            1 => &g.canvas.placement_category_1,
+            _ => &g.canvas.placement_category_2,
+        });
+        if ia < 0 {
+            continue;
+        }
+        let pick = crate::shell_random::random_below(g, bound);
+        let flagged = crate::shell_random::random_below(g, 100) < def25;
+        let s3 = {
+            let table = match cat {
+                0 => &g.canvas.placement_category_0,
+                1 => &g.canvas.placement_category_1,
+                _ => &g.canvas.placement_category_2,
+            };
+            (table[ia as usize][2] & 0xFFFF) as i16 as i32
+        };
+        let er = g.world.entities[s3 as usize];
+        // a(iE, z, d[s3]) — take/apply/replace around the shared-borrow helpers.
+        let mut row = std::mem::take(entity_row_mut(g, er));
+        apply_placement_category_def(g, pick, flagged, &mut row);
+        row[3] |= 65536; // hidden while stocked
+        let placed = (row[3] & 2) != 0;
+        *entity_row_mut(g, er) = row;
+        if placed {
+            unlink_entity(g, er); // a.m34b(d[s3])
+        }
+        // The duplicate-merge scan over the chain.
+        let s4 = (g.canvas.container_contents[slot] & 0xFFFF) as i16 as i32;
+        let (c4, c6, c7) = {
+            let r = entity_row(g, er);
+            (r[4], r[6], r[7])
+        };
+        let mut merged = false;
+        let mut s5 = s4;
+        while s5 != -1 {
+            let n = entity_row(g, g.world.entities[s5 as usize]);
+            if n[4] == c4 && n[6] == -1 && n[7] == -1 && c6 == -1 && c7 == -1 {
+                merged = true;
+                break;
+            }
+            s5 = (n[1] & 0xFFFF) as i16 as i32;
+        }
+        if merged {
+            entity_row_mut(g, er)[4] = -1;
+            continue;
+        }
+        // The prepend: col1 low = the old head; the slot head low = this index.
+        {
+            let r = entity_row_mut(g, er);
+            r[1] &= MASK_HI;
+            r[1] |= s4 & 0xFFFF;
+        }
+        g.canvas.container_contents[slot] &= MASK_HI;
+        g.canvas.container_contents[slot] |= (s3 as i16 as i32) & 0xFFFF;
+    }
+}
+
+/// `a.b:()V` (jadx `m47b`) — `build_door_stock` (batch 5; retires the container
+/// compensations with [`build_container_stock`]): for every chest/container door
+/// (an exit row whose col-8 low byte is 4 or 8) assign the next `c.Q` slot into
+/// its col-9 low, seed the head -1, then sweep the door tile's spatial-grid chain
+/// collecting every item-ish entity (col-3 flags 0x100/0x200/0x40/0x80/0x400/
+/// 0x2000) into the container: hide (0x10000), unlink when placed, prepend, and
+/// finally stamp the collected count into the slot's high half.
+pub fn build_door_stock(g: &mut Game) {
+    if g.canvas.container_contents.is_empty() {
+        g.canvas.container_contents = vec![0i32; g.world.tally_c.max(0) as usize];
+        g.world.tally_c = 0;
+    }
+    for i2 in 0..g.canvas.placement_exits.len() {
+        let b2 = (g.canvas.placement_exits[i2][8] & 0xFF) as i8 as i32;
+        if b2 != 4 && b2 != 8 {
+            continue;
+        }
+        g.canvas.placement_exits[i2][9] &= MASK_HI;
+        g.canvas.placement_exits[i2][9] |= (g.world.tally_c as i16 as i32) & 0xFFFF;
+        let s2 = (g.canvas.placement_exits[i2][9] & 0xFFFF) as i16 as i32 as usize;
+        g.canvas.container_contents[s2] &= MASK_HI;
+        g.canvas.container_contents[s2] |= 0xFFFF;
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        let tx = (g.canvas.placement_exits[i2][0] & 0xFFFF) as i16 as i32;
+        let ty = ((g.canvas.placement_exits[i2][0] & MASK_HI) >> 16) as i16 as i32;
+        let mut i3 = g.world.entity_spatial_grid[ty as usize][tx as usize];
+        let mut i4 = 0i32;
+        while i3 != -1 {
+            let next = {
+                let r = entity_row(g, g.world.entities[i3 as usize]);
+                (r[1] & 0xFFFF) as i16 as i32
+            };
+            let flags = entity_row(g, g.world.entities[i3 as usize])[3];
+            if (flags & 0x100) != 0
+                || (flags & 0x200) != 0
+                || (flags & 0x40) != 0
+                || (flags & 0x80) != 0
+                || (flags & 0x400) != 0
+                || (flags & 0x2000) != 0
+            {
+                let er = g.world.entities[i3 as usize];
+                entity_row_mut(g, er)[3] |= 65536;
+                if entity_row(g, er)[3] & 2 != 0 {
+                    unlink_entity(g, er);
+                }
+                let s4 = (g.canvas.placement_exits[i2][9] & 0xFFFF) as i16 as i32 as usize;
+                let s5 = (g.canvas.container_contents[s4] & 0xFFFF) as i16 as i32;
+                {
+                    let r = entity_row_mut(g, er);
+                    r[1] &= MASK_HI;
+                    r[1] |= s5 & 0xFFFF;
+                }
+                g.canvas.container_contents[s4] &= MASK_HI;
+                g.canvas.container_contents[s4] |= (i3 as i16 as i32) & 0xFFFF;
+                i4 += 1;
+            }
+            i3 = next;
+        }
+        g.canvas.container_contents[s2] &= 0xFFFF;
+        g.canvas.container_contents[s2] |= (i4 as i16 as i32).wrapping_shl(16) & MASK_HI;
+    }
+}
+
+/// `a.p:()V` — `build_container_stock` (batch 5; the a.p stock builder): allocate
+/// the ONE `c.Q` container-contents table (sized by the placement tally `c`,
+/// which then restarts as the slot cursor) once, then give every merchant/chest
+/// creature (def type 7/8) its FOUR consecutive slots — col-17 low takes the
+/// first: a type-7 rolls category-0 (def_e picks) and category-1 (def_p) stock,
+/// EVERY 7/8 rolls the def_r gold/consumable stock into fresh
+/// `placement_objects` rows (rows gated on `def_r[i][5] != 0` and the player's
+/// col-18 progress; type 7 counts 100..300 else 5..10), and a type-8 rolls
+/// category-2 (def_h) stock.
+pub fn build_container_stock(g: &mut Game) {
+    if g.canvas.container_contents.is_empty() {
+        g.canvas.container_contents = vec![0i32; g.world.tally_c.max(0) as usize];
+        g.world.tally_c = 0;
+    }
+    for i2 in 0..g.canvas.npc_entities.len() {
+        let (d27, def25) = {
+            let d = g.canvas.npc_entities[i2][11] as usize;
+            (g.canvas.npc_defs[d][27], g.canvas.npc_defs[d][25])
+        };
+        if d27 != 7 && d27 != 8 {
+            continue;
+        }
+        g.canvas.npc_entities[i2][17] &= MASK_HI;
+        g.canvas.npc_entities[i2][17] |= (g.world.tally_c as i16 as i32) & 0xFFFF;
+        let s2 = (g.canvas.npc_entities[i2][17] & 0xFFFF) as i16 as i32 as usize;
+        q_seed(g, s2);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        if d27 == 7 {
+            stock_roll(g, s2, def25, 0);
+        }
+        let i6 = s2 + 1;
+        q_seed(g, i6);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        if d27 == 7 {
+            stock_roll(g, i6, def25, 1);
+        }
+        let i10 = i6 + 1;
+        q_seed(g, i10);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        // The def_r stock section (every type 7/8).
+        let mut i11 = 3i32;
+        let mut len3 = g.canvas.def_r.len() as i32 - 1;
+        if d27 == 7 {
+            i11 = 1;
+            len3 = 2;
+        }
+        let ib3 = random_in_range(g, 5, 15);
+        g.canvas.container_contents[i10] &= 0xFFFF;
+        g.canvas.container_contents[i10] |= (ib3 as i16 as i32).wrapping_shl(16) & MASK_HI;
+        let mut i12 = i11;
+        while i12 <= len3 {
+            let gate = g.canvas.def_r[i12 as usize][5];
+            if gate != 0 && g.canvas.player_state[18] >= gate {
+                let ia = crate::canvas::free_instance_row(&g.canvas.placement_objects);
+                if ia >= 0 {
+                    let s9 = (g.canvas.placement_objects[ia as usize][2] & 0xFFFF) as i16 as i32;
+                    g.canvas.placement_objects[ia as usize][4] = i12;
+                    g.canvas.placement_objects[ia as usize][6] = if d27 == 7 {
+                        random_in_range(g, 100, 300)
+                    } else {
+                        random_in_range(g, 5, 10)
+                    };
+                    let er = g.world.entities[s9 as usize];
+                    entity_row_mut(g, er)[3] |= 65536;
+                    if entity_row(g, er)[3] & 2 != 0 {
+                        unlink_entity(g, er);
+                    }
+                    let s10 = (g.canvas.container_contents[i10] & 0xFFFF) as i16 as i32;
+                    {
+                        let r = entity_row_mut(g, er);
+                        r[1] &= MASK_HI;
+                        r[1] |= s10 & 0xFFFF;
+                    }
+                    g.canvas.container_contents[i10] &= MASK_HI;
+                    g.canvas.container_contents[i10] |= (s9 as i16 as i32) & 0xFFFF;
+                }
+            }
+            i12 += 1;
+        }
+        let i13 = i10 + 1;
+        q_seed(g, i13);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        if d27 == 8 {
+            stock_roll(g, i13, def25, 2);
+        }
+    }
+}
 /// `c.a:(IIIIZ)V` — `rebuild_occupancy_region`, the `build_level` TERRAIN staging
 /// (increment 40-B, retiring the D29 `build_render_grid` no-op). Over the half-tile
 /// cell window `[i2, i4) × [i3, i5)` of the ONE `c.S` occupancy/render grid
