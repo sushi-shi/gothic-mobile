@@ -2856,9 +2856,167 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         reset_key_release_state();
     }
 
-    /** {@code c.i:(I)Z} — {@code pick_up_object}. NOT YET RECOVERED. */
+    /**
+     * {@code c.c:(I[I)Z} — {@code add_inventory_item}: move the world item row
+     * {@code item} into inventory category {@code category}. Clears the row's
+     * 0x100000 consumed flag; gold (category 2, def 0) routes through
+     * {@code add_gold}; a category-2 stackable merges into the matching def's
+     * count; otherwise the first free slot (col 4 == -1) takes a full copy of
+     * the live row (the unlink above already cleared its link bit) with cols
+     * 2/1/0 reset. Every success unlinks a placed row, fires trigger 3 (the
+     * master index) else trigger 11 (the def id), maintains the {@code
+     * player_state[53]} potion counters (category-2 defs 1/2), re-binds any
+     * unbound quickslot stored for this (category, def), voids the source
+     * ({@code item[4] = -1}) and plays sound 10. A full inventory returns
+     * false with the row untouched beyond the flag clear.
+     */
+    public static boolean add_inventory_item(int category, int[] item) {
+        int[][] slots = inventory[category];
+        item[3] = item[3] & ~0x100000;
+        if (category == 2 && item[4] == 0) {
+            // Gold.
+            add_gold(item[6]);
+            if ((item[3] & 2) != 0) {
+                World.unlink_entity(item);
+            }
+            if (!dispatch_trigger(
+                    3, category, (short) ((item[2] & 0xFFFF0000) >> 16), 0, 0, false)) {
+                dispatch_trigger(11, category, item[4], 0, 0, false);
+            }
+            item[4] = -1;
+            GameShell.request_sound(10);
+            return true;
+        }
+        if (category == 2) {
+            // The stack merge on a matching def.
+            for (int slot = 0; slot < slots.length; ++slot) {
+                if (slots[slot][4] != item[4]) continue;
+                if (item[6] > 0) {
+                    slots[slot][6] = slots[slot][6] + item[6];
+                } else {
+                    slots[slot][6] = slots[slot][6] + 1;
+                }
+                if ((item[3] & 2) != 0) {
+                    World.unlink_entity(item);
+                }
+                if (!dispatch_trigger(
+                        3, category, (short) ((item[2] & 0xFFFF0000) >> 16), 0, 0, false)) {
+                    dispatch_trigger(11, category, item[4], 0, 0, false);
+                }
+                if (item[4] == 1) {
+                    int total = (short) (player_state[53] & 0xFFFF) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF0000;
+                    player_state[53] = player_state[53] | (short) total & 0xFFFF;
+                } else if (item[4] == 2) {
+                    int total = (short) ((player_state[53] & 0xFFFF0000) >> 16) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF;
+                    player_state[53] = player_state[53] | (short) total << 16 & 0xFFFF0000;
+                }
+                item[4] = -1;
+                GameShell.request_sound(10);
+                return true;
+            }
+        }
+        // The free-slot copy.
+        for (int slot = 0; slot < slots.length; ++slot) {
+            if (slots[slot][4] != -1) continue;
+            if ((item[3] & 2) != 0) {
+                World.unlink_entity(item);
+            }
+            for (int col = 0; col < slots[slot].length; ++col) {
+                slots[slot][col] = item[col];
+            }
+            slots[slot][2] = -1;
+            slots[slot][1] = -1;
+            slots[slot][0] = -1;
+            if (!dispatch_trigger(
+                    3, category, (short) ((item[2] & 0xFFFF0000) >> 16), 0, 0, false)) {
+                dispatch_trigger(11, category, item[4], 0, 0, false);
+            }
+            if (category == 2) {
+                if (item[4] == 1) {
+                    int total = (short) (player_state[53] & 0xFFFF) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF0000;
+                    player_state[53] = player_state[53] | (short) total & 0xFFFF;
+                } else if (item[4] == 2) {
+                    int total = (short) ((player_state[53] & 0xFFFF0000) >> 16) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF;
+                    player_state[53] = player_state[53] | (short) total << 16 & 0xFFFF0000;
+                }
+            }
+            // The unbound-quickslot re-bind for this (category, def).
+            for (int i = 0; i < 8; ++i) {
+                short slot_cat = (short) (player_state[31 + i] & 0xFFFF);
+                short slot_def = (short) ((player_state[31 + i] & 0xFFFF0000) >> 16);
+                if ((player_state[39] & 1 << i) == 0
+                        && slot_cat == category
+                        && slot_def == item[4]) {
+                    player_state[31 + i] = player_state[31 + i] & 0xFFFF;
+                    player_state[31 + i] = player_state[31 + i] | (short) slot << 16 & 0xFFFF0000;
+                    player_state[39] = player_state[39] | 1 << i;
+                }
+            }
+            item[4] = -1;
+            GameShell.request_sound(10);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@code c.i:(I)Z} — {@code pick_up_object}: route the world entity into its
+     * inventory category by its col-3 kind flag (0x40 -> 0, 0x80 -> 1,
+     * 0x100 -> 2, 0x2000 -> 3, 0x200 -> 5, 0x400 -> 4); on success set the
+     * entity's persistent per-level pickup bit (its col-2 HIGH master index) in
+     * the matching level bitmask — unless no level is loaded
+     * ({@code player_state[11] < 0}). A full inventory (or an un-flagged row)
+     * shows the localized 241 message box and returns false.
+     */
     public static boolean pick_up_object(int entity_index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)Z");
+        if ((World.entities[entity_index][3] & 0x40) != 0
+                && add_inventory_item(0, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_t[player_state[11]] = level_bitmask_t[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x80) != 0
+                && add_inventory_item(1, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_m[player_state[11]] = level_bitmask_m[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x100) != 0
+                && add_inventory_item(2, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_o[player_state[11]] = level_bitmask_o[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x2000) != 0
+                && add_inventory_item(3, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_j[player_state[11]] = level_bitmask_j[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x200) != 0
+                && add_inventory_item(5, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_k[player_state[11]] = level_bitmask_k[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x400) == 0
+                || !add_inventory_item(4, World.entities[entity_index])) {
+            show_message_box_localized(241, 230, 101, 106);
+            return false;
+        }
+        short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+        if (player_state[11] < 0) return true;
+        level_bitmask_p[player_state[11]] = level_bitmask_p[player_state[11]] | 1 << bit;
+        return true;
     }
 
     /** {@code c.a:(Z)V} — {@code give_transfer}: the sell/give commit. NOT YET RECOVERED. */

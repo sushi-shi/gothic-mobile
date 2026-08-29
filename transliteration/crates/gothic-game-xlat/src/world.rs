@@ -4597,6 +4597,21 @@ fn build_scripts(_g: &mut Game) {}
 /// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
 /// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
 fn center_camera(_g: &mut Game) {}
+/// `a.a:()I` (jadx `m46a`) — `first_occupied_q_slot`: the first of the
+/// interaction target's four `c.Q` container slots holding a positive count
+/// (via [`crate::canvas::resolve_container_slot_base`]), else -1. The shop open
+/// seeds `container_tab` with it.
+pub(crate) fn first_occupied_q_slot(g: &Game) -> i32 {
+    let base = crate::canvas::resolve_container_slot_base(g, g.canvas.interaction_target_id, None);
+    for i2 in 0..4i32 {
+        let v = g.canvas.container_contents[(base.wrapping_add(i2)) as usize];
+        if ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 > 0 {
+            return i2;
+        }
+    }
+    -1
+}
+
 /// Seed one `c.Q` container slot to `0x0000FFFF` (head -1, count 0) — the retail
 /// four-store pattern nets to this single value.
 fn q_seed(g: &mut Game, slot: usize) {

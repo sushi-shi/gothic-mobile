@@ -1196,6 +1196,10 @@ pub struct GameCanvas {
     /// argument), reset to -1 at script end. Distinct from the D36 boolean `c.n`
     /// (force-flee, modeled as the constant false) and `c.n: [[I`, same obf letter.
     pub conversation_name_id: i32,
+    /// `c.e: Z` (jadx `f236e`) — `dialogue_from_world_e`: the current dialogue
+    /// line was opened from the WORLD talk interaction (not a script);
+    /// `conversation_advance` then resets the speaker name id and clears it.
+    pub dialogue_from_world_e: bool,
     /// `c.ah: I` — a script scratch the interpreter's operand-decode writes for the
     /// LP-training opcode 54 (`ah = pc - 1`, the restart address opcode 55 jumps to).
     /// Both 54 and 55 are recorded boundaries; the decode write is ported for

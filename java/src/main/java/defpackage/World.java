@@ -24,6 +24,14 @@ public final class World {
     public static int door_facing = -1;
 
     /**
+     * {@code a.d:I} — {@code departed_level}: the area-less ({@code
+     * player_state[11] == -1}) fallback slot for the door-consumed bitmask
+     * ({@code door_mask_read}/{@code door_mask_write}); the level-build reset
+     * zeroes it (the historical "departed level" name is a likely misnomer).
+     */
+    public static int departed_level;
+
+    /**
      * {@code a.s:I} — the map id currently loading (behavioral name mirrored
      * from the Rust owner; low confidence).
      */
@@ -2240,22 +2248,40 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([III)V");
     }
 
-    /** {@code a.b:()I} — {@code door_mask_read}: the current area's door-consumed mask. */
+    /**
+     * {@code a.b:()I} — {@code door_mask_read}: the current area's door-consumed
+     * bitmask — {@code level_bitmask_n[player_state[11]]} for a real area, else
+     * the area-less fallback slot {@code departed_level} ({@code a.d:I}).
+     */
     public static int door_mask_read() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:()I");
+        return GameCanvas.player_state[11] == -1
+                ? departed_level
+                : GameCanvas.level_bitmask_n[GameCanvas.player_state[11]];
     }
 
-    /** {@code a.a:(I)V} — {@code door_mask_write}. */
+    /** {@code a.a:(I)V} — {@code door_mask_write}: the write side of {@code door_mask_read}. */
     public static void door_mask_write(int mask) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I)V");
+        if (GameCanvas.player_state[11] == -1) {
+            departed_level = mask;
+        } else {
+            GameCanvas.level_bitmask_n[GameCanvas.player_state[11]] = mask;
+        }
     }
 
     /**
-     * {@code a.a:()I} — the first index 0..3 whose {@code c.Q[base + i]} high
-     * short is positive, else -1 (behavioral name, low confidence; consumed by
-     * the script opcode 52 menu open).
+     * {@code a.a:()I} — {@code first_occupied_q_slot}: the first of the
+     * interaction target's four {@code container_contents} slots whose HIGH
+     * short (the stacked count) is positive, else -1. Consumed by the script
+     * opcode 52 menu open and by the case-7 shop open (a live creature's
+     * container list starts on its first stocked tab).
      */
     public static int first_occupied_q_slot() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:()I");
+        int base = resolve_container_slot_base(GameCanvas.interaction_target_id, null);
+        for (int i = 0; i < 4; ++i) {
+            if ((short) ((GameCanvas.container_contents[base + i] & 0xFFFF0000) >> 16) > 0) {
+                return i;
+            }
+        }
+        return -1;
     }
 }

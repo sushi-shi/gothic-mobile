@@ -4120,6 +4120,18 @@ descriptor = "(I)V"
 semantic = "door_mask_write"
 evidence = "the write side of door_mask_read (a.b:()I): c.n[w[11]] = v (level_bitmask_n) for a real area, else a.d:I = v when w[11]==-1. Opcode 47 (CULL) writes the consumed door's bit and its neighbour bit through it. Ported gothic_game_xlat::world::door_mask_write (increment 38-B)."
 confidence = "high"
+[[classes.a.field]]
+obf = "d"
+descriptor = "I"
+semantic = "departed_level"
+evidence = "the area-less (w[11]==-1) fallback slot for the door-consumed bitmask: door_mask_read (a.b:()I) returns it and door_mask_write (a.a:(I)V) assigns it when no area is loaded; the level-build reset a.h() zeroes it. Historically owned as game.rs `departed_level` (the name is a likely misnomer per the increment-38-B note above; kept for continuity, R4 one owner). Descriptor-disambiguated from a.d:[[I entities and a.d:[I scratch_d (javap -p a)."
+confidence = "medium"
+[[classes.a.method]]
+obf = "a"
+descriptor = "()I"
+semantic = "first_occupied_q_slot"
+evidence = "jadx m46a: resolve_container_slot_base(c.ai, null), then return the first index 0..3 whose c.Q[base+i] HIGH short (the stacked count) is positive, else -1. Consumed by the script opcode 52 shop-menu open and by the case-7 interaction shop open (c.Y a(65) fire: a live creature — col3 0x20 set, col13 bit 2 clear — starts the menu-21 container list on its first stocked tab, HG.G = a.a()); a.g() (the container-tab cycle) recurses through it. Behavioral name (batch 6). Descriptor-disambiguated from the many same-letter a.a overloads (R10)."
+confidence = "medium"
 [[classes.c.method]]
 obf = "a"
 descriptor = "([IZ)V"

@@ -565,6 +565,32 @@ When recovering a body whose nodes will be one-sided, resolve every field
 reference against the ledger's (obf, descriptor) — not against a
 neighboring doc comment.
 
+## G-24 — `add_inventory_item`'s free-slot copy snapshotted the row before the unlink
+
+**Node discrepancy.** Retail `c.c:(I[I)Z` passes the world item row as a live
+`int[]` alias and, in the free-slot branch, calls the spatial-grid unlink
+(`a.b:([I)V`) *before* the column copy-loop — and the unlink mutates the row
+(clears the col-3 link bit `0x2`, sets col-1's low half to `0xFFFF`), so the
+inventory copy inherits the *cleared* link bit. The first Rust port took one
+snapshot clone at entry (the D27 `EntityRef` representation) and copied from
+it, so the inventory row kept the stale `0x2` — a persistent wrong flag on
+every picked-up item that had been placed in the world (i.e. nearly all of
+them). Col 1's divergence was masked (the copy tail resets cols 2/1/0 to -1);
+col 3's was not.
+
+**Fix.** The free-slot branch re-clones the live row after the unlink and
+copies from that; the other post-unlink reads (cols 2/4/6 for the trigger
+args, the potion counters, and the quickslot key) were verified untouched by
+the unlink and keep the entry snapshot.
+
+**Lesson.** *A Java `int[]` parameter is an alias, and every callee between a
+snapshot and a read is a potential writer through it.* When the D27
+`EntityRef`+clone representation replaces an alias parameter, the review must
+walk each interleaved call and re-derive, column by column, which reads may
+see mutations — the snapshot is only correct for columns no callee writes.
+Caught during the entry pairing for this body: pairing the copy-loop nodes
+forced the question of *which* row state the loop reads.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

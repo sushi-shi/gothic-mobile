@@ -519,6 +519,51 @@ fn resolve_selected_item(g: &mut Game) {
     // HG.b
 }
 
+/// The shared movement-intent mapping + the a(95) overlay open — the bytecode
+/// duplicates this block in both the no-fire and fire arms of the case-6
+/// controller; the Rust shares one fn (a recorded structural split).
+fn move_intent_mapping(g: &mut Game) {
+    // The MOVEMENT-INTENT mapping: each action edge sets its intent flag(s).
+    if is_action(g, 35) {
+        g.canvas.move_intent_walk = true;
+    }
+    if is_action(g, 15) {
+        g.canvas.move_intent_up = true;
+    }
+    if is_action(g, 20) {
+        g.canvas.move_intent_down = true;
+    }
+    if is_action(g, 25) {
+        g.canvas.move_intent_left = true;
+    }
+    if is_action(g, 30) {
+        g.canvas.move_intent_right = true;
+    }
+    if is_action(g, 33) {
+        g.canvas.move_intent_left = true;
+        g.canvas.move_intent_up = true;
+    }
+    if is_action(g, 34) {
+        g.canvas.move_intent_left = true;
+        g.canvas.move_intent_down = true;
+    }
+    if is_action(g, 31) {
+        g.canvas.move_intent_right = true;
+        g.canvas.move_intent_up = true;
+    }
+    if is_action(g, 32) {
+        g.canvas.move_intent_right = true;
+        g.canvas.move_intent_down = true;
+    }
+    if is_action(g, 100) {
+        g.canvas.move_intent_action = true;
+    }
+    if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
+        g.canvas.map_overlay_open = true;
+        crate::canvas::build_quickslot_name(g); // c.f() (batch 6)
+    }
+}
+
 /// The world case-6 arm of `process_input_actions` (`c.Y`, jadx lines
 /// 18397–18630): the in-game per-tick controller. **This increment ports the
 /// movement-intent mapping** — the `!a(65)` (no-fire) arm that folds the
@@ -549,45 +594,7 @@ fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
             g.shell.hud_overlay_active = true;
         }
     } else if !is_action(g, 65) {
-        // The MOVEMENT-INTENT mapping: each action edge sets its intent flag(s).
-        if is_action(g, 35) {
-            g.canvas.move_intent_walk = true;
-        }
-        if is_action(g, 15) {
-            g.canvas.move_intent_up = true;
-        }
-        if is_action(g, 20) {
-            g.canvas.move_intent_down = true;
-        }
-        if is_action(g, 25) {
-            g.canvas.move_intent_left = true;
-        }
-        if is_action(g, 30) {
-            g.canvas.move_intent_right = true;
-        }
-        if is_action(g, 33) {
-            g.canvas.move_intent_left = true;
-            g.canvas.move_intent_up = true;
-        }
-        if is_action(g, 34) {
-            g.canvas.move_intent_left = true;
-            g.canvas.move_intent_down = true;
-        }
-        if is_action(g, 31) {
-            g.canvas.move_intent_right = true;
-            g.canvas.move_intent_up = true;
-        }
-        if is_action(g, 32) {
-            g.canvas.move_intent_right = true;
-            g.canvas.move_intent_down = true;
-        }
-        if is_action(g, 100) {
-            g.canvas.move_intent_action = true;
-        }
-        if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
-            g.canvas.map_overlay_open = true;
-            crate::canvas::build_quickslot_name(g); // c.f() (batch 6)
-        }
+        move_intent_mapping(g);
     } else if g.canvas.hud_action_id >= 0 {
         // The a(65)-fire teleport twin of the a(45) arm (batch 6).
         let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
@@ -599,10 +606,215 @@ fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
         crate::level_load_task::configure_map_load(g, mx, sx, sy, false);
         crate::level_load_task::run(g, clock); // new Thread(load_task).start()
     } else {
-        // a(65) fire with no teleport pending: the use/interact arm — the `f148b`
-        // interaction switch (combat / pickup / dialogue / container) reaches deep
-        // `c` sim; then (unconditionally) the movement mapping repeats. All deep.
-        input_boundary!("Y case6 a(65) fire: use/interact (f148b switch) + move mapping");
+        // a(65) fire (batch 6): the interaction switch over the probe result
+        // (`f148b` = pick_object_kind), then the movement mapping repeats
+        // (the bytecode duplicates the block; the Rust shares move_intent_mapping).
+        if g.canvas.pick_object_kind >= 0 && g.canvas.combat_target == -1 {
+            match g.canvas.pick_object_kind {
+                0 => {
+                    // PICK UP, then re-probe under the player.
+                    let idx = g.canvas.interaction_target_id;
+                    let _ = crate::canvas::pick_up_object(g, idx, clock);
+                    g.canvas.pick_object_kind = -1;
+                    g.canvas.interaction_target_id = -1;
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::probe_interaction(
+                        g,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                }
+                1 => {
+                    // TALK: face the NPC toward the player, run its type-9
+                    // trigger, else open its stock line (the def-13 class picks
+                    // the line pool + speaker; the def-0 149 guard overrides).
+                    let ti = g.canvas.interaction_target_id as usize;
+                    let npc = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                        & (0xFFFF0000u32 as i32))
+                        >> 16) as i16 as i32;
+                    let p0 = g.canvas.player_state[0];
+                    let px = (p0 & 0xFFFF) as i16 as i32;
+                    let py = ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                    let n0 = g.canvas.npc_entities[npc as usize][0];
+                    let nx = (n0 & 0xFFFF) as i16 as i32;
+                    let ny = ((n0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                    let face = if py > ny {
+                        2
+                    } else if py < ny {
+                        0
+                    } else if px < nx {
+                        3
+                    } else {
+                        1
+                    };
+                    g.canvas.npc_entities[npc as usize][27] &= 0xFFFF0000u32 as i32;
+                    g.canvas.npc_entities[npc as usize][27] |= face;
+                    if !crate::canvas::dispatch_trigger(g, 9, npc, 0, 0, 0, false, clock) {
+                        let target = crate::world::entity_row(g, g.world.entities[ti]).clone();
+                        let def_flags = crate::world::entity_descriptor(g, &target)
+                            .expect("talk: the target has a descriptor")[13];
+                        let mut line = 0i32;
+                        let mut speaker = 114i32;
+                        g.canvas.conversation_name_id = -1;
+                        if (def_flags & 8) != 0 {
+                            line = crate::shell_random::random_in_range(g, 114, 116);
+                            speaker = 125;
+                        } else if (def_flags & 4) != 0 {
+                            line = crate::shell_random::random_in_range(g, 111, 113);
+                            speaker = 114;
+                        } else if (def_flags & 2) != 0 {
+                            line = crate::shell_random::random_in_range(g, 108, 110);
+                            speaker = 116;
+                        } else if (def_flags & 1) != 0 {
+                            line = crate::shell_random::random_in_range(g, 104, 107);
+                            speaker = 116;
+                        }
+                        let npc_row = g.canvas.npc_entities[npc as usize].clone();
+                        if crate::world::entity_descriptor(g, &npc_row)
+                            .expect("talk: the npc has a descriptor")[0]
+                            == 149
+                        {
+                            speaker = 123;
+                        }
+                        g.canvas.dialogue_from_world_e = true; // e = true
+                        crate::canvas::start_conversation(g, speaker, line, None, clock);
+                    }
+                }
+                3..=6 => {
+                    // DOOR/LOCK: the key-item try, the lockpick minigame, or the
+                    // plain open — then re-probe.
+                    let ti = g.canvas.interaction_target_id as usize;
+                    let mut mask = crate::world::door_mask_read(g);
+                    let door8 = crate::world::entity_row(g, g.world.entities[ti])[8];
+                    let bit = ((door8 >> 8) & 0xFF) as i8 as i32;
+                    if (mask & (1i32 << bit)) == 0 {
+                        let key_item = ((door8 >> 16) & 0xFF) as i8 as i32;
+                        let mut pick_item = ((door8 >> 24) & 0xFF) as i8 as i32;
+                        if (mask & (1i32 << (bit + 1))) != 0 {
+                            if key_item > 0 {
+                                let inv_len = g.canvas.inventory[5].len();
+                                for i in 0..inv_len {
+                                    let slot_ref = g.canvas.inventory[5][i][4];
+                                    if slot_ref < 0
+                                        || g.canvas.def_c[slot_ref as usize][4] != key_item
+                                    {
+                                        continue;
+                                    }
+                                    mask |= 1i32 << bit;
+                                    let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])
+                                        [2]
+                                        & (0xFFFF0000u32 as i32))
+                                        >> 16) as i16
+                                        as i32;
+                                    let kind = (crate::world::entity_row(g, g.world.entities[ti])
+                                        [8]
+                                        & 0xFF) as i8
+                                        as i32;
+                                    let _ = crate::canvas::dispatch_trigger(
+                                        g, 12, 7, hi2, kind, 0, false, clock,
+                                    );
+                                    crate::world::mark_entity_anim_dirty(
+                                        g,
+                                        g.world.entities[ti],
+                                        false,
+                                    );
+                                    if kind == 5 {
+                                        crate::world::entity_row_mut(g, g.world.entities[ti])[3] |=
+                                            0x8000;
+                                        crate::world::register_in_occupancy_grid(
+                                            g,
+                                            g.world.entities[ti],
+                                            true,
+                                        );
+                                        g.canvas.world_flag_n = true;
+                                    }
+                                    crate::shell_sound::request_sound(g, 9, clock);
+                                    pick_item = 0;
+                                    crate::world::door_mask_write(g, mask);
+                                    break;
+                                }
+                                if (mask & (1i32 << bit)) == 0 {
+                                    crate::shell_sound::request_sound(g, 31, clock);
+                                    let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])
+                                        [2]
+                                        & (0xFFFF0000u32 as i32))
+                                        >> 16) as i16
+                                        as i32;
+                                    let _ = crate::canvas::dispatch_trigger(
+                                        g, 12, 7, hi2, 1, 0, false, clock,
+                                    );
+                                }
+                            }
+                            if pick_item > 0 {
+                                input_boundary!(
+                                    "Y a(65) door: interact_target_h — the lockpick minigame subsystem (c.h:(I)V state + paint + input) is unmodeled"
+                                );
+                            }
+                        } else if key_item > 0 || pick_item > 0 {
+                            mask |= 1i32 << (bit + 1);
+                            let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                                & (0xFFFF0000u32 as i32))
+                                >> 16) as i16 as i32;
+                            let _ =
+                                crate::canvas::dispatch_trigger(g, 12, 7, hi2, 1, 0, false, clock);
+                            crate::shell_sound::request_sound(g, 31, clock);
+                        } else {
+                            mask |= 1i32 << bit;
+                            let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                                & (0xFFFF0000u32 as i32))
+                                >> 16) as i16 as i32;
+                            let kind = (crate::world::entity_row(g, g.world.entities[ti])[8] & 0xFF)
+                                as i8 as i32;
+                            let _ = crate::canvas::dispatch_trigger(
+                                g, 12, 7, hi2, kind, 0, false, clock,
+                            );
+                            crate::world::mark_entity_anim_dirty(g, g.world.entities[ti], false);
+                            if kind == 5 {
+                                crate::world::entity_row_mut(g, g.world.entities[ti])[3] |= 0x8000;
+                                crate::world::register_in_occupancy_grid(
+                                    g,
+                                    g.world.entities[ti],
+                                    true,
+                                );
+                                g.canvas.world_flag_n = true;
+                            }
+                            crate::shell_sound::request_sound(g, 9, clock);
+                        }
+                    }
+                    crate::world::door_mask_write(g, mask);
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::probe_interaction(
+                        g,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                }
+                7 => {
+                    // SHOP/TRADE: the type-12/8 trigger override, else open the
+                    // menu-21 container list on the first stocked tab.
+                    let ti = g.canvas.interaction_target_id as usize;
+                    let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                        & (0xFFFF0000u32 as i32))
+                        >> 16) as i16 as i32;
+                    if !crate::canvas::dispatch_trigger(g, 12, 7, hi2, 8, 0, false, clock) {
+                        let target = crate::world::entity_row(g, g.world.entities[ti]).clone();
+                        g.shell.container_tab = if (target[3] & 0x20) != 0 && (target[13] & 2) == 0
+                        {
+                            crate::world::first_occupied_q_slot(g)
+                        } else {
+                            0
+                        };
+                        g.shell.info_lines.clear();
+                        crate::shell_menu::set_menu_state(g, 21);
+                        g.shell.hud_overlay_active = true;
+                    }
+                }
+                _ => {}
+            }
+            crate::canvas::reset_key_release_state(g); // A()
+            clear_action_state(g); // the action-state fold
+        }
+        move_intent_mapping(g); // the repeated movement block
     }
 }
 

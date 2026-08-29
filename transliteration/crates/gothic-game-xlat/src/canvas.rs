@@ -436,7 +436,7 @@ fn conversation_interaction_speaker_boundary() -> ! {
 /// dialogue line; the choice list (`conversation_choices`) is empty for a narration
 /// line (the increment-29 headline). Shape (R8): the `by * len + 10` height tally +
 /// the `15 + [1695]` / `10 + [1695]` pads.
-pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: usize, clock: &dyn Clock) {
+pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: Option<usize>, clock: &dyn Clock) {
     set_font_slot(g, 10, -2, 0); // c.f(10, -2, 0)
     if g.canvas.conversation_name_id < 0 {
         if g.canvas.interaction_mode_b == 1 && g.canvas.interaction_target_id >= 0 {
@@ -468,15 +468,18 @@ pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: usize, clock: &dy
     }
     g.canvas.conversation_choice_index = 0; // az = 0
     g.canvas.in_conversation = true; // q = true
-    g.canvas.conversation_slot = Some(slot); // c = nArray
+    g.canvas.conversation_slot = slot; // c = nArray (None = the world-talk null)
     g.canvas.conversation_scroll_i = 0; // i = 0
     g.canvas.conversation_speaker = n; // an = n
-    g.canvas.active_scripts[slot][0] = 2; // c.c[0] = 2 (block the slot)
+    if let Some(slot) = slot {
+        g.canvas.active_scripts[slot][0] = 2; // c.c[0] = 2 (block the slot)
+    }
     content = content.wrapping_add(10i32.wrapping_add(m1695)); // G += 10 + b[1695]
     g.canvas.conversation_content_height = content;
     g.canvas.conversation_choice_mode = false; // B = false
-                                               // if (c != null && o) b = now + 500 else b = -1;  (the fire-press grace timer)
-    if g.canvas.script_gate_o {
+                                               // if (c != null && o) b = now + 500 else b = -1;  (the fire-press grace timer;
+                                               // a world-talk line - the null slot - never arms it)
+    if slot.is_some() && g.canvas.script_gate_o {
         g.canvas.conversation_advance_after = clock.current_time_millis().wrapping_add(500);
     } else {
         g.canvas.conversation_advance_after = -1;
@@ -496,6 +499,12 @@ pub fn conversation_advance(g: &mut Game) {
     g.canvas.in_conversation = false; // q = false
     g.canvas.conversation_choices.clear(); // a.removeAllElements()
     g.canvas.conversation_slot = None; // c = null
+                                       // if (e) n = -1; e = false; — the world-talk line resets the speaker name
+                                       // (the D36 dormant-false retired in batch 6: the talk interaction sets e).
+    if g.canvas.dialogue_from_world_e {
+        g.canvas.conversation_name_id = -1;
+    }
+    g.canvas.dialogue_from_world_e = false;
 }
 
 /// `c.f:(I)V` — `choice_append`. The trigger-script opcode-49 action: resolve the
@@ -942,6 +951,195 @@ pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
         25 => w[17],
         _ => 0,
     }
+}
+
+/// `c.c:(I[I)Z` — `add_inventory_item` (batch 6): move the world item row
+/// `iarr` into inventory category `i2`. Clears the row's 0x100000 flag; gold
+/// (category 2, def 0) routes through [`add_gold`]; a category-2 stackable
+/// merges into the matching def's count; otherwise the first free slot takes a
+/// full copy (cols 2/1/0 reset). Every success unlinks a placed row, fires
+/// trigger 3 (the master index) else trigger 11 (the def id), maintains the
+/// `w[53]` potion counters (defs 1/2), re-binds any unbound quickslot stored
+/// for this (category, def), voids the source (`col4 = -1`), and plays sound
+/// 10. A full inventory returns false untouched.
+#[allow(clippy::manual_memcpy)] // the Java-shaped per-column copy loop pairs node for node
+pub(crate) fn add_inventory_item(
+    g: &mut Game,
+    i2: i32,
+    er: crate::game::EntityRef,
+    clock: &dyn gothic_jvm::Clock,
+) -> bool {
+    use crate::world::{entity_row, entity_row_mut, unlink_entity};
+    entity_row_mut(g, er)[3] &= !0x100000;
+    let iarr = entity_row(g, er).clone();
+    let cat = i2 as usize;
+    if i2 == 2 && iarr[4] == 0 {
+        // Gold.
+        crate::canvas::add_gold(g, iarr[6]); // k(iArr[6])
+        if (iarr[3] & 2) != 0 {
+            unlink_entity(g, er); // a.m34b(iArr)
+        }
+        let hi2 = ((iarr[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if !dispatch_trigger(g, 3, i2, hi2, 0, 0, false, clock) {
+            let _ = dispatch_trigger(g, 11, i2, iarr[4], 0, 0, false, clock);
+        }
+        entity_row_mut(g, er)[4] = -1;
+        crate::shell_sound::request_sound(g, 10, clock); // HG.m(10)
+        return true;
+    }
+    if i2 == 2 {
+        // The stack merge on a matching def.
+        let len = g.canvas.inventory[cat].len();
+        for i3 in 0..len {
+            if g.canvas.inventory[cat][i3][4] == iarr[4] {
+                if iarr[6] > 0 {
+                    g.canvas.inventory[cat][i3][6] += iarr[6];
+                } else {
+                    g.canvas.inventory[cat][i3][6] += 1;
+                }
+                if (iarr[3] & 2) != 0 {
+                    unlink_entity(g, er);
+                }
+                let hi2 = ((iarr[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                if !dispatch_trigger(g, 3, i2, hi2, 0, 0, false, clock) {
+                    let _ = dispatch_trigger(g, 11, i2, iarr[4], 0, 0, false, clock);
+                }
+                if iarr[4] == 1 {
+                    let v = ((g.canvas.player_state[53] & 0xFFFF) as i16 as i32) + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
+                    g.canvas.player_state[53] |= (v as i16 as i32) & 0xFFFF;
+                } else if iarr[4] == 2 {
+                    let v = (((g.canvas.player_state[53] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                        as i32)
+                        + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF;
+                    g.canvas.player_state[53] |= ((v as i16 as i32) << 16) & (0xFFFF0000u32 as i32);
+                }
+                entity_row_mut(g, er)[4] = -1;
+                crate::shell_sound::request_sound(g, 10, clock);
+                return true;
+            }
+        }
+    }
+    // The free-slot copy.
+    let len = g.canvas.inventory[cat].len();
+    for i6 in 0..len {
+        if g.canvas.inventory[cat][i6][4] == -1 {
+            if (iarr[3] & 2) != 0 {
+                unlink_entity(g, er);
+            }
+            // G-24: the copy reads the LIVE row — the unlink above already
+            // cleared its col-3 link bit (0x2), and the inventory copy keeps
+            // that cleared state (a pre-unlink snapshot would not).
+            let live = entity_row(g, er).clone();
+            let cols = g.canvas.inventory[cat][i6].len();
+            for i7 in 0..cols {
+                g.canvas.inventory[cat][i6][i7] = live[i7];
+            }
+            g.canvas.inventory[cat][i6][2] = -1;
+            g.canvas.inventory[cat][i6][1] = -1;
+            g.canvas.inventory[cat][i6][0] = -1;
+            let hi2 = ((iarr[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+            if !dispatch_trigger(g, 3, i2, hi2, 0, 0, false, clock) {
+                let _ = dispatch_trigger(g, 11, i2, iarr[4], 0, 0, false, clock);
+            }
+            if i2 == 2 {
+                if iarr[4] == 1 {
+                    let v = ((g.canvas.player_state[53] & 0xFFFF) as i16 as i32) + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
+                    g.canvas.player_state[53] |= (v as i16 as i32) & 0xFFFF;
+                } else if iarr[4] == 2 {
+                    let v = (((g.canvas.player_state[53] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                        as i32)
+                        + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF;
+                    g.canvas.player_state[53] |= ((v as i16 as i32) << 16) & (0xFFFF0000u32 as i32);
+                }
+            }
+            // The unbound-quickslot re-bind for this (category, def).
+            for i10 in 0..8i32 {
+                let slot = g.canvas.player_state[(31 + i10) as usize];
+                let s2 = (slot & 0xFFFF) as i16 as i32;
+                let s3 = ((slot & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                if (g.canvas.player_state[39] & (1i32 << i10)) == 0 && s2 == i2 && s3 == iarr[4] {
+                    g.canvas.player_state[(31 + i10) as usize] &= 0xFFFF;
+                    g.canvas.player_state[(31 + i10) as usize] |=
+                        ((i6 as i16 as i32) << 16) & (0xFFFF0000u32 as i32);
+                    g.canvas.player_state[39] |= 1i32 << i10;
+                }
+            }
+            entity_row_mut(g, er)[4] = -1;
+            crate::shell_sound::request_sound(g, 10, clock);
+            return true;
+        }
+    }
+    false
+}
+
+/// `c.i:(I)Z` — `pick_up_object` (batch 6): route the world entity into its
+/// inventory category by its col-3 flag (0x40 -> 0, 0x80 -> 1, 0x100 -> 2,
+/// 0x2000 -> 3, 0x200 -> 5, 0x400 -> 4), and on success set its persistent
+/// per-level pickup bit in the matching level bitmask. A full inventory shows
+/// the 241 message box and returns false.
+pub(crate) fn pick_up_object(g: &mut Game, i2: i32, clock: &dyn gothic_jvm::Clock) -> bool {
+    use crate::world::entity_row;
+    let er = g.world.entities[i2 as usize];
+    if (entity_row(g, er)[3] & 0x40) != 0 && add_inventory_item(g, 0, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_t[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x80) != 0 && add_inventory_item(g, 1, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_m[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x100) != 0 && add_inventory_item(g, 2, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_o[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x2000) != 0 && add_inventory_item(g, 3, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_j[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x200) != 0 && add_inventory_item(g, 5, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_k[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x400) == 0 || !add_inventory_item(g, 4, er, clock) {
+        show_message_box_localized(g, 241, 230, 101, 106); // b(241, 230, 101, 106)
+        return false;
+    }
+    let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    if g.canvas.player_state[11] < 0 {
+        return true;
+    }
+    let map = g.canvas.player_state[11] as usize;
+    g.canvas.level_bitmask_p[map] |= 1i32.wrapping_shl(bit as u32);
+    true
 }
 
 /// `c.f:()V` — `build_quickslot_name` (batch 6): build the quickslot overlay
@@ -2169,7 +2367,7 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             }
             50 => {
                 // start (or advance to) a scrolling conversation line; block the slot.
-                start_conversation(g, n4, n5, slot, clock); // c.a(n4, n5, nArray)
+                start_conversation(g, n4, n5, Some(slot), clock); // c.a(n4, n5, nArray)
                 g.canvas.script_gate_o = false; // o = false
                 bl2 = true;
             }
