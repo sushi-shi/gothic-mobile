@@ -4441,6 +4441,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
     }
 
+    /** {@code c.f:(II)Z} — {@code tile_walkable}. NOT YET RECOVERED. */
+    public static boolean tile_walkable(int x, int y) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)Z");
+    }
+
     /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */
     public static boolean load_master_data() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()Z");

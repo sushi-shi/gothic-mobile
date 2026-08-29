@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 108
-semantic_reviewed_body_count = 108
+reviewed_body_count = 111
+semantic_reviewed_body_count = 111
 semantic_reviewed_helper_count = 0
-total_field_count = 247
-semantic_reviewed_field_count = 218
+total_field_count = 254
+semantic_reviewed_field_count = 225
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1593,12 +1593,12 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 12
+java_count = 19
 rust_count = 32
-java_inventory_sha256 = "077152db2bc86c3c258e733add1fa274b61a356be9899270ed168cbaf358e7e0"
+java_inventory_sha256 = "9fdaf82ce357cb4c8f8e7c0203b15b42d95a117ec1fa5554e8a83a932a5b2455"
 rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
-reason = "Eleven of the twelve canonical World statics map to the sole Rust World owner; five locked renames record the pre-existing Rust spellings (level_origin, tile_w/tile_h, dim0/dim1 - the N-1 set), the master entity table a.d is the reviewed Vec<EntityRef> aliasing representation, and the spatial grid maps directly. The unpaired animated_page_column_b is the dormant environment global the Rust models as the A_F56B constant (bound into the render_tile crosswalk). The Rust-only fields are the d-pack scratch/tally homes and generated-map dims pending canonical recovery. Both complete inventories are hash-locked."
-rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0" }
+reason = "17 of the 19 canonical World statics map to the sole Rust owners (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
+rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
 java_unpaired = [
   "animated_page_column_b",
 ]
@@ -1610,13 +1610,6 @@ rust_only = [
   "placement_item_count",
   "scratch_e",
   "scratch_f60a",
-  "scratch_f61b",
-  "scratch_f62p",
-  "scratch_f63d",
-  "scratch_h",
-  "scratch_o",
-  "scratch_s",
-  "scratch_x",
   "tally_b",
   "tally_c",
   "tally_e",
@@ -1629,9 +1622,28 @@ type_override = { entity_spatial_grid = "Vec<Vec<i32>>", tile_map = "Vec<Vec<i32
 type_map = [
   { java = "boolean", rust = "bool" },
   { java = "int", rust = "i32" },
+  { java = "int[]", rust = "i32" },
   { java = "int[][]", rust = "Vec<EntityRef>" },
 ]
-
+# pairs for review:
+#   door_facing: int -> i32
+#   entities: int[][] -> Vec<EntityRef>
+#   entity_spatial_grid: int[][] -> Vec<Vec<i32>>
+#   level_origin_id: int -> i32
+#   loading_map: int -> i32
+#   rebuild_tiles: boolean -> bool
+#   scratch_b: int[] -> i32
+#   scratch_d: int[] -> i32
+#   scratch_h: int[] -> i32
+#   scratch_o: int[] -> i32
+#   scratch_p: int[] -> i32
+#   scratch_s: int[] -> i32
+#   scratch_x: int[] -> i32
+#   tile_cell_height: int -> i32
+#   tile_cell_width: int -> i32
+#   tile_grid_height: int -> i32
+#   tile_grid_width: int -> i32
+#   tile_map: int[][] -> Vec<Vec<i32>>
 
 # ===========================================================================
 # The sprite frame-draw family — class `c` (GameCanvas).
@@ -2807,4 +2819,68 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:player_move_tick", ast_sha256 = "258ad18d33710a844fc84da779504c8e26b9a3ca305fb2dcb3f5fc63dfa8447e" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:PLAYER", ast_sha256 = "98998ce6b815e9db8fe1582ef0766813df29bb2849eee80a9ce813bc87ff982a" },
+]
+
+# ===========================================================================
+# The movement/collision core - class `a` (World).
+# ===========================================================================
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "([IIII)I"
+java_item = "move_entity(int[],int,int,int)"
+original_code_sha256 = "4dfda24a63495687f2440371ff6ebe5f241735d919561293edf76eeddf57b3c3"
+java_ast_sha256 = "b08f6190f22fca02f80b3b44068386758efb6a90edd4c49f22981a893eceeeb7"
+classification = "adapted"
+reason = "The outer collision mover, crosswalked against the bytecode (the G-19 overload: this is a.a:([IIII)I, the sibling of the per-axis ([IIIII)I): immobile (col3 bit 8 clear) and no-op moves return -2; the mover unlinks from the spatial grid first; a SINGLE-axis move builds the sweep box (grown along the move), pre-flags its overlapping neighbours 0x200000 via the col-1 HIGH-short scan chain, computes the sweep centre, probes the leading edge (edge_slide) and dispatches its 0/1/2/default verdict into the two redirect flags, then walks the grown box's entities - the flagged unflag-and-skip, the wall 0x8000 skip, the OPEN-DOOR skip (0x1000 with a positive col-8 low short; the Rust states it De-Morganed - compare when NOT(door and open), the same predicate), every other neighbour steering the redirect by its centre vs the sweep centre - and finally applies the redirect(s): the surviving axis re-aimed by |delta| positive (z5) and/or negative (z6), exactly the bytecode's n4/bl4 pair under the bl5 gate; a DIAGONAL move skips the sweep and splits into both axes. Out-of-map relinks and returns -1; then the per-axis moves (coord col 4 axis 0, col 5 axis 1) accumulate wall/blocker, the packed tile col 0 refreshes from the moved coords, the mover relinks, and blocker beats wall beats clear. The Rust threads EntityRef for the row identity and returns fresh [i32;4] from entity_bbox INTO the preserved scratch statics (R4: scratch_s/x/f63d are fields, not locals)."
+semantic_status = "crosswalked"
+java_node_count = 792
+rust_node_counts = [1054, 3]
+operation = [
+  { semantic = "the whole outer mover: guards, unlink, the single-axis sweep with edge-slide and neighbour steering, the redirect pair, the map clamp, the per-axis moves, the packed-tile refresh, relink, and the blocker/wall/clear verdict (the 0xFFFF0000 scan-chain mask bound)", java_node_ranges = [[0, 791]], rust_node_ranges = [{ target = 0, start = 0, end = 1053 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:move_entity", ast_sha256 = "961ee91f0f441d59c71db2cf10862d52472b870341ab1c2ac5ed9e643966ab5e" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "([IIIII)I"
+java_item = "axis_move(int[],int,int,int,int)"
+original_code_sha256 = "88722a0074bc172293dd8479d412c22357ace9f83cb417f69ba3cc0dcb021a1e"
+java_ast_sha256 = "1a17b4a569d7d5d4321d15c8368b881aabe4c195dfa7b79f2698b75c63e1817d"
+classification = "adapted"
+reason = "The per-axis mover, crosswalked against the bytecode: the old box into scratch_o, then the RETAIL SCRATCH-ALIAS QUIRK preserved on both sides - scratch_h is computed from the STALE scratch_p (the PREVIOUS axis_move call's post-move box) BEFORE the coordinate moves and scratch_p recomputes; the new box is rejected against the map bounds and every covered tile's walkability (restoring the coordinate, -1); the pre-move box's neighbours on the LEADING side (centre vs scratch_h along the axis, strict < and > with the equal case flagged from BOTH directions) are flagged 0x200000; a wall (0x8000) or flagged neighbour in the new box is skipped and the first OTHER entity blocks (the coordinate restored, its index returned); the pre-move set unflags; -2 clear. The Rust's (er, i2, i3: usize, i4, i5: usize) shape carries the Java's five ints with the column/axis as usize indexes - an arity-preserving cast, and the scratch statics stay fields (R4)."
+semantic_status = "crosswalked"
+java_node_count = 364
+rust_node_counts = [591, 3]
+operation = [
+  { semantic = "the whole per-axis mover: the stale-scratch centre, the bounds/tile rejection, the leading-side flagging, the blocking-entity stop, and the unflag sweep (the scan-chain mask bound)", java_node_ranges = [[0, 363]], rust_node_ranges = [{ target = 0, start = 0, end = 590 }, { target = 1, start = 0, end = 2 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:axis_move", ast_sha256 = "675a3e49b25cfb786534dc435f12d90fb954d4ae173061716b44db5b2e3ec844" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "([IZZ)I"
+java_item = "edge_slide(int[],boolean,boolean)"
+original_code_sha256 = "74aa737339fd45e582acf54db5e8d457568525e569a7aeaabc0ac72973c52bbf"
+java_ast_sha256 = "a0ef187a98bd6524eae458b79dcb18419cd570e6b34e162358a59199548882a6"
+classification = "adapted"
+reason = "The wall-slide edge probe, crosswalked against the bytecode: the box centre (pre-clamp), the tile-space corners clamped into the grid, the leading edge picked by the two booleans (horizontal picks a COLUMN, positive the far one), and per cell along the edge - a blocked cell whose span centre lies before the cell midpoint sets bit 1 when the PREVIOUS cell is clear, else bit 2 when the NEXT cell is clear; a clear cell contributes nothing. The vertical arm mirrors with rows. Bits combine over the whole edge (the caller's 0/1/2/default dispatch)."
+semantic_status = "crosswalked"
+java_node_count = 258
+rust_node_counts = [283]
+operation = [
+  { semantic = "the leading-edge walkability probe with the midpoint-split slide bits", java_node_ranges = [[0, 257]], rust_node_ranges = [{ target = 0, start = 0, end = 282 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:edge_slide", ast_sha256 = "d032aaa1c0536ec5875126272b34b70ec1934cdf8e69ff849139428695114fa2" },
 ]

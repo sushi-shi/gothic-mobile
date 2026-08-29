@@ -155,13 +155,333 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:()V");
     }
 
+    /** {@code a.d:([I[I)V} — {@code entity_bbox}: the entity's world-space box into {@code out}. NOT YET RECOVERED. */
+    public static void entity_bbox(int[] entity, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:([I[I)V");
+    }
+
+    /** {@code a.b:([I[I)V} — {@code bbox_center}: the entity's box center into {@code out}. NOT YET RECOVERED. */
+    public static void bbox_center(int[] entity, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)V");
+    }
+
+    /**
+     * {@code a.a:([II)I} — {@code scan_entities}: the first entity whose box
+     * overlaps {@code box} under the flag mask, or -1 (the walk continues via
+     * the col-1 high-short link). NOT YET RECOVERED.
+     */
+    public static int scan_entities(int[] box, int mask) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([II)I");
+    }
+
+    /**
+     * {@code a.a:([IZZ)I} — {@code edge_slide}: probe the sweep box's leading
+     * edge against the tile grid — bit 1: the blocked span's centre lies past
+     * the cell midpoint and the previous cell is clear (slide negative), bit
+     * 2: the next cell is clear (slide positive).
+     */
+    public static int edge_slide(int[] box, boolean horizontal, boolean positive) {
+        int slide = 0;
+        int center_x = box[0] + box[2] >> 1;
+        int center_y = box[1] + box[3] >> 1;
+        int left = box[0] >> 12;
+        int top = box[1] >> 12;
+        int right = box[2] >> 12;
+        int bottom = box[3] >> 12;
+        if (left < 0) {
+            left = 0;
+        }
+        if (top < 0) {
+            top = 0;
+        }
+        if (right >= tile_grid_width) {
+            right = tile_grid_width - 1;
+        }
+        if (bottom >= tile_grid_height) {
+            bottom = tile_grid_height - 1;
+        }
+        int edge = 0;
+        if (horizontal) {
+            edge = positive ? right : left;
+            for (int cell = top; cell <= bottom; ++cell) {
+                if (GameCanvas.tile_walkable(edge, cell)) {
+                    continue;
+                }
+                if (center_y < cell * 4096 + 2048) {
+                    if (!GameCanvas.tile_walkable(edge, cell - 1)) {
+                        continue;
+                    }
+                    slide |= 1;
+                    continue;
+                }
+                if (!GameCanvas.tile_walkable(edge, cell + 1)) {
+                    continue;
+                }
+                slide |= 2;
+            }
+        } else {
+            edge = positive ? bottom : top;
+            for (int cell = left; cell <= right; ++cell) {
+                if (GameCanvas.tile_walkable(cell, edge)) {
+                    continue;
+                }
+                if (center_x < cell * 4096 + 2048) {
+                    if (!GameCanvas.tile_walkable(cell - 1, edge)) {
+                        continue;
+                    }
+                    slide |= 1;
+                    continue;
+                }
+                if (!GameCanvas.tile_walkable(cell + 1, edge)) {
+                    continue;
+                }
+                slide |= 2;
+            }
+        }
+        return slide;
+    }
+
+    /**
+     * {@code a.a:([IIIII)I} — {@code axis_move}: the per-axis mover. Move
+     * coordinate {@code coord_col} (4 x / 5 y) to {@code target}: reject a box
+     * leaving the map or crossing an unwalkable tile (restoring the
+     * coordinate), flag the pre-move box's leading-side neighbours, stop on a
+     * blocking entity in the new box (a wall 0x8000 or a just-flagged
+     * 0x200000 neighbour), and unflag the pre-move set. Returns -2 clear, -1
+     * wall, else the blocking entity. {@code scratch_h} reads the STALE
+     * {@code scratch_p} before the recompute — the retail scratch-alias quirk,
+     * preserved.
+     */
+    public static int axis_move(int[] entity, int target, int coord_col, int mask, int axis) {
+        int walk;
+        int blocked = -2;
+        int old_coord = entity[coord_col];
+        entity_bbox(entity, scratch_o);
+        scratch_h[0] = scratch_p[0] + scratch_p[2] >> 1;
+        scratch_h[1] = scratch_p[1] + scratch_p[3] >> 1;
+        entity[coord_col] = target;
+        entity_bbox(entity, scratch_p);
+        if (scratch_p[0] < 0
+                || scratch_p[1] < 0
+                || scratch_p[2] >= tile_grid_width * 4096
+                || scratch_p[3] >= tile_grid_height * 4096) {
+            entity[coord_col] = old_coord;
+            return -1;
+        }
+        int left = scratch_p[0] >> 12;
+        int top = scratch_p[1] >> 12;
+        int right = scratch_p[2] >> 12;
+        int bottom = scratch_p[3] >> 12;
+        for (walk = left; walk <= right; ++walk) {
+            for (int cell = top; cell <= bottom; ++cell) {
+                if (GameCanvas.tile_walkable(walk, cell)) {
+                    continue;
+                }
+                entity[coord_col] = old_coord;
+                return -1;
+            }
+        }
+        walk = scan_entities(scratch_o, mask);
+        while (walk != -1) {
+            bbox_center(entities[walk], scratch_b);
+            if (old_coord < target && scratch_b[axis] <= scratch_h[axis]
+                    || old_coord > target && scratch_b[axis] >= scratch_h[axis]) {
+                int[] flagged = entities[walk];
+                flagged[3] = flagged[3] | 0x200000;
+            }
+            walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+        }
+        walk = scan_entities(scratch_p, mask);
+        while (walk != -1
+                && ((entities[walk][3] & 0x8000) != 0 || (entities[walk][3] & 0x200000) != 0)) {
+            walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+        }
+        if (walk != -1) {
+            blocked = walk;
+            entity[coord_col] = old_coord;
+        }
+        walk = scan_entities(scratch_o, mask);
+        while (walk != -1) {
+            int[] unflagged = entities[walk];
+            unflagged[3] = unflagged[3] & 0xFFDFFFFF;
+            walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+        }
+        return blocked;
+    }
+
     /**
      * {@code a.a:([IIII)I} — {@code move_entity}: the outer mover toward
-     * fixed-point (x, y) under the flag mask; -2 clear, -1 blocked, else the
-     * blocking entity index. NOT YET RECOVERED.
+     * fixed-point (x, y) under the flag mask. Immobile (col 3 bit 8 clear) and
+     * no-op moves return -2. The mover unlinks from the spatial grid; a
+     * single-axis move sweeps the grown box for wall-slide resolution (the
+     * edge probe plus the blocking-entity centres steering the redirect, each
+     * redirected axis re-aimed by the |delta|), a diagonal splits into both
+     * axes; out-of-map relinks and returns -1; then the per-axis moves run,
+     * the packed tile (col 0) refreshes, and the mover relinks. Returns the
+     * first blocking entity, else -1 if any axis hit a wall, else -2.
      */
     public static int move_entity(int[] entity, int x, int y, int mask) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([IIII)I");
+        int result;
+        if ((entity[3] & 8) == 0) {
+            return -2;
+        }
+        int old_x = entity[4];
+        int old_y = entity[5];
+        if (old_x == x && old_y == y) {
+            return -2;
+        }
+        boolean wall = false;
+        int blocker = -1;
+        unlink_entity(entity);
+        boolean move_x = false;
+        boolean move_y = false;
+        if (old_x != x && old_y != y) {
+            move_x = true;
+            move_y = true;
+        } else {
+            int slide;
+            result = 1;
+            boolean slide_pos = true;
+            boolean redirect = false;
+            entity_bbox(entity, scratch_s);
+            int walk = scan_entities(scratch_s, mask);
+            while (walk != -1) {
+                int[] flagged = entities[walk];
+                flagged[3] = flagged[3] | 0x200000;
+                walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+            }
+            scratch_x[0] = scratch_s[0] + scratch_s[2] >> 1;
+            scratch_x[1] = scratch_s[1] + scratch_s[3] >> 1;
+            if (x != old_x) {
+                if (x < old_x) {
+                    scratch_s[0] = scratch_s[0] + (x - old_x);
+                    slide = edge_slide(scratch_s, true, false);
+                } else {
+                    scratch_s[2] = scratch_s[2] + (x - old_x);
+                    slide = edge_slide(scratch_s, true, true);
+                }
+                move_x = true;
+            } else {
+                if (y < old_y) {
+                    scratch_s[1] = scratch_s[1] + (y - old_y);
+                    slide = edge_slide(scratch_s, false, false);
+                } else {
+                    scratch_s[3] = scratch_s[3] + (y - old_y);
+                    slide = edge_slide(scratch_s, false, true);
+                }
+                move_y = true;
+            }
+            switch (slide) {
+                case 0: {
+                    break;
+                }
+                case 1: {
+                    redirect = true;
+                    result = 0;
+                    break;
+                }
+                case 2: {
+                    redirect = true;
+                    slide_pos = false;
+                    break;
+                }
+                default: {
+                    redirect = true;
+                    result = 0;
+                    slide_pos = false;
+                }
+            }
+            walk = scan_entities(scratch_s, mask);
+            if (walk != -1) {
+                while (walk != -1) {
+                    if ((entities[walk][3] & 0x200000) != 0) {
+                        int[] unflagged = entities[walk];
+                        unflagged[3] = unflagged[3] & 0xFFDFFFFF;
+                        walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+                        continue;
+                    }
+                    if ((entities[walk][3] & 0x8000) != 0) {
+                        walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+                        continue;
+                    }
+                    if ((entities[walk][3] & 0x1000) != 0 && (short) (entities[walk][8] & 0xFFFF) > 0) {
+                        walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+                        continue;
+                    }
+                    redirect = true;
+                    bbox_center(entities[walk], scratch_d);
+                    if (move_x) {
+                        if (scratch_d[1] > scratch_x[1]) {
+                            result = 0;
+                        } else {
+                            slide_pos = false;
+                        }
+                    } else if (scratch_d[0] > scratch_x[0]) {
+                        result = 0;
+                    } else {
+                        slide_pos = false;
+                    }
+                    walk = (short) ((entities[walk][1] & 0xFFFF0000) >> 16);
+                }
+            }
+            if (redirect) {
+                if (result != 0) {
+                    if (move_x) {
+                        move_x = false;
+                        move_y = true;
+                        y += Math.abs(x - old_x);
+                        x = old_x;
+                    } else {
+                        move_x = true;
+                        move_y = false;
+                        x += Math.abs(y - old_y);
+                        y = old_y;
+                    }
+                }
+                if (slide_pos) {
+                    if (move_x) {
+                        move_x = false;
+                        move_y = true;
+                        y -= Math.abs(x - old_x);
+                        x = old_x;
+                    } else {
+                        move_x = true;
+                        move_y = false;
+                        x -= Math.abs(y - old_y);
+                        y = old_y;
+                    }
+                }
+            }
+        }
+        if (x < 0 || y < 0 || x >= tile_grid_width * 4096 || y >= tile_grid_height * 4096) {
+            link_entity(entity);
+            return -1;
+        }
+        if (move_x) {
+            result = axis_move(entity, x, 4, mask, 0);
+            if (result == -1) {
+                wall = true;
+            } else if (result >= 0) {
+                blocker = result;
+            }
+        }
+        if (move_y) {
+            result = axis_move(entity, y, 5, mask, 1);
+            if (result == -1) {
+                wall = true;
+            } else if (result >= 0) {
+                blocker = result;
+            }
+        }
+        entity[0] = (short) (entity[4] >> 12) & 0xFFFF | (short) (entity[5] >> 12) << 16 & 0xFFFF0000;
+        link_entity(entity);
+        if (blocker != -1) {
+            return blocker;
+        }
+        if (wall) {
+            return -1;
+        }
+        return -2;
     }
 
     /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
@@ -186,6 +506,31 @@ public final class World {
 
     /** {@code a.a:[[I} — the entity spatial grid: per-tile linked-list heads into {@code entities}. */
     public static int[][] entity_spatial_grid;
+
+    /** {@code a.o:[I} — {@code scratch_o}: the shared pre-move bounding-box scratch. */
+    public static int[] scratch_o = new int[4];
+
+    /**
+     * {@code a.p:[I} — {@code scratch_p}: the shared post-move box scratch —
+     * {@code axis_move} reads its STALE previous content for {@code scratch_h}
+     * before recomputing it (the recorded retail quirk).
+     */
+    public static int[] scratch_p = new int[4];
+
+    /** {@code a.h:[I} — {@code scratch_h}: the leading-side comparison center. */
+    public static int[] scratch_h = new int[2];
+
+    /** {@code a.b:[I} — {@code scratch_b}: the per-neighbour bbox-center scratch. */
+    public static int[] scratch_b = new int[2];
+
+    /** {@code a.s:[I} — {@code scratch_s}: the single-axis sweep box. */
+    public static int[] scratch_s = new int[4];
+
+    /** {@code a.x:[I} — {@code scratch_x}: the sweep-box center. */
+    public static int[] scratch_x = new int[2];
+
+    /** {@code a.d:[I} (1-D) — {@code scratch_d}: the blocking-neighbour center scratch. */
+    public static int[] scratch_d = new int[2];
 
     /** {@code a.a:([I[I)V} — {@code entity_project}: project a row into {@code [x, y, z]}. NOT YET RECOVERED. */
     public static void entity_project(int[] entity, int[] out) {
