@@ -160,6 +160,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:Ljava/util/Vector;} — the choices: one word-wrapped String[] per entry. */
     public static java.util.Vector conversation_choices;
 
+    /** {@code c.c:[I} — {@code conversation_script_row}: the owning trigger-script row the open conversation runs (an alias into {@code active_scripts}; null = none). */
+    public static int[] conversation_script_row;
+
     /** {@code c.b:J} — the reading-mode advance deadline (-1: immediate). */
     public static long conversation_advance_after;
 
@@ -220,9 +223,25 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.g:[S} — per-region font scroll offsets. */
     public static short[] font_offset_table = new short[45];
 
-    /** {@code c.H:()V} — {@code conversation_advance}. NOT YET RECOVERED. */
+    /**
+     * {@code c.H:()V} — {@code conversation_advance}: dismiss the current dialogue
+     * line. Re-arm the owning script row ({@code conversation_script_row[0] = 1}, so
+     * {@code run_scripts} runs the next opcode next frame), close the conversation
+     * ({@code in_conversation} off), clear the choices, drop the row alias, and — when
+     * the line came from a world interaction ({@code dialogue_from_world_e}) — reset the
+     * speaker name id.
+     */
     public static void conversation_advance() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.H:()V");
+        if (conversation_script_row != null) {
+            conversation_script_row[0] = 1;
+        }
+        in_conversation = false;
+        conversation_choices.removeAllElements();
+        conversation_script_row = null;
+        if (dialogue_from_world_e) {
+            conversation_name_id = -1;
+        }
+        dialogue_from_world_e = false;
     }
 
     /** {@code c.z:[I} — the blocked travel-confirm script's registers (resumed by menu OK). */
@@ -433,6 +452,46 @@ public final class GameCanvas extends FullCanvas implements Runnable {
      */
     public static boolean save_slot_exists(int slot) {
         return GameShell.save_slot_openable(slot);
+    }
+
+    /**
+     * {@code c.ac:()V} — {@code load_save_times}: peek the 8-byte save timestamp out
+     * of slots 3 and 2 (the {@link #save_time_slot3} / {@link #save_time_slot2} longs)
+     * when the slot's record store opens. Each read is a faithful try/catch with the
+     * four shell stream handles nulled afterwards either way; a missing slot is skipped
+     * and a truncated record leaves the previous timestamp.
+     */
+    public static void load_save_times() {
+        if (save_slot_exists(3)) {
+            try {
+                GameShell.begin_load_buffer(3);
+                save_time_slot3 = GameShell.load_in.readLong();
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            } catch (Exception exception) {
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            }
+        }
+        if (save_slot_exists(2)) {
+            try {
+                GameShell.begin_load_buffer(2);
+                save_time_slot2 = GameShell.load_in.readLong();
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            } catch (Exception exception) {
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            }
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1732,6 +1791,19 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.d:([I)V} — {@code apply_consumable_effect}: apply a consumable item
+     * slot's effect over the player record. The item's {@code def_r} row
+     * ({@code def_r[slot[4]]}) carries the stat column (col 3) and signed magnitude
+     * (col 6), applied by {@link #apply_stat_delta}, then the use sound
+     * {@code request_sound(33)}. Reached by {@code use_inventory_item} case 2.
+     */
+    public static void apply_consumable_effect(int[] slot) {
+        int[] def = def_r[slot[4]];
+        apply_stat_delta(def[6], def[3], true, false, player_state);
+        GameShell.request_sound(33);
+    }
+
+    /**
      * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
      * {@code index}'s def class byte (col 27) is one of the story-hostile types
      * 6..9 (a negative def index is never hostile).
@@ -1854,15 +1926,204 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         System.gc();
     }
 
+    /**
+     * {@code c.c:(IIII)V} — {@code render_tiles_to_buffer}: paint tile columns
+     * {@code [x0, x1)} x rows {@code [y0, y1)} into the camera tile cache
+     * ({@code tile_buffer} via its retained {@code tile_buffer_gfx}). Each cell wraps
+     * modulo the cache tile extents, is blacked, then (in map bounds) has each layer's
+     * tile (2 layers on the overworld {@code player_state[11] == 0}, else 1) blitted from
+     * its atlas page in the cell's 4-bit orientation. The fill color is set once before
+     * the loop; the blit is byte-for-byte the {@link #render_tile} switch (dest = the
+     * cache cell).
+     */
+    public static void render_tiles_to_buffer(int x0, int y0, int x1, int y1) {
+        tile_buffer_gfx.setColor(0);
+        for (int col = x0; col < x1; col++) {
+            for (int row = y0; row < y1; row++) {
+                int cx = col % cache_cols * World.tile_cell_width;
+                int cy = row % cache_rows * World.tile_cell_height;
+                tile_buffer_gfx.fillRect(cx, cy, World.tile_cell_width, World.tile_cell_height);
+                if (col >= 0 && col < World.tile_map[0].length && row >= 0
+                        && row < World.tile_map.length) {
+                    short page_sprite = (short) (World.level_origin_id & 0xFFFF);
+                    for (int layer = 0; layer < (player_state[11] == 0 ? 2 : 1); layer++) {
+                        byte cell = (byte) (World.tile_map[row][col] >> (layer << 4) & 0xFF);
+                        byte orient = (byte) (World.tile_map[row][col] >> 8 + (layer << 4) & 0xF);
+                        if (cell >= 0) {
+                            short atlas_cols = sprite_meta[page_sprite * 11 + 5];
+                            short atlas_rows = sprite_meta[page_sprite * 11 + 6];
+                            int src_x = cell % atlas_cols * World.tile_cell_width;
+                            int src_y = cell / atlas_cols % atlas_rows * World.tile_cell_height;
+                            int page_col = 0;
+                            if (sprite_meta[page_sprite * 11 + 4] == 5) {
+                                page_col = World.animated_page_column_b;
+                            }
+                            DirectGraphics direct = tile_buffer_gfx instanceof DirectGraphics
+                                    ? (DirectGraphics) tile_buffer_gfx
+                                    : DirectUtils.getDirectGraphics(tile_buffer_gfx);
+                            int u = src_x;
+                            int v = src_y;
+                            int clip_x = tile_buffer_gfx.getClipX();
+                            int clip_y = tile_buffer_gfx.getClipY();
+                            int clip_w = tile_buffer_gfx.getClipWidth();
+                            int clip_h = tile_buffer_gfx.getClipHeight();
+                            int manip = 0;
+                            int off_u = 0;
+                            int off_v = 0;
+                            int img_w = sprite_frames[page_sprite][page_col].getWidth();
+                            int img_h = sprite_frames[page_sprite][page_col].getHeight();
+                            int tw = World.tile_cell_width;
+                            int th = World.tile_cell_height;
+                            switch (orient) {
+                                case 0: {
+                                    off_u = -u;
+                                    off_v = -v;
+                                    break;
+                                }
+                                case 5: {
+                                    off_u = -(img_h - v - th);
+                                    off_v = -u;
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 270;
+                                    break;
+                                }
+                                case 3: {
+                                    off_u = -(img_w - u - tw);
+                                    off_v = -(img_h - v - th);
+                                    manip = 180;
+                                    break;
+                                }
+                                case 6: {
+                                    off_u = -v;
+                                    off_v = -(img_w - u - tw);
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 90;
+                                    break;
+                                }
+                                case 2: {
+                                    off_u = -(img_w - u - tw);
+                                    off_v = -v;
+                                    manip = 8192;
+                                    break;
+                                }
+                                case 7: {
+                                    off_u = -(img_h - v - th);
+                                    off_v = -(img_w - u - tw);
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 16654;
+                                    break;
+                                }
+                                case 1: {
+                                    off_u = -u;
+                                    off_v = -(img_h - v - th);
+                                    manip = 8372;
+                                    break;
+                                }
+                                case 4: {
+                                    off_u = -v;
+                                    off_v = -u;
+                                    int t = tw;
+                                    tw = th;
+                                    th = t;
+                                    manip = 16474;
+                                }
+                            }
+                            tile_buffer_gfx.clipRect(cx, cy, tw, th);
+                            direct.drawImage(sprite_frames[page_sprite][page_col], cx + off_u,
+                                    cy + off_v, 20, manip);
+                            tile_buffer_gfx.setClip(clip_x, clip_y, clip_w, clip_h);
+                        }
+                        page_sprite = (short) ((World.level_origin_id & 0xFFFF0000) >> 16);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code c.E:()V} — {@code scroll_tile_cache}: recompute the cache tile origin
+     * ({@code cache_col_origin} / {@code cache_row_origin}) from the camera by floor
+     * division (Java {@code /} truncates; the {@code < 0} decrement floors), then either
+     * repaint the whole cache once (a full-redraw request) or incrementally repaint only
+     * the newly-exposed columns and rows.
+     */
+    public static void scroll_tile_cache() {
+        int oldCol = cache_col_origin;
+        int oldRow = cache_row_origin;
+        cache_col_origin = camera_x / World.tile_cell_width;
+        if (camera_x < 0) {
+            cache_col_origin = cache_col_origin - 1;
+        }
+        cache_row_origin = camera_y / World.tile_cell_height;
+        if (camera_y < 0) {
+            cache_row_origin = cache_row_origin - 1;
+        }
+        if (cache_dirty_full) {
+            render_tiles_to_buffer(cache_col_origin, cache_row_origin,
+                    cache_col_origin + cache_cols, cache_row_origin + cache_rows);
+            cache_dirty_full = false;
+            return;
+        }
+        if (cache_col_origin != oldCol) {
+            if (oldCol < cache_col_origin) {
+                while (oldCol + cache_cols < cache_col_origin) {
+                    oldCol = oldCol + cache_cols;
+                }
+                render_tiles_to_buffer(oldCol + cache_cols, oldRow,
+                        cache_col_origin + cache_cols, oldRow + cache_rows);
+            } else {
+                while (oldCol - cache_cols > cache_col_origin) {
+                    oldCol = oldCol - cache_cols;
+                }
+                render_tiles_to_buffer(cache_col_origin, oldRow, oldCol, oldRow + cache_rows);
+            }
+            oldCol = cache_col_origin;
+        }
+        if (cache_row_origin != oldRow) {
+            if (oldRow < cache_row_origin) {
+                while (oldRow + cache_rows < cache_row_origin) {
+                    oldRow = oldRow + cache_rows;
+                }
+                render_tiles_to_buffer(oldCol, oldRow + cache_rows,
+                        oldCol + cache_cols, cache_row_origin + cache_rows);
+            } else {
+                while (oldRow - cache_rows > cache_row_origin) {
+                    oldRow = oldRow - cache_rows;
+                }
+                render_tiles_to_buffer(oldCol, cache_row_origin, oldCol + cache_cols, oldRow);
+            }
+        }
+    }
+
     /** {@code c.D:()V} — {@code free_tile_buffer}: drop the buffer and its graphics (the unload path). */
     public static void free_tile_buffer() {
         tile_buffer = null;
         tile_buffer_gfx = null;
     }
 
-    /** {@code c.n:()V} — {@code build_table_j}. */
+    /**
+     * {@code c.n:()V} — {@code build_table_j}: allocate the level-build particle table
+     * ({@code new int[1 + npc_entities.length][15]}), every cell -1, then col 3 =
+     * {@code 0x10000} (the flag {@code build_entity_table} reads to skip these rows from
+     * the spatial-grid registration). The col 0/4/5 re-stores repeat the fill (kept).
+     */
     public static void build_table_j() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.n:()V");
+        table_j = new int[1 + npc_entities.length][15];
+        for (int i = 0; i < table_j.length; i++) {
+            for (int k = 0; k < table_j[i].length; k++) {
+                table_j[i][k] = -1;
+            }
+            table_j[i][0] = -1;
+            table_j[i][4] = -1;
+            table_j[i][5] = -1;
+            table_j[i][3] = 65536;
+        }
     }
 
     /** {@code c.F:()V} — {@code free_table_j}: null the projectile table (the unload path). */
@@ -1918,9 +2179,24 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.u:[I} — {@code effect_follow_scratch_u}: the kind-13 follow point (D6 scratch). */
     public static int[] effect_follow_scratch_u = new int[2];
 
-    /** {@code c.j:()V} — {@code build_table_v}. */
+    /**
+     * {@code c.j:()V} — {@code build_table_v}: (re)initialize the status-effect build
+     * table. On the first build only ({@code table_v == null}) allocate
+     * {@code new int[10][11]} and the companion {@code spell_targets} ({@code new int[10][]},
+     * null rows); every build re-seeds cols 6/0/4/5 = -1 and col 3 = 0.
+     */
     public static void build_table_v() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:()V");
+        if (table_v == null) {
+            table_v = new int[10][11];
+            spell_targets = new int[10][];
+        }
+        for (int i = 0; i < table_v.length; i++) {
+            table_v[i][6] = -1;
+            table_v[i][0] = -1;
+            table_v[i][4] = -1;
+            table_v[i][5] = -1;
+            table_v[i][3] = 0;
+        }
     }
 
     /** {@code c.f:(II)V} — {@code teleport_player} to the spawn tile. */
@@ -4243,9 +4519,35 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 "NOT YET RECOVERED: c.a:(Ljava/lang/String;Ljava/lang/String;IIIII)V");
     }
 
-    /** {@code c.z:()V} — {@code alloc_core_arrays}. NOT YET RECOVERED. */
+    /**
+     * {@code c.z:()V} — {@code alloc_core_arrays}: the New-Game character reset (the
+     * first half of {@code menu_action} case 1). Reallocate the player record
+     * ({@code new int[55]}), the six-category inventory ({@code new int[6][15][]}, the
+     * per-category slot widths 9/9/7/8/6/6), the progress bitmask ({@code new int[23]}),
+     * and the quest/journal table ({@code new int[19][4]}), then null the eight per-level
+     * bitmask tables so the next map load reallocates them fresh.
+     */
     public static void alloc_core_arrays() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
+        player_state = new int[55];
+        inventory = new int[6][15][];
+        for (int i = 0; i < 15; i++) {
+            inventory[0][i] = new int[9];
+            inventory[1][i] = new int[9];
+            inventory[2][i] = new int[7];
+            inventory[3][i] = new int[8];
+            inventory[4][i] = new int[6];
+            inventory[5][i] = new int[6];
+        }
+        progress_mask_D = new int[23];
+        quest_table = new int[19][4];
+        level_bitmask_n = null;
+        level_bitmask_o = null;
+        enemies_killed_mask = null;
+        level_bitmask_k = null;
+        level_bitmask_t = null;
+        level_bitmask_m = null;
+        level_bitmask_j = null;
+        level_bitmask_p = null;
     }
 
     /**
@@ -4296,9 +4598,61 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         scroll_region_table[region * 11 + 10] = (short) pad;
     }
 
-    /** {@code c.l:()V} — {@code init_new_game_player}. NOT YET RECOVERED. */
+    /**
+     * {@code c.l:()V} — {@code init_new_game_player}: the second half of the New-Game
+     * reset. Fill the player record with -1, then stamp the starting-character values
+     * (position, HP/stat packs, base speed, facing, gold, level, the -1 equipment slots,
+     * and the start map {@code player_state[11] = 13}), and clear the six-category
+     * inventory. The duplicate {@code player_state[27] = 0} is the original's (kept).
+     */
     public static void init_new_game_player() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:()V");
+        for (int i = 0; i < player_state.length; i++) {
+            player_state[i] = -1;
+        }
+        player_state[4] = 2048;
+        player_state[5] = 2048;
+        player_state[12] = 3276850;
+        player_state[13] = 1310740;
+        player_state[16] = 1024;
+        player_state[30] = 2;
+        player_state[14] = 1310740;
+        player_state[15] = 983055;
+        player_state[27] = 0;
+        player_state[28] = 0;
+        player_state[27] = 0;
+        player_state[17] = 0;
+        player_state[19] = 0;
+        player_state[20] = 327685;
+        player_state[21] = 327685;
+        player_state[22] = 327685;
+        player_state[23] = 327685;
+        player_state[24] = 0;
+        player_state[25] = 327685;
+        player_state[26] = 327685;
+        player_state[46] = 50;
+        player_state[40] = 0;
+        player_state[47] = 0;
+        player_state[48] = 0;
+        player_state[49] = 0;
+        player_state[50] = 0;
+        player_state[51] = 0;
+        player_state[53] = 0;
+        player_state[54] = 1310770;
+        player_state[41] = -1;
+        player_state[42] = -1;
+        player_state[43] = -1;
+        player_state[44] = -1;
+        player_state[45] = -1;
+        player_state[18] = 1;
+        player_state[11] = 13;
+        player_state[39] = 0;
+        for (int n = 0; n < inventory.length; n++) {
+            for (int i = 0; i < inventory[n].length; i++) {
+                for (int j = 0; j < inventory[n][i].length; j++) {
+                    inventory[n][i][j] = -1;
+                }
+            }
+        }
     }
 
     /**
@@ -5424,9 +5778,47 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return load_sprite_frame(sprite, 0);
     }
 
-    /** {@code c.b:(III)Z} — {@code zsort_try_insert}. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(III)Z} — {@code zsort_try_insert}: the z-sort insert with a
+     * previous-node hint. If a hint {@code prev} is given and {@code node} sorts at or
+     * after it, splice within the sublist from {@code prev} (returns false, the list
+     * head unchanged); otherwise insert from the list head and return whether
+     * {@code node} became the new head.
+     */
     public static boolean zsort_try_insert(int head, int node, int hint) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(III)Z");
+        if (hint != -1 && !zsort_link(hint, node)) {
+            return false;
+        }
+        return zsort_link(head, node);
+    }
+
+    /**
+     * {@code c.d:(II)Z} — {@code zsort_link}: link {@code node} into the depth list that
+     * starts at {@code head}, ordered ascending by {@link World#entity_depth_key} (the
+     * insert point is the first node whose key is greater). Returns whether {@code node}
+     * became the new head. The next link is the high 16 bits of {@code entities[i][1]}
+     * (a signed short; {@code 0xFFFF} reads back as the -1 end sentinel).
+     */
+    public static boolean zsort_link(int head, int node) {
+        int after = -1;
+        int cur = head;
+        while (cur != -1
+                && World.entity_depth_key(World.entities[node])
+                        >= World.entity_depth_key(World.entities[cur])) {
+            after = cur;
+            cur = (short) ((World.entities[cur][1] & 0xFFFF0000) >> 16);
+        }
+        if (after == -1) {
+            World.entities[node][1] = World.entities[node][1] & 0xFFFF;
+            World.entities[node][1] = World.entities[node][1] | ((short) head << 16 & 0xFFFF0000);
+            return true;
+        }
+        int next = (short) ((World.entities[after][1] & 0xFFFF0000) >> 16);
+        World.entities[node][1] = World.entities[node][1] & 0xFFFF;
+        World.entities[node][1] = World.entities[node][1] | ((short) next << 16 & 0xFFFF0000);
+        World.entities[after][1] = World.entities[after][1] & 0xFFFF;
+        World.entities[after][1] = World.entities[after][1] | ((short) node << 16 & 0xFFFF0000);
+        return false;
     }
 
     /** {@code c.p:(Ljavax/microedition/lcdui/Graphics;)V} — {@code blit_tile_buffer}. NOT YET RECOVERED. */
@@ -9659,9 +10051,27 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.b:([I)I} — {@code entity_combat_tile}: the packed double-res combat tile. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:([I)I} — {@code entity_combat_tile}: the packed {@code lo|hi<<16}
+     * double-resolution ({@code >> 11}) combat/target tile. The player
+     * ({@code entity[3] & 16}) uses a fixed sprite anchor {@code (-1024, -2048)}; every
+     * other entity reads the offset from its descriptor ({@code entity_descriptor[2]},
+     * packed {@code lo|hi}). The (c-class) double-res twin of {@link World#combat_position}.
+     */
     public static int entity_combat_tile(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([I)I");
+        int off_x = 0;
+        int off_y = 0;
+        if ((entity[3] & 16) != 0) {
+            off_x = -1024;
+            off_y = -2048;
+        } else {
+            int[] descriptor = entity_descriptor(entity);
+            off_x = (short) (descriptor[2] & 0xFFFF);
+            off_y = (short) ((descriptor[2] & 0xFFFF0000) >> 16);
+        }
+        int fx = entity[4] + off_x;
+        int fy = entity[5] + off_y;
+        return (short) (fx >> 11) & 0xFFFF | (short) (fy >> 11) << 16 & 0xFFFF0000;
     }
 
     /**
