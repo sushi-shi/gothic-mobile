@@ -885,7 +885,7 @@ pub(crate) fn compute_and_apply_damage(
     let n4 = 100i32;
     let n5 = 5i32;
     // int n7 = c.b(c.m(nArray), -1, n4);  — the cooldown (no RNG).
-    let mut n7 = attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
+    let mut n7 = compute_attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
     // 8800: `if ((nArray[3] & 0x10) != 0 && (n7 -= w[47]) < 10) n7 = 10;` — the
     // player-attacker cooldown reduction (`w` is the global player record). Ported.
     if (attacker[3] & 0x10) != 0 {
@@ -1134,7 +1134,7 @@ fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
 }
 
 /// `c.b:(III)I` — the attack cooldown (frames): `5000 / max(1, 3·n3 + n + n2)`. No RNG.
-fn attack_cooldown(n: i32, n2: i32, n3: i32) -> i32 {
+fn compute_attack_cooldown(n: i32, n2: i32, n3: i32) -> i32 {
     let mut n4 = (n3.wrapping_shl(1))
         .wrapping_add(n3)
         .wrapping_add(n)

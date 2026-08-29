@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 107
-semantic_reviewed_body_count = 107
+reviewed_body_count = 108
+semantic_reviewed_body_count = 108
 semantic_reviewed_helper_count = 0
-total_field_count = 237
-semantic_reviewed_field_count = 209
+total_field_count = 247
+semantic_reviewed_field_count = 218
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1374,16 +1374,17 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 127
+java_count = 137
 rust_count = 162
-java_inventory_sha256 = "1e447e71711666aa899776e04892c6b047cccf716992329d31e9dd7aae3791bd"
+java_inventory_sha256 = "3747faf34ea83a34683f089157dda7cd111fb2c0d71e6d4b1648cd05735b0079"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "108 of the 127 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The loop-core recovery added the frame thread state (loop_running, last_tick_ms, splash_image) - and fixed the action_state width to the bytecode byte[] (the canonical had mirrored it as int[]; the Rust was already Vec<i8>). The 19 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, and the four boot/intro slide-show fields (boot_menu_at, slide_timer_ms, slide_index, slide_fallback_used) whose arms are loud Rust boundaries. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant duplicates). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "115 of the 137 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The player-sim recovery moved the combat/movement scalar family home (melee lock/progress, the combat-target trio, sim_frozen, walk cadence, attack_cooldown - the c.b:(III)I METHOD was renamed compute_attack_cooldown to keep one name per member), plus pick_object_style and table_v; the earlier batch-4 slices added the conversation model, soft keys, spinner bounds, font offsets, and the loop/slide state. The 20 java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h (the death branch clears it; its consumer is unported). The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
   "boot_menu_at",
   "dialogue_from_world_e",
+  "hint_flag_h",
   "interact_result_j",
   "load_task",
   "projection_scratch_e",
@@ -1402,8 +1403,6 @@ java_unpaired = [
   "travel_resume_regs",
 ]
 rust_only = [
-  "attack_cooldown",
-  "auto_target_suppressed",
   "boot_about_text",
   "boot_version_text",
   "cache_col_origin",
@@ -1423,7 +1422,6 @@ rust_only = [
   "def_g_count_type0",
   "def_g_count_type1",
   "god_mode",
-  "has_combat_target",
   "hud_top_margin",
   "image_read_buffer",
   "image_read_len",
@@ -1432,13 +1430,10 @@ rust_only = [
   "load_task_active",
   "location_banner",
   "magnitude_lut",
-  "melee_in_progress",
-  "melee_lock_target",
   "message_box_height",
   "message_box_top",
   "models",
   "npc_defs",
-  "pick_object_style",
   "placement_category_0",
   "placement_category_1",
   "placement_category_2",
@@ -1448,14 +1443,11 @@ rust_only = [
   "placement_objects",
   "probe_scan_priority",
   "quickslot_info_text",
-  "sim_frozen",
   "table_j",
   "table_o",
-  "table_v",
   "tile_buffer",
   "tile_buffer_gfx",
   "tooltip_text",
-  "walk_anim_counter",
 ]
 type_map = [
   { java = "DataInputStream", rust = "Option<ByteSource>" },
@@ -1481,7 +1473,9 @@ type_map = [
 #   action_state: byte[] -> Vec<i8>
 #   active_enemy_count: int -> i32
 #   active_scripts: int[][] -> Vec<Vec<i32>>
+#   attack_cooldown: int -> i32
 #   attract_timer_ms: long -> i64
+#   auto_target_suppressed: boolean -> bool
 #   camera_x: int -> i32
 #   camera_y: int -> i32
 #   cheat_code_accum: long -> i64
@@ -1513,6 +1507,7 @@ type_map = [
 #   fonts: javax.microedition.lcdui.Font[] -> Vec<Option<gothic_me::Font>>
 #   frame_counter: int -> i32
 #   game_state: int -> i32
+#   has_combat_target: boolean -> bool
 #   hud_action_id: int -> i32
 #   in_conversation: boolean -> bool
 #   in_message_box: boolean -> bool
@@ -1531,6 +1526,8 @@ type_map = [
 #   level_bitmask_t: int[] -> Vec<i32>
 #   loop_running: boolean -> bool
 #   map_overlay_open: boolean -> bool
+#   melee_in_progress: boolean -> bool
+#   melee_lock_target: int -> i32
 #   message_box_body: String[] -> Vec<String>
 #   message_box_header: String -> String
 #   move_intent_action: boolean -> bool
@@ -1543,6 +1540,7 @@ type_map = [
 #   pause_key_armed: boolean -> bool
 #   paused: boolean -> bool
 #   pick_object_kind: int -> i32
+#   pick_object_style: int -> i32
 #   placement_blobs: byte[][] -> Vec<Vec<i8>>
 #   player_state: int[] -> Vec<i32>
 #   progress_mask_D: int[] -> Vec<i32>
@@ -1566,6 +1564,7 @@ type_map = [
 #   script_scratch_ah: int -> i32
 #   scripted_input_lock: boolean -> bool
 #   scroll_region_table: short[] -> Vec<i16>
+#   sim_frozen: boolean -> bool
 #   soft_key_left_action: int -> i32
 #   soft_key_right_action: int -> i32
 #   spinner_base_value: int -> i32
@@ -1581,9 +1580,11 @@ type_map = [
 #   sprite_load_flags: int[] -> Vec<i32>
 #   sprite_meta: short[] -> Vec<i16>
 #   sprite_regions: short[][] -> Vec<Option<Vec<i16>>>
+#   table_v: int[][] -> Vec<Vec<i32>>
 #   tile_render: int[] -> Vec<i32>
 #   travel_resume_slot: int -> i32
 #   triggers: int[][] -> Vec<Vec<i32>>
+#   walk_anim_counter: int -> i32
 #   world_flag_n: boolean -> bool
 
 [[declaration_group]]
@@ -2760,4 +2761,50 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reset_key_release_state", ast_sha256 = "3269dd3c12576a77de5a12d9402a673082f78c26d566256cf353da4861750e72" },
+]
+
+# ===========================================================================
+# The player simulation - class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "Z"
+java_descriptor = "()V"
+java_item = "player_move_tick()"
+original_code_sha256 = "c48fc739d77439fb4dedd560058b42c7e3c6d5424e7f956ea72988142b95e757"
+java_ast_sha256 = "e366cd8f24b3467e919ece245841db8f4ec21dde77b6e6942fb8672e9f4ba3a5"
+classification = "adapted"
+reason = "The per-frame player step, crosswalked against the bytecode: the fire-latch clear (w[11]==0), the death gate ((short)(w[12] & 0xFFFF) <= 0 - its whole branch recovered one-sided: the death pose, the once-only type-17 trigger burst with sound 30/vibra/dead-flag writes, the table-v and script-slot sweeps, the menu close, and the continue/load box keyed on the save slots' timestamps), the 20-frame HP regen (3 percent of max, floored at 1), the level-up gate (the threshold read hoisted into the Rust i_f local - the Java assigns in the condition), the melee-contact block (the four-part p_field test rendered as the Rust matches! 8..=11; the armed path is a loud boundary and the Java's unconditional equipped_weapon() null-model becomes the Rust -1 weapon arg into compute_and_apply_damage - the value-identical unarmed restructure, reviewed), the movement slice (the diagonal msqrt step, the facing writes, the 4-frame walk cadence, move_entity with the speed ramp/halve, the tile-crossing 8/13/18 trigger scans and the overworld-encounter return), the cooldown decrement and no-spell sim-frozen clear, the fire arm (the spell cast a loud boundary; the target-facing swing start and the untargeted swing both paired, cooldown parked at MAX), the walk/idle anim tail, the per-move interaction probe (its collapse RETIRED this batch - the ported probe_interaction is called exactly as retail, which surfaced G-20/G-21 in the pick), and the six intent clears. The auto-target arm (c.a():Z gate, acquire/validate/ammo-check over ae/g/m) is the reviewed D41 collapse - recovered one-sided in canonical Java with NO Rust nodes; c.X (update_player_pose, the equipment pose selector) likewise. The clock threads the trigger scans (D9)."
+semantic_status = "crosswalked"
+java_node_count = 1280
+rust_node_counts = [1081, 3, 7]
+operation = [
+  { semantic = "the hoisted locals and the w[11]==0 fire-latch clear", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "the death gate ((short)(w[12] & 0xFFFF) <= 0)", java_node_ranges = [[27, 38]], rust_node_ranges = [{ target = 0, start = 21, end = 36 }] },
+  { semantic = "the 20-frame HP regen (3 percent of max HP, floored at 1)", java_node_ranges = [[339, 385]], rust_node_ranges = [{ target = 0, start = 40, end = 115 }] },
+  { semantic = "the level-up gate (the threshold hoist)", java_node_ranges = [[386, 403]], rust_node_ranges = [{ target = 0, start = 116, end = 141 }] },
+  { semantic = "the melee-contact gate (p_field in 8..=11)", java_node_ranges = [[453, 478]], rust_node_ranges = [{ target = 0, start = 144, end = 146 }] },
+  { semantic = "the swing step (advance; still-animating raises the skip flag)", java_node_ranges = [[479, 490]], rust_node_ranges = [{ target = 0, start = 147, end = 171 }] },
+  { semantic = "the swing completion (the unarmed damage-or-10 cooldown, the lock clears; the weapon null-model as -1)", java_node_ranges = [[491, 533]], rust_node_ranges = [{ target = 0, start = 172, end = 192 }, { target = 0, start = 197, end = 267 }] },
+  { semantic = "the movement slice: intents, the diagonal msqrt step, move_entity with the speed ramp, the tile-cross trigger scans, and the encounter return", java_node_ranges = [[534, 904]], rust_node_ranges = [{ target = 0, start = 268, end = 742 }] },
+  { semantic = "the cooldown decrement and the no-spell sim-frozen clear", java_node_ranges = [[1055, 1069]], rust_node_ranges = [{ target = 0, start = 743, end = 770 }] },
+  { semantic = "the fire arm (the swing starts; the spell gate's condition)", java_node_ranges = [[1070, 1085], [1101, 1192]], rust_node_ranges = [{ target = 0, start = 771, end = 792 }, { target = 0, start = 797, end = 951 }] },
+  { semantic = "the walk/idle animation tail", java_node_ranges = [[1193, 1230]], rust_node_ranges = [{ target = 0, start = 952, end = 1007 }] },
+  { semantic = "the per-move interaction probe (the retired collapse)", java_node_ranges = [[1234, 1255]], rust_node_ranges = [{ target = 0, start = 1008, end = 1044 }] },
+  { semantic = "the intent clears - the 0xFFFF0000 mask and the PLAYER entity ref are the shared module constants, bound here so their values are part of this review", java_node_ranges = [[1256, 1279]], rust_node_ranges = [{ target = 0, start = 1045, end = 1080 }, { target = 1, start = 0, end = 2 }, { target = 2, start = 0, end = 6 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[39, 338]], reason = "the death branch body - recovered whole (the once-only trigger burst, the sweeps, the save-timestamp continue box); a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[404, 452]], reason = "the level-up body (the level bump, sound 7, the effect spawn, the two stat grants) - recovered; a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[905, 1054]], reason = "the auto-target arm (the c.a():Z gate, action-key acquire, link validation, ammo gating over ae/g/m) - recovered; the reviewed D41 collapse has NO Rust nodes (no macro), recorded here." },
+  { side = "java", java_node_ranges = [[1086, 1100]], reason = "the spell-cast arm body (cast_spell + the 12+facing pose) - recovered; a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[1231, 1233]], reason = "the c.X update_player_pose call (the equipment pose selector) - recovered call; the reviewed D29/D40 collapse has NO Rust nodes, recorded here." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 37, end = 39 }, { target = 0, start = 142, end = 143 }, { target = 0, start = 193, end = 196 }, { target = 0, start = 793, end = 796 }], reason = "the loud boundary! macros: the death branch, the level-up body, the armed melee path, and the spell cast (G-12 visible nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:player_move_tick", ast_sha256 = "258ad18d33710a844fc84da779504c8e26b9a3ca305fb2dcb3f5fc63dfa8447e" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:PLAYER", ast_sha256 = "98998ce6b815e9db8fe1582ef0766813df29bb2849eee80a9ce813bc87ff982a" },
 ]

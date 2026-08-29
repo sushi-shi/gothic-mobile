@@ -155,6 +155,15 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:()V");
     }
 
+    /**
+     * {@code a.a:([IIII)I} — {@code move_entity}: the outer mover toward
+     * fixed-point (x, y) under the flag mask; -2 clear, -1 blocked, else the
+     * blocking entity index. NOT YET RECOVERED.
+     */
+    public static int move_entity(int[] entity, int x, int y, int mask) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([IIII)I");
+    }
+
     /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
     public static void cycle_menu_slot_back() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:()V");
