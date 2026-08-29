@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 128
-semantic_reviewed_body_count = 128
+reviewed_body_count = 131
+semantic_reviewed_body_count = 131
 semantic_reviewed_helper_count = 0
 total_field_count = 257
 semantic_reviewed_field_count = 228
@@ -2654,10 +2654,10 @@ classification = "adapted"
 reason = "The run-loop update step, crosswalked against the bytecode: the world arm (6) runs UNDER the load task's lock (the synchronized block collapses in the single-threaded Rust, D6 - the lock binding and wrapper are one-sided) with the HUD/menu guard (!hud_overlay_active || current_menu_id > 17) and the ordered frame: run_scripts, the NPC sim outside a modal (!in_message_box && !in_conversation), player_move_tick, then the camera/projectile/particle/spell updates - the Rust splits this into fn world_step, fully paired. The boot slide-show (1: the /s0N slides on the 3-second timer, the deferred-op-1 load-thread spawn, the 100-percent + 1-second menu handoff to state 5 / menu 17), the intro show (2: the /sNN slides with the one-shot sprite-159 fallback then menu 0), and the app exit (4) are recovered one-sided against the loud Rust boundaries; cases 3/5/default return."
 semantic_status = "crosswalked"
 java_node_count = 300
-rust_node_counts = [21, 68]
+rust_node_counts = [21, 70]
 operation = [
   { semantic = "the state dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
-  { semantic = "the world-frame arm (6): the HUD/menu guard and the ordered step (split fn world_step)", java_node_ranges = [[247, 249], [259, 299]], rust_node_ranges = [{ target = 0, start = 12, end = 18 }, { target = 1, start = 0, end = 67 }] },
+  { semantic = "the world-frame arm (6): the HUD/menu guard and the ordered step (split fn world_step)", java_node_ranges = [[247, 249], [259, 299]], rust_node_ranges = [{ target = 0, start = 12, end = 18 }, { target = 1, start = 0, end = 69 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[4, 133]], reason = "the boot slide-show arm (1) - recovered (slides, the load-thread spawn, the menu handoff); a loud Rust boundary." },
@@ -2668,7 +2668,7 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:update_by_state", ast_sha256 = "c5e676d2d65e4d8ac76f50abab0e0ec1440779bcb16f887b20e75204b8f2bf05" },
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:world_step", ast_sha256 = "3e16a9226b5f5830cf943282a0c2288feb1fd6b18b6c971b1d1de46b3048ca54" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:world_step", ast_sha256 = "2ab3694a66824750e92476318926c59e75b8c62f5f125374343626f48717b492" },
 ]
 [[body]]
 java_class = "GameCanvas"
@@ -2791,7 +2791,7 @@ classification = "adapted"
 reason = "The per-frame player step, crosswalked against the bytecode: the fire-latch clear (w[11]==0), the death gate ((short)(w[12] & 0xFFFF) <= 0 - its whole branch recovered one-sided: the death pose, the once-only type-17 trigger burst with sound 30/vibra/dead-flag writes, the table-v and script-slot sweeps, the menu close, and the continue/load box keyed on the save slots' timestamps), the 20-frame HP regen (3 percent of max, floored at 1), the level-up gate (the threshold read hoisted into the Rust i_f local - the Java assigns in the condition), the melee-contact block (the four-part p_field test rendered as the Rust matches! 8..=11; the armed path is a loud boundary and the Java's unconditional equipped_weapon() null-model becomes the Rust -1 weapon arg into compute_and_apply_damage - the value-identical unarmed restructure, reviewed), the movement slice (the diagonal msqrt step, the facing writes, the 4-frame walk cadence, move_entity with the speed ramp/halve, the tile-crossing 8/13/18 trigger scans and the overworld-encounter return), the cooldown decrement and no-spell sim-frozen clear, the fire arm (the spell cast a loud boundary; the target-facing swing start and the untargeted swing both paired, cooldown parked at MAX), the walk/idle anim tail, the per-move interaction probe (its collapse RETIRED this batch - the ported probe_interaction is called exactly as retail, which surfaced G-20/G-21 in the pick), and the six intent clears. The auto-target arm (c.a():Z gate, acquire/validate/ammo-check over ae/g/m) is the reviewed D41 collapse - recovered one-sided in canonical Java with NO Rust nodes; c.X (update_player_pose, the equipment pose selector) likewise. The clock threads the trigger scans (D9)."
 semantic_status = "crosswalked"
 java_node_count = 1280
-rust_node_counts = [1081, 3, 7]
+rust_node_counts = [1083, 3, 7]
 operation = [
   { semantic = "the hoisted locals and the w[11]==0 fire-latch clear", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
   { semantic = "the death gate ((short)(w[12] & 0xFFFF) <= 0)", java_node_ranges = [[27, 38]], rust_node_ranges = [{ target = 0, start = 21, end = 36 }] },
@@ -2799,13 +2799,13 @@ operation = [
   { semantic = "the level-up gate (the threshold hoist)", java_node_ranges = [[386, 403]], rust_node_ranges = [{ target = 0, start = 116, end = 141 }] },
   { semantic = "the melee-contact gate (p_field in 8..=11)", java_node_ranges = [[453, 478]], rust_node_ranges = [{ target = 0, start = 144, end = 146 }] },
   { semantic = "the swing step (advance; still-animating raises the skip flag)", java_node_ranges = [[479, 490]], rust_node_ranges = [{ target = 0, start = 147, end = 171 }] },
-  { semantic = "the swing completion (the unarmed damage-or-10 cooldown, the lock clears; the weapon null-model as -1)", java_node_ranges = [[491, 533]], rust_node_ranges = [{ target = 0, start = 172, end = 192 }, { target = 0, start = 197, end = 267 }] },
-  { semantic = "the movement slice: intents, the diagonal msqrt step, move_entity with the speed ramp, the tile-cross trigger scans, and the encounter return", java_node_ranges = [[534, 904]], rust_node_ranges = [{ target = 0, start = 268, end = 742 }] },
-  { semantic = "the cooldown decrement and the no-spell sim-frozen clear", java_node_ranges = [[1055, 1069]], rust_node_ranges = [{ target = 0, start = 743, end = 770 }] },
-  { semantic = "the fire arm (the swing starts; the spell gate's condition)", java_node_ranges = [[1070, 1085], [1101, 1192]], rust_node_ranges = [{ target = 0, start = 771, end = 792 }, { target = 0, start = 797, end = 951 }] },
-  { semantic = "the walk/idle animation tail", java_node_ranges = [[1193, 1230]], rust_node_ranges = [{ target = 0, start = 952, end = 1007 }] },
-  { semantic = "the per-move interaction probe (the retired collapse)", java_node_ranges = [[1234, 1255]], rust_node_ranges = [{ target = 0, start = 1008, end = 1044 }] },
-  { semantic = "the intent clears - the 0xFFFF0000 mask and the PLAYER entity ref are the shared module constants, bound here so their values are part of this review", java_node_ranges = [[1256, 1279]], rust_node_ranges = [{ target = 0, start = 1045, end = 1080 }, { target = 1, start = 0, end = 2 }, { target = 2, start = 0, end = 6 }] },
+  { semantic = "the swing completion (the unarmed damage-or-10 cooldown, the lock clears; the weapon null-model as -1)", java_node_ranges = [[491, 533]], rust_node_ranges = [{ target = 0, start = 172, end = 192 }, { target = 0, start = 197, end = 269 }] },
+  { semantic = "the movement slice: intents, the diagonal msqrt step, move_entity with the speed ramp, the tile-cross trigger scans, and the encounter return", java_node_ranges = [[534, 904]], rust_node_ranges = [{ target = 0, start = 270, end = 744 }] },
+  { semantic = "the cooldown decrement and the no-spell sim-frozen clear", java_node_ranges = [[1055, 1069]], rust_node_ranges = [{ target = 0, start = 745, end = 772 }] },
+  { semantic = "the fire arm (the swing starts; the spell gate's condition)", java_node_ranges = [[1070, 1085], [1101, 1192]], rust_node_ranges = [{ target = 0, start = 773, end = 794 }, { target = 0, start = 799, end = 953 }] },
+  { semantic = "the walk/idle animation tail", java_node_ranges = [[1193, 1230]], rust_node_ranges = [{ target = 0, start = 954, end = 1009 }] },
+  { semantic = "the per-move interaction probe (the retired collapse)", java_node_ranges = [[1234, 1255]], rust_node_ranges = [{ target = 0, start = 1010, end = 1046 }] },
+  { semantic = "the intent clears - the 0xFFFF0000 mask and the PLAYER entity ref are the shared module constants, bound here so their values are part of this review", java_node_ranges = [[1256, 1279]], rust_node_ranges = [{ target = 0, start = 1047, end = 1082 }, { target = 1, start = 0, end = 2 }, { target = 2, start = 0, end = 6 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[39, 338]], reason = "the death branch body - recovered whole (the once-only trigger burst, the sweeps, the save-timestamp continue box); a loud Rust boundary." },
@@ -2813,10 +2813,10 @@ adaptation = [
   { side = "java", java_node_ranges = [[905, 1054]], reason = "the auto-target arm (the c.a():Z gate, action-key acquire, link validation, ammo gating over ae/g/m) - recovered; the reviewed D41 collapse has NO Rust nodes (no macro), recorded here." },
   { side = "java", java_node_ranges = [[1086, 1100]], reason = "the spell-cast arm body (cast_spell + the 12+facing pose) - recovered; a loud Rust boundary." },
   { side = "java", java_node_ranges = [[1231, 1233]], reason = "the c.X update_player_pose call (the equipment pose selector) - recovered call; the reviewed D29/D40 collapse has NO Rust nodes, recorded here." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 37, end = 39 }, { target = 0, start = 142, end = 143 }, { target = 0, start = 193, end = 196 }, { target = 0, start = 793, end = 796 }], reason = "the loud boundary! macros: the death branch, the level-up body, the armed melee path, and the spell cast (G-12 visible nodes)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 37, end = 39 }, { target = 0, start = 142, end = 143 }, { target = 0, start = 193, end = 196 }, { target = 0, start = 795, end = 798 }], reason = "the loud boundary! macros: the death branch, the level-up body, the armed melee path, and the spell cast (G-12 visible nodes)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:player_move_tick", ast_sha256 = "258ad18d33710a844fc84da779504c8e26b9a3ca305fb2dcb3f5fc63dfa8447e" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:player_move_tick", ast_sha256 = "5798714fb21cd6dddcccdbc2f05432423f4852d505b09d8b23b4a2e06eb8db3b" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:PLAYER", ast_sha256 = "98998ce6b815e9db8fe1582ef0766813df29bb2849eee80a9ce813bc87ff982a" },
 ]
@@ -3177,4 +3177,86 @@ rust_node_counts = [15]
 operation = [{ semantic = "the hit d100 roll", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:hit_roll", ast_sha256 = "7448d7910d53c3260d2a2561299f64bb82e715cd62ec10b5ec4541bb9dd46599" },
+]
+
+# ===========================================================================
+# The damage pipeline - class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([I[I[I)I"
+java_item = "compute_and_apply_damage(int[],int[],int[])"
+original_code_sha256 = "def8892161050a708c8a5b51106cbabc66bbd7ae62c9eefb1f6d3b1c1de9006e"
+java_ast_sha256 = "4f20c0fb83bb4d5670e0174f86fc02ba60795676a6975d5c8fd8a60cd53eebd6"
+classification = "adapted"
+reason = "The attack resolution, crosswalked against the bytecode: the unarmed constant profile (range from the creature def col 29 or 1024, damage 2, speed 100, class 5) vs the weapon-def reads (the Rust renders the weapon path as its slot>=0 loud boundary - the weapon table is unmodeled); the cooldown from the speed stat with the player w[47] reduction floored at 10; in reachable range the roll runs and - on the melee class - the hit/miss sounds 18/19 and the creature-on-player 22 play (the D35 sound collapse RETIRED this slice: request_sound is ported), the free-linked creature target aggro-backs (self id into col 20 low, the combat tile into 22, timer 26 = 10; the Rust hoists the EMPTY 0x80 pack-aggro gate before the writes where the Java tests it after - order-immaterial while the call is collapsed, recorded), the HP applies, and the effect-carrying status spawns are recovered one-sided (weapon_effect_sum over a null weapon returns 0 in retail, so the unarmed path is value-identical without them). The clock threads the sound calls (D9)."
+semantic_status = "crosswalked"
+java_node_count = 498
+rust_node_counts = [373]
+operation = [
+  { semantic = "the locals and the unarmed constant profile", java_node_ranges = [[0, 29], [35, 75]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }, { target = 0, start = 18, end = 49 }] },
+  { semantic = "the weapon gate (the Rust's slot>=0 boundary form)", java_node_ranges = [[30, 34]], rust_node_ranges = [{ target = 0, start = 8, end = 13 }] },
+  { semantic = "the cooldown and the player reduction", java_node_ranges = [[109, 142]], rust_node_ranges = [{ target = 0, start = 50, end = 96 }] },
+  { semantic = "the reachable gate and the roll inputs", java_node_ranges = [[143, 195]], rust_node_ranges = [{ target = 0, start = 97, end = 187 }] },
+  { semantic = "the melee hit/miss sounds (the retired D35 collapse)", java_node_ranges = [[270, 318]], rust_node_ranges = [{ target = 0, start = 188, end = 239 }] },
+  { semantic = "the retaliation link writes and the 0x80 pack gate", java_node_ranges = [[319, 416]], rust_node_ranges = [{ target = 0, start = 240, end = 359 }] },
+  { semantic = "the HP apply and the cooldown return", java_node_ranges = [[432, 437], [496, 497]], rust_node_ranges = [{ target = 0, start = 360, end = 372 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[76, 108]], reason = "the weapon-profile reads (descriptor + the five def accessors) - recovered; behind the Rust's armed boundary." },
+  { side = "java", java_node_ranges = [[196, 269]], reason = "the ranged 2/3 arm (the effect mods and the projectile launches) - recovered; behind the armed boundary (an unarmed attacker is always class 5)." },
+  { side = "java", java_node_ranges = [[417, 431]], reason = "the aggro_pack call - recovered; the pack-alarm subsystem is a recorded collapse (the gate itself is paired with the Rust's empty-bodied if)." },
+  { side = "java", java_node_ranges = [[438, 495]], reason = "the on-hit poison/fire status spawns - recovered; weapon_effect_sum(null,...) is 0 in retail, so the unarmed path never fires them (value-identical omission, recorded)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 14, end = 17 }], reason = "the loud boundary! macro for the armed weapon path (G-12 visible nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:compute_and_apply_damage", ast_sha256 = "8aa8c00dde56a43aab626c7e2f46667cd678c7c1174eb1326de9b9fe5ef3d241" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIIIIIIZ)I"
+java_item = "roll_melee_damage(int,int,int,int,int,int,int,boolean)"
+original_code_sha256 = "903b071c8af9805a4ae1059428b42e1477fee50eeea4bc751816d90b2d4d2035"
+java_ast_sha256 = "ea2a40d4ef5e59f71875cd04294c4d5f91a77280fce2dfccf8295921c1ebcbca"
+classification = "adapted"
+reason = "The hit-value roll, crosswalked against the bytecode: the hit roll gates everything (0 on a miss); the base draws uniformly (HG.b random_in_range over the one shell RNG) between the min/max curves, the player swing adds the flat w[48..50] bonuses, the armour subtracts, and a player crit doubles the hit floored at 10 - the crit vibra (test_context(3) + DeviceControl.startVibra 50/500ms with the swallowed exception and its saved-alias local) is recovered one-sided as a host effect; the result floors at 1."
+semantic_status = "crosswalked"
+java_node_count = 131
+rust_node_counts = [133]
+operation = [
+  { semantic = "the hit gate, the uniform draw, the player bonuses, the armour, the crit double, and the floors", java_node_ranges = [[0, 86], [119, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 132 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[87, 118]], reason = "the crit vibra (test_context(3) + DeviceControl.startVibra with the swallowed catch) - recovered; a host effect the Rust collapses (no vibra capability)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attack_damage_value", ast_sha256 = "b7c648cb2521c41df646ac4fdfdbd997b64ae5cbe97395ad53247b9cf814952e" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(I[I[I)Z"
+java_item = "apply_hp_damage(int,int[],int[])"
+original_code_sha256 = "3ca4c60e053304e42fa712d0c38e3d06237b7575cd4505f79a7c5c7c35a9f46e"
+java_ast_sha256 = "3b5e099611f9298b185231616bff6e5e66ada77c98a724f983716c41da2e0734"
+classification = "adapted"
+reason = "The HP apply, crosswalked against the bytecode: the player arm (0x10) decrements the packed low-short HP only outside god mode; the creature arm always decrements, clears its col-13 bit 8, and refreshes the combat-target link (the c.d(ae) call recovered one-sided - the target-link subsystem is the D41 collapse); each arm raises died on the alive-to-dead crossing; a PLAYER kill of a CREATURE credits stat 25 with the target def col 12 - the D42 collapse RETIRED this slice (entity_descriptor and apply_stat_delta are ported), so kills now grant XP exactly as retail. Two dead flag locals one-sided."
+semantic_status = "crosswalked"
+java_node_count = 213
+rust_node_counts = [234]
+operation = [
+  { semantic = "the two damage arms, the death crossings, and the retired XP grant", java_node_ranges = [[0, 10], [19, 163], [168, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 233 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[11, 18]], reason = "two dead flag locals - never read; the Rust has no counterpart." },
+  { side = "java", java_node_ranges = [[164, 167]], reason = "the c.d(ae) combat-target refresh after a creature hit - recovered call; the D41 target-link collapse has no Rust nodes, recorded." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_hp_damage", ast_sha256 = "8d25ef33e367457254bd458c0c9b8c669040da34f34c18e91c118b7b47c94540" },
 ]

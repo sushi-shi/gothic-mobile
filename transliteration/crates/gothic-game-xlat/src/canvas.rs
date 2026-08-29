@@ -780,7 +780,7 @@ fn world_step(g: &mut Game, clock: &dyn Clock) {
         run_scripts(g, clock); // c.L()
         if !g.canvas.in_message_box && !g.canvas.in_conversation {
             // Java `void`; the returned per-tick stats are a test-only decomposition.
-            let _ = crate::npc::update_npcs(g); // c.w()
+            let _ = crate::npc::update_npcs(g, clock); // c.w()
         }
         crate::world::player_move_tick(g, clock); // c.Z()
         update_camera(g); // c.k()

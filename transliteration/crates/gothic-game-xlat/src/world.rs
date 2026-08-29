@@ -3909,7 +3909,7 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
                     row: g.canvas.melee_lock_target as usize,
                 };
                 g.canvas.attack_cooldown =
-                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1);
+                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1, clock);
             } else {
                 g.canvas.attack_cooldown = 10;
             }
@@ -6239,7 +6239,7 @@ mod tests {
         );
 
         // The next AI tick despawns the dead target (the inc-17 D32 dead path).
-        crate::npc::update_npcs(&mut g);
+        crate::npc::update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
         assert_ne!(
             g.canvas.npc_entities[0][13] & 2,
             0,

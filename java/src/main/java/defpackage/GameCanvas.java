@@ -4604,11 +4604,188 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
-     * {@code c.a:([I[I[I)I} — {@code compute_and_apply_damage}: the attacker's
-     * swing lands on the target; returns the attacker's next cooldown. NOT YET RECOVERED.
+     * {@code c.a:([I[I[I)I} — {@code compute_and_apply_damage}: the attack
+     * resolution. The weapon profile comes from the null (unarmed) constants
+     * or the weapon def; the returned cooldown derives from the attacker's
+     * speed stat (the player's reduced by w[47], floored at 10). In range, the
+     * roll lands: ranged classes 2/3 launch a projectile carrying the
+     * poison/fire effect mods; a melee hit plays the hit/miss sounds, points a
+     * free-linked creature target back at its attacker (aggroing its pack when
+     * flagged), applies the HP damage, and spawns the on-hit status particles
+     * for an effect-carrying weapon.
      */
     public static int compute_and_apply_damage(int[] attacker, int[] target, int[] weapon) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I[I)I");
+        int range = 0;
+        int crit_bonus = 0;
+        int wdamage = 0;
+        int wspeed = 0;
+        int wclass = 0;
+        int damage = 0;
+        int[] descriptor = null;
+        if (weapon == null) {
+            range = (attacker[3] & 0x20) != 0 ? npc_defs[attacker[11]][29] : 1024;
+            wdamage = 2;
+            crit_bonus = 0;
+            wspeed = 100;
+            wclass = 5;
+        } else {
+            descriptor = entity_descriptor(weapon);
+            range = weapon_range(weapon);
+            wdamage = weapon_damage(weapon);
+            crit_bonus = weapon_crit_bonus(weapon);
+            wspeed = weapon_speed(weapon);
+            wclass = weapon_class(weapon);
+        }
+        int cooldown = compute_attack_cooldown(attacker_attack_stat2(attacker), -1, wspeed);
+        if ((attacker[3] & 0x10) != 0 && (cooldown -= player_state[47]) < 10) {
+            cooldown = 10;
+        }
+        if (World.reachable_within(attacker, target, range)) {
+            damage = offense_by_type(wclass, attacker);
+            int armor = armor_by_type(wclass, target);
+            boolean player_swing = (attacker[3] & 0x10) != 0;
+            int hit = roll_melee_damage(
+                    attacker_attack_stat1(attacker),
+                    attacker_attack_stat2(attacker),
+                    damage,
+                    attacker_attack_stat3(attacker),
+                    armor,
+                    crit_bonus,
+                    wdamage,
+                    player_swing);
+            if (wclass == 2 || wclass == 3) {
+                int effects = 0;
+                if (weapon_effect_sum(weapon, descriptor, 8) != 0) {
+                    effects = 2;
+                }
+                if (weapon_effect_sum(weapon, descriptor, 7) != 0) {
+                    effects ^= 1;
+                }
+                switch (wclass) {
+                    case 2: {
+                        launch_projectile(attacker, target, weapon_range(weapon), 0, hit, effects);
+                        break;
+                    }
+                    case 3: {
+                        launch_projectile(attacker, target, weapon_range(weapon), 1, hit, effects);
+                    }
+                }
+            } else {
+                if ((attacker[3] & 0x10) != 0) {
+                    if (hit > 0) {
+                        GameShell.request_sound(18);
+                    } else {
+                        GameShell.request_sound(19);
+                    }
+                } else if ((target[3] & 0x10) != 0 && hit > 0) {
+                    GameShell.request_sound(22);
+                }
+                if ((target[3] & 0x20) != 0
+                        && ((short) (target[20] & 0xFFFF) == -1
+                                || (short) (target[26] & 0xFFFF) < 3)) {
+                    short self_id = (short) (attacker[2] & 0xFFFF);
+                    target[20] = target[20] & 0xFFFF0000;
+                    target[20] = target[20] | (short) self_id & 0xFFFF;
+                    target[22] = entity_combat_tile(attacker);
+                    target[26] = 10;
+                    if ((npc_defs[target[11]][13] & 0x80) != 0) {
+                        aggro_pack((short) ((target[2] & 0xFFFF0000) >> 16), true);
+                    }
+                }
+                apply_hp_damage(hit, target, attacker);
+                if (hit > 0) {
+                    if (weapon_effect_sum(weapon, descriptor, 8) != 0) {
+                        spawn_status_particles(
+                                target[4], World.entity_center_y(target) + 1, 4096, 0, 0, 512);
+                    }
+                    if (weapon_effect_sum(weapon, descriptor, 7) != 0) {
+                        spawn_fire_particles(
+                                target[4], World.entity_center_y(target) + 1, 4096, 0, 0, 2048);
+                    }
+                }
+            }
+        }
+        return cooldown;
+    }
+
+    /**
+     * {@code c.a:(IIIIIIIZ)I} — {@code roll_melee_damage}: the hit roll gates
+     * everything; on a hit the base draws uniformly between the min/max
+     * curves, the player swing adds the flat w[48..50] bonuses, the target
+     * armour subtracts, a player crit doubles (floored at 10, with the vibra
+     * buzz), and the result floors at 1.
+     */
+    public static int roll_melee_damage(
+            int stat1, int stat2, int offense, int stat3, int armor, int cbonus, int wdamage, boolean player_swing) {
+        if (!hit_roll(offense, stat2)) {
+            return 0;
+        }
+        int lo = damage_min(stat1, wdamage, stat2);
+        int hi = damage_max(stat1, wdamage, stat2);
+        int hit = GameShell.random_in_range(lo, hi);
+        if (player_swing) {
+            hit += player_state[48];
+            hit += player_state[49];
+            hit += player_state[50];
+        }
+        hit -= armor;
+        if (player_swing && crit_roll(stat3 + cbonus, stat1, stat2, offense)) {
+            if ((hit <<= 1) < 10) {
+                hit = 10;
+            }
+            if (GameShell.test_context(3)) {
+                try {
+                    com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+                } catch (Exception exception) {
+                    Exception saved = exception;
+                    exception.printStackTrace();
+                }
+            }
+        }
+        if (hit < 1) {
+            hit = 1;
+        }
+        return hit;
+    }
+
+    /**
+     * {@code c.a:(I[I[I)Z} — {@code apply_hp_damage}: subtract {@code damage}
+     * from the target's packed low-short HP (the player guarded by god mode;
+     * a creature also clears its col-13 bit 8 and refreshes the target link),
+     * returning whether the target just died — a player kill of a creature
+     * credits stat 25 with the target def's col-12 XP.
+     */
+    public static boolean apply_hp_damage(int damage, int[] target, int[] attacker) {
+        int before;
+        int after;
+        boolean died = false;
+        boolean unused = false;
+        boolean unused2 = false;
+        if ((target[3] & 0x10) != 0) {
+            before = after = (int) (target[12] & 0xFFFF);
+            if (!god_mode) {
+                target[12] = target[12] & 0xFFFF0000;
+                target[12] = target[12] | (short) (after -= damage) & 0xFFFF;
+            }
+            if (before > 0 && after <= 0) {
+                died = true;
+            }
+        }
+        if ((target[3] & 0x20) != 0) {
+            before = after = (int) (target[12] & 0xFFFF);
+            target[12] = target[12] & 0xFFFF0000;
+            target[12] = target[12] | (short) (after -= damage) & 0xFFFF;
+            if (before > 0 && after <= 0) {
+                died = true;
+            }
+            target[13] = target[13] & 0xFFFFFFF7;
+            set_combat_target(combat_target);
+        }
+        if (attacker != null && died && (attacker[3] & 0x10) != 0 && (target[3] & 0x20) != 0) {
+            int[] target_def = entity_descriptor(target);
+            apply_stat_delta(25, target_def[12], true, false, player_state);
+        }
+        return died;
     }
 
     /** {@code c.d:(I)V} — set the combat-target link (behavioral name). NOT YET RECOVERED. */
@@ -4679,6 +4856,37 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.p:()V} — {@code update_spells}. NOT YET RECOVERED. */
     public static void update_spells() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
+    }
+
+    /** {@code c.b:([I)I} — {@code entity_combat_tile}: the packed double-res combat tile. NOT YET RECOVERED. */
+    public static int entity_combat_tile(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([I)I");
+    }
+
+    /** {@code c.a:([I[II)I} — {@code weapon_effect_sum}. NOT YET RECOVERED. */
+    public static int weapon_effect_sum(int[] weapon, int[] descriptor, int effect) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[II)I");
+    }
+
+    /** {@code c.a:(IZ)V} — {@code aggro_pack} (behavioral name, low). NOT YET RECOVERED. */
+    public static void aggro_pack(int group, boolean alarm) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)V");
+    }
+
+    /** {@code c.a:([I[IIIII)V} — the projectile launch (behavioral name). NOT YET RECOVERED. */
+    public static void launch_projectile(
+            int[] attacker, int[] target, int range, int kind, int damage, int effects) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[IIIII)V");
+    }
+
+    /** {@code c.b:(IIIIII)V} — the on-hit status particle spawn (behavioral name). NOT YET RECOVERED. */
+    public static void spawn_status_particles(int x, int y, int a1, int a2, int a3, int a4) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IIIIII)V");
+    }
+
+    /** {@code c.a:(IIIIII)V} — the on-hit fire particle spawn (behavioral name). NOT YET RECOVERED. */
+    public static void spawn_fire_particles(int x, int y, int a1, int a2, int a3, int a4) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIII)V");
     }
 
     /** {@code c.f:(II)Z} — {@code tile_walkable}. NOT YET RECOVERED. */

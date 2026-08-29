@@ -150,6 +150,16 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I[I)I");
     }
 
+    /** {@code a.a:([I[II)Z} — {@code reachable_within}: the grown-box overlap test. NOT YET RECOVERED. */
+    public static boolean reachable_within(int[] attacker, int[] target, int range) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[II)Z");
+    }
+
+    /** {@code a.c:([I)I} — the entity's center y (behavioral name). NOT YET RECOVERED. */
+    public static int entity_center_y(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
+    }
+
     /** {@code a.q:()V} — {@code unload_world}: the world/canvas teardown. NOT YET RECOVERED. */
     public static void unload_world() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:()V");

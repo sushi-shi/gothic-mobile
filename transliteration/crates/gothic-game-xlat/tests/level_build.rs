@@ -915,7 +915,7 @@ fn live_npc_timers_advance_on_the_real_world() {
     }
 
     // Run the AI tick — the ported skeleton + timer slice execute over the real NPCs.
-    let s = update_npcs(&mut g);
+    let s = update_npcs(&mut g, &VirtualClock::new(0));
     assert!(s.active > 0, "update_npcs advanced no NPCs");
     assert_eq!(
         s.deferred, s.active,
@@ -929,7 +929,7 @@ fn live_npc_timers_advance_on_the_real_world() {
     );
 
     // A second tick counts the high half down 20 → 19 (lo stays 1).
-    update_npcs(&mut g);
+    update_npcs(&mut g, &VirtualClock::new(0));
     assert_eq!(
         g.canvas.npc_entities[idx][26], 0x0013_0001,
         "the second tick did not count the col-26 timer down"
@@ -1043,7 +1043,7 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
         );
     }
 
-    let s = update_npcs(&mut g);
+    let s = update_npcs(&mut g, &VirtualClock::new(0));
     assert_eq!(s.active, 1, "the lone NPC was processed");
     assert_eq!(
         g.canvas.npc_entities[0][4],
@@ -1072,7 +1072,9 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
 
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_npcs(&mut g)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        update_npcs(&mut g, &VirtualClock::new(0))
+    }));
     std::panic::set_hook(prev);
     assert_eq!(
         g.canvas.npc_entities[0][4], x1,
@@ -1207,7 +1209,7 @@ fn live_npc_aggroes_and_attacks_the_player_on_the_real_world() {
     let _ = y0;
 
     // Tick 1 — ACQUIRE (no move: z9 is false at entry).
-    let s = update_npcs(&mut g);
+    let s = update_npcs(&mut g, &VirtualClock::new(0));
     assert_eq!(s.active, 1, "the lone creature was processed");
     assert_eq!(
         g.canvas.npc_entities[0][4], x0,
@@ -1230,7 +1232,7 @@ fn live_npc_aggroes_and_attacks_the_player_on_the_real_world() {
     // tests here and in npc.rs.)
     let php0 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
     for _ in 0..4 {
-        update_npcs(&mut g);
+        update_npcs(&mut g, &VirtualClock::new(0));
     }
     let php1 = (g.canvas.player_state[12] & 0xFFFF) as i16 as i32;
     assert!(
@@ -1309,7 +1311,7 @@ fn live_npc_sets_the_committed_move_flag_on_the_real_world() {
         "starts uncommitted"
     );
 
-    update_npcs(&mut g);
+    update_npcs(&mut g, &VirtualClock::new(0));
     assert_ne!(
         g.canvas.npc_entities[0][13] & 0x4000,
         0,
@@ -1319,7 +1321,7 @@ fn live_npc_sets_the_committed_move_flag_on_the_real_world() {
     // R3 caused-by control: home at the NPC's own tile ⇒ not strayed ⇒ flag stays clear.
     let mut g2 = build(&d_i8, &a_i8);
     setup(&mut g2, true);
-    update_npcs(&mut g2);
+    update_npcs(&mut g2, &VirtualClock::new(0));
     assert_eq!(
         g2.canvas.npc_entities[0][13] & 0x4000,
         0,
@@ -1445,7 +1447,7 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
 
     // (B) Tick 1 — ACQUIRE the player (no move: z9 false at entry).
     let x0 = g.canvas.npc_entities[0][4];
-    update_npcs(&mut g);
+    update_npcs(&mut g, &VirtualClock::new(0));
     assert_eq!(
         (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
         0,
@@ -1465,7 +1467,7 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
     // far branch fired over the real tile map + c.S occupancy grid.
     g.canvas.npc_entities[0][20] = 0xFFFF; // bl5 false ⇒ the bottom move block runs
     g.canvas.npc_entities[0][13] |= 0x20000; // suppress the acquire scan (z9 from col22)
-    update_npcs(&mut g);
+    update_npcs(&mut g, &VirtualClock::new(0));
     assert_eq!(
         g.canvas.npc_entities[0][4],
         x0 + 2048,
@@ -1499,7 +1501,7 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
     g2.canvas.tile_render[idx] = 0x8000;
 
     let bx = g2.canvas.npc_entities[0][4];
-    update_npcs(&mut g2); // must not panic
+    update_npcs(&mut g2, &VirtualClock::new(0)); // must not panic
     assert_eq!(
         g2.canvas.npc_entities[0][4], bx,
         "blocked: the creature did not step into the wall"
@@ -1795,7 +1797,7 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
     );
 
     // The next AI tick despawns the killed target (inc-17 D32 dead path).
-    update_npcs(&mut g);
+    update_npcs(&mut g, &VirtualClock::new(0));
     assert_ne!(
         g.canvas.npc_entities[0][13] & 2,
         0,

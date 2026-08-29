@@ -1867,6 +1867,18 @@ evidence = "int aA; the 4-frame walk cadence counter c.Z decrements while moving
 confidence = "high"
 [[classes.c.method]]
 obf = "a"
+descriptor = "([I[II)I"
+semantic = "weapon_effect_sum"
+evidence = "sums the packed effect entries (low short = effect id, high short = magnitude) of the weapon/descriptor pair whose id matches n - null weapon or descriptor returns 0. Gates the on-hit poison/fire status spawns (ids 7/8) and the ranged-shot mods in compute_and_apply_damage."
+confidence = "medium"
+[[classes.c.method]]
+obf = "a"
+descriptor = "(IZ)V"
+semantic = "aggro_pack"
+evidence = "aggroes the retaliating creature's pack/link group (called with the target's col-2 high short when its def col 13 has bit 0x80) - the linked-group alarm in compute_and_apply_damage's retaliation arm."
+confidence = "low"
+[[classes.c.method]]
+obf = "a"
 descriptor = "(Z)Z"
 semantic = "take_or_buy_container_item"
 evidence = "the container/shop TAKE-or-BUY commit: walks container_contents (c.Q) from resolve_container_slot_base(c.ai, null) + menu_slot_G, follows the a.d [1]-links skipping non-container rows to the shop_row_B-th sellable entry, then (z2 true) pays entity_value x spinner_value via add_gold (c.k:(I)Z, show_message_box_localized on failure) or (false) takes free via pick_up_object (c.i:(I)Z), updating the container list; returns success. Called by menu_action case 24 (the BUY quantity-confirm) and twice by case 19. NOT the same method as c.a:(Z)V give_transfer - the CFR renders both as c.a(boolean) (finding G-17)."
