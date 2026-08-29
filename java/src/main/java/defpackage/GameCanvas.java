@@ -160,6 +160,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.a:Ljava/util/Vector;} — the choices: one word-wrapped String[] per entry. */
     public static java.util.Vector conversation_choices;
 
+    /** {@code c.c:[I} — {@code conversation_script_row}: the owning trigger-script row the open conversation runs (an alias into {@code active_scripts}; null = none). */
+    public static int[] conversation_script_row;
+
     /** {@code c.b:J} — the reading-mode advance deadline (-1: immediate). */
     public static long conversation_advance_after;
 
@@ -220,9 +223,25 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.g:[S} — per-region font scroll offsets. */
     public static short[] font_offset_table = new short[45];
 
-    /** {@code c.H:()V} — {@code conversation_advance}. NOT YET RECOVERED. */
+    /**
+     * {@code c.H:()V} — {@code conversation_advance}: dismiss the current dialogue
+     * line. Re-arm the owning script row ({@code conversation_script_row[0] = 1}, so
+     * {@code run_scripts} runs the next opcode next frame), close the conversation
+     * ({@code in_conversation} off), clear the choices, drop the row alias, and — when
+     * the line came from a world interaction ({@code dialogue_from_world_e}) — reset the
+     * speaker name id.
+     */
     public static void conversation_advance() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.H:()V");
+        if (conversation_script_row != null) {
+            conversation_script_row[0] = 1;
+        }
+        in_conversation = false;
+        conversation_choices.removeAllElements();
+        conversation_script_row = null;
+        if (dialogue_from_world_e) {
+            conversation_name_id = -1;
+        }
+        dialogue_from_world_e = false;
     }
 
     /** {@code c.z:[I} — the blocked travel-confirm script's registers (resumed by menu OK). */

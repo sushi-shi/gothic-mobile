@@ -475,9 +475,10 @@ pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: Option<usize>, cl
 /// `c.H:()V` — `conversation_advance`. Dismiss the current dialogue line: re-arm the
 /// owning script slot (`active_scripts[slot][0] = 1`, so `run_scripts` runs the next
 /// opcode next frame — the script decides the next line / a choice / the end), close
-/// the conversation (`in_conversation`/`q` off), and clear the choices. The
-/// `if (e) n = -1; e = false;` interaction-quest tail is dormant on the script path
-/// (`e` modeled as the constant false, the D36 pattern), so it is omitted.
+/// the conversation (`in_conversation`/`q` off), and clear the choices. The world-talk
+/// tail `if (e) n = -1; e = false;` resets the speaker name (`conversation_name_id`)
+/// when the line came from a world interaction (`dialogue_from_world_e`); the D36
+/// dormant-false was retired in batch 6, so the tail runs live.
 pub fn conversation_advance(g: &mut Game) {
     if let Some(slot) = g.canvas.conversation_slot {
         g.canvas.active_scripts[slot][0] = 1; // c.c[0] = 1 (re-arm)

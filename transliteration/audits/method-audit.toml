@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 416
-semantic_reviewed_body_count = 416
+reviewed_body_count = 417
+semantic_reviewed_body_count = 417
 semantic_reviewed_helper_count = 1
-total_field_count = 413
-semantic_reviewed_field_count = 333
+total_field_count = 414
+semantic_reviewed_field_count = 334
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1132,6 +1132,23 @@ rust = [
 [[body]]
 java_class = "GameCanvas"
 java_raw_class = "c"
+java_method = "H"
+java_descriptor = "()V"
+java_item = "conversation_advance()"
+original_code_sha256 = "8a369f275f7842795402f0d2e1d083beef8cca51ce5c8f94dcfc5ea3fa1f57fa"
+java_ast_sha256 = "9078b51dce02d3b005ec8b9daa0e55b2dce50bde8796361533b27059a930f592"
+classification = "adapted"
+reason = "Dismiss the current dialogue line, reviewed against the bytecode: if the owning conversation script row is set, re-arm its opcode-0 flag (conversation_script_row[0] = 1, so run_scripts advances next frame); close the conversation (in_conversation = false); clear the choices (removeAllElements); drop the row alias (= null); when the line came from a world interaction (dialogue_from_world_e) reset the speaker name id to -1; then clear the world-talk flag. Representation adaptation: the Java c.c:[I holds a direct int[] reference to the active_scripts row while the Rust holds its index (conversation_slot, Option<usize>) - c.c[0]=1 becomes active_scripts[slot][0]=1 and c=null becomes conversation_slot=None. The if(e) tail is the retired D36 dormant-false (batch 6 gave dialogue_from_world_e its Rust home), so it runs live; this crosswalk corrected the stale 'omitted' claim in the Rust doc comment (confirming crosswalk - the code was already faithful)."
+semantic_status = "crosswalked"
+java_node_count = 37
+rust_node_counts = [57]
+operation = [{ semantic = "re-arm the owning script row, close the conversation, clear the choices, drop the row alias, and reset the world-talk speaker name", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 56 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:conversation_advance", ast_sha256 = "1438f41d09e39375fc9e503fb9211a2276cc31d5517cb934e5273a38746a7ee8" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
 java_method = "l"
 java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
 java_item = "paint_message_box(Graphics)"
@@ -1397,12 +1414,12 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 231
+java_count = 232
 rust_count = 193
-java_inventory_sha256 = "184f22c053bffe91cb54342b18321be62ac95365a48122aa956819e927bfd7fe"
+java_inventory_sha256 = "72fec90321ca4827ccbbf8ab0b4dcd454af7f35db223cae405105ccb8e502a61"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
-reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line)."
-rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
+reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line). The conversation_advance (c.H) recovery declares conversation_script_row (c.c:[I), the trigger-script row the open conversation runs: Java holds the row reference (int[] alias into active_scripts), the Rust holds its index (conversation_slot, Option<usize>) - a locked rename + type_override, moved out of rust_only."
+rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table", conversation_script_row = "conversation_slot" }
 java_unpaired = [
   "mascot_part_remap",
   "mascot_anchor_scratch",
@@ -1470,7 +1487,6 @@ rust_only = [
   "camera_target_x",
   "camera_target_y",
   "conversation_region_x",
-  "conversation_slot",
   "conversation_speaker",
   "conversation_text",
   "image_read_buffer",
@@ -1485,7 +1501,7 @@ rust_only = [
   "platform_request_url",
   "probe_scan_priority",
 ]
-type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>", target_plate_text = "Option<String>", location_banner = "Option<String>", tooltip_text = "Option<String>", tile_buffer = "Option<gothic_me::Image>", splash_image = "Option<gothic_me::Image>", effect_particles = "Vec<Vec<i16>>", spell_targets = "Vec<Option<EntityRef>>" }
+type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>", target_plate_text = "Option<String>", location_banner = "Option<String>", tooltip_text = "Option<String>", conversation_script_row = "Option<usize>", tile_buffer = "Option<gothic_me::Image>", splash_image = "Option<gothic_me::Image>", effect_particles = "Vec<Vec<i16>>", spell_targets = "Vec<Option<EntityRef>>" }
 type_map = [
   { java = "DataInputStream", rust = "Option<ByteSource>" },
   { java = "short", rust = "i16" },
