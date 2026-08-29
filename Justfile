@@ -178,6 +178,17 @@ java-me-frames-update:
 java-me-frames-canfail:
     python3 tools/transliteration/compare_java_me_frames.py --self-test
 
+# --- Play (native windowed host) ---------------------------------------------
+
+# Play the game in a window (native host). scale = integer pixel scale.
+# The JAR defaults to the _originals baseline when --jar is omitted.
+play scale="3":
+    cargo run -p gothic-linux --release -- --scale {{scale}}
+
+# Play, jumping straight into a New Game (the walkable world).
+play-ingame scale="3":
+    cargo run -p gothic-linux --release -- --scene ingame --scale {{scale}}
+
 # --- Test batteries ----------------------------------------------------------
 
 # Run the Python tool tests (if any) and the Rust workspace tests.

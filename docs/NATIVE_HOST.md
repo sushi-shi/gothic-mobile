@@ -96,12 +96,21 @@ host **fails loudly** if the JAR is absent (R1/R2); nothing binary is committed.
 | keyboard                              | Nokia key      | code    |
 | ------------------------------------- | -------------- | ------- |
 | Arrow Up / Down / Left / Right        | D-pad          | −1…−4   |
+| **W / S / A / D**                     | D-pad (move)   | −1/−2/−3/−4 |
 | Enter, Space, Numpad Enter, Numpad 5  | Fire / select  | −5      |
+| **X**                                 | Fire / select  | −5      |
 | F1 / F2                               | soft keys      | −6 / −7 |
+| **Q / E**                             | soft keys      | −6 / −7 |
+| **R / F**                             | star `*` / pound `#` | 42 / 35 |
 | 0–9 (top row or numpad)               | number keys    | 48–57   |
 | Numpad `*` / `[`                      | star `*`       | 42      |
 | `]` / `\`                             | pound `#`      | 35      |
 | Escape                                | quit the window | —      |
+
+The **W/A/S/D + Q/E/X/F/R** cluster mirrors stalker-mobile's keymap (one left hand:
+move on WASD, soft keys on Q/E, fire on X, the `*`/`#` quickslot keys on R/F) so the
+two ports feel the same. It is purely additive — it maps to the exact Nokia codes the
+phone sent, so the game is driven identically whether you use it or the arrow keys.
 
 Codes outside this vocabulary are rejected by the device queue (R10); an unmapped
 key is dropped. The shell delivers one `keyPressed` on the physical press and one
