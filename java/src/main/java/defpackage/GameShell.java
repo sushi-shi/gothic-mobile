@@ -2506,19 +2506,85 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     }
 
     /**
-     * {@code HG.a:(I)V} — the in-game menu (14) content builder (behavioral
-     * name; jadx m18a). NOT YET RECOVERED.
+     * {@code HG.a:([SISS)V} — {@code set_menu_entry}: patch the two continue/load
+     * save rows at {@code offset} from the two save timestamps — both present:
+     * the NEWER slot's row (label 373 with {@code slot3_action} for slot 3,
+     * 374/{@code slot2_action} for slot 2) first, the other second; one present:
+     * that row then a type-4 filler; none: two fillers.
      */
-    public static void build_ingame_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)V");
+    public static void set_menu_entry(short[] rows, int offset, short slot2_action, short slot3_action) {
+        if (GameCanvas.save_time_slot3 >= 0 && GameCanvas.save_time_slot2 >= 0) {
+            if (GameCanvas.save_time_slot3 > GameCanvas.save_time_slot2) {
+                rows[offset + 0] = 373;
+                rows[offset + 1] = slot3_action;
+            } else {
+                rows[offset + 0] = 374;
+                rows[offset + 1] = slot2_action;
+            }
+            rows[offset + 2] = 101;
+            rows[offset + 3] = -1;
+            int second = offset + 4;
+            if (GameCanvas.save_time_slot3 > GameCanvas.save_time_slot2) {
+                rows[second + 0] = 374;
+                rows[second + 1] = slot2_action;
+            } else {
+                rows[second + 0] = 373;
+                rows[second + 1] = slot3_action;
+            }
+            rows[second + 2] = 101;
+            rows[second + 3] = -1;
+            return;
+        }
+        if (GameCanvas.save_time_slot2 >= 0) {
+            rows[offset + 0] = 374;
+            rows[offset + 1] = slot2_action;
+            rows[offset + 2] = 101;
+        } else if (GameCanvas.save_time_slot3 >= 0) {
+            rows[offset + 0] = 373;
+            rows[offset + 1] = slot3_action;
+            rows[offset + 2] = 101;
+        } else {
+            rows[offset + 0] = -1;
+            rows[offset + 1] = -1;
+            rows[offset + 2] = 4;
+        }
+        rows[offset + 3] = -1;
+        int second = offset + 4;
+        rows[second + 0] = -1;
+        rows[second + 1] = -1;
+        rows[second + 2] = 4;
+        rows[second + 3] = -1;
     }
 
     /**
-     * {@code HG.b:(I)V} — the save/load slot menu (1) content builder
-     * (behavioral name; jadx m19b). NOT YET RECOVERED.
+     * {@code HG.a:(I)V} — {@code build_ingame_menu} (jadx m18a): the menu-14
+     * content — the save-game row (247/37) gated on a live in-map player, then
+     * the continue/load pair at 16..23 with the in-game actions 36/38.
+     */
+    public static void build_ingame_menu(int menu_id) {
+        short[] rows = menus[menu_id];
+        if (GameCanvas.player_state[11] == -1 || (short) (GameCanvas.player_state[12] & 0xFFFF) <= 0) {
+            rows[12] = -1;
+            rows[13] = -1;
+            rows[14] = 4;
+            rows[15] = -1;
+        } else {
+            rows[12] = 247;
+            rows[13] = 37;
+            rows[14] = 101;
+            rows[15] = -1;
+        }
+        set_menu_entry(rows, 16, (short) 36, (short) 38);
+        menus[menu_id] = rows;
+    }
+
+    /**
+     * {@code HG.b:(I)V} — {@code build_save_slot_menu} (jadx m19b): the menu-1
+     * (boot main menu) content — the continue/load pair at 4..11 with the boot
+     * actions 30/39.
      */
     public static void build_save_slot_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)V");
+        set_menu_entry(menus[menu_id], 4, (short) 30, (short) 39);
     }
 
     /**

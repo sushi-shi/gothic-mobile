@@ -222,6 +222,87 @@ fn inventory_def_field0(g: &Game, category: i32, idx: i32) -> i32 {
 /// (`reconcile_category2_stacks`, `c.t()`). Also seeds the default selection
 /// (`menu_selected_index`, `HG.j`). Reached only from `menu_layout` case 19 (which
 /// returns keep-selection = true). Shape `[i2s, ior, iadd, iinc]`.
+/// `HG.a:([SISS)V` — `set_menu_entry` (the ledger name): patch the two
+/// continue/load save rows at offset `i2` of a menu's row table from the two save
+/// timestamps (`c.d`/`c.a` = slot 3/slot 2): both present — the NEWER slot's row
+/// (label 373 with action `s3` for slot 3, 374/`s2` for slot 2) first, the other
+/// second; one present — that row then a type-4 filler; none — two fillers.
+fn set_menu_entry(g: &mut Game, m: usize, i2: usize, s2: i16, s3: i16) {
+    let d3 = g.canvas.save_time_slot3; // c.f265d
+    let a2 = g.canvas.save_time_slot2; // c.f266a
+    let row = &mut g.shell.menus[m];
+    if d3 >= 0 && a2 >= 0 {
+        if d3 > a2 {
+            row[i2] = 373;
+            row[i2 + 1] = s3;
+        } else {
+            row[i2] = 374;
+            row[i2 + 1] = s2;
+        }
+        row[i2 + 2] = 101;
+        row[i2 + 3] = -1;
+        let i3 = i2 + 4;
+        if d3 > a2 {
+            row[i3] = 374;
+            row[i3 + 1] = s2;
+        } else {
+            row[i3] = 373;
+            row[i3 + 1] = s3;
+        }
+        row[i3 + 2] = 101;
+        row[i3 + 3] = -1;
+        return;
+    }
+    if a2 >= 0 {
+        row[i2] = 374;
+        row[i2 + 1] = s2;
+        row[i2 + 2] = 101;
+    } else if d3 >= 0 {
+        row[i2] = 373;
+        row[i2 + 1] = s3;
+        row[i2 + 2] = 101;
+    } else {
+        row[i2] = -1;
+        row[i2 + 1] = -1;
+        row[i2 + 2] = 4;
+    }
+    row[i2 + 3] = -1;
+    let i4 = i2 + 4;
+    row[i4] = -1;
+    row[i4 + 1] = -1;
+    row[i4 + 2] = 4;
+    row[i4 + 3] = -1;
+}
+
+/// `HG.b:(I)V` (jadx `m19b`) — `build_save_slot_menu`: the menu-1 (boot main menu)
+/// content — the continue/load save pair at rows 4..11 with the boot actions 30/39.
+fn build_save_slot_menu(g: &mut Game, i2: usize) {
+    set_menu_entry(g, i2, 4, 30, 39); // a(f38a[i2], 4, 30, 39)
+}
+
+/// `HG.a:(I)V` (jadx `m18a`) — `build_ingame_menu`: the menu-14 (in-game menu)
+/// content — the save-game row (247/37) gated on a live in-map player, then the
+/// continue/load pair at 16..23 with the in-game actions 36/38.
+fn build_ingame_menu(g: &mut Game, i2: usize) {
+    let alive =
+        g.canvas.player_state[11] != -1 && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0;
+    {
+        let row = &mut g.shell.menus[i2];
+        if !alive {
+            row[12] = -1;
+            row[13] = -1;
+            row[14] = 4;
+            row[15] = -1;
+        } else {
+            row[12] = 247;
+            row[13] = 37;
+            row[14] = 101;
+            row[15] = -1;
+        }
+    }
+    set_menu_entry(g, i2, 16, 36, 38); // a(sArr, 16, 36, 38)
+}
+
 pub fn build_inventory_menu(g: &mut Game) {
     g.shell.menu_flags |= 2; // v |= 2
     let category = g.shell.inventory_category; // int[][] iArr = c.a[a:I]
@@ -789,8 +870,8 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
     }
     // switch (s2) — the per-menu-id content builder.
     match s2 {
-        1 => boundary!("menu_layout case 1: m19b menu-1 content builder"),
-        14 => boundary!("menu_layout case 14: m18a content builder"),
+        1 => build_save_slot_menu(g, s2 as usize), // b(s2) — the boot save rows
+        14 => build_ingame_menu(g, s2 as usize),   // a(s2) — the in-game save rows
         18 => {
             g.shell.menu_flags = 0; // v = 0
         }
