@@ -3762,6 +3762,13 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:[S} — the sprite meta table: 11 shorts per sprite (page id at +3). */
     public static short[] sprite_meta;
 
+    /**
+     * {@code c.c:[S} — {@code marquee_direction}: the vertical-marquee direction
+     * cursor {@code draw_text_lines} stamps (0/1/2); read nowhere (a write-only
+     * owner).
+     */
+    public static short[] marquee_direction = new short[15];
+
     /** {@code c.f:[B} — {@code loose_png_bytes}: the loose {@code /NNN.png} fallback bytes. */
     public static byte[] loose_png_bytes;
 

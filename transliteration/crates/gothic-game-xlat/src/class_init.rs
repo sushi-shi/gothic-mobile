@@ -180,7 +180,8 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.key_up_state = vec![0i8; 20];
     // static short[] f = new short[165] (f107f) — 15 layout regions × 11 shorts.
     g.canvas.scroll_region_table = vec![0i16; 165];
-    // static short[] g = new short[45] (f108g) — 15 font slots × 3 shorts.
+    g.canvas.marquee_direction = vec![0i16; 15]; // c.c = new short[15] (f109c)
+                                                 // static short[] g = new short[45] (f108g) — 15 font slots × 3 shorts.
     g.canvas.font_offset_table = vec![0i16; 45];
     // static int S = 4 (jadx f138S) — quickslot_gap_x, recomputed by the layout.
     g.canvas.quickslot_gap_x = 4;

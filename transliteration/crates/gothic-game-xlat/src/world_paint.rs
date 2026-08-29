@@ -57,19 +57,7 @@ use crate::world::{
 /// packed `lo | hi<<16` fields (`a.d[n][1]`'s z-sort link, the level-origin words).
 const MASK_HI: i32 = 0xFFFF0000u32 as i32;
 
-/// A world-paint arm that reaches a subsystem this increment does not model (the
-/// loading-screen render, the `c.d` depth render, or the pause overlay). Panics
-/// only if a frame that needs it is painted; the in-world state-6 path never
-/// reaches one.
-macro_rules! paint_boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "world-paint boundary: ",
-            $name,
-            " — reaches the loading / depth-render / overlay subsystem (a later increment)"
-        ))
-    };
-}
+// The paint_boundary! macro retired batch 9 — every paint/text boundary is ported.
 
 /// `f175b[i*11 + k]` widened to `i32` (R8) — a sprite-meta short.
 #[inline]
@@ -82,12 +70,37 @@ fn sm(g: &Game, i: i32, k: i32) -> i32 {
 /// environment setup); treated as its dormant init value (D36).
 const A_F56B: i32 = 0;
 
+/// `c.h:(Ljavax/microedition/lcdui/Graphics;)V` — `render_splash` (batch 9): the
+/// per-slide wash color `F[27 + slide_index - 1]` (retail catches a bad index and
+/// falls back to white), the full-screen fill, and the centred splash image when
+/// one is loaded (anchor 3 = HCENTER | VCENTER).
+fn render_splash(g: &mut Game, gfx: &mut Graphics) {
+    let idx = 27i32.wrapping_add(g.canvas.slide_index).wrapping_sub(1);
+    let color = match g.canvas.color_palette.get(idx.max(0) as usize) {
+        Some(c) if idx >= 0 => *c,
+        _ => 0xFFFFFF, // catch (Exception) — the white fallback
+    };
+    gfx.set_color(color);
+    gfx.fill_rect(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+    if let Some(img) = g.canvas.splash_image.clone() {
+        // drawImage(b, aC / 2, l / 2, 3)
+        gfx.draw_image(
+            &img,
+            g.canvas.screen_width / 2,
+            g.canvas.screen_height / 2,
+            3,
+        );
+    }
+}
+
 /// `c.f:(Ljavax/microedition/lcdui/Graphics;)V` — `render_frame`. The first paint
 /// call: when paused, paint the pause overlay ([`paint_pause_overlay`], `c.n`) and
 /// return; otherwise clear to black and render the current state. Increment 19 ports
-/// the in-world arm (`game_state == 6`); the loading-screen arms (states 1/2/3) are
-/// recorded boundaries their own increments own. Java's `synchronized (a.a)` world
-/// lock is a no-op under the single-threaded serial model (R9).
+/// the in-world arm (`game_state == 6`); batch 9 lands the loading arms: state 2
+/// paints the splash ([`render_splash`]), states 1/3 the boot slide/progress render
+/// (a missing slide on state 1 falls back to the splash; state 3 without one paints
+/// nothing past the black clear, as retail). Java's `synchronized (a.a)` world lock
+/// is a no-op under the single-threaded serial model (R9).
 pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {
         paint_pause_overlay(g, gfx); // if (y) { c.n(graphics); return; }
@@ -97,8 +110,78 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
     gfx.set_color(0);
     gfx.fill_rect(0, 0, g.canvas.screen_width, g.canvas.screen_height);
     match g.canvas.game_state {
-        2 => paint_boundary!("render_frame case 2: loading render c.h(graphics)"),
-        1 | 3 => paint_boundary!("render_frame case 1/3: load-progress render"),
+        2 => render_splash(g, gfx), // c.h(graphics)
+        1 | 3 => {
+            // if (f103a == null) { if (I == 1) h(graphics); return; } — no load
+            // task yet: state 1 shows the splash, state 3 just the black clear.
+            if !g.canvas.load_task_constructed {
+                if g.canvas.game_state == 1 {
+                    render_splash(g, gfx);
+                }
+                return;
+            }
+            // The boot slide + progress render: the centred version string over
+            // the splash (or the bare palette), then the progress bar.
+            let i3 = ishr(g.canvas.screen_width, 1); // aC >> 1
+            let b2 = ((ishr(g.canvas.font_metrics[1], 16) & 255) as i8) as i32;
+            let mut i5 = g.level_load_task.progress_percent; // b.a
+            if i5 > 100 {
+                i5 = 100;
+            }
+            let font1 = g.canvas.fonts[1].expect("fonts[1] populated (HG.m2a / injected)");
+            gfx.set_font(font1);
+            gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+            let has_splash = g.canvas.splash_image.is_some();
+            // try { F[27] / F[8] } catch { white } — the same guarded palette read.
+            let pick = |g: &Game, k: usize| -> i32 {
+                match g.canvas.color_palette.get(k) {
+                    Some(c) => *c,
+                    None => 0xFFFFFF,
+                }
+            };
+            gfx.set_color(if has_splash { pick(g, 27) } else { pick(g, 8) });
+            gfx.fill_rect(0, 0, g.canvas.screen_width, g.canvas.screen_height);
+            let i2;
+            if let Some(img) = g.canvas.splash_image.clone() {
+                gfx.draw_image(
+                    &img,
+                    g.canvas.screen_width / 2,
+                    g.canvas.screen_height / 2,
+                    3,
+                );
+                gfx.set_color(pick(g, 3));
+                i2 = g.canvas.screen_height.wrapping_sub(b2).wrapping_sub(20); // (l - b2) - 20 + 0
+            } else {
+                gfx.set_color(pick(g, 5));
+                i2 = ishr(g.canvas.screen_height, 1); // l >> 1
+            }
+            // try { drawString(e, i3 + f[1] dx, (i2 - b2) + f[1] dy, 17) } catch {}
+            let label = g.canvas.boot_version_text.clone().unwrap_or_default();
+            let dx = ((g.canvas.font_metrics[1] & 255) as i8) as i32;
+            let dy = ((ishr(g.canvas.font_metrics[1], 8) & 255) as i8) as i32;
+            gfx.draw_string(
+                &label,
+                i3.wrapping_add(dx),
+                i2.wrapping_sub(b2).wrapping_add(dy),
+                17,
+            ); // a null e throws in retail (caught); the Option default draws ""
+            let i6 = i2.wrapping_add(5); // i2 += 5 (jadx mis-nests a break here — G-30 zone;
+                                         // the bytecode falls through to the bar, always)
+            let half = ishr(g.canvas.screen_width, 1);
+            gfx.draw_rect(
+                i3.wrapping_sub(gothic_jvm::java_div(half, 2).unwrap()),
+                i6,
+                half,
+                10,
+            );
+            gfx.fill_rect(
+                i3.wrapping_add(2)
+                    .wrapping_sub(gothic_jvm::java_div(half, 2).unwrap()),
+                i6.wrapping_add(2),
+                gothic_jvm::java_div(half.wrapping_sub(3).wrapping_mul(i5), 100).unwrap(),
+                7,
+            );
+        }
         6 => {
             // synchronized (a.a) — the single-threaded serial model needs no lock.
             if g.canvas.player_state[11] != 0 {
@@ -119,7 +202,7 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
 /// (pure control flow — every rect/region arg is a constant or a field). The about
 /// text is empty until `boot_engine` builds it (its own boundary), so a pause before
 /// that shows the fill with no text — faithful.
-fn paint_pause_overlay(g: &mut Game, gfx: &mut Graphics) {
+pub(crate) fn paint_pause_overlay(g: &mut Game, gfx: &mut Graphics) {
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height); // (0,0,aC,l)
     gfx.set_color(g.canvas.color_palette[3]); // F[3]
     gfx.fill_rect(0, 0, g.canvas.screen_width, g.canvas.screen_height);

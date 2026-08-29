@@ -4724,7 +4724,7 @@ mod tests {
         let clock = VirtualClock::new(0);
 
         // Perturb every field state 2 must reset, away from its target value.
-        g.canvas.splash_image = Some(crate::game::Unmodeled);
+        g.canvas.splash_image = Some(gothic_me::Image::create_mutable(4, 4));
         g.shell.hud_overlay_active = true; // <clinit> value; state 2 clears it
         g.shell.menu_flags = 0b111;
         g.shell.menu_selected_index = 7;

@@ -26,6 +26,7 @@ pub fn configure_map_load(
     spawn_y: i32,
     use_saved_spawn: bool,
 ) {
+    g.canvas.load_task_constructed = true; // the `new b()` site: c.a is non-null (R4 host marker)
     let t = &mut g.level_load_task;
     // this.a = canvas — collapsed into Game (R4).
     t.map_id = map_id; // this.e = n
@@ -39,6 +40,7 @@ pub fn configure_map_load(
 /// `b.a:(Lc;I)V` — `configure_deferred_op`. Set the deferred canvas op, clear the
 /// map fields, and reset `PROGRESS_PERCENT`.
 pub fn configure_deferred_op(g: &mut Game, deferred_op: i32) {
+    g.canvas.load_task_constructed = true; // the `new b()` site: c.a is non-null (R4 host marker)
     let t = &mut g.level_load_task;
     // this.a = canvas — collapsed into Game (R4).
     t.deferred_op = deferred_op; // this.c = i

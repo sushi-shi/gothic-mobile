@@ -625,6 +625,13 @@ pub struct GameCanvas {
     /// completion at the top of the tick and clears this flag (the `d.run`
     /// host-capability pattern, D6). Not a Java static — a behavioral host field.
     pub load_task_active: bool,
+    /// Host model of `c.a: Lb;` being non-null (the task object exists once the
+    /// first `new b()` configure ran). `render_frame`'s states 1/3 read it: before
+    /// any configure the boot paints the splash (state 1) or nothing (state 3)
+    /// instead of the progress render. Set by `configure_map_load` /
+    /// `configure_deferred_op` (the `new b()` collapse sites); never cleared, as
+    /// retail never nulls `c.a`. A behavioral host field (R4 companion).
+    pub load_task_constructed: bool,
 
     // --- player / entities / inventory / defs ---
     /// `c.w: [I` — the ~55-int player entity record.
@@ -812,6 +819,11 @@ pub struct GameCanvas {
     /// `[dx, dy, 0]`; written by `set_font_slot` (`c.f:(III)V`). Distinct from
     /// `c.g: [[I` (def_g) and `c.g: Ljava/lang/String;` (boot_about_text).
     pub font_offset_table: Vec<i16>,
+    /// `c.c: [S` — `marquee_direction` (jadx `f109c`, `new short[15]`): the
+    /// vertical-marquee direction cursor `draw_text_lines` stamps (0 idle /
+    /// 1 bounced-down / 2 bounced-up). Retail reads it nowhere — modeled
+    /// verbatim as the write-only owner (R7).
+    pub marquee_direction: Vec<i16>,
     /// `c.aC: I` — canvas width (`getWidth()` in the `c` constructor); read by the
     /// menu layout. Not set by `<clinit>` (0 default) — a host/test supplies it.
     pub screen_width: i32,
@@ -867,8 +879,14 @@ pub struct GameCanvas {
     /// `c.a: Z` (jadx `f135a`) — the cache "full redraw" flag; `alloc_camera_tile_buffer`
     /// sets it `true`, `refresh_tile_cache` clears it after the first full paint.
     pub cache_dirty_full: bool,
-    /// `c.b: Ljavax/microedition/lcdui/Image;` — splash/intro image.
-    pub splash_image: Option<Unmodeled>,
+    /// `c.b: Ljavax/microedition/lcdui/Image;` — the splash/intro slide image the
+    /// boot/intro slide-shows load from `/sNN.png` (batch 9: a real [`gothic_me::Image`];
+    /// the former `Unmodeled` handle).
+    pub splash_image: Option<gothic_me::Image>,
+    /// `c.as: I` — `slide_index`, the boot/intro slide cursor (also the splash
+    /// wash-palette selector `F[27 + as - 1]`). Batch 9 gives it its Rust home
+    /// (formerly a java-unpaired boot field).
+    pub slide_index: i32,
     /// `c.b: [S` — 11 shorts per sprite.
     pub sprite_meta: Vec<i16>,
     /// `c.c: [[S` (jadx `f176c`) — the per-sprite frame-region table: 7 shorts per
