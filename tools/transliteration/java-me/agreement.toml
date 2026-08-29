@@ -50,3 +50,18 @@ differing_pixels = 4369
 layer = "2d"
 verdict = "compared"
 differing_pixels = 3417
+
+[shots."04-dialogue-choice/choice-alt"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 9334
+
+[shots."04-dialogue-choice/choice-list"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 7533
+
+[shots."04-dialogue-choice/choice-tutorial"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 5687
