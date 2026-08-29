@@ -2784,8 +2784,7 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 // category `n4` can accept it — a free slot, or (category 2) an existing
                 // stack — over the ONE inventory owner ([`inventory_has_room`],
                 // `c.b:(I[I)Z`, a pure read). No mutation. (The GIVE arm 66 that COMMITS
-                // the pickup stays a precise boundary — its collect path needs the
-                // unported marker-direction `c.c:(I[I)V`.)
+                // the pickup is ported below — batch 6, finding G-25.)
                 let er = crate::world::resolve_instance(n4, n5)
                     .expect("opcode 67 has-item: category 0..7 resolves");
                 let col4 = crate::world::entity_row(g, er)[4];
@@ -2817,9 +2816,6 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             //   54/55 — LP (learning-point) TRAINING: the training-menu interaction
             //     (`c.a(an, 471/472, nArray)` menu open, `c.f(83)`, the `w`/`at`/`av`/
             //     `v`/`aq`/`ac`/`m`/`ah`/`an` training statics, the `c.k` gold path).
-            //   66 — GIVE-ITEM commit: the collected path needs the unported
-            //     marker-direction `c.c:(I[I)V`; the inventory-full path drops the
-            //     entity into the world (`a.a`, ported) after the `HG.a(227/230)` box.
             //   76 — the info-overlay close (`p = true`, the info-line clear,
             //     `HG.l = false`, `HG.v = 0`, `HG.j = -1`).
             // Each is named loudly at runtime so nothing is silently dropped.
@@ -2837,7 +2833,43 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 g.shell.menu_flags = 0; // HG.v = 0
                 g.shell.menu_selected_index = -1; // HG.j = -1
             }
-            52 | 54 | 55 | 66 => script_opcode_boundary(n3),
+            52 => {
+                // PARTY/CONTAINER MENU OPEN (batch 6): seed the container tab from the
+                // interaction target's first stocked Q slot and raise the menu-21 list
+                // — the same open shape as the case-7 shop arm.
+                g.shell.container_tab = crate::world::first_occupied_q_slot(g); // HG.G = a.a()
+                g.shell.info_lines.clear(); // HG.a.removeAllElements()
+                crate::shell_menu::set_menu_state(g, 21);
+                g.shell.hud_overlay_active = true; // HG.l = true
+            }
+            66 => {
+                // GIVE ITEM (batch 6): collect into inventory category `n4` when it has
+                // room (clear the row's HIDDEN bit 0x10000, then the add_inventory_item
+                // intake — retail calls `c.c:(I[I)Z` and POPS the result; the CFR/jadx
+                // `c(i2, iArr)` render collides with the direction helper `c.c:(I[I)V`,
+                // finding G-25); a full category shows the 227/230 box and drops the
+                // entity into the world at the player tile instead.
+                let er = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 66 give-item: category 0..7 resolves");
+                let col4 = crate::world::entity_row(g, er)[4];
+                if inventory_has_room(g, n4, col4) {
+                    crate::world::entity_row_mut(g, er)[3] &= 0xFFFEFFFFu32 as i32;
+                    let _ = add_inventory_item(g, n4, er, clock); // c.c:(I[I)Z, popped
+                } else {
+                    let body = crate::shell_localization::localized_text(g, 227);
+                    let header = crate::shell_localization::localized_text(g, 230);
+                    show_message_box(g, &body, &header, 101, 106);
+                    crate::world::entity_row_mut(g, er)[3] &= 0xFFFEFFFFu32 as i32;
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::place_entity(
+                        g,
+                        er,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                }
+            }
+            54 | 55 => script_opcode_boundary(n3),
             // Any OTHER opcode has no arm in the original dispatch tableswitch
             // (default -> the loop tail): retail consumes the byte and does nothing
             // (crosswalk finding G-5 — a panicking catch-all here conflated the
@@ -3783,17 +3815,47 @@ mod tests {
     }
 
     #[test]
+    fn interpreter_opcode_66_gives_the_item_into_the_one_inventory_owner() {
+        // Batch 6 (G-25): GIVE ITEM collects through add_inventory_item (`c.c:(I[I)Z`,
+        // result popped) — NOT the same-letter direction helper `c.c:(I[I)V` the
+        // decompilers conflate. An Item-category (5) instance row with room lands in
+        // inventory[5]: the row's HIDDEN bit (0x10000) clears, the intake copies the
+        // def id and voids the source (col 4 = -1).
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        let mut row = vec![0i32; 32];
+        row[3] = 0x200 | 0x10000; // the Item kind flag + HIDDEN (cleared by the arm)
+        row[4] = 9; // def id
+        g.canvas.placement_items = vec![row];
+        run_one_script(&mut g, &[66, 5, 0]); // give placement_items[0] into category 5
+        assert_eq!(
+            g.canvas.placement_items[0][3] & 0x10000,
+            0,
+            "the give did not clear the HIDDEN bit"
+        );
+        assert_eq!(
+            g.canvas.placement_items[0][4], -1,
+            "the intake did not void the source row"
+        );
+        assert!(
+            g.canvas.inventory[5].iter().any(|r| r[4] == 9),
+            "the given item did not land in the inventory owner"
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "boundary")]
     fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 66 (GIVE-ITEM commit) decodes its two operand bytes (increment 29)
-        // but stays a precise boundary — its collect path needs the unported
-        // marker-direction `c.c:(I[I)V` — so it reaches `script_opcode_boundary`,
-        // proving a still-unported opcode panics precisely rather than being silently
-        // dropped (R10). (Sound 73, has-item 67, and the quest-marker 75 landed in
-        // increment 41-A; the LP-training pair 54/55 remain boundaries.)
+        // Opcode 54 (LP-training menu build) decodes its operands but stays a
+        // precise boundary — the training subsystem is unported — so it reaches
+        // `script_opcode_boundary`, proving a still-unported opcode panics precisely
+        // rather than being silently dropped (R10). (Sound 73, has-item 67, and the
+        // quest-marker 75 landed in increment 41-A; the container open 52 and the
+        // give-item 66 landed in batch 6 — G-25; 54/55 are the last opcode
+        // boundaries.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        run_one_script(&mut g, &[66, 0, 0]); // decode n4/n5 → catch-all boundary(66)
+        run_one_script(&mut g, &[54, 0, 0, 0, 0, 0, 0, 0]); // decode → boundary(54)
     }
 
     /// A creature row (category 6) with 32 columns, initialized alive and unlinked.

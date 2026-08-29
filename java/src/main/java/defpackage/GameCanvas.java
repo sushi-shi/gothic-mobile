@@ -975,12 +975,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     break;
                 }
                 case 66: {
-                    // GIVE ITEM: collect when the category has room, else drop the
+                    // GIVE ITEM: collect when the category has room (the intake result
+                    // is popped — retail calls c.c:(I[I)Z, NOT the same-letter
+                    // direction helper c.c:(I[I)V; finding G-25), else drop the
                     // entity into the world at the player tile after the full-box.
                     int[] given = resolve_instance(op1, op2);
                     if (inventory_has_room(op1, given)) {
                         given[3] = given[3] & 0xFFFEFFFF;
-                        marker_direction(op1, given);
+                        add_inventory_item(op1, given);
                         break;
                     }
                     show_message_box(
@@ -1446,8 +1448,13 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
-     * {@code c.c:(I[I)V} — the give-item collect path's marker/direction helper
-     * (behavioral name, low confidence; still a recorded boundary in the Rust).
+     * {@code c.c:(I[I)V} — {@code marker_direction}: write the normalized
+     * direction (x2048 / (magnitude + 1)) from the entity {@code v[i]} toward
+     * the marker row {@code m[i]} (or the entity's own col-9/10 point when no
+     * marker is bound) into {@code out[0..1]} — the {@code b}/{@code d} scratch
+     * pair feeds {@code r([I)I}. NOT the give-item intake (that is the
+     * same-letter {@code c.c:(I[I)Z} {@code add_inventory_item} — finding
+     * G-25). NOT YET RECOVERED.
      */
     public static void marker_direction(int category, int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I[I)V");

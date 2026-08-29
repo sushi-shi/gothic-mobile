@@ -591,6 +591,31 @@ see mutations — the snapshot is only correct for columns no callee writes.
 Caught during the entry pairing for this body: pairing the copy-loop nodes
 forced the question of *which* row state the loop reads.
 
+## G-25 — script opcode 66 called the direction helper where retail collects the item
+
+**Node discrepancy.** The `c` class holds TWO `c(int, int[])` statics — `c.c:(I[I)Z`
+(`add_inventory_item`, the inventory intake) and `c.c:(I[I)V` (`marker_direction`,
+the normalized marker-direction write) — and CFR/jadx render both call sites as
+`c(i2, iArr)`. The canonical opcode-66 (GIVE ITEM) arm had recovered its collect
+path as `marker_direction(op1, given)`; the baseline bytecode at the arm
+(`c.g:([II)V` offset 3686) is `invokestatic c:(I[I)Z; pop` — retail runs the
+add_inventory_item intake and discards the result. The wrong callee would have
+computed a direction vector into a scratch array and never collected the item.
+
+**Fix.** The canonical arm calls `add_inventory_item(op1, given)`; the
+`marker_direction` stub keeps its (verified distinct) identity with its bytecode
+behavior documented; the Rust ports the arm (`resolve_instance` →
+`inventory_has_room` gate → the hidden-bit clear → the popped intake, else the
+227/230 box + `place_entity` at the player).
+
+**Lesson.** *G-17 was not a one-off: every same-letter overload pair the
+decompilers conflate is a standing hazard, and a "recovered" one-sided arm is
+still unverified until its `invokestatic` descriptors are read from the
+bytecode.* When a canonical call's target has a same-name sibling, resolving the
+descriptor at the call site (javap, not the decompile) is mandatory before the
+arm is trusted — especially for arms recorded as boundaries, whose calls no test
+exercises yet.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
