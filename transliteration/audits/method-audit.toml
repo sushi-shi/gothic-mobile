@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 100
-semantic_reviewed_body_count = 100
+reviewed_body_count = 107
+semantic_reviewed_body_count = 107
 semantic_reviewed_helper_count = 0
-total_field_count = 230
-semantic_reviewed_field_count = 206
+total_field_count = 237
+semantic_reviewed_field_count = 209
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1019,34 +1019,17 @@ rust = [
 [[body]]
 java_class = "GameCanvas"
 java_raw_class = "c"
-java_method = "A"
-java_descriptor = "()V"
-java_item = "reset_key_release_state()"
-original_code_sha256 = "ef8452572616422d50a2cf596150d2bb9b0ffc36299fb225a33d1034fb26b660"
-java_ast_sha256 = "d4d168c239d4cdb81da1af192f054091d1c8f6a22f4cd12099e9d31309c38370"
-classification = "adapted"
-reason = "Reviewed the 20-iteration constant store loop."
-semantic_status = "crosswalked"
-java_node_count = 19
-rust_node_counts = [15]
-operation = [{ semantic = "mark every button released (up-state 10)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
-rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reset_key_release_state", ast_sha256 = "3269dd3c12576a77de5a12d9402a673082f78c26d566256cf353da4861750e72" },
-]
-[[body]]
-java_class = "GameCanvas"
-java_raw_class = "c"
 java_method = "P"
 java_descriptor = "()V"
 java_item = "process_key_edges()"
 original_code_sha256 = "639b631ddd7de42d83d9b3b572092841a2e8db58905d2441f7f91ed6f4c7b5bc"
-java_ast_sha256 = "799e041da59d6916c263210e599ce87934fce912dfd24829e28d30528afc1129"
+java_ast_sha256 = "f69b13f4b7c1cc5bf287de83a87eaa825a2066633ef2aef1aa57488eb9636673"
 classification = "adapted"
-reason = "Reviewed all three passes and the exact sentinels {0,10,20,30,40}: the retire condition (down 30 with up 10 or 40), the per-row fold through action_row_index with its dead locals (kept in the canonical Java), the ternary fold, and the 20->30 promotion. The al row count is the derived fn:action_row_count view of the one action_key_map owner (R4)."
+reason = "Reviewed all three passes and the exact sentinels {0,10,20,30,40}: the retire condition (down 30 with up 10 or 40), the per-row fold through action_row_index with its dead locals (kept in the canonical Java), the ternary fold (now with the (byte) narrow after action_state's width fix to the bytecode's byte[] - the canonical had mirrored it as int[]), and the 20->30 promotion. The al row count is the derived fn:action_row_count view of the one action_key_map owner (R4)."
 semantic_status = "crosswalked"
-java_node_count = 180
+java_node_count = 183
 rust_node_counts = [226, 8]
-operation = [{ semantic = "retire consumed press-release pairs, fold each action row's buttons into action_state (fresh 5 / held 10 / else 0), promote fresh to held", java_node_ranges = [[0, 179]], rust_node_ranges = [{ target = 0, start = 0, end = 225 }, { target = 1, start = 0, end = 7 }] }]
+operation = [{ semantic = "retire consumed press-release pairs, fold each action row's buttons into action_state (fresh 5 / held 10 / else 0, byte-narrowed), promote fresh to held", java_node_ranges = [[0, 182]], rust_node_ranges = [{ target = 0, start = 0, end = 225 }, { target = 1, start = 0, end = 7 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_key_edges", ast_sha256 = "4be1d64eb1a56c68e75dfda616c2a8b5bf28a7d20be38ebebe55dac71282bca2" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:action_row_count", ast_sha256 = "9cd81f86f4984711f8dbdcff9e5ac84d442f62af779c11ce620511bb7683d8ef" },
@@ -1392,19 +1375,23 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 120
+java_count = 127
 rust_count = 162
-java_inventory_sha256 = "6196c51a420db1ad90712a57a1dcc9b59d9c6168e2acdabf0bb7504d8d2de1e8"
+java_inventory_sha256 = "1e447e71711666aa899776e04892c6b047cccf716992329d31e9dd7aae3791bd"
 rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "105 of the 120 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The modal-handler recovery moved the conversation model home (choice mode/choices Vector -> Vec<Vec<String>> of wrapped lines, the long advance deadline, the region h/y, the scroll offset), the soft-key action pair, the spinner min/max/buffer, and the per-region font_offset_table; earlier batch-3 slices added the dialog-resume trio, container_contents, color_palette, the device font table, and screen_header_sprite. The 15 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch the Rust collapses into entity_project, and the not-yet-ported training/interaction statics. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant duplicates; table_j/o/v are sole owners). The save-wire int[] arrays are non-nullable Vec<i32> (A-1), and every observed conversion is enumerated; both complete inventories are hash-locked."
+reason = "108 of the 127 canonical GameCanvas statics map name-for-name to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The loop-core recovery added the frame thread state (loop_running, last_tick_ms, splash_image) - and fixed the action_state width to the bytecode byte[] (the canonical had mirrored it as int[]; the Rust was already Vec<i8>). The 19 java-unpaired members are the R4-collapsed handles (shell, load_task, travel_resume_regs), the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, and the four boot/intro slide-show fields (boot_menu_at, slide_timer_ms, slide_index, slide_fallback_used) whose arms are loud Rust boundaries. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes - ratcheted until their canonical Java lands (G-16 deleted the dormant duplicates). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
+  "boot_menu_at",
   "dialogue_from_world_e",
   "interact_result_j",
   "load_task",
   "projection_scratch_e",
   "shell",
+  "slide_fallback_used",
+  "slide_index",
+  "slide_timer_ms",
   "training_cost_item_v",
   "training_item_factor_aq",
   "training_just_paid_w",
@@ -1443,10 +1430,8 @@ rust_only = [
   "image_read_len",
   "interaction_mode_b",
   "last_loaded_sprite",
-  "last_tick_ms",
   "load_task_active",
   "location_banner",
-  "loop_running",
   "magnitude_lut",
   "melee_in_progress",
   "melee_lock_target",
@@ -1465,7 +1450,6 @@ rust_only = [
   "probe_scan_priority",
   "quickslot_info_text",
   "sim_frozen",
-  "splash_image",
   "table_j",
   "table_o",
   "table_v",
@@ -1474,9 +1458,9 @@ rust_only = [
   "tooltip_text",
   "walk_anim_counter",
 ]
-type_override = { color_palette = "Vec<i32>", container_contents = "Vec<i32>", enemies_killed_mask = "Vec<i32>", font_metrics = "Vec<i32>", level_bitmask_j = "Vec<i32>", level_bitmask_k = "Vec<i32>", level_bitmask_m = "Vec<i32>", level_bitmask_n = "Vec<i32>", level_bitmask_o = "Vec<i32>", level_bitmask_p = "Vec<i32>", level_bitmask_t = "Vec<i32>", player_state = "Vec<i32>", progress_mask_D = "Vec<i32>", sprite_load_flags = "Vec<i32>", tile_render = "Vec<i32>" }
 type_map = [
   { java = "DataInputStream", rust = "Option<ByteSource>" },
+  { java = "Image", rust = "Option<Unmodeled>" },
   { java = "Image[][]", rust = "Vec<Option<Vec<Option<gothic_me::Image>>>>" },
   { java = "String", rust = "String" },
   { java = "String[]", rust = "Vec<String>" },
@@ -1484,7 +1468,7 @@ type_map = [
   { java = "byte[]", rust = "Vec<i8>" },
   { java = "byte[][]", rust = "Vec<Vec<i8>>" },
   { java = "int", rust = "i32" },
-  { java = "int[]", rust = "Vec<i8>" },
+  { java = "int[]", rust = "Vec<i32>" },
   { java = "int[][]", rust = "Vec<Vec<i32>>" },
   { java = "int[][][]", rust = "Vec<Vec<Vec<i32>>>" },
   { java = "java.util.Vector", rust = "Vec<Vec<String>>" },
@@ -1495,7 +1479,7 @@ type_map = [
 ]
 # pairs for review:
 #   action_key_map: byte[][] -> Vec<Vec<i8>>
-#   action_state: int[] -> Vec<i8>
+#   action_state: byte[] -> Vec<i8>
 #   active_enemy_count: int -> i32
 #   active_scripts: int[][] -> Vec<Vec<i32>>
 #   attract_timer_ms: long -> i64
@@ -1538,6 +1522,7 @@ type_map = [
 #   inventory: int[][][] -> Vec<Vec<Vec<i32>>>
 #   key_down_state: byte[] -> Vec<i8>
 #   key_up_state: byte[] -> Vec<i8>
+#   last_tick_ms: long -> i64
 #   level_bitmask_j: int[] -> Vec<i32>
 #   level_bitmask_k: int[] -> Vec<i32>
 #   level_bitmask_m: int[] -> Vec<i32>
@@ -1545,6 +1530,7 @@ type_map = [
 #   level_bitmask_o: int[] -> Vec<i32>
 #   level_bitmask_p: int[] -> Vec<i32>
 #   level_bitmask_t: int[] -> Vec<i32>
+#   loop_running: boolean -> bool
 #   map_overlay_open: boolean -> bool
 #   message_box_body: String[] -> Vec<String>
 #   message_box_header: String -> String
@@ -1590,6 +1576,7 @@ type_map = [
 #   spinner_min: int -> i32
 #   spinner_price_line: int -> i32
 #   spinner_value: int -> i32
+#   splash_image: Image -> Option<Unmodeled>
 #   sprite_frames: Image[][] -> Vec<Option<Vec<Option<gothic_me::Image>>>>
 #   sprite_index_stream: DataInputStream -> Option<ByteSource>
 #   sprite_load_flags: int[] -> Vec<i32>
@@ -2599,4 +2586,179 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:message_box_input", ast_sha256 = "55a0207a85b5b88db350bac94a89268d3584b8c8a297e7a131cad65ed2c40a22" },
+]
+
+# ===========================================================================
+# The run-loop core - class `c` (GameCanvas).
+# ===========================================================================
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "g"
+java_descriptor = "(I)V"
+java_item = "set_state(int)"
+original_code_sha256 = "717d9e75a8a7b6cb63114c135cc388c19338f5715d9981530ca38d6b11244d7f"
+java_ast_sha256 = "f1b71d9eece3a448c1e1e4f34be8f9308d4a5df4b02ba75e6d5cd32daa65e3b3"
+classification = "adapted"
+reason = "Reviewed against the bytecode: store the id, run the enter dispatch. Instance in Java (an invokevirtual pair with enter_state), a free fn over the one Game owner in Rust; the clock threads through for the dispatch's sound start."
+semantic_status = "crosswalked"
+java_node_count = 9
+rust_node_counts = [15]
+operation = [
+  { semantic = "set the state id and run the enter dispatch", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_state", ast_sha256 = "4a687e825ceba0c3e01aa3ad3475b3e7148e9df69e0c37d3044cdb7e3da602e8" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "g"
+java_descriptor = "()V"
+java_item = "enter_state()"
+original_code_sha256 = "0be3aa0ef41315931d4a835f187c378c77a1a73c11fd6c213ea2701665b42fff"
+java_ast_sha256 = "91947966b818c1da1150a557ee3f2927ef1cd88a326a28ed78957ff7c96c2432"
+classification = "adapted"
+reason = "Reviewed against the bytecode's three-case switch: state 1 loads the master data (result discarded), state 5 builds the main menu (HG.g(0)) and warms the loading sprite (c.l(159), the (I)Z overload with the result discarded - the Rust load_sprite_frame is the recorded sprite-atlas boundary stub), state 2 clears the splash/menu surface, resets the key edges, and starts the menu music; states 3/4/6 and the rest have no case - the load transitions are pure game_state writes. The g:(I)V / g:()V overload pair pinned per the G-17 descriptor discipline."
+semantic_status = "crosswalked"
+java_node_count = 54
+rust_node_counts = [70]
+operation = [
+  { semantic = "the three state-enter arms and the silent default", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 69 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:dispatch_state", ast_sha256 = "4a1dd60d87a727fcd7db7592f4e68ca9a0cb9bd230271a8053f0f8681cbbf8cb" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "ag"
+java_descriptor = "()V"
+java_item = "update_by_state()"
+original_code_sha256 = "0fa3664a06a714ee3711fb4a007e2bd7cc6da5f9b6f1da0ed0970161d994aa40"
+java_ast_sha256 = "bb95f318b9ff1415eadea82409a0e62aac0eb6ae24f2163b945b42acc8f0a59a"
+classification = "adapted"
+reason = "The run-loop update step, crosswalked against the bytecode: the world arm (6) runs UNDER the load task's lock (the synchronized block collapses in the single-threaded Rust, D6 - the lock binding and wrapper are one-sided) with the HUD/menu guard (!hud_overlay_active || current_menu_id > 17) and the ordered frame: run_scripts, the NPC sim outside a modal (!in_message_box && !in_conversation), player_move_tick, then the camera/projectile/particle/spell updates - the Rust splits this into fn world_step, fully paired. The boot slide-show (1: the /s0N slides on the 3-second timer, the deferred-op-1 load-thread spawn, the 100-percent + 1-second menu handoff to state 5 / menu 17), the intro show (2: the /sNN slides with the one-shot sprite-159 fallback then menu 0), and the app exit (4) are recovered one-sided against the loud Rust boundaries; cases 3/5/default return."
+semantic_status = "crosswalked"
+java_node_count = 300
+rust_node_counts = [21, 68]
+operation = [
+  { semantic = "the state dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "the world-frame arm (6): the HUD/menu guard and the ordered step (split fn world_step)", java_node_ranges = [[247, 249], [259, 299]], rust_node_ranges = [{ target = 0, start = 12, end = 18 }, { target = 1, start = 0, end = 67 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[4, 133]], reason = "the boot slide-show arm (1) - recovered (slides, the load-thread spawn, the menu handoff); a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[134, 236]], reason = "the intro slide-show arm (2) with the sprite-159 fallback - recovered; a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[237, 246]], reason = "the app-exit arm (4, destroyApp) - recovered; a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[250, 258]], reason = "the load-lock binding and synchronized wrapper - the single-threaded Rust collapses the load thread (D6), so no lock exists." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 7 }, { target = 0, start = 8, end = 9 }, { target = 0, start = 10, end = 11 }, { target = 0, start = 19, end = 20 }], reason = "the loud boundary! macros for the 1/2/4 arms and the explicit empty wildcard for 3/5/default (G-12 visible nodes)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:update_by_state", ast_sha256 = "c5e676d2d65e4d8ac76f50abab0e0ec1440779bcb16f887b20e75204b8f2bf05" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:world_step", ast_sha256 = "3e16a9226b5f5830cf943282a0c2288feb1fd6b18b6c971b1d1de46b3048ca54" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "run"
+java_descriptor = "()V"
+java_item = "run()"
+original_code_sha256 = "de8f17d671e8cbfe47fd50db1dd4b09b38f7a4ee39393497761250cdc99e8c09"
+java_ast_sha256 = "30fb45290ae72b733df1c16049f7af5d534a9c3d72cd4ae23b01f73b9dcd3d03"
+classification = "adapted"
+reason = "The main frame thread, crosswalked against the bytecode: each iteration services the input controller (c.Y), runs the state update when not paused, flushes a deferred sound (HG.b -> HG.a), and pays the owed paint (repaint + serviceRepaints -> the composed world_paint::paint under the serial model, R9). The while(loop_running) wrapper, the 110 ms pacing with the 100000-wrap frame counter and the end-of-frame last_tick_ms stamp, and the loop-EXIT sweep (releasing every stuck pressed action edge, 5 -> 10, via action_row_index over action_key_map) are one-sided Java: the Rust models ONE tick (D40 - the host drives the loop, paces, and owns shutdown; the d.run pattern). The Rust-side load-thread pump (load_task_active -> level_load_task::run) is the one-sided D6 collapse of the Java thread spawn."
+semantic_status = "crosswalked"
+java_node_count = 125
+rust_node_counts = [61]
+operation = [
+  { semantic = "the input service", java_node_ranges = [[5, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 20, end = 26 }] },
+  { semantic = "the unpaused state update", java_node_ranges = [[8, 16]], rust_node_ranges = [{ target = 0, start = 27, end = 40 }] },
+  { semantic = "the deferred-sound flush", java_node_ranges = [[17, 25]], rust_node_ranges = [{ target = 0, start = 41, end = 53 }] },
+  { semantic = "the owed paint", java_node_ranges = [[26, 32]], rust_node_ranges = [{ target = 0, start = 54, end = 60 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 4]], reason = "the while(loop_running) wrapper - the host drives one tick per frame (D40)." },
+  { side = "java", java_node_ranges = [[33, 78]], reason = "the 110 ms pacing, the 100000-wrap frame counter, and the last_tick_ms stamp - host concerns with no game-state consumer in the ported surface (the d.run sleep pattern)." },
+  { side = "java", java_node_ranges = [[79, 124]], reason = "the loop-exit stuck-edge sweep (action_state 5 -> 10 over action_key_map) - the host owns shutdown; recovered and recorded, to port if an in-engine loop exit ever exists." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 19 }], reason = "the load-thread pump (load_task_active -> level_load_task::run) - the D6 single-thread collapse of Java's new Thread(c.a).start()." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:main_loop_tick", ast_sha256 = "3bc20d1cb0ae16ee29716611977925877c57878310a44326588d5b190e48eaaf" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "I"
+java_descriptor = "()V"
+java_item = "enter_pause()"
+original_code_sha256 = "f2da7a3f70e3be199cab19a3857a731744a477830c7bafaaaf0ef42e3e1c83ba"
+java_ast_sha256 = "7e69307ad8ef10e15eb6cce0744819990fb2d868396a1b6a285ec44cf32bc535"
+classification = "adapted"
+reason = "Reviewed against the bytecode: the pause flag rises only past the loading states (game_state > 3); music-enabled contexts pause the channels, otherwise everything stops. The Java's early return after pause_all_sounds is the Rust's if/else - the same branch table."
+semantic_status = "crosswalked"
+java_node_count = 27
+rust_node_counts = [37]
+operation = [
+  { semantic = "raise the pause flag past loading and pause-or-stop the audio", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:enter_pause", ast_sha256 = "79947383032c7efbbf2318243d4d03b0dca6576551f0315afde2fddfadec0a3a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "()V"
+java_item = "resume_from_pause()"
+original_code_sha256 = "f5b1946152152e3bfcca39cf1c12a685d38dda65ae9e2f21fc2d7f8e7ea764aa"
+java_ast_sha256 = "1e6a7cd45fb52fc773cba8d0f043d1d3d0eee38507aaebeaaa9c44a811517b6c"
+classification = "adapted"
+reason = "Reviewed against the bytecode: clear the pause flag, resume the paused audio (the Rust threads the clock for the pause-gap shift), zero the cheat accumulator."
+semantic_status = "crosswalked"
+java_node_count = 13
+rust_node_counts = [20]
+operation = [
+  { semantic = "unpause, resume the audio, drop the cheat accumulator", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:resume", ast_sha256 = "3bb7b83b749190d46caa6b1ed082067f97dc2625abb7461bcd03ad25c7f9c64b" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "L"
+java_descriptor = "()V"
+java_item = "run_scripts()"
+original_code_sha256 = "60778ca7db2377a57b9d9b1293d61dc7666cf4469e4b95647de6bc96d8fa5c36"
+java_ast_sha256 = "f5728ab54910c504701c67ed2c644cb856096b373fde20eb362d9efcaefdb955"
+classification = "adapted"
+reason = "Reviewed against the bytecode: with a trigger table loaded (non-null AND non-empty - the Rust's is_empty covers both under the non-nullable Vec representation), walk the four active script slots TOP-DOWN (n = 4; --n >= 0) and run every armed slot (col0 != 0) through the byte-script interpreter. The Java binds the slot row (k[n]) and passes it with the index; the Rust passes the index over the one owner (the G-6-family alias erasure, reviewed)."
+semantic_status = "crosswalked"
+java_node_count = 44
+rust_node_counts = [40]
+operation = [
+  { semantic = "walk the four script slots top-down, running every armed one", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_scripts", ast_sha256 = "013fece79b7a3c177aa0347c7323319f50353e615a7d75926779d87644ec6659" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "A"
+java_descriptor = "()V"
+java_item = "reset_key_release_state()"
+original_code_sha256 = "ef8452572616422d50a2cf596150d2bb9b0ffc36299fb225a33d1034fb26b660"
+java_ast_sha256 = "d4d168c239d4cdb81da1af192f054091d1c8f6a22f4cd12099e9d31309c38370"
+classification = "adapted"
+reason = "Reviewed against the bytecode: all 20 slots of key_up_state set to 10 (the released FSM state). A constant store; no arithmetic."
+semantic_status = "crosswalked"
+java_node_count = 19
+rust_node_counts = [15]
+operation = [
+  { semantic = "mark all 20 button slots released", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reset_key_release_state", ast_sha256 = "3269dd3c12576a77de5a12d9402a673082f78c26d566256cf353da4861750e72" },
 ]

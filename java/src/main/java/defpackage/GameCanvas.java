@@ -1506,8 +1506,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.al:I} — the populated {@code action_key_map} row count (behavioral name). */
     public static int action_row_count_al;
 
-    /** {@code c.e:[I} — per-action edge state {0,5,10} (behavioral name, mirrored). */
-    public static int[] action_state;
+    /** {@code c.e:[B} — per-action edge state {0,5,10} (behavioral name). */
+    public static byte[] action_state;
 
     /** {@code c.A:Z} — the pause-key arming guard (behavioral name, mirrored). */
     public static boolean pause_key_armed;
@@ -1790,7 +1790,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 if (key_down_state[button] != 30) continue;
                 any_held = true;
             }
-            action_state[index] = any_fresh ? 5 : (any_held ? 10 : 0);
+            action_state[index] = (byte) (any_fresh ? 5 : (any_held ? 10 : 0));
         }
         for (int i = 0; i < 20; ++i) {
             if (key_down_state[i] != 20) continue;
@@ -2361,14 +2361,29 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:()Z");
     }
 
-    /** {@code c.I:()V} — {@code enter_pause}. NOT YET RECOVERED. */
+    /**
+     * {@code c.I:()V} — {@code enter_pause}: raise the pause flag past the
+     * loading states, then pause (music enabled) or stop the audio.
+     */
     public static void enter_pause() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.I:()V");
+        if (game_state > 3) {
+            paused = true;
+        }
+        if (GameShell.test_context(1)) {
+            GameShell.pause_all_sounds();
+            return;
+        }
+        GameShell.stop_all_sounds();
     }
 
-    /** {@code c.a:()V} — {@code resume_from_pause}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:()V} — {@code resume_from_pause}: clear the pause flag,
+     * resume the paused audio, and drop the cheat-code accumulator.
+     */
     public static void resume_from_pause() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()V");
+        paused = false;
+        GameShell.resume_all_sounds();
+        cheat_code_accum = 0L;
     }
 
 
@@ -3410,6 +3425,27 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.y:I} — the frame counter driving the shared marker animation. */
     public static int frame_counter;
 
+    /** {@code c.b:Ljavax/microedition/lcdui/Image;} — the boot/intro slide image. */
+    public static Image splash_image;
+
+    /** {@code c.f:J} — the boot/intro slide-show frame timer. */
+    public static long slide_timer_ms;
+
+    /** {@code c.as:I} — the boot/intro slide counter. */
+    public static int slide_index;
+
+    /** {@code c.c:J} — the boot arm's menu-handoff deadline (-1: unarmed). */
+    public static long boot_menu_at;
+
+    /** {@code c.x:Z} — the intro arm's one-shot missing-slide fallback flag. */
+    public static boolean slide_fallback_used;
+
+    /** {@code c.k:Z} — the main loop's run flag. */
+    public static boolean loop_running;
+
+    /** {@code c.g:J} — the previous frame's end time (the 110 ms pacing). */
+    public static long last_tick_ms;
+
     /**
      * {@code c.a:([IZLjavax/microedition/lcdui/Graphics;)V} — {@code render_entity}.
      * Draw one entity row: pick its def row + sprite anchor/frame/transform from
@@ -3837,13 +3873,222 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)V");
     }
 
-    /** {@code c.g:(I)V} — {@code set_state} (instance): drive the state machine. NOT YET RECOVERED. */
+    /** {@code c.g:(I)V} — {@code set_state} (instance): set the state id, run the enter dispatch. */
     public final void set_state(int state) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)V");
+        game_state = state;
+        this.enter_state();
     }
 
-    /** {@code c.run:()V} — NOT YET RECOVERED. */
+    /**
+     * {@code c.g:()V} — {@code enter_state}: the state-enter dispatch — 1
+     * loads the master data, 5 builds the main menu and warms the loading
+     * sprite, 2 resets the intro/menu surface and starts the menu music;
+     * every other state (3, 4, 6, ...) enters silently.
+     */
+    public final void enter_state() {
+        switch (game_state) {
+            case 1: {
+                load_master_data();
+                return;
+            }
+            case 5: {
+                GameShell.set_menu_state(0);
+                load_sprite_frame_default(159);
+                return;
+            }
+            case 2: {
+                splash_image = null;
+                GameShell.hud_overlay_active = false;
+                GameShell.menu_flags = 0;
+                GameShell.menu_selected_index = -1;
+                reset_key_release_state();
+                GameShell.request_sound(0);
+            }
+        }
+    }
+
+    /**
+     * {@code c.ag:()V} — {@code update_by_state}: the run-loop update step.
+     * State 1 plays the two boot slides then spawns the deferred-op-1 load
+     * thread and, once it reports 100%, hands off to the main menu (state 5,
+     * menu 17) after a one-second grace; state 2 steps the intro slide-show
+     * with the sprite-159 fallback then ends at the main menu; state 4 exits
+     * the app; state 6 — under the load lock — runs the world frame: scripts,
+     * the NPC sim (outside a modal), the player move tick, and the
+     * camera/projectile/particle/spell updates.
+     */
+    public final void update_by_state() {
+        switch (game_state) {
+            case 1: {
+                if ((System.currentTimeMillis() >= slide_timer_ms + 3000L || slide_timer_ms == 0L)
+                        && slide_index < 2) {
+                    slide_timer_ms = System.currentTimeMillis();
+                    try {
+                        splash_image = Image.createImage("/s0" + slide_index + "." + "png");
+                    } catch (Exception exception) {
+                    }
+                    if (++slide_index == 2) {
+                        slide_timer_ms = 0L;
+                        load_task = new LevelLoadTask();
+                        load_task.configure_deferred_op(GameShell.canvas, 1);
+                        new Thread(load_task).start();
+                        boot_menu_at = -1L;
+                    }
+                }
+                if (load_task == null || LevelLoadTask.PROGRESS_PERCENT < 100) {
+                    break;
+                }
+                if (boot_menu_at < 0L) {
+                    boot_menu_at = System.currentTimeMillis() + 1000L;
+                }
+                if (boot_menu_at >= System.currentTimeMillis()) {
+                    break;
+                }
+                this.set_state(5);
+                GameShell.hud_overlay_active = true;
+                GameShell.set_menu_state(17);
+                return;
+            }
+            case 2: {
+                if (System.currentTimeMillis() < slide_timer_ms + 3000L && slide_timer_ms != 0L) {
+                    break;
+                }
+                slide_timer_ms = System.currentTimeMillis();
+                try {
+                    splash_image = slide_index < 10
+                            ? Image.createImage("/s0" + slide_index + "." + "png")
+                            : Image.createImage("/s" + slide_index + "." + "png");
+                    ++slide_index;
+                    return;
+                } catch (Exception exception) {
+                    if (!slide_fallback_used) {
+                        load_sprite_frame_default(159);
+                        splash_image = sprite_frames[159][0];
+                        slide_fallback_used = true;
+                        ++slide_index;
+                    } else {
+                        splash_image = null;
+                        this.set_state(5);
+                        GameShell.set_menu_state(0);
+                        GameShell.hud_overlay_active = true;
+                    }
+                    return;
+                }
+            }
+            case 4: {
+                GameShell.instance.destroyApp(false);
+                return;
+            }
+            case 6: {
+                Object lock = load_task.load_lock;
+                synchronized (lock) {
+                    if (!GameShell.hud_overlay_active || GameShell.current_menu_id > 17) {
+                        run_scripts();
+                        if (!in_message_box && !in_conversation) {
+                            update_npcs();
+                        }
+                        player_move_tick();
+                        update_camera();
+                        update_projectiles();
+                        update_particles();
+                        update_spells();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code c.L:()V} — {@code run_scripts}: with a trigger table loaded, walk
+     * the four active script slots top-down and run every armed one.
+     */
+    public static void run_scripts() {
+        if (triggers != null && triggers.length > 0) {
+            int slot = 4;
+            while (--slot >= 0) {
+                int[] regs = active_scripts[slot];
+                if (regs[0] == 0) {
+                    continue;
+                }
+                run_script_action(regs, slot);
+            }
+        }
+    }
+
+    /** {@code c.w:()V} — {@code update_npcs}. NOT YET RECOVERED. */
+    public static void update_npcs() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.w:()V");
+    }
+
+    /** {@code c.Z:()V} — {@code player_move_tick}. NOT YET RECOVERED. */
+    public static void player_move_tick() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.Z:()V");
+    }
+
+    /** {@code c.k:()V} — {@code update_camera}. NOT YET RECOVERED. */
+    public static void update_camera() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.k:()V");
+    }
+
+    /** {@code c.x:()V} — {@code update_projectiles}. NOT YET RECOVERED. */
+    public static void update_projectiles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.x:()V");
+    }
+
+    /** {@code c.i:()V} — {@code update_particles}. NOT YET RECOVERED. */
+    public static void update_particles() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:()V");
+    }
+
+    /** {@code c.p:()V} — {@code update_spells}. NOT YET RECOVERED. */
+    public static void update_spells() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
+    }
+
+    /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */
+    public static boolean load_master_data() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()Z");
+    }
+
+    /**
+     * {@code c.run:()V} — {@code main_loop}: the frame thread. Each frame runs
+     * the input controller, the state update (when not paused), the deferred
+     * sound flush, and the owed paint, then paces to 110 ms wrapping the frame
+     * counter. When the loop flag drops, the exit sweep releases every stuck
+     * pressed action edge.
+     */
     public void run() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.run:()V");
+        while (loop_running) {
+            process_input_actions();
+            if (!paused) {
+                this.update_by_state();
+            }
+            if (GameShell.audio_defer_mode) {
+                GameShell.flush_deferred_sound();
+            }
+            this.repaint();
+            this.serviceRepaints();
+            long elapsed = System.currentTimeMillis() - last_tick_ms;
+            if (++frame_counter == 100000) {
+                frame_counter = 0;
+            }
+            if (elapsed < 110L) {
+                try {
+                    Thread.sleep(110L - elapsed);
+                } catch (Exception exception) {
+                }
+            }
+            last_tick_ms = System.currentTimeMillis();
+        }
+        for (int i = 0; i < action_row_count_al; ++i) {
+            byte[] map_row = action_key_map[i];
+            byte button = map_row[0];
+            int index = action_row_index(button);
+            if (action_state[index] != 5) {
+                continue;
+            }
+            action_state[index] = 10;
+        }
     }
 }
