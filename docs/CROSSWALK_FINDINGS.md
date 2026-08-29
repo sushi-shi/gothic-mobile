@@ -103,6 +103,25 @@ fixtures were written from the port instead of from the original data. When a
 VM's operand widths are ported, generate at least one fixture from a REAL
 script blob, not from hand-rolled bytes.
 
+**Batch-4 addendum — the ENDING hang, explained.** The campaign-ending
+freeze on the pre-G-4 build ("the game loops forever once the ending sound
+plays") is this bug's headline casualty. The finale script's chain is
+`latch → 73 (sound) → 81 (objective complete) → 64 (reward) → 76
+(info-overlay close) → finale dialogue → despawn → run-off-end`. The sound
+(73) was the LAST opcode to decode correctly: the old 81 arm consumed five
+bytes instead of four, so from 64 onward the interpreter read a stream
+offset by one byte — and whatever those shifted bytes decoded to (a
+backward jump keeps `run_script_action`'s inner loop from ever reaching a
+wait or the end; a garbage wait count parks the slot forever), the ending
+never completed while the sound it had just started kept audibly looping.
+The G-4 realignment fixes the desync class. The one remaining LOUD blocker
+on the chain — opcode 76, whose five member owners (the scripted input
+lock, the info lines, the menu overlay triple) all landed with the batch-3
+menu recovery — is now ported, retiring its boundary; the dialogue resume
+(103/104/105) and the spawn/despawn arms were already live. The whole
+ending-shaped chain is regression-gated by
+`ending_shaped_script_runs_to_completion_and_retires`.
+
 ## G-5 — `c.g:([II)V`: the dispatch default is a silent one-byte no-op; the Rust catch-all panicked
 
 **Node discrepancy.** The original dispatch `tableswitch`'s default target is

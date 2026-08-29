@@ -2468,7 +2468,21 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             //   76 — the info-overlay close (`p = true`, the info-line clear,
             //     `HG.l = false`, `HG.v = 0`, `HG.j = -1`).
             // Each is named loudly at runtime so nothing is silently dropped.
-            52 | 54 | 55 | 66 | 76 => script_opcode_boundary(n3),
+            76 => {
+                // INFO-OVERLAY CLOSE (the finale/despawn epilogue's screen dismiss):
+                // raise the scripted input lock, clear the info lines, and drop the
+                // menu overlay — every member is a ported owner (the batch-3 menu
+                // recovery), so the batch-1 "unported menu subsystem" boundary is
+                // retired. On the ENDING path this is the opcode right after the
+                // 73→81→64 chain — the last loud arm between the finale script and
+                // its run-off-end retire.
+                g.canvas.scripted_input_lock = true; // p = true
+                g.shell.info_lines.clear(); // HG.a.removeAllElements()
+                g.shell.hud_overlay_active = false; // HG.l = false
+                g.shell.menu_flags = 0; // HG.v = 0
+                g.shell.menu_selected_index = -1; // HG.j = -1
+            }
+            52 | 54 | 55 | 66 => script_opcode_boundary(n3),
             // Any OTHER opcode has no arm in the original dispatch tableswitch
             // (default -> the loop tail): retail consumes the byte and does nothing
             // (crosswalk finding G-5 — a panicking catch-all here conflated the
@@ -3301,6 +3315,50 @@ mod tests {
             g.canvas.progress_mask_d[2] & (1 << 3),
             0,
             "opcode 38 cleared it"
+        );
+    }
+
+    #[test]
+    fn ending_shaped_script_runs_to_completion_and_retires() {
+        // The campaign-ENDING chain in miniature: sound (73) -> quest-objective
+        // complete (81, the G-4 byte+i24 decode) -> reward (64) -> info-overlay
+        // close (76, ported this increment) -> run off the end. On the pre-G-4
+        // build the one-byte PC desync after 81 misparsed everything downstream
+        // (the observed forever-spin once the ending sound played); with the
+        // aligned decode and the 76 arm ported the whole chain completes in one
+        // frame and the slot retires.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[3] = 0x10; // the player-actor flag (the stat switch's gate)
+        g.canvas.player_state[12] = 50 | (50 << 16); // alive
+        g.canvas.quest_table = vec![vec![0i32; 4]; 4];
+        g.shell.hud_overlay_active = true; // an open overlay for 76 to close
+        g.shell.info_lines.push("stale".to_string());
+        run_one_script(
+            &mut g,
+            &[
+                73, 9, // play sound 9 (no channel on the bare harness: a gated no-op)
+                81, 2, 0, 0, 7, // quest 2 objective-complete (byte + i24)
+                64, 22, 0, 5,  // reward: stat 22 += 5 (byte + short)
+                76, // info-overlay close (no operands)
+            ],
+        );
+        assert_eq!(g.canvas.active_scripts[0][0], 0, "slot retired (no spin)");
+        assert!(!g.shell.hud_overlay_active, "76 dropped the overlay");
+        assert!(g.shell.info_lines.is_empty(), "76 cleared the info lines");
+        assert!(
+            !g.canvas.scripted_input_lock,
+            "the off-end retire released the scripted lock 76 raised"
+        );
+        assert_eq!(
+            (g.canvas.quest_table[2][0] & 0xFFFF) as i16,
+            2,
+            "81 marked the quest done"
+        );
+        assert_ne!(
+            g.canvas.player_state[16], 0,
+            "64 granted the reward (stat 22 -> col 16)"
         );
     }
 
