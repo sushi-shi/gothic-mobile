@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 266
-semantic_reviewed_body_count = 266
+reviewed_body_count = 268
+semantic_reviewed_body_count = 268
 semantic_reviewed_helper_count = 1
-total_field_count = 345
-semantic_reviewed_field_count = 284
+total_field_count = 346
+semantic_reviewed_field_count = 285
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -1378,11 +1378,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 198
+java_count = 199
 rust_count = 185
-java_inventory_sha256 = "37fcb879bd7a4c08d7de04699b14ea0fe443639360c9e4dfcde9236e0e352e58"
+java_inventory_sha256 = "01da4c9fc00127a01c3f6f29116b1b843363da52cb75e55fcb74fcd72c623565"
 rust_inventory_sha256 = "eda6431486630ca23a0ee93d4df6be4aac18be41769b3aea7da6d5e29cb3eed1"
-reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side."
+reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
@@ -1440,7 +1440,6 @@ rust_only = [
   "conversation_slot",
   "conversation_speaker",
   "conversation_text",
-  "hud_top_margin",
   "image_read_buffer",
   "image_read_len",
   "interaction_mode_b",
@@ -5943,4 +5942,60 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:clear_text_cache", ast_sha256 = "1d7718aa0863c639dc2b9feb9c42c6bddb0dbdfd2957fc645c51a1fa46da1c15" },
+]
+
+# ===========================================================================
+# The overworld info-plate HUD - `paint_info_plate` (c.a:(Graphics)V) and the
+# shared name-plate helper (batch 7).
+# ===========================================================================
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_info_plate(Graphics)"
+original_code_sha256 = "a7acb75e76de946d5798a9fbab0dfb25af98fba58d839335270fcd944e28d6ef"
+java_ast_sha256 = "37cfa78c8b0acb4e42089ad51a9badd342096092e6e82c9b4af5091ab5b4fce7"
+classification = "adapted"
+reason = "The overworld HUD plate paint, crosswalked against the bytecode: the top location-banner box (the F[21]/F[20] bevel rects, the F[19] fill, F[18] ink, the region-11 banner text, the second setClip), the 155/152 corner sprites behind the l(155)&&l(152) load gate (two identity + the transform-2/transform-3 mirrors), the Q<0||r||h action-bar guard (hud_action_id dormant at -1; the two quickslot modals suppress), then the bar: l(ax) warm (result discarded; a -1 icon bounds-guards to false), the sprite-146 base at (0,l), the 136/3 crest at b[1606]>>1, the rail y = l - b[1607], the ax>=0 icon rail (138 + the quest_marker_icon glyph at 0+b[1518] - the retail dead `0 +` and its dup-istore local collapse into the plain argument), and the action-name plate via paint_conversation_header with HG.a(315+Q). This RETIRES the stale 'interaction-probe state is unmodeled' paint boundary - hud_action_id/quest_marker_icon and the 315+Q text chain have been live since inc 38-B. The Rust hoists the three screen/margin statics into locals (ac/l/u); the previous fn name hud_render aligned to the new ledger row paint_info_plate. Gated by info_plate_action_bar_paints_only_while_an_interaction_is_offered (paints with Q=0, dark with Q=-1 and under the quickslot modal)."
+semantic_status = "crosswalked"
+java_node_count = 236
+rust_node_counts = [361]
+operation = [
+  { semantic = "the banner plate: setClip, the 21/20 bevel + 19 fill rects, the F[18] ink, the region-11 banner text (the rust ac/l/u locals render the inline static reads)", java_node_ranges = [[0, 79]], rust_node_ranges = [{ target = 0, start = 0, end = 118 }] },
+  { semantic = "the second full-screen setClip", java_node_ranges = [[80, 87]], rust_node_ranges = [{ target = 0, start = 119, end = 127 }] },
+  { semantic = "the corner sprites behind the 155/152 load gate: identity 152, its transform-2 mirror, the 155 bottom edge, the transform-3 corner", java_node_ranges = [[88, 155]], rust_node_ranges = [{ target = 0, start = 128, end = 225 }] },
+  { semantic = "the action-bar guard: Q < 0 or a quickslot modal returns (java the || return; rust the same three-way guard)", java_node_ranges = [[156, 166]], rust_node_ranges = [{ target = 0, start = 226, end = 244 }] },
+  { semantic = "the l(ax) icon warm (result discarded)", java_node_ranges = [[167, 170]], rust_node_ranges = [{ target = 0, start = 245, end = 253 }] },
+  { semantic = "the sprite-146 bar base at (0, l)", java_node_ranges = [[171, 178]], rust_node_ranges = [{ target = 0, start = 254, end = 265 }] },
+  { semantic = "the 136/3 crest at b[1606] >> 1", java_node_ranges = [[179, 190]], rust_node_ranges = [{ target = 0, start = 266, end = 284 }] },
+  { semantic = "the rail y = l - b[1607]", java_node_ranges = [[191, 198]], rust_node_ranges = [{ target = 0, start = 285, end = 294 }] },
+  { semantic = "the ax >= 0 icon rail: the 138 backing + the quest_marker_icon glyph at 0 + b[1518]", java_node_ranges = [[199, 224]], rust_node_ranges = [{ target = 0, start = 295, end = 334 }] },
+  { semantic = "the action-name plate: paint_conversation_header(graphics, ax, HG.a(315 + Q))", java_node_ranges = [[225, 235]], rust_node_ranges = [{ target = 0, start = 335, end = 360 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_info_plate", ast_sha256 = "8db4fc5001a9eb22c960707995f3e844a1a3faee98e3827e8be3cca8d8e7218a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;ILjava/lang/String;)V"
+java_item = "paint_conversation_header(Graphics,int,String)"
+original_code_sha256 = "564d13229eb167cad7661dbdc88973a15b20955d16ae9d997d55606f3b534c0e"
+java_ast_sha256 = "811d4c36c32da698d6cf2a2e2ab2c3b8c1c335d636ce46007cc5514af4556c55"
+classification = "adapted"
+reason = "The bottom name plate shared by the conversation speaker bar and the info-plate action bar, crosswalked against the bytecode: the font-height byte from font_metrics[2] high ((byte)((f[2]>>16)&255)), the box geometry (x = b[1518]+b[1386]-1, w = aC-x-1, h = by+5+5, y = (l-h) - ((b[1387]+b[1607]-h)>>1) - the arithmetic shift after the parenthesized subtraction), the palette-8 fill with the 6/5 bevel rects, the two 152 corner sprites (identity + the transform-2 mirror), scroll region 10 bound over the inset box (flag 156), and the text line in region 10 font 2. The portrait arg (ax at the action-bar call site) is UNREAD in the retail body - the Rust keeps the _portrait parameter for the call-shape. The Rust hoists the two screen statics into the (ac, l) tuple local and extracts the shift operand as `inner` (the same expression)."
+semantic_status = "crosswalked"
+java_node_count = 166
+rust_node_counts = [235]
+operation = [
+  { semantic = "the geometry locals: the font-height byte, x/w/h and the centered y (rust adds the (ac,l) static hoists and the `inner` extraction of the shift operand)", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 100 }] },
+  { semantic = "the palette-8 fill and the palette-6 inner bevel", java_node_ranges = [[67, 102]], rust_node_ranges = [{ target = 0, start = 101, end = 146 }] },
+  { semantic = "the palette-5 outer bevel and the identity 152 corner", java_node_ranges = [[103, 129]], rust_node_ranges = [{ target = 0, start = 147, end = 183 }] },
+  { semantic = "the mirrored 152 corner (transform 2) and scroll region 10 bound over the inset box (flag 156)", java_node_ranges = [[130, 158]], rust_node_ranges = [{ target = 0, start = 184, end = 223 }] },
+  { semantic = "the name text in region 10, font 2", java_node_ranges = [[159, 165]], rust_node_ranges = [{ target = 0, start = 224, end = 234 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_conversation_header", ast_sha256 = "018166eb1fa89ff30594a6d52e181c014c245dd5a249ba7195e4ffe9b1d3c703" },
 ]

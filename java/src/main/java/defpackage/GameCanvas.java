@@ -39,6 +39,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.l:I} — the canvas height captured at construction. */
     public static int screen_height;
 
+    /** {@code c.u:I} — {@code hud_top_margin}: the top info-plate height the plate-layout builder stamps. */
+    public static int hud_top_margin;
+
     // -----------------------------------------------------------------------
     // The campaign-save wire — every owner below rides the save record whole,
     // in the exact order save_game writes them.
@@ -4800,6 +4803,76 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}. NOT YET RECOVERED. */
     public static void paint_gameplay_hud(Graphics graphics) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
+    }
+
+    /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_info_plate}:
+     * the top location-banner plate (the {@code color_palette} 21/20 bevel, the 19
+     * fill, the banner text in region 11, the 155/152 corner sprites), then — when an
+     * interaction is offered ({@code hud_action_id >= 0}) and no quickslot modal is
+     * open — the bottom action bar: the sprite-146 base, the 136/3 crest, the icon
+     * rail (138 + the {@code quest_marker_icon} glyph), and the action-name plate via
+     * {@code paint_conversation_header} with the {@code 315 + hud_action_id} text.
+     */
+    public static void paint_info_plate(Graphics graphics) {
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[21]);
+        graphics.drawRect(0, 0, screen_width - 1, hud_top_margin - 1);
+        graphics.setColor(color_palette[20]);
+        graphics.drawRect(1, 1, screen_width - 3, hud_top_margin - 3);
+        graphics.setColor(color_palette[19]);
+        graphics.fillRect(2, 2, screen_width - 4, hud_top_margin - 4);
+        graphics.setColor(color_palette[18]);
+        draw_text_line(location_banner, 11, 2, graphics);
+        graphics.setClip(0, 0, screen_width, screen_height);
+        if (load_sprite_frame_default(155) && load_sprite_frame_default(152)) {
+            draw_sprite_frame(1, 1, 152, 0, graphics);
+            draw_sprite_frame_transformed(screen_width - 1, 1, 152, 0, 0, 2, graphics);
+            draw_sprite_frame_transformed(
+                    0, hud_top_margin - sprite_meta[1673], 155, 0, 0, 0, graphics);
+            draw_sprite_frame_transformed(
+                    (screen_width - sprite_meta[1672]) - 1,
+                    (hud_top_margin - sprite_meta[1673]) - 1,
+                    152, 0, 0, 3, graphics);
+        }
+        if (hud_action_id < 0 || quickslot_assign_open || quickslot_use_open) {
+            return;
+        }
+        load_sprite_frame_default(quest_marker_icon);
+        draw_sprite_frame(0, screen_height, 146, 0, graphics);
+        draw_sprite_frame(sprite_meta[1606] >> 1, screen_height, 136, 3, graphics);
+        int rail_y = screen_height - sprite_meta[1607];
+        if (quest_marker_icon >= 0) {
+            draw_sprite_frame(0, rail_y, 138, 0, graphics);
+            draw_sprite_frame(0 + sprite_meta[1518], rail_y, quest_marker_icon, 0, graphics);
+        }
+        paint_conversation_header(
+                graphics, quest_marker_icon, GameShell.localized_text(315 + hud_action_id));
+    }
+
+    /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;ILjava/lang/String;)V} —
+     * {@code paint_conversation_header}: the bottom name plate — the palette-8 fill
+     * with the 6/5 bevel rects, the two 152 corner sprites (identity + the
+     * transform-2 mirror), then {@code text} in scroll region 10 (font 2). Shared by
+     * the conversation speaker bar and the info-plate action bar.
+     */
+    public static void paint_conversation_header(Graphics graphics, int portrait, String text) {
+        byte by = (byte) ((font_metrics[2] >> 16) & 255);
+        int x = (sprite_meta[1518] + sprite_meta[1386]) - 1;
+        int w = (screen_width - x) - 1;
+        int h = by + 5 + 5;
+        int y = (screen_height - h) - (((sprite_meta[1387] + sprite_meta[1607]) - h) >> 1);
+        graphics.setColor(color_palette[8]);
+        graphics.fillRect(x, y, w, h);
+        graphics.setColor(color_palette[6]);
+        graphics.drawRect(x, y + 1, w - 1, h - 1);
+        graphics.setColor(color_palette[5]);
+        graphics.drawRect(x, y, w - 1, h - 1);
+        draw_sprite_frame(x, y, 152, 0, graphics);
+        draw_sprite_frame_transformed(screen_width - 1, y, 152, 0, 0, 2, graphics);
+        set_scroll_region_bounds(10, x + 4, y + 4, w - 8, h - 8, 156);
+        draw_text_line(text, 10, 2, graphics);
     }
 
     /**

@@ -1242,9 +1242,9 @@ pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
     if load_sprite_frame_default(g, 134) {
         draw_sprite_frame_world(g, gfx, n, n2, 134, 0, 0, 0);
     }
-    hud_render(g, gfx); // c.a(graphics) — collapsed
-                        // if (!HG.l) { if (h || r) { c.b(graphics,0); c.i(graphics); } if (t) c.l(graphics); }
-                        // — the in-world HUD overlays; collapsed with c.a above.
+    paint_info_plate(g, gfx); // c.a(graphics)
+                              // if (!HG.l) { if (h || r) { c.b(graphics,0); c.i(graphics); } if (t) c.l(graphics); }
+                              // — the in-world HUD overlays; collapsed with c.a above.
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
 }
 
@@ -1257,15 +1257,17 @@ pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
 /// (transforms 2/3) now paint the ported Nokia MIRROR blits (the horizontal flip
 /// 8192 and the both-flip 180, ported in `draw_sprite` this increment — D23/D38).
 ///
-/// Boundaries: the plate rectangle height (`hud_top_margin`, `c.u`) and the region-11
+/// The plate rectangle height (`hud_top_margin`, `c.u`) and the region-11
 /// activation are produced by the plate-layout builder `c.m:()V`
 /// ([`crate::shell_text`] notes it), which is one of `finish_build_level`'s collapsed
 /// builders (recorded). Until it runs, `hud_top_margin == 0` and region 11 is
 /// inactive, so the plate paints degenerately (the negative-height rects draw
 /// nothing and `draw_text_line` early-returns) — faithful: no banner shows until a
 /// region is entered. The action bar (`if (Q >= 0 && !r && !h)`, `hud_action_id`
-/// init -1) is a guarded boundary, dormant on the common frame.
-fn hud_render(g: &mut Game, gfx: &mut Graphics) {
+/// init -1) paints the bottom interaction strip: the sprite-146 base, the 136/3
+/// crest, the icon rail (138 + the `quest_marker_icon` glyph, `ax`), and the
+/// action-name plate via [`paint_conversation_header`] with the `315 + Q` text.
+fn paint_info_plate(g: &mut Game, gfx: &mut Graphics) {
     let ac = g.canvas.screen_width; // aC
     let l = g.canvas.screen_height; // l
     let u = g.canvas.hud_top_margin; // u (f252u)
@@ -1298,17 +1300,29 @@ fn hud_render(g: &mut Game, gfx: &mut Graphics) {
             3,
         ); // flip (D38)
     }
-    // if (Q >= 0 && !r && !h) { the interaction action bar } — hud_action_id init -1.
-    if g.canvas.hud_action_id >= 0
-        && !g.canvas.quickslot_assign_open
-        && !g.canvas.quickslot_use_open
-    {
-        paint_boundary!(
-            "c.a(graphics) info-plate action bar (Q >= 0): the interaction icon (ax) + the \
-             action-name text a(graphics, ax, HG.a(315+Q)) — the interaction-probe state is \
-             unmodeled (a later increment)"
-        );
+    // if (Q < 0 || r || h) return; — the action bar, dormant while no interaction
+    // is offered (hud_action_id init -1) and suppressed under the quickslot modals.
+    if g.canvas.hud_action_id < 0 || g.canvas.quickslot_assign_open || g.canvas.quickslot_use_open {
+        return;
     }
+    load_sprite_frame_default(g, g.canvas.quest_marker_icon); // l(ax) — result discarded
+    draw_sprite_frame(g, gfx, 0, l, 146, 0); // a(0, l, 146, 0, graphics)
+    draw_sprite_frame(g, gfx, sprite_meta_at(g, 1606) >> 1, l, 136, 3); // the crest
+    let i2 = l.wrapping_sub(sprite_meta_at(g, 1607)); // int i2 = l - b[1607]
+    if g.canvas.quest_marker_icon >= 0 {
+        draw_sprite_frame(g, gfx, 0, i2, 138, 0); // the icon rail
+        draw_sprite_frame(
+            g,
+            gfx,
+            sprite_meta_at(g, 1518),
+            i2,
+            g.canvas.quest_marker_icon,
+            0,
+        ); // 0 + b[1518]
+    }
+    // a(graphics, ax, HG.a(315 + Q)); — the action-name plate.
+    let text = crate::shell_localization::localized_text(g, 315 + g.canvas.hud_action_id);
+    paint_conversation_header(g, gfx, g.canvas.quest_marker_icon, &text);
 }
 
 /// `c.o:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction/target MARKER: the
@@ -2572,6 +2586,75 @@ mod tests {
     /// increment-27 `w[46]` boundary — the gold count. R3: more gold digits paint
     /// strictly more ink (the count is load-bearing on `player_state[46]`), and the
     /// frame is non-blank. Hermetic (a substitute face + synthetic sprite metrics).
+    #[test]
+    fn info_plate_action_bar_paints_only_while_an_interaction_is_offered() {
+        use gothic_me::Image;
+        const PLATE_INK: u32 = 0xFF00_37AF; // color_palette[8], stored opaque
+
+        fn paint(hud_action_id: i32) -> usize {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.canvas.screen_width = 176;
+            g.canvas.screen_height = 208;
+            g.canvas.color_palette = (0..24).map(|i| 0x10 * (i + 1)).collect();
+            g.canvas.color_palette[8] = 0x0037AF; // the header-plate fill
+            g.canvas.sprite_meta = vec![0i16; 1700];
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g.canvas.hud_action_id = hud_action_id;
+            let mut img = Image::create_mutable(176, 208);
+            {
+                let mut gfx = Graphics::new(&mut img);
+                paint_info_plate(&mut g, &mut gfx);
+            }
+            let mut ink = 0usize;
+            for y in 0..208 {
+                for x in 0..176 {
+                    if img.get(x, y) == Some(PLATE_INK) {
+                        ink += 1;
+                    }
+                }
+            }
+            ink
+        }
+
+        // An offered interaction (Q = 0, "Take"): the action-name plate fills with
+        // color_palette[8] across the bar width (the 315+Q text is empty on a bare
+        // game, but the plate rectangle itself is the retail paint).
+        assert!(
+            paint(0) > 100,
+            "the action-name plate paints while an interaction is offered"
+        );
+        // Dormant (Q = -1, the init value): the arm returns before any bar paint.
+        assert_eq!(paint(-1), 0, "no action bar without an offered interaction");
+        // The quickslot modal suppresses the bar even with an offered action.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.screen_width = 176;
+        g.canvas.screen_height = 208;
+        g.canvas.color_palette = (0..24).map(|i| 0x10 * (i + 1)).collect();
+        g.canvas.color_palette[8] = 0x0037AF;
+        g.canvas.sprite_meta = vec![0i16; 1700];
+        g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+        g.canvas.font_metrics = vec![0, 0, 0];
+        g.canvas.hud_action_id = 0;
+        g.canvas.quickslot_use_open = true;
+        let mut img = gothic_me::Image::create_mutable(176, 208);
+        {
+            let mut gfx = Graphics::new(&mut img);
+            paint_info_plate(&mut g, &mut gfx);
+        }
+        let mut ink = 0usize;
+        for y in 0..208 {
+            for x in 0..176 {
+                if img.get(x, y) == Some(PLATE_INK) {
+                    ink += 1;
+                }
+            }
+        }
+        assert_eq!(ink, 0, "the quickslot modal suppresses the action bar");
+    }
+
     #[test]
     fn screen_chrome_paints_the_frame_and_the_gold_count() {
         use gothic_me::Image;
