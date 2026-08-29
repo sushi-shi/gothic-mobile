@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 417
-semantic_reviewed_body_count = 417
+reviewed_body_count = 419
+semantic_reviewed_body_count = 419
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -5366,6 +5366,42 @@ rust_node_counts = [35]
 operation = [{ semantic = "the row alloc/-1 fill with the col-0/3 restores, the particle-table alloc, and the cursor reset", java_node_ranges = [[0, 70]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_o", ast_sha256 = "e321000f561aeb75fb63b08610a0498149ef7db2fc726ce3b95cb79a19cc5e17" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "n"
+java_descriptor = "()V"
+java_item = "build_table_j()"
+original_code_sha256 = "24dc19c9568ca688fe4551d024cd1338440cda66ef2bb820123ecabee859072c"
+java_ast_sha256 = "aec9d907b817231e070d809db9e451b1975803cd4b1b70142ef032a8e7dd22f8"
+classification = "adapted"
+reason = "The level-build particle table alloc (c.n), one of build_level's terrain builders: table_j = new int[1 + npc_entities.length][15]; every cell -1 (the inner fill), then col 3 = 0x10000 (the skip flag build_entity_table reads). The col 0/4/5 = -1 re-stores after the fill are redundant (already -1) but kept in the canonical faithful to the bytecode; the Rust folds them into the vec![-1; 15] init and writes only row[3] (one operation absorbs the count difference)."
+semantic_status = "crosswalked"
+java_node_count = 79
+rust_node_counts = [30]
+operation = [{ semantic = "allocate the 1+npc rows x 15, seed every cell -1, and stamp the col-3 spatial-grid skip flag 0x10000", java_node_ranges = [[0, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_j", ast_sha256 = "0d54e0ac8b74b4a12a9f72b3843eb71412614ef968ab2596c0e143f6ed155750" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "j"
+java_descriptor = "()V"
+java_item = "build_table_v()"
+original_code_sha256 = "96ef5ac7844d638bfe7d684b9241f698439c24e7eb067654800c749d5089be13"
+java_ast_sha256 = "1d2360d5b8159604866bfb0030022ad20be14431636eae6ff63aa9776c822286"
+classification = "adapted"
+reason = "The status-effect table (re)init (c.j), one of build_level's terrain builders: on the first build only (table_v == null -> the A-1 is_empty() check) allocate table_v = new int[10][11] and the companion spell_targets = new int[10][] (null rows -> the int[][] to Vec<Option<EntityRef>> representation, the reviewed spell_targets type_override; None per null row); every build re-seeds cols 6/0/4/5 = -1 and col 3 = 0. All five seed stores are distinct (no redundancy) and pair 1:1 with the Rust loop."
+semantic_status = "crosswalked"
+java_node_count = 74
+rust_node_counts = [63]
+operation = [{ semantic = "first-build alloc of the 10x11 table and the companion spell-target rows, then re-seed cols 6/0/4/5 = -1 and col 3 = 0 every build", java_node_ranges = [[0, 73]], rust_node_ranges = [{ target = 0, start = 0, end = 62 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_v", ast_sha256 = "2befd6b1cf5557f4603dc98754f3e32cfa43936f9eda21f2ae698258506d1086" },
 ]
 
 [[body]]

@@ -1879,9 +1879,23 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         tile_buffer_gfx = null;
     }
 
-    /** {@code c.n:()V} — {@code build_table_j}. */
+    /**
+     * {@code c.n:()V} — {@code build_table_j}: allocate the level-build particle table
+     * ({@code new int[1 + npc_entities.length][15]}), every cell -1, then col 3 =
+     * {@code 0x10000} (the flag {@code build_entity_table} reads to skip these rows from
+     * the spatial-grid registration). The col 0/4/5 re-stores repeat the fill (kept).
+     */
     public static void build_table_j() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.n:()V");
+        table_j = new int[1 + npc_entities.length][15];
+        for (int i = 0; i < table_j.length; i++) {
+            for (int k = 0; k < table_j[i].length; k++) {
+                table_j[i][k] = -1;
+            }
+            table_j[i][0] = -1;
+            table_j[i][4] = -1;
+            table_j[i][5] = -1;
+            table_j[i][3] = 65536;
+        }
     }
 
     /** {@code c.F:()V} — {@code free_table_j}: null the projectile table (the unload path). */
@@ -1937,9 +1951,24 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.u:[I} — {@code effect_follow_scratch_u}: the kind-13 follow point (D6 scratch). */
     public static int[] effect_follow_scratch_u = new int[2];
 
-    /** {@code c.j:()V} — {@code build_table_v}. */
+    /**
+     * {@code c.j:()V} — {@code build_table_v}: (re)initialize the status-effect build
+     * table. On the first build only ({@code table_v == null}) allocate
+     * {@code new int[10][11]} and the companion {@code spell_targets} ({@code new int[10][]},
+     * null rows); every build re-seeds cols 6/0/4/5 = -1 and col 3 = 0.
+     */
     public static void build_table_v() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:()V");
+        if (table_v == null) {
+            table_v = new int[10][11];
+            spell_targets = new int[10][];
+        }
+        for (int i = 0; i < table_v.length; i++) {
+            table_v[i][6] = -1;
+            table_v[i][0] = -1;
+            table_v[i][4] = -1;
+            table_v[i][5] = -1;
+            table_v[i][3] = 0;
+        }
     }
 
     /** {@code c.f:(II)V} — {@code teleport_player} to the spawn tile. */
