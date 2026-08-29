@@ -2,12 +2,12 @@
 resolver = "2"
 members = [
     "crates/gothic-formats",
-    "crates/gothic-canvas",
+    "crates/j2me-canvas",
     "crates/gothic-content",
-    "transliteration/crates/gothic-jvm",
-    "transliteration/crates/gothic-me",
+    "transliteration/crates/j2me-jvm",
+    "transliteration/crates/j2me-me",
     "transliteration/crates/gothic-game-xlat",
-    "transliteration/tools/gothic-ast-audit",
+    "transliteration/tools/j2me-ast-audit",
     "apps/gothic-linux",
 ]
 
@@ -41,7 +41,7 @@ sha2 = "0.10"
 # smoke never opens a window, so no display is required to test the game logic.
 winit = "0.30"
 softbuffer = "0.4"
-# AST-crosswalk audit tool (transliteration/tools/gothic-ast-audit): `syn`
+# AST-crosswalk audit tool (transliteration/tools/j2me-ast-audit): `syn`
 # parses production Rust and `quote` serializes complete items so the manual
 # Java/Rust method audit hashes real ASTs, not source text.
 syn = { version = "3", features = ["full", "visit"] }

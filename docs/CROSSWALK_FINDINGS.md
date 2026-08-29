@@ -252,7 +252,8 @@ bug. The crosswalk's bytecode anchor cuts both ways.
 
 ## G-12 — the crosswalk's own emitter: statement-position macros were invisible to the node inventory
 
-**Discrepancy (in the gate, not the game).** `gothic-ast-audit` visited only
+**Discrepancy (in the gate, not the game).** `j2me-ast-audit` (formerly
+`gothic-ast-audit`) visited only
 `Expr::Macro`; a macro in STATEMENT position (`input_boundary!(...)`,
 `unimplemented!`, `panic!`) produced ZERO semantic nodes. The AST hash still
 locked any drift, but the exhaustiveness denominator had a hole: a boundary

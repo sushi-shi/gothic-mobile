@@ -1,0 +1,21 @@
+[package]
+name = "j2me-canvas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reusable neutral ARGB image buffer with source-over compositing for J2ME ports"
+# Publication happens from the shared j2me home, not from this port; the metadata
+# is present so the crates.io swap is mechanical later. NOTE: this vendored copy
+# preserves Gothic's truncating source_over and panicking constructors (the frame
+# oracle is pinned to them); it DIVERGES from the template's rounded compositing /
+# Result constructors, a logged upstreaming reconciliation (docs/J2ME_CRATES.md).
+publish = false
+
+# The neutral shared 2D pixel buffer (ARGB `Image` + source-over compositing).
+# It has no game or device-runtime semantics, so both the production content
+# pipeline (`gothic-content`) and the transliteration device runtime
+# (`gothic-me`) can depend on it — keeping production free of any dependency on
+# the `transliteration/` tree (REPOSITORY_STRUCTURE.md).
+
+[dependencies]

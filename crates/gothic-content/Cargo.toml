@@ -14,10 +14,11 @@ license.workspace = true
 [dependencies]
 # The Phase-1 bounded parsers this layer is built on.
 gothic-formats = { path = "../gothic-formats" }
-# The shared ARGB `Image` type the decoded sprites live in — the neutral
-# gothic-canvas crate, so this production layer does NOT depend on the
-# transliteration tree (REPOSITORY_STRUCTURE.md).
-gothic-canvas = { path = "../gothic-canvas" }
+# The shared ARGB `Image` type the decoded sprites live in — the neutral shared
+# j2me-canvas crate (imported under the `gothic_canvas` alias so source is
+# untouched), so this production layer does NOT depend on the transliteration
+# tree (REPOSITORY_STRUCTURE.md). See docs/J2ME_CRATES.md.
+gothic_canvas = { package = "j2me-canvas", path = "../j2me-canvas" }
 thiserror = { workspace = true }
 zip = { workspace = true }
 png = { workspace = true }

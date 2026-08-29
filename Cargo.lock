@@ -572,23 +572,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "gothic-ast-audit"
-version = "0.1.0"
-dependencies = [
- "quote",
- "syn 3.0.4",
-]
-
-[[package]]
-name = "gothic-canvas"
-version = "0.1.0"
-
-[[package]]
 name = "gothic-content"
 version = "0.1.0"
 dependencies = [
- "gothic-canvas",
  "gothic-formats",
+ "j2me-canvas",
  "png",
  "sha2",
  "thiserror 2.0.20",
@@ -607,34 +595,21 @@ name = "gothic-game-xlat"
 version = "0.1.0"
 dependencies = [
  "gothic-formats",
- "gothic-jvm",
- "gothic-me",
+ "j2me-jvm",
+ "j2me-me",
 ]
-
-[[package]]
-name = "gothic-jvm"
-version = "0.1.0"
 
 [[package]]
 name = "gothic-linux"
 version = "0.1.0"
 dependencies = [
  "gothic-game-xlat",
- "gothic-jvm",
- "gothic-me",
+ "j2me-jvm",
+ "j2me-me",
  "png",
  "softbuffer",
  "winit",
  "zip",
-]
-
-[[package]]
-name = "gothic-me"
-version = "0.1.0"
-dependencies = [
- "gothic-canvas",
- "gothic-jvm",
- "png",
 ]
 
 [[package]]
@@ -657,6 +632,31 @@ checksum = "d466e9454f08e4a911e14806c24e16fba1b4c121d1ea474396f396069cf949d9"
 dependencies = [
  "equivalent",
  "hashbrown",
+]
+
+[[package]]
+name = "j2me-ast-audit"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn 3.0.4",
+]
+
+[[package]]
+name = "j2me-canvas"
+version = "0.1.0"
+
+[[package]]
+name = "j2me-jvm"
+version = "0.1.0"
+
+[[package]]
+name = "j2me-me"
+version = "0.1.0"
+dependencies = [
+ "j2me-canvas",
+ "j2me-jvm",
+ "png",
 ]
 
 [[package]]

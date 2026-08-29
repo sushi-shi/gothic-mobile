@@ -83,7 +83,7 @@ Every reviewed transliterated body is locked three ways by
 2. **javac's AST** of the canonical named-Java reconstruction
    (`java/src/main/java/defpackage/` — see `java/README.md`); and
 3. **syn's AST** of every participating Rust function
-   (`transliteration/tools/gothic-ast-audit`).
+   (`transliteration/tools/j2me-ast-audit`).
 
 A `semantic_status = "crosswalked"` body must pair EVERY executable javac node
 with syn nodes under shared semantic operations; every one-sided node is a

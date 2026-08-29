@@ -1,0 +1,18 @@
+[package]
+name = "j2me-jvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reusable JVM primitive semantics for strict J2ME Java-to-Rust transliterations"
+# Publication happens from the shared j2me home, not from this port; the metadata
+# is present so the crates.io swap is mechanical later. This vendored copy is the
+# union of the template's canonical surface and this port's names (docs/J2ME_CRATES.md).
+publish = false
+
+# Idiomatic Rust implementing the JVM primitive semantics the strict
+# transliteration relies on: faithful integer arithmetic (Java widening,
+# wrapping, and division/remainder overflow), the exception model, checked
+# array access, and the injectable clock. See docs/TRANSLITERATION.md.
+
+[dependencies]

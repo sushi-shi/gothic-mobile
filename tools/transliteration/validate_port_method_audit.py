@@ -369,7 +369,7 @@ def rust_asts(
         "--manifest-path",
         str(ROOT / "Cargo.toml"),
         "-p",
-        "gothic-ast-audit",
+        "j2me-ast-audit",
         "--",
     ]
     if production_only:

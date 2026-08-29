@@ -1,0 +1,17 @@
+[package]
+name = "j2me-ast-audit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Formatting-independent Rust-AST evidence emitter for the J2ME Java-to-Rust manual audit"
+# Publication happens from the shared j2me home, not from this port. The
+# metadata is present so the crates.io swap is mechanical later (docs/J2ME_CRATES.md).
+# NOTE: this crate currently carries Gothic's node encoding (the crosswalk hashes
+# are locked to it), which diverges from the template's j2me-ast-audit; that
+# reconciliation is a logged upstreaming item.
+publish = false
+
+[dependencies]
+quote = "1"
+syn.workspace = true

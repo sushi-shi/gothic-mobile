@@ -1,0 +1,30 @@
+[package]
+name = "j2me-me"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Java ME / MIDP device-runtime core (2D) for strict J2ME transliterations"
+# Publication happens from the shared j2me home, not from this port; the metadata
+# is present so the crates.io swap is mechanical later. NOTE: this vendored copy
+# is Gothic's RICHER, game-tuned device runtime (fonts/glyphs/image/direct on top
+# of the neutral core), preserved verbatim. Splitting it into the template's
+# neutral j2me-me core + a thin per-game layer is a Phase-4 task tracked in
+# docs/J2ME_CRATES.md — deferred because it must be proven under the live frame
+# oracle not to move a pixel.
+publish = false
+
+# The Java ME / Nokia UI device runtime the strict transliteration targets,
+# implemented as idiomatic Rust whose observable behavior matches the Java ME
+# contract. 2D only (Graphics2D; no M3G). See docs/DEVICE_RUNTIME.md for the
+# exact API surface the official game uses.
+
+[dependencies]
+# Shared j2me-jvm under the `gothic_jvm` alias (source untouched; docs/J2ME_CRATES.md).
+gothic_jvm = { package = "j2me-jvm", path = "../j2me-jvm" }
+gothic_canvas = { package = "j2me-canvas", path = "../../../crates/j2me-canvas" }
+# `Image.createImage(byte[])` decodes the sprite PNGs. The neutral `j2me-canvas`
+# crate owns the ARGB buffer but stays codec-free; the MIDP `Image` factory that
+# turns encoded bytes into pixels lives here, in the device runtime, decoding
+# exactly as the production `gothic-content` importer does.
+png = { workspace = true }
