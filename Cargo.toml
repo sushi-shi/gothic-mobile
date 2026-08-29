@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "crates/gothic-formats",
-    "crates/gothic-canvas",
+    "crates/j2me-canvas",
     "crates/gothic-content",
     "transliteration/crates/j2me-jvm",
     "transliteration/crates/gothic-me",

@@ -174,7 +174,7 @@ Ordered so the crates.io swap becomes mechanical. Each is a change to the
 | --- | --- | --- |
 | 1 | `j2me-ast-audit` | **Converged** — renamed, content preserved, crosswalk 429/515 green + can-fail intact. |
 | 2 | `j2me-jvm` | **Converged** — union crate (canonical + Gothic surface), consumers aliased via `package = "j2me-jvm"`, source + crosswalk hashes untouched, workspace tests green. |
-| 3 | `j2me-canvas` | _pending_ |
+| 3 | `j2me-canvas` | **Converged (structural)** — renamed, Gothic's `source_over`/panic constructors preserved verbatim (pixels identical, first-frame + first-ingame-frame green), consumers aliased. Compositing reconciliation with the template is an upstreaming item. |
 | 4 | `j2me-me` | _pending / Phase-4 assessment_ |
 
 Kept-as-Gothic (upstreaming, not converged): `validate_port_method_audit.py`,

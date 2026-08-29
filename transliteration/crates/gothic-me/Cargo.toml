@@ -12,7 +12,7 @@ license.workspace = true
 [dependencies]
 # Shared j2me-jvm under the `gothic_jvm` alias (source untouched; docs/J2ME_CRATES.md).
 gothic_jvm = { package = "j2me-jvm", path = "../j2me-jvm" }
-gothic-canvas = { path = "../../../crates/gothic-canvas" }
+gothic_canvas = { package = "j2me-canvas", path = "../../../crates/j2me-canvas" }
 # `Image.createImage(byte[])` decodes the sprite PNGs. The neutral `gothic-canvas`
 # crate owns the ARGB buffer but stays codec-free; the MIDP `Image` factory that
 # turns encoded bytes into pixels lives here, in the device runtime, decoding
