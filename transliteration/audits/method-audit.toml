@@ -13,10 +13,10 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 410
-semantic_reviewed_body_count = 410
+reviewed_body_count = 411
+semantic_reviewed_body_count = 411
 semantic_reviewed_helper_count = 1
-total_field_count = 410
+total_field_count = 412
 semantic_reviewed_field_count = 332
 reviewed_rust_only_count = 0
 
@@ -1378,13 +1378,15 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 228
+java_count = 230
 rust_count = 193
-java_inventory_sha256 = "184efd98e05bccfde778a7d00a7da79f8ca58c34eb87e07a0f4dc667300cd72f"
+java_inventory_sha256 = "08a645a34b62c0c79aa77fa88126315add297d3d8f6d908ff6a17beba47223b1"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
 reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
+  "mascot_part_remap",
+  "mascot_anchor_scratch",
   "mascot_anchor_table",
   "model_slot_table",
   "model_part_streams",
@@ -4176,11 +4178,11 @@ java_method = "<clinit>"
 java_descriptor = "()V"
 java_item = "<clinit>()"
 original_code_sha256 = "378f0b62fcfe417c9363e3559cfff8c558e696638f0eed03a346f80ab4aa04fb"
-java_ast_sha256 = "816179a2158421bc605478193ee91cd4708d70c928d82514ad126f9185e76bf0"
+java_ast_sha256 = "6f86d39a54480026de5a6c06cd133a176435ea4c430dbfaf54a4eee38d0c7796"
 classification = "adapted"
 reason = "The c class initializer, crosswalked against the bytecode - and the batch-5 recovery of its content into the canonical field initializers: the 40-row action_key_map literal (verbatim; repeatFlag 15 = fire-while-held, trailing entries = logical button indices), action_state sized by its length (the al mirror stays derived, R4), the key_down/key_up byte[20]s, the four dist/los scratch int[2]s, scroll_region_table short[165], font_offset_table short[45], active_scripts int[4][20], and the -1 sentinels (walk_anim_counter, pick_object_kind/style, attack_cooldown, hud_action_id, the quest-marker triple, the two soft keys, the two spinner lines, melee_lock_target, travel_resume_slot). The Rust owner is fn:class_init_c (the vec! literals count as single macro nodes in syn, hence the smaller rust count); fields left at Java defaults are Rust zero-defaults and carry no nodes on either side. The screen dims belong to the c(HG) constructor, not here."
 semantic_status = "crosswalked"
-java_node_count = 339
+java_node_count = 360
 rust_node_counts = [168]
 operation = [
   { semantic = "the whole initializer set: the key map + state arrays, the scratch/table allocs, the -1 sentinels, and the quickslot_gap_x = 4 seed (batch 6)", java_node_ranges = [[0, 26], [32, 222], [230, 232]], rust_node_ranges = [{ target = 0, start = 0, end = 167 }] },
@@ -4192,6 +4194,7 @@ adaptation = [
   { side = "java", java_node_ranges = [[301, 315]], reason = "the projectile_kinds 14-int literal (batch 8): the Rust compile-time const PROJECTILE_KINDS (the F185D pattern - no class_init store)." },
   { side = "java", java_node_ranges = [[316, 321]], reason = "the two projectile scratch allocs (impact_snap_scratch, projectile_los_scratch) - Rust call-scoped locals (D6); batch 8." },
   { side = "java", java_node_ranges = [[322, 338]], reason = "the model_slot_table (c.d:[S f185d) 16-short literal (batch 9): the Rust compile-time const F185D in model.rs (the F185D pattern - no class_init store)." },
+  { side = "java", java_node_ranges = [[339, 359]], reason = "the mascot_part_remap (c.a:[B f186a) 17-byte literal - the Rust const F186A in model.rs (F185D pattern) - and the mascot_anchor_scratch (c.a:[S f198a) alloc, a D6 owned return in Rust (batch 9). NOTE: successive declaration insertions rotate the trailing-literal indices, so the java-side ranges here cover the literal REGION as sets; the per-field content descriptions live on the canonical declarations." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_c", ast_sha256 = "b669c37d66632d2bdadd63538bdfad2ce8f9c0deee9de039a6e26117d37261e6" },
@@ -8723,4 +8726,26 @@ adaptation = [
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:advance_model_anim", ast_sha256 = "42de40c75c6cda4bcf8492f88ea8a824601a798f8868dab2168227b6e3bc5b1d" },
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "([IZ)[S"
+java_item = "mascot_frame_anchor(int[],boolean)"
+original_code_sha256 = "2fb1d23c8a821c24a44c652c8360687c1af480b173c4333d273cd1a8c2f513ce"
+java_ast_sha256 = "a48e72838393dd3674a5c904987dd15c47b270b16367cd30ba7cf8aff736a5ec"
+classification = "adapted"
+reason = "the shared f198a out scratch collapses to the owned [i16; 4] Option return (D6, A-1 - the zeroed-scratch-plus-null non-model arm returns None); the f196a null test models the unloaded slot through the Model struct (R4); the F186A part remap, the run pin, and the frame/state clamps are verbatim (R8)"
+semantic_status = "crosswalked"
+java_node_count = 174
+rust_node_counts = [197, 22]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 173]], rust_node_ranges = [{ target = 0, start = 0, end = 196 }] }]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 21 }], reason = "the F186A (f186a part-remap) const - the F185D-pattern clinit literal, paired java-side on the GameCanvas <clinit>." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:mascot_frame_anchor", ast_sha256 = "d85d3d0d3845532b03c90219cf187611fdf74aec0d411d5ccf5e00262731a10f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "const:F186A", ast_sha256 = "166d26175aaf49481a77ef7d4576a7e29f44c67ea63a018432fcd42c5e5a165d" },
 ]

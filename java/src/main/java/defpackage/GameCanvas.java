@@ -8681,13 +8681,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         effect_cursor %= 8;
     }
 
+    /** {@code c.a:[B} — {@code mascot_part_remap}: the {@code full}-mode part remap ({@code -1} keeps the part). */
+    public static byte[] mascot_part_remap = {4, 5, 6, 7, -1, -1, -1, -1, 4, 5, 6, 7, 4, 5, 6, 7, 4};
+
+    /** {@code c.a:[S} — {@code mascot_anchor_scratch}: the shared anchor out scratch (f198a). */
+    public static short[] mascot_anchor_scratch = new short[4];
+
     /**
      * {@code c.a:([IZ)[S} — {@code mascot_frame_anchor} (jadx {@code m96a}): the
-     * Mascot frame-table anchor walk for a MODEL entity (the effect height and
-     * probe-marker reads). NOT YET RECOVERED.
+     * entity's current Mascot frame box {@code [minX, minY, maxX, maxY]} into the
+     * shared scratch from the derived anchor table; null for a non-model row
+     * (scratch zeroed) or an unloaded slot; {@code full} remaps the part and
+     * pins the run index to 0; out-of-range frame/state clamp to 0.
      */
     public static short[] mascot_frame_anchor(int[] entity, boolean full) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)[S");
+        if ((entity[3] & 0x4) == 0) {
+            mascot_anchor_scratch[0] = 0;
+            mascot_anchor_scratch[1] = 0;
+            mascot_anchor_scratch[2] = 0;
+            mascot_anchor_scratch[3] = 0;
+            return null;
+        }
+        int slot = model_slot_index(entity);
+        if (slot == -1 || model_page_images[slot] == null) {
+            return null;
+        }
+        int frame = model_frame_index(entity);
+        int state = model_state_index(entity);
+        int part = p_field(entity);
+        int run = model_stream_index(entity);
+        if (full) {
+            if (mascot_part_remap[part] != -1) {
+                part = mascot_part_remap[part];
+            }
+            run = 0;
+        }
+        if (frame < 0 || frame >= mascot_anchor_table[slot].length) {
+            frame = 0;
+        }
+        if (state < 0 || state >= mascot_anchor_table[slot][frame].length) {
+            state = 0;
+        }
+        for (int i = 0; i < 4; i++) {
+            mascot_anchor_scratch[i] = mascot_anchor_table[slot][frame][state][part][run * 4 + i];
+        }
+        return mascot_anchor_scratch;
     }
 
     /** {@code c.X:()V} — {@code update_player_pose}. NOT YET RECOVERED. */
