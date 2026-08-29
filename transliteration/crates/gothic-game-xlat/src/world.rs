@@ -2860,6 +2860,21 @@ fn segment_clip(i2: i32, i3: i32, i4in: i32, i5in: i32, iarr: &[i32], out: &mut 
     z4
 }
 
+/// `a.a:(IIIII[I)I` — `los_clear_default`: the non-scanning forwarder to
+/// [`los_clear`] (`z2 = false` — passable object-defs are NOT skipped). The one
+/// retail caller is the NPC move's pathfinding gate ([`move_toward_target`]).
+pub(crate) fn los_clear_default(
+    g: &mut Game,
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+    i6: i32,
+    out: &mut [i32; 2],
+) -> i32 {
+    los_clear(g, i2, i3, i4, i5, i6, out, false)
+}
+
 /// `a.a:(IIIII[IZ)I` — the path-clearance raycast from `(i2,i3)` toward `(i4,i5)`
 /// (fixed-point) with entity mask `i6`. Sweeps the four axis directions, clamping the
 /// reach at the first unwalkable tile ([`tile_walkable`]) and setting the wall flag,
@@ -3669,7 +3684,7 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm
     // A patrol follower (col13 & 0x40) SKIPS the los gate — it walks its path.
     let mut f173e = [0i32; 2];
     if (g.canvas.npc_entities[i2][13] & 64) == 0
-        && los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2
+        && los_clear_default(g, i8, i9, i10, i11, 4128, &mut f173e) != -2
     {
         m80g(g, i2, clock);
         return;

@@ -2311,6 +2311,57 @@ public final class World {
         return (short) px & 0xFFFF | (short) py << 16 & 0xFFFF0000;
     }
 
+    /**
+     * {@code a.a:(IIII[I[I)Z} — {@code segment_clip}: clip the segment
+     * {@code (x0,y0)-(x1,y1)} against the box {@code [x0,y0,x1,y1]}, writing the
+     * entry/clear point into {@code out}; true when the segment crosses a near
+     * edge (each interpolation widens to long before the multiply).
+     */
+    public static boolean segment_clip(int x0, int y0, int x1, int y1, int[] box, int[] out) {
+        int step_x = 0;
+        int step_y = 0;
+        boolean crossed_x = false;
+        boolean crossed_y = false;
+        boolean clipped = false;
+        int dx = x1 - x0;
+        if (dx < 0 && box[2] <= x0 && box[2] >= x1) {
+            step_x = box[2] - x0;
+            crossed_x = true;
+        }
+        if (dx > 0 && box[0] >= x0 && box[0] <= x1) {
+            step_x = box[0] - x0;
+            crossed_x = true;
+        }
+        if (crossed_x) {
+            int cy = y0 + (int) ((long) (y1 - y0) * (long) step_x / (long) (x1 - x0));
+            if (cy >= box[1] && cy <= box[3]) {
+                x1 = x0 + step_x;
+                y1 = cy;
+                clipped = true;
+            }
+        }
+        int dy = y1 - y0;
+        if (dy < 0 && box[3] <= y0 && box[3] >= y1) {
+            step_y = box[3] - y0;
+            crossed_y = true;
+        }
+        if (dy > 0 && box[1] >= y0 && box[1] <= y1) {
+            step_y = box[1] - y0;
+            crossed_y = true;
+        }
+        if (crossed_y) {
+            int cx = x0 + (int) ((long) (x1 - x0) * (long) step_y / (long) (y1 - y0));
+            if (cx >= box[0] && cx <= box[2]) {
+                x1 = cx;
+                y1 = y0 + step_y;
+                clipped = true;
+            }
+        }
+        out[0] = x1;
+        out[1] = y1;
+        return clipped;
+    }
+
     /** {@code a.a:(IIIII[I)I} — {@code los_clear_default}: the non-scanning raycast forwarder. */
     public static int los_clear_default(int x0, int y0, int x1, int y1, int mask, int[] out) {
         return los_clear(x0, y0, x1, y1, mask, out, false);
@@ -3393,9 +3444,88 @@ public final class World {
         }
     }
 
-    /** {@code a.a:(IZ[I)V} — {@code apply_placement_category_def}: seed a category row from its def. NOT YET RECOVERED. */
+    /**
+     * {@code a.a:(IZ[I)V} — {@code apply_placement_category_def}: stamp the def id
+     * (col 4), clear the loot slots (cols 6/7), copy a def_e/def_p-linked def's
+     * col-10 datum into col 8, and roll the loot when {@code flagged}.
+     */
     public static void apply_placement_category_def(int id, boolean flagged, int[] row) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IZ[I)V");
+        row[4] = id;
+        row[6] = -1;
+        row[7] = -1;
+        if ((row[3] & 0x40) != 0 || (row[3] & 0x80) != 0) {
+            row[8] = GameCanvas.entity_descriptor(row)[10];
+        }
+        if (flagged) {
+            roll_placement_loot(row);
+        }
+    }
+
+    /**
+     * {@code a.c:([I)V} — {@code roll_placement_loot}: roll a category record's
+     * two loot slots (cols 6/7) from the {@code def_g} pool, then flag the row
+     * generated (0x20000). The budget seeds from {@code player_state[18]} floored
+     * at 5; the flag bit picks the pool index; a 0..100 roll picks slot 6, slot 7,
+     * or both (chaining the residual budget).
+     */
+    public static void roll_placement_loot(int[] row) {
+        int seed = GameCanvas.player_state[18];
+        int budget = seed < 5 ? 5 : seed;
+        int pool = 0;
+        if ((row[3] & 0x40) != 0) {
+            pool = 0;
+        } else if ((row[3] & 0x80) != 0) {
+            pool = 1;
+        } else if ((row[3] & 0x2000) != 0) {
+            pool = 2;
+        }
+        int roll = GameShell.random_in_range(0, 100);
+        if (roll < 50) {
+            combat_roll(row, budget, 1, pool, 6);
+        } else if (roll < 75) {
+            combat_roll(row, budget, 0, pool, 7);
+        } else {
+            int residual = combat_roll(row, budget, 1, pool, 6);
+            combat_roll(row, residual, 0, pool, 7);
+        }
+        row[3] |= 0x20000;
+    }
+
+    /**
+     * {@code a.b:([IIIII)I} — {@code combat_roll}: pick one {@code def_g} affix of
+     * kind {@code kind} whose pool bit matches, roll its magnitude against the
+     * budget (capped at 10), pack {@code magnitude|def<<16} into {@code row[slot]},
+     * and return the residual budget (0 when nothing rolled).
+     */
+    public static int combat_roll(int[] row, int budget, int kind, int pool, int slot) {
+        int matches = 0;
+        int cap = budget;
+        if (budget > 10) {
+            cap = 10;
+        } else if (cap <= 0) {
+            return 0;
+        }
+        for (int i = 0; i < GameCanvas.def_g.length; i++) {
+            if ((GameCanvas.def_g[i][4] & 1 << pool) != 0 && GameCanvas.def_g[i][1] == kind) {
+                matches++;
+            }
+        }
+        if (matches <= 0) {
+            return 0;
+        }
+        int target = GameShell.random_in_range(1, matches);
+        int seen = 0;
+        for (int i = 0; i < GameCanvas.def_g.length; i++) {
+            if ((GameCanvas.def_g[i][4] & 1 << pool) != 0 && GameCanvas.def_g[i][1] == kind) {
+                seen++;
+                if (seen == target) {
+                    int magnitude = GameShell.random_in_range(1, cap) * GameCanvas.def_g[i][2];
+                    row[slot] = (short) magnitude & 0xFFFF | (short) i << 16 & 0xFFFF0000;
+                    return budget - magnitude;
+                }
+            }
+        }
+        return 0;
     }
 
     /**

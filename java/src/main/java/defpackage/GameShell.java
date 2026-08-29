@@ -108,9 +108,42 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         }
     }
 
-    /** {@code HG.a:()[I} — {@code load_palette}: the color palette from the {@code /c} pack. NOT YET RECOVERED. */
+    /**
+     * {@code HG.a:()[I} — {@code load_palette}: the color palette from the
+     * {@code c} resource ({@code color_table_count} ints); null on any failure.
+     */
     public static int[] load_palette() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[I");
+        int[] colors = null;
+        try {
+            java.io.DataInputStream dis = new java.io.DataInputStream(open_resource_stream("c"));
+            color_table_count = dis.readInt();
+            colors = new int[color_table_count];
+            for (int i = 0; i < color_table_count; i++) {
+                colors[i] = dis.readInt();
+            }
+        } catch (Exception ignored) {
+        }
+        return colors;
+    }
+
+    /**
+     * {@code HG.a:(Ljava/lang/String;)Ljava/io/DataInputStream;} —
+     * {@code open_resource_stream}: the resource as a DataInputStream; a missing
+     * resource throws the explicit NullPointerException.
+     */
+    public static java.io.DataInputStream open_resource_stream(String path) {
+        java.io.DataInputStream dis = null;
+        try {
+            java.io.InputStream in = instance.getClass().getResourceAsStream(path);
+            if (in != null) {
+                dis = new java.io.DataInputStream(in);
+            }
+        } catch (Exception ignored) {
+        }
+        if (dis == null) {
+            throw new NullPointerException();
+        }
+        return dis;
     }
 
     /** {@code HG.a:()[Ljavax/microedition/lcdui/Font;} — {@code load_fonts}. NOT YET RECOVERED. */
@@ -118,9 +151,62 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[LFont;");
     }
 
-    /** {@code HG.d:()V} — {@code build_font_metrics}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.d:()V} — {@code build_font_metrics}: measure each of the three
+     * device fonts by rendering "(Fg)" into an offscreen image and scanning the
+     * ink bounds, packing the pen dx/dy and line height into
+     * {@code GameCanvas.font_metrics[i]} bytes 0/1/2.
+     */
     public static void build_font_metrics() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.d:()V");
+        GameCanvas.font_metrics = new int[3];
+        int height = GameCanvas.fonts[0].getHeight() + 14;
+        int width = GameCanvas.fonts[0].stringWidth("(Fg)") + 14;
+        int[] pixels = new int[height * width];
+        javax.microedition.lcdui.Image image =
+                javax.microedition.lcdui.Image.createImage(width, height);
+        javax.microedition.lcdui.Graphics graphics = image.getGraphics();
+        for (int slot = 0; slot < 3; slot++) {
+            graphics.setColor(GameCanvas.color_palette[0]);
+            graphics.fillRect(0, 0, width, height);
+            graphics.setFont(GameCanvas.fonts[slot]);
+            graphics.setColor(GameCanvas.color_palette[3]);
+            graphics.drawString("(Fg)", 7, 7, 20);
+            int min_x = -1;
+            int min_y = -1;
+            int max_y = -1;
+            image.getRGB(pixels, 0, width, 0, 0, width, height);
+            int background = pixels[0] & 0xFFFFFF;
+            for (int p = 1; p < pixels.length; p++) {
+                int row = p / width;
+                int col = p % width;
+                if ((pixels[p] & 0xFFFFFF) != background) {
+                    if (col < min_x || min_x == -1) {
+                        min_x = col;
+                    }
+                    if (row < min_y || min_y == -1) {
+                        min_y = row;
+                    }
+                    if (row > max_y || max_y == -1) {
+                        max_y = row;
+                    }
+                }
+            }
+            int ink_h = max_y - min_y;
+            int pad = 0;
+            if (ink_h < GameCanvas.fonts[slot].getHeight()) {
+                pad = (GameCanvas.fonts[slot].getHeight() - ink_h) / 2 + 0;
+                ink_h += 2 * pad;
+            }
+            GameCanvas.font_metrics[slot] = GameCanvas.font_metrics[slot] & 0xFFFFFF00;
+            GameCanvas.font_metrics[slot] =
+                    GameCanvas.font_metrics[slot] | (byte) (7 - min_x) & 255;
+            GameCanvas.font_metrics[slot] = GameCanvas.font_metrics[slot] & 0xFFFF00FF;
+            GameCanvas.font_metrics[slot] =
+                    GameCanvas.font_metrics[slot] | (byte) (7 - min_y + pad) << 8 & 0xFF00;
+            GameCanvas.font_metrics[slot] = GameCanvas.font_metrics[slot] & 0xFF00FFFF;
+            GameCanvas.font_metrics[slot] =
+                    GameCanvas.font_metrics[slot] | (byte) ink_h << 16 & 0xFF0000;
+        }
     }
 
     /**
@@ -2849,9 +2935,42 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         return " (+" + delta + ")";
     }
 
-    /** {@code HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V} — {@code append_info_lines}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V} —
+     * {@code append_info_lines}: append one label/value line pair to the
+     * item-detail columns; a multi-line label spreads with the value on the last
+     * row (plus one blank-label carry row when the combined wrap is taller), and
+     * {@code highlight} moves the value cursor to the new row.
+     */
     public static void append_info_lines(String label, String value, boolean highlight) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(SSZ)V");
+        int width = menu_layout_w - 16;
+        javax.microedition.lcdui.Font font = GameCanvas.fonts[2];
+        String[] combined =
+                value.length() > 0
+                        ? word_wrap(label + " " + value, font, width, 0)
+                        : word_wrap(label, font, width, 0);
+        int length = combined.length;
+        if (combined.length > 1) {
+            String[] label_lines = word_wrap(label, font, width, 0);
+            for (int i = 0; i < label_lines.length; i++) {
+                info_lines.addElement(label_lines[i]);
+                if (i < length - 1) {
+                    info_values.addElement("");
+                } else {
+                    info_values.addElement(value);
+                }
+            }
+            if (length > label_lines.length) {
+                info_lines.addElement("");
+                info_values.addElement(value);
+            }
+        } else {
+            info_lines.addElement(label);
+            info_values.addElement(value);
+        }
+        if (highlight) {
+            info_value_cursor = info_values.size() - 1;
+        }
     }
 
     /**
@@ -4336,25 +4455,23 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     // MIDlet lifecycle and listener surface — NOT YET RECOVERED.
     // -----------------------------------------------------------------------
 
-    /** {@code HG.startApp:()V} — NOT YET RECOVERED. */
-    public void startApp() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.startApp:()V");
-    }
+    /** {@code HG.startApp:()V} — empty: the real boot runs from the constructor path. */
+    public void startApp() {}
 
-    /** {@code HG.pauseApp:()V} — NOT YET RECOVERED. */
+    /** {@code HG.pauseApp:()V} — enter the pause screen when the canvas exists. */
     public void pauseApp() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.pauseApp:()V");
+        if (canvas != null) {
+            GameCanvas.enter_pause();
+        }
     }
 
-    /** {@code HG.destroyApp:(Z)V} — NOT YET RECOVERED. */
+    /** {@code HG.destroyApp:(Z)V} — {@code notifyDestroyed()} unconditionally. */
     public void destroyApp(boolean unconditional) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.destroyApp:(Z)V");
+        notifyDestroyed();
     }
 
-    /** {@code HG.commandAction:(...)V} — NOT YET RECOVERED. */
-    public void commandAction(Command command, Displayable displayable) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.commandAction");
-    }
+    /** {@code HG.commandAction:(Command,Displayable)V} — empty: no LCDUI Commands are registered. */
+    public void commandAction(Command command, Displayable displayable) {}
 
     /**
      * {@code HG.playerUpdate} — the {@code PlayerListener} callback. Outside the

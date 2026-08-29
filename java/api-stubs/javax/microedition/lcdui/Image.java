@@ -25,6 +25,8 @@ public class Image {
         return new Graphics();
     }
 
+    public void getRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width, int height) {}
+
     public int getWidth() {
         return 0;
     }

@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 355
-semantic_reviewed_body_count = 355
+reviewed_body_count = 368
+semantic_reviewed_body_count = 368
 semantic_reviewed_helper_count = 1
 total_field_count = 398
 semantic_reviewed_field_count = 332
@@ -3406,19 +3406,19 @@ classification = "adapted"
 reason = "The straight-line/patrol mover, crosswalked against the bytecode - closing the last m77e boundaries (batch 5): the target is the col22 centre or, for a col13 & 0x40 follower, the col24 creature_aux waypoint offset back by the descriptor anchor; a NON-follower whose line is clipped (los_clear_default mask 4128, the a.a:(IIIII[I)I forwarder) diverts to pathfind_divert; NEAR moves straight (move_entity) then either walks the patrol (footprint-stamp clear over in_range bounds, col24 step, exhaust -> drop flag + commit_patrol_path + the col0-args trigger 14, or the next-waypoint occupy probe re-pathing when blocked) or clears col22 and fires the scripted-order (0x10000) arrival trigger - the trigger args here are the SINGLE-res col0 halves, unlike m80g's halved double-res; FAR takes one normalized step with the revert on a blocked tile. G-22 lives in that revert: the bytecode (offset 1116) invokes c.b:([IZ)V register_in_occupancy_grid where the port had wired the same-letter c.b:(IZ)V acquire_target - fixed and logged. The Rust inverts the near/far condition (far-first, both arms terminal) and holds the scratch vectors as locals (D6); the clock threads the triggers (D9)."
 semantic_status = "crosswalked"
 java_node_count = 1189
-rust_node_counts = [1439, 3]
+rust_node_counts = [1438, 3]
 operation = [
   { semantic = "the locals and the target derivation: the col22 centre, or the follower's col24 creature_aux waypoint minus the descriptor anchor - the 0xFFFF0000 high-word mask literal is the shared MASK_HI constant, bound here", java_node_ranges = [[0, 154]], rust_node_ranges = [{ target = 0, start = 0, end = 208 }, { target = 1, start = 0, end = 2 }] },
-  { semantic = "the los clearance gate (skipped for a follower) -> pathfind_divert", java_node_ranges = [[155, 184]], rust_node_ranges = [{ target = 0, start = 209, end = 256 }] },
-  { semantic = "the def speed and the position/delta/target scratch (D6: the c.v/c.y/c.q globals are Rust locals)", java_node_ranges = [[185, 230]], rust_node_ranges = [{ target = 0, start = 257, end = 285 }] },
-  { semantic = "the near/far split condition (the Rust inverts to far-first; both arms terminal)", java_node_ranges = [[231, 245]], rust_node_ranges = [{ target = 0, start = 286, end = 303 }] },
-  { semantic = "the direct NEAR move (move_entity to the target centre)", java_node_ranges = [[246, 254]], rust_node_ranges = [{ target = 0, start = 777, end = 788 }] },
-  { semantic = "the patrol-follow arrival: the footprint-stamp clear, the col24 step, the exhaust (drop 0x40 + commit + col0 trigger 14) or the next-waypoint probe (re-path when blocked)", java_node_ranges = [[255, 706]], rust_node_ranges = [{ target = 0, start = 789, end = 1341 }] },
-  { semantic = "the plain arrival: col22 = -1 and the scripted-order (0x10000) col0-args trigger 14", java_node_ranges = [[707, 793]], rust_node_ranges = [{ target = 0, start = 1342, end = 1438 }] },
-  { semantic = "the FAR step: unlink, normalize_step, advance, the occupy gate, the G-22 revert (register_in_occupancy_grid false + link + idle anim + re-path) or link + the col27 facing latch + the walk anim", java_node_ranges = [[794, 1188]], rust_node_ranges = [{ target = 0, start = 304, end = 776 }] },
+  { semantic = "the los clearance gate (skipped for a follower, via the los_clear_default forwarder a.a:(IIIII[I)I) -> pathfind_divert", java_node_ranges = [[155, 184]], rust_node_ranges = [{ target = 0, start = 209, end = 255 }] },
+  { semantic = "the def speed and the position/delta/target scratch (D6: the c.v/c.y/c.q globals are Rust locals)", java_node_ranges = [[185, 230]], rust_node_ranges = [{ target = 0, start = 256, end = 284 }] },
+  { semantic = "the near/far split condition (the Rust inverts to far-first; both arms terminal)", java_node_ranges = [[231, 245]], rust_node_ranges = [{ target = 0, start = 285, end = 302 }] },
+  { semantic = "the direct NEAR move (move_entity to the target centre)", java_node_ranges = [[246, 254]], rust_node_ranges = [{ target = 0, start = 776, end = 787 }] },
+  { semantic = "the patrol-follow arrival: the footprint-stamp clear, the col24 step, the exhaust (drop 0x40 + commit + col0 trigger 14) or the next-waypoint probe (re-path when blocked)", java_node_ranges = [[255, 706]], rust_node_ranges = [{ target = 0, start = 788, end = 1340 }] },
+  { semantic = "the plain arrival: col22 = -1 and the scripted-order (0x10000) col0-args trigger 14", java_node_ranges = [[707, 793]], rust_node_ranges = [{ target = 0, start = 1341, end = 1437 }] },
+  { semantic = "the FAR step: unlink, normalize_step, advance, the occupy gate, the G-22 revert (register_in_occupancy_grid false + link + idle anim + re-path) or link + the col27 facing latch + the walk anim", java_node_ranges = [[794, 1188]], rust_node_ranges = [{ target = 0, start = 303, end = 775 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:move_toward_target", ast_sha256 = "d89aa5ac9d3b260bcb4c9529291c132e6b31ef9942a3563b9eac17edf223f051" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:move_toward_target", ast_sha256 = "b8b6eb2d39f750de885b94643d2d58df442e77504055a5059168258063f33c62" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
@@ -7674,3 +7674,242 @@ operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_master_slot", ast_sha256 = "000d44ede9c3d20872d055f19d935e91d35e937171673ab76118761122961446" },
 ]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(IIIII[I)I"
+java_item = "los_clear_default(int,int,int,int,int,int[])"
+original_code_sha256 = "ef1093a87c823524f4b2c080ea4f8c6bb7c8cc2441f1b7609c391c9ea204e25b"
+java_ast_sha256 = "8af1b84d361e3e110ee9f8bc781f506c1d6ae71df7e37531a31c23ee17e8d443"
+classification = "adapted"
+reason = "the one-line forwarder to los_clear with z2 = false, verbatim (re-materialized batch 9: the port had inlined the false at the one retail call site in move_toward_target; the forwarder now carries it so the retail call structure survives)"
+semantic_status = "crosswalked"
+java_node_count = 11
+rust_node_counts = [19]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:los_clear_default", ast_sha256 = "2750cad842ec25f6835c53a4d5a801a6d83aab66d538b060130178caf2da2f8e" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(IIII[I[I)Z"
+java_item = "segment_clip(int,int,int,int,int[],int[])"
+original_code_sha256 = "f71eb9b8b63e69016811aeb7699939c9a928dffc882ee22c88b13cafc9de040a"
+java_ast_sha256 = "6f4aff2d1ee5d89d663498df02a9fc3a28a3c21a7a5b053df364a85ed2aabbbf"
+classification = "adapted"
+reason = "a pure geometric primitive: the out array becomes the &mut [i32; 2] parameter written at the same tail; each interpolation widens to i64 before the multiply exactly as the Java (long) casts, and the two divisors are non-zero on the guarded branches (R8); the Rust hoists the assignment-in-condition interpolations into the guarded blocks with identical evaluation order"
+semantic_status = "crosswalked"
+java_node_count = 281
+rust_node_counts = [323]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 280]], rust_node_ranges = [{ target = 0, start = 0, end = 322 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:segment_clip", ast_sha256 = "f40150ed8d122f4bf53194f0a8c33cd4909b7d3049b702773a196a8fb5251743" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "c"
+java_descriptor = "([I)V"
+java_item = "roll_placement_loot(int[])"
+original_code_sha256 = "ae339d0474cc7ec90ef38ac3a203fdfa4215a21e2318ccc38396600409e1db69"
+java_ast_sha256 = "49a75a4f792670094398963bcec172dcdbde1fbb6127f48a0997885e2490f95d"
+classification = "adapted"
+reason = "the RNG draws thread the one shell RNG owner in retail order (R4); the def_g pool reads go through the one Game owner; the budget floor, the three-way 0/50/75 roll split, and the residual chain are verbatim"
+semantic_status = "crosswalked"
+java_node_count = 127
+rust_node_counts = [141]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 126]], rust_node_ranges = [{ target = 0, start = 0, end = 140 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_placement_loot", ast_sha256 = "4d6acefa8083adf20fe101ec506e131d64cfeeed2ba11688436c28f6a863cdf8" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "b"
+java_descriptor = "([IIIII)I"
+java_item = "combat_roll(int[],int,int,int,int)"
+original_code_sha256 = "6526b71e935e980f31a982fa2398035c768578b47f2c1bbf7945fd1b869ed52f"
+java_ast_sha256 = "93398069f75e8eaf62bd3e5ca7c093cb664de6b723c60da4f5a5aacb1912bbaf"
+classification = "adapted"
+reason = "the two def_g scans and the counted pick go through the one Game owner (R4); the RNG draws thread the shell RNG in order; the short-cast pack is pack_lo_hi and the adds/shifts wrapping (R8)"
+semantic_status = "crosswalked"
+java_node_count = 176
+rust_node_counts = [191]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 175]], rust_node_ranges = [{ target = 0, start = 0, end = 190 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:combat_roll", ast_sha256 = "6cc4ec9e84ee53e7fef8da8451d37103ef9edac4e57991345863a29da0cba33e" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(IZ[I)V"
+java_item = "apply_placement_category_def(int,boolean,int[])"
+original_code_sha256 = "2115d73a6d70855132f181262f4440ef61d0bc64a54ed7588dd0a3455df32dbf"
+java_ast_sha256 = "d504bd935a0b0b718b7258c633dbe0231351029d11f1373026173dc48edbfca6"
+classification = "adapted"
+reason = "the entity_descriptor null deref becomes an expect that throws exactly where the Java NPEs (the 64/128 guard makes it unreachable, R8); the col stamps and the flagged loot roll are verbatim through the one Game owner (R4)"
+semantic_status = "crosswalked"
+java_node_count = 58
+rust_node_counts = [70]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 69 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:apply_placement_category_def", ast_sha256 = "a5d4def529b31ef42ea4cbe41a77003d816bcbefcc3cc099423d3fcca9b31857" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "()[I"
+java_item = "load_palette()"
+original_code_sha256 = "764684a899cb3b0ea91a16203183a622fdcc9e8e804d4a577740bcdbd7e31d8b"
+java_ast_sha256 = "578da78018b766d8610a6eedc9d88dc9b62d0377a0e00faa932a87f9df6818ef"
+classification = "adapted"
+reason = "the try/catch-swallow becomes a closure returning Result whose error is dropped (the same any-failure-to-null observable, A-1: the null return is the empty Vec); the color_table_count static (HG.g) threads the count; the resource path is the normalized '/c' the resources map keys (retail getResourceAsStream('c') resolves against the default package to the same /c entry) and the DataInputStream double-wrap collapses into the one ByteSource cursor - the open_resource_stream call is inlined as a direct map read (a reviewed modeling fold; the missing-resource NPE lands in the same swallow)"
+semantic_status = "crosswalked"
+java_node_count = 59
+rust_node_counts = [83]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 58]], rust_node_ranges = [{ target = 0, start = 0, end = 82 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:load_palette", ast_sha256 = "600062b6f6291544423b0dd8533b7331fb70b08ae88e708e9b4c43fc348acd6d" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljava/lang/String;)Ljava/io/DataInputStream;"
+java_item = "open_resource_stream(String)"
+original_code_sha256 = "ac0ff5f6932bc470d464bf919fa6604c745c5ab5d679f256992af15f4ea084b6"
+java_ast_sha256 = "d6a9ac1ad26ee3f2d39a20e392ac2b99c140d14fb6a4a08853533110795e3ef2"
+classification = "adapted"
+reason = "getResourceAsStream is modeled as the shell resources map (path -> bytes, the recorded classloader modeling choice - get_resource_stream is that surface); the inert catch around the map lookup erases; the explicit missing-resource NullPointerException throw returns as JavaError::NullPointer for the callers' guards (R8)"
+semantic_status = "crosswalked"
+java_node_count = 50
+rust_node_counts = [23, 16]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 49]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }, { target = 1, start = 0, end = 15 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_resource.rs", item = "fn:open_resource_stream", ast_sha256 = "753a60159fcbcdfdd92d6a99d188f4d9f330abde60d1a610a1f2ba0dadecdb0a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_resource.rs", item = "fn:get_resource_stream", ast_sha256 = "dc3c015ce23afd5209b01f09cbca53240f3c2662589a752abb708f6ba2b6b858" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "d"
+java_descriptor = "()V"
+java_item = "build_font_metrics()"
+original_code_sha256 = "b09aa4ea4d38f65cb60454f22c4630f5a2c853072e57b68cbe158b45b69013d1"
+java_ast_sha256 = "0dca21000876f938436df78f3af225b80bfddfb25ca525f88b71cc9570fb2c80"
+classification = "adapted"
+reason = "the offscreen measurement runs on the gothic-me Image/Graphics/Font model (the recorded LCDUI surface); getRGB becomes the pixels() view in the same row-major order; the ink-bounds scan, the pad, and the three masked byte packs into font_metrics are verbatim with java_div and as-i8 narrows (R8); the statics thread the one Game owner (R4)"
+semantic_status = "crosswalked"
+java_node_count = 363
+rust_node_counts = [399]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 362]], rust_node_ranges = [{ target = 0, start = 0, end = 398 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_text.rs", item = "fn:build_font_metrics", ast_sha256 = "2c441e52d7560e8ab35fb2bbca681cceb43a2a1ba3ece66ec7c1c4c07e79a334" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljava/lang/String;Ljava/lang/String;Z)V"
+java_item = "append_info_lines(String,String,boolean)"
+original_code_sha256 = "8dd66844f49c369c433f2c530486e6d622a4875cb3319c505f2e15596f822379"
+java_ast_sha256 = "f321ff8efea6dd372e330073a03c79f3835f8860a2d8393680bd2428a1a4a183"
+classification = "adapted"
+reason = "the two Object Vectors become the typed info_lines/info_values views over the one shell owner (R4/D45); the word_wrap calls, the spread-label/value-on-last-row loop, the tall-combined carry row, and the highlight cursor are verbatim (R8: the two subtracts)"
+semantic_status = "crosswalked"
+java_node_count = 144
+rust_node_counts = [185]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 143]], rust_node_ranges = [{ target = 0, start = 0, end = 184 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:append_info_lines", ast_sha256 = "e42043dde61077193c4644fabdb0b1b732c7f476abe26511ad56c15f3606acb3" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "startApp"
+java_descriptor = "()V"
+java_item = "startApp()"
+original_code_sha256 = "149488d869cbef080602a371ab0d39d97af103fb726aaeb02ccd36c06f494e5d"
+java_ast_sha256 = "0529d0e29c9a55ef9a4067a1d85cc744ff80bc2f27545f0987f9bb942ec66402"
+classification = "erased"
+reason = "an EMPTY retail body (the boot runs from the constructor path); the Rust host has no MIDlet lifecycle surface to carry a no-op - erased with the canonical empty body as the record (D35)"
+semantic_status = "crosswalked"
+java_node_count = 1
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 0]], reason = "the whole body - erased against the host model (see the entry reason)." },
+]
+rust = []
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "pauseApp"
+java_descriptor = "()V"
+java_item = "pauseApp()"
+original_code_sha256 = "71e4a3dcc7974c9f0b43b2357a57ba9df918326ffdc4081f37744e88add34137"
+java_ast_sha256 = "edfe7f05ac581106e520773a09f395aff55f34f3f21deb9329217654139d7370"
+classification = "erased"
+reason = "the MIDlet pause callback: canvas != null -> enter_pause (c.I, ported and reachable from the in-game pause action). The Rust host has no MIDlet lifecycle surface; a host embedder that pauses the app calls enter_pause directly - the callback shell itself is erased (D35), the behavior it forwards to is fully ported"
+semantic_status = "crosswalked"
+java_node_count = 11
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 10]], reason = "the whole body - erased against the host model (see the entry reason)." },
+]
+rust = []
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "destroyApp"
+java_descriptor = "(Z)V"
+java_item = "destroyApp(boolean)"
+original_code_sha256 = "4d34e0c7f96232ff1ddc845242ee11e99d39bd382e8b177f785ac2dfbb076116"
+java_ast_sha256 = "4f9e986620059de711995a27a3e001686806fdef72b29c2af10b9198c58cc3cc"
+classification = "erased"
+reason = "notifyDestroyed() unconditionally - the MIDP exit handshake. The host model inverts the direction: the retail callers of destroyApp(false) raise app_destroy_requested for the embedder (D35, the recorded host-capability flag); the callback shell and the notifyDestroyed call are erased with the flag as their observable"
+semantic_status = "crosswalked"
+java_node_count = 4
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 3]], reason = "the whole body - erased against the host model (see the entry reason)." },
+]
+rust = []
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "commandAction"
+java_descriptor = "(Ljavax/microedition/lcdui/Command;Ljavax/microedition/lcdui/Displayable;)V"
+java_item = "commandAction(Command,Displayable)"
+original_code_sha256 = "149488d869cbef080602a371ab0d39d97af103fb726aaeb02ccd36c06f494e5d"
+java_ast_sha256 = "9fc7bd19e3e081ffd15d6d701f3e2e89a8c98887f796f26f4d8884346cedd516"
+classification = "erased"
+reason = "an EMPTY retail body (no LCDUI Commands are ever registered; the listener exists only to satisfy the CommandListener interface); nothing to port - erased with the canonical empty body as the record (D35)"
+semantic_status = "crosswalked"
+java_node_count = 1
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 0]], reason = "the whole body - erased against the host model (see the entry reason)." },
+]
+rust = []
