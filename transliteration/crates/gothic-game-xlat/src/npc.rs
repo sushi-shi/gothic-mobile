@@ -1127,13 +1127,23 @@ pub(crate) fn compute_and_apply_damage(
             n3,
             bl,
         );
-        // The RANGED classes (2 crossbow / 3 bow) take the transform + projectile
-        // launch instead of the whole direct-apply else — the c.a:([I[IIIII)V spawn
-        // over the table_j projectile rows stays a recorded boundary (batch 7).
+        // The RANGED classes (2 crossbow / 3 bow) take the projectile launch instead
+        // of the whole direct-apply else (batch 8 — the last damage-pipeline boundary
+        // retired): the enchant sums pick the effects pack (8 -> bit 2, 7 -> ^1),
+        // then c.a([I[IIIII)V arms the shooter's table_j row (kind 0 = the bolt for
+        // class 2, kind 1 = the arrow for class 3, the weapon range as the speed).
         if n5 == 2 || n5 == 3 {
-            boundary!(
-                "compute_and_apply_damage ranged (class 2/3): the projectile launch c.a:([I[IIIII)V over table_j is unported"
-            );
+            let mut i3 = 0i32;
+            if weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 8) != 0 {
+                i3 = 2;
+            }
+            if weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 7) != 0 {
+                i3 ^= 1;
+            }
+            let range = weapon_range(g, weapon.as_deref()); // k(iArr3)
+            let kind = if n5 == 2 { 0 } else { 1 };
+            crate::canvas::launch_projectile(g, attacker, &target, range, kind, n9, i3);
+            return n7; // the ranged arm skips the whole direct-apply else
         }
         // 8826-8834: the hit/miss SOUNDS — the D35 collapse is RETIRED (batch 4):
         // request_sound is ported (a gated no-op over an unloaded bank), so the
@@ -1158,7 +1168,10 @@ pub(crate) fn compute_and_apply_damage(
             let self_id = (attacker[2] & 0xFFFF) as i16 as i32;
             let combat_tile = crate::world::entity_combat_tile(g, attacker);
             if (g.canvas.npc_defs[target[11] as usize][13] & 0x80) != 0 {
-                // c.a((short) target[2] hi, true) — the linked-creature anim (collapsed, D35).
+                // c.a((short)(target[2] hi), true) — the pack alarm (batch 8: aggro_pack
+                // ported; the stale D35 collapse retired).
+                let q_idx = ((target[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                aggro_pack(g, q_idx, true);
             }
             let t = crate::world::entity_row_mut(g, target_ref);
             t[20] &= 0xFFFF0000u32 as i32;

@@ -787,7 +787,7 @@ fn world_step(g: &mut Game, clock: &dyn Clock) {
         }
         crate::world::player_move_tick(g, clock); // c.Z()
         update_camera(g); // c.k()
-        update_projectiles(g); // c.x()
+        update_projectiles(g, clock); // c.x()
         update_particles(g); // c.i()
         update_spells(g, clock); // c.p()
     }
@@ -3026,25 +3026,289 @@ pub(crate) fn overworld_random_encounter(g: &mut Game) -> bool {
     )
 }
 
-/// `c.x:()V` — `update_projectiles`. Advance every active homing/projectile row of
-/// `table_j` (`c.j`), skipping the spent (`col3 & 0x10000`) rows. A fresh world builds
-/// `table_j` with every row spent, so nothing advances; the per-projectile body — the
-/// homing move (`a.a` move_entity), the hit/despawn handler (`c.h`), and the
-/// range/geometry reads — is a recorded boundary reached only for a live projectile.
-/// Shape `[]` (the driver).
-fn update_projectiles(g: &mut Game) {
+/// `c.W: [I` — the two 7-col PROJECTILE-KIND rows (0 = the crossbow bolt, 1 = the
+/// arrow): `[color, color, color, color, headOffset?@4, arcHeight@5, arcCurve@6]`.
+/// Cols 0-3/7-10 are the two renderers' line colors; col 4 feeds the arrowhead
+/// lead, col 5 the launch arc height (`j[8]`), col 6 the per-tick arc curvature.
+/// Verbatim from the recovered `c.<clinit>` literal.
+pub(crate) const PROJECTILE_KINDS: [i32; 14] = [
+    9133598, 0, 11908783, 4474695, 2048, 4096, 256, 9133598, 0, 4474695, 11908783, 1024, 4096, 128,
+];
+
+/// `c.a:([I[IIIII)V` — `launch_projectile`: arm the shooter's own `table_j` row
+/// (`j[shooter.col2 lo]` — every potential shooter owns the row at its `a.d`
+/// index) toward `target`: the tile/position/origin triple, the shooter|target
+/// id pack (`[11]`), the damage in `[12]` HIGH, the flight-tick pair `[13]`
+/// (`10·sqrt(dist²)/(range+1) + 1`, clamped to 10 on a >±32767 axis), the
+/// kind's arc height (`[8]`, `projectile_kinds` col 5 both halves), the
+/// kind|effects pack (`[14]`), the spent-flag clear, and the grid link
+/// (`a.a(j[s2])`). A PLAYER shooter then decrements the matching `w[53]` ammo
+/// pool half (bolts LOW for class 2, arrows HIGH for class 3) via the equipped
+/// weapon's class. R8: `wrapping_*`, [`java_div`] (`range + 1 >= 1` on every
+/// live path — a -1 range would throw exactly as retail), the `as i16` narrows.
+pub(crate) fn launch_projectile(
+    g: &mut Game,
+    attacker: &[i32],
+    target: &[i32],
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+) {
+    let s2 = (attacker[2] & 0xFFFF) as i16 as i32; // the shooter's a.d index = its j slot
+    let hi = 0xFFFF0000u32 as i32;
+    {
+        let j = &mut g.canvas.table_j[s2 as usize];
+        j[0] = attacker[0];
+        j[4] = attacker[4];
+        j[5] = attacker[5];
+        j[6] = attacker[4];
+        j[7] = attacker[5];
+        j[9] = attacker[4];
+        j[10] = attacker[5];
+        j[11] = (((attacker[2] & 0xFFFF) as i16 as i32) & 0xFFFF)
+            | (((target[2] & 0xFFFF) as i16 as i32).wrapping_shl(16) & hi);
+        j[12] = (i4 as i16 as i32).wrapping_shl(16) & hi; // 0 | (damage << 16)
+    }
+    let i6 = attacker[4].wrapping_sub(target[4]);
+    let i7 = attacker[5].wrapping_sub(target[5]);
+    // if (i6 > 32767 || i6 < -32768 || i7 > 32767 || i7 < -32768) — the retail
+    // four-compare short-overflow guard, rendered through contains (clippy).
+    let ticks = if !(-32768..=32767).contains(&i6) || !(-32768..=32767).contains(&i7) {
+        10
+    } else {
+        let d = crate::world::msqrt(g, i6.wrapping_mul(i6).wrapping_add(i7.wrapping_mul(i7)));
+        gothic_jvm::java_div(10i32.wrapping_mul(d), i2.wrapping_add(1))
+            .unwrap()
+            .wrapping_add(1)
+    };
+    let w5 = PROJECTILE_KINDS[(i3.wrapping_mul(7).wrapping_add(5)) as usize];
+    {
+        let j = &mut g.canvas.table_j[s2 as usize];
+        j[13] = ((ticks as i16 as i32) & 0xFFFF) | ((ticks as i16 as i32).wrapping_shl(16) & hi);
+        j[8] = ((w5 as i16 as i32) & 0xFFFF) | ((w5 as i16 as i32).wrapping_shl(16) & hi);
+        j[14] = ((i3 as i16 as i32) & 0xFFFF) | ((i5 as i16 as i32).wrapping_shl(16) & hi);
+        j[3] &= !0x10000; // go live
+    }
+    crate::world::link_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableJ,
+            row: s2 as usize,
+        },
+    ); // a.a(j[s2])
+       // The player ammo decrement: l(a()) — the equipped weapon's class picks the pool.
+    if (attacker[3] & 16) != 0 {
+        let weapon = crate::npc::equipped_weapon(g);
+        let il = crate::npc::weapon_class(g, weapon.as_deref());
+        if il == 2 {
+            let i8 = ((g.canvas.player_state[53] & 0xFFFF) as i16 as i32).wrapping_sub(1);
+            g.canvas.player_state[53] &= hi;
+            g.canvas.player_state[53] |= (i8 as i16 as i32) & 0xFFFF;
+        } else if il == 3 {
+            let i9 = (((g.canvas.player_state[53] & hi) >> 16) as i16 as i32).wrapping_sub(1);
+            g.canvas.player_state[53] &= 0xFFFF;
+            g.canvas.player_state[53] |= (i9 as i16 as i32).wrapping_shl(16) & hi;
+        }
+    }
+}
+
+/// `c.h:([II)V` — `projectile_impact` (private `h`): resolve a projectile row
+/// that finished its flight (`i2` = the hit entity's running index, `-1` for a
+/// wall/expiry miss). The miss plays sound 21; a player shooter plays 20 (a
+/// carrying hit) or 21, and a projectile hitting the PLAYER plays 22. A hit
+/// creature aggro-backs (col20 lo = the shooter id, the shooter's combat tile
+/// as its waypoint, col26 = 10, and — for a def-0x80 pack creature — the
+/// `aggro_pack(true)` alarm). The impact then snaps the projectile to the hit
+/// entity's bbox center (preserving the in-flight offset), applies the `[12]`-HIGH
+/// damage through [`crate::npc::apply_hp_damage`] (shooter credited), refreshes
+/// the player shooter's target plate (`c.d(ae)`), computes the arrow-stick
+/// residue on `[8]` (kept when the hit landed or the damage was zero), flags the
+/// row spent, and unlinks it (`a.b`). R8 verbatim narrows; the `G` snap scratch
+/// is a call-scoped local (D6).
+fn projectile_impact(g: &mut Game, ji: usize, i2: i32, clock: &dyn Clock) {
+    let hi = 0xFFFF0000u32 as i32;
+    let row = g.canvas.table_j[ji].clone();
+    let shooter_idx = (row[11] & 0xFFFF) as i16 as i32; // (short)(iArr[11] & 0xFFFF)
+    let shooter_ref = g.world.entities[shooter_idx as usize];
+    let shooter = crate::world::entity_row(g, shooter_ref).clone(); // iArr2 = a.d[..]
+    let dmg = ((row[12] & hi) >> 16) as i16 as i32;
+    let mut hit_flags = false;
+    if i2 == -1 {
+        crate::shell_sound::request_sound(g, 21, clock); // HG.m(21)
+    } else {
+        let hit_ref = g.world.entities[i2 as usize];
+        let hit = crate::world::entity_row(g, hit_ref).clone();
+        if (shooter[3] & 16) != 0 {
+            if dmg > 0 {
+                crate::shell_sound::request_sound(g, 20, clock);
+            } else {
+                crate::shell_sound::request_sound(g, 21, clock);
+            }
+        } else if (hit[3] & 16) != 0 && dmg > 0 {
+            crate::shell_sound::request_sound(g, 22, clock);
+        }
+        // The hit-creature aggro-back (free or stale link only).
+        if (hit[3] & 32) != 0
+            && ((hit[20] & 0xFFFF) as i16 as i32 == -1 || ((hit[26] & 0xFFFF) as i16 as i32) < 3)
+        {
+            let s2 = (shooter[2] & 0xFFFF) as i16 as i32;
+            let tile = crate::world::entity_combat_tile(g, &shooter);
+            {
+                let t = crate::world::entity_row_mut(g, hit_ref);
+                t[20] &= hi;
+                t[20] |= s2 & 0xFFFF;
+                t[22] = tile; // b(iArr2)
+                t[26] = 10;
+            }
+            if (g.canvas.npc_defs[crate::world::entity_row(g, hit_ref)[11] as usize][13] & 128) != 0
+            {
+                let q_idx = ((crate::world::entity_row(g, hit_ref)[2] & hi) >> 16) as i16 as i32;
+                crate::npc::aggro_pack(g, q_idx, true); // m83a(.., true)
+            }
+        }
+        hit_flags = (crate::world::entity_row(g, hit_ref)[3] & (16 | 32)) != 0;
+    }
+    // The impact snap + the damage apply (only a player/creature hit).
+    let mut za = false;
+    if i2 != -1 && hit_flags {
+        let hit_ref = g.world.entities[i2 as usize];
+        let hit = crate::world::entity_row(g, hit_ref).clone();
+        let gsnap = crate::world::bbox_center(g, &hit); // a.b(iArr6, G) — D6 local
+        let dx = row[4].wrapping_sub(row[6]);
+        let dy = row[5].wrapping_sub(row[7]);
+        {
+            let j = &mut g.canvas.table_j[ji];
+            j[6] = gsnap[0];
+            j[7] = gsnap[1];
+            j[4] = j[6].wrapping_add(dx);
+            j[5] = j[7].wrapping_add(dy);
+        }
+        za = crate::npc::apply_hp_damage(g, dmg, hit_ref, &shooter); // a(dmg, hit, shooter)
+    }
+    if (shooter[3] & 16) != 0 {
+        let ae = g.canvas.combat_target;
+        crate::world::set_target_plate(g, ae); // m63d(ae)
+    }
+    // The arrow-stick residue: i5 = [8] lo - [8] hi; kept on a landed hit or zero damage.
+    let j8 = g.canvas.table_j[ji][8];
+    let i5 = ((j8 & 0xFFFF) as i16 as i32).wrapping_sub(((j8 & hi) >> 16) as i16 as i32);
+    if za || dmg == 0 {
+        g.canvas.table_j[ji][8] = (i5 as i16 as i32) & 0xFFFF; // | 0 — the HIGH half clears
+    }
+    g.canvas.table_j[ji][3] |= 0x10000; // spent
+    crate::world::unlink_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableJ,
+            row: ji,
+        },
+    ); // a.m34b(iArr)
+}
+
+/// `c.x:()V` — `update_projectiles`. Advance every live homing row of `table_j`
+/// (`c.j`, the spent `col3 & 0x10000` rows skip): tick the flight counter
+/// (`[13]` low) — zero resolves the impact at the tracked target
+/// ([`projectile_impact`]); otherwise HOME on the target's live position (the
+/// interpolation `origin→target` by `remaining/total`), raycast the step
+/// ([`crate::world::los_clear`], mask 4144) and either advance (the arrowhead
+/// lead `kinds[·][4]/dist`, the arc-height update `[8]` HIGH via
+/// `kinds[·][6]·(remaining - total/2)`, the unlink/relink at the new tile) or
+/// impact at the wall (-1) / the blocking entity. A zero remaining distance
+/// (`msqrt == 0`) just flags the row spent + unlinks. R8: `wrapping_*`,
+/// [`java_div`] on the interpolation quotients, the `as i16` narrows.
+pub(crate) fn update_projectiles(g: &mut Game, clock: &dyn Clock) {
+    let hi = 0xFFFF0000u32 as i32;
     for i in 0..g.canvas.table_j.len() {
         if g.canvas.table_j[i][3] & 0x10000 != 0 {
             continue;
         }
-        update_projectile_row(g, i);
+        let row = g.canvas.table_j[i].clone();
+        let s2 = (row[14] & 0xFFFF) as i16 as i32; // the kind
+        let tgt_idx = ((row[11] & hi) >> 16) as i16 as i32;
+        let tgt = crate::world::entity_row(g, g.world.entities[tgt_idx as usize]).clone();
+        let s3 = ((row[13] & hi) >> 16) as i16 as i32; // the total ticks
+        let i3 = ((row[13] & 0xFFFF) as i16 as i32).wrapping_sub(1); // remaining - 1
+        if i3 == 0 {
+            projectile_impact(g, i, tgt_idx, clock); // h(j[i], target)
+            continue;
+        }
+        {
+            let j = &mut g.canvas.table_j[i];
+            j[13] &= hi;
+            j[13] |= (i3 as i16 as i32) & 0xFFFF;
+        }
+        let i4 = row[9].wrapping_sub(tgt[4]);
+        let i5 = row[10].wrapping_sub(tgt[5]);
+        let dist = crate::world::msqrt(g, i4.wrapping_mul(i4).wrapping_add(i5.wrapping_mul(i5)));
+        if dist == 0 {
+            g.canvas.table_j[i][3] |= 0x10000;
+            crate::world::unlink_entity(
+                g,
+                crate::game::EntityRef {
+                    src: crate::game::EntitySource::TableJ,
+                    row: i,
+                },
+            );
+            continue;
+        }
+        let i6 = row[6];
+        let i7 = row[7];
+        let new6 = gothic_jvm::java_div(i4.wrapping_mul(i3), s3)
+            .unwrap()
+            .wrapping_add(tgt[4]);
+        let new7 = gothic_jvm::java_div(i5.wrapping_mul(i3), s3)
+            .unwrap()
+            .wrapping_add(tgt[5]);
+        {
+            let j = &mut g.canvas.table_j[i];
+            j[6] = new6;
+            j[7] = new7;
+        }
+        let mut scratch = [0i32; 2]; // f205g — a call-scoped local (D6)
+        let ia = crate::world::los_clear(g, i6, i7, new6, new7, 4144, &mut scratch, true);
+        if ia == -2 || ia == (row[11] & 0xFFFF) as i16 as i32 {
+            let lead = PROJECTILE_KINDS[(s2.wrapping_mul(7).wrapping_add(4)) as usize];
+            let curve = PROJECTILE_KINDS[(s2.wrapping_mul(7).wrapping_add(6)) as usize];
+            let s4 = ((g.canvas.table_j[i][8] & hi) >> 16) as i16 as i32;
+            {
+                let j = &mut g.canvas.table_j[i];
+                j[4] =
+                    j[6].wrapping_add(gothic_jvm::java_div(i4.wrapping_mul(lead), dist).unwrap());
+                j[5] =
+                    j[7].wrapping_add(gothic_jvm::java_div(i5.wrapping_mul(lead), dist).unwrap());
+                // [8] = s4lo | ((short)(s4 + curve*(i3 - (s3 >> 1)))) << 16
+                let arc = (s4.wrapping_add(curve.wrapping_mul(i3.wrapping_sub(s3 >> 1))) as i16
+                    as i32)
+                    .wrapping_shl(16)
+                    & hi;
+                j[8] = ((s4 as i16 as i32) & 0xFFFF) | arc;
+            }
+            crate::world::unlink_entity(
+                g,
+                crate::game::EntityRef {
+                    src: crate::game::EntitySource::TableJ,
+                    row: i,
+                },
+            ); // a.m34b
+            {
+                let j = &mut g.canvas.table_j[i];
+                j[0] = (((j[4] >> 12) as i16 as i32) & 0xFFFF)
+                    | (((j[5] >> 12) as i16 as i32).wrapping_shl(16) & hi);
+            }
+            crate::world::link_entity(
+                g,
+                crate::game::EntityRef {
+                    src: crate::game::EntitySource::TableJ,
+                    row: i,
+                },
+            ); // a.a
+        } else if ia == -1 {
+            projectile_impact(g, i, -1, clock); // the wall
+        } else {
+            projectile_impact(g, i, ia, clock); // the blocking entity
+        }
     }
-}
-
-fn update_projectile_row(_g: &mut Game, _i: usize) -> ! {
-    boundary!(
-        "c.x projectile body: the homing move + c.h hit/despawn over the unmodeled projectile tables (a later increment)"
-    )
 }
 
 /// `c.i:()V` — `update_particles`. Tick every active particle row of `table_o`
@@ -4659,17 +4923,35 @@ mod tests {
         let mut r = vec![0i32; 15];
         r[3] = 0x10000; // spent
         g.canvas.table_j = vec![r];
-        update_projectiles(&mut g); // no panic
+        update_projectiles(&mut g, &VirtualClock::new(0)); // no panic, no row touched
+        assert_eq!(g.canvas.table_j[0][13], 0, "a spent row never ticks");
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn update_projectiles_reaches_the_body_for_a_live_projectile() {
-        // R3 control: an active (`col3 & 0x10000 == 0`) row reaches the boundary.
+    fn update_projectiles_expires_a_live_row_into_the_impact() {
+        // R3 control (batch 8 — the ported body): a live row with ONE remaining
+        // flight tick resolves the impact at its tracked target: the row goes
+        // spent and the [8]-HIGH arc residue clears (the zero-damage keep path).
         let mut g = Game::default();
         class_init_all(&mut g);
-        g.canvas.table_j = vec![vec![0i32; 15]];
-        update_projectiles(&mut g);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[3] = 0x10;
+        g.canvas.combat_target = -1; // ae: no live plate target (m63d(-1) clears)
+        g.world.entities = vec![crate::world::PLAYER, crate::world::PLAYER];
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        let mut r = vec![0i32; 15];
+        r[3] = 2; // live (linked)
+        r[11] = 0; // shooter/target both a.d[0]: pack(0, 0) (a harness self-shot)
+        r[13] = 1 | (10 << 16); // ONE remaining tick of 10
+        g.canvas.table_j = vec![r];
+        update_projectiles(&mut g, &VirtualClock::new(0));
+        assert_ne!(
+            g.canvas.table_j[0][3] & 0x10000,
+            0,
+            "the row resolved spent"
+        );
     }
 
     #[test]

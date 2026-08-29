@@ -2296,7 +2296,7 @@ fn entity_bbox(g: &Game, row: &[i32]) -> [i32; 4] {
 }
 
 /// `a.b:([I[I)V` — the centre `[cx, cy]` of an entity's bounding box.
-fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
+pub(crate) fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
     let k = entity_bbox(g, row);
     [k[2].wrapping_add(k[0]) >> 1, k[3].wrapping_add(k[1]) >> 1]
 }
@@ -2743,7 +2743,7 @@ fn move_entity(g: &mut Game, er: EntityRef, mut i2: i32, mut i3: i32, i4: i32) -
 /// with a Newton refinement for larger inputs. Reached only by diagonal movement
 /// (and the distance helpers). `i2 / i4` etc. are positive-operand divisions (plain
 /// `/`); the `i*i` refinement compares use `wrapping_mul` (Java `int` overflow).
-fn msqrt(g: &Game, i2: i32) -> i32 {
+pub(crate) fn msqrt(g: &Game, i2: i32) -> i32 {
     let b = &g.canvas.magnitude_lut;
     if i2 < 65536 {
         if i2 < 256 {
@@ -7135,6 +7135,92 @@ mod tests {
                 .iter()
                 .any(|r| r[11] == 4 && (r[3] & 0x10000) == 0),
             "the affix-8 enchant hit spawned the kind-4 flash"
+        );
+    }
+
+    /// THE RANGED EXCHANGE END-TO-END (batch 8 — the projectile sim): an equipped
+    /// class-3 BOW fires through the live weapon profile; the launch arms the
+    /// player's `table_j` row (spending one arrow from the `w[53]` HIGH pool), the
+    /// flight homes tick by tick through `update_projectiles`, and the impact
+    /// lands the damage on the creature, which aggro-backs at its shooter.
+    #[test]
+    fn ranged_bow_shot_flies_through_table_j_and_lands_on_the_creature() {
+        let mut g = game_player_attacks_target();
+        // The msqrt magnitude LUT (`c.B`) — the flight math needs it.
+        g.canvas.magnitude_lut = (0..256)
+            .map(|j| ((j as f64).sqrt() * 16.0).round() as i32)
+            .collect();
+        // The target TWO tiles east (inside the bow range, outside melee).
+        g.canvas.npc_entities[0][4] = 7 * 4096 + 2048;
+        g.canvas.npc_entities[0][0] = pack_lo_hi(7, 5);
+        // A def_e BOW: range 8192, class 3; modest damage columns.
+        let mut we = vec![0i32; 16];
+        we[11] = 6; // n (the damage variance)
+        we[12] = 100; // v (the cooldown base)
+        we[13] = 8192; // k (the range — the launch speed divisor)
+        we[14] = 4; // o (the damage bonus)
+        we[15] = 3; // l (the BOW class)
+        g.canvas.def_e = vec![we];
+        g.canvas.def_g = vec![vec![0i32; 4]];
+        let saved_w = g.canvas.player_state.clone();
+        crate::canvas::alloc_core_arrays(&mut g); // the inventory owner (resets w — restored)
+        g.canvas.player_state = saved_w;
+        g.canvas.inventory[0][0][3] = 0x40; // the Cat0 kind flag (the descriptor resolve)
+        g.canvas.inventory[0][0][4] = 0;
+        g.canvas.inventory[0][0][6] = -1;
+        g.canvas.inventory[0][0][7] = -1;
+        g.canvas.player_state[42] = 0; // the bow equipped
+        g.canvas.player_state[53] = 5 | (7 << 16); // ammo: 5 bolts | 7 ARROWS
+        crate::world::build_table_j(&mut g); // c.n() — the projectile rows (player + 1 npc)
+                                             // Re-run the entity table so the table_j rows join a.d with their col-2 indices.
+        build_entity_table(&mut g);
+
+        let hp0 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        let clock = gothic_jvm::VirtualClock::new(0);
+        // Fire until the swing completes into the LAUNCH (the row goes live).
+        let mut launched = false;
+        for _ in 0..30 {
+            g.canvas.move_intent_walk = true;
+            player_move_tick(&mut g, &clock);
+            if g.canvas.table_j[0][3] & 0x10000 == 0 {
+                launched = true;
+                break;
+            }
+        }
+        assert!(launched, "the bow swing completed into a live table_j row");
+        assert_eq!(
+            (g.canvas.player_state[53] >> 16) as i16 as i32,
+            6,
+            "one ARROW left the w[53] HIGH pool"
+        );
+        assert_eq!(
+            (g.canvas.player_state[53] & 0xFFFF) as i16 as i32,
+            5,
+            "the bolt pool is untouched"
+        );
+        // The flight: tick the projectile sim until the row resolves.
+        let mut flew = 0;
+        for _ in 0..64 {
+            if g.canvas.table_j[0][3] & 0x10000 != 0 {
+                break;
+            }
+            crate::canvas::update_projectiles(&mut g, &clock);
+            flew += 1;
+        }
+        assert!(
+            g.canvas.table_j[0][3] & 0x10000 != 0,
+            "the flight resolved within {flew} ticks"
+        );
+        assert!(
+            flew >= 2,
+            "a two-tile shot takes a real multi-tick flight (flew {flew})"
+        );
+        let hp1 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        assert!(hp1 < hp0, "the arrow landed: {hp0} -> {hp1}");
+        assert_eq!(
+            (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            0,
+            "the hit creature aggro-backs at the shooter (a.d[0], the player)"
         );
     }
 
