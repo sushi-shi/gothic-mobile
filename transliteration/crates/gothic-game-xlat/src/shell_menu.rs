@@ -2464,6 +2464,84 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
             }
         }
+        // case 30 — CONTINUE (batch 6): the load-game twin of New Game — flags, the
+        // canvas load state 5, fresh core arrays + character, load_game(2), then the
+        // saved-spawn map load (w[11], w[0] low/high) via the load task.
+        30 => {
+            g.shell.game_in_progress = true; // HG.e = true
+            g.shell.hud_overlay_active = false; // HG.l = false
+            g.shell.menu_flags = 0; // HG.v = 0
+            g.shell.menu_selected_index = -1; // HG.j = -1
+            g.canvas.game_state = 5; // c.I = 5
+            crate::canvas::alloc_core_arrays(g); // c.z()
+            crate::canvas::init_new_game_player(g); // c.l()
+            let _ = crate::campaign_save::load_game(g, 2); // c.d(2)
+            let p0 = g.canvas.player_state[0];
+            crate::level_load_task::configure_map_load(
+                g,
+                g.canvas.player_state[11],
+                (p0 & 0xFFFF) as i16 as i32,
+                ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                false,
+            );
+            g.canvas.load_task_active = true; // new Thread(c.a).start()
+        }
+        // case 39 — the MAP-CHANGE continue (batch 6): the slot-3 twin of case 30.
+        39 => {
+            g.shell.game_in_progress = true;
+            g.shell.hud_overlay_active = false;
+            g.shell.menu_flags = 0;
+            g.shell.menu_selected_index = -1;
+            g.canvas.game_state = 5;
+            crate::canvas::alloc_core_arrays(g);
+            crate::canvas::init_new_game_player(g);
+            let _ = crate::campaign_save::load_game(g, 3); // c.d(3)
+            let p0 = g.canvas.player_state[0];
+            crate::level_load_task::configure_map_load(
+                g,
+                g.canvas.player_state[11],
+                (p0 & 0xFFFF) as i16 as i32,
+                ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                false,
+            );
+            g.canvas.load_task_active = true;
+        }
+        // case 3 — clear-to-HUD (batch 6): empty the screen stack, close the overlay.
+        3 => {
+            g.shell.screen_stack.clear(); // f42a.removeAllElements()
+            g.shell.hud_overlay_active = false;
+            g.shell.menu_flags = 0;
+            g.shell.menu_selected_index = -1;
+            crate::canvas::reset_key_release_state(g); // c.A()
+        }
+        // case 33 — the death/end-screen action (batch 6): dead exits to the main
+        // menu (34 — still the loud exit boundary); alive pushes the frame and opens
+        // the end screen 16 (no level) or the save menu 15.
+        33 => {
+            if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 <= 0 {
+                menu_action(g, 34, clock);
+                return;
+            }
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            if g.canvas.player_state[11] == -1 {
+                set_menu_state(g, 16);
+                return;
+            }
+            set_menu_state(g, 15);
+        }
+        // case 32 — SAVE (batch 6): save_game(2).
+        32 => {
+            let _ = crate::campaign_save::save_game(g, 2, clock); // c.a(2)
+        }
+        // cases 38/36/37 — the three confirm-box openers (batch 6): the localized
+        // 313/312/462 boxes wired to confirm arms 39/30/32.
+        38 => crate::canvas::show_message_box_localized(g, 313, 238, 39, 6),
+        36 => crate::canvas::show_message_box_localized(g, 312, 238, 30, 6),
+        37 => crate::canvas::show_message_box_localized(g, 462, 247, 32, 6),
+        // case 35 — the retail no-op arm (batch 6): an explicit empty body so it no
+        // longer falls into the loud wildcard (the arm EXISTS in the tableswitch).
+        35 => {}
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
         // case 11 — close the menu overlay (clear + reset keys).
@@ -2736,11 +2814,13 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "boundary")]
-    fn menu_action_continue_is_still_a_boundary() {
-        // A non-New-Game arm (Continue / map-change 30) reaches the recorded boundary.
+    fn menu_action_exit_to_menu_is_still_a_boundary() {
+        // A still-unported arm (34, exit-to-main-menu: unload_world + canvas state 5 +
+        // the menu song) reaches the recorded boundary. (Continue 30 / map-change 39
+        // ported batch 6.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        menu_action(&mut g, 30, &gothic_jvm::VirtualClock::new(0));
+        menu_action(&mut g, 34, &gothic_jvm::VirtualClock::new(0));
     }
 
     // The G-17 buy-confirm guard graduated from a should-panic boundary test to the
