@@ -4229,9 +4229,82 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:(I)Z");
     }
 
-    /** {@code c.b:(I)V} — {@code commit_patrol_path}. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(I)V} — {@code commit_patrol_path}: clear creature {@code index}'s
+     * footprint stamps from every waypoint of its {@code creature_aux} path (the
+     * owner byte must match), restoring the cells passable. A null path is a no-op.
+     */
     public static void commit_patrol_path(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)V");
+        if (creature_aux[index] != null) {
+            int[] descriptor = entity_descriptor(npc_entities[index]);
+            int fw = (short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11;
+            int fh =
+                    (short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                    - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                            >> 11;
+            for (int i = 0; i < creature_aux[index].length; ++i) {
+                int wy;
+                int wx = creature_aux[index][i] & 0xFFFF;
+                for (int j = wy = (int) ((creature_aux[index][i] & 0xFFFF0000) >> 16);
+                        j <= wy + fh;
+                        ++j) {
+                    for (int k = wx; k <= wx + fw; ++k) {
+                        if ((byte)
+                                        (tile_render[j * World.tile_grid_width * 2 * 3 + k * 3 + 2] >> 16
+                                                & 0xFF)
+                                != index) {
+                            continue;
+                        }
+                        int c1 = j * World.tile_grid_width * 2 * 3 + k * 3 + 2;
+                        tile_render[c1] = tile_render[c1] & 0xFFFF;
+                        int c2 = j * World.tile_grid_width * 2 * 3 + k * 3 + 2;
+                        tile_render[c2] = tile_render[c2] | 0xFFFF0000;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code c.e:(III)V} — {@code mark_node}: set the A* node state ({@code S[+1]}
+     * high short) at {@code (x, y)}; out-of-grid coordinates are a no-op.
+     */
+    public static void mark_node(int x, int y, int state) {
+        if (x < 0 || y < 0 || y >= World.tile_grid_height * 2 || x >= World.tile_grid_width * 2) {
+            return;
+        }
+        int c1 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c1] = tile_render[c1] & 0xFFFF;
+        int c2 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c2] = tile_render[c2] | (short) state << 16 & 0xFFFF0000;
+    }
+
+    /**
+     * {@code c.a:(IIIIIIII)V} — {@code write_node}: write an A* node at
+     * {@code (x, y)} — {@code S[+0]} = f | g&lt;&lt;16, {@code S[+1]} = h | state&lt;&lt;16 —
+     * and its parent via {@code World.write_node_parent}; out-of-grid is a no-op.
+     */
+    public static void write_node(int x, int y, int f, int g, int h, int state, int px, int py) {
+        if (x < 0 || y < 0 || y >= World.tile_grid_height * 2 || x >= World.tile_grid_width * 2) {
+            return;
+        }
+        int c1 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c1] = tile_render[c1] & 0xFFFF0000;
+        int c2 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c2] = tile_render[c2] | (short) f & 0xFFFF;
+        int c3 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c3] = tile_render[c3] & 0xFFFF;
+        int c4 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c4] = tile_render[c4] | (short) g << 16 & 0xFFFF0000;
+        int c5 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c5] = tile_render[c5] & 0xFFFF0000;
+        int c6 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c6] = tile_render[c6] | (short) h & 0xFFFF;
+        int c7 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c7] = tile_render[c7] & 0xFFFF;
+        int c8 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c8] = tile_render[c8] | (short) state << 16 & 0xFFFF0000;
+        World.write_node_parent(x, y, px, py);
     }
 
     /**
@@ -4503,12 +4576,310 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
-     * {@code c.g:(I)Z} — {@code pathfind_divert}: the A* re-path a blocked straight-line
-     * move diverts to; builds the {@code creature_aux} patrol path on success.
-     * NOT YET RECOVERED.
+     * {@code c.f:(I)Z} — {@code flee_reposition}: when a linked creature's target
+     * tile is blocked, scan the tiles within its attack range (col 29) around the
+     * target's combat tile for the NEAREST occupiable one and store it as the new
+     * col-22 waypoint. Returns whether one was found.
+     */
+    public static boolean flee_reposition(int index) {
+        short link = (short) (npc_entities[index][20] & 0xFFFF);
+        int range = npc_entities[index][29];
+        int radius = range >> 11;
+        range *= range;
+        int best = -1;
+        long best_dist = -1L;
+        if (link >= 0) {
+            int self = entity_combat_tile(npc_entities[index]);
+            int goal = entity_combat_tile(World.entities[link]);
+            dist_scratch_v[0] = (short) (self & 0xFFFF) << 11;
+            dist_scratch_v[1] = (short) ((self & 0xFFFF0000) >> 16) << 11;
+            int fw = 0;
+            int fh = 0;
+            if ((World.entities[link][3] & 0x10) != 0) {
+                fw = 1;
+                fh = 1;
+            } else {
+                int[] descriptor = entity_descriptor(World.entities[link]);
+                fw = (short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11;
+                fh =
+                        (short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                        - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                                >> 11;
+            }
+            dist_scratch_q[0] = (short) (goal & 0xFFFF) << 11;
+            dist_scratch_q[1] = (short) ((goal & 0xFFFF0000) >> 16) << 11;
+            for (int i = -radius; i <= radius + fw; ++i) {
+                for (int j = -radius; j <= radius + fh; ++j) {
+                    if (j == 0 && i == 0) {
+                        continue;
+                    }
+                    int cx = (short) (goal & 0xFFFF) + i;
+                    int cy = (short) ((goal & 0xFFFF0000) >> 16) + j;
+                    dist_scratch_y[0] = cx << 11;
+                    dist_scratch_y[1] = cy << 11;
+                    long from_self = dist_sq(dist_scratch_y, dist_scratch_v);
+                    long from_goal = dist_sq(dist_scratch_y, dist_scratch_q);
+                    if (from_goal > (long) range
+                            || !can_occupy_tile(index, 1, cx, cy, true, false)
+                            || from_self >= best_dist && best_dist != -1L) {
+                        continue;
+                    }
+                    best = (short) cx & 0xFFFF | (short) cy << 16 & 0xFFFF0000;
+                    best_dist = from_self;
+                }
+            }
+        }
+        if (best >= 0) {
+            npc_entities[index][22] = best;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@code c.g:(I)Z} — {@code pathfind_divert}: the Manhattan-heuristic A* re-path
+     * a blocked straight-line move diverts to. Clears the per-node state, stamps the
+     * mover (and, when its link is the player, the player), validates or repositions
+     * the target tile, then expands 8-neighbours ({@code write_node}) closing the
+     * min-f open node each pass (250 passes max). On success it back-traces the
+     * parent chain into a fresh {@code creature_aux} waypoint row, stamps each
+     * waypoint's footprint owner/index bytes, and turns the creature into a
+     * {@code col13 & 0x40} patrol follower. Every give-up arm fires the scripted-order
+     * (0x10000) trigger 14 with the HALVED double-res target tile.
      */
     public static boolean pathfind_divert(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)Z");
+        int t2;
+        int t;
+        int x;
+        int y;
+        for (y = 0; y < World.tile_grid_height * 2; ++y) {
+            for (x = 0; x < World.tile_grid_width * 2; ++x) {
+                int c1 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+                tile_render[c1] = tile_render[c1] & 0xFFFF;
+                int c2 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+                tile_render[c2] = tile_render[c2] | 0;
+            }
+        }
+        register_in_occupancy_grid(npc_entities[index], true);
+        if ((short) (npc_entities[index][20] & 0xFFFF) == 0) {
+            register_in_occupancy_grid(player_state, true);
+        }
+        y = entity_combat_tile(npc_entities[index]);
+        x = (short) (y & 0xFFFF);
+        int sy = (y & 0xFFFF0000) >> 16;
+        short tx = (short) (npc_entities[index][22] & 0xFFFF);
+        int ty = (npc_entities[index][22] & 0xFFFF0000) >> 16;
+        if (!can_occupy_tile(index, 1, tx, ty, true, false)) {
+            if ((short) (npc_entities[index][20] & 0xFFFF) >= 0) {
+                if (!flee_reposition(index)) {
+                    register_in_occupancy_grid(npc_entities[index], false);
+                    register_in_occupancy_grid(player_state, false);
+                    npc_entities[index][22] = -1;
+                    npc_entities[index][20] = -1;
+                    return false;
+                }
+                tx = (short) (npc_entities[index][22] & 0xFFFF);
+                ty = (short) ((npc_entities[index][22] & 0xFFFF0000) >> 16);
+            } else {
+                if ((npc_entities[index][13] & 0x10000) != 0) {
+                    int[] halt = npc_entities[index];
+                    halt[13] = halt[13] & 0xFFFEFFFF;
+                    int[] halt2 = npc_entities[index];
+                    halt2[13] = halt2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+                }
+                npc_entities[index][22] = -1;
+                return false;
+            }
+        }
+        short gcost = 0;
+        int h = (Math.abs(tx - x) + Math.abs(ty - sy)) * 10;
+        int f = 0 + h;
+        int nx = 0;
+        int ny = 0;
+        int minx = World.tile_grid_width;
+        int miny = World.tile_grid_height;
+        int maxx = -1;
+        int maxy = -1;
+        boolean found = false;
+        write_node(x, sy, f, 0, h, 2, -1, -1);
+        if (x == tx && sy == ty) {
+            if ((npc_entities[index][13] & 0x10000) != 0) {
+                int[] there = npc_entities[index];
+                there[13] = there[13] & 0xFFFEFFFF;
+                int[] there2 = npc_entities[index];
+                there2[13] = there2[13] & 0xFFFDFFFF;
+                dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+            }
+            npc_entities[index][22] = -1;
+            return false;
+        }
+        int passes = 0;
+        while (!found) {
+            int t3;
+            for (t = -1; t < 2; ++t) {
+                for (t2 = -1; t2 < 2; ++t2) {
+                    t3 = gcost / 6 + 1;
+                    nx = x + t;
+                    ny = sy + t2;
+                    if (!can_occupy_tile(index, t3, nx, ny, true, true)
+                            || (short)
+                                            ((tile_render[ny * World.tile_grid_width * 2 * 3 + nx * 3 + 1]
+                                                            & 0xFFFF0000)
+                                                    >> 16)
+                                    == 2) {
+                        continue;
+                    }
+                    gcost =
+                            t != 0 && t2 != 0
+                                    ? (short)
+                                            ((short)
+                                                            ((tile_render[
+                                                                            sy * World.tile_grid_width * 2 * 3
+                                                                                    + x * 3
+                                                                                    + 0]
+                                                                            & 0xFFFF0000)
+                                                                    >> 16)
+                                                    + 7)
+                                    : (short)
+                                            ((short)
+                                                            ((tile_render[
+                                                                            sy * World.tile_grid_width * 2 * 3
+                                                                                    + x * 3
+                                                                                    + 0]
+                                                                            & 0xFFFF0000)
+                                                                    >> 16)
+                                                    + 5);
+                    if ((short)
+                                            ((tile_render[ny * World.tile_grid_width * 2 * 3 + nx * 3 + 1]
+                                                            & 0xFFFF0000)
+                                                    >> 16)
+                                    == 1
+                            && gcost
+                                    > (short)
+                                            ((tile_render[ny * World.tile_grid_width * 2 * 3 + nx * 3 + 0]
+                                                            & 0xFFFF0000)
+                                                    >> 16)) {
+                        continue;
+                    }
+                    h = (Math.abs(tx - nx) + Math.abs(ty - ny)) * 10;
+                    f = gcost + h;
+                    if (nx < minx) {
+                        minx = nx;
+                    } else if (nx > maxx) {
+                        maxx = nx;
+                    }
+                    if (ny < miny) {
+                        miny = ny;
+                    } else if (ny > maxy) {
+                        maxy = ny;
+                    }
+                    write_node(nx, ny, f, gcost, h, 1, x, sy);
+                }
+            }
+            t = -1;
+            for (t2 = minx; t2 <= maxx; ++t2) {
+                for (t3 = miny; t3 <= maxy; ++t3) {
+                    if ((short)
+                                            ((tile_render[t3 * World.tile_grid_width * 2 * 3 + t2 * 3 + 1]
+                                                            & 0xFFFF0000)
+                                                    >> 16)
+                                    != 1
+                            || t <= (int)
+                                            (tile_render[t3 * World.tile_grid_width * 2 * 3 + t2 * 3 + 0]
+                                                    & 0xFFFF)
+                                    && t >= 0) {
+                        continue;
+                    }
+                    t = (short) (tile_render[t3 * World.tile_grid_width * 2 * 3 + t2 * 3 + 0] & 0xFFFF);
+                    x = t2;
+                    sy = t3;
+                }
+            }
+            if (t == -1 || passes > 250) {
+                int[] settle = npc_entities[index];
+                settle[13] = settle[13] & 0xFFFFFEFF;
+                int[] settle2 = npc_entities[index];
+                settle2[13] = settle2[13] | 0x200;
+                npc_entities[index][30] = 20;
+                register_in_occupancy_grid(npc_entities[index], false);
+                register_in_occupancy_grid(player_state, false);
+                if ((npc_entities[index][13] & 0x10000) != 0) {
+                    int[] gone = npc_entities[index];
+                    gone[13] = gone[13] & 0xFFFEFFFF;
+                    int[] gone2 = npc_entities[index];
+                    gone2[13] = gone2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+                }
+                return false;
+            }
+            mark_node(x, sy, 2);
+            if (x == tx && sy == ty) {
+                found = true;
+            }
+            ++passes;
+        }
+        t = 0;
+        t2 = 0;
+        while (t < 0x7F007F) {
+            t = World.node_parent(x, sy);
+            x = (short) (t & 0xFFFF);
+            sy = (short) ((t & 0xFFFF0000) >> 16);
+            ++t2;
+        }
+        commit_patrol_path(index);
+        if (creature_aux[index] == null || creature_aux[index].length != t2 - 1) {
+            if (t2 > 1) {
+                creature_aux[index] = new int[t2 - 1];
+            } else {
+                register_in_occupancy_grid(npc_entities[index], false);
+                register_in_occupancy_grid(player_state, false);
+                if ((npc_entities[index][13] & 0x10000) != 0) {
+                    int[] close = npc_entities[index];
+                    close[13] = close[13] & 0xFFFEFFFF;
+                    int[] close2 = npc_entities[index];
+                    close2[13] = close2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+                }
+                npc_entities[index][22] = -1;
+                return false;
+            }
+        }
+        x = tx;
+        sy = ty;
+        int[] descriptor = entity_descriptor(npc_entities[index]);
+        int fw = (short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11;
+        int fh =
+                (short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                        >> 11;
+        while (t2 > 1) {
+            creature_aux[index][t2 - 2] = (short) x & 0xFFFF | (short) sy << 16 & 0xFFFF0000;
+            for (int i = sy; i <= sy + fh; ++i) {
+                for (int j = x; j <= x + fw; ++j) {
+                    int c1 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c1] = tile_render[c1] & 0xFF00FFFF;
+                    int c2 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c2] = tile_render[c2] | (byte) index << 16 & 0xFF0000;
+                    int c3 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c3] = tile_render[c3] & 0xFFFFFF;
+                    int c4 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c4] = tile_render[c4] | (byte) (t2 - 2) << 24 & 0xFF000000;
+                }
+            }
+            t = World.node_parent(x, sy);
+            x = (short) (t & 0xFFFF);
+            sy = (short) ((t & 0xFFFF0000) >> 16);
+            --t2;
+        }
+        npc_entities[index][24] = 0;
+        int[] follow = npc_entities[index];
+        follow[13] = follow[13] | 0x40;
+        if (npc_entities[index][22] == -1) {
+            npc_entities[index][22] = creature_aux[index][0];
+        }
+        register_in_occupancy_grid(npc_entities[index], false);
+        return true;
     }
 
     /** {@code c.h:(III)V} — {@code spawn_heal_effect} (behavioral name, low). NOT YET RECOVERED. */

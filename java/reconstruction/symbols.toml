@@ -1297,6 +1297,12 @@ semantic = "los_clear_default"
 evidence = "jadx a.a(int,int,int,int,int,int[]): return a.a(..., false) - the default (non-scanning) forwarder of the 7-param los_clear; move_toward_target's clearance gate calls it (bytecode offset 192 in c.e:(I)V)."
 confidence = "high"
 [[classes.a.method]]
+obf = "a"
+descriptor = "(IIII)V"
+semantic = "write_node_parent"
+evidence = "jadx a.a(int,int,int,int): packs (n3 & 0x7F) | (n4 & 0x7F) << 7 into c.S[row*r*2*3 + col*3 + 2] bits 0-13 - the A* parent pointer write_node (c.a:(IIIIIIII)V) ends with; a.b(II)I node_parent decodes it (the 0x7F007F terminator = the (-1,-1) start-node parent)."
+confidence = "high"
+[[classes.a.method]]
 obf = "b"
 descriptor = "([I[I)Z"
 semantic = "has_clear_shot"

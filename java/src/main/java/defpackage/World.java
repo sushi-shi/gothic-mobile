@@ -556,6 +556,24 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)Z");
     }
 
+    /** {@code a.a:(IIII)V} — {@code write_node_parent}: pack the parent tile into {@code S[+2]} bits 0-13. */
+    public static void write_node_parent(int x, int y, int px, int py) {
+        int packed = px & 0x7F | (py & 0x7F) << 7;
+        int base = y * tile_grid_width * 2 * 3 + x * 3;
+        int c1 = base + 2;
+        GameCanvas.tile_render[c1] = GameCanvas.tile_render[c1] & 0xFFFFC000;
+        int c2 = base + 2;
+        GameCanvas.tile_render[c2] = GameCanvas.tile_render[c2] | packed & 0x3FFF;
+    }
+
+    /** {@code a.b:(II)I} — {@code node_parent}: decode the parent tile packed in {@code S[+2]} bits 0-13. */
+    public static int node_parent(int x, int y) {
+        int v = GameCanvas.tile_render[y * tile_grid_width * 2 * 3 + x * 3 + 2];
+        int px = v & 0x7F;
+        int py = v >> 7 & 0x7F;
+        return (short) px & 0xFFFF | (short) py << 16 & 0xFFFF0000;
+    }
+
     /** {@code a.a:(IIIII[I)I} — {@code los_clear_default}: the non-scanning raycast forwarder. */
     public static int los_clear_default(int x0, int y0, int x1, int y1, int mask, int[] out) {
         return los_clear(x0, y0, x1, y1, mask, out, false);
