@@ -4063,9 +4063,69 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
         g.canvas.move_intent_walk = false; // f156f
     }
     if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 <= 0 {
-        boundary!(
-            "Z level-clear branch ((short)w[12] <= 0): m95f/a(17,..)/vibra/HG.m/m63d + return"
-        )
+        // The DEATH branch (batch 6): the death pose, then ONCE (the 0x800000 latch)
+        // the death trigger burst + sound 30 + the modal/target sweeps; when the
+        // death animation completes and fire is pressed, the continue box (the
+        // newer save slot picks arm 39/30, no saves arm 1); the intents clear;
+        // return. The Nokia DeviceControl vibra under test_context(3) is a host
+        // device effect — one-sided (the D35 vibra precedent).
+        crate::model::set_anim(&mut g.canvas.player_state, 16);
+        if (g.canvas.player_state[3] & 0x800000) == 0 {
+            let _ = crate::canvas::dispatch_trigger(g, 17, 0, 0, 0, 0, true, clock);
+            crate::shell_sound::request_sound(g, 30, clock); // HG.m(30)
+            g.canvas.player_state[3] |= 0x800000;
+            g.canvas.player_state[3] |= 0x8000;
+            register_in_occupancy_grid(g, PLAYER, true);
+            g.canvas.combat_target = -1; // ae
+            g.canvas.interaction_target_id = -1; // ai
+            g.canvas.pick_object_kind = -1; // b
+            g.canvas.pick_object_style = -1; // V
+            g.canvas.quickslot_use_open = false; // h (G-26: the ghost hint_flag_h)
+            g.canvas.quickslot_assign_open = false; // r
+            g.canvas.sim_frozen = false; // s
+            for row in 0..g.canvas.table_v.len() {
+                if (((g.canvas.table_v[row][6] >> 16) & 0xFF) as i8 as i32) == 0 {
+                    g.canvas.table_v[row][6] = -1;
+                }
+            }
+            for row in 0..g.canvas.active_scripts.len() {
+                g.canvas.active_scripts[row][0] = 0;
+            }
+            if g.shell.hud_overlay_active {
+                crate::shell_menu::menu_action(g, 11, clock); // HG.q(11)
+            }
+            let ae2 = g.canvas.combat_target;
+            set_target_plate(g, ae2); // c.d(ae)
+        }
+        if crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.player_state, false)
+            && g.canvas.move_intent_walk
+        {
+            if crate::shell_serialization::save_slot_openable(g, 2)
+                || crate::shell_serialization::save_slot_openable(g, 3)
+            {
+                let mut arm = 30i32;
+                let mut body_id = 312i32;
+                if g.canvas.save_time_slot3 >= 0 && g.canvas.save_time_slot2 >= 0 {
+                    if g.canvas.save_time_slot3 > g.canvas.save_time_slot2 {
+                        arm = 39;
+                        body_id = 313;
+                    }
+                } else if g.canvas.save_time_slot3 >= 0 {
+                    arm = 39;
+                    body_id = 313;
+                }
+                crate::canvas::show_message_box_localized(g, body_id, 382, arm, 34);
+            } else {
+                crate::canvas::show_message_box_localized(g, 390, 382, 1, 34);
+            }
+        }
+        g.canvas.move_intent_up = false;
+        g.canvas.move_intent_down = false;
+        g.canvas.move_intent_left = false;
+        g.canvas.move_intent_right = false;
+        g.canvas.move_intent_walk = false;
+        g.canvas.move_intent_action = false;
+        return;
     }
     if g.canvas.frame_counter % 20 == 0 && !g.canvas.sim_frozen {
         // n2 = (short)((w[13] & 0xFFFF0000) >> 16) * 3 / 100; if (n2 == 0) n2 = 1;
@@ -4079,7 +4139,15 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     }
     let i_f = level_xp_threshold(g.canvas.player_state[18]);
     if i_f >= 0 && i_f <= g.canvas.player_state[17] {
-        boundary!("Z level-up (f(w[18]) <= w[17]): HG.m(7)/g(..)/a(24,..)/a(2,..)")
+        // The LEVEL-UP (batch 6): bump the level, sound 7, and grant +10 LP (24) and
+        // +10 max-HP-pair (2). The c.g(w[4], w[5], (short)(w[2] & 0xFFFF)) level-up
+        // particle burst writes the collapsed particle arena (c.o/c.b via c.m) —
+        // one-sided with that D28-family collapse (a pure visual).
+        g.canvas.player_state[18] += 1; // w[18]++
+        crate::shell_sound::request_sound(g, 7, clock); // HG.m(7)
+        let god = g.canvas.god_mode;
+        apply_stat_delta(24, 10, true, false, &mut g.canvas.player_state, god);
+        apply_stat_delta(2, 10, true, false, &mut g.canvas.player_state, god);
     }
     // 4522-4532: the melee CONTACT. `p(w)` is the player's current animation part
     // (`col6` low, valid because the player is a model entity, `col3 & 4`); parts 8..11
@@ -6585,6 +6653,74 @@ mod tests {
     /// so the call must not panic.
     fn run_move_tick(g: &mut Game) {
         player_move_tick(g, &gothic_jvm::VirtualClock::new(0));
+    }
+
+    #[test]
+    fn player_death_latches_once_and_offers_the_continue_box() {
+        // Batch 6: at 0 HP the tick takes the DEATH branch — the pose-16 set, the
+        // ONCE-latched sweep (0x800000: the death trigger, sound 30, the hide bit,
+        // the target/probe resets, the modal closes), the intent clears, the early
+        // return. A second tick must NOT re-run the sweep (the latch holds).
+        let mut g = setup_walk_world();
+        g.canvas.trigger_table = vec![vec![0i32; 7]]; // the c.t guard
+                                                      // The continue box renders through fonts[2]/font_metrics (the boot supplies
+                                                      // them on the real path); the localized bodies resolve to "" off-table.
+        g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
+        g.canvas.font_metrics = vec![0i32; 3];
+        g.canvas.sprite_meta = vec![0i16; 1624];
+        g.canvas.player_state[12] = 0; // dead (low HP short 0)
+        g.canvas.combat_target = 3;
+        g.canvas.quickslot_use_open = true;
+        g.canvas.move_intent_right = true;
+        run_move_tick(&mut g);
+        assert_ne!(
+            g.canvas.player_state[3] & 0x800000,
+            0,
+            "the death sweep did not latch"
+        );
+        assert_ne!(
+            g.canvas.player_state[3] & 0x8000,
+            0,
+            "the hide bit did not set"
+        );
+        assert_eq!(g.canvas.combat_target, -1, "the target did not clear");
+        assert!(
+            !g.canvas.quickslot_use_open,
+            "the quickslot USE overlay did not close (G-26: the real c.h flag)"
+        );
+        assert!(!g.canvas.move_intent_right, "the intents did not clear");
+        let pos = g.canvas.player_state[4];
+        run_move_tick(&mut g); // the latch holds; still no movement
+        assert_eq!(g.canvas.player_state[4], pos, "a dead player must not move");
+        // The death anim is complete on the model-less test player, so FIRE offers
+        // the continue box — no saves exist, so the New-Game arm (1) is wired.
+        g.canvas.move_intent_walk = true;
+        run_move_tick(&mut g);
+        assert!(g.canvas.in_message_box, "the continue box did not open");
+        assert_eq!(
+            g.canvas.soft_key_left_action, 1,
+            "no saves: the box must wire the New-Game arm"
+        );
+    }
+
+    #[test]
+    fn player_level_up_grants_the_stats_once_the_threshold_is_met() {
+        // Batch 6: XP (w[17]) at the level-0 threshold bumps w[18], grants +10 LP
+        // (stat 24) and +10 to the HP pair (stat 2). (The particle burst is the
+        // recorded one-sided collapse.)
+        let mut g = setup_walk_world();
+        // The harness player is level 1 (threshold 60); grant exactly enough XP.
+        let need = level_xp_threshold(g.canvas.player_state[18]);
+        assert!(need >= 0, "level 1 has a threshold");
+        g.canvas.player_state[17] = need;
+        let lp0 = g.canvas.player_state[19]; // stat 24 -> w[19] (LP)
+        run_move_tick(&mut g);
+        assert_eq!(g.canvas.player_state[18], 2, "the level did not bump");
+        assert_eq!(
+            g.canvas.player_state[19],
+            lp0 + 10,
+            "the +10 LP grant did not land"
+        );
     }
 
     #[test]

@@ -1969,8 +1969,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.d:I} (int) — {@code attack_cooldown}: frames until the next swing may start. */
     public static int attack_cooldown = -1;
 
-    /** {@code c.h:Z} — a death-cleared interaction-hint flag (behavioral name, low). */
-    public static boolean hint_flag_h;
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
@@ -6054,7 +6052,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         apply_stat_delta(potion[6], potion[3], true, false, npc_entities[i]);
                         npc_entities[i][17 + t4] = -1;
                         panicked = true;
-                        set_combat_target(combat_target);
+                        set_target_plate(combat_target);
                         spawn_heal_effect(
                                 npc_entities[i][4],
                                 npc_entities[i][5],
@@ -6350,7 +6348,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 interaction_target_id = -1;
                 pick_object_kind = -1;
                 pick_object_style = -1;
-                hint_flag_h = false;
+                quickslot_use_open = false;
                 quickslot_assign_open = false;
                 sim_frozen = false;
                 for (row = 0; row < table_v.length; ++row) {
@@ -6365,7 +6363,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 if (GameShell.hud_overlay_active) {
                     GameShell.menu_action(11);
                 }
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
             if (advance_model_anim(player_state, false) && move_intent_walk) {
                 if (GameShell.save_slot_openable(2) || GameShell.save_slot_openable(3)) {
@@ -6420,7 +6418,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         : 10;
                 melee_lock_target = -1;
                 melee_in_progress = false;
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
         }
         if (!swinging && !sim_frozen) {
@@ -6504,11 +6502,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             int acquired;
             if (move_intent_action) {
                 acquire_action_target();
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
             if (!validate_combat_target(combat_target)) {
                 combat_target = -1;
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
             has_combat_target = target_attackable(combat_target);
             if ((combat_target == -1 && !auto_target_suppressed
@@ -6518,7 +6516,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     auto_target_suppressed = false;
                 }
                 combat_target = acquired;
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
                 has_combat_target = true;
             }
             if ((weapon_kind = weapon_class(equipped_weapon())) == 3
@@ -6530,7 +6528,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         } else {
             combat_target = -1;
             has_combat_target = false;
-            set_combat_target(combat_target);
+            set_target_plate(combat_target);
         }
         --attack_cooldown;
         if (player_state[45] == -1) {
@@ -7025,18 +7023,13 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 died = true;
             }
             target[13] = target[13] & 0xFFFFFFF7;
-            set_combat_target(combat_target);
+            set_target_plate(combat_target);
         }
         if (attacker != null && died && (attacker[3] & 0x10) != 0 && (target[3] & 0x20) != 0) {
             int[] target_def = entity_descriptor(target);
             apply_stat_delta(25, target_def[12], true, false, player_state);
         }
         return died;
-    }
-
-    /** {@code c.d:(I)V} — set the combat-target link (behavioral name). NOT YET RECOVERED. */
-    public static void set_combat_target(int target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:(I)V");
     }
 
     /** {@code c.a:()Z} — the auto-target gate (behavioral name, low). NOT YET RECOVERED. */

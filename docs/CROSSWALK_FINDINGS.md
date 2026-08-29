@@ -616,6 +616,28 @@ descriptor at the call site (javap, not the decompile) is mandatory before the
 arm is trusted — especially for arms recorded as boundaries, whose calls no test
 exercises yet.
 
+## G-26 — a ghost second declaration of `c.h:Z`: `hint_flag_h` never existed
+
+**Node discrepancy.** The canonical GameCanvas carried BOTH `quickslot_use_open`
+(`c.h:Z`, the N-3-resolved quickslot USE overlay flag) and a `hint_flag_h`
+"death-cleared interaction-hint flag (behavioral name, low)" doc-tagged the
+SAME `c.h:Z` — but `javap -p` shows exactly one `public static boolean h`. The
+recovered death branch in `player_move_tick` wore the ghost name
+(`hint_flag_h = false`) where the bytecode clears the real flag — retail closes
+the quickslot USE overlay when the player dies. The phantom declaration also
+inflated the declaration-group's java inventory as a spurious `java_unpaired`
+row.
+
+**Fix.** The `hint_flag_h` declaration is deleted; the death branch clears
+`quickslot_use_open`; the group and every touching method re-locked.
+
+**Lesson.** *The G-23/G-25 rule extends to fields recovered at different
+times: when a NEW identity claims an (obf, descriptor), grep the canonical for
+an OLD behavioral declaration of the same pair before adding a second one.*
+Same-pair duplicates typecheck fine (distinct Java names) and the group
+validator sees only a harmless unpaired row — a positive duplicate check
+(`javap` count vs canonical count per (obf, descriptor)) is what caught this.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
