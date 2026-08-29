@@ -522,6 +522,12 @@ semantic = "build_save_slot_menu"
 evidence = "jadx HG.m19b(int): the menu-1 (boot main menu) content builder - the set_menu_entry continue/load pair at rows 4..11 with the boot actions 30/39."
 confidence = "high"
 [[classes.HG.field]]
+obf = "G"
+descriptor = "I"
+semantic = "container_tab"
+evidence = "jadx HG.G int: the container/trade screen's slot tab - build_dialogue_menu (HG.f:(I)I) indexes the holder's four c.Q slots as Q[resolve_container_slot_base(ai) + G] and titles from 232 + G; the menu-21 tab handler cycles it modulo 4. (Previously the canonical-only placeholder menu_slot_G.)"
+confidence = "high"
+[[classes.HG.field]]
 obf = "h"
 descriptor = "I"
 semantic = "quest_tab"

@@ -544,6 +544,124 @@ fn build_stats_page(g: &mut Game, _i2: usize) {
     }
 }
 
+/// `HG.f:(I)I` — `build_dialogue_menu` (the ledger name; menu 21 — the
+/// container/trade/loot list, jadx m16f): resolve the item chain head — a plain
+/// tile target walks its spatial chain past non-item entities (the 0x27C0
+/// category mask), a creature/door holder reads its `c.Q` slot
+/// (`resolve_container_slot_base + container_tab`) — then title the screen (a
+/// live creature: the 232+tab trade tabs and header 113; a corpse: its display
+/// name; else the 221 loot title) and build the 30 fixed rows: each present item
+/// is a type-105 row (the descriptor's col-0 name id, sprite 21, the master
+/// index in field 3 with the 0x8000 unusable bit from item_requirement_met),
+/// the chain advanced past non-items; absent rows blank to type 4. An empty
+/// door shows the 228 title. The selection seeds to the first item (f41j) and
+/// falls back to the last filled row. Returns the item count (the caller pops
+/// it).
+fn build_dialogue_menu(g: &mut Game, i2: usize) -> i32 {
+    let mut i4 = 0i32;
+    let mut i5 = 4usize;
+    g.shell.menu_flags |= 1; // v |= 1
+    let ai = g.canvas.interaction_target_id as usize;
+    let i6 = crate::world::entity_row(g, g.world.entities[ai])[3];
+    let mut i3: i32;
+    if (i6 & 32) == 0 && (i6 & 4096) == 0 {
+        // The tile spatial chain, skipped past non-item categories.
+        let t0 = crate::world::entity_row(g, g.world.entities[ai])[0];
+        let tx = (t0 & 0xFFFF) as i16 as i32;
+        let ty = ((t0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let mut i7 = g.world.entity_spatial_grid[ty as usize][tx as usize];
+        loop {
+            i3 = i7;
+            if i3 < 0 || (crate::world::entity_row(g, g.world.entities[i3 as usize])[3] & 10176) > 0
+            {
+                break;
+            }
+            i7 = (crate::world::entity_row(g, g.world.entities[i3 as usize])[1] & 0xFFFF) as i16
+                as i32;
+        }
+    } else {
+        let base = crate::canvas::resolve_container_slot_base(g, ai as i32, None);
+        let slot = base.wrapping_add(g.shell.container_tab) as usize;
+        i3 = (g.canvas.container_contents[slot] & 0xFFFF) as i16 as i32;
+    }
+    let target13 = crate::world::entity_row(g, g.world.entities[ai])[13];
+    let z2 = (i6 & 32) != 0 && (target13 & 2) == 0;
+    let z3 = (i6 & 32) != 0 && (target13 & 2) != 0;
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+    if z2 {
+        g.shell.screen_tabs_visible = true;
+        let tab = g.shell.container_tab;
+        g.shell.info_title = Some(crate::shell_localization::localized_text(
+            g,
+            232i32.wrapping_add(tab),
+        ));
+        g.canvas.screen_header_sprite = 113;
+    } else if z3 {
+        g.shell.screen_tabs_visible = false;
+        let row = crate::world::entity_row(g, g.world.entities[ai]).clone();
+        g.shell.info_title = entity_display_name(g, &row);
+    } else {
+        g.shell.screen_tabs_visible = false;
+        g.shell.info_title = Some(crate::shell_localization::localized_text(g, 221));
+    }
+    let mut i8 = 0i32;
+    for i9 in 0..30i32 {
+        if i3 >= 0 {
+            let row = crate::world::entity_row(g, g.world.entities[i3 as usize]).clone();
+            let desc0 = crate::world::entity_descriptor(g, &row)
+                .expect("build_dialogue_menu: an item row has a descriptor (Java NPEs otherwise)")
+                [0];
+            let mut s2 = i3 as i16;
+            if ((row[3] & 64) != 0 || (row[3] & 128) != 0)
+                && !crate::canvas::item_requirement_met(g, &row)
+            {
+                s2 |= i16::MIN; // | Short.MIN_VALUE — the unusable bit
+            }
+            {
+                let rows = &mut g.shell.menus[i2];
+                rows[i5] = desc0 as i16;
+                rows[i5 + 1] = 21;
+                rows[i5 + 2] = 105;
+                rows[i5 + 3] = s2;
+            }
+            // Advance past the non-item chain entries.
+            let mut i10 = row[1];
+            loop {
+                i3 = (i10 & 0xFFFF) as i16 as i32;
+                if i3 < 0
+                    || (crate::world::entity_row(g, g.world.entities[i3 as usize])[3] & 10176) > 0
+                {
+                    break;
+                }
+                i10 = crate::world::entity_row(g, g.world.entities[i3 as usize])[1];
+            }
+            i4 += 1;
+            i8 = i9 + 1;
+            if g.shell.menu_selected_index == -1 {
+                g.shell.menu_selected_index = i9 + 1; // f41j = i9 + 1
+            }
+        } else {
+            let rows = &mut g.shell.menus[i2];
+            rows[i5] = -1;
+            rows[i5 + 1] = -1;
+            rows[i5 + 2] = 4;
+            rows[i5 + 3] = -1;
+            if g.shell.menu_selected_index == i9 + 1 {
+                g.shell.menu_selected_index = -1;
+            }
+        }
+        i5 += 4;
+    }
+    if i4 == 0 && (i6 & 4096) != 0 {
+        g.shell.info_title = Some(crate::shell_localization::localized_text(g, 228));
+        g.shell.screen_tabs_visible = false;
+    }
+    if g.shell.menu_selected_index == -1 {
+        g.shell.menu_selected_index = i8;
+    }
+    i4
+}
+
 /// `HG.k:(I)V` — `build_quest_menu` (menu 25): title the screen from the quest
 /// tab (`244 + (h - 1)`), set the header sprite 126 and the tabs visible, clear
 /// every quest's col-3 row cursor, count the tab's quests (col-0 low == the tab)
@@ -1203,7 +1321,11 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
             z2 = true; // istore 4 (the boolean return) = 1
         }
         20 => build_item_info_menu(g, s2 as usize), // p(s2)
-        21 => boundary!("menu_layout case 21: m16f content builder"),
+        21 => {
+            // m16f(s2) — the result is popped; keep-selection = true.
+            build_dialogue_menu(g, s2 as usize);
+            z2 = true;
+        }
         22 => build_entity_info_menu(g, s2 as usize), // n(s2)
         23 => {
             g.shell.menu_flags |= 8; // v |= 8

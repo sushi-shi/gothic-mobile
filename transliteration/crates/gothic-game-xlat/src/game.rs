@@ -227,6 +227,10 @@ pub struct GameShell {
     /// tab (1 active, 2 completed). `build_quest_menu` titles and filters on it;
     /// the menu-25 left/right handler cycles it.
     pub quest_tab: i32,
+    /// `HG.G: I` — `container_tab`: the container/trade screen's slot tab
+    /// (0..3 into the holder's four `c.Q` slots); the menu-21 tab handler
+    /// cycles it modulo 4.
+    pub container_tab: i32,
     /// `HG.C: I` — `quest_detail_row`: the quest_table row the quest-detail
     /// screen (menu 26) shows; set by the quest-list select.
     pub quest_detail_row: i32,

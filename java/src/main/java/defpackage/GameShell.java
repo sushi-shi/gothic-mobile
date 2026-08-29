@@ -78,7 +78,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * {@code HG.G:I} — a 0..3 sub-slot index ({@code a.a()I} seeds it, {@code a.g()V}
      * cycles it modulo 4) consumed by menu state 21. Behavioral name, low confidence.
      */
-    public static int menu_slot_G;
+    public static int container_tab;
 
     // -----------------------------------------------------------------------
     // Localization — the `.lng` string-table system.
@@ -1745,9 +1745,110 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()Z");
     }
 
-    /** {@code HG.f:(I)I} — {@code build_dialogue_menu}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.f:(I)I} — {@code build_dialogue_menu} (menu 21, jadx m16f): the
+     * container/trade/loot list — the item chain head from the tile's spatial
+     * chain (skipping non-item categories) or the holder's {@code
+     * container_contents} slot ({@code resolve_container_slot_base +
+     * container_tab}); the trade/corpse/loot title; thirty fixed type-105 rows
+     * (descriptor name, sprite 21, the master index with the 0x8000 unusable
+     * bit); the empty-door 228 title; the first-item selection seed. Returns the
+     * item count.
+     */
     public static int build_dialogue_menu(int menu) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)I");
+        int head;
+        int count = 0;
+        int at = 4;
+        menu_flags |= 1;
+        short[] rows = menus[menu];
+        int flags = World.entities[GameCanvas.interaction_target_id][3];
+        if ((flags & 0x20) == 0 && (flags & 0x1000) == 0) {
+            int walk =
+                    World.entity_spatial_grid[
+                            (short) ((World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF0000) >> 16)][
+                            (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF)];
+            while (true) {
+                head = walk;
+                if (head < 0 || (World.entities[head][3] & 10176) > 0) {
+                    break;
+                }
+                walk = (short) (World.entities[head][1] & 0xFFFF);
+            }
+        } else {
+            head =
+                    (short)
+                            (GameCanvas.container_contents[
+                                            World.resolve_container_slot_base(
+                                                            GameCanvas.interaction_target_id, (int[]) null)
+                                                    + container_tab]
+                                    & 0xFFFF);
+        }
+        boolean trading =
+                (flags & 0x20) != 0
+                        && (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0;
+        boolean looting_corpse =
+                ((flags & 0x20) == 0
+                                || (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0)
+                        ? false
+                        : true;
+        GameCanvas.screen_header_sprite = 126;
+        if (trading) {
+            screen_tabs_visible = true;
+            info_title = localized_text(232 + container_tab);
+            GameCanvas.screen_header_sprite = 113;
+        } else if (looting_corpse) {
+            screen_tabs_visible = false;
+            info_title = World.entity_display_name(World.entities[GameCanvas.interaction_target_id]);
+        } else {
+            screen_tabs_visible = false;
+            info_title = localized_text(221);
+        }
+        int last = 0;
+        for (int row = 0; row < 30; ++row) {
+            if (head >= 0) {
+                int[] descriptor = GameCanvas.entity_descriptor(World.entities[head]);
+                short ref = (short) head;
+                if (((World.entities[head][3] & 0x40) != 0 || (World.entities[head][3] & 0x80) != 0)
+                        && !GameCanvas.item_requirement_met(World.entities[head])) {
+                    ref = (short) (ref | Short.MIN_VALUE);
+                }
+                rows[at + 0] = (short) descriptor[0];
+                rows[at + 1] = 21;
+                rows[at + 2] = 105;
+                rows[at + 3] = ref;
+                int next = World.entities[head][1];
+                while (true) {
+                    head = (short) (next & 0xFFFF);
+                    if (head < 0 || (World.entities[head][3] & 10176) > 0) {
+                        break;
+                    }
+                    next = World.entities[head][1];
+                }
+                ++count;
+                last = row + 1;
+                if (menu_selected_index == -1) {
+                    menu_selected_index = row + 1;
+                }
+            } else {
+                rows[at + 0] = -1;
+                rows[at + 1] = -1;
+                rows[at + 2] = 4;
+                rows[at + 3] = -1;
+                if (menu_selected_index == row + 1) {
+                    menu_selected_index = -1;
+                }
+            }
+            at += 4;
+        }
+        menus[menu] = rows;
+        if (count == 0 && (World.entities[GameCanvas.interaction_target_id][3] & 0x1000) != 0) {
+            info_title = localized_text(228);
+            screen_tabs_visible = false;
+        }
+        if (menu_selected_index == -1) {
+            menu_selected_index = last;
+        }
+        return count;
     }
 
     /**
@@ -2010,7 +2111,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
                 if ((target_flags & 32) != 0 || (target_flags & 4096) != 0) {
                     int base =
                             World.resolve_container_slot_base(GameCanvas.interaction_target_id, null)
-                                    + menu_slot_G;
+                                    + container_tab;
                     head = (short) (GameCanvas.container_contents[base] & 0xFFFF);
                 } else {
                     short lo = (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF);

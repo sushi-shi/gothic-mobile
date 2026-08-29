@@ -1031,7 +1031,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     break;
                 }
                 case 52: {
-                    GameShell.menu_slot_G = World.first_occupied_q_slot();
+                    GameShell.container_tab = World.first_occupied_q_slot();
                     GameShell.info_lines.removeAllElements();
                     GameShell.set_menu_state(21);
                     GameShell.hud_overlay_active = true;
@@ -1239,6 +1239,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:(II)[I} — {@code resolve_instance}: category+index to the entity row. */
     public static int[] resolve_instance(int category, int index) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
+    }
+
+    /** {@code c.a:([I)Z} — {@code item_requirement_met}: the wearer meets the item's stat requirement. NOT YET RECOVERED. */
+    public static boolean item_requirement_met(int[] slot) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)Z");
     }
 
     /**
@@ -2445,7 +2450,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                                             8,
                                             0,
                                             false)) break;
-                                    GameShell.menu_slot_G =
+                                    GameShell.container_tab =
                                             (World.entities[interaction_target_id][3] & 0x20) != 0
                                                             && (World.entities[interaction_target_id][13]
                                                                             & 2)
