@@ -1628,7 +1628,7 @@ fn paint_quickslot_bar(g: &mut Game, gfx: &mut Graphics) {
 /// `c.r:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_quickslot_caption`
 /// (batch 6): the 22/23 palette double border, the 24 fill, the 25 text
 /// color, then the caption line into scroll region 5.
-fn paint_quickslot_caption(g: &mut Game, gfx: &mut Graphics) {
+pub(crate) fn paint_quickslot_caption(g: &mut Game, gfx: &mut Graphics) {
     let (x, y, w, h) = (
         g.canvas.quickslot_caption_x as i32,
         g.canvas.quickslot_caption_y as i32,
@@ -1711,7 +1711,7 @@ fn paint_target_plate(g: &mut Game, gfx: &mut Graphics) {
 /// over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment/weapon-def tables (D29) —
 /// collapsed, so the icon is skipped while the mana bar still paints. Numeric shape is
 /// carried by the two bar methods; this frame is control flow + sprite blits.
-fn paint_status_bars(g: &mut Game, gfx: &mut Graphics, i2: i32) {
+pub(crate) fn paint_status_bars(g: &mut Game, gfx: &mut Graphics, i2: i32) {
     let z2 = i2 == 0 || i2 == 1;
     let z3 = i2 == 0 || i2 == 2;
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);

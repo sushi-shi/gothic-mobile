@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 268
-semantic_reviewed_body_count = 268
+reviewed_body_count = 270
+semantic_reviewed_body_count = 270
 semantic_reviewed_helper_count = 1
 total_field_count = 346
 semantic_reviewed_field_count = 285
@@ -2508,33 +2508,33 @@ java_item = "paint_menu(javax.microedition.lcdui.Graphics)"
 original_code_sha256 = "20bb92e132eff3fde1446ee2d7533f3cf284de3cf05df9dba14123b54fa6effc"
 java_ast_sha256 = "684279c7f1ed6932603c9a166301ccf39a3df089d041511c3dbb49c0ac093e9a"
 classification = "adapted"
-reason = "The whole menu-screen painter, crosswalked against the bytecode's 15-way lookupswitch: the pause/no-menu gates, the <=17 background, the per-frame scroll-cursor resets, the per-row kind dispatch (negative kinds skipped, the panel clip re-set per row, the null-label fallback), and the 19/21 separator + footer tail. In the BYTECODE case 102 is an explicit switch entry pointing AT the default target - the canonical writes case 102: default: sharing one arm whose ternary and sub-branches handle the radio row; the Rust mirrors that shape: one shared arm whose s2 == 102 branches thread the context ordinal (batch 6). Batch 6 (the text-metrics closure) ports the 50/103-104/109 arms, the 102 branch of the shared default arm (its context ordinal threaded), and the drew-list-gated down-scroll arming. The ported arms (105 item rows, 108 detail blocks, the type-6 chrome with its region-10 footer strip, the 2/3/4 no-ops, the label default) pair node for node; the row-loop step pairs into the head machinery."
+reason = "The whole menu-screen painter, crosswalked against the bytecode's 15-way lookupswitch: the pause/no-menu gates, the <=17 background, the per-frame scroll-cursor resets, the per-row kind dispatch (negative kinds skipped, the panel clip re-set per row, the null-label fallback), and the 19/21 separator + footer tail. In the BYTECODE case 102 is an explicit switch entry pointing AT the default target - the canonical writes case 102: default: sharing one arm whose ternary and sub-branches handle the radio row; the Rust mirrors that shape: one shared arm whose s2 == 102 branches thread the context ordinal (batch 6). Batch 6 (the text-metrics closure) ports the 50/103-104/109 arms, the 102 branch of the shared default arm (its context ordinal threaded), and the drew-list-gated down-scroll arming. The ported arms (105 item rows, 108 detail blocks, the type-6 chrome with its region-10 footer strip, the 2/3/4 no-ops, the label default) pair node for node; the row-loop step pairs into the head machinery. Batch 7 ports the last three row arms - the titled label 1 (paint_title_label), the status bars 5 (c.b paint_status_bars, ported since the HUD pass), and the icon grid 106/107 (paint_icon_grid_item with the i4 column counter threaded as icon_i) - leaving only the pause overlay (c.n) as a recorded boundary; gated by icon_grid_rows_thread_the_column_and_stamp_the_selected_caption."
 semantic_status = "crosswalked"
 java_node_count = 806
-rust_node_counts = [1109, 7]
+rust_node_counts = [1218, 7]
 operation = [
   { semantic = "the pause gate", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 5 }] },
-  { semantic = "the no-menu/background gates, the per-frame resets, the row cursors (list/context/seen-list, batch 6), and the row-loop machinery incl. the step", java_node_ranges = [[0, 0], [12, 138]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 165 }, { target = 0, start = 1045, end = 1051 }, { target = 1, start = 0, end = 6 }] },
-  { semantic = "the kind dispatch", java_node_ranges = [[139, 141]], rust_node_ranges = [{ target = 0, start = 166, end = 168 }] },
-  { semantic = "the decorative no-op arm (2/3/4)", java_node_ranges = [[766, 771]], rust_node_ranges = [{ target = 0, start = 171, end = 174 }] },
-  { semantic = "the framed-overlay chrome arm (6) with the flag decode and the region-10 footer strip", java_node_ranges = [[561, 765]], rust_node_ranges = [{ target = 0, start = 177, end = 442 }] },
-  { semantic = "the list-content arm (50) via paint_list_lines (batch 6)", java_node_ranges = [[142, 167]], rust_node_ranges = [{ target = 0, start = 443, end = 490 }] },
-  { semantic = "the scrolled-list arm (103/104): measure, cull, draw with the high-byte color, the up-scroll arming (batch 6)", java_node_ranges = [[203, 316]], rust_node_ranges = [{ target = 0, start = 491, end = 673 }] },
-  { semantic = "the item row arm (105)", java_node_ranges = [[168, 202]], rust_node_ranges = [{ target = 0, start = 674, end = 738 }] },
-  { semantic = "the detail block arm (108)", java_node_ranges = [[317, 331]], rust_node_ranges = [{ target = 0, start = 745, end = 764 }] },
-  { semantic = "the icon-label row arm (109) via paint_icon_label_row (batch 6)", java_node_ranges = [[378, 408]], rust_node_ranges = [{ target = 0, start = 765, end = 830 }] },
-  { semantic = "the shared default/102 arm: the label + selected flag, the 102-vs-label measure ternary, the cull-or-selected draw with the 102 context ordinal, the drew-list down-scroll arming, the emitted/last-drawn flags, and the pen advance (batch 6 - the 102 and down-scroll one-sideds all live)", java_node_ranges = [[409, 539]], rust_node_ranges = [{ target = 0, start = 831, end = 1044 }] },
-  { semantic = "the 19/21 separator line and the footer", java_node_ranges = [[772, 805]], rust_node_ranges = [{ target = 0, start = 1052, end = 1108 }] },
+  { semantic = "the no-menu/background gates, the per-frame resets, the row cursors (list/context/ICON/seen-list - the icon column landing with the 106/107 port), and the row-loop machinery incl. the step", java_node_ranges = [[0, 0], [12, 138]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 165 }, { target = 0, start = 1154, end = 1160 }, { target = 1, start = 0, end = 6 }] },
+  { semantic = "the kind dispatch (with its scrutinee)", java_node_ranges = [[139, 141]], rust_node_ranges = [{ target = 0, start = 166, end = 170 }] },
+  { semantic = "the decorative no-op arm (2/3/4)", java_node_ranges = [[766, 771]], rust_node_ranges = [{ target = 0, start = 181, end = 184 }] },
+  { semantic = "the framed-overlay chrome arm (6) with the flag decode and the region-10 footer strip", java_node_ranges = [[561, 765]], rust_node_ranges = [{ target = 0, start = 221, end = 486 }] },
+  { semantic = "the list-content arm (50) via paint_list_lines (batch 6)", java_node_ranges = [[142, 167]], rust_node_ranges = [{ target = 0, start = 487, end = 534 }] },
+  { semantic = "the scrolled-list arm (103/104): measure, cull, draw with the high-byte color, the up-scroll arming (batch 6)", java_node_ranges = [[203, 316]], rust_node_ranges = [{ target = 0, start = 535, end = 717 }] },
+  { semantic = "the item row arm (105)", java_node_ranges = [[168, 202]], rust_node_ranges = [{ target = 0, start = 718, end = 782 }] },
+  { semantic = "the detail block arm (108)", java_node_ranges = [[317, 331]], rust_node_ranges = [{ target = 0, start = 854, end = 873 }] },
+  { semantic = "the icon-label row arm (109) via paint_icon_label_row (batch 6)", java_node_ranges = [[378, 408]], rust_node_ranges = [{ target = 0, start = 874, end = 939 }] },
+  { semantic = "the shared default/102 arm: the label + selected flag, the 102-vs-label measure ternary, the cull-or-selected draw with the 102 context ordinal, the drew-list down-scroll arming, the emitted/last-drawn flags, and the pen advance (batch 6 - the 102 and down-scroll one-sideds all live)", java_node_ranges = [[409, 539]], rust_node_ranges = [{ target = 0, start = 940, end = 1153 }] },
+  { semantic = "the 19/21 separator line and the footer", java_node_ranges = [[772, 805]], rust_node_ranges = [{ target = 0, start = 1161, end = 1217 }] },
+  { semantic = "the titled-label arm (1, batch 7): paint_title_label(graphics, str) - no y advance", java_node_ranges = [[332, 340]], rust_node_ranges = [{ target = 0, start = 171, end = 180 }] },
+  { semantic = "the status-bars arm (5, batch 7): c.b(graphics, field3) - paint_status_bars over the row argument", java_node_ranges = [[540, 560]], rust_node_ranges = [{ target = 0, start = 185, end = 220 }] },
+  { semantic = "the icon-grid arm (106/107, batch 7): iA += paint_icon_grid_item(graphics, str, iA, field3, i4, selected) and the column counter increment (the range pattern literals lead the arm)", java_node_ranges = [[341, 377]], rust_node_ranges = [{ target = 0, start = 783, end = 853 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[5, 11]], reason = "the pause-overlay call (c.n, recovered) - a loud Rust boundary." },
-  { side = "java", java_node_ranges = [[332, 340]], reason = "the titled-label arm (1) - recovered call; a Rust boundary." },
-  { side = "java", java_node_ranges = [[341, 377]], reason = "the icon-grid arm (106/107 with the column counter) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[540, 560]], reason = "the status-bars arm (5, c.b) - recovered call; a Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 8 }, { target = 0, start = 169, end = 170 }, { target = 0, start = 175, end = 176 }, { target = 0, start = 739, end = 744 }], reason = "the loud paint_boundary! arms (pause, 1, 5, 106/107 with its pattern literals) - G-12 visible nodes; Java needs no wildcard." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 8 }], reason = "the loud paint_boundary! pause arm - G-12 visible nodes; the 1/5/106-107 boundaries retired batch 7." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "2606c2c280d20a356b0b5a718739f6bcfc830299b1d4c9b1c5bf41a528648298" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "2793fa3dda97b98d2e503fdda02145eaa96f977765943063cc5baefab1869fdf" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:ishl2", ast_sha256 = "621c9ed241a757f24022b414c3c1d930970406ac767fcd9df0be0db4bacd0425" },
 ]
 
@@ -5071,7 +5071,7 @@ java_node_count = 76
 rust_node_counts = [131]
 operation = [{ semantic = "the border/fill/color sequence and the region-5 text line", java_node_ranges = [[0, 75]], rust_node_ranges = [{ target = 0, start = 0, end = 130 }] }]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_caption", ast_sha256 = "82795d068e0d1859d15d1bb220c0271307b587b2a02a308107f5c7c0403fbc39" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_caption", ast_sha256 = "9b8fa2c2375d2d6a0e141dbadf81431c100d18fed7c7cf089644692fe0a95fc9" },
 ]
 [[body]]
 java_class = "GameCanvas"
@@ -5998,4 +5998,50 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_conversation_header", ast_sha256 = "018166eb1fa89ff30594a6d52e181c014c245dd5a249ba7195e4ffe9b1d3c703" },
+]
+
+# ===========================================================================
+# The last paint_menu row painters (batch 7).
+# ===========================================================================
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V"
+java_item = "paint_title_label(javax.microedition.lcdui.Graphics,String)"
+original_code_sha256 = "a996707b61d30b29bebe53ce94947c3f5095afa760bd73a5c37008b226b4bfc3"
+java_ast_sha256 = "fb28eea548d37102d64bb93086ba6323083e2cf20876c1d9649faa4373a53424"
+classification = "adapted"
+reason = "Two calls: setColor(c.F[5]) then c.a(str, 2, 2, graphics) - the type-1 titled label into scroll region 2, font 2. No y advance (the caller break-s without an iA +=)."
+semantic_status = "crosswalked"
+java_node_count = 17
+rust_node_counts = [21]
+operation = [
+  { semantic = "the palette-5 ink + the region-2 label", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_title_label", ast_sha256 = "035cb379a0d72183d83fdf76e6800fbd107fdf05e5b481453c428926d6d921ed" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I"
+java_item = "paint_icon_grid_item(javax.microedition.lcdui.Graphics,String,int,int,int,boolean)"
+original_code_sha256 = "2894e1820284f12e3c2c5ee28a992940a553135838d013df036c651edee9ca82"
+java_ast_sha256 = "a2941a7bc4c0af02b6b96387bb2e97b247787d858257e6fd6c1a408deb826d6f"
+classification = "adapted"
+reason = "The type-106/107 icon-grid slot painter, crosswalked against the bytecode: the null-graphics 0 return, the usable width (aC - (b[1386]+b[1529] + 2*b[1518])), the two idiv cell quotients (1650/1655, 1651/1656 - java_div, the retail metrics are nonzero), the even gap over menu_option_count (f46e), the centred column x ((aC - (pitch*e + gap)) >> 1 + column*pitch + gap), the y clamped to l - (cell_h + 5), the full-screen clip, sprite 150 frame `arg` at the slot, and the SELECTED tail: the 150/59 highlight, the caption stamp (c.f145a = str - quickslot_info_text, the one owner), and c.r (paint_quickslot_caption). Returns 0 on every path (the grid consumes no list height; the y argument is unread in retail - the Rust _i2). Gated by icon_grid_rows_thread_the_column_and_stamp_the_selected_caption."
+semantic_status = "crosswalked"
+java_node_count = 189
+rust_node_counts = [247]
+operation = [
+  { semantic = "the null-graphics 0 return (the Rust Option unwrap)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "the grid geometry: the usable width, the two idiv cell quotients, the gap/pitch, the centred column x, the clamped y (the rust ac/l/b hoists render the inline static reads)", java_node_ranges = [[9, 141]], rust_node_ranges = [{ target = 0, start = 10, end = 184 }] },
+  { semantic = "the full-screen clip and the slot icon (sprite 150, frame arg)", java_node_ranges = [[142, 160]], rust_node_ranges = [{ target = 0, start = 185, end = 207 }] },
+  { semantic = "the unselected 0 return", java_node_ranges = [[161, 167]], rust_node_ranges = [{ target = 0, start = 208, end = 214 }] },
+  { semantic = "the SELECTED tail: the 150/59 highlight, the caption stamp into the one owner, paint_quickslot_caption, return 0", java_node_ranges = [[168, 188]], rust_node_ranges = [{ target = 0, start = 215, end = 246 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_icon_grid_item", ast_sha256 = "8b63bc990f3851e725ac4927ee6be9e0c229c7d302bd39bc23e2c0ba9d9b2e2b" },
 ]
