@@ -1566,6 +1566,18 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.n:[[I} — {@code placement_category_1}: the worn-equipment placement rows. */
     public static int[][] placement_category_1;
 
+    /** {@code c.i:[[I} — {@code placement_category_0}: the carried-item placement rows. */
+    public static int[][] placement_category_0;
+
+    /** {@code c.l:[[I} — {@code placement_items}: the loose-item placement rows. */
+    public static int[][] placement_items;
+
+    /** {@code c.v:[I} (1-D) — {@code dist_scratch_v}: the first dist_sq operand. */
+    public static int[] dist_scratch_v = new int[2];
+
+    /** {@code c.y:[I} (1-D) — {@code dist_scratch_y}: the second dist_sq operand. */
+    public static int[] dist_scratch_y = new int[2];
+
     /** {@code c.ae:I} — the current combat target (-1 none). */
     public static int combat_target;
 
@@ -4055,9 +4067,422 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.w:()V} — {@code update_npcs}. NOT YET RECOVERED. */
+    /** {@code c.c:(I)Z} — {@code handle_entity_death}. NOT YET RECOVERED. */
+    public static boolean handle_entity_death(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)Z");
+    }
+
+    /** {@code c.a:(I[I)Z} — {@code can_target}: the AI link is still valid/visible. NOT YET RECOVERED. */
+    public static boolean can_target(int index, int[] target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I[I)Z");
+    }
+
+    /** {@code c.a:(IIZ)I} — {@code attack_decision}. NOT YET RECOVERED. */
+    public static int attack_decision(int index, int target, boolean in_reach) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZ)I");
+    }
+
+    /** {@code c.m:(I)Z} — {@code apply_melee_attack}. NOT YET RECOVERED. */
+    public static boolean apply_melee_attack(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:(I)Z");
+    }
+
+    /** {@code c.b:(I)V} — {@code commit_patrol_path}. NOT YET RECOVERED. */
+    public static void commit_patrol_path(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)V");
+    }
+
+    /** {@code c.b:(IZ)V} — {@code acquire_target}. NOT YET RECOVERED. */
+    public static void acquire_target(int index, boolean passive) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IZ)V");
+    }
+
+    /** {@code c.a:(IIIIZZ)Z} — {@code can_occupy_tile}. NOT YET RECOVERED. */
+    public static boolean can_occupy_tile(int index, int kind, int x, int y, boolean strict, boolean diagonal) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIZZ)Z");
+    }
+
+    /** {@code c.a:([I[I)J} — {@code dist_sq}: the widened squared distance. NOT YET RECOVERED. */
+    public static long dist_sq(int[] a, int[] b) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I)J");
+    }
+
+    /** {@code c.e:(I)V} — {@code move_toward_target}. NOT YET RECOVERED. */
+    public static void move_toward_target(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(I)V");
+    }
+
+    /** {@code c.h:(III)V} — {@code spawn_heal_effect} (behavioral name, low). NOT YET RECOVERED. */
+    public static void spawn_heal_effect(int x, int y, int tile) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(III)V");
+    }
+
+    /**
+     * {@code c.w:()V} — {@code update_npcs}: the per-frame NPC-AI switch. For
+     * every active, live creature: advance the swing cooldown and the packed
+     * col-26 target-anim timer; run the flee (0x80) expiry that also unlinks
+     * the mutual target; run the timed-flee (0x200) countdown; skip the
+     * scripted-idle (col-13 bit 8); the def-0x200 panic self-heal drinks a
+     * carried type-2 potion on the low-HP RNG gates; the LINKED arm validates
+     * the target, computes both centres, resolves the weapon-derived reach,
+     * and either starts a swing (facing, attack pose, the pack alarm, the
+     * patrol commit), keeps closing in (the 12+facing lunge pose within
+     * range), gives up (unlink + the 21-frame amnesty), re-aims the waypoint,
+     * or leashes back to the spawn tile by the def-flag-scaled radius; the
+     * un-linked arm acquires a target and idles/wanders (the 20..50-frame
+     * jittered random step over can_occupy_tile); a committed pursuer
+     * periodically re-evaluates the path and steps toward its waypoint; and
+     * every arm ends with the model animation advance.
+     */
     public static void update_npcs() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.w:()V");
+        for (int i = 0; i < npc_entities.length; ++i) {
+            long dist;
+            int t4;
+            int t3;
+            int t2;
+            int t1;
+            boolean pack_flag;
+            int[] entity = npc_entities[i];
+            int[] def = npc_defs[entity[11]];
+            int flags13 = npc_entities[i][13];
+            if ((npc_entities[i][3] & 0x10000) != 0 || handle_entity_death(i)) {
+                continue;
+            }
+            boolean hostile_type = entity_def_type_is_hostile(i);
+            boolean fleeing = (flags13 & 0x80) != 0;
+            boolean scripted_idle = (flags13 & 8) != 0;
+            boolean linked = (short) (npc_entities[i][20] & 0xFFFF) >= 0;
+            boolean pursuing = npc_entities[i][22] >= 0 || (flags13 & 0x40) != 0;
+            boolean unused = false;
+            boolean passive_kind = ((def[13] & 1) != 0 || (def[13] & 2) != 0 || (def[13] & 4) != 0)
+                    && def[27] == 0;
+            boolean wounded = (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16) > 0
+                    && (short) (npc_entities[i][12] & 0xFFFF) * 100
+                                    / (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16)
+                            < 50;
+            boolean critical = (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16) > 0
+                    && (short) (npc_entities[i][12] & 0xFFFF) * 100
+                                    / (short) ((npc_entities[i][12] & 0xFFFF0000) >> 16)
+                            < 20;
+            boolean panicked = false;
+            boolean pack = pack_flag = (def[13] & 0x80) != 0;
+            if (npc_entities[i][21] >= 0) {
+                int[] cool = npc_entities[i];
+                cool[21] = cool[21] - 1;
+            }
+            int anim_hi = (npc_entities[i][26] & 0xFFFF0000) >> 16;
+            int anim_lo = npc_entities[i][26] & 0xFFFF;
+            if (anim_hi >= 0 && linked) {
+                if (--anim_hi < 0) {
+                    anim_hi = 20;
+                    ++anim_lo;
+                }
+                npc_entities[i][26] = (short) anim_lo & 0xFFFF | (short) anim_hi << 16 & 0xFFFF0000;
+            }
+            if (fleeing) {
+                if (npc_entities[i][25] <= 0) {
+                    int[] unflee = npc_entities[i];
+                    unflee[13] = unflee[13] & 0xFFFFFF7F;
+                    t4 = npc_entities[i][20] & 0xFFFF;
+                    if (t4 >= 0) {
+                        World.entities[t4][20] = -1;
+                        World.entities[t4][22] = -1;
+                        npc_entities[i][20] = -1;
+                        npc_entities[i][22] = -1;
+                        continue;
+                    }
+                }
+                int[] tick = npc_entities[i];
+                tick[25] = tick[25] - 1;
+            }
+            if ((flags13 & 0x200) != 0 && (world_flag_n || npc_entities[i][30] > 0)) {
+                int[] tick2 = npc_entities[i];
+                tick2[30] = tick2[30] - 1;
+                if (world_flag_n || npc_entities[i][30] <= 0) {
+                    int[] unflee2 = npc_entities[i];
+                    unflee2[13] = unflee2[13] & 0xFFFFFDFF;
+                    npc_entities[i][20] = -1;
+                    npc_entities[i][22] = -1;
+                    npc_entities[i][30] = 0;
+                    continue;
+                }
+            }
+            if (scripted_idle) {
+                continue;
+            }
+            if ((def[13] & 0x200) != 0) {
+                if (critical && GameShell.random_below(100) < 60) {
+                    panicked = true;
+                } else if (wounded && GameShell.random_below(100) < 25) {
+                    panicked = true;
+                }
+                if (panicked) {
+                    panicked = false;
+                    for (t4 = 0; t4 < 2; ++t4) {
+                        t3 = (npc_entities[i][17 + t4] & 0xFFFF0000) >> 16;
+                        short kind = (short) (npc_entities[i][17 + t4] & 0xFFFF);
+                        t2 = kind;
+                        if (kind != 2 || t3 < 0) {
+                            continue;
+                        }
+                        t1 = 0;
+                        int[] potion = entity_descriptor(placement_items[t3]);
+                        if (potion[6] != 0 || potion[3] <= 0) {
+                            continue;
+                        }
+                        apply_stat_delta(potion[6], potion[3], true, false, npc_entities[i]);
+                        npc_entities[i][17 + t4] = -1;
+                        panicked = true;
+                        set_combat_target(combat_target);
+                        spawn_heal_effect(
+                                npc_entities[i][4],
+                                npc_entities[i][5],
+                                (short) (npc_entities[i][2] & 0xFFFF));
+                        npc_entities[i][21] = 20;
+                        break;
+                    }
+                    if (panicked) {
+                        continue;
+                    }
+                }
+            }
+            if (linked) {
+                t4 = entity[20] & 0xFFFF;
+                int[] target = World.entities[t4];
+                if (can_target(i, target)) {
+                    int facing_dy;
+                    int facing_dx;
+                    int decided;
+                    int reach_kind;
+                    t2 = entity_combat_tile(entity);
+                    t1 = entity_combat_tile(World.entities[t4]);
+                    dist_scratch_v[0] = (short) (t2 & 0xFFFF) << 11;
+                    dist_scratch_v[1] = (short) ((t2 & 0xFFFF0000) >> 16) << 11;
+                    dist_scratch_y[0] = (short) (t1 & 0xFFFF) << 11;
+                    dist_scratch_y[1] = (short) ((t1 & 0xFFFF0000) >> 16) << 11;
+                    int reach = def[29];
+                    int reach_sq = def[29] * def[29];
+                    if (entity[14] >= 0) {
+                        reach = weapon_range(placement_category_0[entity[14]]);
+                        reach_kind = weapon_class(placement_category_0[entity[14]]);
+                        if (reach_kind == 0 || reach_kind == 1) {
+                            reach_sq = reach * reach;
+                        }
+                    }
+                    if (entity[15] >= 0) {
+                        reach_kind = weapon_range(placement_category_0[entity[15]]);
+                        int off_kind = weapon_class(placement_category_0[entity[15]]);
+                        if (off_kind == 0 || off_kind == 1) {
+                            reach_sq = reach_kind * reach_kind;
+                        }
+                        if (reach_kind > reach) {
+                            reach = reach_kind;
+                        }
+                    }
+                    boolean in_reach = (dist = dist_sq(dist_scratch_v, dist_scratch_y)) <= (long) reach_sq;
+                    boolean gave_up = false;
+                    if ((def[13] & 1) != 0 || (def[13] & 2) != 0) {
+                        anim_lo = 10;
+                    }
+                    if (in_reach || dist <= (long) (reach * reach) && anim_lo > 3) {
+                        npc_entities[i][26] = 10;
+                        if (apply_melee_attack(i)) {
+                            continue;
+                        }
+                        if (npc_entities[i][21] < 0) {
+                            decided = attack_decision(i, t4, in_reach);
+                            if (decided != -1) {
+                                int dx2 = World.entities[t4][4] - npc_entities[i][4];
+                                facing_dy = World.entities[t4][5] - npc_entities[i][5];
+                                facing_dx = facing(dx2, facing_dy);
+                                npc_entities[i][27] =
+                                        (short) facing_dx & 0xFFFF | (short) facing_dx << 16 & 0xFFFF0000;
+                                set_anim(npc_entities[i], 8 + facing_dx);
+                                int[] swing = npc_entities[i];
+                                swing[13] = swing[13] | 0x10;
+                                if (pack) {
+                                    aggro_pack(i, true);
+                                }
+                                commit_patrol_path(i);
+                                int[] clear = npc_entities[i];
+                                clear[13] = clear[13] & 0xFFFFFFBF;
+                                npc_entities[i][22] = -1;
+                                continue;
+                            }
+                        } else {
+                            set_anim(npc_entities[i], 0 + (short) (npc_entities[i][27] & 0xFFFF));
+                            pursuing = false;
+                            gave_up = true;
+                        }
+                    }
+                    if (!gave_up) {
+                        decided = def[11] * 4096;
+                        if (World.reachable_within(npc_entities[i], World.entities[t4], decided)) {
+                            if (!((def[13] & 1) != 0
+                                    || (def[13] & 2) != 0
+                                    || (npc_entities[i][13] & 0x80) != 0
+                                    || hostile_type
+                                    || (short) (npc_entities[i][20] & 0xFFFF)
+                                                    == (short) ((npc_entities[i][20] & 0xFFFF0000) >> 16)
+                                            && npc_entities[i][20] != -1
+                                    || (short) (npc_entities[i][26] & 0xFFFF) >= 3)) {
+                                if (pack) {
+                                    aggro_pack(i, false);
+                                }
+                                if ((short) ((npc_entities[i][26] & 0xFFFF0000) >> 16) == 20) {
+                                    int dx3 = World.entities[t4][4] - npc_entities[i][4];
+                                    facing_dy = World.entities[t4][5] - npc_entities[i][5];
+                                    facing_dx = facing(dx3, facing_dy);
+                                    npc_entities[i][27] =
+                                            (short) facing_dx & 0xFFFF
+                                                    | (short) facing_dx << 16 & 0xFFFF0000;
+                                    set_anim(npc_entities[i], 12 + (short) (npc_entities[i][27] & 0xFFFF));
+                                }
+                                if (!advance_model_anim(npc_entities[i], true)) {
+                                    continue;
+                                }
+                                set_anim(npc_entities[i], 0 + (short) (npc_entities[i][27] & 0xFFFF));
+                                continue;
+                            }
+                            if (!pursuing) {
+                                npc_entities[i][22] = entity_combat_tile(World.entities[t4]);
+                                pursuing = true;
+                            }
+                        } else if ((def[13] & 1) == 0
+                                && (def[13] & 2) == 0
+                                && (short) (npc_entities[i][26] & 0xFFFF) <= 3) {
+                            if ((npc_entities[i][13] & 0x8000) == 0) {
+                                int[] drop = npc_entities[i];
+                                drop[20] = drop[20] & 0xFFFF0000;
+                                int[] drop2 = npc_entities[i];
+                                drop2[20] = drop2[20] | 0xFFFF;
+                                npc_entities[i][22] = npc_entities[i][23];
+                                npc_entities[i][26] = 0x150000;
+                            }
+                        } else if (npc_entities[i][22] == -1) {
+                            npc_entities[i][22] = entity_combat_tile(World.entities[t4]);
+                            int[] clear2 = npc_entities[i];
+                            clear2[13] = clear2[13] & 0xFFFFFFBF;
+                            int[] clear3 = npc_entities[i];
+                            clear3[13] = clear3[13] & 0xFFFFFDFF;
+                        } else {
+                            dist_scratch_v[0] = npc_entities[i][4];
+                            dist_scratch_v[1] = npc_entities[i][5];
+                            long leash = decided;
+                            if ((def[13] & 1) == 0 && (npc_entities[i][13] & 0x8000) == 0) {
+                                if ((def[13] & 2) != 0) {
+                                    leash *= 4L;
+                                } else if ((def[13] & 4) != 0) {
+                                    leash *= 3L;
+                                } else if ((def[13] & 8) != 0) {
+                                    leash *= 2L;
+                                }
+                                dist_scratch_y[0] = ((short) (npc_entities[i][23] & 0xFFFF) << 11) + 2048;
+                                dist_scratch_y[1] =
+                                        ((short) ((npc_entities[i][23] & 0xFFFF0000) >> 16) << 11) + 2048;
+                                if (dist_sq(dist_scratch_v, dist_scratch_y) > leash * leash
+                                        || (npc_entities[i][13] & 0x4000) != 0) {
+                                    if ((npc_entities[i][13] & 0x40) != 0) {
+                                        int[] clear4 = npc_entities[i];
+                                        clear4[13] = clear4[13] & 0xFFFFFFBF;
+                                        commit_patrol_path(i);
+                                    }
+                                    int[] mark = npc_entities[i];
+                                    mark[13] = mark[13] | 0x4000;
+                                    if (entity_combat_tile(npc_entities[i]) != npc_entities[i][23]) {
+                                        npc_entities[i][22] = npc_entities[i][23];
+                                        pursuing = true;
+                                    }
+                                    int[] retag = npc_entities[i];
+                                    retag[20] = retag[20] & 0xFFFF0000;
+                                    int[] retag2 = npc_entities[i];
+                                    retag2[20] = retag2[20] | 0xFFFF;
+                                    int[] retag3 = npc_entities[i];
+                                    retag3[20] = retag3[20] & 0xFFFF;
+                                    int[] retag4 = npc_entities[i];
+                                    retag4[20] = retag4[20] | (short) t4 << 16 & 0xFFFF0000;
+                                }
+                            }
+                        }
+                    }
+                } else if ((npc_defs[npc_entities[i][11]][13] & 8) == 0) {
+                    if ((npc_entities[i][13] & 0x20000) == 0) {
+                        acquire_target(i, passive_kind);
+                    }
+                } else {
+                    int[] untag = npc_entities[i];
+                    untag[20] = untag[20] & 0xFFFF0000;
+                    int[] untag2 = npc_entities[i];
+                    untag2[20] = untag2[20] | 0xFFFF;
+                }
+            }
+            if (pursuing && (npc_entities[i][13] & 0x200) == 0) {
+                if ((npc_entities[i][13] & 0x4000) == 0 && frame_counter % npc_entities.length == i) {
+                    t4 = npc_entities[i][29];
+                    t3 = entity[20] & 0xFFFF;
+                    if (t3 >= 0) {
+                        dist_scratch_v[0] = ((short) (npc_entities[i][0] & 0xFFFF) << 12) + 2048;
+                        dist_scratch_v[1] = ((short) ((npc_entities[i][0] & 0xFFFF0000) >> 16) << 12) + 2048;
+                        dist_scratch_y[0] = ((short) (World.entities[t3][0] & 0xFFFF) << 12) + 2048;
+                        dist_scratch_y[1] =
+                                ((short) ((World.entities[t3][0] & 0xFFFF0000) >> 16) << 12) + 2048;
+                        long to_target = dist_sq(dist_scratch_v, dist_scratch_y);
+                        dist_scratch_y[0] = ((short) (npc_entities[i][22] & 0xFFFF) / 2 << 12) + 2048;
+                        dist_scratch_y[1] =
+                                ((short) ((npc_entities[i][22] & 0xFFFF0000) >> 16) / 2 << 12) + 2048;
+                        long to_waypoint = dist_sq(dist_scratch_v, dist_scratch_y);
+                        dist_scratch_v[0] = ((short) (World.entities[t3][0] & 0xFFFF) << 12) + 2048;
+                        dist_scratch_v[1] =
+                                ((short) ((World.entities[t3][0] & 0xFFFF0000) >> 16) << 12) + 2048;
+                        dist = dist_sq(dist_scratch_v, dist_scratch_y) - (long) (t4 * t4);
+                        if (to_target < to_waypoint + dist && dist > (long) (t4 * t4)
+                                || entity_combat_tile(npc_entities[i]) == npc_entities[i][22]) {
+                            npc_entities[i][22] = entity_combat_tile(World.entities[t3]);
+                            int[] repath = npc_entities[i];
+                            repath[13] = repath[13] & 0xFFFFFFBF;
+                            int[] repath2 = npc_entities[i];
+                            repath2[13] = repath2[13] & 0xFFFFFDFF;
+                            commit_patrol_path(i);
+                            pursuing = true;
+                        }
+                    }
+                }
+                move_toward_target(i);
+            }
+            if (!linked) {
+                if ((npc_defs[npc_entities[i][11]][13] & 8) == 0
+                        && (npc_entities[i][13] & 0x20000) == 0) {
+                    acquire_target(i, passive_kind);
+                }
+                if (!pursuing && (short) (npc_entities[i][20] & 0xFFFF) == -1) {
+                    set_anim(npc_entities[i], 0 + (short) (npc_entities[i][27] & 0xFFFF));
+                    int[] unmark = npc_entities[i];
+                    unmark[13] = unmark[13] & 0xFFFFBFFF;
+                    if (def[27] == 0 || def[27] == 9) {
+                        int[] jitter = npc_entities[i];
+                        jitter[31] = jitter[31] - 1;
+                        if (npc_entities[i][31] <= 0) {
+                            int wy;
+                            npc_entities[i][31] = GameShell.random_in_range(20, 50);
+                            t4 = entity_combat_tile(npc_entities[i]);
+                            t3 = (short) (t4 & 0xFFFF) + GameShell.random_in_range(-5, 5);
+                            if (can_occupy_tile(
+                                    i,
+                                    0,
+                                    t3,
+                                    wy = (short) ((t4 & 0xFFFF0000) >> 16) + GameShell.random_in_range(-5, 5),
+                                    true,
+                                    false)) {
+                                npc_entities[i][22] =
+                                        (short) t3 & 0xFFFF | (short) wy << 16 & 0xFFFF0000;
+                            }
+                        }
+                    }
+                }
+            }
+            advance_model_anim(npc_entities[i], true);
+        }
+        world_flag_n = false;
     }
 
     /**
