@@ -55,7 +55,7 @@ portrait differs / is missing for some speakers (OPEN, root located); **G-38** a
 fresh in-game menu offered non-existent Load rows because the two save-slot timestamp
 `<clinit>` sentinels were omitted (RESOLVED — `class_init_c`).
 
-**Current suite:** 7 routes, 20 labels, all compared (ratcheted); both sides stable
+**Current suite:** 7 routes, 17 labels, all compared (ratcheted); both sides stable
 across 2 passes. The routes drive the game from boot through the main menu, New Game,
 the multi-line opening cut-scene (`03-narrative`), a dialogue BRANCH (`04-dialogue-choice`,
 the tutorial choice), into the WALKABLE world + the in-game system menu
