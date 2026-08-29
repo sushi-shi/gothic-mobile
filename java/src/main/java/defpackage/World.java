@@ -266,22 +266,74 @@ public final class World {
     /** {@code a.d:[[I} — the master entity table ({@code entities[i]} is entity i). */
     public static int[][] entities = null;
 
-    /** {@code a.a:([I)Ljava/lang/String;} — {@code entity_display_name}. NOT YET RECOVERED. */
+    /**
+     * {@code a.a:([I)Ljava/lang/String;} — {@code entity_display_name}: the def
+     * row's localized name, wrapped (when the {@code 0x20000} modifier flag is
+     * set) with the {@code def_g} prefix (col 7) and/or suffix (col 6) words,
+     * separated by single spaces; null for an undescribed row.
+     */
     public static String entity_display_name(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)Ljava/lang/String;");
+        int[] def = GameCanvas.entity_descriptor(entity);
+        if (def == null) {
+            return null;
+        }
+        String name = GameShell.localized_text(def[0]);
+        if ((entity[3] & 0x20000) != 0) {
+            if (entity[7] >= 0) {
+                name = GameShell.localized_text(GameCanvas.def_g[(short) ((entity[7] & 0xFFFF0000) >> 16)][0])
+                        + " " + name;
+            }
+            if (entity[6] >= 0) {
+                name = name + " "
+                        + GameShell.localized_text(GameCanvas.def_g[(short) ((entity[6] & 0xFFFF0000) >> 16)][0]);
+            }
+        }
+        return name;
     }
 
-    /** {@code a.a:([I)I} — {@code entity_value}: an item entity's gold value. NOT YET RECOVERED. */
+    /**
+     * {@code a.a:([I)I} — {@code entity_value}: the def row's base value (col 4)
+     * plus, for a MODIFIED record ({@code 0x20000}), a markup of 150% of the base
+     * scaled by the summed positive affix magnitudes (cols 6/7 low shorts) >> 2.
+     */
     public static int entity_value(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I)I");
+        int value = GameCanvas.entity_descriptor(entity)[4];
+        if ((entity[3] & 0x20000) != 0) {
+            int mags = 0;
+            if (entity[6] > 0) {
+                mags = 0 + (short) (entity[6] & 0xFFFF);
+            }
+            if (entity[7] > 0) {
+                mags += (short) (entity[7] & 0xFFFF);
+            }
+            value += value * 150 / 100 * (mags >> 2);
+        }
+        return value;
     }
 
     /**
      * {@code a.a:(I[I)I} — {@code resolve_container_slot_base}: the container
      * entity's base index into {@code GameCanvas.container_contents}. NOT YET RECOVERED.
      */
-    public static int resolve_container_slot_base(int entity_index, int[] out) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I[I)I");
+    public static int resolve_container_slot_base(int entity_index, int[] item) {
+        short source = (short) ((entities[entity_index][2] & 0xFFFF0000) >> 16);
+        if ((entities[entity_index][3] & 0x1000) != 0) {
+            return (short) (GameCanvas.placement_exits[source][9] & 0xFFFF);
+        }
+        if ((entities[entity_index][3] & 0x20) != 0) {
+            int base = GameCanvas.npc_entities[source][17] & 0xFFFF;
+            if (item != null) {
+                if ((item[3] & 0x80) != 0) {
+                    base++;
+                } else if ((item[3] & 0x100) != 0) {
+                    base += 2;
+                } else if ((item[3] & 0x2000) != 0) {
+                    base += 3;
+                }
+            }
+            return base;
+        }
+        return -1;
     }
 
     /** {@code a.a:([I[I)Z} — {@code bbox_intersect}: do the boxes overlap (inclusive)? */
@@ -433,7 +485,45 @@ public final class World {
      * the col-1 high-short link). NOT YET RECOVERED.
      */
     public static int scan_entities(int[] box, int mask) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([II)I");
+        if (mask == 0) {
+            return -1;
+        }
+        int head = -1;
+        int x0 = (box[0] >> 12) - 6;
+        int y0 = (box[1] >> 12) - 6;
+        int x1 = (box[2] >> 12) + 6;
+        int y1 = (box[3] >> 12) + 6;
+        if (x0 < 0) {
+            x0 = 0;
+        }
+        if (y0 < 0) {
+            y0 = 0;
+        }
+        if (x1 > tile_grid_width) {
+            x1 = tile_grid_width;
+        }
+        if (y1 > tile_grid_height) {
+            y1 = tile_grid_height;
+        }
+        for (int ty = y0; ty < y1; ty++) {
+            for (int tx = x0; tx < x1; tx++) {
+                int cursor = entity_spatial_grid[ty][tx];
+                while (cursor != -1) {
+                    entity_bbox(entities[cursor], scratch_a);
+                    if ((mask & entities[cursor][3]) == 0) {
+                        cursor = (short) (entities[cursor][1] & 0xFFFF);
+                    } else if (bbox_intersect(box, scratch_a)) {
+                        entities[cursor][1] = entities[cursor][1] & 0xFFFF;
+                        entities[cursor][1] = entities[cursor][1] | (short) head << 16 & 0xFFFF0000;
+                        head = cursor;
+                        cursor = (short) (entities[cursor][1] & 0xFFFF);
+                    } else {
+                        cursor = (short) (entities[cursor][1] & 0xFFFF);
+                    }
+                }
+            }
+        }
+        return head;
     }
 
     /**
@@ -3827,9 +3917,19 @@ public final class World {
                 | (short) (scratch_u[1] >> 12) << 16 & 0xFFFF0000;
     }
 
-    /** {@code a.a:([III)V} — {@code place_entity} at a tile. */
+    /**
+     * {@code a.a:([III)V} — {@code place_entity} at a tile: unlink a linked row,
+     * store the packed position, and re-link when the tile is in bounds.
+     */
     public static void place_entity(int[] entity, int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([III)V");
+        if ((entity[3] & 0x2) != 0) {
+            unlink_entity(entity);
+        }
+        entity[0] = (short) x & 0xFFFF | (short) y << 16 & 0xFFFF0000;
+        if (x < 0 || x >= tile_grid_width || y < 0 || y >= tile_grid_height) {
+            return;
+        }
+        link_entity(entity);
     }
 
     /**

@@ -150,10 +150,10 @@ pub fn reset_font_offsets(g: &mut Game) {
 /// wrapped with a prefix and/or suffix modifier word
 /// (`localized_text(def_g[(slot[7|6] & -65536) >> 16][0])`, `c.g` = `def_g`) when
 /// the slot carries the `0x20000` modifier flag in `slot[3]`. Returns `None` (Java
-/// `null`) when the slot resolves to no def row. The two concat separators are the
-/// empty string (the obfuscated constant), so a modified name is a bare
-/// concatenation. Reached by the item-row painter and the examine action. Shape
-/// `[iand, ishr, i2s]`.
+/// `null`) when the slot resolves to no def row. The two concat separators are a
+/// single SPACE (constant-pool Utf8 `#559` = `" "` — G-32: javap's comment column
+/// renders it invisibly; the pool bytes are authoritative). Reached by the
+/// item-row painter and the examine action. Shape `[iand, ishr, i2s]`.
 pub fn entity_display_name(g: &mut Game, slot: &[i32]) -> Option<String> {
     // int[] iArr = c.a(slot); if (iArr == null) return null;  (entity_descriptor)
     let def0 = crate::world::entity_descriptor(g, slot)?[0];
@@ -162,18 +162,18 @@ pub fn entity_display_name(g: &mut Game, slot: &[i32]) -> Option<String> {
     // if ((slot[3] & 131072) != 0) { prefix (slot[7] >= 0) then suffix (slot[6] >= 0) }
     if (slot[3] & 131072) != 0 {
         if slot[7] >= 0 {
-            // HG.a(c.g[(slot[7] & -65536) >> 16][0]) + "" + str
+            // HG.a(c.g[(slot[7] & -65536) >> 16][0]) + " " + str
             let gi = ishr(slot[7] & (0xFFFF0000u32 as i32), 16) as usize;
             let id = g.canvas.def_g[gi][0];
             let word = crate::shell_localization::localized_text(g, id);
-            s = format!("{word}{s}");
+            s = format!("{word} {s}");
         }
         if slot[6] >= 0 {
-            // str + "" + HG.a(c.g[(slot[6] & -65536) >> 16][0])
+            // str + " " + HG.a(c.g[(slot[6] & -65536) >> 16][0])
             let gi = ishr(slot[6] & (0xFFFF0000u32 as i32), 16) as usize;
             let id = g.canvas.def_g[gi][0];
             let word = crate::shell_localization::localized_text(g, id);
-            s = format!("{s}{word}");
+            s = format!("{s} {word}");
         }
     }
     Some(s)

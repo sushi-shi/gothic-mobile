@@ -744,6 +744,28 @@ name against the new consumer evidence — an established row can be the
 wrong one, and the port that finally reads the consumers is the moment to
 audit it.
 
+## G-32 — `entity_display_name` dropped the affix separator: the constant is `" "`, not `""`
+
+The strict Rust `entity_display_name` (`a.a:([I)Ljava/lang/String;`)
+concatenated the `def_g` prefix/suffix words directly onto the base name —
+its doc even asserted "the two concat separators are the empty string (the
+obfuscated constant)". The constant pool proves otherwise: both `ldc_w #288`
+sites resolve to Utf8 `#559` = `b' '`, a single SPACE. The error came from
+reading javap's comment column (`// String ` with a trailing space renders
+identically to an empty string) instead of the pool bytes; jadx printed the
+literal correctly (`.append(" ")`). Every affixed item name ("Sharp Sword",
+not "SharpSword") was wrong in the port. Fixed in `shell_menu.rs` (both
+concats), canonical Java authored with the spaces. The sibling builder
+`build_quickslot_name` (`c.f:()V`) already had the spaces — the two sites
+disagreeing should itself have been a flag.
+
+**Lesson:** javap's `// String ...` comments are typography, not evidence —
+whitespace-only and whitespace-adjacent string constants MUST be verified
+against the constant-pool bytes (or jadx, which is reliable for literals
+even where its control flow is not, G-30). When two ports of near-identical
+retail logic disagree on a literal, audit both against the pool before
+trusting either.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

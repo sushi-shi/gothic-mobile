@@ -1780,9 +1780,20 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.C:I} — the quest row whose detail screen (menu 26) is open. */
     public static int quest_detail_row;
 
-    /** {@code HG.a:()Z} — {@code request_promo_url}: platformRequest the promo URL. NOT YET RECOVERED. */
+    /**
+     * {@code HG.a:()Z} — {@code request_promo_url}: {@code platformRequest} the
+     * promo URL (when one was loaded), returning MIDP's "must exit first" flag;
+     * a failed request is swallowed as false.
+     */
     public static boolean request_promo_url() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()Z");
+        boolean must_exit = false;
+        if (promo_url != null) {
+            try {
+                must_exit = instance.platformRequest(promo_url);
+            } catch (Exception ignored) {
+            }
+        }
+        return must_exit;
     }
 
     /**
@@ -2830,9 +2841,12 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:()V");
     }
 
-    /** {@code HG.b:(I)Ljava/lang/String;} — {@code format_signed_delta}: " (+N)" / " (N)". NOT YET RECOVERED. */
+    /** {@code HG.b:(I)Ljava/lang/String;} — {@code format_signed_delta}: " (+N)" / " (N)". */
     public static String format_signed_delta(int delta) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)Ljava/lang/String;");
+        if (delta < 0) {
+            return " (" + delta + ")";
+        }
+        return " (+" + delta + ")";
     }
 
     /** {@code HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V} — {@code append_info_lines}. NOT YET RECOVERED. */

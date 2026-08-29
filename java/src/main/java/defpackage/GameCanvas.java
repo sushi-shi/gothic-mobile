@@ -1267,9 +1267,26 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
     }
 
-    /** {@code c.a:([I)Z} — {@code item_requirement_met}: the wearer meets the item's stat requirement. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:([I)Z} — {@code item_requirement_met}: the player's attribute
+     * (col-8 low short: 0 selects attribute 4, 1 attribute 5, anything else has
+     * no requirement) meets the required value in the col-8 high short.
+     */
     public static boolean item_requirement_met(int[] slot) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)Z");
+        short kind = (short) (slot[8] & 0xFFFF);
+        short required = (short) ((slot[8] & 0xFFFF0000) >> 16);
+        int have;
+        switch (kind) {
+            case 0:
+                have = player_stat(4, false);
+                break;
+            case 1:
+                have = player_stat(5, false);
+                break;
+            default:
+                return true;
+        }
+        return have >= required;
     }
 
     /**
@@ -1297,9 +1314,28 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.c:(I)I} — {@code creature_init}: a creature's rolled initial derived stat (col 19). NOT YET RECOVERED. */
+    /**
+     * {@code c.c:(I)I} — {@code creature_init}: a creature's rolled initial derived
+     * stat (col 19): six RNG draws over the def's size/100 budget plus a fixed
+     * floor; 0 for a def without the 0x800 stat flag. Bumps {@code World.tally_j}.
+     */
     public static int creature_init(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)I");
+        int def = npc_entities[index][11];
+        if ((npc_defs[def][13] & 0x800) == 0) {
+            return 0;
+        }
+        int fifth = npc_defs[def][12] / 5;
+        int capped = fifth;
+        if (fifth > 2500) {
+            capped = 2500;
+        }
+        int budget = capped / 20;
+        int rolled = (GameShell.random_below(budget) >> 2) + GameShell.random_below(2)
+                + (GameShell.random_below(budget) >> 2) + GameShell.random_below(2)
+                + (GameShell.random_below(budget) >> 2) + GameShell.random_below(2);
+        int floor = (budget >> 2) + 2;
+        World.tally_j++;
+        return floor + rolled;
     }
 
     /**
@@ -1376,9 +1412,83 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II[I)V");
     }
 
-    /** {@code c.a:(IZ)I} — {@code player_stat}: read a packed player attribute. */
+    /**
+     * {@code c.a:(IZ)I} — {@code player_stat}: read a packed player attribute;
+     * {@code hi} picks the high short of a two-value pack (selectors 2/3 return
+     * the same short on both branches, kept faithfully).
+     */
     public static int player_stat(int selector, boolean hi) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)I");
+        switch (selector) {
+            case 0:
+                return (short) (player_state[12] & 0xFFFF);
+            case 1:
+                return (short) (player_state[13] & 0xFFFF);
+            case 2:
+                return hi ? (short) (player_state[54] & 0xFFFF) : (short) (player_state[54] & 0xFFFF);
+            case 3:
+                return hi
+                        ? (short) ((player_state[54] & 0xFFFF0000) >> 16)
+                        : (short) ((player_state[54] & 0xFFFF0000) >> 16);
+            case 4:
+                return hi
+                        ? (short) ((player_state[14] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[14] & 0xFFFF);
+            case 5:
+                return hi
+                        ? (short) ((player_state[15] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[15] & 0xFFFF);
+            case 6:
+                return player_state[47];
+            case 7:
+                return player_state[49];
+            case 8:
+                return player_state[50];
+            case 9:
+                return (short) (player_state[26] & 0xFFFF);
+            case 10:
+                return player_state[27];
+            case 11:
+                return player_state[28];
+            case 12:
+                return hi
+                        ? (short) ((player_state[20] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[20] & 0xFFFF);
+            case 13:
+                return hi
+                        ? (short) ((player_state[21] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[21] & 0xFFFF);
+            case 14:
+                return hi
+                        ? (short) ((player_state[22] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[22] & 0xFFFF);
+            case 15:
+                return hi
+                        ? (short) ((player_state[23] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[23] & 0xFFFF);
+            case 16:
+                return player_state[51];
+            case 17:
+                return hi
+                        ? (short) ((player_state[25] & 0xFFFF0000) >> 16)
+                        : (short) (player_state[25] & 0xFFFF);
+            case 18:
+                return (short) (player_state[24] & 0xFFFF);
+            case 19:
+                return player_state[29];
+            case 20:
+            default:
+                return 0;
+            case 21:
+                return player_state[46];
+            case 22:
+                return player_state[16];
+            case 23:
+                return player_state[48];
+            case 24:
+                return player_state[19];
+            case 25:
+                return player_state[17];
+        }
     }
 
     /**
@@ -3701,9 +3811,21 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.z:()V");
     }
 
-    /** {@code c.a:(Z)I} — {@code menu_header_height}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(Z)I} — {@code menu_header_height}: the larger of the sprite
+     * metric 1629 and the font-2 glyph height, plus a header band when framed,
+     * plus 6.
+     */
     public static int menu_header_height(boolean framed) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)I");
+        int h = sprite_meta[1629];
+        byte glyph = (byte) ((font_metrics[2] >> 16) & 255);
+        if (glyph > h) {
+            h = glyph;
+        }
+        if (framed) {
+            h += glyph + 6;
+        }
+        return h + 6;
     }
 
     /** {@code c.a:(IIIII)V} — {@code set_scroll_region}: set a region's rect. NOT YET RECOVERED. */
@@ -7000,19 +7122,75 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)Z");
     }
 
-    /** {@code c.p:([I)I} — {@code p_field}: the entity's current animation part. NOT YET RECOVERED. */
+    /**
+     * {@code c.p:([I)I} — {@code p_field}: the entity's world-object state id
+     * (col-6 low half) when it carries the 0x4 def-linked flag and the id is in
+     * 0..17, else -1.
+     */
     public static int p_field(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:([I)I");
+        if ((entity[3] & 0x4) != 0) {
+            short id = (short) (entity[6] & 0xFFFF);
+            if (id >= 0 && id <= 17) {
+                return id;
+            }
+        }
+        return -1;
     }
 
-    /** {@code c.f:(I)I} — {@code level_xp_threshold}. NOT YET RECOVERED. */
+    /** {@code c.f:(I)I} — {@code level_xp_threshold}: {@code level*level*60}, -1 past 30. */
     public static int level_xp_threshold(int level) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(I)I");
+        if (level >= 30) {
+            return -1;
+        }
+        return level * level * 60;
     }
 
-    /** {@code c.g:(I)I} — {@code msqrt}: the integer square root. NOT YET RECOVERED. */
+    /**
+     * {@code c.B:[I} — {@code magnitude_lut}: the 256-entry square-root seed table
+     * {@code msqrt} windows into ({@code B[i] = round(sqrt(i) * 16)} at build).
+     */
+    public static int[] magnitude_lut;
+
+    /**
+     * {@code c.g:(I)I} — {@code msqrt}: the integer square root via the 256-entry
+     * {@code magnitude_lut}, with one or two Newton refinements for larger inputs
+     * (each band picks a LUT window and shift; -1 for negative input).
+     */
     public static int msqrt(int n) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(I)I");
+        if (n < 65536) {
+            if (n < 256) {
+                if (n >= 0) {
+                    return magnitude_lut[n] >> 4;
+                }
+                return -1;
+            }
+            int est;
+            if (n >= 4096) {
+                est = n >= 16384 ? magnitude_lut[n >> 8] + 1 : (magnitude_lut[n >> 6] >> 1) + 1;
+            } else {
+                est = n >= 1024 ? (magnitude_lut[n >> 4] >> 2) + 1 : (magnitude_lut[n >> 2] >> 3) + 1;
+            }
+            return est * est > n ? est - 1 : est;
+        }
+        if (n < 16777216) {
+            int seed;
+            if (n >= 1048576) {
+                seed = n >= 4194304 ? magnitude_lut[n >> 16] << 4 : magnitude_lut[n >> 14] << 3;
+            } else {
+                seed = n >= 262144 ? magnitude_lut[n >> 12] << 2 : magnitude_lut[n >> 10] << 1;
+            }
+            int est = seed + 1 + n / seed >> 1;
+            return est * est > n ? est - 1 : est;
+        }
+        int seed;
+        if (n >= 268435456) {
+            seed = n >= 1073741824 ? magnitude_lut[n >> 24] << 8 : magnitude_lut[n >> 22] << 7;
+        } else {
+            seed = n >= 67108864 ? magnitude_lut[n >> 20] << 6 : magnitude_lut[n >> 18] << 5;
+        }
+        int est = seed + 1 + n / seed >> 1;
+        int est2 = est + 1 + n / est >> 1;
+        return est2 * est2 > n ? est2 - 1 : est2;
     }
 
     /**
