@@ -1051,10 +1051,32 @@ bottom-left differs between the two runtimes (visible in
 `_reference/java-me-captures/diff/02-new-game/newgame-opening.diff.png`, and a
 component of the recorded 4369-px residual alongside the substituted font).
 
-**Root (to locate).** The portrait is drawn by `paint_conversation_header`
-(`c.a:(Graphics,ILjava/lang/String;)V`) from the speaker id (the opening line's
-`n = 115`). Whether the divergence is a wrong portrait-sprite selection, a
-different sprite frame/atlas region, or the same substitution class as the LCDUI
-font (a device-supplied glyph/asset the port renders differently) is not yet
-determined. Surfaced by the G-36 fix; low priority next to the closed screen-flow
-gap, but recorded so the residual is accounted for rather than assumed to be font.
+**Root (LOCATED, 2026-08-29; fix still open).** The portrait is NOT drawn by
+`paint_conversation_header` (whose `_portrait` arg is genuinely ignored — it draws
+only the name bar + corner sprites). It is drawn by the shared screen chrome
+`paint_screen_chrome` (`c.a:(Graphics,ZZZI)V`, `world_paint.rs` ~line 2258):
+`draw_sprite_frame(g, gfx, n6, n7, n, 0)` blits **sprite slot `n` frame 0**, where
+`n = conversation_speaker` (the speaker id doubles as a portrait sprite slot; the
+choice-list header uses the fixed slot 126). Crucially `draw_sprite_frame` does
+**not** lazy-load — it blits only frames already resident — and nothing in the
+conversation-open path (`start_conversation`, script opcodes 50/53) or the paint
+loads the speaker slot. So a speaker whose portrait slot the map load did not
+preload paints **no portrait at all** in the port, while the emulator shows one.
+
+**New multi-line evidence (route `03-narrative`).** The opening cut-scene is a long
+Ghost/Buthomar/Xardas exchange, and the three captured lines show the pattern
+directly: `narrative-ghost` and `narrative-buthomar` — the emulator draws a speaker
+face bottom-left, the port draws **none** (the slot is unloaded); `narrative-xardas`
+— BOTH draw a portrait but they differ slightly (the port's Xardas slot *is*
+resident, so this line is the "different frame/region/substitution" sub-case, not a
+missing one). So G-37 is really two things: (a) missing portraits for speakers whose
+slot the port never loads, and (b) a residual difference on the one that is loaded.
+
+**Fix direction (open).** Determine how the original makes speaker portrait slots
+resident — most likely map 13's `load_flagged_sprites` preload set (the `sprite_meta[i*11+9] & 4`
+flags) covers the opening speakers, and the port's flagged-preload either does not
+run for these slots or reads different flags; a per-conversation `load_sprite_frame_default(n)`
+on open is the other candidate. Needs the real map-13 flagged-sprite set vs the port's
+resident slots at the narrative frame. Low priority next to extending route coverage.
+Recorded so the ~1600–2100-px-per-line residual (font + this portrait gap) is
+accounted for by the ratchet rather than assumed to be font alone.

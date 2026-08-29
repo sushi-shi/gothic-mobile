@@ -35,3 +35,18 @@ differing_pixels = 1603
 layer = "2d"
 verdict = "compared"
 differing_pixels = 4369
+
+[shots."03-narrative/narrative-buthomar"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 5505
+
+[shots."03-narrative/narrative-ghost"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 4369
+
+[shots."03-narrative/narrative-xardas"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 3417
