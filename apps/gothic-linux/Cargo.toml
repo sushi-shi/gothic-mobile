@@ -25,7 +25,7 @@ gothic-me = { path = "../../transliteration/crates/gothic-me" }
 # The injectable `Clock` the game loop threads through `main_loop_tick` (a
 # `WallClock` for the window; a `VirtualClock` for the deterministic smoke). An
 # internal workspace path crate, like the two above — not an external dependency.
-gothic-jvm = { path = "../../transliteration/crates/gothic-jvm" }
+gothic_jvm = { package = "j2me-jvm", path = "../../transliteration/crates/j2me-jvm" }
 
 # Read the JAR members in-process (no `unzip` subprocess at runtime); deflate is
 # the only codec the JARs use (matches the content importer).

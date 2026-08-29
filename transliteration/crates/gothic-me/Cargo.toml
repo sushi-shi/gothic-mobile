@@ -10,7 +10,8 @@ license.workspace = true
 # exact API surface the official game uses.
 
 [dependencies]
-gothic-jvm = { path = "../gothic-jvm" }
+# Shared j2me-jvm under the `gothic_jvm` alias (source untouched; docs/J2ME_CRATES.md).
+gothic_jvm = { package = "j2me-jvm", path = "../j2me-jvm" }
 gothic-canvas = { path = "../../../crates/gothic-canvas" }
 # `Image.createImage(byte[])` decodes the sprite PNGs. The neutral `gothic-canvas`
 # crate owns the ARGB buffer but stays codec-free; the MIDP `Image` factory that

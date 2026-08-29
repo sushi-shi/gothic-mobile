@@ -4,7 +4,7 @@ members = [
     "crates/gothic-formats",
     "crates/gothic-canvas",
     "crates/gothic-content",
-    "transliteration/crates/gothic-jvm",
+    "transliteration/crates/j2me-jvm",
     "transliteration/crates/gothic-me",
     "transliteration/crates/gothic-game-xlat",
     "transliteration/tools/j2me-ast-audit",
