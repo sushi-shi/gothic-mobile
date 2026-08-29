@@ -566,11 +566,30 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
     let d_pack = jar.member_i8("d")?;
     game.shell.resources.insert("d".to_string(), d_pack);
 
+    // The composed-character MODEL packs (`100.mdl`..`107.mdl`, the `f185d` slot table):
+    // the hero is slot 0 = `100.mdl`. `load_model` reads them via getResourceAsStream
+    // ("/100.mdl", …); the host must stage them in `resources` or every composed
+    // character (the PLAYER, every NPC) fails to load and paints NOTHING — the character
+    // was invisible in-world (human playtest). A missing model is simply skipped.
+    for slot in 0..8 {
+        let file_id = 100 + slot;
+        if let Ok(bytes) = jar.member_i8(&format!("{file_id}.mdl")) {
+            game.shell
+                .resources
+                .insert(format!("/{file_id}.mdl"), bytes);
+        }
+    }
+
     // c.b — a `true` return is failure (every exception swallowed, tables partial).
     if load_master_data(&mut game) {
         return Err(HostError::MasterData);
     }
     init_sprite_atlas(&mut game); // /i sprite atlas
+                                  // `engine_build`'s `c.s()` — allocate the eight composed-character MODEL slots. The
+                                  // host boots past `engine_build`, and `render_model` early-returns on an empty slot
+                                  // table, so without this the interior render draws the tiles but NOT the player (or
+                                  // any composed NPC) — the character was invisible after New Game (human playtest).
+    gothic_game_xlat::model::alloc_model_slots(&mut game); // c.s()
     game.canvas.color_palette = load_palette(&mut game); // /c palette
 
     game.canvas.screen_width = W;

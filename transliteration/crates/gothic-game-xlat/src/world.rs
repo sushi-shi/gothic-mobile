@@ -4696,17 +4696,20 @@ fn teleport_player(g: &mut Game, n2: i32, n3: i32) {
     g.canvas.melee_lock_target = -1; // C = -1
     g.canvas.attack_cooldown = -1; // f161d = -1
     g.canvas.auto_target_suppressed = true; // f160m = true
-                                            // c.d/e/i(w,0) + the h/j/m93a equipment loops + m95f(w,0) — the composed-character
-                                            // model init, unmodeled (D28 collapse).
-    place_entity(
-        g,
-        EntityRef {
-            src: EntitySource::Player,
-            row: 0,
-        },
-        n2,
-        n3,
-    ); // a.a(w, i2, i3)
+                                            // c.d(w,0) + c.e(w,0): BIND the player to model slot 0 (the hero, 100.mdl) and set
+                                            // its initial entity/anim state, so the composed-character render (`render_model`)
+                                            // has a loaded model + a valid pose and actually DRAWS the player. Previously the
+                                            // whole `c.d/e/i(w,0)` + equipment/anim block was collapsed (D28) on "nothing
+                                            // downstream reads the model columns" — false for the RENDER: the player was
+                                            // invisible in-world (human playtest). The equipment rolls (`c.i`/`h`/`j`/`m93a`,
+                                            // which draw the shell RNG) and the walk-anim `m95f` stay collapsed boundaries.
+    let player = EntityRef {
+        src: EntitySource::Player,
+        row: 0,
+    };
+    crate::model::set_model(g, player, 0); // c.d(w, 0)
+    crate::model::set_ie(&mut g.canvas.player_state, 0); // c.e(w, 0)
+    place_entity(g, player, n2, n3); // a.a(w, i2, i3)
 }
 /// `c.m75e:()V` — **NPC/AI init** ([`crate::npc::init_entities_after_load`]). The init
 /// columns (`col20/col22 = -1`, timers, base attack range, combat tile), the killed-spawn

@@ -1186,3 +1186,51 @@ that pairs a whole body under ONE operation verifies coverage, not correctness: 
 with real arithmetic must be crosswalked at statement granularity, or a wrong operand
 hides inside the blanket. Every coarse single-operation `[[body]]` on an arithmetic
 method is now suspect and should be split.
+
+## G-40 — the player character was INVISIBLE in-world: models never loaded and the model-bind was collapsed — RESOLVED (2026-08-30)
+
+**What the playtest / emulator shows.** After New Game the port painted the tile world,
+the torch, and the HUD portrait, but drew NO player character in the room. Captured
+against FreeJ2ME-Plus on the same in-world route, the emulator draws the hero standing in
+the room (plus a quest-item "Q" marker and a weapon HUD icon the port still lacks); the
+port drew an empty room.
+
+**Root cause (three layers, host + transliteration).** The player and every NPC are
+COMPOSED characters painted by `render_model` (`c.d(int[],Graphics)`), which early-returns
+unless (a) the eight model slots are allocated, (b) the entity is bound to a slot whose
+`.mdl` is loaded, and (c) the slot resource exists. All three failed:
+
+1. **The `.mdl` files were never staged.** `load_model` (`m97c`) reads the model via
+   `getResourceAsStream("/100.mdl")`, but the host loaded only `/a`,`/i`,`/c`,`d`,`.lng`,
+   `.mid` into `resources` — never the shipped `100.mdl`..`107.mdl`. So every
+   `load_model` returned on the null stream and the slot stayed `None`.
+2. **The model slots were never allocated.** `alloc_model_slots` (`c.s`, the fresh
+   `models = vec![None; 8]`) runs only inside `engine_build`, which the host boots past
+   (it warms the atlas/palette by hand). So `g.canvas.models` stayed empty.
+3. **The player's model-BIND was collapsed (D28).** `teleport_player` (`c.f`/`m71f`, the
+   spawn) dropped its whole `c.d/e/i(w,0)` + equipment/anim block on "nothing downstream
+   reads the model columns" — false for the RENDER. The `c.d(w,0)` there is
+   `set_model(player, 0)`: it lazy-loads `100.mdl` into slot 0 and stamps the slot into
+   the player row's `iQ`. Without it `model_iq` returned -1 and `render_model` bailed. The
+   identical collapse sits in `init_entities_after_load` (`c.e`/`m75e`) for every NPC.
+
+**Fix.** (1) Load `100.mdl`..`107.mdl` into `resources` at boot; (2) call
+`alloc_model_slots` in `boot_shared` (mirroring `engine_build`'s `c.s()`); (3) un-collapse
+the player model-bind in `teleport_player` — `set_model(w, 0)` + `set_ie(w, 0)` (`c.d`/
+`c.e`), so the hero has a loaded model and a valid idle pose. Verified: the port now draws
+the player in the same room position the emulator does. Neither `teleport_player` nor
+`init_entities_after_load` is crosswalked, so no audit changed. `set_ie` was made
+`pub(crate)`.
+
+**Still collapsed (recorded, follow-on).** The equipment rolls (`c.i`/`h`/`j`/`m93a`,
+which draw the shell RNG), the walk-anim `m95f`, and the per-NPC model-bind in
+`init_entities_after_load` remain boundaries — so combat-map NPCs are still invisible and
+the weapon/quest-marker HUD is absent. Un-collapsing the NPC bind is the same one-line
+`set_model`/`set_ie` per creature, but it draws the equipment RNG, which shifts the
+post-spawn RNG sequence — a larger, separately-verified increment.
+
+**Why it matters / lesson.** Same shape as G-36: a load-time side effect ("bind the
+model") collapsed under "nothing reads this" is true for the unit and false once the real
+frame renders. And a host that hand-picks which jar members to stage will silently starve
+any consumer of a member it forgot — the `.mdl` gap was invisible until a composed
+character actually had to paint. Stage what `engine_build` stages, and run its `c.s()`.
