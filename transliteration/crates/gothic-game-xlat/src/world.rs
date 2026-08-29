@@ -2296,7 +2296,7 @@ fn entity_bbox(g: &Game, row: &[i32]) -> [i32; 4] {
 }
 
 /// `a.b:([I[I)V` — the centre `[cx, cy]` of an entity's bounding box.
-fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
+pub(crate) fn bbox_center(g: &Game, row: &[i32]) -> [i32; 2] {
     let k = entity_bbox(g, row);
     [k[2].wrapping_add(k[0]) >> 1, k[3].wrapping_add(k[1]) >> 1]
 }
@@ -2743,7 +2743,7 @@ fn move_entity(g: &mut Game, er: EntityRef, mut i2: i32, mut i3: i32, i4: i32) -
 /// with a Newton refinement for larger inputs. Reached only by diagonal movement
 /// (and the distance helpers). `i2 / i4` etc. are positive-operand divisions (plain
 /// `/`); the `i*i` refinement compares use `wrapping_mul` (Java `int` overflow).
-fn msqrt(g: &Game, i2: i32) -> i32 {
+pub(crate) fn msqrt(g: &Game, i2: i32) -> i32 {
     let b = &g.canvas.magnitude_lut;
     if i2 < 65536 {
         if i2 < 256 {
@@ -3237,7 +3237,7 @@ fn node_parent(g: &Game, col: i32, row: i32, dim0: i32) -> i32 {
 /// waypoint. Returns whether a reposition tile was found. Reads the linked target entity
 /// `a.d[link]` (the [`World::entities`] list). Faithful to `c.m79f` (jadx 11757); the
 /// scratch vectors are locals (D6). R8: the range compare widens to `i64` ([`dist_sq`]).
-fn m79f(g: &mut Game, i2: usize) -> bool {
+pub(crate) fn m79f(g: &mut Game, i2: usize) -> bool {
     let s2 = (g.canvas.npc_entities[i2][20] & 0xFFFF) as i16 as i32; // link id
     let i5 = g.canvas.npc_entities[i2][29]; // attack range
     let i6 = i5 >> 11;
@@ -5296,7 +5296,115 @@ fn rebuild_blob_events(_g: &mut Game) {}
 /// target is an unmodeled pathfinding/collision cache, so this is the collapsed
 /// no-op (D28) — no modeled state changes; the trailing `System.gc()` is a no-op
 /// (D7). Runs first in `load_map`.
-fn reset_world_nav_caches(_g: &mut Game) {}
+fn reset_world_nav_caches(g: &mut Game) {
+    // f91j = f92i = f93m = f94g = null — the wilderness-party tables (modeled
+    // batch 8); the rest of the targets (f72a/f73b/f74e/w/f75a/f76b) stay the
+    // unmodeled pathfinding/collision caches (D28). System.gc() is a no-op (D7).
+    g.world.party_kinds = Vec::new();
+    g.world.party_group_sizes = Vec::new();
+    g.world.party_candidate_counts = Vec::new();
+    g.world.party_candidates = Vec::new();
+}
+
+/// `a.m:()V` — `roll_wilderness_party`: build the overworld-encounter party
+/// tables from the creature defs. The KIND list (`party_kinds`): every def type
+/// (col 27, < 5) whose level requirement (`col5 - 3 <= w[18]`) admits the
+/// player, deduplicated (def 0's type backfills an empty list), Fisher-shuffled
+/// with paired `HG.e(count)` draws; the kind count (`party_kind_count`) is 1,
+/// +1 on a 1-in-5 roll past one kind, capped 2. Per kind: the candidate def
+/// indices (`party_candidates`, same level filter, index 0 backfill), shuffled,
+/// the candidate count capped 2 (`party_candidate_counts`), and the group size
+/// (`party_group_sizes`) = `w[18]*5 / (avgCol5 + 1) + 1` clamped 3..6.
+/// R8: `wrapping_*` + [`java_div`]; the leading `System.gc()` is a no-op (D7).
+#[allow(clippy::manual_clamp)] // the retail two-if 3..6 clamp kept verbatim
+pub(crate) fn roll_wilderness_party(g: &mut Game) {
+    let n = g.canvas.npc_defs.len();
+    g.world.party_kinds = vec![0i32; n]; // f91j = new int[f112a.length]
+    g.world.party_group_sizes = vec![0i32; n]; // f92i
+    g.world.party_candidate_counts = vec![0i32; n]; // f93m
+    g.world.party_candidates = vec![vec![0i32; n]; 2]; // f94g = new int[2][..]
+    let mut i2 = 0i32;
+    for i3 in 0..n {
+        if g.canvas.npc_defs[i3][5].wrapping_sub(3) <= g.canvas.player_state[18]
+            && g.canvas.npc_defs[i3][27] < 5
+        {
+            let mut i4 = 0i32;
+            while i4 < i2 && g.world.party_kinds[i4 as usize] != g.canvas.npc_defs[i3][27] {
+                i4 += 1;
+            }
+            if i4 == i2 {
+                let i5 = i2;
+                i2 += 1;
+                g.world.party_kinds[i5 as usize] = g.canvas.npc_defs[i3][27];
+            }
+        }
+    }
+    if i2 == 0 {
+        let i6 = i2;
+        i2 += 1;
+        g.world.party_kinds[i6 as usize] = g.canvas.npc_defs[0][27];
+    }
+    for _ in 0..i2 {
+        let ie = crate::shell_random::random_below(g, i2);
+        let ie2 = crate::shell_random::random_below(g, i2);
+        g.world.party_kinds.swap(ie as usize, ie2 as usize);
+    }
+    g.world.party_kind_count = 1; // f90a = 1
+    if i2 > 1 && crate::shell_random::random_below(g, 5) == 0 {
+        g.world.party_kind_count += 1;
+    }
+    if g.world.party_kind_count > 2 {
+        g.world.party_kind_count = 2;
+    }
+    for i9 in 0..g.world.party_kind_count {
+        let i10 = g.world.party_kinds[i9 as usize];
+        let mut i11 = 0i32;
+        for i12 in 0..n {
+            if g.canvas.npc_defs[i12][27] == i10
+                && g.canvas.npc_defs[i12][5].wrapping_sub(3) <= g.canvas.player_state[18]
+            {
+                let i13 = i11;
+                i11 += 1;
+                g.world.party_candidates[i9 as usize][i13 as usize] = i12 as i32;
+            }
+        }
+        if i11 == 0 {
+            let i14 = i11;
+            i11 += 1;
+            g.world.party_candidates[i9 as usize][i14 as usize] = 0;
+        }
+        for _ in 0..i11 {
+            let ie3 = crate::shell_random::random_below(g, i11);
+            let ie4 = crate::shell_random::random_below(g, i11);
+            g.world.party_candidates[i9 as usize].swap(ie3 as usize, ie4 as usize);
+        }
+        let mut i11c = i11;
+        if i11c > 2 {
+            i11c = 2;
+        }
+        g.world.party_candidate_counts[i9 as usize] = i11c; // f93m[i9]
+        let mut i17 = 0i32;
+        for i18 in 0..i11c {
+            i17 = i17.wrapping_add(
+                g.canvas.npc_defs[g.world.party_candidates[i9 as usize][i18 as usize] as usize][5],
+            );
+        }
+        // i19 = ((w[18] * 5) / (i17 / i11c + 1)) + 1, clamped 3..6.
+        let mut i19 = gothic_jvm::java_div(
+            g.canvas.player_state[18].wrapping_mul(5),
+            gothic_jvm::java_div(i17, i11c).unwrap().wrapping_add(1),
+        )
+        .unwrap()
+        .wrapping_add(1);
+        if i19 < 3 {
+            i19 = 3;
+        }
+        if i19 > 6 {
+            i19 = 6;
+        }
+        g.world.party_group_sizes[i9 as usize] = i19; // f92i[i9]
+    }
+}
 
 /// `a.q:()V` — `unload_world` (the ledger name; the batch-7 completion): the
 /// eleven teardown callees over their now-modeled owners — clear_location_banner
@@ -6955,6 +7063,7 @@ mod tests {
             tail: Vec::new(),
             regions: Vec::new(),
             images: Vec::new(),
+            anchors: Vec::new(),
         }
     }
 
@@ -7135,6 +7244,92 @@ mod tests {
                 .iter()
                 .any(|r| r[11] == 4 && (r[3] & 0x10000) == 0),
             "the affix-8 enchant hit spawned the kind-4 flash"
+        );
+    }
+
+    /// THE RANGED EXCHANGE END-TO-END (batch 8 — the projectile sim): an equipped
+    /// class-3 BOW fires through the live weapon profile; the launch arms the
+    /// player's `table_j` row (spending one arrow from the `w[53]` HIGH pool), the
+    /// flight homes tick by tick through `update_projectiles`, and the impact
+    /// lands the damage on the creature, which aggro-backs at its shooter.
+    #[test]
+    fn ranged_bow_shot_flies_through_table_j_and_lands_on_the_creature() {
+        let mut g = game_player_attacks_target();
+        // The msqrt magnitude LUT (`c.B`) — the flight math needs it.
+        g.canvas.magnitude_lut = (0..256)
+            .map(|j| ((j as f64).sqrt() * 16.0).round() as i32)
+            .collect();
+        // The target TWO tiles east (inside the bow range, outside melee).
+        g.canvas.npc_entities[0][4] = 7 * 4096 + 2048;
+        g.canvas.npc_entities[0][0] = pack_lo_hi(7, 5);
+        // A def_e BOW: range 8192, class 3; modest damage columns.
+        let mut we = vec![0i32; 16];
+        we[11] = 6; // n (the damage variance)
+        we[12] = 100; // v (the cooldown base)
+        we[13] = 8192; // k (the range — the launch speed divisor)
+        we[14] = 4; // o (the damage bonus)
+        we[15] = 3; // l (the BOW class)
+        g.canvas.def_e = vec![we];
+        g.canvas.def_g = vec![vec![0i32; 4]];
+        let saved_w = g.canvas.player_state.clone();
+        crate::canvas::alloc_core_arrays(&mut g); // the inventory owner (resets w — restored)
+        g.canvas.player_state = saved_w;
+        g.canvas.inventory[0][0][3] = 0x40; // the Cat0 kind flag (the descriptor resolve)
+        g.canvas.inventory[0][0][4] = 0;
+        g.canvas.inventory[0][0][6] = -1;
+        g.canvas.inventory[0][0][7] = -1;
+        g.canvas.player_state[42] = 0; // the bow equipped
+        g.canvas.player_state[53] = 5 | (7 << 16); // ammo: 5 bolts | 7 ARROWS
+        crate::world::build_table_j(&mut g); // c.n() — the projectile rows (player + 1 npc)
+                                             // Re-run the entity table so the table_j rows join a.d with their col-2 indices.
+        build_entity_table(&mut g);
+
+        let hp0 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        let clock = gothic_jvm::VirtualClock::new(0);
+        // Fire until the swing completes into the LAUNCH (the row goes live).
+        let mut launched = false;
+        for _ in 0..30 {
+            g.canvas.move_intent_walk = true;
+            player_move_tick(&mut g, &clock);
+            if g.canvas.table_j[0][3] & 0x10000 == 0 {
+                launched = true;
+                break;
+            }
+        }
+        assert!(launched, "the bow swing completed into a live table_j row");
+        assert_eq!(
+            (g.canvas.player_state[53] >> 16) as i16 as i32,
+            6,
+            "one ARROW left the w[53] HIGH pool"
+        );
+        assert_eq!(
+            (g.canvas.player_state[53] & 0xFFFF) as i16 as i32,
+            5,
+            "the bolt pool is untouched"
+        );
+        // The flight: tick the projectile sim until the row resolves.
+        let mut flew = 0;
+        for _ in 0..64 {
+            if g.canvas.table_j[0][3] & 0x10000 != 0 {
+                break;
+            }
+            crate::canvas::update_projectiles(&mut g, &clock);
+            flew += 1;
+        }
+        assert!(
+            g.canvas.table_j[0][3] & 0x10000 != 0,
+            "the flight resolved within {flew} ticks"
+        );
+        assert!(
+            flew >= 2,
+            "a two-tile shot takes a real multi-tick flight (flew {flew})"
+        );
+        let hp1 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        assert!(hp1 < hp0, "the arrow landed: {hp0} -> {hp1}");
+        assert_eq!(
+            (g.canvas.npc_entities[0][20] & 0xFFFF) as i16 as i32,
+            0,
+            "the hit creature aggro-backs at the shooter (a.d[0], the player)"
         );
     }
 

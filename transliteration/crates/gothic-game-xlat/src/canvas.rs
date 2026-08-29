@@ -787,7 +787,7 @@ fn world_step(g: &mut Game, clock: &dyn Clock) {
         }
         crate::world::player_move_tick(g, clock); // c.Z()
         update_camera(g); // c.k()
-        update_projectiles(g); // c.x()
+        update_projectiles(g, clock); // c.x()
         update_particles(g); // c.i()
         update_spells(g, clock); // c.p()
     }
@@ -3010,41 +3010,412 @@ pub(crate) fn dispatch_trigger(
     bl2
 }
 
-/// `c.e:()V` (jadx `e()`) — `overworld_random_encounter`. On the OVERWORLD only
-/// (`w[11] == 0`), roll a random wilderness encounter from the tile terrain type; on
-/// any real level map it returns false at the first guard. Ported guard: `if (w[11] !=
-/// 0) return false;`. The overworld body — the `a.N` origin gate, the RNG rolls
-/// (`HG.e`), the terrain-type scan over the `A`/`o`/`I`/`C`/`T`/`l` encounter tables,
-/// and the spawn — is a recorded boundary reached only from the overworld. Returns
-/// whether an encounter was triggered.
+/// `c.T:[I` — the flavor-1 terrain ids (with `c.f163l`); `c.f162C:[I` — the
+/// flavor-2 ids; `c.f164o:[I` — the class-1 encounter terrains; `c.f165I:[I` —
+/// the class-2 terrains (a coin flip upgrades); `c.A:[I` — the SAFE terrains
+/// whose 5×5 neighbourhood suppresses encounters. Verbatim `c.<clinit>` literals.
+pub(crate) const TERRAIN_FLAVOR1_T: [i32; 3] = [2, 3, 4];
+pub(crate) const TERRAIN_FLAVOR2_C: [i32; 1] = [5];
+pub(crate) const TERRAIN_FLAVOR1_L: [i32; 2] = [6, 7];
+pub(crate) const ENCOUNTER_CLASS1_TERRAIN: [i32; 5] = [0, 1, 31, 32, 33];
+pub(crate) const ENCOUNTER_CLASS2_TERRAIN: [i32; 2] = [34, 35];
+pub(crate) const ENCOUNTER_SAFE_TERRAIN: [i32; 14] =
+    [9, 10, 13, 14, 17, 18, 22, 23, 24, 25, 26, 28, 29, 30];
+
+/// `c.e:()Z` (jadx `e()`) — `overworld_random_encounter` (batch 8: the ported
+/// body; the old doc's `()V` was a typo — the ledger row is `c.e:()Z`). On the
+/// OVERWORLD only (`w[11] == 0`), from the level-origin `(1, 2)` gate, a 1-in-10
+/// roll starts a wilderness encounter: the 5×5 neighbourhood suppresses near any
+/// SAFE terrain; the standing tile's terrain byte classifies the encounter
+/// (class 1 / a coin-flipped class 2) and the flavor (2 / 1); the facing maps to
+/// the RETURN direction; `roll_wilderness_party` (`a.m`) builds the party
+/// tables; the party message (text 432 + the per-kind 175-180 names + 433/434)
+/// opens through `show_message_box` (header 314) wired to the travel-confirm
+/// pair 102/101 with `set_dialog_context(class, flavor, return_facing)`. Returns
+/// whether an encounter was offered.
 pub(crate) fn overworld_random_encounter(g: &mut Game) -> bool {
-    if g.canvas.player_state[11] != 0 {
-        return false; // if (w[11] != 0) return false;
+    // if (w[11] != 0 || a.N lo != 1 || a.N hi != 2 || HG.e(10) != 0) return false;
+    let hi = 0xFFFF0000u32 as i32;
+    if g.canvas.player_state[11] != 0
+        || (g.world.level_origin & 0xFFFF) as i16 as i32 != 1
+        || ((g.world.level_origin & hi) >> 16) as i16 as i32 != 2
+        || crate::shell_random::random_below(g, 10) != 0
+    {
+        return false;
     }
-    boundary!(
-        "c.e() overworld random-encounter: the a.N gate + terrain-type encounter tables + spawn (overworld sim)"
-    )
+    let s2 = (g.canvas.player_state[0] & 0xFFFF) as i16 as i32; // tile x
+    let s3 = ((g.canvas.player_state[0] & hi) >> 16) as i16 as i32; // tile y
+                                                                    // i2 = the standing tile's terrain byte (the tile word's HIGH short low byte).
+    let i2 = (((g.world.tile_map[s3 as usize][s2 as usize] & hi) >> 16) as i16 as i32) & 255;
+    // The 5×5 SAFE-terrain suppression scan.
+    for i3 in -2i32..=2 {
+        for i4 in -2i32..=2 {
+            if s2 + i3 >= 0 && s2 + i3 < g.world.dim0 && s3 + i4 >= 0 && s3 + i4 < g.world.dim1 {
+                let t = (((g.world.tile_map[(s3 + i4) as usize][(s2 + i3) as usize] & hi) >> 16)
+                    as i16 as i32)
+                    & 255;
+                for a in ENCOUNTER_SAFE_TERRAIN {
+                    if t == a {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    // The class/flavor classify over the standing terrain.
+    let mut i7 = 0i32;
+    let mut i8 = 0i32;
+    let mut i9 = 4i32;
+    for o in ENCOUNTER_CLASS1_TERRAIN {
+        if i2 == o {
+            i7 = 1;
+        }
+    }
+    if crate::shell_random::random_below(g, 2) == 0 {
+        for c in ENCOUNTER_CLASS2_TERRAIN {
+            if i2 == c {
+                i7 = 2;
+            }
+        }
+    }
+    for c in TERRAIN_FLAVOR2_C {
+        if i2 == c {
+            i8 = 2;
+        }
+    }
+    for t in TERRAIN_FLAVOR1_T {
+        if i2 == t {
+            i8 = 1;
+        }
+    }
+    for l in TERRAIN_FLAVOR1_L {
+        if i2 == l {
+            i8 = 1;
+        }
+    }
+    // The RETURN facing from the walk direction w[30].
+    match g.canvas.player_state[30] {
+        0 => i9 = 2,
+        1 => i9 = 3,
+        2 => i9 = 0,
+        3 => i9 = 1,
+        _ => {}
+    }
+    crate::world::roll_wilderness_party(g); // a.m()
+                                            // The party message: 432 + the per-kind names (175-180) + 433 separators + 434.
+    let mut msg = crate::shell_localization::localized_text(g, 432);
+    for i15 in 0..g.world.party_kind_count {
+        let name_id = match g.world.party_kinds[i15 as usize] {
+            0 => 175,
+            1 => 176,
+            2 => 177,
+            3 => 178,
+            4 => 180,
+            5 => 179,
+            _ => -1,
+        };
+        let name = if name_id >= 0 {
+            crate::shell_localization::localized_text(g, name_id)
+        } else {
+            String::new() // an unmatched kind leaves "" exactly as the Java switch default
+        };
+        msg.push(' ');
+        msg.push_str(&name);
+        msg.push(' ');
+        if i15 + 1 < g.world.party_kind_count {
+            msg.push_str(&crate::shell_localization::localized_text(g, 433));
+        }
+    }
+    msg.push_str(&crate::shell_localization::localized_text(g, 434));
+    set_dialog_context(g, i7, i8, i9); // m110c(i7, i8, i9)
+    let header = crate::shell_localization::localized_text(g, 314);
+    show_message_box(g, &msg, &header, 102, 101); // a(string, m9a(314), 102, 101)
+    true
 }
 
-/// `c.x:()V` — `update_projectiles`. Advance every active homing/projectile row of
-/// `table_j` (`c.j`), skipping the spent (`col3 & 0x10000`) rows. A fresh world builds
-/// `table_j` with every row spent, so nothing advances; the per-projectile body — the
-/// homing move (`a.a` move_entity), the hit/despawn handler (`c.h`), and the
-/// range/geometry reads — is a recorded boundary reached only for a live projectile.
-/// Shape `[]` (the driver).
-fn update_projectiles(g: &mut Game) {
+/// `c.W: [I` — the two 7-col PROJECTILE-KIND rows (0 = the crossbow bolt, 1 = the
+/// arrow): `[color, color, color, color, headOffset?@4, arcHeight@5, arcCurve@6]`.
+/// Cols 0-3/7-10 are the two renderers' line colors; col 4 feeds the arrowhead
+/// lead, col 5 the launch arc height (`j[8]`), col 6 the per-tick arc curvature.
+/// Verbatim from the recovered `c.<clinit>` literal.
+pub(crate) const PROJECTILE_KINDS: [i32; 14] = [
+    9133598, 0, 11908783, 4474695, 2048, 4096, 256, 9133598, 0, 4474695, 11908783, 1024, 4096, 128,
+];
+
+/// `c.a:([I[IIIII)V` — `launch_projectile`: arm the shooter's own `table_j` row
+/// (`j[shooter.col2 lo]` — every potential shooter owns the row at its `a.d`
+/// index) toward `target`: the tile/position/origin triple, the shooter|target
+/// id pack (`[11]`), the damage in `[12]` HIGH, the flight-tick pair `[13]`
+/// (`10·sqrt(dist²)/(range+1) + 1`, clamped to 10 on a >±32767 axis), the
+/// kind's arc height (`[8]`, `projectile_kinds` col 5 both halves), the
+/// kind|effects pack (`[14]`), the spent-flag clear, and the grid link
+/// (`a.a(j[s2])`). A PLAYER shooter then decrements the matching `w[53]` ammo
+/// pool half (bolts LOW for class 2, arrows HIGH for class 3) via the equipped
+/// weapon's class. R8: `wrapping_*`, [`java_div`] (`range + 1 >= 1` on every
+/// live path — a -1 range would throw exactly as retail), the `as i16` narrows.
+pub(crate) fn launch_projectile(
+    g: &mut Game,
+    attacker: &[i32],
+    target: &[i32],
+    i2: i32,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+) {
+    let s2 = (attacker[2] & 0xFFFF) as i16 as i32; // the shooter's a.d index = its j slot
+    let hi = 0xFFFF0000u32 as i32;
+    {
+        let j = &mut g.canvas.table_j[s2 as usize];
+        j[0] = attacker[0];
+        j[4] = attacker[4];
+        j[5] = attacker[5];
+        j[6] = attacker[4];
+        j[7] = attacker[5];
+        j[9] = attacker[4];
+        j[10] = attacker[5];
+        j[11] = (((attacker[2] & 0xFFFF) as i16 as i32) & 0xFFFF)
+            | (((target[2] & 0xFFFF) as i16 as i32).wrapping_shl(16) & hi);
+        j[12] = (i4 as i16 as i32).wrapping_shl(16) & hi; // 0 | (damage << 16)
+    }
+    let i6 = attacker[4].wrapping_sub(target[4]);
+    let i7 = attacker[5].wrapping_sub(target[5]);
+    // if (i6 > 32767 || i6 < -32768 || i7 > 32767 || i7 < -32768) — the retail
+    // four-compare short-overflow guard, rendered through contains (clippy).
+    let ticks = if !(-32768..=32767).contains(&i6) || !(-32768..=32767).contains(&i7) {
+        10
+    } else {
+        let d = crate::world::msqrt(g, i6.wrapping_mul(i6).wrapping_add(i7.wrapping_mul(i7)));
+        gothic_jvm::java_div(10i32.wrapping_mul(d), i2.wrapping_add(1))
+            .unwrap()
+            .wrapping_add(1)
+    };
+    let w5 = PROJECTILE_KINDS[(i3.wrapping_mul(7).wrapping_add(5)) as usize];
+    {
+        let j = &mut g.canvas.table_j[s2 as usize];
+        j[13] = ((ticks as i16 as i32) & 0xFFFF) | ((ticks as i16 as i32).wrapping_shl(16) & hi);
+        j[8] = ((w5 as i16 as i32) & 0xFFFF) | ((w5 as i16 as i32).wrapping_shl(16) & hi);
+        j[14] = ((i3 as i16 as i32) & 0xFFFF) | ((i5 as i16 as i32).wrapping_shl(16) & hi);
+        j[3] &= !0x10000; // go live
+    }
+    crate::world::link_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableJ,
+            row: s2 as usize,
+        },
+    ); // a.a(j[s2])
+       // The player ammo decrement: l(a()) — the equipped weapon's class picks the pool.
+    if (attacker[3] & 16) != 0 {
+        let weapon = crate::npc::equipped_weapon(g);
+        let il = crate::npc::weapon_class(g, weapon.as_deref());
+        if il == 2 {
+            let i8 = ((g.canvas.player_state[53] & 0xFFFF) as i16 as i32).wrapping_sub(1);
+            g.canvas.player_state[53] &= hi;
+            g.canvas.player_state[53] |= (i8 as i16 as i32) & 0xFFFF;
+        } else if il == 3 {
+            let i9 = (((g.canvas.player_state[53] & hi) >> 16) as i16 as i32).wrapping_sub(1);
+            g.canvas.player_state[53] &= 0xFFFF;
+            g.canvas.player_state[53] |= (i9 as i16 as i32).wrapping_shl(16) & hi;
+        }
+    }
+}
+
+/// `c.h:([II)V` — `projectile_impact` (private `h`): resolve a projectile row
+/// that finished its flight (`i2` = the hit entity's running index, `-1` for a
+/// wall/expiry miss). The miss plays sound 21; a player shooter plays 20 (a
+/// carrying hit) or 21, and a projectile hitting the PLAYER plays 22. A hit
+/// creature aggro-backs (col20 lo = the shooter id, the shooter's combat tile
+/// as its waypoint, col26 = 10, and — for a def-0x80 pack creature — the
+/// `aggro_pack(true)` alarm). The impact then snaps the projectile to the hit
+/// entity's bbox center (preserving the in-flight offset), applies the `[12]`-HIGH
+/// damage through [`crate::npc::apply_hp_damage`] (shooter credited), refreshes
+/// the player shooter's target plate (`c.d(ae)`), computes the arrow-stick
+/// residue on `[8]` (kept when the hit landed or the damage was zero), flags the
+/// row spent, and unlinks it (`a.b`). R8 verbatim narrows; the `G` snap scratch
+/// is a call-scoped local (D6).
+fn projectile_impact(g: &mut Game, ji: usize, i2: i32, clock: &dyn Clock) {
+    let hi = 0xFFFF0000u32 as i32;
+    let row = g.canvas.table_j[ji].clone();
+    let shooter_idx = (row[11] & 0xFFFF) as i16 as i32; // (short)(iArr[11] & 0xFFFF)
+    let shooter_ref = g.world.entities[shooter_idx as usize];
+    let shooter = crate::world::entity_row(g, shooter_ref).clone(); // iArr2 = a.d[..]
+    let dmg = ((row[12] & hi) >> 16) as i16 as i32;
+    let mut hit_flags = false;
+    if i2 == -1 {
+        crate::shell_sound::request_sound(g, 21, clock); // HG.m(21)
+    } else {
+        let hit_ref = g.world.entities[i2 as usize];
+        let hit = crate::world::entity_row(g, hit_ref).clone();
+        if (shooter[3] & 16) != 0 {
+            if dmg > 0 {
+                crate::shell_sound::request_sound(g, 20, clock);
+            } else {
+                crate::shell_sound::request_sound(g, 21, clock);
+            }
+        } else if (hit[3] & 16) != 0 && dmg > 0 {
+            crate::shell_sound::request_sound(g, 22, clock);
+        }
+        // The hit-creature aggro-back (free or stale link only).
+        if (hit[3] & 32) != 0
+            && ((hit[20] & 0xFFFF) as i16 as i32 == -1 || ((hit[26] & 0xFFFF) as i16 as i32) < 3)
+        {
+            let s2 = (shooter[2] & 0xFFFF) as i16 as i32;
+            let tile = crate::world::entity_combat_tile(g, &shooter);
+            {
+                let t = crate::world::entity_row_mut(g, hit_ref);
+                t[20] &= hi;
+                t[20] |= s2 & 0xFFFF;
+                t[22] = tile; // b(iArr2)
+                t[26] = 10;
+            }
+            if (g.canvas.npc_defs[crate::world::entity_row(g, hit_ref)[11] as usize][13] & 128) != 0
+            {
+                let q_idx = ((crate::world::entity_row(g, hit_ref)[2] & hi) >> 16) as i16 as i32;
+                crate::npc::aggro_pack(g, q_idx, true); // m83a(.., true)
+            }
+        }
+        hit_flags = (crate::world::entity_row(g, hit_ref)[3] & (16 | 32)) != 0;
+    }
+    // The impact snap + the damage apply (only a player/creature hit).
+    let mut za = false;
+    if i2 != -1 && hit_flags {
+        let hit_ref = g.world.entities[i2 as usize];
+        let hit = crate::world::entity_row(g, hit_ref).clone();
+        let gsnap = crate::world::bbox_center(g, &hit); // a.b(iArr6, G) — D6 local
+        let dx = row[4].wrapping_sub(row[6]);
+        let dy = row[5].wrapping_sub(row[7]);
+        {
+            let j = &mut g.canvas.table_j[ji];
+            j[6] = gsnap[0];
+            j[7] = gsnap[1];
+            j[4] = j[6].wrapping_add(dx);
+            j[5] = j[7].wrapping_add(dy);
+        }
+        za = crate::npc::apply_hp_damage(g, dmg, hit_ref, &shooter); // a(dmg, hit, shooter)
+    }
+    if (shooter[3] & 16) != 0 {
+        let ae = g.canvas.combat_target;
+        crate::world::set_target_plate(g, ae); // m63d(ae)
+    }
+    // The arrow-stick residue: i5 = [8] lo - [8] hi; kept on a landed hit or zero damage.
+    let j8 = g.canvas.table_j[ji][8];
+    let i5 = ((j8 & 0xFFFF) as i16 as i32).wrapping_sub(((j8 & hi) >> 16) as i16 as i32);
+    if za || dmg == 0 {
+        g.canvas.table_j[ji][8] = (i5 as i16 as i32) & 0xFFFF; // | 0 — the HIGH half clears
+    }
+    g.canvas.table_j[ji][3] |= 0x10000; // spent
+    crate::world::unlink_entity(
+        g,
+        crate::game::EntityRef {
+            src: crate::game::EntitySource::TableJ,
+            row: ji,
+        },
+    ); // a.m34b(iArr)
+}
+
+/// `c.x:()V` — `update_projectiles`. Advance every live homing row of `table_j`
+/// (`c.j`, the spent `col3 & 0x10000` rows skip): tick the flight counter
+/// (`[13]` low) — zero resolves the impact at the tracked target
+/// ([`projectile_impact`]); otherwise HOME on the target's live position (the
+/// interpolation `origin→target` by `remaining/total`), raycast the step
+/// ([`crate::world::los_clear`], mask 4144) and either advance (the arrowhead
+/// lead `kinds[·][4]/dist`, the arc-height update `[8]` HIGH via
+/// `kinds[·][6]·(remaining - total/2)`, the unlink/relink at the new tile) or
+/// impact at the wall (-1) / the blocking entity. A zero remaining distance
+/// (`msqrt == 0`) just flags the row spent + unlinks. R8: `wrapping_*`,
+/// [`java_div`] on the interpolation quotients, the `as i16` narrows.
+pub(crate) fn update_projectiles(g: &mut Game, clock: &dyn Clock) {
+    let hi = 0xFFFF0000u32 as i32;
     for i in 0..g.canvas.table_j.len() {
         if g.canvas.table_j[i][3] & 0x10000 != 0 {
             continue;
         }
-        update_projectile_row(g, i);
+        let row = g.canvas.table_j[i].clone();
+        let s2 = (row[14] & 0xFFFF) as i16 as i32; // the kind
+        let tgt_idx = ((row[11] & hi) >> 16) as i16 as i32;
+        let tgt = crate::world::entity_row(g, g.world.entities[tgt_idx as usize]).clone();
+        let s3 = ((row[13] & hi) >> 16) as i16 as i32; // the total ticks
+        let i3 = ((row[13] & 0xFFFF) as i16 as i32).wrapping_sub(1); // remaining - 1
+        if i3 == 0 {
+            projectile_impact(g, i, tgt_idx, clock); // h(j[i], target)
+            continue;
+        }
+        {
+            let j = &mut g.canvas.table_j[i];
+            j[13] &= hi;
+            j[13] |= (i3 as i16 as i32) & 0xFFFF;
+        }
+        let i4 = row[9].wrapping_sub(tgt[4]);
+        let i5 = row[10].wrapping_sub(tgt[5]);
+        let dist = crate::world::msqrt(g, i4.wrapping_mul(i4).wrapping_add(i5.wrapping_mul(i5)));
+        if dist == 0 {
+            g.canvas.table_j[i][3] |= 0x10000;
+            crate::world::unlink_entity(
+                g,
+                crate::game::EntityRef {
+                    src: crate::game::EntitySource::TableJ,
+                    row: i,
+                },
+            );
+            continue;
+        }
+        let i6 = row[6];
+        let i7 = row[7];
+        let new6 = gothic_jvm::java_div(i4.wrapping_mul(i3), s3)
+            .unwrap()
+            .wrapping_add(tgt[4]);
+        let new7 = gothic_jvm::java_div(i5.wrapping_mul(i3), s3)
+            .unwrap()
+            .wrapping_add(tgt[5]);
+        {
+            let j = &mut g.canvas.table_j[i];
+            j[6] = new6;
+            j[7] = new7;
+        }
+        let mut scratch = [0i32; 2]; // f205g — a call-scoped local (D6)
+        let ia = crate::world::los_clear(g, i6, i7, new6, new7, 4144, &mut scratch, true);
+        if ia == -2 || ia == (row[11] & 0xFFFF) as i16 as i32 {
+            let lead = PROJECTILE_KINDS[(s2.wrapping_mul(7).wrapping_add(4)) as usize];
+            let curve = PROJECTILE_KINDS[(s2.wrapping_mul(7).wrapping_add(6)) as usize];
+            let s4 = ((g.canvas.table_j[i][8] & hi) >> 16) as i16 as i32;
+            {
+                let j = &mut g.canvas.table_j[i];
+                j[4] =
+                    j[6].wrapping_add(gothic_jvm::java_div(i4.wrapping_mul(lead), dist).unwrap());
+                j[5] =
+                    j[7].wrapping_add(gothic_jvm::java_div(i5.wrapping_mul(lead), dist).unwrap());
+                // [8] = s4lo | ((short)(s4 + curve*(i3 - (s3 >> 1)))) << 16
+                let arc = (s4.wrapping_add(curve.wrapping_mul(i3.wrapping_sub(s3 >> 1))) as i16
+                    as i32)
+                    .wrapping_shl(16)
+                    & hi;
+                j[8] = ((s4 as i16 as i32) & 0xFFFF) | arc;
+            }
+            crate::world::unlink_entity(
+                g,
+                crate::game::EntityRef {
+                    src: crate::game::EntitySource::TableJ,
+                    row: i,
+                },
+            ); // a.m34b
+            {
+                let j = &mut g.canvas.table_j[i];
+                j[0] = (((j[4] >> 12) as i16 as i32) & 0xFFFF)
+                    | (((j[5] >> 12) as i16 as i32).wrapping_shl(16) & hi);
+            }
+            crate::world::link_entity(
+                g,
+                crate::game::EntityRef {
+                    src: crate::game::EntitySource::TableJ,
+                    row: i,
+                },
+            ); // a.a
+        } else if ia == -1 {
+            projectile_impact(g, i, -1, clock); // the wall
+        } else {
+            projectile_impact(g, i, ia, clock); // the blocking entity
+        }
     }
-}
-
-fn update_projectile_row(_g: &mut Game, _i: usize) -> ! {
-    boundary!(
-        "c.x projectile body: the homing move + c.h hit/despawn over the unmodeled projectile tables (a later increment)"
-    )
 }
 
 /// `c.i:()V` — `update_particles`. Tick every active particle row of `table_o`
@@ -3180,8 +3551,8 @@ fn step_levelup_effect(g: &mut Game, i: usize) {
 
 /// `c.a:([I)V` (jadx `m125a`) — `step_ring_effect` (kind 14): the entity
 /// follow, then the height (`col6`): 8192, or a MODEL target's Mascot frame
-/// anchor (`-(m96a(row, true)[1] << 12) / a.i` — the unmodeled `c.a:([IZ)[S`
-/// walk, a recorded boundary reached only for a model-entity ring).
+/// anchor (`-(m96a(row, true)[1] << 12) / a.i` — live since batch 8; a null
+/// anchor NPEs in retail, the `.expect` is the faithful panic).
 fn step_ring_effect(g: &mut Game, i: usize) {
     let r = g.canvas.table_o[i][12];
     if r != -1 {
@@ -3191,9 +3562,9 @@ fn step_ring_effect(g: &mut Game, i: usize) {
         g.canvas.table_o[i][4] = p[0];
         g.canvas.table_o[i][5] = s1.wrapping_add(1);
         let h = if (target[3] & 4) != 0 {
-            boundary!(
-                "step_ring_effect on a MODEL target: the Mascot frame anchor c.a:([IZ)[S (m96a) is unmodeled"
-            )
+            let a = crate::model::mascot_frame_anchor(g, &target, true)
+                .expect("m96a on a flag-4 model row (retail NPEs on null)");
+            gothic_jvm::java_div(-((a[1] as i32).wrapping_shl(12)), g.world.tile_w).unwrap()
         } else {
             8192
         };
@@ -3326,15 +3697,15 @@ pub(crate) fn spawn_falling_effect(g: &mut Game, x: i32, y: i32) {
 }
 
 /// `c.d:(III)V` — `spawn_rising_effect` (kind 11; the wobbling sprite-178
-/// riser): the height starts at 8192 or a MODEL target's Mascot anchor (the
-/// unmodeled `m96a` walk — a recorded boundary for a model-entity target).
+/// riser): the height starts at 8192 or a MODEL target's Mascot anchor
+/// (`-(m96a(row, true)[1] << 12) / a.i` — live since batch 8).
 pub(crate) fn spawn_rising_effect(g: &mut Game, x: i32, y: i32, r: i32) {
     let h = if r != -1 {
         let target = crate::world::entity_row(g, g.world.entities[r as usize]).clone();
         if (target[3] & 4) != 0 {
-            boundary!(
-                "spawn_rising_effect on a MODEL target: the Mascot frame anchor c.a:([IZ)[S (m96a) is unmodeled"
-            )
+            let a = crate::model::mascot_frame_anchor(g, &target, true)
+                .expect("m96a on a flag-4 model row (retail NPEs on null)");
+            gothic_jvm::java_div(-((a[1] as i32).wrapping_shl(12)), g.world.tile_w).unwrap()
         } else {
             8192
         }
@@ -4653,23 +5024,115 @@ mod tests {
     }
 
     #[test]
+    fn overworld_encounter_rolls_a_party_and_opens_the_confirm_box() {
+        // Batch 8 (the overworld sim): on the overworld origin (1,2), standing on
+        // a class-1 encounter terrain with no SAFE tile in the 5x5 window, the
+        // 1-in-10 roll offers a wilderness encounter: the party tables roll, the
+        // dialog context stores (class, flavor, RETURN facing), and the message
+        // box opens wired to the travel-confirm pair 102/101.
+        fn setup(seed: i64) -> Game {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.shell.rng = crate::jrandom::JavaRandom::with_seed(seed);
+            g.canvas.player_state = vec![0i32; 56];
+            g.canvas.player_state[0] = 5 | (5 << 16); // tile (5,5)
+            g.canvas.player_state[18] = 1; // level 1
+            g.canvas.player_state[30] = 0; // facing 0 -> RETURN 2
+            g.world.level_origin = 1 | (2 << 16); // a.N: the overworld origin gate
+            g.world.dim0 = 12;
+            g.world.dim1 = 12;
+            // Terrain byte 0 (class 1) everywhere: tile word HIGH short = 0.
+            g.world.tile_map = vec![vec![0i32; 12]; 12];
+            let mut def = vec![0i32; 30];
+            def[5] = 1; // level requirement: eligible at level 1
+            def[27] = 0; // type 0 -> the 175 name
+            g.canvas.npc_defs = vec![def];
+            g.canvas.screen_width = 176;
+            g.canvas.screen_height = 208;
+            g.canvas.sprite_meta = vec![0i16; 1700];
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g
+        }
+        for seed in 0..64i64 {
+            let mut g = setup(seed);
+            if overworld_random_encounter(&mut g) {
+                assert!(g.world.party_kind_count >= 1, "the party rolled");
+                assert_eq!(g.canvas.dialog_resume_slot, 1, "class 1 (terrain 0)");
+                assert_eq!(g.canvas.dialog_resume_r, 0, "no flavor for terrain 0");
+                assert_eq!(g.canvas.dialog_resume_ag, 2, "facing 0 returns south (2)");
+                assert!(g.canvas.in_message_box, "the confirm box opened");
+                assert_eq!(
+                    g.canvas.soft_key_left_action, 102,
+                    "wired to travel-confirm OK"
+                );
+                assert_eq!(g.canvas.soft_key_right_action, 101, "and Cancel");
+                return;
+            }
+            // A failed roll must leave no party/box side effects.
+            assert!(!g.canvas.in_message_box);
+        }
+        panic!("no seed in 0..64 passed the 1-in-10 encounter roll");
+    }
+
+    #[test]
+    fn overworld_encounter_is_suppressed_near_safe_terrain() {
+        // R3 control: a SAFE terrain (9) inside the 5x5 window suppresses the
+        // encounter for EVERY seed that would otherwise roll one.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[0] = 5 | (5 << 16);
+        g.world.level_origin = 1 | (2 << 16);
+        g.world.dim0 = 12;
+        g.world.dim1 = 12;
+        g.world.tile_map = vec![vec![0i32; 12]; 12];
+        g.world.tile_map[6][6] = 9 << 16; // a SAFE terrain two tiles away
+        for seed in 0..64i64 {
+            g.shell.rng = crate::jrandom::JavaRandom::with_seed(seed);
+            assert!(
+                !overworld_random_encounter(&mut g),
+                "seed {seed}: the safe zone must suppress"
+            );
+        }
+    }
+
+    #[test]
     fn update_projectiles_skips_spent_rows() {
         let mut g = Game::default();
         class_init_all(&mut g);
         let mut r = vec![0i32; 15];
         r[3] = 0x10000; // spent
         g.canvas.table_j = vec![r];
-        update_projectiles(&mut g); // no panic
+        update_projectiles(&mut g, &VirtualClock::new(0)); // no panic, no row touched
+        assert_eq!(g.canvas.table_j[0][13], 0, "a spent row never ticks");
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn update_projectiles_reaches_the_body_for_a_live_projectile() {
-        // R3 control: an active (`col3 & 0x10000 == 0`) row reaches the boundary.
+    fn update_projectiles_expires_a_live_row_into_the_impact() {
+        // R3 control (batch 8 — the ported body): a live row with ONE remaining
+        // flight tick resolves the impact at its tracked target: the row goes
+        // spent and the [8]-HIGH arc residue clears (the zero-damage keep path).
         let mut g = Game::default();
         class_init_all(&mut g);
-        g.canvas.table_j = vec![vec![0i32; 15]];
-        update_projectiles(&mut g);
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[3] = 0x10;
+        g.canvas.combat_target = -1; // ae: no live plate target (m63d(-1) clears)
+        g.world.entities = vec![crate::world::PLAYER, crate::world::PLAYER];
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+        let mut r = vec![0i32; 15];
+        r[3] = 2; // live (linked)
+        r[11] = 0; // shooter/target both a.d[0]: pack(0, 0) (a harness self-shot)
+        r[13] = 1 | (10 << 16); // ONE remaining tick of 10
+        g.canvas.table_j = vec![r];
+        update_projectiles(&mut g, &VirtualClock::new(0));
+        assert_ne!(
+            g.canvas.table_j[0][3] & 0x10000,
+            0,
+            "the row resolved spent"
+        );
     }
 
     #[test]

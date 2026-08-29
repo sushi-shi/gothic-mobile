@@ -1349,14 +1349,17 @@ fn hud_target_marker(g: &mut Game, gfx: &mut Graphics) {
     let a_i = g.world.tile_w; // a.i
     let v = g.canvas.pick_object_style; // V — the sprite-137 frame index
     if (row[3] & 4) != 0 {
-        // The Mascot-animation anchor branch (jadx):
-        //   n = m96a(nArray, true)[1] - 5;
-        //   a((nArray[4]*a.i>>12) - q, (nArray[5]*a.i>>12) - c + n, 137, V, graphics);
-        // The anchor `c.a:([IZ)[S` (`m96a`) walks the unmodeled Mascot frame tables
-        // (`a[n][n2][n3][n4][...]`). No probe target carries `0x4`
-        // ([`pick_object_at_tile`] stamps only the object/creature/door flag set), so
-        // this branch is UNREACHED — a documented no-op (the D47/D50 pattern) rather
-        // than a mispaint. A later increment lands the Mascot anchor and draws it.
+        // The Mascot-animation anchor branch (live since batch 8):
+        //   a((nArray[4]*a.i>>12) - q, ((nArray[5]*a.i>>12) - c) + (m96a(nArray, true)[1] - 5),
+        //     137, V, graphics);
+        let anchor = crate::model::mascot_frame_anchor(g, &row, true)
+            .expect("m96a on a flag-4 model row (retail NPEs on null)");
+        let a_i = g.world.tile_w;
+        let x = ishr(row[4].wrapping_mul(a_i), 12).wrapping_sub(g.canvas.camera_x);
+        let y = ishr(row[5].wrapping_mul(a_i), 12)
+            .wrapping_sub(g.canvas.camera_y)
+            .wrapping_add((anchor[1] as i32).wrapping_sub(5));
+        draw_sprite_frame(g, gfx, x, y, 137, v);
         return;
     }
     // a.a(nArray, E): project to [x, y, z]; n2 = E[0]*a.i>>12, n3 = (E[1]-E[2])*a.i>>12.

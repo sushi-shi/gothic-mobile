@@ -7624,9 +7624,143 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.X:()V");
     }
 
-    /** {@code c.e:()Z} — {@code overworld_random_encounter}. NOT YET RECOVERED. */
+    /** {@code c.T:[I} — {@code terrain_flavor1_t}: FLAVOR-1 overworld terrains (with {@code terrain_flavor1_l}). */
+    public static int[] terrain_flavor1_t = {2, 3, 4};
+
+    /** {@code c.C:[I} — {@code terrain_flavor2_c}: the FLAVOR-2 overworld terrain. */
+    public static int[] terrain_flavor2_c = {5};
+
+    /** {@code c.l:[I} — {@code terrain_flavor1_l}: FLAVOR-1 overworld terrains. */
+    public static int[] terrain_flavor1_l = {6, 7};
+
+    /** {@code c.o:[I} — {@code encounter_class1_terrain}: terrains offering a CLASS-1 encounter. */
+    public static int[] encounter_class1_terrain = {0, 1, 31, 32, 33};
+
+    /** {@code c.I:[I} — {@code encounter_class2_terrain}: terrains a coin flip upgrades to CLASS 2. */
+    public static int[] encounter_class2_terrain = {34, 35};
+
+    /** {@code c.A:[I} — {@code encounter_safe_terrain}: terrains whose 5x5 window suppresses encounters. */
+    public static int[] encounter_safe_terrain = {9, 10, 13, 14, 17, 18, 22, 23, 24, 25, 26, 28, 29, 30};
+
+    /**
+     * {@code c.e:()Z} — {@code overworld_random_encounter}: on the overworld
+     * origin {@code (1, 2)}, a 1-in-10 roll offers a wilderness encounter unless
+     * a SAFE terrain sits in the 5x5 window; the standing terrain classifies the
+     * encounter class/flavor, the walk direction maps to the RETURN facing,
+     * {@code World.roll_wilderness_party()} builds the party, and the party
+     * message opens through {@code show_message_box} wired to the travel-confirm
+     * pair 102/101 with the dialog context set.
+     */
     public static boolean overworld_random_encounter() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:()Z");
+        if (player_state[11] != 0
+                || (short) (World.level_origin_id & 0xFFFF) != 1
+                || (short) ((World.level_origin_id & 0xFFFF0000) >> 16) != 2
+                || GameShell.random_below(10) != 0) {
+            return false;
+        }
+        short tx = (short) (player_state[0] & 0xFFFF);
+        short ty = (short) ((player_state[0] & 0xFFFF0000) >> 16);
+        int terrain = ((short) ((World.tile_map[ty][tx] & 0xFFFF0000) >> 16)) & 0xFF;
+        for (int dx = -2; dx <= 2; ++dx) {
+            for (int dy = -2; dy <= 2; ++dy) {
+                if (tx + dx >= 0
+                        && tx + dx < World.tile_grid_width
+                        && ty + dy >= 0
+                        && ty + dy < World.tile_grid_height) {
+                    int near = ((short) ((World.tile_map[ty + dy][tx + dx] & 0xFFFF0000) >> 16)) & 0xFF;
+                    for (int i = 0; i < encounter_safe_terrain.length; ++i) {
+                        if (near == encounter_safe_terrain[i]) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        int clazz = 0;
+        int flavor = 0;
+        int back = 4;
+        for (int i = 0; i < encounter_class1_terrain.length; ++i) {
+            if (terrain == encounter_class1_terrain[i]) {
+                clazz = 1;
+            }
+        }
+        if (GameShell.random_below(2) == 0) {
+            for (int i = 0; i < encounter_class2_terrain.length; ++i) {
+                if (terrain == encounter_class2_terrain[i]) {
+                    clazz = 2;
+                }
+            }
+        }
+        for (int i = 0; i < terrain_flavor2_c.length; ++i) {
+            if (terrain == terrain_flavor2_c[i]) {
+                flavor = 2;
+            }
+        }
+        for (int i = 0; i < terrain_flavor1_t.length; ++i) {
+            if (terrain == terrain_flavor1_t[i]) {
+                flavor = 1;
+            }
+        }
+        for (int i = 0; i < terrain_flavor1_l.length; ++i) {
+            if (terrain == terrain_flavor1_l[i]) {
+                flavor = 1;
+            }
+        }
+        switch (player_state[30]) {
+            case 0: {
+                back = 2;
+                break;
+            }
+            case 1: {
+                back = 3;
+                break;
+            }
+            case 2: {
+                back = 0;
+                break;
+            }
+            case 3: {
+                back = 1;
+            }
+        }
+        World.roll_wilderness_party();
+        String message = GameShell.localized_text(432);
+        for (int k = 0; k < World.party_kind_count; ++k) {
+            String name = "";
+            switch (World.party_kinds[k]) {
+                case 0: {
+                    name = GameShell.localized_text(175);
+                    break;
+                }
+                case 1: {
+                    name = GameShell.localized_text(176);
+                    break;
+                }
+                case 2: {
+                    name = GameShell.localized_text(177);
+                    break;
+                }
+                case 3: {
+                    name = GameShell.localized_text(178);
+                    break;
+                }
+                case 4: {
+                    name = GameShell.localized_text(180);
+                    break;
+                }
+                case 5: {
+                    name = GameShell.localized_text(179);
+                }
+            }
+            message = message + " " + name + " ";
+            if (k + 1 < World.party_kind_count) {
+                message = message + GameShell.localized_text(433);
+            }
+        }
+        String body = message + GameShell.localized_text(434);
+        set_dialog_context(clazz, flavor, back);
+        show_message_box(body, GameShell.localized_text(314), 102, 101);
+        return true;
     }
 
     /** {@code c.k:()V} — {@code update_camera}. NOT YET RECOVERED. */
@@ -7636,7 +7770,54 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.x:()V} — {@code update_projectiles}. NOT YET RECOVERED. */
     public static void update_projectiles() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.x:()V");
+        for (int i = 0; i < table_j.length; ++i) {
+            if ((table_j[i][3] & 0x10000) != 0) {
+                continue;
+            }
+            short kind = (short) (table_j[i][14] & 0xFFFF);
+            int[] target = World.entities[(short) ((table_j[i][11] & 0xFFFF0000) >> 16)];
+            short total = (short) ((table_j[i][13] & 0xFFFF0000) >> 16);
+            int remaining = ((short) (table_j[i][13] & 0xFFFF)) - 1;
+            if (remaining == 0) {
+                projectile_impact(table_j[i], (short) ((table_j[i][11] & 0xFFFF0000) >> 16));
+                continue;
+            }
+            int[] tick = table_j[i];
+            tick[13] = tick[13] & 0xFFFF0000;
+            int[] tick2 = table_j[i];
+            tick2[13] = tick2[13] | ((short) remaining) & 0xFFFF;
+            int dx = table_j[i][9] - target[4];
+            int dy = table_j[i][10] - target[5];
+            int dist = msqrt(dx * dx + dy * dy);
+            if (dist == 0) {
+                int[] spent = table_j[i];
+                spent[3] = spent[3] | 0x10000;
+                World.unlink_entity(table_j[i]);
+                continue;
+            }
+            int fromX = table_j[i][6];
+            int fromY = table_j[i][7];
+            table_j[i][6] = dx * remaining / total + target[4];
+            table_j[i][7] = dy * remaining / total + target[5];
+            int blocked = World.los_clear(
+                    fromX, fromY, table_j[i][6], table_j[i][7], 4144, projectile_los_scratch, true);
+            if (blocked == -2 || blocked == (short) (table_j[i][11] & 0xFFFF)) {
+                table_j[i][4] = table_j[i][6] + dx * projectile_kinds[kind * 7 + 4] / dist;
+                table_j[i][5] = table_j[i][7] + dy * projectile_kinds[kind * 7 + 4] / dist;
+                short arc = (short) ((table_j[i][8] & 0xFFFF0000) >> 16);
+                table_j[i][8] = arc & 0xFFFF
+                        | ((short) (arc + projectile_kinds[kind * 7 + 6] * (remaining - (total >> 1))))
+                                << 16 & 0xFFFF0000;
+                World.unlink_entity(table_j[i]);
+                table_j[i][0] = ((short) (table_j[i][4] >> 12)) & 0xFFFF
+                        | ((short) (table_j[i][5] >> 12)) << 16 & 0xFFFF0000;
+                World.link_entity(table_j[i]);
+            } else if (blocked == -1) {
+                projectile_impact(table_j[i], -1);
+            } else {
+                projectile_impact(table_j[i], blocked);
+            }
+        }
     }
 
     /**
@@ -8347,15 +8528,198 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return weapon_stat_scratch;
     }
 
-    /** {@code c.a:(IZ)V} — {@code aggro_pack} (behavioral name, low). NOT YET RECOVERED. */
-    public static void aggro_pack(int group, boolean alarm) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IZ)V");
+    /**
+     * {@code c.a:(IZ)V} — {@code aggro_pack}: alert the pack around creature
+     * {@code index}. The alert box is the creature's position ± twice its def
+     * col-11 radius (world units) per side; every live, non-friendly creature in
+     * it whose story def-type is not hostile-suppressed and whose def id OR
+     * faction matches joins in. With {@code alarm} the CALLER's re-eval timer
+     * resets (col 26 = 10, re-stamped per member); without it the member's attack
+     * range (col 29) is TEMPORARILY overridden — consumed by the
+     * {@code flee_reposition} retarget through the one aliased row — and restored
+     * after. A member whose target differs gets the alerted flag (0x8000), the
+     * caller's target id, and a {@code flee_reposition} toward it.
+     */
+    public static void aggro_pack(int index, boolean alarm) {
+        int[] desc = entity_descriptor(npc_entities[index]);
+        int x = npc_entities[index][4];
+        int y = npc_entities[index][5];
+        int range = desc[11] * 4096;
+        short target = (short) (npc_entities[index][20] & 0xFFFF);
+        range <<= 1;
+        World.scratch_a[0] = x - range;
+        World.scratch_a[2] = x + range;
+        World.scratch_a[1] = y - range;
+        World.scratch_a[3] = y + range;
+        int override = (range >> 1) - 2048;
+        int member = World.scan_entities(World.scratch_a, 32);
+        while (member != -1) {
+            if ((World.entities[member][3] & 0x10000) == 0
+                    && (World.entities[member][13] & 2) == 0) {
+                int[] member_desc = entity_descriptor(World.entities[member]);
+                if (!entity_def_type_is_hostile(
+                                (short) ((World.entities[member][2] & 0xFFFF0000) >> 16))
+                        && (World.entities[member][11] == npc_entities[index][11]
+                                || member_desc[1] == desc[1])) {
+                    int saved = World.entities[member][29];
+                    if (alarm) {
+                        npc_entities[index][26] = 10;
+                    } else {
+                        World.entities[member][29] = override;
+                    }
+                    if ((short) (World.entities[member][20] & 0xFFFF) != target) {
+                        int[] alerted = World.entities[member];
+                        alerted[13] = alerted[13] | 0x8000;
+                        int[] retarget = World.entities[member];
+                        retarget[20] = retarget[20] & 0xFFFF0000;
+                        int[] retarget2 = World.entities[member];
+                        retarget2[20] = retarget2[20] | (target & 0xFFFF);
+                        flee_reposition((short) ((World.entities[member][2] & 0xFFFF0000) >> 16));
+                    }
+                    World.entities[member][29] = saved;
+                }
+            }
+            member = (short) ((World.entities[member][1] & 0xFFFF0000) >> 16);
+        }
     }
 
-    /** {@code c.a:([I[IIIII)V} — the projectile launch (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.W:[I} — {@code projectile_kinds}: two 7-col projectile-kind rows
+     * (0 = the crossbow bolt, 1 = the arrow) — four renderer colors, the col-4
+     * arrowhead lead, the col-5 launch arc height, the col-6 arc curvature.
+     */
+    public static int[] projectile_kinds = {
+        9133598, 0, 11908783, 4474695, 2048, 4096, 256,
+        9133598, 0, 4474695, 11908783, 1024, 4096, 128
+    };
+
+    /** {@code c.G:[I} — {@code impact_snap_scratch}: the bbox_center out vector of the impact snap. */
+    private static int[] impact_snap_scratch = new int[2];
+
+    /** {@code c.g:[I} — {@code projectile_los_scratch}: the per-tick raycast out vector. */
+    private static int[] projectile_los_scratch = new int[2];
+
+    /**
+     * {@code c.a:([I[IIIII)V} — {@code launch_projectile}: arm the shooter's own
+     * {@code table_j} row ({@code j[attacker[2] low]} — every potential shooter
+     * owns the row at its running index) toward {@code target}: position/origin,
+     * the shooter|target id pack, the damage HIGH, the flight-tick pair
+     * (10·sqrt(dist²)/(range+1) + 1, clamped to 10 past a ±32767 axis), the
+     * kind's arc height, the kind|effects pack, the spent clear + the grid link;
+     * then a PLAYER shooter spends one round from the matching {@code w[53]}
+     * ammo half by its equipped weapon's class (2 bolts LOW / 3 arrows HIGH).
+     */
     public static void launch_projectile(
             int[] attacker, int[] target, int range, int kind, int damage, int effects) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[IIIII)V");
+        short slot = (short) (attacker[2] & 0xFFFF);
+        table_j[slot][0] = attacker[0];
+        table_j[slot][4] = attacker[4];
+        table_j[slot][5] = attacker[5];
+        table_j[slot][6] = attacker[4];
+        table_j[slot][7] = attacker[5];
+        table_j[slot][9] = attacker[4];
+        table_j[slot][10] = attacker[5];
+        table_j[slot][11] = ((short) (attacker[2] & 0xFFFF)) & 0xFFFF
+                | ((short) (target[2] & 0xFFFF)) << 16 & 0xFFFF0000;
+        table_j[slot][12] = 0 | ((short) damage) << 16 & 0xFFFF0000;
+        int dx = attacker[4] - target[4];
+        int dy = attacker[5] - target[5];
+        int ticks = dx > 32767 || dx < -32768 || dy > 32767 || dy < -32768
+                ? 10
+                : 10 * msqrt(dx * dx + dy * dy) / (range + 1) + 1;
+        table_j[slot][13] = ((short) ticks) & 0xFFFF | ((short) ticks) << 16 & 0xFFFF0000;
+        table_j[slot][8] = ((short) projectile_kinds[kind * 7 + 5]) & 0xFFFF
+                | ((short) projectile_kinds[kind * 7 + 5]) << 16 & 0xFFFF0000;
+        table_j[slot][14] = ((short) kind) & 0xFFFF | ((short) effects) << 16 & 0xFFFF0000;
+        int[] live = table_j[slot];
+        live[3] = live[3] & 0xFFFEFFFF;
+        World.link_entity(table_j[slot]);
+        if ((attacker[3] & 0x10) != 0) {
+            int cls = weapon_class(equipped_weapon());
+            if (cls == 2) {
+                int bolts = ((short) (player_state[53] & 0xFFFF)) - 1;
+                int[] pool = player_state;
+                pool[53] = pool[53] & 0xFFFF0000;
+                int[] pool2 = player_state;
+                pool2[53] = pool2[53] | ((short) bolts) & 0xFFFF;
+                return;
+            }
+            if (cls == 3) {
+                int arrows = ((short) ((player_state[53] & 0xFFFF0000) >> 16)) - 1;
+                int[] pool = player_state;
+                pool[53] = pool[53] & 0xFFFF;
+                int[] pool2 = player_state;
+                pool2[53] = pool2[53] | ((short) arrows) << 16 & 0xFFFF0000;
+            }
+        }
+    }
+
+    /**
+     * {@code c.h:([II)V} — {@code projectile_impact}: resolve a finished
+     * {@code table_j} row against {@code hit} (an entity running index, or -1 for
+     * a wall/expiry miss): the 21/20/22 sounds, the hit creature's aggro-back
+     * (with the def-0x80 {@code aggro_pack} alarm), the bbox-center snap, the
+     * damage through {@code apply_hp_damage} (shooter credited), the player
+     * shooter's target-plate refresh, the arrow-stick residue on [8], the spent
+     * flag, and the grid unlink.
+     */
+    private static void projectile_impact(int[] row, int hit) {
+        int[] shooter = World.entities[(short) (row[11] & 0xFFFF)];
+        int[] snapped = null;
+        if (hit == -1) {
+            GameShell.request_sound(21);
+        } else {
+            if ((shooter[3] & 0x10) != 0) {
+                if ((short) ((row[12] & 0xFFFF0000) >> 16) > 0) {
+                    GameShell.request_sound(20);
+                } else {
+                    GameShell.request_sound(21);
+                }
+            } else if ((World.entities[hit][3] & 0x10) != 0
+                    && (short) ((row[12] & 0xFFFF0000) >> 16) > 0) {
+                GameShell.request_sound(22);
+            }
+            if ((World.entities[hit][3] & 0x20) != 0
+                    && ((short) (World.entities[hit][20] & 0xFFFF) == -1
+                            || (short) (World.entities[hit][26] & 0xFFFF) < 3)) {
+                short shooter_id = (short) (shooter[2] & 0xFFFF);
+                int[] back = World.entities[hit];
+                back[20] = back[20] & 0xFFFF0000;
+                int[] back2 = World.entities[hit];
+                back2[20] = back2[20] | shooter_id & 0xFFFF;
+                World.entities[hit][22] = entity_combat_tile(shooter);
+                World.entities[hit][26] = 10;
+                if ((npc_defs[World.entities[hit][11]][13] & 0x80) != 0) {
+                    aggro_pack((short) ((World.entities[hit][2] & 0xFFFF0000) >> 16), true);
+                }
+            }
+        }
+        if (hit != -1
+                && ((World.entities[hit][3] & 0x10) != 0
+                        || (World.entities[hit][3] & 0x20) != 0)) {
+            int[] target = World.entities[hit];
+            snapped = target;
+            World.bbox_center(target, impact_snap_scratch);
+            int dx = row[4] - row[6];
+            int dy = row[5] - row[7];
+            row[6] = impact_snap_scratch[0];
+            row[7] = impact_snap_scratch[1];
+            row[4] = row[6] + dx;
+            row[5] = row[7] + dy;
+        }
+        boolean landed = false;
+        if (snapped != null) {
+            landed = apply_hp_damage((short) ((row[12] & 0xFFFF0000) >> 16), snapped, shooter);
+        }
+        if ((shooter[3] & 0x10) != 0) {
+            set_target_plate(combat_target);
+        }
+        int residue = ((short) (row[8] & 0xFFFF)) - ((short) ((row[8] & 0xFFFF0000) >> 16));
+        if (landed || (short) ((row[12] & 0xFFFF0000) >> 16) == 0) {
+            row[8] = ((short) residue) & 0xFFFF | 0;
+        }
+        row[3] = row[3] | 0x10000;
+        World.unlink_entity(row);
     }
 
 

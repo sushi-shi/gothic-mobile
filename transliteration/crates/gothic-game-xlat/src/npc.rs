@@ -77,19 +77,7 @@
 
 use crate::game::{EntityRef, EntitySource, Game};
 
-/// A recorded boundary: a translated path whose deep callees pull in the `c`
-/// simulation (increment 14+). Panics if executed, exactly like [`crate::stubs`].
-macro_rules! boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — deep `c` AI/behavior simulation (increment 14+); \
-             the update_npcs iteration + guard skeleton and the per-entity \
-             timer slice that front it are ported"
-        ))
-    };
-}
+// The npc boundary! macro retired batch 8 — every z8 arm is ported.
 
 /// Per-tick outcome of [`update_npcs`], a faithful decomposition of the `void`
 /// Java method (like the `d.run` → `run_tick` split): the loop's observable frame
@@ -434,6 +422,76 @@ pub(crate) fn entity_def_type_is_hostile(g: &Game, i2: usize) -> bool {
     }
 }
 
+/// `c.a:(IZ)V` (jadx `m83a`) — `aggro_pack`: alert the pack around creature `i2`.
+/// The alert box is the caller's position ± `2 * def[11] * 4096` per side; every
+/// live (`!0x10000`), non-friendly-flagged (`col13 & 2 == 0`) creature in it whose
+/// story def-type is not hostile-suppressed (`c.j`) and whose def id OR faction
+/// (`desc[1]`) matches joins in: with `z2` the CALLER's re-eval timer resets
+/// (`q[i2][26] = 10`, re-stamped per member); without it the member's attack range
+/// (`col29`) is TEMPORARILY overridden to `(box >> 1) - 2048` — consumed by the
+/// `flee_reposition` retarget below through the one aliased row — and restored
+/// after. A member whose target (`col20` lo) differs from the caller's gets the
+/// alerted flag (`0x8000`), the caller's target id, and a `flee_reposition`
+/// (`c.m79f`, result popped) toward it. The walk threads the `scan_entities`
+/// chain (col-1 HIGH). R8: `imul 4096`, `ishl 1`, `ishr 1`; the box scratch
+/// `a.f60a` is a call-scoped local (D6).
+pub(crate) fn aggro_pack(g: &mut Game, i2: i32, z2: bool) {
+    // int[] descA = a(q[i2]); — the caller's def row (faction col 1, radius col 11).
+    let (desc_a1, desc_a11) = {
+        let row = g.canvas.npc_entities[i2 as usize].clone();
+        let d =
+            crate::world::entity_descriptor(g, &row).expect("aggro_pack: a creature has a def row");
+        (d[1], d[11])
+    };
+    let i3 = g.canvas.npc_entities[i2 as usize][4];
+    let i4 = g.canvas.npc_entities[i2 as usize][5];
+    let i5 = desc_a11.wrapping_mul(4096); // descA[11] * 4096
+    let s2 = (g.canvas.npc_entities[i2 as usize][20] & 0xFFFF) as i16 as i32;
+    let i6 = i5.wrapping_shl(1); // i5 <<= 1
+                                 // a.f60a[0/2/1/3] = the box — a local (D6).
+    let bbox = [
+        i3.wrapping_sub(i6),
+        i4.wrapping_sub(i6),
+        i3.wrapping_add(i6),
+        i4.wrapping_add(i6),
+    ];
+    let i7 = (i6 >> 1).wrapping_sub(2048);
+    let mut i8 = crate::world::scan_entities(g, &bbox, 32); // a.a(f60a, 32)
+    while i8 != -1 {
+        let er = g.world.entities[i8 as usize];
+        let row = crate::world::entity_row(g, er).clone();
+        if (row[3] & 0x10000) == 0 && (row[13] & 2) == 0 {
+            // q-index: the member's col-2 HIGH half.
+            let q_idx = ((row[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+            let desc2_faction = crate::world::entity_descriptor(g, &row).map(|d| d[1]);
+            if !entity_def_type_is_hostile(g, q_idx as usize)
+                && (row[11] == g.canvas.npc_entities[i2 as usize][11]
+                    || desc2_faction == Some(desc_a1))
+            {
+                let i9 = crate::world::entity_row(g, er)[29]; // save col29
+                if z2 {
+                    g.canvas.npc_entities[i2 as usize][26] = 10;
+                } else {
+                    crate::world::entity_row_mut(g, er)[29] = i7;
+                }
+                if ((crate::world::entity_row(g, er)[20] & 0xFFFF) as i16 as i32) != s2 {
+                    {
+                        let r = crate::world::entity_row_mut(g, er);
+                        r[13] |= 0x8000; // the alerted flag
+                        r[20] = (r[20] & (0xFFFF0000u32 as i32)) | (s2 & 0xFFFF);
+                    }
+                    // m79f(q_idx) — the retarget reposition; result popped. Reads
+                    // the temporary col-29 override through the one aliased row.
+                    let _ = crate::world::m79f(g, q_idx as usize);
+                }
+                crate::world::entity_row_mut(g, er)[29] = i9; // restore col29
+            }
+        }
+        // i8 = (short)((a.d[i8][1] & -65536) >> 16) — the scan-chain link.
+        i8 = ((crate::world::entity_row(g, er)[1] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    }
+}
+
 /// Compute the per-iteration predicate block (D31) for alive entity `i6`. Faithful to
 /// `c.w` lines 5061–5070; the eager `npc_defs[col11]` load is restored (a negative /
 /// out-of-range col 11 AIOOBEs, as in Java). R8: the HP-ratio is an `int` multiply by
@@ -690,10 +748,15 @@ fn combat_target_arm(
                     let dir = direction_from_delta(dx, dy); // c.b(II)
                     g.canvas.npc_entities[i6][27] = ((dir as i16 as i32) & 0xFFFF)
                         | ((dir as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
-                    // c.f(q[i], 8 + dir) attack anim, the `def[13] & 0x80` c.a(i, true) anim,
-                    // and c.b(i) = m81b waypoint re-eval are collapsed (the anim/waypoint
-                    // subsystems are unmodeled; col22 is overwritten to -1 immediately below).
+                    // c.f(q[i], 8 + dir) — the swing pose (batch 8: set_anim ported;
+                    // the former "anim subsystem unmodeled" collapse retired).
+                    crate::model::set_anim(&mut g.canvas.npc_entities[i6], 8i32.wrapping_add(dir));
                     g.canvas.npc_entities[i6][13] |= 0x10; // arm the attack
+                                                           // if (bl) c.a(i, true); — alert the pack, stamping the caller timer.
+                    if p.z14 {
+                        aggro_pack(g, i6 as i32, true);
+                    }
+                    crate::world::commit_patrol_path(g, i6 as i32); // c.b(i) = m81b
                     g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag
                     g.canvas.npc_entities[i6][22] = -1; // drop the waypoint
                     return None;
@@ -729,18 +792,43 @@ fn combat_target_arm(
                     || (col20_lo == col20_hi && col20 != -1)
                     || col26_lo >= 3;
                 if !big_guard {
-                    // if (bl) c.a(i,false); if (col26 hi==20){face + c.f 12+dir}
-                    // if (!c.a(q[i],true)) continue; c.f(q[i], col27 lo); continue;
-                    // G-28-sweep note: advance_model_anim (c.a:([IZ)Z) and set_anim
-                    // (c.f:([II)V) ARE ported; the real unported piece is aggro_pack
-                    // (c.a:(IZ)V) — the pack-aggro propagation this arm fires first.
-                    boundary!(
-                        "z8 approach anim — aggro_pack (c.a:(IZ)V, unported) + the \
-                         advance_model_anim/set_anim attack-frame sequence; the Java \
-                         sub-branch always `continue`s (increment 18)"
-                    );
+                    // The reachable APPROACH ANIM arm (batch 8, closes the last z8
+                    // boundary). NOTE: jadx renders the first guard term as
+                    // `(def[13] & 1) != 0` — the BYTECODE (17870 region: `iand ifne
+                    // 1715` on every term) proves each set flag jumps AWAY to the
+                    // pursue, exactly the !big_guard rendering above.
+                    // if (bl) c.a(i, false); — alert the pack (no caller-timer stamp).
+                    if p.z14 {
+                        aggro_pack(g, i6 as i32, false);
+                    }
+                    // if (col26 hi == 20) { face the target; c.f(q[i], 12 + dir). }
+                    let col26_hi = ((g.canvas.npc_entities[i6][26] & (0xFFFF0000u32 as i32)) >> 16)
+                        as i16 as i32;
+                    if col26_hi == 20 {
+                        let tgt = crate::world::entity_row(g, target_ref).clone();
+                        let dx = tgt[4].wrapping_sub(g.canvas.npc_entities[i6][4]);
+                        let dy = tgt[5].wrapping_sub(g.canvas.npc_entities[i6][5]);
+                        let dir = direction_from_delta(dx, dy); // c.b(II)
+                        g.canvas.npc_entities[i6][27] = ((dir as i16 as i32) & 0xFFFF)
+                            | ((dir as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
+                        let pose = 12i32
+                            .wrapping_add((g.canvas.npc_entities[i6][27] & 0xFFFF) as i16 as i32);
+                        crate::model::set_anim(&mut g.canvas.npc_entities[i6], pose);
+                    }
+                    // if (c.a(q[i], true)) c.f(q[i], 0 + col27lo); — the completed
+                    // attack frame resets to the idle pose. Both paths `continue`.
+                    if crate::model::advance_model_anim(
+                        &g.canvas.models,
+                        &mut g.canvas.npc_entities[i6],
+                        true,
+                    ) {
+                        // 0 + col27lo — the retail `iconst_0 ... iadd` kept as the plain low half.
+                        let idle = (g.canvas.npc_entities[i6][27] & 0xFFFF) as i16 as i32;
+                        crate::model::set_anim(&mut g.canvas.npc_entities[i6], idle);
+                    }
+                    return None; // goto 3006 — the loop tail (both arm exits)
                 }
-                // if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
+                // else if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
                 if !bl6 {
                     g.canvas.npc_entities[i6][22] =
                         crate::world::entity_combat_tile(g, &target_row);
@@ -1027,13 +1115,23 @@ pub(crate) fn compute_and_apply_damage(
             n3,
             bl,
         );
-        // The RANGED classes (2 crossbow / 3 bow) take the transform + projectile
-        // launch instead of the whole direct-apply else — the c.a:([I[IIIII)V spawn
-        // over the table_j projectile rows stays a recorded boundary (batch 7).
+        // The RANGED classes (2 crossbow / 3 bow) take the projectile launch instead
+        // of the whole direct-apply else (batch 8 — the last damage-pipeline boundary
+        // retired): the enchant sums pick the effects pack (8 -> bit 2, 7 -> ^1),
+        // then c.a([I[IIIII)V arms the shooter's table_j row (kind 0 = the bolt for
+        // class 2, kind 1 = the arrow for class 3, the weapon range as the speed).
         if n5 == 2 || n5 == 3 {
-            boundary!(
-                "compute_and_apply_damage ranged (class 2/3): the projectile launch c.a:([I[IIIII)V over table_j is unported"
-            );
+            let mut i3 = 0i32;
+            if weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 8) != 0 {
+                i3 = 2;
+            }
+            if weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 7) != 0 {
+                i3 ^= 1;
+            }
+            let range = weapon_range(g, weapon.as_deref()); // k(iArr3)
+            let kind = if n5 == 2 { 0 } else { 1 };
+            crate::canvas::launch_projectile(g, attacker, &target, range, kind, n9, i3);
+            return n7; // the ranged arm skips the whole direct-apply else
         }
         // 8826-8834: the hit/miss SOUNDS — the D35 collapse is RETIRED (batch 4):
         // request_sound is ported (a gated no-op over an unloaded bank), so the
@@ -1058,7 +1156,10 @@ pub(crate) fn compute_and_apply_damage(
             let self_id = (attacker[2] & 0xFFFF) as i16 as i32;
             let combat_tile = crate::world::entity_combat_tile(g, attacker);
             if (g.canvas.npc_defs[target[11] as usize][13] & 0x80) != 0 {
-                // c.a((short) target[2] hi, true) — the linked-creature anim (collapsed, D35).
+                // c.a((short)(target[2] hi), true) — the pack alarm (batch 8: aggro_pack
+                // ported; the stale D35 collapse retired).
+                let q_idx = ((target[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                aggro_pack(g, q_idx, true);
             }
             let t = crate::world::entity_row_mut(g, target_ref);
             t[20] &= 0xFFFF0000u32 as i32;
@@ -1688,12 +1789,14 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
         return;
     }
 
-    // Block 4: the def-flag-0x200 low-HP panic response. The RNG gate is ported — a very
-    // low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one (z11, <50%)
-    // a 25% chance; a hit reaches the carried-item DROP LOOP — a real unported body
-    // (the inventory walk + the drop-entity spawn), not an "unmodeled tables" gap:
-    // its def lookups (entity_descriptor) and placement tables are all modeled now
-    // (the G-28 sweep corrected this label).
+    // Block 4: the def-flag-0x200 low-HP PANIC HEAL (batch 8 — the boundary and its
+    // successive mislabels retire: the "drop loop" was retail's carried-POTION drink).
+    // A very low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one
+    // (z11, <50%) a 25%; a hit walks the two carried slots (col 17/18: kind LOW |
+    // placement_objects index HIGH) for a kind-2 carried item whose descriptor is a
+    // HEAL (def col6 == 0, col3 > 0), drinks it (apply_stat_delta on ITSELF), clears
+    // the slot, refreshes the target plate, spawns the heal column, sets the col-21
+    // cooldown to 20, and — having drunk — `continue`s the entity loop.
     if (g.canvas.npc_defs[def_id][13] & 0x200) != 0 {
         // `bl11 = (bl10 && HG.e(100) < 60) || (bl9 && HG.e(100) < 25)` — the `||`
         // short-circuit matches Java's if/else-if draw order exactly (the second roll is
@@ -1701,10 +1804,43 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
         let bl11 = (p.z12 && crate::shell_random::random_below(g, 100) < 60)
             || (p.z11 && crate::shell_random::random_below(g, 100) < 25);
         if bl11 {
-            boundary!(
-                "z8 def-flag-0x200 panic drop — the c.l item-def lookup (c.a) + the \
-                 dropped-item entity spawn over the unmodeled item tables (increment 18)"
-            );
+            let mut drank = false;
+            for i5 in 0..2usize {
+                let slot = g.canvas.npc_entities[i6][17 + i5];
+                let s9 = ((slot & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                let kind = (slot & 0xFFFF) as i16 as i32;
+                if kind == 2 && s9 >= 0 {
+                    // iArrA = a(l[s9]) — the carried object's descriptor.
+                    let obj = g.canvas.placement_objects[s9 as usize].clone();
+                    let desc = crate::world::entity_descriptor(g, &obj)
+                        .expect("the carried object resolves a def row")
+                        .clone();
+                    if desc[6] == 0 && desc[3] > 0 {
+                        // a(desc[6], desc[3], true, false, q[i6]) — the self-heal.
+                        let god = g.canvas.god_mode;
+                        crate::world::apply_stat_delta(
+                            desc[6],
+                            desc[3],
+                            true,
+                            false,
+                            &mut g.canvas.npc_entities[i6],
+                            god,
+                        );
+                        g.canvas.npc_entities[i6][17 + i5] = -1; // the slot empties
+                        drank = true;
+                        let ae = g.canvas.combat_target;
+                        crate::world::set_target_plate(g, ae); // m63d(ae)
+                        let (x, y) = (g.canvas.npc_entities[i6][4], g.canvas.npc_entities[i6][5]);
+                        let id = (g.canvas.npc_entities[i6][2] & 0xFFFF) as i16 as i32;
+                        crate::canvas::spawn_heal_effect(g, x, y, id); // h(x, y, id)
+                        g.canvas.npc_entities[i6][21] = 20;
+                        break;
+                    }
+                }
+            }
+            if drank {
+                return; // goto 3006 — the entity loop continues
+            }
         }
     }
 
@@ -2456,6 +2592,67 @@ mod tests {
     }
 
     #[test]
+    fn aggro_pack_alerts_a_same_def_packmate() {
+        use crate::game::{EntityRef, EntitySource};
+        // The caller (q0, targeting the player a.d[0]) alerts a same-def packmate
+        // (q1) two tiles away: the member gets the alerted flag (0x8000), the
+        // caller's target id in col20 low, and its col29 is RESTORED after the
+        // temporary flee_reposition override (the aliased-row dance).
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        let mut row2 = g.canvas.npc_entities[0].clone();
+        row2[2] = 2 | (1i32 << 16); // col2: lo = its a.d index (2), hi = its q index (1)
+        row2[4] = 3 * 4096 + 2048;
+        row2[5] = 5 * 4096 + 2048;
+        row2[0] = 3 | (5 << 16);
+        g.canvas.npc_entities.push(row2);
+        g.canvas.creature_aux.push(Vec::new());
+        g.world.entities.push(EntityRef {
+            src: EntitySource::Npc,
+            row: 1,
+        }); // a.d[2]
+        crate::world::link_entity(
+            &mut g,
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+        );
+        g.canvas.npc_entities[0][20] = 0; // the caller's target: a.d[0] (the player)
+                                          // A retail-scale pack radius (the harness's acquire-range 100 would give the
+                                          // temporary col-29 override a 199-tile flee_reposition scan).
+        g.canvas.npc_defs[0][11] = 2;
+
+        aggro_pack(&mut g, 0, false);
+        assert_ne!(
+            g.canvas.npc_entities[1][13] & 0x8000,
+            0,
+            "the packmate is alerted"
+        );
+        assert_eq!(
+            (g.canvas.npc_entities[1][20] & 0xFFFF) as i16 as i32,
+            0,
+            "the packmate takes the caller's target id"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[1][29], 0,
+            "col29 restored after the temporary reposition override"
+        );
+        assert_ne!(
+            g.canvas.npc_entities[0][26], 10,
+            "alarm=false leaves the caller's re-eval timer alone"
+        );
+
+        // The alarm variant stamps the CALLER's re-eval timer instead.
+        g.canvas.npc_entities[1][13] &= !0x8000;
+        g.canvas.npc_entities[1][20] = -1;
+        aggro_pack(&mut g, 0, true);
+        assert_eq!(
+            g.canvas.npc_entities[0][26], 10,
+            "alarm=true stamps the caller's col26"
+        );
+    }
+
+    #[test]
     fn attack_decision_armed_slots_follow_the_weapon_tables() {
         // Batch 5 (the m78a armed-boundary retirement): a worn col-14 weapon rearms
         // col29 from def_e[wrow[4]][13] and returns its class (def_e col 15); a
@@ -2773,19 +2970,45 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "def-flag-0x200 panic drop")]
-    fn low_hp_panic_drop_reaches_the_item_boundary() {
-        // Block 4: a def-flag-0x200 creature at critical HP (z12, <20%) rolls the panic
-        // response; a successful roll reaches the item-drop loop, a recorded boundary (the
-        // unmodeled item-def tables + dropped-entity spawn).
+    fn low_hp_panic_heal_drinks_the_carried_potion() {
+        // Block 4 (batch 8 — the ported PANIC HEAL): a def-flag-0x200 creature at
+        // critical HP (z12, <20%) rolls the 60% response; the hit walks its two
+        // carried slots, finds the kind-2 carried HEAL (def col6 == 0, col3 > 0),
+        // drinks it into its OWN col-12 HP, empties the slot, spawns the heal
+        // column, and cools down (col21 = 20) — then continues the entity loop.
         let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
-        g.canvas.npc_defs[0][13] = 0x200; // the def carries the panic-drop flag
+        g.canvas.npc_defs[0][13] = 0x200; // the def carries the panic flag
         g.canvas.npc_entities[0][12] = (5 & 0xFFFF) | (100 << 16); // 5/100 HP ⇒ z12 (<20%)
         g.canvas.npc_entities[0][13] = 0; // no 0x80/0x200/8 ⇒ blocks 1/2/3 fall through
-        g.canvas.npc_entities[0][20] = -1; // bl5 false so the z8 tree is not the panicker
+        g.canvas.npc_entities[0][20] = -1; // bl5 false: the z8 tree is not the actor
         g.canvas.npc_entities[0][13] |= 0x20000; // suppress the !bl5 acquire scan
-        g.shell.rng = crate::jrandom::JavaRandom::with_seed(1); // first HG.e(100) = 23 (< 60) ⇒ the roll hits
-        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0)); // reaches the boundary!(...) on a successful drop roll
+                                                 // The carried slot 17: kind 2 | placement_objects row 0; its def_r heal (30).
+        g.canvas.npc_entities[0][17] = 2; // kind 2 LOW | placement_objects row 0 HIGH
+        let mut obj = vec![0i32; 8];
+        obj[3] = 0x100; // def-flag: def_r
+        obj[4] = 0; // -> def_r row 0
+        g.canvas.placement_objects = vec![obj];
+        let mut potion = vec![0i32; 8];
+        potion[3] = 30; // the heal magnitude
+        potion[6] = 0; // kind 0: HP
+        g.canvas.def_r = vec![potion];
+        crate::world::build_table_o(&mut g); // the heal column spawns into the arena
+        g.shell.rng = crate::jrandom::JavaRandom::with_seed(1); // first HG.e(100) = 23 (< 60)
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32,
+            35,
+            "the creature drank the 30-point heal (5 -> 35)"
+        );
+        assert_eq!(g.canvas.npc_entities[0][17], -1, "the carried slot emptied");
+        assert_eq!(g.canvas.npc_entities[0][21], 20, "the drink cooldown armed");
+        assert!(
+            g.canvas
+                .table_o
+                .iter()
+                .any(|r| r[11] == 9 && (r[3] & 0x10000) == 0),
+            "the kind-9 heal column spawned"
+        );
     }
 
     #[test]

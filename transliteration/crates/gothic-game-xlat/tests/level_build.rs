@@ -989,6 +989,7 @@ fn place_lone_npc(
     row[21] = -1;
     row[22] = ((2 * target_tx) & 0xFFFF) | (((2 * target_ty) & 0xFFFF) << 16);
     g.canvas.npc_entities = vec![row];
+    g.canvas.creature_aux = vec![Vec::new()]; // f123b sized with q (null rows = empty)
     g.canvas.frame_counter = 1;
     g.canvas.game_state = 6;
 }
@@ -1157,6 +1158,7 @@ fn place_idle_npc_and_player(
     row[21] = -1;
     row[22] = -1; // no waypoint ⇒ z9 false until it acquires
     g.canvas.npc_entities = vec![row];
+    g.canvas.creature_aux = vec![Vec::new()]; // f123b sized with q (null rows = empty)
     g.canvas.frame_counter = 1;
     g.canvas.game_state = 6;
 }
@@ -1397,6 +1399,7 @@ fn place_far_idle_npc_and_player(
     row[13] = 0; // idle — c.e will (re)initialize the AI columns
     row[14] = -1; // no weapon slot
     g.canvas.npc_entities = vec![row];
+    g.canvas.creature_aux = vec![Vec::new()]; // f123b sized with q (null rows = empty)
     g.canvas.frame_counter = 1;
     g.canvas.game_state = 6;
 }
@@ -1736,6 +1739,7 @@ fn place_target_and_attacking_player(g: &mut Game, px: i32, py: i32, dim0: i32, 
     row[21] = -1;
     row[22] = -1;
     g.canvas.npc_entities = vec![row];
+    g.canvas.creature_aux = vec![Vec::new()]; // f123b sized with q (null rows = empty)
     g.canvas.active_enemy_count = 1;
     g.canvas.enemies_killed_mask = vec![0i32; 2];
 

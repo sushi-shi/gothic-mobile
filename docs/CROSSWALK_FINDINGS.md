@@ -697,6 +697,30 @@ letters is worth one `sym.py` pass; and an orphan port plus a boundary in the
 same subsystem is usually ONE defect (the boundary is standing where the
 orphan's caller belongs).
 
+## G-30 — jadx inverts guards inside the deeply-nested z8 tree (three instances)
+
+Batch 8's ports kept hitting the same decompiler hazard in `c.w`'s update
+tree: jadx renders a guard with the OPPOSITE polarity from the bytecode.
+Three confirmed instances: (1) the z8 approach-anim guard's first term —
+jadx `(def[13] & 1) != 0` where the bytecode is `iand; ifne <away>` (flag
+SET jumps to the pursue, so the arm requires the flag CLEAR — the Rust
+`!big_guard` was right and jadx wrong); (2) the panic-response gate — jadx
+`(def[13] & 512) == 0` guarding the block where the bytecode `iand; ifeq
+889` runs the block when 0x200 is SET; (3) the panic carried-slot compare —
+jadx `kind != 2` where the bytecode `iconst_2; if_icmpne <skip>` requires
+kind == 2. Each inversion, taken at face value, would have ported a
+behavior that never fires in retail (an immobile-only approach anim, a
+never-drinking panic response). The first instance also compounded with the
+stale boundary label into the batch-7 "panic drop" misreading — the block
+is retail's panic HEAL.
+
+**Lesson:** in the deep duplicated-branch regions (jadx's `iArr1111…`
+artifact zone), NEVER port a guard from the pseudo-Java. Read the
+`iand/if_icmpne/ifeq/ifne` chain in `javap` for every term — the jump
+TARGET (into the arm vs. away to the else) is the only trustworthy
+polarity; the reviewed Rust predicates built this way have each time been
+vindicated against the jadx text.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
