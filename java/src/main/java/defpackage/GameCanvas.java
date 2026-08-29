@@ -454,6 +454,46 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return GameShell.save_slot_openable(slot);
     }
 
+    /**
+     * {@code c.ac:()V} — {@code load_save_times}: peek the 8-byte save timestamp out
+     * of slots 3 and 2 (the {@link #save_time_slot3} / {@link #save_time_slot2} longs)
+     * when the slot's record store opens. Each read is a faithful try/catch with the
+     * four shell stream handles nulled afterwards either way; a missing slot is skipped
+     * and a truncated record leaves the previous timestamp.
+     */
+    public static void load_save_times() {
+        if (save_slot_exists(3)) {
+            try {
+                GameShell.begin_load_buffer(3);
+                save_time_slot3 = GameShell.load_in.readLong();
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            } catch (Exception exception) {
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            }
+        }
+        if (save_slot_exists(2)) {
+            try {
+                GameShell.begin_load_buffer(2);
+                save_time_slot2 = GameShell.load_in.readLong();
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            } catch (Exception exception) {
+                GameShell.save_buffer = null;
+                GameShell.save_out = null;
+                GameShell.load_buffer = null;
+                GameShell.load_in = null;
+            }
+        }
+    }
+
     // -----------------------------------------------------------------------
     // The trigger byte-script interpreter.
     // -----------------------------------------------------------------------
