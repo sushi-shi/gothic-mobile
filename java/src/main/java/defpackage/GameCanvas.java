@@ -1913,6 +1913,70 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         System.gc();
     }
 
+    /**
+     * {@code c.c:(IIII)V} — {@code render_tiles_to_buffer}: paint tile columns
+     * {@code [x0, x1)} x rows {@code [y0, y1)} into the camera tile cache. NOT YET
+     * RECOVERED.
+     */
+    public static void render_tiles_to_buffer(int x0, int y0, int x1, int y1) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(IIII)V");
+    }
+
+    /**
+     * {@code c.E:()V} — {@code scroll_tile_cache}: recompute the cache tile origin
+     * ({@code cache_col_origin} / {@code cache_row_origin}) from the camera by floor
+     * division (Java {@code /} truncates; the {@code < 0} decrement floors), then either
+     * repaint the whole cache once (a full-redraw request) or incrementally repaint only
+     * the newly-exposed columns and rows.
+     */
+    public static void scroll_tile_cache() {
+        int oldCol = cache_col_origin;
+        int oldRow = cache_row_origin;
+        cache_col_origin = camera_x / World.tile_cell_width;
+        if (camera_x < 0) {
+            cache_col_origin = cache_col_origin - 1;
+        }
+        cache_row_origin = camera_y / World.tile_cell_height;
+        if (camera_y < 0) {
+            cache_row_origin = cache_row_origin - 1;
+        }
+        if (cache_dirty_full) {
+            render_tiles_to_buffer(cache_col_origin, cache_row_origin,
+                    cache_col_origin + cache_cols, cache_row_origin + cache_rows);
+            cache_dirty_full = false;
+            return;
+        }
+        if (cache_col_origin != oldCol) {
+            if (oldCol < cache_col_origin) {
+                while (oldCol + cache_cols < cache_col_origin) {
+                    oldCol = oldCol + cache_cols;
+                }
+                render_tiles_to_buffer(oldCol + cache_cols, oldRow,
+                        cache_col_origin + cache_cols, oldRow + cache_rows);
+            } else {
+                while (oldCol - cache_cols > cache_col_origin) {
+                    oldCol = oldCol - cache_cols;
+                }
+                render_tiles_to_buffer(cache_col_origin, oldRow, oldCol, oldRow + cache_rows);
+            }
+            oldCol = cache_col_origin;
+        }
+        if (cache_row_origin != oldRow) {
+            if (oldRow < cache_row_origin) {
+                while (oldRow + cache_rows < cache_row_origin) {
+                    oldRow = oldRow + cache_rows;
+                }
+                render_tiles_to_buffer(oldCol, oldRow + cache_rows,
+                        oldCol + cache_cols, cache_row_origin + cache_rows);
+            } else {
+                while (oldRow - cache_rows > cache_row_origin) {
+                    oldRow = oldRow - cache_rows;
+                }
+                render_tiles_to_buffer(oldCol, cache_row_origin, oldCol + cache_cols, oldRow);
+            }
+        }
+    }
+
     /** {@code c.D:()V} — {@code free_tile_buffer}: drop the buffer and its graphics (the unload path). */
     public static void free_tile_buffer() {
         tile_buffer = null;

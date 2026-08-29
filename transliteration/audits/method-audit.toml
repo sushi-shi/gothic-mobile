@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 422
-semantic_reviewed_body_count = 422
+reviewed_body_count = 423
+semantic_reviewed_body_count = 423
 semantic_reviewed_helper_count = 1
 total_field_count = 414
 semantic_reviewed_field_count = 334
@@ -1890,6 +1890,23 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:sm", ast_sha256 = "21689faba63175dc050c5d93895d064dd446b2e72217114b59726f9a936bb091" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:A_F56B", ast_sha256 = "e2bbc38dca50e40098a033a6b0d8afddd448bc7b7ccc3c41b29428e39ea6659c" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "E"
+java_descriptor = "()V"
+java_item = "scroll_tile_cache()"
+original_code_sha256 = "fd2f18093a87b101304e4ac9fab1751fa2bbe3eaecc3fe43df83d5495d91bfb0"
+java_ast_sha256 = "07aed9f70d3b0804c6ad48d39912cd2c1f3e09a0551294a947648d55e6981031"
+classification = "adapted"
+reason = "The tile-cache scroll update (c.E), player-reachable as the world scrolls, reviewed against the bytecode: save the old cache origin, recompute cache_col_origin = camera_x / tile_cell_width and cache_row_origin = camera_y / tile_cell_height by FLOOR division (Java idiv truncates toward zero, the `< 0` decrement floors - the Rust java_div + wrapping_sub(1), R8), then either the full-redraw branch (cache_dirty_full: render the whole cache once via render_tiles_to_buffer(origin..origin+cols/rows) and clear the flag) or the incremental refresh: the column pass advances the old origin by cache_cols until it reaches the new one and repaints the exposed strip (both directions), sets old = new, then the symmetric row pass by cache_rows (which returns without re-storing, matching the bytecode's branch returns). The Rust's wrapping_add/wrapping_sub (R8) inflate its node count over the Java operators; render_tiles_to_buffer (c.c:(IIII)V) is the paint callee (its own pending body). tile_cell_width/height carry the world-group rename to tile_w/tile_h. Confirming crosswalk."
+semantic_status = "crosswalked"
+java_node_count = 197
+rust_node_counts = [314]
+operation = [{ semantic = "recompute the cache tile origin from the camera by floor division, then full-redraw or incrementally repaint the newly-exposed columns and rows", java_node_ranges = [[0, 196]], rust_node_ranges = [{ target = 0, start = 0, end = 313 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:scroll_tile_cache", ast_sha256 = "0f50dea26808d92c0cfa634715dcce8afbe47b014ed1bc2e9c4a553bfc49a057" },
 ]
 [[body]]
 java_class = "GameCanvas"
