@@ -98,6 +98,8 @@ pub fn class_init_hg(g: &mut Game) {
 
     // static short a = -1 (f40a) — no menu shown yet (current_menu_id).
     s.current_menu_id = -1;
+    // static int h = 1 (f37h) — the quest tab starts on ACTIVE.
+    s.quest_tab = 1;
     // static int E = s = z = r = y = t = -1 — the two decorative-row cursor sets
     // start at the -1 sentinel; build_menu_strings resets them each build.
     s.menu_row2_f0 = -1; // t

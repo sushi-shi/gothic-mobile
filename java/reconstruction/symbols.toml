@@ -492,6 +492,30 @@ confidence = "medium"
 
 # --- methods: MIDlet lifecycle ---------------------------------------------
 [[classes.HG.method]]
+obf = "o"
+descriptor = "(I)V"
+semantic = "build_quest_detail_menu"
+evidence = "jadx HG.o(int): the menu-26 content builder - info_title from the selected quest's (quest_detail_row C) col-1 text id; tabs off. Dispatched by menu_layout case 26."
+confidence = "high"
+[[classes.HG.method]]
+obf = "a"
+descriptor = "(I)V"
+semantic = "build_ingame_menu"
+evidence = "jadx HG.m18a(int): the menu-14 content builder - the save-game row gated on a live in-map player, then the set_menu_entry continue/load pair with actions 36/38. Dispatched by menu_layout case 14."
+confidence = "high"
+[[classes.HG.method]]
+obf = "b"
+descriptor = "(I)V"
+semantic = "build_save_slot_menu"
+evidence = "jadx HG.m19b(int): the menu-1 (boot main menu) content builder - the set_menu_entry continue/load pair at rows 4..11 with the boot actions 30/39."
+confidence = "high"
+[[classes.HG.field]]
+obf = "h"
+descriptor = "I"
+semantic = "quest_tab"
+evidence = "jadx HG.f37h int = 1: the quest screen's status tab - build_quest_menu (HG.k:(I)V) titles from 244 + (h - 1) and filters quest_table rows on col0 low == h; the menu-25 key handler cycles it 1..2. (Previously mislabeled settings_page_h in the canonical - the batch-6 quest recovery corrected it.)"
+confidence = "high"
+[[classes.HG.method]]
 obf = "<init>"
 descriptor = "()V"
 semantic = "boot_game"

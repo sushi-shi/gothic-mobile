@@ -303,6 +303,86 @@ fn build_ingame_menu(g: &mut Game, i2: usize) {
     set_menu_entry(g, i2, 16, 36, 38); // a(sArr, 16, 36, 38)
 }
 
+/// `HG.k:(I)V` — `build_quest_menu` (menu 25): title the screen from the quest
+/// tab (`244 + (h - 1)`), set the header sprite 126 and the tabs visible, clear
+/// every quest's col-3 row cursor, count the tab's quests (col-0 low == the tab)
+/// and (re)size the row table to `(3 + count) * 4`, then build: a type-6 header
+/// row, the tab's MAIN quests (col-0 high == 1) then the side quests (high == 0)
+/// as label rows (the quest's col-1 text id, sprite 28, type 109, action 37 —
+/// each stamping its 1-based list position back into col 3), and the two trailing
+/// 136 rows (types 3 and 2).
+fn build_quest_menu(g: &mut Game, i2: usize) {
+    let h = g.shell.quest_tab;
+    g.shell.info_title = Some(crate::shell_localization::localized_text(
+        g,
+        244i32.wrapping_add(h.wrapping_sub(1)),
+    )); // f26d = m9a(244 + (h - 1))
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+    g.shell.screen_tabs_visible = true; // f27d = true
+    let mut i3 = 3i32;
+    for i4 in 0..g.canvas.quest_table.len() {
+        g.canvas.quest_table[i4][3] = -1;
+        if (g.canvas.quest_table[i4][0] & 0xFFFF) as i16 as i32 == h {
+            i3 += 1;
+        }
+    }
+    let mut rows = std::mem::take(&mut g.shell.menus[i2]);
+    if rows.len() as i32 != i3.wrapping_mul(4) {
+        rows = vec![0i16; i3.wrapping_mul(4).max(0) as usize];
+    }
+    rows[0] = -1;
+    rows[1] = -1;
+    rows[2] = 6;
+    rows[3] = 1;
+    let mut i5 = 4usize;
+    let mut i6 = 1i32;
+    for i7 in 0..g.canvas.quest_table.len() {
+        if (g.canvas.quest_table[i7][0] & 0xFFFF) as i16 as i32 == h
+            && ((g.canvas.quest_table[i7][0] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 == 1
+        {
+            rows[i5] = g.canvas.quest_table[i7][1] as i16;
+            rows[i5 + 1] = 28;
+            rows[i5 + 2] = 109;
+            rows[i5 + 3] = 37;
+            i5 += 4;
+            g.canvas.quest_table[i7][3] = i6;
+            i6 += 1;
+        }
+    }
+    for i8 in 0..g.canvas.quest_table.len() {
+        if (g.canvas.quest_table[i8][0] & 0xFFFF) as i16 as i32 == h
+            && ((g.canvas.quest_table[i8][0] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 == 0
+        {
+            rows[i5] = g.canvas.quest_table[i8][1] as i16;
+            rows[i5 + 1] = 28;
+            rows[i5 + 2] = 109;
+            rows[i5 + 3] = 37;
+            i5 += 4;
+            g.canvas.quest_table[i8][3] = i6;
+            i6 += 1;
+        }
+    }
+    rows[i5] = 136;
+    rows[i5 + 1] = 11;
+    rows[i5 + 2] = 3;
+    rows[i5 + 3] = 1;
+    let i9 = i5 + 4;
+    rows[i9] = 136;
+    rows[i9 + 1] = 6;
+    rows[i9 + 2] = 2;
+    rows[i9 + 3] = 0;
+    g.shell.menus[i2] = rows; // f38a[i2] = sArr
+}
+
+/// `HG.o:(I)V` — `build_quest_detail_menu` (menu 26): title from the selected
+/// quest's col-1 text id; no tabs.
+fn build_quest_detail_menu(g: &mut Game, _i2: usize) {
+    let row = g.shell.quest_detail_row as usize; // C
+    let id = g.canvas.quest_table[row][1];
+    g.shell.info_title = Some(crate::shell_localization::localized_text(g, id));
+    g.shell.screen_tabs_visible = false; // f27d = false
+}
+
 pub fn build_inventory_menu(g: &mut Game) {
     g.shell.menu_flags |= 2; // v |= 2
     let category = g.shell.inventory_category; // int[][] iArr = c.a[a:I]
@@ -891,9 +971,9 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
         24 => build_item_detail_page(g, s2 as i32), // f((int) s2)
         25 => {
             g.shell.menu_flags |= 4; // v |= 4
-            boundary!("menu_layout case 25: k content builder")
+            build_quest_menu(g, s2 as usize); // k(s2)
         }
-        26 => boundary!("menu_layout case 26: o content builder"),
+        26 => build_quest_detail_menu(g, s2 as usize), // o(s2)
         _ => {} // 0 (main menu) and the rest: no per-id content builder.
     }
     reset_font_offsets(g); // j()

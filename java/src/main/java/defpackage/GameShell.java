@@ -1273,8 +1273,8 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.m:I} (int) — the stats screen's page 0..3. */
     public static int stats_page;
 
-    /** {@code HG.h:I} (int) — the settings screen's page 1..2 (behavioral name, low). */
-    public static int settings_page_h;
+    /** {@code HG.h:I} — {@code quest_tab}: the quest screen's tab (1 active, 2 completed; init 1). */
+    public static int quest_tab = 1;
 
     /** {@code HG.s:I} — field 1 of the FIRST menu row when it is an action override (-1 none). */
     public static int menu_row2_f1 = -1;
@@ -2608,7 +2608,8 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * (behavioral name). NOT YET RECOVERED.
      */
     public static void build_quest_detail_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:(I)V");
+        info_title = localized_text(GameCanvas.quest_table[quest_detail_row][1]);
+        screen_tabs_visible = false;
     }
 
     /** {@code HG.b:()V} — {@code build_inventory_menu}. NOT YET RECOVERED. */
@@ -2621,9 +2622,69 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:(I)V");
     }
 
-    /** {@code HG.k:(I)V} — {@code build_quest_menu}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.k:(I)V} — {@code build_quest_menu} (menu 25): title from the quest
+     * tab, header sprite 126, tabs visible; clear every quest's col-3 row cursor,
+     * (re)size the row table to the tab's quest count plus the three frame rows,
+     * then the type-6 header, the tab's main quests (col-0 high 1) then side
+     * quests (high 0) as type-109 rows stamping their 1-based list position back
+     * into col 3, and the two trailing 136 rows.
+     */
     public static void build_quest_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.k:(I)V");
+        short[] rows = menus[menu_id];
+        info_title = localized_text(244 + (quest_tab - 1));
+        GameCanvas.screen_header_sprite = 126;
+        screen_tabs_visible = true;
+        int count = 3;
+        for (int i = 0; i < GameCanvas.quest_table.length; ++i) {
+            GameCanvas.quest_table[i][3] = -1;
+            if ((short) (GameCanvas.quest_table[i][0] & 0xFFFF) == quest_tab) {
+                ++count;
+            }
+        }
+        if (rows.length != count * 4) {
+            rows = new short[count * 4];
+        }
+        rows[0] = -1;
+        rows[1] = -1;
+        rows[2] = 6;
+        rows[3] = 1;
+        int at = 0 + 4;
+        int position = 1;
+        for (int i = 0; i < GameCanvas.quest_table.length; ++i) {
+            if ((short) (GameCanvas.quest_table[i][0] & 0xFFFF) == quest_tab
+                    && (short) ((GameCanvas.quest_table[i][0] & 0xFFFF0000) >> 16) == 1) {
+                rows[at + 0] = (short) GameCanvas.quest_table[i][1];
+                rows[at + 1] = 28;
+                rows[at + 2] = 109;
+                rows[at + 3] = 37;
+                at += 4;
+                GameCanvas.quest_table[i][3] = position;
+                ++position;
+            }
+        }
+        for (int i = 0; i < GameCanvas.quest_table.length; ++i) {
+            if ((short) (GameCanvas.quest_table[i][0] & 0xFFFF) == quest_tab
+                    && (short) ((GameCanvas.quest_table[i][0] & 0xFFFF0000) >> 16) == 0) {
+                rows[at + 0] = (short) GameCanvas.quest_table[i][1];
+                rows[at + 1] = 28;
+                rows[at + 2] = 109;
+                rows[at + 3] = 37;
+                at += 4;
+                GameCanvas.quest_table[i][3] = position;
+                ++position;
+            }
+        }
+        rows[at + 0] = 136;
+        rows[at + 1] = 11;
+        rows[at + 2] = 3;
+        rows[at + 3] = 1;
+        int tail = at + 4;
+        rows[tail + 0] = 136;
+        rows[tail + 1] = 6;
+        rows[tail + 2] = 2;
+        rows[tail + 3] = 0;
+        menus[menu_id] = rows;
     }
 
     /** {@code HG.f:(I)V} — {@code build_item_detail_page}. NOT YET RECOVERED. */

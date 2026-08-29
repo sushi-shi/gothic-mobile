@@ -223,6 +223,13 @@ pub struct GameShell {
     pub screen_stack: Vec<i32>,
     /// `HG.m: I` — which stats page.
     pub stats_page: i32,
+    /// `HG.h: I` (jadx `f37h`, init 1) — `quest_tab`: the quest screen's status
+    /// tab (1 active, 2 completed). `build_quest_menu` titles and filters on it;
+    /// the menu-25 left/right handler cycles it.
+    pub quest_tab: i32,
+    /// `HG.C: I` — `quest_detail_row`: the quest_table row the quest-detail
+    /// screen (menu 26) shows; set by the quest-list select.
+    pub quest_detail_row: i32,
     /// `HG.b: [I` — the item/entity record currently detailed.
     pub info_subject_item: Option<Vec<i32>>,
     /// `HG.a: I` (obf `a`, descriptor `I`, `<clinit>` 0) — the INVENTORY CATEGORY

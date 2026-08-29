@@ -2177,14 +2177,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 }
             } else if (GameShell.current_menu_id == 25) {
                 if (is_action(61)) {
-                    if (--GameShell.settings_page_h < 1) {
-                        GameShell.settings_page_h = 2;
+                    if (--GameShell.quest_tab < 1) {
+                        GameShell.quest_tab = 2;
                     }
                     GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
-                    if (++GameShell.settings_page_h >= 3) {
-                        GameShell.settings_page_h = 1;
+                    if (++GameShell.quest_tab >= 3) {
+                        GameShell.quest_tab = 1;
                     }
                     GameShell.build_menu_strings(GameShell.current_menu_id);
                 }

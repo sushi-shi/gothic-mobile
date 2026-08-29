@@ -352,9 +352,41 @@ fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
     } else if g.shell.current_menu_id == 24 {
         input_boundary!("Y menu 24 nav");
     } else if g.shell.current_menu_id == 23 {
-        input_boundary!("Y menu 23 (settings paging f28m) nav");
+        // The stats-page cycle (batch 6): LEFT/RIGHT page 0..3, rebuilding.
+        if is_action(g, 61) {
+            g.shell.stats_page -= 1;
+            if g.shell.stats_page < 0 {
+                g.shell.stats_page = 3;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
+        if is_action(g, 62) {
+            g.shell.stats_page += 1;
+            if g.shell.stats_page >= 4 {
+                g.shell.stats_page = 0;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
     } else if g.shell.current_menu_id == 25 {
-        input_boundary!("Y menu 25 (settings paging f37h) nav");
+        // The quest-tab cycle (batch 6): LEFT/RIGHT tab 1..2, rebuilding.
+        if is_action(g, 61) {
+            g.shell.quest_tab -= 1;
+            if g.shell.quest_tab < 1 {
+                g.shell.quest_tab = 2;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
+        if is_action(g, 62) {
+            g.shell.quest_tab += 1;
+            if g.shell.quest_tab >= 3 {
+                g.shell.quest_tab = 1;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
     }
     // Activation / back (soft keys + fire). HG.E / HG.s are the per-menu action
     // overrides (menu_row3_f1 / menu_row2_f1, init -1 -> the default select/back).
