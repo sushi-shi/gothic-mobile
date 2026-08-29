@@ -1861,9 +1861,12 @@ pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
                                               // w[53] = (w[53] & -65536) | ((short)i1 & 65535);
                     g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
                     g.canvas.player_state[53] |= (i1 as i16 as i32) & 0xFFFF;
-                    i1 = 0;
-                    z4 = true;
                 }
+                // G-34: bytecode 132-135 — the fall-through target of `ifge 132`:
+                // the budget zero + touched flag run on BOTH paths, not only on
+                // underflow. The first 26-slot always consumes the whole budget.
+                i1 = 0;
+                z4 = true;
             } else if def6 == 27 {
                 i7 = g.canvas.inventory[2][i5 as usize][6].wrapping_sub(i2); // a[2][i5][6] - i2
                 if i7 < 0 {
@@ -1872,9 +1875,10 @@ pub(crate) fn reconcile_category2_stacks(g: &mut Game) {
                     g.canvas.player_state[53] &= 0xFFFF;
                     g.canvas.player_state[53] |=
                         ishl(i2 as i16 as i32, 16) & (0xFFFF0000u32 as i32);
-                    i2 = 0;
-                    z3 = true;
                 }
+                // G-34: the same both-paths tail for the 27 half.
+                i2 = 0;
+                z3 = true;
             }
             if i7 > 0 {
                 // int i8 = ((short)a[2][i5][4] & 65535) | 131072; a(i8, i7);

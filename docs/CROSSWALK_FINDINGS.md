@@ -785,6 +785,26 @@ zero consumers is unverified until something reads it; recovering the one
 method that references it is the audit moment. Mutual-recursion pairs are
 strong identity evidence: name them together.
 
+## G-34 — `reconcile_category2_stacks` consumed the ammo budget only on underflow
+
+The strict Rust `reconcile_category2_stacks` (`c.t:()V`) placed the
+`budget = 0; touched = true` pair INSIDE the underflow guard on both the
+type-26 and type-27 arms. The bytecode places them at the guard's
+fall-through target (`97: ifge 132` — offsets 132-135 run on BOTH paths):
+after ANY matching slot the budget half is consumed and its touched flag
+raised. The divergence: with two under-budget stacks of the same type,
+retail grants the budget to the FIRST slot only and strips the second as
+excess; the port granted the full budget to every slot, and the un-set
+touched flags let the tail re-zero a half that retail leaves written.
+jadx rendered the fall-through correctly; the port's error came from
+misreading the `if` extent during transcription. Fixed in canvas.rs; the
+canonical Java was authored directly from the verified control flow.
+
+**Lesson:** on a guard whose then-block has no terminal jump, ALWAYS check
+where the `ifxx` target lands relative to the block's trailing stores —
+stores between the branch target and the join belong to both paths. The
+shape `ifge X ... X: stores` is a fall-through join, not an else.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

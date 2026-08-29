@@ -1637,6 +1637,56 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.t:()V} — {@code reconcile_category2_stacks}: clamp the occupied
+     * category-2 stacks against the two-half ammo budget packed in
+     * {@code player_state[53]} (low = type 26, high = type 27); excess beyond the
+     * budget is removed via {@code take_item}, and an untouched budget half
+     * resets to 0.
+     */
+    public static void reconcile_category2_stacks() {
+        short budget26 = (short) (player_state[53] & 0xFFFF);
+        short budget27 = (short) ((player_state[53] & 0xFFFF0000) >> 16);
+        boolean touched27 = false;
+        boolean touched26 = false;
+        for (int i = 0; i < 15; i++) {
+            if (inventory[2][i][4] >= 0) {
+                int[] def = entity_descriptor(inventory[2][i]);
+                int excess = 0;
+                if (def[6] == 26) {
+                    excess = inventory[2][i][6] - budget26;
+                    if (excess < 0) {
+                        player_state[53] = player_state[53] & 0xFFFF0000;
+                        player_state[53] = player_state[53] | (short) (budget26 + excess) & 0xFFFF;
+                    }
+                    budget26 = 0;
+                    touched26 = true;
+                } else if (def[6] == 27) {
+                    excess = inventory[2][i][6] - budget27;
+                    if (excess < 0) {
+                        player_state[53] = player_state[53] & 0xFFFF;
+                        player_state[53] =
+                                player_state[53] | (short) (budget27 + excess) << 16 & 0xFFFF0000;
+                    }
+                    budget27 = 0;
+                    touched27 = true;
+                }
+                if (excess > 0) {
+                    take_item((short) inventory[2][i][4] & 0xFFFF | 0x20000, excess);
+                }
+            }
+        }
+        if (!touched27) {
+            player_state[53] = player_state[53] & 0xFFFF;
+            player_state[53] = player_state[53] | 0;
+        }
+        if (touched26) {
+            return;
+        }
+        player_state[53] = player_state[53] & 0xFFFF0000;
+        player_state[53] = player_state[53] | 0;
+    }
+
+    /**
      * {@code c.a:(II)V} — {@code take_item}: remove {@code count} of the packed
      * item (category in the high short of {@code packed_id}, item id in the
      * low). Category 2 decrements the first matching stack in place when more
@@ -3294,9 +3344,117 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.d:()Z} — {@code check_cheat_code}. NOT YET RECOVERED. */
+    /**
+     * {@code c.d:()Z} — {@code check_cheat_code}: match the paused accumulator
+     * against the nine cheat codes and apply the effect (god-mode toggle, HP to
+     * zero, the stat grants, kill the locked target, 1000 gold), buzzing the
+     * vibra when enabled; true resets the accumulator — except the stat-24 code,
+     * which faithfully returns false (it re-fires until shifted out).
+     */
     public static boolean check_cheat_code() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:()Z");
+        if (cheat_code_accum == 2579220938L) {
+            god_mode = !god_mode;
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 2578033336L) {
+            player_state[12] = player_state[12] & 0xFFFF0000;
+            player_state[12] = player_state[12] | 0;
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 41284439224L) {
+            apply_stat_delta(4, 5, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 659427265720L) {
+            apply_stat_delta(5, 5, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 10555380766664L) {
+            apply_stat_delta(2, 10, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 41297607096L) {
+            apply_stat_delta(24, 10, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return false;
+        }
+        if (cheat_code_accum == 41217071517L) {
+            apply_stat_delta(3, 10, true, false, player_state);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum == 659437426872L) {
+            if (combat_target >= 0) {
+                apply_hp_damage(10000, npc_entities[combat_target], player_state);
+            }
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+            return true;
+        }
+        if (cheat_code_accum != 41230911865L) {
+            return false;
+        }
+        add_gold(1000);
+        if (GameShell.test_context(3)) {
+            try {
+                com.nokia.mid.ui.DeviceControl.startVibra(50, 500L);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+        return true;
     }
 
     /**

@@ -1364,17 +1364,81 @@ fn message_box_input(g: &mut Game, clock: &dyn Clock) {
 }
 
 /// `c.d:()Z` — `check_cheat_code`. The paused cheat-code matcher: compares the
-/// accumulated code (`cheat_code_accum`, jadx `e`) against the magic constants and,
-/// on a match, applies the cheat effect (god-mode toggle `v`, HP/stat grants via
-/// `apply_stat_delta`, …) plus a Nokia `DeviceControl.startVibra` buzz, returning
-/// `true` so the caller resets the code. The effects reach the Nokia vibra HOST call
-/// (unmodeled) and the cheat-only stat/god-mode paths; collapsed to **no match**
-/// (returns `false`) so the paused input still ACCUMULATES the code but applies no
-/// cheat — the D26/D29 subsystem-collapse pattern (a later increment; the god-mode
-/// `v` staying dormant-false is consistent with D36). No panic, so the pause loop
-/// runs. Boundary shape `[lcmp ×N, iand, ior]` (the constant compares + HP mask).
-fn check_cheat_code(_g: &mut Game) -> bool {
-    false
+/// accumulated code (`cheat_code_accum`, jadx `e`) against the nine magic
+/// constants and applies the matched cheat (batch 9 — the collapse is retired):
+/// god-mode toggle `v`, HP-to-zero, the four stat grants + the two 10-point
+/// grants via [`crate::world::apply_stat_delta`] over the one `player_state`
+/// owner, the kill-locked-target 10000-damage hit
+/// ([`crate::npc::apply_hp_damage`] on `combat_target`), and the 1000-gold
+/// grant ([`crate::canvas::add_gold`]). Retail then buzzes the Nokia
+/// `DeviceControl.startVibra(50, 500)` when the vibra setting is on
+/// (`test_context(3)`) — the host has no vibra surface, so the setting gate is
+/// evaluated (it reads the live settings owner) and the buzz itself is dropped
+/// (D35). Every matched code returns `true` so the caller resets the
+/// accumulator — EXCEPT the `41297607096` (stat-24) code, which returns
+/// `false` in retail (a faithful quirk: that code re-applies on every
+/// following keypress until the accumulator shifts it out).
+fn check_cheat_code(g: &mut Game) -> bool {
+    let e = g.canvas.cheat_code_accum;
+    if e == 2579220938 {
+        g.canvas.god_mode = !g.canvas.god_mode; // v = !v
+        let _ = crate::shell_sound::test_context(g, 3); // HG.b(3) gates the dropped vibra (D35)
+        return true;
+    }
+    if e == 2578033336 {
+        // w[12] = (w[12] & -65536) | 0 — current HP to zero.
+        g.canvas.player_state[12] &= 0xFFFF0000u32 as i32;
+        let _ = crate::shell_sound::test_context(g, 3);
+        return true;
+    }
+    if e == 41284439224 {
+        let god = g.canvas.god_mode;
+        crate::world::apply_stat_delta(4, 5, true, false, &mut g.canvas.player_state, god);
+        let _ = crate::shell_sound::test_context(g, 3);
+        return true;
+    }
+    if e == 659427265720 {
+        let god = g.canvas.god_mode;
+        crate::world::apply_stat_delta(5, 5, true, false, &mut g.canvas.player_state, god);
+        let _ = crate::shell_sound::test_context(g, 3);
+        return true;
+    }
+    if e == 10555380766664 {
+        let god = g.canvas.god_mode;
+        crate::world::apply_stat_delta(2, 10, true, false, &mut g.canvas.player_state, god);
+        let _ = crate::shell_sound::test_context(g, 3);
+        return true;
+    }
+    if e == 41297607096 {
+        let god = g.canvas.god_mode;
+        crate::world::apply_stat_delta(24, 10, true, false, &mut g.canvas.player_state, god);
+        let _ = crate::shell_sound::test_context(g, 3);
+        return false; // the retail quirk: this code does NOT reset the accumulator.
+    }
+    if e == 41217071517 {
+        let god = g.canvas.god_mode;
+        crate::world::apply_stat_delta(3, 10, true, false, &mut g.canvas.player_state, god);
+        let _ = crate::shell_sound::test_context(g, 3);
+        return true;
+    }
+    if e == 659437426872 {
+        if g.canvas.combat_target >= 0 {
+            let target = crate::game::EntityRef {
+                src: crate::game::EntitySource::Npc,
+                row: g.canvas.combat_target as usize,
+            };
+            let attacker = g.canvas.player_state.clone();
+            let _ = crate::npc::apply_hp_damage(g, 10000, target, &attacker);
+        }
+        let _ = crate::shell_sound::test_context(g, 3);
+        return true;
+    }
+    if e != 41230911865 {
+        return false;
+    }
+    let _ = crate::canvas::add_gold(g, 1000); // k(1000)
+    let _ = crate::shell_sound::test_context(g, 3);
+    true
 }
 
 #[cfg(test)]

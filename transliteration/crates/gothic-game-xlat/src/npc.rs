@@ -1282,11 +1282,9 @@ fn attack_damage_value(
 
 /// `c.a:(I[I[I)Z` — apply `n` damage to the target's `col12` current HP (the packed low
 /// short), returning whether the target just died. A `0x10` player target is guarded by
-/// the godmode flag `v` (modelled as the constant `false` — the debug toggle is
-/// unreachable in play); a `0x20` creature target always takes it and clears its
-/// `col13 & 8`. The attacker-is-player kill XP/quest grant is COLLAPSED (D42 — the reward
-/// table `c.a([I)[I` and stat-grant `c.a(25,…)` are unmodeled). R8: `wrapping_sub`, the
-/// `(short) … & 0xFFFF` repack.
+/// the godmode flag `v` (live since the batch-9 cheat port — a god-moded player skips
+/// the subtraction and can never die here); a `0x20` creature target always takes it
+/// and clears its `col13 & 8`. R8: `wrapping_sub`, the `(short) … & 0xFFFF` repack.
 pub(crate) fn apply_hp_damage(
     g: &mut Game,
     n: i32,
@@ -1294,14 +1292,18 @@ pub(crate) fn apply_hp_damage(
     attacker: &[i32],
 ) -> bool {
     let mut died = false;
+    let god = g.canvas.god_mode; // c.v
     let target_flags = crate::world::entity_row(g, target_ref)[3];
     {
         let target = crate::world::entity_row_mut(g, target_ref);
         if (target_flags & 0x10) != 0 {
-            // godmode `v` is false ⇒ the hit lands.
             let n2 = (target[12] & 0xFFFF) as i16 as i32;
-            let n3 = n2.wrapping_sub(n);
-            target[12] = (target[12] & (0xFFFF0000u32 as i32)) | ((n3 as i16 as i32) & 0xFFFF);
+            let mut n3 = n2;
+            if !god {
+                // if (!v) { i3 -= i2; store }
+                n3 = n2.wrapping_sub(n);
+                target[12] = (target[12] & (0xFFFF0000u32 as i32)) | ((n3 as i16 as i32) & 0xFFFF);
+            }
             if n2 > 0 && n3 <= 0 {
                 died = true;
             }

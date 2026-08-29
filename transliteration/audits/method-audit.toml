@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 380
-semantic_reviewed_body_count = 380
+reviewed_body_count = 382
+semantic_reviewed_body_count = 382
 semantic_reviewed_helper_count = 1
 total_field_count = 399
 semantic_reviewed_field_count = 332
@@ -933,14 +933,13 @@ classification = "adapted"
 reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleports run the load task synchronously - D6; the movement-intent mapping is factored into move_intent_mapping, ONE fn for the bytecode's fall-through-shared block, called from the no-fire arm and after the interaction switch; the a(95) map-overlay open + c.f()), the FULLY ported a(65) interaction switch (pick / talk with the D36 dialogue_from_world_e world-talk stamp and the null-slot start_conversation / door-lock with the key-scan and door_mask round-trip / shop with the first-stocked-tab pick, then the shared edge reset), and process_key_edges at the end. The batch-6 quest recovery ports the menu-23 stats and menu-25 quest-tab paging arms (the tab field is quest_tab, nee the mislabeled settings_page_h). The batch-6 shop-loop port lands the menu-21 container/shop arm (rows + tab cycles) and the menu-24 back-out arm. The batch-6 N-3 resolution ports all THREE modal handlers (lockpick c.B / quickslot assign c.y / quickslot use c.ae) and the door sub-arm now opens the lockpick live (open_lockpick + the STALE-on-0-picks J read) - the controller carries NO remaining input_boundary! macros; the switch's absent default renders as an explicit `_ => {}` (the G-5 pattern). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/move_intent_mapping/check_cheat_code — a structural split, each fully paired. The talk arm folds the four duplicated masked col-27 facing writes into one computed write; the switch port surfaced G-24 in add_inventory_item (see that entry)."
 semantic_status = "crosswalked"
 java_node_count = 2228
-rust_node_counts = [279, 743, 385, 73, 1403, 2, 200]
+rust_node_counts = [279, 743, 385, 73, 1403, 200]
 operation = [
   { semantic = "the rust-ported controller: pause toggle + cheat accumulation, the modal-lock routing chain, the menu nav/inventory/activation arms, the world case-6 guards, and the final edge fold", java_node_ranges = [[0, 98], [102, 108], [112, 118], [122, 581], [778, 1004], [1021, 1037], [1100, 1103], [2224, 2227]], rust_node_ranges = [
       { target = 0, start = 0, end = 153 }, { target = 0, start = 173, end = 181 }, { target = 0, start = 200, end = 201 }, { target = 0, start = 209, end = 278 },
       { target = 1, start = 0, end = 128 }, { target = 1, start = 375, end = 382 }, { target = 1, start = 422, end = 428 }, { target = 1, start = 429, end = 511 }, { target = 1, start = 512, end = 516 }, { target = 1, start = 517, end = 597 }, { target = 1, start = 598, end = 742 },
       { target = 2, start = 0, end = 384 }, { target = 3, start = 0, end = 72 },
-      { target = 4, start = 0, end = 8 },
-      { target = 5, start = 0, end = 1 } ] },
+      { target = 4, start = 0, end = 8 } ] },
   { semantic = "the a(50) in-game menu-14 open (batch 6): clear info_lines, set_menu_state(14), the overlay flag", java_node_ranges = [[1005, 1020]], rust_node_ranges = [{ target = 0, start = 154, end = 172 }] },
   { semantic = "the quickslot ASSIGN overlay route (batch 6, N-3): the c.y handler call", java_node_ranges = [[109, 111]], rust_node_ranges = [{ target = 0, start = 182, end = 190 }] },
   { semantic = "the quickslot USE overlay route (batch 6, N-3): the c.ae handler call", java_node_ranges = [[119, 121]], rust_node_ranges = [{ target = 0, start = 191, end = 199 }] },
@@ -948,8 +947,8 @@ operation = [
   { semantic = "the door lockpick sub-arm (batch 6): open_lockpick on the target, and the lockpick_start_count == 0 fail-sound 31 (the STALE-on-0-picks retail read, bytecode getstatic J:I)", java_node_ranges = [[1814, 1834]], rust_node_ranges = [{ target = 4, start = 990, end = 1014 }] },
   { semantic = "the a(45) arms (batch 6): the quest-marker teleport (trigger 10, the configured load task run synchronously - the D6 thread collapse) or the in-game menu 18", java_node_ranges = [[1038, 1099]], rust_node_ranges = [{ target = 4, start = 9, end = 97 }] },
   { semantic = "the a(65)-fire teleport twin (batch 6)", java_node_ranges = [[1104, 1136]], rust_node_ranges = [{ target = 4, start = 112, end = 166 }] },
-  { semantic = "the movement-intent mapping, shared by the no-fire arm and the post-switch fall-through (the bytecode reaches ONE mapping block by fall-through; the Rust factors it into move_intent_mapping with two call sites - a recorded structural split)", java_node_ranges = [[2084, 2220]], rust_node_ranges = [{ target = 4, start = 98, end = 111 }, { target = 4, start = 1398, end = 1402 }, { target = 6, start = 0, end = 194 }] },
-  { semantic = "the a(95) map-overlay open + build_quickslot_name (batch 6)", java_node_ranges = [[2221, 2223]], rust_node_ranges = [{ target = 6, start = 195, end = 199 }] },
+  { semantic = "the movement-intent mapping, shared by the no-fire arm and the post-switch fall-through (the bytecode reaches ONE mapping block by fall-through; the Rust factors it into move_intent_mapping with two call sites - a recorded structural split)", java_node_ranges = [[2084, 2220]], rust_node_ranges = [{ target = 4, start = 98, end = 111 }, { target = 4, start = 1398, end = 1402 }, { target = 5, start = 0, end = 194 }] },
+  { semantic = "the a(95) map-overlay open + build_quickslot_name (batch 6)", java_node_ranges = [[2221, 2223]], rust_node_ranges = [{ target = 5, start = 195, end = 199 }] },
   { semantic = "the a(65) interaction guard + switch head (batch 6): pick_object_kind >= 0 && combat_target == -1 over the kind selector", java_node_ranges = [[1137, 1149]], rust_node_ranges = [{ target = 4, start = 167, end = 189 }] },
   { semantic = "case 0 PICK UP (batch 6): pick_up_object, the probe-identity reset, and the re-probe under the player", java_node_ranges = [[1150, 1187]], rust_node_ranges = [{ target = 4, start = 190, end = 256 }] },
   { semantic = "case 1 TALK (batch 6): face the NPC by relative position (the four duplicated masked col-27 write pairs fold to one write of the computed facing), the type-9 trigger override, the def-13 line-pool/speaker pick with the 149-descriptor speaker override, the D36 dialogue_from_world_e stamp, and the null-slot start_conversation", java_node_ranges = [[1188, 1537]], rust_node_ranges = [{ target = 4, start = 257, end = 620 }] },
@@ -969,7 +968,6 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:inventory_input_arm", ast_sha256 = "20e5b48f38b91072d0c5eccdb24c8f85b96988cff658350faf4b9d011010a6ed" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:resolve_selected_item", ast_sha256 = "a4773f361f0cc62c66eaf4fc1054171674d344341b5196fece4544d1a14c60c6" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:world_case6_input", ast_sha256 = "17f62137368f7b479e5cf61bf5e6b56cf149b66d6a6de7ff8d6542c340ff9bb5" },
-  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "25229d97179e4e3d59a9f594a246209c625ab912592d0979c7a853bd08281cab" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:move_intent_mapping", ast_sha256 = "52a0aa7834b6fa60c9a875dbdc92947349493fe802ef41e2461c41ac011dc3ab" },
 ]
 [[body]]
@@ -3237,16 +3235,16 @@ classification = "adapted"
 reason = "The HP apply, crosswalked against the bytecode: the player arm (0x10) decrements the packed low-short HP only outside god mode; the creature arm always decrements, clears its col-13 bit 8, and refreshes the combat-target link (the c.d(ae) call recovered one-sided - the target-link subsystem is the D41 collapse); each arm raises died on the alive-to-dead crossing; a PLAYER kill of a CREATURE credits stat 25 with the target def col 12 - the D42 collapse RETIRED this slice (entity_descriptor and apply_stat_delta are ported), so kills now grant XP exactly as retail. Two dead flag locals one-sided."
 semantic_status = "crosswalked"
 java_node_count = 213
-rust_node_counts = [246]
+rust_node_counts = [261]
 operation = [
-  { semantic = "the two damage arms, the death crossings, and the retired XP grant", java_node_ranges = [[0, 10], [19, 163], [168, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 165 }, { target = 0, start = 178, end = 245 }] },
-  { semantic = "the target-plate refresh after a creature hit (batch 6): set_target_plate(combat_target) - c.d(ae), nee the collapse's death-hit-sound guess", java_node_ranges = [[164, 167]], rust_node_ranges = [{ target = 0, start = 166, end = 177 }] },
+  { semantic = "the two damage arms (the player arm now honoring the live god_mode guard, batch 9), the death crossings, and the retired XP grant", java_node_ranges = [[0, 10], [19, 163], [168, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 180 }, { target = 0, start = 193, end = 260 }] },
+  { semantic = "the target-plate refresh after a creature hit (batch 6): set_target_plate(combat_target) - c.d(ae), nee the collapse's death-hit-sound guess", java_node_ranges = [[164, 167]], rust_node_ranges = [{ target = 0, start = 181, end = 192 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[11, 18]], reason = "two dead flag locals - never read; the Rust has no counterpart." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_hp_damage", ast_sha256 = "309ff6d51677d7e25bb0058fe4c06862bb71082c526a336b4926239c2a3fc17e" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_hp_damage", ast_sha256 = "bf28bff0e474761669df35ef9d210c395bc83c4f716f889036de0fc20dbfe2f2" },
 ]
 
 # ===========================================================================
@@ -8133,3 +8131,39 @@ adaptation = [
   { side = "java", java_node_ranges = [[0, 8]], reason = "the whole body - erased against the host model (see the entry reason)." },
 ]
 rust = []
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "()Z"
+java_item = "check_cheat_code()"
+original_code_sha256 = "6d95825294918ef24e88c24738bc4b4d3f7d1342b55b46457b7019e51c67fc52"
+java_ast_sha256 = "5183640015fa91eae6fc500da117394fa01b0c1aee24f2f493cd4bec356256ae"
+classification = "adapted"
+reason = "the batch-9 port retires the cheat collapse: the nine long-constant matches and their effects run over the one Game owner (god_mode toggle, the HP-to-zero masked store, apply_stat_delta grants, the combat_target 10000-damage kill via apply_hp_damage, add_gold 1000) with the stat-24 code's faithful false return; the Nokia DeviceControl.startVibra buzz has no host surface - the test_context(3) settings gate is evaluated and the buzz + its printStackTrace catch are dropped (D35); R8 long compares are exact"
+semantic_status = "crosswalked"
+java_node_count = 410
+rust_node_counts = [303]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 409]], rust_node_ranges = [{ target = 0, start = 0, end = 302 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "0a7969df4c12e18c0ba39268b27bd85f0e53a52a37f71c9d4965bdca30243f4d" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "t"
+java_descriptor = "()V"
+java_item = "reconcile_category2_stacks()"
+original_code_sha256 = "861e09ca853167180db59a0a7cec1f8c8b2da6b6a4d47df8743b4b326106c6a8"
+java_ast_sha256 = "2bc5b003ff1a70822fd1f6fee6e3004d6366608f280dca8b2ae3f655c6844718"
+classification = "adapted"
+reason = "the budget unpack, the 15-slot walk, the underflow clamp stores, the G-34-corrected both-paths budget-zero + touched-flag tails, the excess take_item(ref | 0x20000) removal, and the untouched-half resets - all over the one player_state/inventory owner (R4); the entity_descriptor NPE surface is an expect at the same point; short narrows and wrapping adds are faithful (R8)"
+semantic_status = "crosswalked"
+java_node_count = 270
+rust_node_counts = [317]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 269]], rust_node_ranges = [{ target = 0, start = 0, end = 316 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reconcile_category2_stacks", ast_sha256 = "ce3654f0d9a4ae266567e68f667732471e5bdb4e09495fac6ebe337965ee74c9" },
+]
