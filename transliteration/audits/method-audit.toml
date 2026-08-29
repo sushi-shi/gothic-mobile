@@ -4951,15 +4951,32 @@ java_item = "build_dialogue_menu(int)"
 original_code_sha256 = "51c7ca75382c85a2c201399ad352c25fb73c75a2c7580a48061074b8fd2c2ded"
 java_ast_sha256 = "192324df377d5de759d22a58c236b36180f16c6429968caba6d684f1d07f176d"
 classification = "adapted"
-reason = "The menu-21 container/trade/loot list builder (the last content builder; batch 6), crosswalked against the bytecode: the item-chain head - a plain tile target walks its spatial chain past non-item categories (the 0x27C0 mask), a creature/door holder reads container_contents[resolve_container_slot_base + container_tab] (the newly homed tab, nee menu_slot_G); the trade (232+tab title, tabs on, header 113) / corpse (display name) / loot (221) titling; the thirty fixed rows - each present item a type-105 row with the descriptor col-0 name, sprite 21, and the master index carrying the 0x8000 unusable bit from item_requirement_met, the chain advanced past non-items; blank rows type 4; the empty-door 228 title; the first-item selection seed with the last-filled fallback. Returns the popped item count."
+reason = "The menu-21 container/trade/loot list builder (the last content builder; batch 6), RE-CROSSWALKED FINE-GRAINED (G-41). The earlier single blanket operation let an eager `q[ai][13]` read slip through: z2/z3 read col 13 (the creature corpse-flag) but the bytecode SHORT-CIRCUITS it behind `(flags & 32) != 0`, and a CONTAINER row is only 11 columns — so opening a chest PANICKED. Now every statement is paired: the setup + `v |= 1`; the item-chain head (a tile target walks its spatial chain past the 0x27C0 mask, a creature/door reads container_contents[resolve_container_slot_base + container_tab]); z2/z3 with the guarded col-13 read; the trade (232+tab, tabs on, header 113) / corpse (display name) / loot (221) titling; the thirty rows (present = a type-105 row with the descriptor col-0 name, sprite 21, and the master index carrying the 0x8000 unusable bit; the chain advanced past non-items; count++/last/seed) vs blank type-4 rows; the shared at += 4; the empty-door 228 title; the last-filled selection fallback; return count. The Java's `menus[i2] = rows` self-assign (rows IS menus[i2]) has no port counterpart."
 semantic_status = "crosswalked"
 java_node_count = 539
-rust_node_counts = [712]
+rust_node_counts = [721]
 operation = [
-  { semantic = "the head resolution, the titling, the thirty-row build with the chain walks, and the selection seed", java_node_ranges = [[0, 538]], rust_node_ranges = [{ target = 0, start = 0, end = 711 }] },
+  { semantic = "setup: count = 0, the row-write cursor at = 4, menu_flags |= 1, the target's flags (col 3), and the item-chain head", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] },
+  { semantic = "the item-chain head: a tile target (flags & 32 == 0 && flags & 4096 == 0) walks its spatial chain past non-item categories (the 10176 mask); else a creature/door reads container_contents[resolve_container_slot_base + container_tab]", java_node_ranges = [[33, 146]], rust_node_ranges = [{ target = 0, start = 35, end = 210 }] },
+  { semantic = "z2 (trading) = (flags & 32) != 0 && (q[ai][13] & 2) == 0 — THE FIX: col 13 read ONLY inside the (flags & 32) short-circuit, so a container never touches it", java_node_ranges = [[147, 168]], rust_node_ranges = [{ target = 0, start = 211, end = 238 }] },
+  { semantic = "z3 (looting_corpse) = (flags & 32) != 0 && (q[ai][13] & 2) != 0 — THE FIX: Java's De-Morgan ternary vs the port's guarded `&&`, both short-circuit col 13", java_node_ranges = [[169, 194]], rust_node_ranges = [{ target = 0, start = 239, end = 266 }] },
+  { semantic = "screen_header_sprite = 126", java_node_ranges = [[195, 199]], rust_node_ranges = [{ target = 0, start = 267, end = 272 }] },
+  { semantic = "z2 title branch: tabs on, info_title = localized(232 + container_tab), header 113", java_node_ranges = [[200, 220]], rust_node_ranges = [{ target = 0, start = 273, end = 310 }] },
+  { semantic = "z3 title branch: tabs off, info_title = entity_display_name(target) (the port clones the target row for the call)", java_node_ranges = [[221, 239]], rust_node_ranges = [{ target = 0, start = 311, end = 348 }] },
+  { semantic = "else title branch: tabs off, info_title = localized(221)", java_node_ranges = [[240, 250]], rust_node_ranges = [{ target = 0, start = 349, end = 369 }] },
+  { semantic = "last = 0; the thirty-row for-loop header (row 0..30)", java_node_ranges = [[251, 266]], rust_node_ranges = [{ target = 0, start = 370, end = 376 }] },
+  { semantic = "present item (head >= 0): the descriptor, the ref with the 0x8000 unusable bit from item_requirement_met on a weapon/off-hand, and the four type-105 row columns (name, sprite 21, type 105, ref)", java_node_ranges = [[267, 371]], rust_node_ranges = [{ target = 0, start = 377, end = 502 }] },
+  { semantic = "advance the item chain past non-items (the 10176 mask); count++, last = row + 1, and seed menu_selected_index to the first item", java_node_ranges = [[372, 442]], rust_node_ranges = [{ target = 0, start = 503, end = 598 }] },
+  { semantic = "absent row (head < 0): the four blank type-4 columns (-1, -1, 4, -1) and the selection-reset when this blank was the seeded row", java_node_ranges = [[443, 487]], rust_node_ranges = [{ target = 0, start = 599, end = 664 }] },
+  { semantic = "the shared row-cursor advance at += 4", java_node_ranges = [[488, 491]], rust_node_ranges = [{ target = 0, start = 665, end = 668 }] },
+  { semantic = "the empty-door title: if count == 0 && (target flags & 4096), info_title = localized(228) and tabs off", java_node_ranges = [[498, 526]], rust_node_ranges = [{ target = 0, start = 669, end = 702 }] },
+  { semantic = "the last-filled selection fallback (if still unseeded, menu_selected_index = last); return count", java_node_ranges = [[527, 538]], rust_node_ranges = [{ target = 0, start = 703, end = 720 }] },
+]
+adaptation = [
+  { side = "java", reason = "The loop's tail `menus[i2] = rows` is a self-assign — `rows` is bound to `menus[i2]` at the top, so writing it back is a no-op the port omits (it indexes menus[i2] directly through the `rows` reference in each branch).", java_node_ranges = [[492, 497]] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_dialogue_menu", ast_sha256 = "75c2e4a8f6a938196e694f9f59ef5b4924b999c41080f6e897b7ebc3b4dba173" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_dialogue_menu", ast_sha256 = "8fec3649e61c283f315ac01e9ace3931a24aa6cae9c8efbd67a6ea831279e093" },
 ]
 [[body]]
 java_class = "World"
@@ -8735,7 +8752,7 @@ adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_ie", ast_sha256 = "23efdac7b65744bf4ee97f08dc159957bc55e088a24254c147e4ac7d66ff5d3a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_ie", ast_sha256 = "f62e260079e0c3f3fd3d8abc7fced519fe9070b95a64538002a8aefba76ab151" },
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 

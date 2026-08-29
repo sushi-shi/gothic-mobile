@@ -1234,3 +1234,50 @@ model") collapsed under "nothing reads this" is true for the unit and false once
 frame renders. And a host that hand-picks which jar members to stage will silently starve
 any consumer of a member it forgot — the `.mdl` gap was invisible until a composed
 character actually had to paint. Stage what `engine_build` stages, and run its `c.s()`.
+
+## G-41 — opening a CHEST panicked: an NPC-only column read eagerly on an 11-column container row — RESOLVED (2026-08-30)
+
+**What the playtest shows.** Opening a container (chest) hard-crashed the port with an
+index-out-of-bounds panic (`len 11, index 13`). Talking to an NPC worked; only the
+container path crashed.
+
+**Root cause (verified against the bytecode).** `build_dialogue_menu` (`HG.f:(I)I`, the
+menu-21 container/trade/loot builder) computes two title flags:
+
+```
+z2 (trading)        = (flags & 32) != 0 && (q[ai][13] & 2) == 0
+z3 (looting_corpse) = (flags & 32) != 0 && (q[ai][13] & 2) != 0
+```
+
+`q[ai][13]` is the creature "alive/corpse" bit — meaningful only when `(flags & 32)` (the
+creature bit) is set. `javap -c` on `HG.f` SHORT-CIRCUITS it: the `q[ai][13]` load sits
+AFTER the `ifeq` on `(flags & 32)` (offsets 170→179 for z2, 200→209 for z3), so on a
+container (`flags & 32 == 0`) col 13 is never touched. A container/placement row is only
+11 columns and has no col 13. The port computed `let target13 = entity_row(...)[13];`
+**eagerly**, before the guard — so opening a chest indexed past the 11-column row and
+panicked. It never showed for dialogue because an NPC row is ≥14 columns.
+
+**Why the crosswalk missed it (same class as G-39).** `build_dialogue_menu` was a
+`[[body]]` under ONE coarse blanket operation (539 Java nodes ↔ 712 Rust nodes). The
+blanket asserts coverage, not correspondence, so the eager-vs-guarded read passed.
+
+**Fix.** Inline the `q[ai][13]` read into each `&&` so Rust's short-circuit skips it on
+the container path — faithful to the bytecode. A grep of `build_dialogue_menu` and the
+menu/container builders found no other fixed-column (`≥ 11`) read on a container path.
+Then **re-crosswalked FINE-GRAINED**: the 539-node blanket became 15 statement-level
+operations (setup; the item-chain head; z2; z3; the header sprite; the three title
+branches; the loop header; the present-item build; the chain-advance + seed; the blank
+row; the cursor advance; the empty-door title; the fallback + return) plus one Java-only
+adaptation (the loop's `menus[i2] = rows` self-assign). Crosswalk holds 429/515; the
+`set_ie` hash was refreshed for its new `pub(crate)`.
+
+**Verification.** New unit test `opening_a_container_never_indexes_the_npc_only_col_13`
+drives the container branch on an 11-column chest row and asserts it builds the (empty)
+loot list and returns — it panics on the pre-fix eager read, passes after.
+
+**Lesson.** Java `&&`/`||` are control flow, not just boolean algebra: a decompiled
+`a && arr[i]` only reads `arr[i]` when `a` holds, and hoisting it to a local changes WHICH
+inputs are touched — a crash surface whenever the guarded operand is a
+structure-shape-dependent access. Transliterate short-circuits as short-circuits, and
+never precompute a guarded array read. And — again — a coarse single-operation `[[body]]`
+hides a wrong read: arithmetic OR shape-dependent bodies need statement-level crosswalks.

@@ -573,9 +573,14 @@ pub(crate) fn build_dialogue_menu(g: &mut Game, i2: usize) -> i32 {
         let slot = base.wrapping_add(g.shell.container_tab) as usize;
         i3 = (g.canvas.container_contents[slot] & 0xFFFF) as i16 as i32;
     }
-    let target13 = crate::world::entity_row(g, g.world.entities[ai])[13];
-    let z2 = (i6 & 32) != 0 && (target13 & 2) == 0;
-    let z3 = (i6 & 32) != 0 && (target13 & 2) != 0;
+    // z2/z3 read col 13 (the creature "corpse/alive" flag) ONLY under the (i6 & 32)
+    // guard: Java's `&&` short-circuits and the bytecode loads q[ai][13] AFTER the `ifeq`
+    // on (i6 & 32) (offsets 170→179 for z2, 200→209 for z3). A CONTAINER row is only 11
+    // columns and has no col 13, so reading it EAGERLY panicked opening a chest
+    // (i6 & 32 == 0). Inline the read into each short-circuit so the container path
+    // (which is never a creature) never touches col 13.
+    let z2 = (i6 & 32) != 0 && (crate::world::entity_row(g, g.world.entities[ai])[13] & 2) == 0;
+    let z3 = (i6 & 32) != 0 && (crate::world::entity_row(g, g.world.entities[ai])[13] & 2) != 0;
     g.canvas.screen_header_sprite = 126; // c.am = 126
     if z2 {
         g.shell.screen_tabs_visible = true;
@@ -2867,6 +2872,47 @@ mod tests {
         // The layout ran (main-menu branch: x = 17) and the scroll baseline == top.
         assert_eq!(g.shell.menu_layout_x, 17);
         assert_eq!(g.shell.menu_scroll_baseline, g.shell.menu_layout_y);
+    }
+
+    #[test]
+    fn opening_a_container_never_indexes_the_npc_only_col_13() {
+        // G-41 regression: build_dialogue_menu's z2/z3 read col 13 (the creature
+        // corpse-flag) ONLY under the (flags & 32) guard. A CONTAINER row is 11 columns
+        // and has no col 13; the port used to read it EAGERLY and PANICKED opening a
+        // chest. This drives the container branch on an 11-column row: it must build the
+        // (empty) loot list and RETURN, never touching col 13.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        seed_layout_inputs(&mut g);
+        seed_main_table(&mut g, &[(221, "Loot"), (228, "Empty")]);
+
+        // The chest: an 11-column placement row with the container bit (4096) set and
+        // the creature bit (32) CLEAR. row[2] high = the exit-slot index s = 0.
+        let mut chest = vec![0i32; 11];
+        chest[3] = 4096;
+        g.canvas.placement_objects = vec![chest];
+        // The exit record the chest resolves its slot base from ([9] = base slot 0).
+        g.canvas.placement_exits = vec![vec![0i32; 11]];
+        g.world.entities = vec![crate::game::EntityRef {
+            src: crate::game::EntitySource::Object,
+            row: 0,
+        }];
+        g.canvas.interaction_target_id = 0;
+        g.shell.container_tab = 0;
+        // An EMPTY container: the head slot is -1, so every one of the 30 rows blanks.
+        g.canvas.container_contents = vec![-1i32; 8];
+        // The 30-row buffer (cursor starts at 4; 30 rows x 4 shorts).
+        g.shell.menus = vec![vec![0i16; 4 + 30 * 4]];
+
+        // Before the fix this panicked on `q[ai][13]`. Now it returns cleanly.
+        let count = build_dialogue_menu(&mut g, 0);
+        assert_eq!(count, 0, "an empty container has zero items");
+        // The container branch (not a creature) was taken: an empty door titles to 228.
+        assert_eq!(g.shell.info_title.as_deref(), Some("Empty"));
+        assert!(
+            !g.shell.screen_tabs_visible,
+            "a container is not the trade screen"
+        );
     }
 
     #[test]
