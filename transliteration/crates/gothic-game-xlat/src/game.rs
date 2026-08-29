@@ -347,6 +347,9 @@ pub struct GameShell {
     /// static; the host provides it (like `resources`). `None` models the property
     /// returning null (the default on many devices), which `boot_engine` handles.
     pub system_locale: Option<String>,
+    /// The host-supplied `MIDlet-Version` app property (the About text appends
+    /// it; Java's null appends the literal "null"). A host/test sets it.
+    pub midlet_version: Option<String>,
 }
 
 // ===========================================================================

@@ -994,6 +994,7 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
     let mut i_a = 0i32; // int iA = 0
     g.shell.menu_row_count = menu_row_count(g, i2); // f45p = j(i2)
     let f45p = g.shell.menu_row_count;
+    let mut list_i = 0usize; // the f44c list-content cursor (Java i3)
     let mut i4 = 0i32;
     while i4 < f45p {
         let row_type = g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(2)) as usize];
@@ -1014,16 +1015,194 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
             108 => {
                 i_a = i_a.wrapping_add(crate::shell_paint::paint_detail_lines(g, None, 0));
             }
-            50 | 102 | 103 | 104 | 109 => {
-                boundary!(
-                    "measure_menu_height: a list/word-wrapped row reaches the text-metrics subsystem"
-                )
+            // 50: iA += a(null, f44c[i3++], 0) — the wrapped-line block.
+            50 => {
+                let lines: Vec<Option<String>> = g
+                    .shell
+                    .menu_list_content
+                    .as_ref()
+                    .and_then(|v| v.get(list_i))
+                    .cloned()
+                    .unwrap_or_default();
+                list_i += 1;
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_list_lines(g, None, &lines, 0));
+            }
+            // 102: iA += a(null, null, 0, false, 0) — the context-toggle row height.
+            102 => {
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_context_toggle_row(
+                    g, None, None, 0, false, 0,
+                ));
+            }
+            // 103/104: iA += a(null, f44c[i3++], 0, -1, (byte)(field3 & 255)).
+            103..=104 => {
+                let lines: Vec<Option<String>> = g
+                    .shell
+                    .menu_list_content
+                    .as_ref()
+                    .and_then(|v| v.get(list_i))
+                    .cloned()
+                    .unwrap_or_default();
+                list_i += 1;
+                let field3 =
+                    g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(3)) as usize] as i32;
+                let b2 = (field3 & 255) as i8 as i32;
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_scrolled_lines(
+                    g, None, &lines, 0, -1, b2,
+                ));
+            }
+            // 109: iA += a(null, null, 0, 0, false) — the icon-label row height.
+            109 => {
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_icon_label_row(
+                    g, None, None, 0, 0, false,
+                ));
             }
             _ => {} // 106/107 items and 2..6 decorative rows: no measured height.
         }
         i4 = i4.wrapping_add(1);
     }
     i_a
+}
+
+/// `HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;` —
+/// `canned_text_lines`: build one of the six canned multi-line texts and
+/// word-wrap it to `i3` pixels — 1: the About text ("(c) 2008" from the build
+/// date literal, the 473/13 lines, and "v " + the host MIDlet-Version — Java's
+/// null property appends the literal "null"); 2/3/6: the three keys/controls
+/// help variants (localized label:value chains); 4: the selected quest's
+/// description (`quest_table[C]` col-1 text + col-2 offset, only while its
+/// col-0 low == 1); 5: the quest objective walk — REVERSE from
+/// `col1 + col2 (- 1 when active)` down past `col1`, newest first, blank-line
+/// separated. Returns None where Java leaves null (an inactive case 4 / an
+/// empty case 5).
+fn canned_text_lines(g: &mut Game, i2: i32, font: gothic_me::Font, i3: i32) -> Option<Vec<String>> {
+    let mut lines: Option<Vec<String>> = None;
+    match i2 {
+        1 => {
+            // char[] of "11-01-2008": [8] = '0', [9] = '8'.
+            let date: Vec<char> = "11-01-2008".chars().collect();
+            let mut t = String::from("(c) 20");
+            t.push(date[8]);
+            t.push(date[9]);
+            t.push_str(",\n");
+            t.push_str(&crate::shell_localization::localized_text(g, 473));
+            t.push('\n');
+            t.push_str(&crate::shell_localization::localized_text(g, 13));
+            t.push_str("\nv ");
+            match &g.shell.midlet_version {
+                Some(v) => t.push_str(v),
+                None => t.push_str("null"), // Java appends the null literal
+            }
+            lines = Some(crate::shell_text::word_wrap(&t, font, i3, 0));
+        }
+        2 => {
+            let pairs: [(&[i32], i32); 13] = [
+                (&[303, 293], 201),
+                (&[300, 297], 195),
+                (&[302, 295], 199),
+                (&[304, 296], 203),
+                (&[306, 294], 207),
+                (&[299], 193),
+                (&[301], 197),
+                (&[305], 205),
+                (&[307], 209),
+                (&[309], 213),
+                (&[308], 189),
+                (&[310], 191),
+                (&[311], 211),
+            ];
+            lines = Some(canned_pairs(g, &pairs, "", font, i3));
+        }
+        3 => {
+            let pairs: [(&[i32], i32); 9] = [
+                (&[303, 293], 200),
+                (&[300, 297], 194),
+                (&[302, 295], 198),
+                (&[304, 296], 202),
+                (&[306, 294], 206),
+                (&[309], 212),
+                (&[310], 190),
+                (&[311], 210),
+                (&[298], 407),
+            ];
+            // The last pair joins with a TRIPLE newline in the original.
+            lines = Some(canned_pairs(g, &pairs, "\n", font, i3));
+        }
+        4 => {
+            let c = g.shell.quest_detail_row as usize;
+            if (g.canvas.quest_table[c][0] & 0xFFFF) as i16 as i32 == 1 {
+                let id = g.canvas.quest_table[c][1].wrapping_add(g.canvas.quest_table[c][2]);
+                let t = crate::shell_localization::localized_text(g, id);
+                lines = Some(crate::shell_text::word_wrap(&t, font, i3, 0));
+            }
+        }
+        5 => {
+            let c = g.shell.quest_detail_row as usize;
+            let i4 = g.canvas.quest_table[c][1];
+            let mut i5 = i4.wrapping_add(g.canvas.quest_table[c][2]);
+            let active = (g.canvas.quest_table[c][0] & 0xFFFF) as i16 as i32 == 1;
+            if active {
+                i5 -= 1;
+            }
+            let mut t = String::new();
+            let mut i6 = i5;
+            while i6 > i4 {
+                if active || i6 != i5 {
+                    t.push('\n');
+                }
+                t.push_str(&crate::shell_localization::localized_text(g, i6));
+                if i6 > i4.wrapping_add(1) {
+                    t.push('\n');
+                }
+                i6 -= 1;
+            }
+            if !t.is_empty() {
+                lines = Some(crate::shell_text::word_wrap(&t, font, i3, 0));
+            }
+        }
+        6 => {
+            let pairs: [(&[i32], i32); 5] = [
+                (&[299], 192),
+                (&[301], 196),
+                (&[305], 204),
+                (&[307], 208),
+                (&[308], 188),
+            ];
+            lines = Some(canned_pairs(g, &pairs, "", font, i3));
+        }
+        _ => {}
+    }
+    lines
+}
+
+/// The shared label(:value) chain builder behind `canned_text_lines` cases
+/// 2/3/6: each pair is `label[, label2]:\nvalue`, pairs joined by a blank line
+/// (`extra` adds case 3's third newline before its final pair). A canonical/Rust
+/// factoring of the identical StringBuffer chains.
+fn canned_pairs(
+    g: &mut Game,
+    pairs: &[(&[i32], i32)],
+    extra: &str,
+    font: gothic_me::Font,
+    i3: i32,
+) -> Vec<String> {
+    let mut t = String::new();
+    for (i, (labels, value)) in pairs.iter().enumerate() {
+        if i > 0 {
+            t.push_str("\n\n");
+            if i == pairs.len() - 1 {
+                t.push_str(extra);
+            }
+        }
+        for (j, l) in labels.iter().enumerate() {
+            if j > 0 {
+                t.push_str(", ");
+            }
+            t.push_str(&crate::shell_localization::localized_text(g, *l));
+        }
+        t.push_str(":\n");
+        t.push_str(&crate::shell_localization::localized_text(g, *value));
+    }
+    crate::shell_text::word_wrap(&t, font, i3, 0)
 }
 
 /// `HG.a:(S)V` (jadx `m24a`) — `build_menu_strings`. Construct the current menu's
@@ -1133,10 +1312,49 @@ pub fn build_menu_strings(g: &mut Game, s2: i16) {
         }
     }
 
-    // if (i2 > 0) { build f44c list content by word-wrapping to the font } — a
-    // text-metrics boundary, reached only for a menu with list rows.
+    // if (i2 > 0) { f44c = new String[i2][]; per 50/103 row word-wrap the label,
+    // per 104 row build the canned text (batch 6 — the text-metrics closure). }
     if i2 > 0 {
-        boundary!("build_menu_strings: list-content word-wrap (f44c via a(...,Font,...))")
+        // f44c = new String[i2][] — a null row (an inactive canned case) is the
+        // empty Vec under the no-null-arrays representation (A-1).
+        let mut content: Vec<Vec<Option<String>>> = vec![Vec::new(); i2.max(0) as usize];
+        let mut i6 = 0usize;
+        let mut s6: i16 = 0;
+        while (s6 as i32) < f45p {
+            let b = ishl(s6 as i32, 2);
+            let s7 = g.shell.menus[s2 as usize][(b.wrapping_add(2)) as usize];
+            if s7 == 103 || s7 == 50 {
+                let label = crate::shell_localization::localized_text_by_parts(g, s2, s6);
+                let font = g
+                    .canvas
+                    .fonts
+                    .get(2)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(gothic_me::Font::get_default_font());
+                let w = g.shell.menu_layout_w.wrapping_sub(6);
+                let lines = crate::shell_text::word_wrap(&label, font, w, 0);
+                content[i6] = lines.into_iter().map(Some).collect();
+                i6 += 1;
+            } else if s7 == 104 {
+                let arg1 = g.shell.menus[s2 as usize][(b.wrapping_add(1)) as usize] as i32;
+                let font = g
+                    .canvas
+                    .fonts
+                    .get(2)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(gothic_me::Font::get_default_font());
+                let w = g.shell.menu_layout_w.wrapping_sub(8).wrapping_sub(8);
+                let lines = canned_text_lines(g, arg1, font, w);
+                content[i6] = lines
+                    .map(|v| v.into_iter().map(Some).collect())
+                    .unwrap_or_default();
+                i6 += 1;
+            }
+            s6 = (s6 as i32).wrapping_add(1) as i16;
+        }
+        g.shell.menu_list_content = Some(content);
     }
 
     // q = g((int) s2);
