@@ -1746,7 +1746,7 @@ pub(crate) fn register_in_occupancy_grid(g: &mut Game, er: EntityRef, z2: bool) 
 /// `a.d[0]` — the player entity reference (the single `c.w` record). Its running
 /// index in the master table `a.d` is 0, so it is the [`EntityRef`] the movement
 /// tick moves.
-const PLAYER: EntityRef = EntityRef {
+pub(crate) const PLAYER: EntityRef = EntityRef {
     src: EntitySource::Player,
     row: 0,
 };
@@ -2359,7 +2359,7 @@ pub(crate) fn reachable_within(g: &Game, attacker: &[i32], target: &[i32], n: i3
 /// intersect `i2` AND whose own bbox overlaps `bbox` onto a temporary list (through
 /// each row's col-1 HIGH half), returning its head (a running index) or -1. The
 /// `f59a` walk itself threads col-1 LOW half (untouched). `i2 == 0` returns -1.
-fn scan_entities(g: &mut Game, bbox: &[i32; 4], i2: i32) -> i32 {
+pub(crate) fn scan_entities(g: &mut Game, bbox: &[i32; 4], i2: i32) -> i32 {
     if i2 == 0 {
         return -1;
     }
@@ -2881,7 +2881,7 @@ fn segment_clip(i2: i32, i3: i32, i4in: i32, i5in: i32, iarr: &[i32], out: &mut 
 /// widens to `i64` before the multiply (Java `(long)… * (long)…`); `i·%4096` is the
 /// tile offset of a non-negative in-world coordinate.
 #[allow(clippy::too_many_arguments)]
-fn los_clear(
+pub(crate) fn los_clear(
     g: &mut Game,
     i2: i32,
     i3: i32,
@@ -3049,7 +3049,7 @@ fn facing(i2: i32, i3: i32) -> i32 {
 /// R8: the `i32` narrowings and `<<`/`>>` are faithful (`wrapping_shl` for the re-scale).
 /// Only the 2-D case is reached from the NPC move (`f171y` is length 2); the 3-D `c.t`
 /// overload is a separate, unreached caller.
-fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
+pub(crate) fn vec_magnitude(g: &Game, v: [i32; 2]) -> i32 {
     let j2 = v[0] as i64;
     let j3 = v[1] as i64;
     let j4 = j2 * j2 + j3 * j3;
@@ -3083,7 +3083,7 @@ fn normalize_vec(g: &Game, v: [i32; 2]) -> [i32; 2] {
 
 /// `c.a:([II[I)V` — `normalize_step`: the delta `v` clamped to a step of length `mag`
 /// (`normalize_vec(v) * mag >> 8`). R8: `wrapping_mul` then arithmetic `>> 8`.
-fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
+pub(crate) fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
     let n = normalize_vec(g, v);
     [n[0].wrapping_mul(mag) >> 8, n[1].wrapping_mul(mag) >> 8]
 }
@@ -4056,6 +4056,7 @@ pub fn apply_stat_delta(n: i32, n2: i32, bl: bool, bl2: bool, arr: &mut [i32], g
 /// clock into the interpreter. The movement scans pass `bl = false`, so the clock is
 /// unused on this path, but the signature must carry it (the Java `c.Z` has no time
 /// source of its own; the clock models the transitive `System.currentTimeMillis`).
+#[allow(clippy::if_same_then_else)] // the ammo gate's two Java arms share a body
 pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     let mut z2 = false; // bl — the player moved this tick
     let mut z3 = false; // bl2 — a melee contact/swing is underway (skip the move + walk anim)
@@ -4139,12 +4140,14 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     }
     let i_f = level_xp_threshold(g.canvas.player_state[18]);
     if i_f >= 0 && i_f <= g.canvas.player_state[17] {
-        // The LEVEL-UP (batch 6): bump the level, sound 7, and grant +10 LP (24) and
-        // +10 max-HP-pair (2). The c.g(w[4], w[5], (short)(w[2] & 0xFFFF)) level-up
-        // particle burst writes the collapsed particle arena (c.o/c.b via c.m) —
-        // one-sided with that D28-family collapse (a pure visual).
+        // The LEVEL-UP (batch 6; the particle burst live since the batch-7 arena
+        // port): bump the level, sound 7, the c.g burst at the player, and the
+        // +10 LP (24) / +10 max-HP-pair (2) grants.
         g.canvas.player_state[18] += 1; // w[18]++
         crate::shell_sound::request_sound(g, 7, clock); // HG.m(7)
+        let (px, py) = (g.canvas.player_state[4], g.canvas.player_state[5]);
+        let pref = (g.canvas.player_state[2] & 0xFFFF) as i16 as i32;
+        crate::canvas::spawn_levelup_effect(g, px, py, pref); // g(w[4], w[5], (short)(w[2]&0xFFFF))
         let god = g.canvas.god_mode;
         apply_stat_delta(24, 10, true, false, &mut g.canvas.player_state, god);
         apply_stat_delta(2, 10, true, false, &mut g.canvas.player_state, god);
@@ -4159,24 +4162,19 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
         if !anim_ended {
             z3 = true; // bl2: the swing is still animating — skip the move + walk anim
         } else if g.canvas.player_state[45] == -1 {
-            // c.a() weapon descriptor: `null` when unarmed (`w[42] == -1`). Armed is a
-            // boundary (the item-model/weapon table `a[0]` is unmodeled).
-            if g.canvas.player_state[42] != -1 {
-                boundary!(
-                    "Z player armed melee (w[42] != -1): c.a() weapon descriptor a[0][w[42]] \
-                     — the weapon/item-model table is unmodeled (ranged/armed, increment 24)"
-                )
-            }
-            // d = (C != -1 && i) ? c.a(w, q[C], weapon) : 10;  — apply the swing to the
-            // locked target and store its cooldown, else a bare 10-frame cooldown.
+            // d = (C != -1 && i) ? c.a(w, q[C], c.a()) : 10 — apply the swing to the
+            // locked target with the EQUIPPED weapon (batch 7 — the armed boundary
+            // retired; the ranged classes stay loud inside the damage fn), else a
+            // bare 10-frame cooldown.
             if g.canvas.melee_lock_target != -1 && g.canvas.melee_in_progress {
                 let attacker = g.canvas.player_state.clone();
                 let target_ref = EntityRef {
                     src: EntitySource::Npc,
                     row: g.canvas.melee_lock_target as usize,
                 };
+                let weapon = crate::npc::equipped_weapon(g); // c.a()
                 g.canvas.attack_cooldown =
-                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, -1, clock);
+                    crate::npc::compute_and_apply_damage(g, &attacker, target_ref, weapon, clock);
             } else {
                 g.canvas.attack_cooldown = 10;
             }
@@ -4260,14 +4258,51 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
             g.canvas.player_state[52] = g.canvas.player_state[16] >> 1;
         }
     }
-    // 4588 `if (c.a())` — the auto-target acquisition/validation arm. COLLAPSED
-    // (D41): the block maintains `combat_target` (ae) / `has_combat_target` (g) /
-    // `auto_target_suppressed` (m) through the unseen combat-target sub-methods
-    // `c.b()` (acquire), `c.Q()`, `c.b(ae)`/`c.p(ae)` (validate the link), `c.l()`
-    // (weapon type) — none of which are cleanly decompiled. The acquisition is
-    // deferred (no self-driven auto-target), so a moving/idle player animates but
-    // does not lock a target on its own; the fire path (below) attacks whatever
-    // `combat_target` already holds. Recorded boundary (m72a/m73b/m74b).
+    // 4588 `if (c.a())` — the AUTO-TARGET arm (batch 7, the D41 collapse RETIRED):
+    // the action-key manual cycle, the link validation, the attackability, the
+    // nearest-creature auto-acquire under the suppression rules, and the
+    // ammo-empty gate (bow 3 needs the w[53] HIGH arrows, crossbow 2 the LOW
+    // bolts). The gate off (a utility spell) clears the lock.
+    if crate::npc::auto_target_enabled(g) {
+        if g.canvas.move_intent_action {
+            crate::npc::acquire_action_target(g); // Q()
+            let ae2 = g.canvas.combat_target;
+            set_target_plate(g, ae2); // d(ae)
+        }
+        let t = g.canvas.combat_target;
+        if !crate::npc::validate_combat_target(g, t) {
+            g.canvas.combat_target = -1;
+            set_target_plate(g, -1);
+        }
+        let t = g.canvas.combat_target;
+        g.canvas.has_combat_target = crate::npc::target_attackable(g, t); // g = p(ae)
+        if (g.canvas.combat_target == -1 && !g.canvas.auto_target_suppressed)
+            || (!g.canvas.has_combat_target && g.canvas.move_intent_walk)
+        {
+            let acquired = crate::npc::acquire_combat_target(g); // b()
+            if acquired != -1 {
+                if g.canvas.move_intent_walk {
+                    g.canvas.auto_target_suppressed = false; // m = false
+                }
+                g.canvas.combat_target = acquired;
+                set_target_plate(g, acquired);
+                g.canvas.has_combat_target = true;
+            }
+        }
+        let weapon = crate::npc::equipped_weapon(g);
+        let weapon_kind = crate::npc::weapon_class(g, weapon.as_deref()); // l(a())
+        if weapon_kind == 3
+            && ((g.canvas.player_state[53] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 <= 0
+        {
+            g.canvas.has_combat_target = false;
+        } else if weapon_kind == 2 && (g.canvas.player_state[53] & 0xFFFF) as i16 as i32 <= 0 {
+            g.canvas.has_combat_target = false;
+        }
+    } else {
+        g.canvas.combat_target = -1;
+        g.canvas.has_combat_target = false;
+        set_target_plate(g, -1);
+    }
 
     // 4618: `--attack_cooldown` (`d`). Fully visible scalar.
     g.canvas.attack_cooldown = g.canvas.attack_cooldown.wrapping_sub(1);
@@ -4282,10 +4317,12 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
     // it when the hit lands). The spell/ranged cast (`w[45] >= 0`) is a boundary.
     if g.canvas.move_intent_walk && g.canvas.attack_cooldown < 0 {
         if g.canvas.player_state[45] >= 0 {
-            boundary!(
-                "Z player spell/ranged cast (w[45] >= 0): c.j(w[45]) spell dispatch + \
-                 set_anim(12+facing) — the spell/weapon tables are unmodeled (increment 24)"
-            )
+            // The SPELL CAST (batch 7 — the boundary retired): c.j(w[45]) arms the
+            // cast machine, then the 12+facing pose.
+            let sp = g.canvas.player_state[45];
+            crate::canvas::cast_spell(g, sp, clock); // c.j(w[45])
+            let f = g.canvas.player_state[30];
+            crate::model::set_anim(&mut g.canvas.player_state, 12 + f); // m95f(w, 12+w[30])
         } else if g.canvas.combat_target != -1 {
             if g.canvas.has_combat_target {
                 let ae = g.canvas.combat_target as usize;
@@ -4492,15 +4529,18 @@ fn build_table_j(g: &mut Game) {
     g.canvas.table_j = t;
 }
 
-/// `c.T:()V` — allocate the `table_o` build table (`c.o: new int[8][13]`), every
-/// cell -1 with col 3 = 0. The companion short table `f127b` (`new short[8][60]`)
-/// and the counter `f250w` are unmodeled and collapse (D28). shape `[iinc,iinc]`.
-fn build_table_o(g: &mut Game) {
+/// `c.T:()V` — allocate the effect arena: the `table_o` rows (`c.o: new
+/// int[8][13]`, every cell -1 with col 3 = 0), the companion particle table
+/// (`effect_particles`, `c.b: new short[8][60]`), and the round-robin cursor
+/// reset (`effect_cursor = 0`) — the batch-7 arena port retires the D28 note.
+pub(crate) fn build_table_o(g: &mut Game) {
     let mut t = vec![vec![-1i32; 13]; 8];
     for row in t.iter_mut() {
         row[3] = 0;
     }
     g.canvas.table_o = t;
+    g.canvas.effect_particles = vec![vec![0i16; 60]; 8]; // f127b = new short[8][60]
+    g.canvas.effect_cursor = 0; // f250w = 0
 }
 
 /// `c.j:()V` — (re)initialize the `table_v` build table. Allocates `c.f244v`
@@ -4510,6 +4550,7 @@ fn build_table_o(g: &mut Game) {
 fn build_table_v(g: &mut Game) {
     if g.canvas.table_v.is_empty() {
         g.canvas.table_v = vec![vec![0i32; 11]; 10]; // f244v = new int[10][11]
+        g.canvas.spell_targets = vec![None; 10]; // f245m = new int[10][] (batch 7)
     }
     for row in g.canvas.table_v.iter_mut() {
         row[6] = -1;
@@ -5186,24 +5227,28 @@ pub(crate) fn rebuild_occupancy_region(g: &mut Game, i2: i32, i3: i32, i4: i32, 
 }
 
 /// `a.c:(III)V` — `load_map`. The map-load entry `b.run` calls. The guard, the
-/// `w[11] != map` transition, the progress/`w[11]` writes, and the `a.a()`/`a.q()`
-/// world/table resets are ported and RUNTIME-LIVE; the pack read and the two
-/// post-build enqueues are the surviving boundaries. The driver call
-/// ([`build_level`]) has a production caller.
-pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32) {
+/// `w[11] != map` transition (with its slot-3 AUTOSAVE, G-28), the progress/`w[11]`
+/// writes, and the `a.a()`/`a.q()` world/table resets are ported and RUNTIME-LIVE;
+/// the pack read and the two post-build enqueues are the surviving boundaries. The
+/// driver call ([`build_level`]) has a production caller. The clock feeds the
+/// autosave's timestamp (D9).
+pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn Clock) {
     // if ((short)(c.w[12] & 0xFFFF)) <= 0 return;
     if ((g.canvas.player_state[12] & 0xFFFF) as i16) <= 0 {
         return;
     }
-    // if (c.w[11] != n) { if (n == 14) c.w[0] = 2031633; c.m133e(3); }
+    // if (c.w[11] != n) { if (n == 14) c.w[0] = 2031633; c.e(3) (save_game, pop); }
     if g.canvas.player_state[11] != n {
         if n == 14 {
             g.canvas.player_state[0] = 2031633;
         }
-        load_map_enter_loading_state(g);
+        // The MAP-TRANSITION AUTOSAVE into slot 3 (`c.e:(I)Z` save_game, result
+        // popped). Previously a boundary mislabeled "enter-loading state" (G-28) —
+        // the callee has been ported since the save-wire increment.
+        let _ = crate::campaign_save::save_game(g, 3, clock);
     }
     reset_world_nav_caches(g); // a.a()
-    reset_level_tables(g); // a.q()
+    unload_world(g); // a.q()
     g.level_load_task.progress_percent = 0; // b.f96a = 0
     g.canvas.player_state[11] = n; // c.w[11] = n
     load_map_read_and_build(g, n, n2, n3);
@@ -5246,11 +5291,6 @@ fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32) {
 /// byte-exactly, so this collapses to a no-op (D28).
 fn rebuild_blob_events(_g: &mut Game) {}
 
-/// `load_map` boundary: `c.m133e(3)` enters the loading state (the `c` state machine).
-fn load_map_enter_loading_state(_g: &mut Game) {
-    boundary!("load_map: c.m133e(3) enter-loading state (c state machine)")
-}
-
 /// `a.a:()V` — reset the World's tile-navigation / collision scratch caches
 /// (`f72a`/`f73b`/`f74e`/`w`/`f75a`/`f76b`/`f91j`/`f92i`/`f93m`/`f94g`). Every
 /// target is an unmodeled pathfinding/collision cache, so this is the collapsed
@@ -5258,22 +5298,28 @@ fn load_map_enter_loading_state(_g: &mut Game) {
 /// (D7). Runs first in `load_map`.
 fn reset_world_nav_caches(_g: &mut Game) {}
 
-/// `a.q:()V` — reset the per-level tables before a fresh load. Clears every modeled
-/// world-construction table (via the sub-methods `c.F`/`c.W`/`a.i`/`a.e` and the
-/// direct nulls) and evicts the non-persistent sprite caches (`c.G`), reproducing
-/// the Java field-by-field. The unmodeled clears — the tooltip/scratch strings
-/// (`c.J`/`c.c`/`c.O`), the model/animation page caches (`c.ab`), the camera tile
-/// buffer (`c.D`), the blob-event vector (`c.aa`), the extra `c.Q` table, and the
-/// `f221q`/`f206t`/`f201k`/`f246s` flags — collapse to no-ops (D28). `System.gc()`
-/// is a no-op (D7).
-fn reset_level_tables(g: &mut Game) {
-    // c.J(); c.c(); — unmodeled tooltip/scratch (D28).
-    g.canvas.table_j = Vec::new(); // c.F(): j = null (table_j)
-    g.canvas.table_o = Vec::new(); // c.W(): o = null (table_o); f127b unmodeled
-    g.world.entity_spatial_grid = Vec::new(); // a.i(): f59a = null
-    g.world.entities = Vec::new(); // a.e(): d = null (master entity table)
-    reset_sprite_caches(g); // c.G(): evict non-persistent sprite frames/regions
-                            // c.ab(); c.O(); c.D(); c.aa(); — unmodeled caches (D28).
+/// `a.q:()V` — `unload_world` (the ledger name; the batch-7 completion): the
+/// eleven teardown callees over their now-modeled owners — clear_location_banner
+/// (`c.J`), clear_quickslot_name (`c.c`), free_table_j (`c.F`),
+/// free_effect_tables (`c.W`, the particle table included),
+/// free_entity_spatial_grid (`a.i`), free_entity_table (`a.e`),
+/// unload_transient_sprites (`c.G`), free_model_pages (`c.ab` — every model
+/// slot whose F185D flag bit-1 is clear; the player slot 0 survives),
+/// clear_target_plate (`c.O`), free_tile_buffer (`c.D`), and the text-cache
+/// clear (`c.aa` — the packed-string cache is unmodeled, a D28 no-op) — then
+/// the field-by-field nulls and flag resets. `System.gc()` is a no-op (D7).
+pub(crate) fn unload_world(g: &mut Game) {
+    clear_location_banner(g); // c.J()
+    clear_quickslot_name(g); // c.c()
+    free_table_j(g); // c.F()
+    free_effect_tables(g); // c.W()
+    free_entity_spatial_grid(g); // i()
+    free_entity_table(g); // e()
+    unload_transient_sprites(g); // c.G()
+    free_model_pages(g); // c.ab()
+    clear_target_plate(g); // c.O()
+    free_tile_buffer(g); // c.D()
+    clear_text_cache(g); // c.aa()
     g.world.dim0 = -1; // r = -1
     g.world.dim1 = -1; // F = -1
     g.world.tile_map = Vec::new(); // b = null (a.b tile grid)
@@ -5287,33 +5333,105 @@ fn reset_level_tables(g: &mut Game) {
     g.canvas.placement_exits = Vec::new(); // c.f118x
     g.canvas.placement_category_2 = Vec::new(); // c.f121y
     g.canvas.placement_markers = Vec::new(); // c.f122f
-                                             // c.Q = null — unmodeled (D28).
+    g.canvas.container_contents = Vec::new(); // c.Q = null
     g.world.tally_c = 0; // f57c = 0
     g.world.tally_e = 0; // E = 0
     g.canvas.placement_blobs = Vec::new(); // c.f199b
     g.canvas.trigger_table = Vec::new(); // c.f200t
     g.canvas.player_state[11] = -1; // c.w[11] = -1
     g.canvas.region_music_track = 3; // c.ad = 3
-                                     // c.f221q/f206t = false; c.f201k[*][0] = 0; — unmodeled (D28).
+    g.canvas.in_conversation = false; // c.f221q = false
+    g.canvas.in_message_box = false; // c.f206t = false
+    for row in g.canvas.active_scripts.iter_mut() {
+        row[0] = 0; // c.f201k[i][0] = 0
+    }
     g.world.placement_item_count = 0; // j = 0
-                                      // c.f246s = false; — unmodeled (D28).
+    g.canvas.sim_frozen = false; // c.f246s = false
     g.canvas.scripted_input_lock = false; // c.p = false
                                           // System.gc() — no-op (D7).
 }
 
-/// `c.G:()V` (modeled part) — evict the frame/region caches of every non-persistent
-/// sprite. `f175b[(i*11)+9] & 2` (a `sprite_meta` keep bit) marks a persistent
-/// sprite; the rest have their `sprite_frames` (`f177a`) and `sprite_regions`
-/// (`f176c`) nulled. The `f178j` load-request bitmask and the `f183f`/`f184b`
-/// scratch `c.G` also touches are unmodeled and collapse (D28).
-fn reset_sprite_caches(g: &mut Game) {
+/// `c.J:()V` — `clear_location_banner`: `location_banner = null`.
+fn clear_location_banner(g: &mut Game) {
+    g.canvas.location_banner = None; // d = null
+}
+
+/// `c.c:()V` — `clear_quickslot_name`: `quickslot_info_text = null`.
+fn clear_quickslot_name(g: &mut Game) {
+    g.canvas.quickslot_info_text = None; // f145a = null
+}
+
+/// `c.F:()V` — `free_table_j`: `table_j = null` (the projectile table).
+fn free_table_j(g: &mut Game) {
+    g.canvas.table_j = Vec::new(); // j = null (A-1: empty Vec)
+}
+
+/// `c.W:()V` — `free_effect_tables`: null the temp-effect arena (`table_o`) and
+/// its particle table (`effect_particles`).
+fn free_effect_tables(g: &mut Game) {
+    g.canvas.table_o = Vec::new(); // o = null
+    g.canvas.effect_particles = Vec::new(); // b = null
+}
+
+/// `a.i:()V` — `free_entity_spatial_grid`: `entity_spatial_grid = null`.
+fn free_entity_spatial_grid(g: &mut Game) {
+    g.world.entity_spatial_grid = Vec::new(); // a = null
+}
+
+/// `a.e:()V` — `free_entity_table`: `entities = null` (the master entity table).
+fn free_entity_table(g: &mut Game) {
+    g.world.entities = Vec::new(); // d = null
+}
+
+/// `c.G:()V` — `unload_transient_sprites`. Zero the `sprite_load_flags`
+/// (`f178j`) request bitmask, then evict the frame/region caches of every
+/// non-persistent sprite: `f175b[(i*11)+9] & 2` (a `sprite_meta` keep bit) marks
+/// a persistent sprite; the rest have their `sprite_frames` (`f177a`) and
+/// `sprite_regions` (`f176c`) nulled. The tail nulls the loose-resource fallback
+/// scratches `loose_png_bytes`/`loose_off_bytes` (`f183f`/`f184b`) — unmodeled
+/// in Rust: the loader reads loose resources without a persistent scratch (D6).
+fn unload_transient_sprites(g: &mut Game) {
+    for i3 in 0..g.canvas.sprite_load_flags.len() {
+        g.canvas.sprite_load_flags[i3] = 0; // j[i3] = 0
+    }
     for i3 in 0..g.canvas.sprite_frames.len() {
         if g.canvas.sprite_meta[i3 * 11 + 9] as i32 & 2 == 0 {
             g.canvas.sprite_frames[i3] = None; // f177a[i3] = null
             g.canvas.sprite_regions[i3] = None; // f176c[i3] = null
         }
     }
+    // f183f = null; f184b = null; — the loose-resource scratches (D6, see above).
 }
+
+/// `c.ab:()V` — `free_model_pages`: for each model slot whose `F185D` flag
+/// column has bit 1 CLEAR (non-resident), free the slot's model. Retail nulls
+/// the nine per-slot arrays (`b:[[[[B` geometry pages plus the image/anim/offset
+/// companions); the Rust `models` owner collapses those into one `Option<Model>`
+/// per slot (R4), so the free is one `None` store. `System.gc()` — no-op (D7).
+fn free_model_pages(g: &mut Game) {
+    for i2 in 0..g.canvas.models.len() {
+        if (crate::model::F185D[i2 * 2 + 1] & 1) == 0 {
+            g.canvas.models[i2] = None;
+        }
+    }
+}
+
+/// `c.O:()V` — `clear_target_plate`: `target_plate_text = null`.
+fn clear_target_plate(g: &mut Game) {
+    g.canvas.target_plate_text = None; // f146c = null
+}
+
+/// `c.D:()V` — `free_tile_buffer`: drop the camera tile buffer image and its
+/// graphics handle.
+fn free_tile_buffer(g: &mut Game) {
+    g.canvas.tile_buffer = None; // a (Image) = null
+    g.canvas.tile_buffer_gfx = None; // a (Graphics) = null
+}
+
+/// `c.aa:()V` — `clear_text_cache`: `text_cache.clear()`. The packed-string
+/// cache (`c.a: Hashtable`, jadx `f237a`) is unmodeled in Rust — the text
+/// table decodes on demand without a cache — so the clear is a no-op (D28).
+fn clear_text_cache(_g: &mut Game) {}
 
 /// `load_map`'s two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
 /// `c.a:(IIIIIZ)Z`, the trigger-fire scan over the trigger table `f200t` that
@@ -5455,20 +5573,29 @@ mod tests {
         class_init_all(&mut g);
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 0; // low short 0 <= 0
-        load_map(&mut g, 3, 10, 20); // must not panic
+        load_map(&mut g, 3, 10, 20, &gothic_jvm::VirtualClock::new(0)); // must not panic
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn load_map_past_the_guard_hits_the_c_boundary() {
+    fn load_map_transition_writes_the_slot_3_autosave() {
         // R3 control: a positive slot-12 low short proves the guard has teeth —
-        // with the map slot (w[11]=0) differing from the requested map (3),
-        // execution proceeds into the enter-loading-state (c.m133e) boundary.
+        // with the map slot (w[11]=0) differing from the requested map (3), the
+        // transition arm runs the slot-3 AUTOSAVE (`c.e(3)` save_game, G-28: it
+        // was mislabeled an "enter-loading state" boundary) before the world
+        // teardown and the (missing-"d") pack read, which fails soft.
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0
-        load_map(&mut g, 3, 10, 20);
+        load_map(&mut g, 3, 10, 20, &gothic_jvm::VirtualClock::new(777));
+        assert_eq!(
+            g.canvas.save_time_slot3, 777,
+            "the map transition stamps the slot-3 autosave timestamp"
+        );
+        assert_eq!(
+            g.canvas.player_state[11], 3,
+            "the map slot advances after the save"
+        );
     }
 
     /// A minimal 4×4 world with one `0x100` (def_r) object linked at tile (1, 2).
@@ -5679,7 +5806,7 @@ mod tests {
         g.canvas.region_music_track = 1;
         assert!(!g.shell.resources.contains_key("d"));
 
-        load_map(&mut g, 3, 10, 20); // must not panic (missing "d" swallowed)
+        load_map(&mut g, 3, 10, 20, &gothic_jvm::VirtualClock::new(0)); // must not panic (missing "d" swallowed)
 
         // The reset ran: dims cleared, the seeded table cleared, region music = 3.
         assert_eq!(g.world.dim0, -1);
@@ -6120,7 +6247,7 @@ mod tests {
         g.canvas.region_music_track = 1;
         g.canvas.scripted_input_lock = true;
 
-        reset_level_tables(&mut g);
+        unload_world(&mut g);
 
         assert_eq!((g.world.dim0, g.world.dim1), (-1, -1));
         assert!(g.world.tile_map.is_empty());
@@ -6237,9 +6364,9 @@ mod tests {
     }
 
     #[test]
-    fn reset_sprite_caches_keeps_persistent_evicts_rest() {
-        // c.G: sprite_meta bit 0x2 at short offset 9 keeps a sprite's frame/region
-        // caches; the rest are evicted. R3: the keep bit alone decides eviction.
+    fn unload_transient_sprites_keeps_persistent_evicts_rest() {
+        // c.G: zero the load-request bitmask, then sprite_meta bit 0x2 at short
+        // offset 9 keeps a sprite's frame/region caches; the rest are evicted.
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.sprite_meta = vec![0i16; 22]; // two sprites, 11 shorts each
@@ -6247,12 +6374,14 @@ mod tests {
         g.canvas.sprite_meta[11 + 9] = 0; // sprite 1 evictable
         g.canvas.sprite_frames = vec![Some(vec![None]), Some(vec![None])];
         g.canvas.sprite_regions = vec![Some(vec![0i16]), Some(vec![0i16])];
+        g.canvas.sprite_load_flags = vec![0x5, 0x9]; // pending load requests
 
-        reset_sprite_caches(&mut g);
+        unload_transient_sprites(&mut g);
         assert!(g.canvas.sprite_frames[0].is_some()); // persistent kept
         assert!(g.canvas.sprite_regions[0].is_some());
         assert!(g.canvas.sprite_frames[1].is_none()); // evicted
         assert!(g.canvas.sprite_regions[1].is_none());
+        assert_eq!(g.canvas.sprite_load_flags, vec![0, 0]); // f178j zeroed first
     }
 
     #[test]
@@ -6629,6 +6758,8 @@ mod tests {
         w[3] = 16 | 4 | 8; // sprite | def-linked | movable
         w[11] = 71; // map != 0
         w[12] = 1; // (short) w[12] > 0
+        w[42] = -1; // no equipped weapon (the new-game default)
+        w[45] = -1; // no equipped spell (the auto-target arm reads both, batch 7)
         w[17] = 0; // current XP
         w[18] = 1; // level 1 -> threshold 60 > XP, so no level-up
         w[16] = 3000; // base speed
@@ -6709,7 +6840,8 @@ mod tests {
         // (stat 24) and +10 to the HP pair (stat 2). (The particle burst is the
         // recorded one-sided collapse.)
         let mut g = setup_walk_world();
-        // The harness player is level 1 (threshold 60); grant exactly enough XP.
+        crate::world::build_table_o(&mut g); // the effect arena (the burst writes it)
+                                             // The harness player is level 1 (threshold 60); grant exactly enough XP.
         let need = level_xp_threshold(g.canvas.player_state[18]);
         assert!(need >= 0, "level 1 has a threshold");
         g.canvas.player_state[17] = need;
@@ -6929,7 +7061,11 @@ mod tests {
         g.canvas.active_enemy_count = 1;
         g.canvas.enemies_killed_mask = vec![0i32; 2];
 
-        // Pre-acquired combat target (the auto-target arm is a boundary).
+        // The device viewport — the LIVE auto-target arm (batch 7) validates the
+        // target ON SCREEN (camera-relative within the viewport).
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+        // The preset target; the live arm re-validates and re-acquires it each tick.
         g.canvas.combat_target = 0;
         g.canvas.has_combat_target = true;
         g.canvas.melee_lock_target = -1;
@@ -6950,7 +7086,105 @@ mod tests {
         g.canvas.tile_render = vec![0i32; (20 * 2) * (20 * 2) * 3];
         g.canvas.game_state = 6;
         g.canvas.frame_counter = 1; // off the % 20 HP-regen tick
+
         g
+    }
+
+    /// THE ARMED MELEE (batch 7): an equipped enchanted sword swings through the
+    /// live weapon profile — the def_e columns drive the damage and the affix-8
+    /// enchant spawns the kind-4 flash at the target on the hit.
+    #[test]
+    fn armed_melee_uses_the_weapon_profile_and_spawns_the_enchant_flash() {
+        let mut g = game_player_attacks_target();
+        crate::world::build_table_o(&mut g); // the effect arena
+                                             // A def_e weapon: class 0 melee, reach 1024, damage cols, speed 100.
+        let mut we = vec![0i32; 16];
+        we[11] = 6; // n (the damage variance)
+        we[12] = 100; // v (the cooldown base)
+        we[13] = 1024; // k (the reach)
+        we[14] = 4; // o (the damage bonus)
+        we[15] = 0; // l (the melee class)
+        g.canvas.def_e = vec![we];
+        // The affix table: def_g[1] col-3 = stat 8 (the flash enchant id).
+        g.canvas.def_g = vec![vec![0i32; 4], vec![0, 0, 0, 8]];
+        // The equipped weapon row in inventory[0][0]: def 0, affix slot 6 packed
+        // (magnitude 2 low | def_g row 1 high).
+        let saved_w = g.canvas.player_state.clone();
+        crate::canvas::alloc_core_arrays(&mut g); // the inventory owner (resets w — restored)
+        g.canvas.player_state = saved_w;
+        g.canvas.inventory[0][0][3] = 0x40; // the Cat0 kind flag (the descriptor resolve)
+        g.canvas.inventory[0][0][4] = 0;
+        g.canvas.inventory[0][0][6] = (2 & 0xFFFF) | (1 << 16);
+        g.canvas.inventory[0][0][7] = -1;
+        g.canvas.player_state[42] = 0; // equipped
+
+        let hp0 = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+        let mut hp_mid = hp0;
+        for _ in 0..30 {
+            g.canvas.move_intent_walk = true;
+            player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+            hp_mid = (g.canvas.npc_entities[0][12] & 0xFFFF) as i16 as i32;
+            if hp_mid < hp0 {
+                break;
+            }
+        }
+        assert!(hp_mid < hp0, "the armed swing landed: {hp0} -> {hp_mid}");
+        assert!(
+            g.canvas
+                .table_o
+                .iter()
+                .any(|r| r[11] == 4 && (r[3] & 0x10000) == 0),
+            "the affix-8 enchant hit spawned the kind-4 flash"
+        );
+    }
+
+    /// THE AUTO-TARGET ARM (batch 7, the D41 retirement): with NO preset target,
+    /// holding fire self-acquires the nearest valid on-screen creature, and the
+    /// action-key cycle wrapping past the table end SUPPRESSES auto-targeting.
+    #[test]
+    fn auto_target_self_acquires_and_the_cycle_wrap_suppresses() {
+        let mut g = game_player_attacks_target();
+        g.canvas.combat_target = -1; // no preset: the live arm must acquire
+        g.canvas.has_combat_target = false;
+        g.canvas.move_intent_walk = true; // fire held
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.combat_target, 0,
+            "the arm did not self-acquire the nearest creature"
+        );
+        assert!(
+            g.canvas.has_combat_target,
+            "the acquired target is attackable"
+        );
+        assert!(
+            g.canvas.target_plate_text.is_some(),
+            "the acquire refreshed the target plate"
+        );
+
+        // The action-key cycle: one valid creature -> the probe past it wraps and
+        // SUPPRESSES; the suppressed idle player stays untargeted.
+        g.canvas.move_intent_walk = false;
+        g.canvas.move_intent_action = true; // the cycle key
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(g.canvas.combat_target, -1, "the wrap left no target");
+        assert!(
+            g.canvas.auto_target_suppressed,
+            "the cycle wrap must suppress auto-targeting"
+        );
+        g.canvas.move_intent_action = false;
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.combat_target, -1,
+            "a suppressed idle player must not re-acquire"
+        );
+        // Fire lifts the suppression through the acquire path.
+        g.canvas.move_intent_walk = true;
+        player_move_tick(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert_eq!(
+            g.canvas.combat_target, 0,
+            "fire re-acquires past the suppression"
+        );
+        assert!(!g.canvas.auto_target_suppressed);
     }
 
     /// THE INCREMENT-23 HEADLINE (hermetic): the PLAYER attacks an NPC and it can die.

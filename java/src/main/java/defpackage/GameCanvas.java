@@ -39,6 +39,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.l:I} — the canvas height captured at construction. */
     public static int screen_height;
 
+    /** {@code c.u:I} — {@code hud_top_margin}: the top info-plate height the plate-layout builder stamps. */
+    public static int hud_top_margin;
+
     // -----------------------------------------------------------------------
     // The campaign-save wire — every owner below rides the save record whole,
     // in the exact order save_game writes them.
@@ -1493,9 +1496,21 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.V:()V");
     }
 
+    /** {@code c.a:Ljavax/microedition/lcdui/Image;} — {@code tile_buffer}: the camera tile back-buffer. */
+    public static Image tile_buffer;
+
+    /** {@code c.a:Ljavax/microedition/lcdui/Graphics;} — {@code tile_buffer_gfx}: its graphics handle. */
+    public static Graphics tile_buffer_gfx;
+
     /** {@code c.K:()V} — {@code alloc_camera_tile_buffer}. */
     public static void alloc_camera_tile_buffer() {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.K:()V");
+    }
+
+    /** {@code c.D:()V} — {@code free_tile_buffer}: drop the buffer and its graphics (the unload path). */
+    public static void free_tile_buffer() {
+        tile_buffer = null;
+        tile_buffer_gfx = null;
     }
 
     /** {@code c.n:()V} — {@code build_table_j}. */
@@ -1503,10 +1518,58 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.n:()V");
     }
 
-    /** {@code c.T:()V} — {@code build_table_o}. */
-    public static void build_table_o() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.T:()V");
+    /** {@code c.F:()V} — {@code free_table_j}: null the projectile table (the unload path). */
+    public static void free_table_j() {
+        table_j = null;
     }
+
+    /**
+     * {@code c.T:()V} — {@code build_table_o}: the effect arena — eight 13-col
+     * rows (all -1, col 3 = 0), the 8x60 particle table, the cursor reset.
+     */
+    public static void build_table_o() {
+        table_o = new int[8][13];
+        effect_particles = new short[8][60];
+        for (int row = 0; row < table_o.length; ++row) {
+            for (int col = 0; col < table_o[row].length; ++col) {
+                table_o[row][col] = -1;
+            }
+            table_o[row][0] = -1;
+            table_o[row][3] = 0;
+        }
+        effect_cursor = 0;
+    }
+
+    /** {@code c.W:()V} — {@code free_effect_tables}: the arena teardown (the unload path). */
+    public static void free_effect_tables() {
+        table_o = null;
+        effect_particles = null;
+    }
+
+    /** {@code c.b:[[S} — {@code effect_particles}: ten 6-short particle records per effect row. */
+    public static short[][] effect_particles;
+
+    /** {@code c.w:I} — {@code effect_cursor}: the round-robin effect slot cursor. */
+    public static int effect_cursor;
+
+    /**
+     * {@code c.m:[[I} — {@code spell_targets}: the per-slot spell TARGET row
+     * reference ({@code w}, a {@code q} row, or the master row a flying bolt
+     * locks); allocated with {@code table_v}.
+     */
+    public static int[][] spell_targets;
+
+    /** {@code c.i:[I} — {@code effect_follow_scratch_i}: the kind-14 follow point (D6 scratch). */
+    public static int[] effect_follow_scratch_i = new int[2];
+
+    /** {@code c.V:[I} — {@code effect_follow_scratch_v}: the kind-8 follow point (D6 scratch). */
+    public static int[] effect_follow_scratch_v = new int[2];
+
+    /** {@code c.a:[I} — {@code effect_follow_scratch_a}: the kind-9 follow point (D6 scratch). */
+    public static int[] effect_follow_scratch_a = new int[2];
+
+    /** {@code c.u:[I} — {@code effect_follow_scratch_u}: the kind-13 follow point (D6 scratch). */
+    public static int[] effect_follow_scratch_u = new int[2];
 
     /** {@code c.j:()V} — {@code build_table_v}. */
     public static void build_table_v() {
@@ -1585,6 +1648,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.c:()V} — {@code clear_quickslot_name}: null the caption (the unload path). */
     public static void clear_quickslot_name() {
         quickslot_info_text = null;
+    }
+
+    /** {@code c.d:Ljava/lang/String;} — {@code location_banner}: the map-name banner line (text id 315). */
+    public static String location_banner;
+
+    /** {@code c.J:()V} — {@code clear_location_banner}: null the banner (the unload path). */
+    public static void clear_location_banner() {
+        location_banner = null;
     }
 
     /**
@@ -1711,6 +1782,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.O:()V} — {@code clear_target_plate}: null the label (the unload path). */
     public static void clear_target_plate() {
         target_plate_text = null;
+    }
+
+    /** {@code c.a:Ljava/util/Hashtable;} — {@code text_cache}: the packed-string cache keyed by text id. */
+    private static java.util.Hashtable text_cache = new java.util.Hashtable();
+
+    /** {@code c.aa:()V} — {@code clear_text_cache}: {@code text_cache.clear()} (the unload path). */
+    public static void clear_text_cache() {
+        text_cache.clear();
     }
 
     /**
@@ -3683,6 +3762,32 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.b:[S} — the sprite meta table: 11 shorts per sprite (page id at +3). */
     public static short[] sprite_meta;
 
+    /** {@code c.f:[B} — {@code loose_png_bytes}: the loose {@code /NNN.png} fallback bytes. */
+    public static byte[] loose_png_bytes;
+
+    /** {@code c.b:[B} — {@code loose_off_bytes}: the loose {@code /NNN.off} fallback bytes. */
+    public static byte[] loose_off_bytes;
+
+    /**
+     * {@code c.G:()V} — {@code unload_transient_sprites}: zero the load-request
+     * bitmask, evict the frame/region caches of every sprite without the meta
+     * keep bit (bit 2 at short offset 9), and drop the loose-resource scratches.
+     */
+    public static void unload_transient_sprites() {
+        for (int i = 0; i < sprite_load_flags.length; ++i) {
+            sprite_load_flags[i] = 0;
+        }
+        for (int i = 0; i < sprite_frames.length; ++i) {
+            if ((sprite_meta[(i * 11) + 9] & 2) != 0) {
+                continue;
+            }
+            sprite_frames[i] = null;
+            sprite_regions[i] = null;
+        }
+        loose_png_bytes = null;
+        loose_off_bytes = null;
+    }
+
     /** {@code c.q:I} — the camera X (world pixels). */
     public static int camera_x;
 
@@ -4701,6 +4806,76 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_info_plate}:
+     * the top location-banner plate (the {@code color_palette} 21/20 bevel, the 19
+     * fill, the banner text in region 11, the 155/152 corner sprites), then — when an
+     * interaction is offered ({@code hud_action_id >= 0}) and no quickslot modal is
+     * open — the bottom action bar: the sprite-146 base, the 136/3 crest, the icon
+     * rail (138 + the {@code quest_marker_icon} glyph), and the action-name plate via
+     * {@code paint_conversation_header} with the {@code 315 + hud_action_id} text.
+     */
+    public static void paint_info_plate(Graphics graphics) {
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[21]);
+        graphics.drawRect(0, 0, screen_width - 1, hud_top_margin - 1);
+        graphics.setColor(color_palette[20]);
+        graphics.drawRect(1, 1, screen_width - 3, hud_top_margin - 3);
+        graphics.setColor(color_palette[19]);
+        graphics.fillRect(2, 2, screen_width - 4, hud_top_margin - 4);
+        graphics.setColor(color_palette[18]);
+        draw_text_line(location_banner, 11, 2, graphics);
+        graphics.setClip(0, 0, screen_width, screen_height);
+        if (load_sprite_frame_default(155) && load_sprite_frame_default(152)) {
+            draw_sprite_frame(1, 1, 152, 0, graphics);
+            draw_sprite_frame_transformed(screen_width - 1, 1, 152, 0, 0, 2, graphics);
+            draw_sprite_frame_transformed(
+                    0, hud_top_margin - sprite_meta[1673], 155, 0, 0, 0, graphics);
+            draw_sprite_frame_transformed(
+                    (screen_width - sprite_meta[1672]) - 1,
+                    (hud_top_margin - sprite_meta[1673]) - 1,
+                    152, 0, 0, 3, graphics);
+        }
+        if (hud_action_id < 0 || quickslot_assign_open || quickslot_use_open) {
+            return;
+        }
+        load_sprite_frame_default(quest_marker_icon);
+        draw_sprite_frame(0, screen_height, 146, 0, graphics);
+        draw_sprite_frame(sprite_meta[1606] >> 1, screen_height, 136, 3, graphics);
+        int rail_y = screen_height - sprite_meta[1607];
+        if (quest_marker_icon >= 0) {
+            draw_sprite_frame(0, rail_y, 138, 0, graphics);
+            draw_sprite_frame(0 + sprite_meta[1518], rail_y, quest_marker_icon, 0, graphics);
+        }
+        paint_conversation_header(
+                graphics, quest_marker_icon, GameShell.localized_text(315 + hud_action_id));
+    }
+
+    /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;ILjava/lang/String;)V} —
+     * {@code paint_conversation_header}: the bottom name plate — the palette-8 fill
+     * with the 6/5 bevel rects, the two 152 corner sprites (identity + the
+     * transform-2 mirror), then {@code text} in scroll region 10 (font 2). Shared by
+     * the conversation speaker bar and the info-plate action bar.
+     */
+    public static void paint_conversation_header(Graphics graphics, int portrait, String text) {
+        byte by = (byte) ((font_metrics[2] >> 16) & 255);
+        int x = (sprite_meta[1518] + sprite_meta[1386]) - 1;
+        int w = (screen_width - x) - 1;
+        int h = by + 5 + 5;
+        int y = (screen_height - h) - (((sprite_meta[1387] + sprite_meta[1607]) - h) >> 1);
+        graphics.setColor(color_palette[8]);
+        graphics.fillRect(x, y, w, h);
+        graphics.setColor(color_palette[6]);
+        graphics.drawRect(x, y + 1, w - 1, h - 1);
+        graphics.setColor(color_palette[5]);
+        graphics.drawRect(x, y, w - 1, h - 1);
+        draw_sprite_frame(x, y, 152, 0, graphics);
+        draw_sprite_frame_transformed(screen_width - 1, y, 152, 0, 0, 2, graphics);
+        set_scroll_region_bounds(10, x + 4, y + 4, w - 8, h - 8, 156);
+        draw_text_line(text, 10, 2, graphics);
+    }
+
+    /**
      * {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
      * paint_lockpick_overlay} (nee the N-3 mislabel paint_quick_item_overlay):
      * the first-ever open (progress bit 2:1 set, 2:128 clear) shows the hint
@@ -4839,6 +5014,17 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.d:([ILjavax/microedition/lcdui/Graphics;)V} — {@code render_model}. NOT YET RECOVERED. */
     public static void render_model(int[] entity, Graphics graphics) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:([I,Graphics)V");
+    }
+
+    /**
+     * {@code c.ab:()V} — {@code free_model_pages}: for each model slot whose
+     * {@code model_slot_table} flag column has bit 1 CLEAR, null the nine per-slot
+     * model arrays (geometry pages, images, anim/offset companions), then
+     * {@code System.gc()}. NOT YET RECOVERED: the model-page arrays themselves
+     * are the model subsystem (see {@code render_model}).
+     */
+    public static void free_model_pages() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ab:()V");
     }
 
     /** {@code c.c:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x800 blob overlay (behavioral name). NOT YET RECOVERED. */
@@ -5619,6 +5805,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return v >= lo && v < hi;
     }
 
+    /** {@code c.r:([I)I} — {@code vec_magnitude}: the overflow-guarded vector length. NOT YET RECOVERED. */
+    public static int vec_magnitude(int[] v) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:([I)I");
+    }
+
     /** {@code c.a:([II[I)V} — {@code normalize_step}: the clamped speed-length step along a delta. NOT YET RECOVERED. */
     public static void normalize_step(int[] delta, int speed, int[] out) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([II[I)V");
@@ -5931,9 +6122,174 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return true;
     }
 
-    /** {@code c.h:(III)V} — {@code spawn_heal_effect} (behavioral name, low). NOT YET RECOVERED. */
-    public static void spawn_heal_effect(int x, int y, int tile) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(III)V");
+    /**
+     * {@code c.h:(III)V} — {@code spawn_heal_effect} (kind 9): the 24-frame
+     * ten-particle teal column following entity {@code ref}.
+     */
+    public static void spawn_heal_effect(int x, int y, int ref) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = 0;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 24;
+        table_o[effect_cursor][11] = 9;
+        table_o[effect_cursor][12] = ref;
+        for (int i = 0; i < 60; i += 6) {
+            effect_particles[effect_cursor][i + 0] = (short) (GameShell.random_below(4096) - 2048);
+            effect_particles[effect_cursor][i + 1] = (short) (GameShell.random_below(4096) - 2048);
+            effect_particles[effect_cursor][i + 2] = (short) (GameShell.random_below(8192) + 0);
+            effect_particles[effect_cursor][i + 3] = 0;
+            effect_particles[effect_cursor][i + 4] = 0;
+            effect_particles[effect_cursor][i + 5] = 0;
+        }
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /** {@code c.r:[I} — {@code effect_color_scratch_r}: the flash spawner's never-read triple (dead stores). */
+    public static int[] effect_color_scratch_r = new int[3];
+
+    /** {@code c.U:[I} — {@code effect_color_scratch_u}: the burst spawner's never-read triple (dead stores). */
+    public static int[] effect_color_scratch_u = new int[3];
+
+    /**
+     * {@code c.b:(IIIIII)V} — {@code spawn_flash_effect} (kind 4; the aging
+     * sprite-182 flash): a 15-frame burst at a random phase; the direction
+     * triple dead-stores into the never-read scratch.
+     */
+    public static void spawn_flash_effect(int x, int y, int z, int dx, int dy, int dz) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = z;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 15;
+        table_o[effect_cursor][11] = 4;
+        table_o[effect_cursor][12] = GameShell.random_nonnegative();
+        effect_color_scratch_r[0] = dx;
+        effect_color_scratch_r[1] = dy;
+        effect_color_scratch_r[2] = dz;
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /**
+     * {@code c.a:(IIIIII)V} — {@code spawn_burst_effect} (kind 6; the aging
+     * sprite-174 burst): a 24-frame burst; the direction triple dead-stores.
+     */
+    public static void spawn_burst_effect(int x, int y, int z, int dx, int dy, int dz) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = z;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 24;
+        table_o[effect_cursor][11] = 6;
+        table_o[effect_cursor][12] = 0;
+        effect_color_scratch_u[0] = dx;
+        effect_color_scratch_u[1] = dy;
+        effect_color_scratch_u[2] = dz;
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /** {@code c.a:(IIII)V} — {@code spawn_glow_effect} (kind 8; the sprite-183 glow following {@code ref}). */
+    public static void spawn_glow_effect(int x, int y, int z, int ref) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = z;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 16;
+        table_o[effect_cursor][11] = 8;
+        table_o[effect_cursor][12] = ref;
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /**
+     * {@code c.e:(II)V} — {@code spawn_falling_effect} (kind 10): a 40-frame
+     * faller seeded within ±4096 of {@code (x, y)} at height 16384 — but placed
+     * into the grid at the UNSHIFTED {@code (x, y)} tile (the retail split).
+     */
+    public static void spawn_falling_effect(int x, int y) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x + GameShell.random_below(8192) - 4096;
+        table_o[effect_cursor][5] = y + GameShell.random_below(8192) - 4096;
+        table_o[effect_cursor][6] = 16384;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 40;
+        table_o[effect_cursor][11] = 10;
+        table_o[effect_cursor][12] = 0;
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /**
+     * {@code c.d:(III)V} — {@code spawn_rising_effect} (kind 11; the wobbling
+     * sprite-178 riser): the height starts at 8192, or a MODEL target's Mascot
+     * frame anchor.
+     */
+    public static void spawn_rising_effect(int x, int y, int ref) {
+        int h = 8192;
+        if (ref != -1 && (World.entities[ref][3] & 4) != 0) {
+            h = -((mascot_frame_anchor(World.entities[ref], true)[1] << 12)
+                    / World.tile_cell_width);
+        }
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = h;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 512;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 20;
+        table_o[effect_cursor][11] = 11;
+        table_o[effect_cursor][12] = ref;
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /** {@code c.a:(III)V} — {@code spawn_ring_effect} (kind 14): a 20-frame ring following {@code ref}. */
+    public static void spawn_ring_effect(int x, int y, int ref) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = 0;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 20;
+        table_o[effect_cursor][11] = 14;
+        table_o[effect_cursor][12] = ref;
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        step_ring_effect(table_o[effect_cursor]);
+        ++effect_cursor;
+        effect_cursor %= 8;
     }
 
     /**
@@ -6939,12 +7295,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 apply_hp_damage(hit, target, attacker);
                 if (hit > 0) {
                     if (weapon_effect_sum(weapon, descriptor, 8) != 0) {
-                        spawn_status_particles(
-                                target[4], World.entity_center_y(target) + 1, 4096, 0, 0, 512);
+                        spawn_flash_effect(
+                                target[4], World.entity_depth_key(target) + 1, 4096, 0, 0, 512);
                     }
                     if (weapon_effect_sum(weapon, descriptor, 7) != 0) {
-                        spawn_fire_particles(
-                                target[4], World.entity_center_y(target) + 1, 4096, 0, 0, 2048);
+                        spawn_burst_effect(
+                                target[4], World.entity_depth_key(target) + 1, 4096, 0, 0, 2048);
                     }
                 }
             }
@@ -7032,39 +7388,235 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return died;
     }
 
-    /** {@code c.a:()Z} — the auto-target gate (behavioral name, low). NOT YET RECOVERED. */
+    /**
+     * {@code c.a:()Z} — {@code auto_target_enabled}: the auto-target gate —
+     * true with no equipped spell, a voided spell slot, or a spell whose def
+     * col-6 is non-zero (an offensive spell keeps targeting; only a col-6-zero
+     * utility spell disables it).
+     */
     public static boolean auto_target_enabled() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:()Z");
+        return player_state[45] == -1
+                || inventory[4][player_state[45]][4] == -1
+                || def_u[inventory[4][player_state[45]][4]][6] != 0;
     }
 
-    /** {@code c.Q:()V} — the action-key target acquire (behavioral name, low). NOT YET RECOVERED. */
+    /**
+     * {@code c.Q:()V} — {@code acquire_action_target}: the action-key manual
+     * target CYCLE — probe from the slot after the current target, take the
+     * first valid one (clearing the suppression); wrapping past the end
+     * SUPPRESSES auto-targeting and leaves no target.
+     */
     public static void acquire_action_target() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.Q:()V");
+        if (npc_entities.length == 0) {
+            combat_target = -1;
+            return;
+        }
+        int probe = combat_target == -1 ? 0 : combat_target + 1;
+        combat_target = -1;
+        for (int i = 0; i < npc_entities.length; ++i) {
+            if (probe == npc_entities.length) {
+                auto_target_suppressed = true;
+                return;
+            }
+            if (validate_combat_target(probe)) {
+                combat_target = probe;
+                auto_target_suppressed = false;
+                return;
+            }
+            ++probe;
+        }
     }
 
-    /** {@code c.b:()I} — acquire the nearest auto combat target (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.b:()I} — {@code acquire_combat_target}: the nearest valid,
+     * attackable creature by squared screen-scaled distance, else -1.
+     */
     public static int acquire_combat_target() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()I");
+        int best = -1;
+        int best_d = -1;
+        for (int i = 0; i < npc_entities.length; ++i) {
+            if (validate_combat_target(i) && target_attackable(i)) {
+                int dx = (npc_entities[i][4] - player_state[4]) * World.tile_cell_width >> 12;
+                int dy = (npc_entities[i][5] - player_state[5]) * World.tile_cell_width >> 12;
+                int d = dx * dx + dy * dy;
+                if (d < best_d || best_d == -1) {
+                    best_d = d;
+                    best = i;
+                }
+            }
+        }
+        return best;
     }
 
-    /** {@code c.b:(I)Z} — validate the combat-target link (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(I)Z} — {@code validate_combat_target}: a live target link —
+     * in range of the table, def-linked (col 11), not dead/gone (col-13 bit 2),
+     * not hidden (col-3 0x10000), not a def-class-6..9 creature
+     * ({@code entity_def_type_is_hostile} — the auto-target never locks those
+     * classes), and ON SCREEN (the camera-relative scaled position within the
+     * viewport).
+     */
     public static boolean validate_combat_target(int target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)Z");
+        if (target < 0
+                || target >= npc_entities.length
+                || npc_entities[target][11] == -1
+                || (npc_entities[target][13] & 2) != 0
+                || (npc_entities[target][3] & 0x10000) != 0
+                || entity_def_type_is_hostile(target)) {
+            return false;
+        }
+        int sx = (npc_entities[target][4] * World.tile_cell_width >> 12) - camera_x;
+        int sy = (npc_entities[target][5] * World.tile_cell_width >> 12) - camera_y;
+        return sx >= 0 && sx <= screen_width && sy >= 0 && sy <= screen_height;
     }
 
-    /** {@code c.p:(I)Z} — whether the target is attackable (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.p:(I)Z} — {@code target_attackable}: the target is within the
+     * weapon's reach (an equipped offensive spell overrides the reach with
+     * {@code def col-7 * 4096 / 10}) and there is a clear shot (the LOS walk).
+     * The upper guard is {@code target > length} — the retail off-by-one; an
+     * index equal to the length would throw exactly as the Java does.
+     */
     public static boolean target_attackable(int target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:(I)Z");
+        if (target < 0 || target > npc_entities.length) {
+            return false;
+        }
+        int reach = weapon_range(equipped_weapon());
+        if (player_state[45] != -1 && inventory[4][player_state[45]][4] != -1) {
+            int[] spell = def_u[inventory[4][player_state[45]][4]];
+            if (spell[6] > 0) {
+                reach = spell[7] * 4096 / 10;
+            }
+        }
+        return World.reachable_within(player_state, npc_entities[target], reach)
+                && World.has_clear_shot(player_state, npc_entities[target]);
     }
 
-    /** {@code c.j:(I)V} — the spell/ranged cast dispatch (behavioral name). NOT YET RECOVERED. */
+    /** {@code c.a:()I} — {@code find_free_spell_slot}: the first inactive table_v slot, else -1. */
+    public static int find_free_spell_slot() {
+        for (int i = 0; i < table_v.length; ++i) {
+            if (table_v[i][6] == -1) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@code c.j:(I)V} — {@code cast_spell}: a mid-cast fire CANCELS (the sim
+     * unfreezes, the key edges reset); else a free slot arms the cast — the
+     * mana gate, the target resolve (self / the locked creature / the
+     * facing-offset point), the col-6 pack [def | 1 | 0 | 2], the silent-cast
+     * sound, the frame meter, the caster position, and the sim freeze.
+     */
     public static void cast_spell(int spell) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(I)V");
+        if (sim_frozen) {
+            sim_frozen = false;
+            reset_key_release_state();
+            clear_action_state();
+            return;
+        }
+        int slot = find_free_spell_slot();
+        if (slot >= 0) {
+            int def = inventory[4][spell][4];
+            int[] row = def_u[def];
+            if (row[4] * (short) ((player_state[13] & 0xFFFF0000) >> 16) / 100
+                    > (short) (player_state[13] & 0xFFFF)) {
+                return;
+            }
+            if ((short) ((row[6] & 0xFFFF0000) >> 16) <= 0) {
+                if ((short) (row[6] & 0xFFFF) != 0) {
+                    if (combat_target < 0) {
+                        spell_targets[slot] = null;
+                        int reach = row[7] * 4096 / 10;
+                        switch (player_state[30]) {
+                            case 0: {
+                                table_v[slot][9] = player_state[4];
+                                table_v[slot][10] = player_state[5] - reach;
+                                break;
+                            }
+                            case 1: {
+                                table_v[slot][9] = player_state[4] + reach;
+                                table_v[slot][10] = player_state[5];
+                                break;
+                            }
+                            case 2: {
+                                table_v[slot][9] = player_state[4];
+                                table_v[slot][10] = player_state[5] + reach;
+                                break;
+                            }
+                            case 3: {
+                                table_v[slot][9] = player_state[4] - reach;
+                                table_v[slot][10] = player_state[5];
+                                break;
+                            }
+                        }
+                    } else {
+                        spell_targets[slot] = npc_entities[combat_target];
+                    }
+                } else {
+                    spell_targets[slot] = player_state;
+                }
+            } else {
+                spell_targets[slot] = null;
+            }
+            table_v[slot][6] = table_v[slot][6] & -256;
+            table_v[slot][6] = table_v[slot][6] | (byte) def & 0xFF;
+            table_v[slot][6] = table_v[slot][6] & -65281;
+            table_v[slot][6] = table_v[slot][6] | 0x100;
+            table_v[slot][6] = table_v[slot][6] & -16711681;
+            table_v[slot][6] = table_v[slot][6] | 0;
+            table_v[slot][6] = table_v[slot][6] & 0xFFFFFF;
+            table_v[slot][6] = table_v[slot][6] | 0x2000000;
+            if (row[5] == -1 && !sim_frozen) {
+                GameShell.request_sound(row[9]);
+            }
+            table_v[slot][7] = 0;
+            table_v[slot][8] = 655360;
+            table_v[slot][4] = player_state[4];
+            table_v[slot][5] = player_state[5];
+            sim_frozen = true;
+            reset_key_release_state();
+            clear_action_state();
+        }
     }
 
-    /** {@code c.g:(III)V} — the level-up effect spawn (behavioral name, low). NOT YET RECOVERED. */
-    public static void spawn_levelup_effect(int x, int y, int tile) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(III)V");
+    /**
+     * {@code c.g:(III)V} — {@code spawn_levelup_effect} (kind 13): the heal
+     * spawner's twin with the 12288 height range.
+     */
+    public static void spawn_levelup_effect(int x, int y, int ref) {
+        int[] row = table_o[effect_cursor];
+        row[3] = row[3] & ~0x10000;
+        table_o[effect_cursor][4] = x;
+        table_o[effect_cursor][5] = y;
+        table_o[effect_cursor][6] = 0;
+        table_o[effect_cursor][7] = 0;
+        table_o[effect_cursor][8] = 0;
+        table_o[effect_cursor][9] = 0;
+        table_o[effect_cursor][10] = 20;
+        table_o[effect_cursor][11] = 13;
+        table_o[effect_cursor][12] = ref;
+        for (int i = 0; i < 60; i += 6) {
+            effect_particles[effect_cursor][i + 0] = (short) (GameShell.random_below(4096) - 2048);
+            effect_particles[effect_cursor][i + 1] = (short) (GameShell.random_below(4096) - 2048);
+            effect_particles[effect_cursor][i + 2] = (short) (GameShell.random_below(12288) + 0);
+            effect_particles[effect_cursor][i + 3] = 0;
+            effect_particles[effect_cursor][i + 4] = 0;
+            effect_particles[effect_cursor][i + 5] = 0;
+        }
+        World.place_entity(table_o[effect_cursor], x >> 12, y >> 12);
+        ++effect_cursor;
+        effect_cursor %= 8;
+    }
+
+    /**
+     * {@code c.a:([IZ)[S} — {@code mascot_frame_anchor} (jadx {@code m96a}): the
+     * Mascot frame-table anchor walk for a MODEL entity (the effect height and
+     * probe-marker reads). NOT YET RECOVERED.
+     */
+    public static short[] mascot_frame_anchor(int[] entity, boolean full) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)[S");
     }
 
     /** {@code c.X:()V} — {@code update_player_pose}. NOT YET RECOVERED. */
@@ -7087,14 +7639,660 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.x:()V");
     }
 
-    /** {@code c.i:()V} — {@code update_particles}. NOT YET RECOVERED. */
+    /**
+     * {@code c.i:()V} — {@code update_particles}: tick every live effect row —
+     * the dwell decrement, the per-kind step while alive, the spent flag + the
+     * (-1,-1) unplace on expiry.
+     */
     public static void update_particles() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:()V");
+        for (int row = 0; row < table_o.length; ++row) {
+            if ((table_o[row][3] & 0x10000) != 0) {
+                continue;
+            }
+            table_o[row][10] = table_o[row][10] - 1;
+            if (table_o[row][10] > 0) {
+                switch (table_o[row][11]) {
+                    case 8: {
+                        step_glow_effect(table_o[row]);
+                        break;
+                    }
+                    case 9: {
+                        step_heal_effect(table_o[row]);
+                        break;
+                    }
+                    case 10: {
+                        step_falling_effect(table_o[row]);
+                        break;
+                    }
+                    case 11: {
+                        step_rising_effect(table_o[row]);
+                        break;
+                    }
+                    case 13: {
+                        step_levelup_effect(table_o[row]);
+                        break;
+                    }
+                    case 14: {
+                        step_ring_effect(table_o[row]);
+                        break;
+                    }
+                }
+                continue;
+            }
+            table_o[row][3] = table_o[row][3] | 0x10000;
+            World.place_entity(table_o[row], -1, -1);
+        }
     }
 
-    /** {@code c.p:()V} — {@code update_spells}. NOT YET RECOVERED. */
+    /** {@code c.f:([I)V} — {@code step_glow_effect} (kind 8): the entity follow. */
+    public static void step_glow_effect(int[] row) {
+        if (row[12] != -1) {
+            World.entity_point(World.entities[row[12]], effect_follow_scratch_v);
+            effect_follow_scratch_v[1] = World.entity_depth_key(World.entities[row[12]]) + 1;
+            row[4] = effect_follow_scratch_v[0];
+            row[5] = effect_follow_scratch_v[1] + 1;
+        }
+    }
+
+    /**
+     * {@code c.i:([I)V} — {@code step_heal_effect} (kind 9): every particle's
+     * height rises 256, wrapping past 8192 to a fresh {@code random_below(256)};
+     * then the entity follow.
+     */
+    public static void step_heal_effect(int[] row) {
+        short slot = (short) ((row[2] & 0xFFFF0000) >> 16);
+        for (int i = 0; i < 60; i += 6) {
+            short[] p = effect_particles[slot];
+            p[i + 2] = (short) (p[i + 2] + 256);
+            if (effect_particles[slot][i + 2] > 8192) {
+                effect_particles[slot][i + 2] = (short) (0 + GameShell.random_below(256));
+            }
+        }
+        if (row[12] != -1) {
+            World.entity_point(World.entities[row[12]], effect_follow_scratch_a);
+            effect_follow_scratch_a[1] = World.entity_depth_key(World.entities[row[12]]) + 1;
+            row[4] = effect_follow_scratch_a[0];
+            row[5] = effect_follow_scratch_a[1] + 1;
+        }
+    }
+
+    /**
+     * {@code c.c:([I)V} — {@code step_falling_effect} (kind 10): fall 2048 while
+     * the height is non-negative; crossing zero spawns the directed burst.
+     */
+    public static void step_falling_effect(int[] row) {
+        if (row[6] < 0) {
+            return;
+        }
+        int x = row[4] + (row[6] >> 1);
+        int y = row[5];
+        int z = row[6];
+        row[6] = row[6] - 2048;
+        if (row[6] < 0) {
+            spawn_burst_effect(x, y, z, row[4] - x, row[5] - y, row[6] - z);
+        }
+    }
+
+    /**
+     * {@code c.b:([I)V} — {@code step_rising_effect} (kind 11): rise 512 with the
+     * col-7/8 wobble whose acceleration flips around zero.
+     */
+    public static void step_rising_effect(int[] row) {
+        row[6] = row[6] + 512;
+        row[7] = row[7] + row[8];
+        if (row[7] < 0) {
+            row[8] = row[8] + 128;
+        } else {
+            row[8] = row[8] - 128;
+        }
+    }
+
+    /**
+     * {@code c.h:([I)V} — {@code step_levelup_effect} (kind 13): the heal
+     * stepper's twin with the 1024 rise and the 12288 wrap.
+     */
+    public static void step_levelup_effect(int[] row) {
+        short slot = (short) ((row[2] & 0xFFFF0000) >> 16);
+        for (int i = 0; i < 60; i += 6) {
+            short[] p = effect_particles[slot];
+            p[i + 2] = (short) (p[i + 2] + 1024);
+            if (effect_particles[slot][i + 2] > 12288) {
+                effect_particles[slot][i + 2] = (short) (0 + GameShell.random_below(256));
+            }
+        }
+        if (row[12] != -1) {
+            World.entity_point(World.entities[row[12]], effect_follow_scratch_u);
+            effect_follow_scratch_u[1] = World.entity_depth_key(World.entities[row[12]]) + 1;
+            row[4] = effect_follow_scratch_u[0];
+            row[5] = effect_follow_scratch_u[1] + 1;
+        }
+    }
+
+    /**
+     * {@code c.a:([I)V} — {@code step_ring_effect} (kind 14): the entity follow,
+     * then the height — 8192, or a MODEL target's Mascot frame anchor.
+     */
+    public static void step_ring_effect(int[] row) {
+        if (row[12] != -1) {
+            World.entity_point(World.entities[row[12]], effect_follow_scratch_i);
+            effect_follow_scratch_i[1] = World.entity_depth_key(World.entities[row[12]]) + 1;
+            row[4] = effect_follow_scratch_i[0];
+            row[5] = effect_follow_scratch_i[1] + 1;
+            int h = 8192;
+            if ((World.entities[row[12]][3] & 4) != 0) {
+                h = -((mascot_frame_anchor(World.entities[row[12]], true)[1] << 12)
+                        / World.tile_cell_width);
+            }
+            row[6] = h;
+        }
+    }
+
+    /**
+     * {@code c.p:()V} — {@code update_spells}: the four-phase spell machine per
+     * active slot — 0 CASTS (the range gate with the mana refund, the timer
+     * with the 12+facing pose, the commit: the AoE burst-point seed, the
+     * flyer's 8+facing release into phase 2, the instant/charge applies),
+     * 3 CHANNELS (the 10-step meter with the repeated apply), 2 FLIES the
+     * bolt, 4 EXPIRES through the frame advance.
+     */
     public static void update_spells() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.p:()V");
+        for (int i = 0; i < table_v.length; ++i) {
+            if (table_v[i][6] == -1) {
+                continue;
+            }
+            int[] row = def_u[(byte) (table_v[i][6] & 0xFF)];
+            int mana = row[4] * (short) ((player_state[13] & 0xFFFF0000) >> 16) / 100;
+            if (mana < 1) {
+                mana = 1;
+            }
+            if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 0) {
+                if ((short) (row[6] & 0xFFFF) == 0
+                        || combat_target < 0
+                        || World.reachable_within(
+                                player_state, npc_entities[combat_target], row[7] * 4096 / 10)) {
+                    byte charge = (byte) ((table_v[i][6] >> 8) & 0xFF);
+                    int duration = row[5];
+                    byte timer = (byte) ((table_v[i][6] >> 24) & 0xFF);
+                    if (timer >= 0 && sim_frozen) {
+                        if (combat_target != -1) {
+                            player_state[30] = facing(
+                                    npc_entities[combat_target][4] - player_state[4],
+                                    npc_entities[combat_target][5] - player_state[5]);
+                            set_anim(player_state, 12 + player_state[30]);
+                        }
+                        int next = timer - 1;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | (byte) next << 24 & 0xFF000000;
+                    } else if ((short) (player_state[13] & 0xFFFF) - mana < 0 || !sim_frozen) {
+                        if ((short) ((row[6] & 0xFFFF0000) >> 16) > 0) {
+                            if ((short) (row[6] & 0xFFFF) == 0) {
+                                table_v[i][0] = (short) (player_state[0] & 0xFFFF) & 0xFFFF
+                                        | (short) ((player_state[0] & 0xFFFF0000) >> 16) << 16
+                                                & 0xFFFF0000;
+                                table_v[i][4] = player_state[4];
+                                table_v[i][5] = player_state[5];
+                                table_v[i][9] = player_state[4];
+                                table_v[i][10] = player_state[5];
+                            } else if (combat_target < 0 || spell_targets[i] != null) {
+                                table_v[i][4] = player_state[4];
+                                table_v[i][5] = player_state[5];
+                                table_v[i][9] = player_state[4];
+                                table_v[i][10] = player_state[5];
+                            } else {
+                                table_v[i][0] = (short) (npc_entities[combat_target][0] & 0xFFFF)
+                                                & 0xFFFF
+                                        | (short) ((npc_entities[combat_target][0] & 0xFFFF0000)
+                                                        >> 16)
+                                                << 16 & 0xFFFF0000;
+                                table_v[i][4] = npc_entities[combat_target][4];
+                                table_v[i][5] = npc_entities[combat_target][5];
+                                table_v[i][9] = npc_entities[combat_target][4];
+                                table_v[i][10] = npc_entities[combat_target][5];
+                            }
+                        }
+                        if (duration != -1) {
+                            apply_stat_delta(1, -mana, true, false, player_state);
+                            set_anim(player_state, 8 + player_state[30]);
+                            table_v[i][6] = table_v[i][6] & -16711681;
+                            table_v[i][6] = table_v[i][6] | 0x20000;
+                            GameShell.request_sound(row[9]);
+                            World.place_entity(
+                                    table_v[i],
+                                    (short) (player_state[0] & 0xFFFF),
+                                    (short) ((player_state[0] & 0xFFFF0000) >> 16));
+                        } else {
+                            table_v[i][6] = -1;
+                            set_anim(player_state, 0 + player_state[30]);
+                        }
+                        sim_frozen = false;
+                        attack_cooldown = 10;
+                    } else if (duration != -1) {
+                        apply_stat_delta(1, -mana, true, false, player_state);
+                        table_v[i][6] = table_v[i][6] & -65281;
+                        table_v[i][6] = table_v[i][6] | (byte) (charge + 1) << 8 & 0xFF00;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | 0x2000000;
+                    } else if (apply_spell_effect(i, charge, spell_targets[i])) {
+                        charge = 0;
+                        apply_stat_delta(1, -mana, true, false, player_state);
+                        table_v[i][6] = table_v[i][6] & -65281;
+                        table_v[i][6] = table_v[i][6] | (byte) (charge + 1) << 8 & 0xFF00;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | 0x2000000;
+                    } else {
+                        apply_stat_delta(1, -mana, true, false, player_state);
+                        attack_cooldown = 10;
+                        table_v[i][6] = -1;
+                        sim_frozen = false;
+                    }
+                } else {
+                    apply_stat_delta(
+                            1,
+                            mana * ((byte) ((table_v[i][6] >> 8) & 0xFF) - 1),
+                            true,
+                            false,
+                            player_state);
+                    table_v[i][6] = -1;
+                    sim_frozen = false;
+                }
+            } else if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 3) {
+                byte charge = (byte) ((table_v[i][6] >> 8) & 0xFF);
+                int duration = row[5];
+                int total = row[3] > 0 ? duration * (charge >> 1) : duration * charge;
+                if (total <= 0) {
+                    table_v[i][6] = table_v[i][6] & -16711681;
+                    table_v[i][6] = table_v[i][6] | 0x40000;
+                } else {
+                    byte timer = (byte) ((table_v[i][6] >> 24) & 0xFF);
+                    if (timer < 0) {
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | 0xA000000;
+                        apply_spell_effect(i, charge, spell_targets[i]);
+                        table_v[i][7] = table_v[i][7] + 10;
+                        if (table_v[i][7] >= total * mana) {
+                            if (row[8] == 3) {
+                                apply_spell_effect(i, charge, spell_targets[i]);
+                            }
+                            table_v[i][6] = table_v[i][6] & -16711681;
+                            table_v[i][6] = table_v[i][6] | 0x40000;
+                        }
+                    } else {
+                        int next = timer - 1;
+                        table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                        table_v[i][6] = table_v[i][6] | (byte) next << 24 & 0xFF000000;
+                    }
+                    advance_spell_frame(i, true);
+                }
+            } else if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 2) {
+                if (!fly_spell_bolt(i)) {
+                    table_v[i][6] = table_v[i][6] & -16711681;
+                    table_v[i][6] = table_v[i][6] | 0x30000;
+                    table_v[i][6] = table_v[i][6] & 0xFFFFFF;
+                    table_v[i][6] = table_v[i][6] | 0xA000000;
+                    apply_spell_effect(i, (byte) ((table_v[i][6] >> 8) & 0xFF), spell_targets[i]);
+                }
+            } else if ((byte) ((table_v[i][6] >> 16) & 0xFF) == 4 && !advance_spell_frame(i, false)) {
+                table_v[i][6] = -1;
+                World.place_entity(table_v[i], -1, -1);
+            }
+        }
+    }
+
+    /**
+     * {@code c.a:(IZ)Z} — {@code advance_spell_frame}: step the col-8 frame
+     * counter toward its cap; at the cap, wrap when looping else report false.
+     */
+    public static boolean advance_spell_frame(int i, boolean loop) {
+        int next = (short) (table_v[i][8] & 0xFFFF) + 1;
+        if (next >= (short) ((table_v[i][8] & 0xFFFF0000) >> 16)) {
+            if (!loop) {
+                return false;
+            }
+            next = 0;
+        }
+        table_v[i][8] = table_v[i][8] & 0xFFFF0000;
+        table_v[i][8] = table_v[i][8] | (short) next & 0xFFFF;
+        return true;
+    }
+
+    /**
+     * {@code c.a:(II[I)Z} — {@code apply_spell_effect}: the spell's per-target
+     * application — the visual spawn, then the def_u col-8 kind switch (0 heal /
+     * 1 direct damage with the retaliation link / 2 the DoT arm / 3 the sleep
+     * meter) over the target-mode gates; a radius spell recurses over the AoE
+     * box scan (the self arm first for classes 0/2).
+     */
+    public static boolean apply_spell_effect(int i, int charge, int[] target) {
+        int[] row = def_u[(byte) (table_v[i][6] & 0xFF)];
+        int duration = row[5];
+        int radius = (short) ((row[6] & 0xFFFF0000) >> 16) * 4096;
+        short cls = (short) (row[6] & 0xFFFF);
+        int mana = row[4] * (short) ((player_state[13] & 0xFFFF0000) >> 16) / 100;
+        if (mana < 1) {
+            mana = 1;
+        }
+        if (target != null) {
+            spawn_spell_visual(i, target);
+        }
+        if ((short) ((row[6] & 0xFFFF0000) >> 16) > 0 && target == null) {
+            if (cls == 0 || cls == 2) {
+                apply_spell_effect(i, charge, player_state);
+            }
+            spell_aoe_scratch[0] = table_v[i][9] - radius;
+            spell_aoe_scratch[2] = table_v[i][9] + radius;
+            spell_aoe_scratch[1] = table_v[i][10] - radius;
+            spell_aoe_scratch[3] = table_v[i][10] + radius;
+            int walk = World.scan_entities(spell_aoe_scratch, 32);
+            while (walk != -1) {
+                if ((World.entities[walk][13] & 2) == 0 && (World.entities[walk][3] & 0x10000) == 0) {
+                    apply_spell_effect(i, charge, World.entities[walk]);
+                }
+                walk = (short) ((World.entities[walk][1] & 0xFFFF0000) >> 16);
+            }
+            return true;
+        }
+        if (target == null) {
+            return false;
+        }
+        boolean self = (target[3] & 0x10) != 0 && (cls == 0 || cls == 2);
+        boolean creature = (target[3] & 0x20) != 0
+                && (cls == 2
+                        || cls == 1
+                                        && !entity_def_type_is_hostile(
+                                                (short) ((target[2] & 0xFFFF0000) >> 16))
+                        || cls == 4
+                                        && (entity_def_type_is_hostile(
+                                                        (short) ((target[2] & 0xFFFF0000) >> 16))
+                                                || (target[13] & 0x80) != 0)
+                        || cls == 3
+                                && !entity_def_type_is_hostile(
+                                        (short) ((target[2] & 0xFFFF0000) >> 16))
+                                && (target[13] & 0x80) == 0);
+        switch (row[8]) {
+            case 0: {
+                if (self) {
+                    if (duration < 0
+                            && (short) (player_state[12] & 0xFFFF)
+                                    == (short) ((player_state[12] & 0xFFFF0000) >> 16)) {
+                        return false;
+                    }
+                    apply_stat_delta(0, row[3] * charge * mana, true, false, player_state);
+                    return true;
+                }
+                if (!creature) {
+                    return true;
+                }
+                if (duration < 0
+                        && (short) (target[12] & 0xFFFF)
+                                == (short) ((target[12] & 0xFFFF0000) >> 16)) {
+                    return false;
+                }
+                apply_stat_delta(0, row[3] * charge * mana, true, false, target);
+                set_target_plate(combat_target);
+                return true;
+            }
+            case 1: {
+                int base = row[3] * mana;
+                int hit = (duration >= 0 ? base * (charge >> 1) : base * charge)
+                        - armor_by_type(4, target);
+                if (hit <= 0) {
+                    hit = 1;
+                }
+                if (self) {
+                    if (duration < 0 && (short) (player_state[12] & 0xFFFF) <= 0) {
+                        return false;
+                    }
+                    apply_stat_delta(0, -hit, true, false, player_state);
+                }
+                if (!creature) {
+                    return true;
+                }
+                if ((short) (target[20] & 0xFFFF) == -1 || (short) (target[26] & 0xFFFF) < 3) {
+                    short self_id = (short) (player_state[2] & 0xFFFF);
+                    target[20] = target[20] & 0xFFFF0000;
+                    target[20] = target[20] | self_id & 0xFFFF;
+                    target[22] = entity_combat_tile(player_state);
+                    target[26] = 10;
+                    if ((npc_defs[target[11]][13] & 0x80) != 0) {
+                        aggro_pack((short) ((target[2] & 0xFFFF0000) >> 16), true);
+                    }
+                }
+                apply_hp_damage(hit, target, player_state);
+                set_target_plate(combat_target);
+                return true;
+            }
+            case 2: {
+                if (creature && table_v[i][7] == 0 && npc_defs[target[11]][27] != 4) {
+                    target[13] = target[13] | 0x80;
+                    target[20] = -1;
+                    target[22] = entity_combat_tile(target);
+                    target[25] = duration * charge * mana * (100 - armor_by_type(4, target)) / 100;
+                }
+                if (target[25] > 0) {
+                    return true;
+                }
+                table_v[i][6] = table_v[i][6] & -16711681;
+                table_v[i][6] = table_v[i][6] | 0x40000;
+                return true;
+            }
+            case 3: {
+                if (!creature) {
+                    return true;
+                }
+                if (table_v[i][7] >= duration * charge * mana * (100 - armor_by_type(4, target)) / 100) {
+                    target[13] = target[13] & -9;
+                    set_anim(target, 0 + (short) (target[27] & 0xFFFF));
+                    table_v[i][6] = table_v[i][6] & -16711681;
+                    table_v[i][6] = table_v[i][6] | 0x40000;
+                    return true;
+                }
+                if (table_v[i][7] != 0 || npc_defs[target[11]][27] == 4) {
+                    return true;
+                }
+                target[13] = target[13] | 8;
+                set_anim(target, 16);
+                short self_id = (short) (player_state[2] & 0xFFFF);
+                target[20] = target[20] & 0xFFFF0000;
+                target[20] = target[20] | self_id & 0xFFFF;
+                if ((npc_defs[target[11]][13] & 0x80) == 0) {
+                    return true;
+                }
+                aggro_pack((short) ((target[2] & 0xFFFF0000) >> 16), true);
+                return true;
+            }
+            default: {
+                return true;
+            }
+        }
+    }
+
+    /** {@code c.H:[I} — {@code spell_aoe_scratch}: the AoE box (D6 scratch). */
+    public static int[] spell_aoe_scratch = new int[4];
+
+    /** {@code c.N:[I} — {@code spell_bolt_scratch}: the bolt's LOS landing point (D6 scratch). */
+    public static int[] spell_bolt_scratch = new int[2];
+
+    /**
+     * {@code c.h:(I)Z} — {@code fly_spell_bolt}: step the bolt 2048 toward its
+     * target point through the 4128-masked LOS walk; within 2048 it lands
+     * (false); off-map drops the target; a 0x20 blocker becomes the locked
+     * target.
+     */
+    public static boolean fly_spell_bolt(int i) {
+        int tx;
+        int ty;
+        int x = table_v[i][4];
+        int y = table_v[i][5];
+        if (spell_targets[i] != null) {
+            tx = spell_targets[i][4];
+            ty = spell_targets[i][5];
+        } else {
+            tx = table_v[i][9];
+            ty = table_v[i][10];
+        }
+        dist_scratch_y[0] = tx - x;
+        dist_scratch_y[1] = ty - y;
+        if (vec_magnitude(dist_scratch_y) <= 2048) {
+            return false;
+        }
+        normalize_step(dist_scratch_y, 2048, dist_scratch_q);
+        int hit = World.los_clear(
+                x, y, x + dist_scratch_q[0], y + dist_scratch_q[1], 4128, spell_bolt_scratch, true);
+        table_v[i][4] = spell_bolt_scratch[0];
+        table_v[i][5] = spell_bolt_scratch[1];
+        int cx = spell_bolt_scratch[0] >> 12;
+        if (spell_bolt_scratch[0] < 0) {
+            --cx;
+        }
+        int cy = spell_bolt_scratch[1] >> 12;
+        if (spell_bolt_scratch[1] < 0) {
+            --cy;
+        }
+        World.place_entity(table_v[i], cx, cy);
+        if (cx < 0 || cx >= World.tile_grid_width || cy < 0 || cy >= World.tile_grid_height) {
+            hit = -1;
+        }
+        if (hit == -2) {
+            spell_travel_visual(table_v[i]);
+            return true;
+        }
+        if (hit == -1) {
+            spell_targets[i] = null;
+            return false;
+        }
+        if ((World.entities[hit][3] & 0x20) != 0) {
+            spell_targets[i] = World.entities[hit];
+            return false;
+        }
+        spell_targets[i] = null;
+        return false;
+    }
+
+    /** {@code c.k:[I} — {@code spell_point_scratch}: the resolve point (D6 scratch). */
+    public static int[] spell_point_scratch = new int[2];
+
+    /** {@code c.x:[I} — {@code spell_direction_scratch}: the direction out (D6 scratch). */
+    public static int[] spell_direction_scratch = new int[2];
+
+    /** {@code c.P:[I} — {@code spell_travel_scratch}: the travel-visual direction (D6 scratch). */
+    public static int[] spell_travel_scratch = new int[2];
+
+    /** {@code c.b:[I} — {@code spell_dir_delta_scratch}: the direction delta (D6 scratch). */
+    public static int[] spell_dir_delta_scratch = new int[2];
+
+    /** {@code c.d:[I} — {@code spell_dir_point_scratch}: the direction target point (D6 scratch). */
+    public static int[] spell_dir_point_scratch = new int[2];
+
+    /**
+     * {@code c.a:(I[I[I)V} — {@code resolve_spell_point}: the target's point
+     * (+ the depth key + 1 as y) or the slot's stored burst point.
+     */
+    public static void resolve_spell_point(int i, int[] target, int[] out) {
+        if (target != null) {
+            World.entity_point(target, out);
+            out[1] = World.entity_depth_key(target) + 1;
+        } else {
+            out[0] = table_v[i][9];
+            out[1] = table_v[i][10];
+        }
+    }
+
+    /**
+     * {@code c.c:(I[I)V} — {@code spell_direction}: the 2048-normalized
+     * direction from the slot's position toward its target.
+     */
+    public static void spell_direction(int i, int[] out) {
+        if (spell_targets[i] != null) {
+            World.entity_point(spell_targets[i], spell_dir_point_scratch);
+        } else {
+            spell_dir_point_scratch[0] = table_v[i][9];
+            spell_dir_point_scratch[1] = table_v[i][10];
+        }
+        spell_dir_delta_scratch[0] = spell_dir_point_scratch[0] - table_v[i][4];
+        spell_dir_delta_scratch[1] = spell_dir_point_scratch[1] - table_v[i][5];
+        int mag = vec_magnitude(spell_dir_delta_scratch);
+        out[0] = spell_dir_delta_scratch[0] * 2048 / (mag + 1);
+        out[1] = spell_dir_delta_scratch[1] * 2048 / (mag + 1);
+    }
+
+    /**
+     * {@code c.a:(I[I)V} — {@code spawn_spell_visual}: the def_u col-0 name-id
+     * switch (448..460) into the eight effect spawners at the resolved point.
+     */
+    public static void spawn_spell_visual(int i, int[] target) {
+        int[] row = def_u[(byte) (table_v[i][6] & 0xFF)];
+        resolve_spell_point(i, target, spell_point_scratch);
+        short ref = -1;
+        if (target != null) {
+            ref = (short) (target[2] & 0xFFFF);
+        }
+        switch (row[0]) {
+            case 448: {
+                spawn_glow_effect(spell_point_scratch[0], spell_point_scratch[1], 4096, ref);
+                break;
+            }
+            case 450: {
+                spawn_ring_effect(spell_point_scratch[0], spell_point_scratch[1], ref);
+                break;
+            }
+            case 452: {
+                spell_direction(i, spell_direction_scratch);
+                spawn_burst_effect(
+                        table_v[i][4],
+                        table_v[i][5],
+                        4096,
+                        spell_direction_scratch[0],
+                        spell_direction_scratch[1],
+                        0);
+                break;
+            }
+            case 454: {
+                spawn_falling_effect(spell_point_scratch[0], spell_point_scratch[1]);
+                break;
+            }
+            case 456: {
+                spawn_heal_effect(spell_point_scratch[0], spell_point_scratch[1], ref);
+                break;
+            }
+            case 458: {
+                spell_direction(i, spell_direction_scratch);
+                spawn_flash_effect(
+                        table_v[i][4],
+                        table_v[i][5],
+                        4096,
+                        spell_direction_scratch[0],
+                        spell_direction_scratch[1],
+                        0);
+                break;
+            }
+            case 460: {
+                spawn_rising_effect(spell_point_scratch[0], spell_point_scratch[1], ref);
+                break;
+            }
+        }
+    }
+
+    /**
+     * {@code c.e:([I)V} — {@code spell_travel_visual}: the flying bolt's
+     * per-step direction refresh for the directed visuals (448/452/458).
+     */
+    public static void spell_travel_visual(int[] slot_row) {
+        int[] row = def_u[(byte) (slot_row[6] & 0xFF)];
+        short slot = (short) ((slot_row[2] & 0xFFFF0000) >> 16);
+        switch (row[0]) {
+            case 448: {
+                spell_direction(slot, spell_travel_scratch);
+                break;
+            }
+            case 452: {
+                spell_direction(slot, spell_travel_scratch);
+                break;
+            }
+            case 458: {
+                spell_direction(slot, spell_travel_scratch);
+                break;
+            }
+        }
     }
 
     /** {@code c.b:([I)I} — {@code entity_combat_tile}: the packed double-res combat tile. NOT YET RECOVERED. */
@@ -7102,9 +8300,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([I)I");
     }
 
-    /** {@code c.a:([I[II)I} — {@code weapon_effect_sum}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:([I[II)I} — {@code weapon_effect_sum}: sum the combined
+     * weapon-stat rows' HIGH magnitudes whose LOW stat id equals {@code effect};
+     * a null weapon or descriptor sums 0.
+     */
     public static int weapon_effect_sum(int[] weapon, int[] descriptor, int effect) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[II)I");
+        int sum = 0;
+        if (weapon == null || descriptor == null) {
+            return 0;
+        }
+        int[] rows = weapon_stat_rows(weapon, descriptor);
+        for (int i = 0; i < rows.length; ++i) {
+            short id = (short) (rows[i] & 0xFFFF);
+            short magnitude = (short) ((rows[i] & 0xFFFF0000) >> 16);
+            if (id == effect) {
+                sum += magnitude;
+            }
+        }
+        return sum;
+    }
+
+    /** {@code c.R:[I} — {@code weapon_stat_scratch}: the shared 7-int stat scratch (D6). */
+    public static int[] weapon_stat_scratch = new int[7];
+
+    /**
+     * {@code c.a:([I[I)[I} — {@code weapon_stat_rows}: fill the shared scratch —
+     * rows 0/1 from the two affix slots ({@code def_g[hi][3]} low = the stat id,
+     * the affix low half high = the magnitude), rows 2..6 the descriptor cols
+     * 5..9 — and return it.
+     */
+    public static int[] weapon_stat_rows(int[] weapon, int[] descriptor) {
+        for (int i = 0; i < weapon_stat_scratch.length; ++i) {
+            weapon_stat_scratch[i] = -1;
+        }
+        for (int i = 0; i < 2; ++i) {
+            if (weapon[6 + i] != -1) {
+                weapon_stat_scratch[i] = (short) def_g[(short) ((weapon[6 + i] & 0xFFFF0000) >> 16)][3]
+                                & 0xFFFF
+                        | (short) (weapon[6 + i] & 0xFFFF) << 16 & 0xFFFF0000;
+            }
+        }
+        for (int i = 0; i < 5; ++i) {
+            weapon_stat_scratch[2 + i] = descriptor[5 + i];
+        }
+        return weapon_stat_scratch;
     }
 
     /** {@code c.a:(IZ)V} — {@code aggro_pack} (behavioral name, low). NOT YET RECOVERED. */
@@ -7118,15 +8358,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[IIIII)V");
     }
 
-    /** {@code c.b:(IIIIII)V} — the on-hit status particle spawn (behavioral name). NOT YET RECOVERED. */
-    public static void spawn_status_particles(int x, int y, int a1, int a2, int a3, int a4) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IIIIII)V");
-    }
 
-    /** {@code c.a:(IIIIII)V} — the on-hit fire particle spawn (behavioral name). NOT YET RECOVERED. */
-    public static void spawn_fire_particles(int x, int y, int a1, int a2, int a3, int a4) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIII)V");
-    }
+
 
     /** {@code c.f:(II)Z} — {@code tile_walkable}. NOT YET RECOVERED. */
     public static boolean tile_walkable(int x, int y) {

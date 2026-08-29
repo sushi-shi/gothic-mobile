@@ -85,7 +85,7 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
             );
             if !world::try_load_map(g, map_id, spawn_x, spawn_y) {
                 // System.gc();  — no-op.
-                world::load_map(g, 0, s as i32, s2 as i32); // a.c(0, s, s2)
+                world::load_map(g, 0, s as i32, s2 as i32, clock); // a.c(0, s, s2)
             }
         } else {
             let (map_id, spawn_x, spawn_y) = (
@@ -93,7 +93,7 @@ pub fn run(g: &mut Game, clock: &dyn Clock) {
                 g.level_load_task.spawn_x,
                 g.level_load_task.spawn_y,
             );
-            world::load_map(g, map_id, spawn_x, spawn_y);
+            world::load_map(g, map_id, spawn_x, spawn_y, clock);
         }
         if g.canvas.active_enemy_count > 0 {
             if shell_sound::sound_state(g, 2) != 0 {
@@ -149,32 +149,47 @@ mod tests {
     }
 
     /// R3 control: the load path is genuinely reached. With slot-12 positive,
-    /// `load_map` proceeds past its guard into the recorded `c`-simulation boundary
-    /// — so a full `run` panics there, proving `run` truly calls the loader.
+    /// `load_map` proceeds past its guard: the map-transition arm stamps the
+    /// slot-3 AUTOSAVE (G-28 — the ported `c.e(3)`, formerly a mislabeled
+    /// boundary), the missing-"d" pack read fails soft, and the run completes
+    /// into state 6 — proving `run` truly calls the loader.
     #[test]
-    #[should_panic(expected = "boundary")]
     fn full_run_reaches_the_loader() {
-        let clock = VirtualClock::new(0);
+        let clock = VirtualClock::new(777);
         let mut g = Game::default();
         class_init_all(&mut g);
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // low short 1 > 0 -> load_map proceeds
         configure_map_load(&mut g, 3, 10, 20, false);
         run(&mut g, &clock);
+        assert_eq!(
+            g.canvas.save_time_slot3, 777,
+            "the transition autosave ran inside the load"
+        );
+        assert_eq!(g.canvas.player_state[11], 3, "the map slot advanced");
+        assert_eq!(g.canvas.game_state, 6, "the load completed into state 6");
+        assert_eq!(g.level_load_task.progress_percent, 100);
     }
 
     /// R3 control: the deferred-op branch is wired to the real `boot_engine`. With
-    /// `deferred_op > 0`, `run` takes the boot branch, whose prefix runs and then
-    /// reaches `boot_engine`'s menu/engine-build boundary — so it panics there,
-    /// proving the branch calls `canvas::boot_engine` (not the map-load path).
+    /// `deferred_op > 0`, `run` takes the boot branch, whose prefix runs and whose
+    /// case-1 engine build (G-29) leaves its observables — proving the branch
+    /// calls `canvas::boot_engine` (not the map-load path).
     #[test]
-    #[should_panic(expected = "boundary")]
     fn deferred_op_runs_boot_engine() {
         let clock = VirtualClock::new(0);
         let mut g = Game::default();
         class_init_all(&mut g);
+        g.canvas.sprite_meta = vec![0i16; 273 * 11]; // the /a table retail loads first
         configure_deferred_op(&mut g, 1); // deferred_op = 1 > 0
         run(&mut g, &clock);
+        assert_eq!(g.canvas.models.len(), 8, "the engine build ran");
+        assert_eq!(
+            g.canvas.image_read_buffer.len(),
+            32767,
+            "the /i catch fallback"
+        );
+        assert_eq!(g.canvas.save_time_slot3, 0, "the map-load path did NOT run");
     }
 
     #[test]

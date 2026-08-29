@@ -745,13 +745,81 @@ pub fn paint_menu_footer(g: &mut Game, gfx: &mut Graphics) -> i32 {
     0
 }
 
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V` —
+/// `paint_title_label`, the type-1 titled label row: `F[5]` ink, the label in
+/// scroll region 2, font 2. Does not advance the running y (retail `break`s
+/// without an `iA +=`).
+fn paint_title_label(g: &mut Game, gfx: &mut Graphics, s: &str) {
+    gfx.set_color(pal(g, 5)); // graphics.setColor(c.F[5])
+    crate::text::draw_text_line(g, gfx, s, 2, 2); // c.a(str, 2, 2, graphics)
+}
+
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I` —
+/// `paint_icon_grid_item`, the type-106/107 icon-grid slot: the grid geometry
+/// from the sprite metrics and `menu_option_count` (`f46e`), the full-screen
+/// clip, sprite 150 frame `i3` at column `i4`; a SELECTED slot draws the 150/59
+/// highlight, stamps the caption (`c.f145a = str` — `quickslot_info_text`, the
+/// one owner) and paints it (`c.r`). Always returns 0 (the retail y advance is
+/// zero — the grid does not consume list height). Shape (R8): the two
+/// `b/b` idiv cell sizes, the `>> 1` centering shift.
+fn paint_icon_grid_item(
+    g: &mut Game,
+    gfx: Option<&mut Graphics>,
+    s: &str,
+    _i2: i32,
+    i3: i32,
+    i4: i32,
+    z2: bool,
+) -> i32 {
+    // if (graphics == null) return 0;
+    let gfx = match gfx {
+        Some(gfx) => gfx,
+        None => return 0,
+    };
+    let ac = g.canvas.screen_width; // c.aC
+    let l = g.canvas.screen_height; // c.l
+    let b = |g: &Game, k: usize| g.canvas.sprite_meta[k] as i32; // c.b[k]
+                                                                 // i5 = aC - ((b[1386] + b[1529]) + (2 * b[1518]));
+    let i5 = ac.wrapping_sub(
+        b(g, 1386)
+            .wrapping_add(b(g, 1529))
+            .wrapping_add(2i32.wrapping_mul(b(g, 1518))),
+    );
+    let i6 = java_div(b(g, 1650), b(g, 1655)).unwrap(); // the icon cell width (idiv)
+    let i7 = java_div(b(g, 1651), b(g, 1656)).unwrap(); // the icon cell height (idiv)
+    let e = g.shell.menu_option_count; // f46e
+                                       // i8 = (i5 - (i6 * e)) / (e + 1);
+    let i8 = java_div(i5.wrapping_sub(i6.wrapping_mul(e)), e.wrapping_add(1)).unwrap();
+    let i9 = i6.wrapping_add(i8);
+    // i10 = ((aC - ((i9 * e) + i8)) >> 1) + (i4 * i9) + i8;
+    let i10 = ishr(ac.wrapping_sub(i9.wrapping_mul(e).wrapping_add(i8)), 1)
+        .wrapping_add(i4.wrapping_mul(i9))
+        .wrapping_add(i8);
+    // i11 = l - ((b[1387] + b[1607]) - 7);  i12 = l - (i7 + 5);  min
+    let mut i11 = l.wrapping_sub(b(g, 1387).wrapping_add(b(g, 1607)).wrapping_sub(7));
+    let i12 = l.wrapping_sub(i7.wrapping_add(5));
+    if i11 > i12 {
+        i11 = i12;
+    }
+    gfx.set_clip(0, 0, ac, l);
+    draw_sprite_frame(g, gfx, i10, i11, 150, i3); // the slot icon
+    if !z2 {
+        return 0;
+    }
+    draw_sprite_frame(g, gfx, i10, i11, 150, 59); // the selection highlight
+    g.canvas.quickslot_info_text = Some(s.to_string()); // c.f145a = str
+    crate::world_paint::paint_quickslot_caption(g, gfx); // c.r(graphics)
+    0
+}
+
 /// `HG.a:(Ljavax/microedition/lcdui/Graphics;)V` (jadx `m26a`) — `paint_menu`. The
 /// menu render entry point: draw the background (menu ids ≤ 17), then each row by
-/// its type, then the footer. This ports the MAIN-MENU-reachable arms — the
-/// 100/101 label rows (`paint_menu_item`) and the decorative 2/3/4 no-ops — and
-/// records the list/measured/submenu arms (1/5/6/50/102/103/104/105/108/109) as
-/// boundaries, matching the menu-model increment. Shape `[ishl, iadd, ishl, iadd,
-/// iadd, iadd, iinc]` (the running-y and per-row index math).
+/// its type, then the footer. Every row arm is ported (the label/radio default,
+/// the decorative 2/3/4 no-ops, the titled label 1, the status bars 5, the
+/// framed chrome 6, the list arms 50/103/104, the item row 105, the icon grid
+/// 106/107 with its column counter, the detail block 108, the icon-label row
+/// 109); only the pause overlay (`c.n`) stays a recorded boundary. Shape `[ishl,
+/// iadd, ishl, iadd, iadd, iadd, iinc]` (the running-y and per-row index math).
 pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {
         paint_boundary!("paint_menu: pause overlay c.n(graphics)");
@@ -774,6 +842,7 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
     // 102-row context counter, and the seen-a-list-row flag the label arm reads.
     let mut list_i = 0usize;
     let mut ctx_i = 0i32;
+    let mut icon_i = 0i32;
     let mut z2_seen_list = false;
     while i5 < f45p {
         let s2 = g.shell.menus[g.shell.current_menu_id as usize]
@@ -794,9 +863,15 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                 g.shell.menu_layout_h,
             );
             match s2 {
-                1 => paint_boundary!("paint_menu case 1: titled label a(Graphics,String)"),
-                2..=4 => {} // decorative rows: no paint
-                5 => paint_boundary!("paint_menu case 5: submenu block c.b(Graphics, arg)"),
+                1 => paint_title_label(g, gfx, &str_owned), // a(graphics, str)
+                2..=4 => {}                                 // decorative rows: no paint
+                5 => {
+                    // c.b(graphics, sArr[(i5 << 2) + 3]) — the HP/mana status bars.
+                    let field3 = g.shell.menus[g.shell.current_menu_id as usize]
+                        [(ishl2(i5).wrapping_add(3)) as usize]
+                        as i32;
+                    crate::world_paint::paint_status_bars(g, gfx, field3);
+                }
                 6 => {
                     // A framed-overlay row: the inventory/character screen chrome
                     // (paint_screen_chrome) + the footer hint line. Flags in field 3
@@ -914,10 +989,14 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     i_a = i_a.wrapping_add(i13); // i2 += i13
                 }
                 106..=107 => {
-                    // The icon-grid item overload (a different menu family); not the
-                    // main menu (which is 100/101). Recorded as a boundary until an
-                    // icon menu is painted (it advances an option column `i4`).
-                    paint_boundary!("paint_menu case 106/107: icon-grid item")
+                    // iA += a(graphics, str, iA, field3, i4, i5 == f41j); i4++;
+                    let z6 = i5 == g.shell.menu_selected_index;
+                    let field3 = g.shell.menus[g.shell.current_menu_id as usize]
+                        [(ishl2(i5).wrapping_add(3)) as usize]
+                        as i32;
+                    let h = paint_icon_grid_item(g, Some(gfx), &str_owned, i_a, field3, icon_i, z6);
+                    i_a = i_a.wrapping_add(h);
+                    icon_i += 1;
                 }
                 108 => {
                     // The item-DETAIL content block: paint the label/value lines
@@ -993,4 +1072,48 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
 #[inline]
 fn ishl2(i: i32) -> i32 {
     gothic_jvm::ishl(i, 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::class_init::class_init_all;
+    use gothic_me::Image;
+
+    #[test]
+    fn icon_grid_rows_thread_the_column_and_stamp_the_selected_caption() {
+        // Two type-106 rows; row 1 selected. The arm must run BOTH slots (the
+        // column counter advances) and the SELECTED slot must stamp the caption
+        // owner (c.f145a = str) before painting it — the retail 106/107 path.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.screen_width = 176;
+        g.canvas.screen_height = 208;
+        g.canvas.sprite_meta = vec![0i16; 1836];
+        g.canvas.sprite_meta[1655] = 1; // nonzero cell divisors (retail metrics)
+        g.canvas.sprite_meta[1656] = 1;
+        g.canvas.sprite_meta[1644] = 1; // the footer arrow divisor (f175b[1639]/f175b[1644])
+        g.canvas.color_palette = vec![0i32; 26];
+        g.shell.current_menu_id = 18; // > 17: no background chrome needed
+        g.shell.menus = vec![Vec::new(); 19];
+        g.shell.menus[18] = vec![
+            10, 0, 106, 7, // row 0: icon-grid, frame 7
+            11, 0, 106, 9, // row 1: icon-grid, frame 9 (selected)
+        ];
+        g.shell.menu_row_count = 2;
+        g.shell.menu_option_count = 2; // f46e — the grid width in slots
+        g.shell.menu_selected_index = 1;
+        g.shell.menu_item_strings =
+            Some(vec![Some("Slot A".to_string()), Some("Slot B".to_string())]);
+        let mut img = Image::create_mutable(176, 208);
+        {
+            let mut gfx = Graphics::new(&mut img);
+            paint_menu(&mut g, &mut gfx);
+        }
+        assert_eq!(
+            g.canvas.quickslot_info_text.as_deref(),
+            Some("Slot B"),
+            "the SELECTED grid slot stamps the caption owner with ITS label"
+        );
+    }
 }

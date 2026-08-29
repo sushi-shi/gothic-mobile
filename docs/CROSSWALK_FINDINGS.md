@@ -638,6 +638,65 @@ Same-pair duplicates typecheck fine (distinct Java names) and the group
 validator sees only a harmless unpaired row — a positive duplicate check
 (`javap` count vs canonical count per (obf, descriptor)) is what caught this.
 
+## G-27 — a second ghost pair: `entity_center_y` duplicated `a.c:([I)I` (= entity_depth_key)
+
+The G-26 pattern struck again one batch later: the canonical World carried both
+`entity_depth_key` (the ledger identity of `a.c:([I)I`, the z-sort key) and an
+older behavioral stub `entity_center_y` doc-tagged the SAME pair — `javap -p a`
+shows one `c(int[])`. The recovered armed-melee enchant arms anchored their
+effect spawns on the ghost (`entity_center_y(target) + 1`); the bytecode
+expression is the depth key + 1 — exactly the anchor the effect-follow steppers
+use, which is what exposed the duplicate. Ghost deleted, callers re-pointed,
+`compute_and_apply_damage`'s java hash re-locked. The G-26 lesson's positive
+duplicate check (javap count per (obf, descriptor)) found this one; a sweep of
+the remaining stubs for same-pair duplicates is now part of closing each
+subsystem.
+
+## G-28 — `load_map`'s map-transition arm called an already-ported `save_game(3)` through a mislabeled boundary
+
+`a.c` (load_map)'s transition arm — taken whenever `c.w[11] != map` — reads in
+the bytecode as `iconst_3; invokestatic c.e:(I)Z; pop`: the slot-3 map-change
+AUTOSAVE (`save_game`, result discarded), preceded by the map-14 `w[0] =
+2031633` spawn override. The Rust carried it as
+`load_map_enter_loading_state`, a boundary whose message claimed it "enters
+the loading state (the c state machine)" — a Phase-2 misreading of `c.e`
+(same obf letter as `move_toward_target c.e:(I)V`, an R10 miss). The callee
+had been fully ported in `campaign_save.rs` for several batches, so retail's
+map-change autosave silently did not exist in the Rust: leaving for another
+map and dying there would retail-resume at the transition, but the Rust had
+no slot-3 record. The tested New-Game path never fired the arm (its `w[11]`
+is preset to the target map), which kept the gate suite green around the gap.
+Fixed by threading the clock into `load_map` and calling
+`save_game(g, 3, clock)`; the `full_run_reaches_the_loader` gate graduated
+from a should-panic into a positive proof (the autosave stamp + state 6).
+
+**Lesson:** a boundary's MESSAGE is a claim that needs the same descriptor
+discipline as a port — before trusting "unmodeled", resolve the obf call
+target against the ledger; a same-letter overload can hide an already-ported
+callee behind a stale label. Sweep the remaining boundary messages for call
+targets that the ledger now names.
+
+## G-29 — the boot engine-build boundary starved `init_sprite_atlas` of its caller
+
+The G-28 sweep found its sibling immediately: `boot_engine`'s case-1 arm —
+`S(); s(); HG.l(); l(159);` — stayed a boundary whose doc claimed `c.S` is
+"the renderer/world init" that "reaches the c simulation". The ledger names
+`c.S:()V` `init_sprite_atlas`, FULLY ported in `sprite.rs` (the /i header
+read, the 32767 catch fallback, the persistent-sprite preload pass) — and
+orphaned: nothing called it, the exact correct-orphan defect the rules name.
+`c.s:()V` (`alloc_model_slots`) is the nine 8-slot model-array alloc that
+collapses into the one `models` owner (R4); `HG.l` (`init_audio`) and
+`l(159)` were ported long ago. `engine_build` is now the four-call sequence,
+`init_sprite_atlas` has its production caller, and the two boot gates
+graduated from should-panic to positive proofs of the engine build's
+observables (the catch-fallback buffer, the model slots, the failed-soft
+sprite-159 warm).
+
+**Lesson:** the G-28 sweep generalizes — every boundary message naming obf
+letters is worth one `sym.py` pass; and an orphan port plus a boundary in the
+same subsystem is usually ONE defect (the boundary is standing where the
+orphan's caller belongs).
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from

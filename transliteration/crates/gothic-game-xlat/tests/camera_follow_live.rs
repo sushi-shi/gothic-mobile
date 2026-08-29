@@ -158,6 +158,8 @@ fn build_walkable_world(jar: &Path) -> Game {
     g.canvas.player_state[4] = 5 * 4096 + 2048; // tile x = 5
     g.canvas.player_state[5] = 10 * 4096 + 2048; // tile y = 10
     g.canvas.player_state[12] = (200 & 0xFFFF) | (200 << 16); // HP 200/200
+    g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm reads it, batch 7)
+    g.canvas.player_state[45] = -1; // no equipped spell
     g.canvas.player_state[16] = 1024; // base speed
     g.canvas.player_state[18] = 1; // level 1 (XP threshold > 0 ⇒ no level-up boundary)
     g.canvas.player_state[17] = 0; // XP 0

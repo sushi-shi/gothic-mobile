@@ -1248,6 +1248,11 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.e:(I)I");
     }
 
+    /** {@code HG.c:()I} — {@code random_nonnegative}: a shell RNG draw masked non-negative. NOT YET RECOVERED. */
+    public static int random_nonnegative() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.c:()I");
+    }
+
     // -----------------------------------------------------------------------
     // Menu surface the input controller (c.Y) drives — bodies pending.
     // -----------------------------------------------------------------------
@@ -1368,19 +1373,26 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     public static int paint_scroll_marker_row = -1;
 
     /**
-     * {@code HG.a:(Ljava/lang/String;)V}-family — {@code paint_title_label}
-     * ({@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V},
-     * behavioral name): the type-1 titled label painter. NOT YET RECOVERED.
+     * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V} —
+     * {@code paint_title_label}: the type-1 titled label row — palette-5 ink,
+     * the label in scroll region 2, font 2. Does not advance the running y.
      */
     public static void paint_title_label(
             javax.microedition.lcdui.Graphics graphics, String label) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;)V");
+        graphics.setColor(GameCanvas.color_palette[5]);
+        GameCanvas.draw_text_line(label, 2, 2, graphics);
     }
 
     /**
      * {@code HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I} —
-     * the type-106/107 icon-grid item painter (behavioral name). NOT YET RECOVERED.
+     * {@code paint_icon_grid_item}: the type-106/107 icon-grid slot. The grid
+     * geometry comes from the sprite metrics and {@code menu_option_count}: the
+     * usable width less the panel insets, the 1650/1655 and 1651/1656 cell
+     * quotients, the even gap, and the centred column position. Sprite 150 frame
+     * {@code arg} draws at the slot; a SELECTED slot adds the 150/59 highlight,
+     * stamps the caption ({@code quickslot_info_text = label} — the one owner)
+     * and paints it. Always returns 0 (the grid consumes no list height; the
+     * {@code y} argument is unread in retail).
      */
     public static int paint_icon_grid_item(
             javax.microedition.lcdui.Graphics graphics,
@@ -1389,8 +1401,33 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int arg,
             int column,
             boolean selected) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIIZ)I");
+        if (graphics == null) {
+            return 0;
+        }
+        int usable_w = GameCanvas.screen_width
+                - ((GameCanvas.sprite_meta[1386] + GameCanvas.sprite_meta[1529])
+                        + (2 * GameCanvas.sprite_meta[1518]));
+        int cell_w = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655];
+        int cell_h = GameCanvas.sprite_meta[1651] / GameCanvas.sprite_meta[1656];
+        int gap = (usable_w - (cell_w * menu_option_count)) / (menu_option_count + 1);
+        int pitch = cell_w + gap;
+        int slot_x = ((GameCanvas.screen_width - ((pitch * menu_option_count) + gap)) >> 1)
+                + (column * pitch) + gap;
+        int slot_y = GameCanvas.screen_height
+                - ((GameCanvas.sprite_meta[1387] + GameCanvas.sprite_meta[1607]) - 7);
+        int cap = GameCanvas.screen_height - (cell_h + 5);
+        if (slot_y > cap) {
+            slot_y = cap;
+        }
+        graphics.setClip(0, 0, GameCanvas.screen_width, GameCanvas.screen_height);
+        GameCanvas.draw_sprite_frame(slot_x, slot_y, 150, arg, graphics);
+        if (!selected) {
+            return 0;
+        }
+        GameCanvas.draw_sprite_frame(slot_x, slot_y, 150, 59, graphics);
+        GameCanvas.quickslot_info_text = label;
+        GameCanvas.paint_quickslot_caption(graphics);
+        return 0;
     }
 
     /**

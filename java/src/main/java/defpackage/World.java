@@ -193,14 +193,83 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[II)Z");
     }
 
-    /** {@code a.c:([I)I} — the entity's center y (behavioral name). NOT YET RECOVERED. */
-    public static int entity_center_y(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
+    /**
+     * {@code a.c:([I[I)V} — {@code entity_point}: the entity's reference point
+     * into {@code out[0..1]} — the door-pair midpoint (0x800), the exact
+     * position (0x8), or the tile origin plus the packed col-5 sub-tile offset
+     * (0x1000) / the 2048 tile centre.
+     */
+    public static void entity_point(int[] entity, int[] out) {
+        if ((entity[3] & 0x800) != 0) {
+            out[0] = entity[4] + entity[6] >> 1;
+            out[1] = entity[5] + entity[7] >> 1;
+            return;
+        }
+        if ((entity[3] & 8) != 0) {
+            out[0] = entity[4];
+            out[1] = entity[5];
+            return;
+        }
+        int x = (short) (entity[0] & 0xFFFF) << 12;
+        int y = (short) ((entity[0] & 0xFFFF0000) >> 16) << 12;
+        if ((entity[3] & 0x1000) != 0) {
+            x += (short) (entity[5] & 0xFFFF);
+            y += (short) ((entity[5] & 0xFFFF0000) >> 16);
+        } else {
+            x += 2048;
+            y += 2048;
+        }
+        out[0] = x;
+        out[1] = y;
     }
 
-    /** {@code a.q:()V} — {@code unload_world}: the world/canvas teardown. NOT YET RECOVERED. */
+    /**
+     * {@code a.q:()V} — {@code unload_world}: the full world/canvas teardown run
+     * when leaving a game (menu "exit to menu" / save-and-exit) and between
+     * {@code map_exists} preload passes: the eleven teardown callees, then every
+     * per-map table nulled and the sim flags reset.
+     */
     public static void unload_world() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.q:()V");
+        GameCanvas.clear_location_banner();
+        GameCanvas.clear_quickslot_name();
+        GameCanvas.free_table_j();
+        GameCanvas.free_effect_tables();
+        free_entity_spatial_grid();
+        free_entity_table();
+        GameCanvas.unload_transient_sprites();
+        GameCanvas.free_model_pages();
+        GameCanvas.clear_target_plate();
+        GameCanvas.free_tile_buffer();
+        GameCanvas.clear_text_cache();
+        tile_grid_width = -1;
+        tile_grid_height = -1;
+        tile_map = null;
+        GameCanvas.tile_render = null;
+        GameCanvas.creature_aux = null;
+        GameCanvas.npc_entities = null;
+        GameCanvas.placement_category_0 = null;
+        GameCanvas.placement_category_1 = null;
+        GameCanvas.placement_objects = null;
+        GameCanvas.placement_items = null;
+        GameCanvas.placement_exits = null;
+        GameCanvas.placement_category_2 = null;
+        GameCanvas.placement_markers = null;
+        GameCanvas.container_contents = null;
+        tally_c = 0;
+        tally_e = 0;
+        GameCanvas.placement_blobs = null;
+        GameCanvas.triggers = null;
+        GameCanvas.player_state[11] = -1;
+        GameCanvas.region_music_track = 3;
+        GameCanvas.in_conversation = false;
+        GameCanvas.in_message_box = false;
+        for (int i = 0; i < GameCanvas.active_scripts.length; ++i) {
+            GameCanvas.active_scripts[i][0] = 0;
+        }
+        placement_item_count = 0;
+        GameCanvas.sim_frozen = false;
+        GameCanvas.scripted_input_lock = false;
+        System.gc();
     }
 
     /** {@code a.d:([I[I)V} — {@code entity_bbox}: the entity's world-space box into {@code out}. NOT YET RECOVERED. */
@@ -764,6 +833,16 @@ public final class World {
                 entity_spatial_grid[i][j] = -1;
             }
         }
+    }
+
+    /** {@code a.i:()V} — {@code free_entity_spatial_grid}: {@code entity_spatial_grid = null}. */
+    public static void free_entity_spatial_grid() {
+        entity_spatial_grid = null;
+    }
+
+    /** {@code a.e:()V} — {@code free_entity_table}: {@code entities = null}. */
+    public static void free_entity_table() {
+        entities = null;
     }
 
     /**

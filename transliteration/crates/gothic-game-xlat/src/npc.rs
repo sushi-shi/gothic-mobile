@@ -731,10 +731,13 @@ fn combat_target_arm(
                 if !big_guard {
                     // if (bl) c.a(i,false); if (col26 hi==20){face + c.f 12+dir}
                     // if (!c.a(q[i],true)) continue; c.f(q[i], col27 lo); continue;
+                    // G-28-sweep note: advance_model_anim (c.a:([IZ)Z) and set_anim
+                    // (c.f:([II)V) ARE ported; the real unported piece is aggro_pack
+                    // (c.a:(IZ)V) — the pack-aggro propagation this arm fires first.
                     boundary!(
-                        "z8 approach anim — the c.a([IZ) attack-frame gate + c.f facing over the \
-                         unmodeled sprite-anim table; the Java sub-branch always `continue`s \
-                         (increment 18)"
+                        "z8 approach anim — aggro_pack (c.a:(IZ)V, unported) + the \
+                         advance_model_anim/set_anim attack-frame sequence; the Java \
+                         sub-branch always `continue`s (increment 18)"
                     );
                 }
                 // if (!bl6) { col22 = c.b(a.d[n4]); bl6 = true; } — pursue the target's tile.
@@ -790,10 +793,11 @@ fn combat_target_arm(
                     {
                         if (g.canvas.npc_entities[i6][13] & 0x40) != 0 {
                             g.canvas.npc_entities[i6][13] &= !0x40; // clear the patrol flag
-                            boundary!(
-                                "z8 reposition patrol re-eval — c.b(i)=m81b over the unmodeled \
-                                 f123b/occupancy tables (increment 18)"
-                            );
+                                                                    // c.b(i6) — commit_patrol_path (m81b): clear this creature's
+                                                                    // occupancy stamps along its waypoints. The callee has been
+                                                                    // ported in world.rs since inc 38-B; the boundary here was a
+                                                                    // stale "unmodeled f123b/occupancy" label (the G-28 class).
+                            crate::world::commit_patrol_path(g, i6 as i32);
                         }
                         g.canvas.npc_entities[i6][13] |= 0x4000; // *** the committed-move flag (D34) ***
                                                                  // if (c.b(q[i]) != col23) { col22 = col23; bl6 = true; } — move home.
@@ -934,10 +938,16 @@ fn apply_melee_attack(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clock) ->
     } else {
         g.canvas.npc_entities[i6][15]
     };
+    // int[] weapon = slot >= 0 ? c.i[slot] : null — the creature's Cat0 weapon row.
+    let weapon = if slot >= 0 {
+        Some(g.canvas.placement_category_0[slot as usize].clone())
+    } else {
+        None
+    };
     let s = (g.canvas.npc_entities[i6][20] & 0xFFFF) as i16 as i32; // target link
     let attacker = g.canvas.npc_entities[i6].clone();
     let target_ref = g.world.entities[s as usize];
-    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, slot, clock);
+    let cooldown = compute_and_apply_damage(g, &attacker, target_ref, weapon, clock);
     g.canvas.npc_entities[i6][21] = cooldown;
     g.canvas.npc_entities[i6][13] &= !0x10; // clear the attacking flag
     false
@@ -959,26 +969,36 @@ pub(crate) fn compute_and_apply_damage(
     g: &mut Game,
     attacker: &[i32],
     target_ref: EntityRef,
-    slot: i32,
+    weapon: Option<Vec<i32>>,
     clock: &dyn gothic_jvm::Clock,
 ) -> i32 {
     let def_id = attacker[11] as usize;
-    if slot >= 0 {
-        boundary!(
-            "armed melee/ranged damage (weapon slot >= 0): c.k/c.n/c.o/c.v/c.l weapon-def \
-             reads — the `c.e` weapon table is unmodeled (increment 17)"
-        );
-    }
-    // Unarmed constant profile (nArray3 == null).
-    let n = if (attacker[3] & 0x20) != 0 {
-        g.canvas.npc_defs[def_id][29]
-    } else {
-        1024
+    // The weapon profile (batch 7 — the armed boundary retired): unarmed constants
+    // (the 0x20 creature's def-29 reach, else 1024) or the weapon's def_e columns —
+    // reach 13, n 11, o 14, the cooldown base 12, the class 15 — plus the combined
+    // affix+base stat array the enchant reads walk.
+    let (n, n3, n2, n4, n5, wdesc) = match weapon.as_deref() {
+        None => {
+            let n = if (attacker[3] & 0x20) != 0 {
+                g.canvas.npc_defs[def_id][29]
+            } else {
+                1024
+            };
+            (n, 2i32, 0i32, 100i32, 5i32, None)
+        }
+        Some(w) => {
+            // iArrA = c.a(iArr3) — the weapon descriptor (a null stays null).
+            let desc = crate::world::entity_descriptor(g, w).cloned();
+            (
+                weapon_range(g, Some(w)),      // k
+                weapon_damage(g, Some(w)),     // n
+                weapon_crit_bonus(g, Some(w)), // o
+                weapon_speed(g, Some(w)),      // v
+                weapon_class(g, Some(w)),      // l
+                desc,
+            )
+        }
     };
-    let n3 = 2i32;
-    let n2 = 0i32;
-    let n4 = 100i32;
-    let n5 = 5i32;
     // int n7 = c.b(c.m(nArray), -1, n4);  — the cooldown (no RNG).
     let mut n7 = compute_attack_cooldown(attacker_stat_m(g, attacker), -1, n4);
     // 8800: `if ((nArray[3] & 0x10) != 0 && (n7 -= w[47]) < 10) n7 = 10;` — the
@@ -1007,10 +1027,19 @@ pub(crate) fn compute_and_apply_damage(
             n3,
             bl,
         );
+        // The RANGED classes (2 crossbow / 3 bow) take the transform + projectile
+        // launch instead of the whole direct-apply else — the c.a:([I[IIIII)V spawn
+        // over the table_j projectile rows stays a recorded boundary (batch 7).
+        if n5 == 2 || n5 == 3 {
+            boundary!(
+                "compute_and_apply_damage ranged (class 2/3): the projectile launch c.a:([I[IIIII)V over table_j is unported"
+            );
+        }
         // 8826-8834: the hit/miss SOUNDS — the D35 collapse is RETIRED (batch 4):
         // request_sound is ported (a gated no-op over an unloaded bank), so the
         // player swing sounds 18 (hit) / 19 (miss) and the creature-on-player hit
-        // sound 22 play exactly as retail. n5 == 5 ⇒ the melee branch.
+        // sound 22 play exactly as retail (the whole else runs for every
+        // non-ranged class — armed melee included, batch 7).
         if bl {
             if n9 > 0 {
                 crate::shell_sound::request_sound(g, 18, clock); // HG.m(18)
@@ -1039,10 +1068,66 @@ pub(crate) fn compute_and_apply_damage(
         }
         // c.a(n9, nArray2, nArray) — apply n9 to the target's col12 HP.
         apply_hp_damage(g, n9, target_ref, attacker);
-        // The `n9 > 0` weapon status-effect spawns (poison/fire over the unmodeled weapon
-        // flags) are absent for an unarmed hit — collapsed (D35).
+        // The n9 > 0 armed ON-HIT effect spawns (batch 7): the effect-8 sum
+        // spawns the kind-4 flash at the target's depth anchor, the effect-7 sum
+        // the kind-6 burst (weapon_effect_sum over a null weapon is 0 — the
+        // unarmed path never fires them, exactly as retail).
+        if n9 > 0 {
+            let a8 = weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 8);
+            let a7 = weapon_effect_sum(g, weapon.as_deref(), wdesc.as_deref(), 7);
+            if a8 != 0 || a7 != 0 {
+                let trow = crate::world::entity_row(g, target_ref).clone();
+                let anchor = crate::world::entity_depth_key(g, &trow).wrapping_add(1);
+                if a8 != 0 {
+                    crate::canvas::spawn_flash_effect(g, trow[4], anchor, 4096, 0, 0, 512);
+                }
+                if a7 != 0 {
+                    crate::canvas::spawn_burst_effect(g, trow[4], anchor, 4096, 0, 0, 2048);
+                }
+            }
+        }
     }
     n7
+}
+
+/// `c.a:([I[I)[I` (jadx `m109a`) — `weapon_stat_rows` (batch 7): the combined
+/// weapon stat array — rows 0/1 from the two affix slots (`def_g[hi][3]` low =
+/// the stat id, the affix low half high = the magnitude), rows 2..6 the
+/// descriptor's cols 5..9. The Java fills the shared `c.R:[I` scratch (D6 — a
+/// fresh Vec here).
+fn weapon_stat_rows(g: &Game, weapon: &[i32], descriptor: &[i32]) -> Vec<i32> {
+    let mut r = vec![-1i32; 7];
+    for i3 in 0..2usize {
+        if weapon[6 + i3] != -1 {
+            let gi = ((weapon[6 + i3] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+            let stat_id = (g.canvas.def_g[gi as usize][3] as i16 as i32) & 0xFFFF;
+            let mag =
+                ((weapon[6 + i3] & 0xFFFF) as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32);
+            r[i3] = stat_id | mag;
+        }
+    }
+    r[2..7].copy_from_slice(&descriptor[5..10]);
+    r
+}
+
+/// `c.a:([I[II)I` — `weapon_effect_sum` (batch 7): sum the combined stat rows'
+/// HIGH magnitudes whose LOW stat id equals `id` (the enchant reads pass 7/8);
+/// a null weapon or descriptor sums 0.
+fn weapon_effect_sum(g: &Game, weapon: Option<&[i32]>, descriptor: Option<&[i32]>, id: i32) -> i32 {
+    let (w, d) = match (weapon, descriptor) {
+        (Some(w), Some(d)) => (w, d),
+        _ => return 0,
+    };
+    let rows = weapon_stat_rows(g, w, d);
+    let mut i3 = 0i32;
+    for &row in rows.iter() {
+        let s2 = (row & 0xFFFF) as i16 as i32;
+        let s3 = ((row & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if s2 == id {
+            i3 = i3.wrapping_add(s3);
+        }
+    }
+    i3
 }
 
 /// `c.a:(IIIIIIIZ)I` — the melee hit value. A hit roll ([`hit_roll`], `c.a:(II)`) gates it;
@@ -1101,7 +1186,12 @@ fn attack_damage_value(
 /// `col13 & 8`. The attacker-is-player kill XP/quest grant is COLLAPSED (D42 — the reward
 /// table `c.a([I)[I` and stat-grant `c.a(25,…)` are unmodeled). R8: `wrapping_sub`, the
 /// `(short) … & 0xFFFF` repack.
-fn apply_hp_damage(g: &mut Game, n: i32, target_ref: EntityRef, attacker: &[i32]) -> bool {
+pub(crate) fn apply_hp_damage(
+    g: &mut Game,
+    n: i32,
+    target_ref: EntityRef,
+    attacker: &[i32],
+) -> bool {
     let mut died = false;
     let target_flags = crate::world::entity_row(g, target_ref)[3];
     {
@@ -1211,11 +1301,13 @@ pub(crate) fn offense_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
 }
 
 /// `c.b:(I[I)I` — the target's ARMOUR for damage-type `n`. Player: `w[27..29]`; creature:
-/// `def[14..16]` plus an equipment bonus when a shield/armour slot is worn (`col16 != -1`,
-/// via the unmodeled `c.n`/`p` tables — a recorded boundary). A fresh creature has
-/// `col16 == -1`, so its armour is the bare `def` value. Type 5 (unarmed) shares the 0/1
-/// case.
-fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
+/// `def[14..16]` plus the worn-equipment bonus when an armour slot is worn
+/// (`col16 != -1`): `def_p[placement_category_1[col16][4]][11..13]` — both tables
+/// modeled (`c.f114p` = `def_p` per the entity_descriptor flag-128 home, `c.n` =
+/// `placement_category_1`); the former "unmodeled" boundary here was a stale label
+/// (the G-28 class). A fresh creature has `col16 == -1`, so its armour is the bare
+/// `def` value. Type 5 (unarmed) shares the 0/1 case.
+pub(crate) fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
     if (row[3] & 0x10) != 0 {
         let w = &g.canvas.player_state;
         return match n {
@@ -1226,17 +1318,20 @@ fn armor_by_type(g: &Game, n: i32, row: &[i32]) -> i32 {
         };
     }
     if (row[3] & 0x20) != 0 {
-        if row[16] != -1 {
-            boundary!(
-                "worn-equipment armour bonus (col16 != -1): p[c.n[col16][4]][11..13] — the \
-                 `c.n`/`p` equipment tables are unmodeled (increment 17)"
-            );
-        }
+        // int i3 = iArr[11]; int i4 = 0; — the def slot and the worn bonus.
         let d = &g.canvas.npc_defs[row[11] as usize];
+        // The worn row's def-p index: n[iArr[16]][4] (only read when col16 != -1).
+        let worn_bonus = |col: usize| -> i32 {
+            if row[16] != -1 {
+                g.canvas.def_p[g.canvas.placement_category_1[row[16] as usize][4] as usize][col]
+            } else {
+                0
+            }
+        };
         return match n {
-            0 | 1 | 5 => d[14],
-            2 | 3 => d[15],
-            4 => d[16],
+            0 | 1 | 5 => d[14].wrapping_add(worn_bonus(11)), // f112a[i3][14] + i4
+            2 | 3 => d[15].wrapping_add(worn_bonus(12)),     // f112a[i3][15] + i4
+            4 => d[16].wrapping_add(worn_bonus(13)),         // f112a[i3][16] + i4
             _ => 0,
         };
     }
@@ -1358,6 +1453,115 @@ pub(crate) fn weapon_range(g: &Game, row: Option<&[i32]>) -> i32 {
         None => 1024,
         Some(r) => g.canvas.def_e[r[4] as usize][13],
     }
+}
+
+/// `c.a:()Z` (jadx `m72a`) — `auto_target_enabled` (batch 7, the D41
+/// retirement): the auto-target gate — true with no equipped spell
+/// (`w[45] == -1`), a voided spell slot, or a spell whose `def_u` col-6 is
+/// non-zero (only a col-6-zero utility spell disables targeting).
+pub(crate) fn auto_target_enabled(g: &Game) -> bool {
+    let w45 = g.canvas.player_state[45];
+    w45 == -1
+        || g.canvas.inventory[4][w45 as usize][4] == -1
+        || g.canvas.def_u[g.canvas.inventory[4][w45 as usize][4] as usize][6] != 0
+}
+
+/// `c.Q:()V` — `acquire_action_target` (batch 7): the action-key manual target
+/// CYCLE — probe from `combat_target + 1`, take the first valid slot (clearing
+/// the suppression); wrapping past the table end SUPPRESSES auto-targeting.
+#[allow(clippy::explicit_counter_loop)] // the Java probe counter pairs node for node
+pub(crate) fn acquire_action_target(g: &mut Game) {
+    if g.canvas.npc_entities.is_empty() {
+        g.canvas.combat_target = -1;
+        return;
+    }
+    let mut probe = if g.canvas.combat_target == -1 {
+        0
+    } else {
+        g.canvas.combat_target + 1
+    };
+    g.canvas.combat_target = -1;
+    for _ in 0..g.canvas.npc_entities.len() {
+        if probe == g.canvas.npc_entities.len() as i32 {
+            g.canvas.auto_target_suppressed = true; // m = true
+            return;
+        }
+        if validate_combat_target(g, probe) {
+            g.canvas.combat_target = probe;
+            g.canvas.auto_target_suppressed = false;
+            return;
+        }
+        probe += 1;
+    }
+}
+
+/// `c.b:()I` (jadx `m73b`) — `acquire_combat_target` (batch 7): the nearest
+/// valid, attackable creature by squared screen-scaled distance, else -1.
+pub(crate) fn acquire_combat_target(g: &mut Game) -> i32 {
+    let mut best = -1i32;
+    let mut best_d = -1i32;
+    for i in 0..g.canvas.npc_entities.len() as i32 {
+        if validate_combat_target(g, i) && target_attackable(g, i) {
+            let dx = (g.canvas.npc_entities[i as usize][4] - g.canvas.player_state[4])
+                .wrapping_mul(g.world.tile_w)
+                >> 12;
+            let dy = (g.canvas.npc_entities[i as usize][5] - g.canvas.player_state[5])
+                .wrapping_mul(g.world.tile_w)
+                >> 12;
+            let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+            if d < best_d || best_d == -1 {
+                best_d = d;
+                best = i;
+            }
+        }
+    }
+    best
+}
+
+/// `c.b:(I)Z` (jadx `m74b`) — `validate_combat_target` (batch 7): a live
+/// target link — in table range, def-linked (col 11), not dead/gone (col-13
+/// bit 2), not hidden (col-3 0x10000), not a def-class-6..9 creature
+/// ([`entity_def_type_is_hostile`] — the auto-target never locks those), and
+/// ON SCREEN (the camera-relative scaled position within the viewport).
+pub(crate) fn validate_combat_target(g: &Game, target: i32) -> bool {
+    if target < 0
+        || target >= g.canvas.npc_entities.len() as i32
+        || g.canvas.npc_entities[target as usize][11] == -1
+        || (g.canvas.npc_entities[target as usize][13] & 2) != 0
+        || (g.canvas.npc_entities[target as usize][3] & 0x10000) != 0
+        || entity_def_type_is_hostile(g, target as usize)
+    {
+        return false;
+    }
+    let sx = (g.canvas.npc_entities[target as usize][4].wrapping_mul(g.world.tile_w) >> 12)
+        - g.canvas.camera_x;
+    let sy = (g.canvas.npc_entities[target as usize][5].wrapping_mul(g.world.tile_w) >> 12)
+        - g.canvas.camera_y;
+    sx >= 0 && sx <= g.canvas.screen_width && sy >= 0 && sy <= g.canvas.screen_height
+}
+
+/// `c.p:(I)Z` — `target_attackable` (batch 7): within the weapon's reach (an
+/// equipped offensive spell — `def_u` col-6 > 0 — overrides the reach with
+/// `col-7 * 4096 / 10`) and with a clear LOS shot. The upper guard is
+/// `target > length` — the retail off-by-one kept; `== length` panics on the
+/// row index exactly as the Java throws (R8).
+pub(crate) fn target_attackable(g: &mut Game, target: i32) -> bool {
+    if target < 0 || target > g.canvas.npc_entities.len() as i32 {
+        return false;
+    }
+    let weapon = equipped_weapon(g);
+    let mut reach = weapon_range(g, weapon.as_deref());
+    let w45 = g.canvas.player_state[45];
+    if w45 != -1 && g.canvas.inventory[4][w45 as usize][4] != -1 {
+        let spell = &g.canvas.def_u[g.canvas.inventory[4][w45 as usize][4] as usize];
+        if spell[6] > 0 {
+            reach = gothic_jvm::java_div(spell[7].wrapping_mul(4096), 10).unwrap();
+        }
+    }
+    let player = g.canvas.player_state.clone();
+    let trow = g.canvas.npc_entities[target as usize].clone();
+    crate::world::reachable_within(g, &player, &trow, reach)
+        && crate::world::has_clear_shot(g, &player, &trow)
 }
 
 /// `c.a:()[I` (jadx `a`) — `equipped_weapon`. The player's currently-equipped weapon slot
@@ -1486,8 +1690,10 @@ fn dispatch_entity_behavior(g: &mut Game, i6: usize, clock: &dyn gothic_jvm::Clo
 
     // Block 4: the def-flag-0x200 low-HP panic response. The RNG gate is ported — a very
     // low-HP creature (z12, <20%) rolls a 60% chance, an otherwise-wounded one (z11, <50%)
-    // a 25% chance; a hit reaches the item-drop loop, a boundary (the c.l item-def lookup
-    // and the dropped-item entity spawn read the unmodeled item tables).
+    // a 25% chance; a hit reaches the carried-item DROP LOOP — a real unported body
+    // (the inventory walk + the drop-entity spawn), not an "unmodeled tables" gap:
+    // its def lookups (entity_descriptor) and placement tables are all modeled now
+    // (the G-28 sweep corrected this label).
     if (g.canvas.npc_defs[def_id][13] & 0x200) != 0 {
         // `bl11 = (bl10 && HG.e(100) < 60) || (bl9 && HG.e(100) < 25)` — the `||`
         // short-circuit matches Java's if/else-if draw order exactly (the second roll is
@@ -2803,5 +3009,42 @@ mod tests {
             20
         );
         assert_eq!(g_notick.canvas.npc_entities[1][13] & 2, 0);
+    }
+
+    #[test]
+    fn worn_equipment_adds_the_def_p_armor_bonus() {
+        // c.b(I[I)I creature arm: def cols 14..16 PLUS, when col16 is worn,
+        // def_p[placement_category_1[col16][4]][11..13] (the G-28-sweep port —
+        // both tables were already modeled behind a stale boundary label).
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.npc_defs = vec![{
+            let mut d = vec![0i32; 21];
+            d[14] = 5; // slash base
+            d[15] = 6; // pierce base
+            d[16] = 7; // magic base
+            d
+        }];
+        g.canvas.placement_category_1 = vec![{
+            let mut r = vec![0i32; 8];
+            r[4] = 0; // -> def_p row 0
+            r
+        }];
+        g.canvas.def_p = vec![{
+            let mut d = vec![0i32; 14];
+            d[11] = 10; // slash bonus
+            d[12] = 20; // pierce bonus
+            d[13] = 30; // magic bonus
+            d
+        }];
+        let mut row = vec![0i32; 28];
+        row[3] = 0x20; // creature
+        row[11] = 0; // def slot
+        row[16] = -1; // bare
+        assert_eq!(armor_by_type(&g, 0, &row), 5, "bare slash armour");
+        row[16] = 0; // worn equipment -> placement_category_1[0]
+        assert_eq!(armor_by_type(&g, 0, &row), 15, "slash + def_p[..][11]");
+        assert_eq!(armor_by_type(&g, 2, &row), 26, "pierce + def_p[..][12]");
+        assert_eq!(armor_by_type(&g, 4, &row), 37, "magic + def_p[..][13]");
     }
 }

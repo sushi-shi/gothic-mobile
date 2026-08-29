@@ -535,6 +535,8 @@ fn live_b_run_constructs_the_world_and_completes_the_load() {
     // target so the orthogonal enter-loading-state (c.m133e) transition — a state
     // machine step, not world construction — is skipped (still a recorded boundary).
     g.canvas.player_state[12] = 1;
+    g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+    g.canvas.player_state[45] = -1; // no equipped spell
     g.canvas.player_state[11] = k as i32;
 
     configure_map_load(&mut g, k as i32, 10, 20, false); // New-Game (not saved-spawn)
@@ -673,6 +675,8 @@ fn place_lone_player(g: &mut Game, tx: i32, ty: i32, dim0: i32, dim1: i32) {
     w[3] = 16 | 4 | 8; // sprite | def-linked | movable
     w[11] = 71; // map
     w[12] = 1; // (short) > 0
+    w[42] = -1; // unarmed (the live auto-target arm, batch 7)
+    w[45] = -1; // no equipped spell
     w[18] = 1; // level 1 (no level-up)
     w[16] = 3000; // base speed
     w[52] = 1500; // step
@@ -711,6 +715,8 @@ fn live_player_walks_on_the_real_world() {
     init_audio(&mut g);
     g.shell.resources.insert("d".to_string(), d_i8);
     g.canvas.player_state[12] = 1;
+    g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+    g.canvas.player_state[45] = -1; // no equipped spell
     g.canvas.player_state[11] = k as i32;
     configure_map_load(&mut g, k as i32, 10, 20, false);
     run(&mut g, &VirtualClock::new(0));
@@ -1012,6 +1018,8 @@ fn live_npc_moves_toward_its_target_on_the_real_world() {
         init_audio(&mut g);
         g.shell.resources.insert("d".to_string(), d_i8.to_vec());
         g.canvas.player_state[12] = 1;
+        g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+        g.canvas.player_state[45] = -1; // no equipped spell
         g.canvas.player_state[11] = k as i32;
         configure_map_load(&mut g, k as i32, 10, 20, false);
         run(&mut g, &VirtualClock::new(0));
@@ -1175,6 +1183,8 @@ fn live_npc_aggroes_and_attacks_the_player_on_the_real_world() {
         init_audio(&mut g);
         g.shell.resources.insert("d".to_string(), d_i8.to_vec());
         g.canvas.player_state[12] = 1;
+        g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+        g.canvas.player_state[45] = -1; // no equipped spell
         g.canvas.player_state[11] = k as i32;
         configure_map_load(&mut g, k as i32, 10, 20, false);
         run(&mut g, &VirtualClock::new(0));
@@ -1270,6 +1280,8 @@ fn live_npc_sets_the_committed_move_flag_on_the_real_world() {
         init_audio(&mut g);
         g.shell.resources.insert("d".to_string(), d_i8.to_vec());
         g.canvas.player_state[12] = 1;
+        g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+        g.canvas.player_state[45] = -1; // no equipped spell
         g.canvas.player_state[11] = k as i32;
         configure_map_load(&mut g, k as i32, 10, 20, false);
         run(&mut g, &VirtualClock::new(0));
@@ -1409,6 +1421,8 @@ fn live_npc_inits_via_ce_then_far_pursues_and_diverts_on_the_real_world() {
         init_audio(&mut g);
         g.shell.resources.insert("d".to_string(), d_i8.to_vec());
         g.canvas.player_state[12] = 1;
+        g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+        g.canvas.player_state[45] = -1; // no equipped spell
         g.canvas.player_state[11] = k as i32;
         configure_map_load(&mut g, k as i32, 10, 20, false);
         run(&mut g, &VirtualClock::new(0));
@@ -1557,6 +1571,8 @@ fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
                                // device fonts, so seed a zeroed table.
     g.canvas.font_metrics = vec![0i32; 3];
     g.canvas.player_state[12] = 1;
+    g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+    g.canvas.player_state[45] = -1; // no equipped spell
     g.canvas.player_state[11] = k as i32;
     configure_map_load(&mut g, k as i32, 10, 20, false);
     run(&mut g, &VirtualClock::new(0));
@@ -1723,6 +1739,13 @@ fn place_target_and_attacking_player(g: &mut Game, px: i32, py: i32, dim0: i32, 
     g.canvas.active_enemy_count = 1;
     g.canvas.enemies_killed_mask = vec![0i32; 2];
 
+    // The device viewport + the camera over the fight — the LIVE auto-target arm
+    // (batch 7) keeps a target only while it is on screen.
+    g.canvas.screen_width = 240;
+    g.canvas.screen_height = 320;
+    g.canvas.camera_x = (((px * 4096 + 2048) * 16) >> 12) - 120;
+    g.canvas.camera_y = (((py * 4096 + 2048) * 16) >> 12) - 160;
+
     g.canvas.combat_target = 0;
     g.canvas.has_combat_target = true;
     g.canvas.melee_lock_target = -1;
@@ -1752,6 +1775,8 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
         init_audio(&mut g);
         g.shell.resources.insert("d".to_string(), d_i8.to_vec());
         g.canvas.player_state[12] = 1;
+        g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+        g.canvas.player_state[45] = -1; // no equipped spell
         g.canvas.player_state[11] = k as i32;
         configure_map_load(&mut g, k as i32, 10, 20, false);
         run(&mut g, &VirtualClock::new(0));
@@ -1881,6 +1906,8 @@ fn live_b_run_builds_real_terrain_and_the_game_enters() {
     // The live load task over the real "d" (the inc-11/12 live path).
     g.shell.resources.insert("d".to_string(), d_i8);
     g.canvas.player_state[12] = 1;
+    g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
+    g.canvas.player_state[45] = -1; // no equipped spell
     g.canvas.player_state[11] = k as i32;
     configure_map_load(&mut g, k as i32, 10, 20, false);
     run(&mut g, &VirtualClock::new(0));
