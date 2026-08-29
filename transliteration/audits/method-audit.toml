@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 74
+crosswalk_migrated_body_count = 87
 
 [policy]
 blanket_max_span = 48
@@ -886,6 +886,7 @@ java_ast_sha256 = "63d82e57d914e44d4ef7b4daf357c4de4cbe426f24a24af64c56a0bc75c7e
 classification = "adapted"
 reason = "Reviewed the parked guard, the dead boolean local (kept from the bytecode), the start, and the -1 clear."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 19
 rust_node_counts = [30]
 operation = [{ semantic = "start and clear the parked deferred id", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
@@ -971,6 +972,7 @@ java_ast_sha256 = "2e18d81ca2cf131c49d0c82b1e99734a6db858e64646df7cd0fceb12c2c4a
 classification = "adapted"
 reason = "Reviewed the channel resolve and the -1 default; the byte widens on return."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [35]
 operation = [{ semantic = "the channel-state byte for an id, -1 when unresolved", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] }]
@@ -1309,6 +1311,7 @@ java_ast_sha256 = "b19d0dbe4ef98dd2924dd1ecf0e6836fb12b771e8e520691528c489ec7d8f
 classification = "adapted"
 reason = "Reviewed every ordered field store and the progress reset. The canvas-handle store (this.canvas = the_canvas) is the R4 collapse: run() reaches the peer sub-structs through the one Game owner, so the handle is a java-side adaptation."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 35
 rust_node_counts = [47]
 operation = [{ semantic = "set map/spawn, clear the deferred op, reset progress", java_node_ranges = [[0, 0], [6, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 7, end = 46 }] }]
@@ -1330,6 +1333,7 @@ java_ast_sha256 = "19254b693cc826f723de760b75db43846442e187930f1c8c6419b16119dc4
 classification = "adapted"
 reason = "Reviewed every ordered field store and the progress reset; the canvas-handle store is the same R4 collapse as configure_map_load."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 35
 rust_node_counts = [46]
 operation = [{ semantic = "set the deferred op, clear the map fields, reset progress", java_node_ranges = [[0, 0], [6, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 7, end = 45 }] }]
@@ -2036,6 +2040,7 @@ java_ast_sha256 = "162799878caaeb6bbe15d07a716214d3b4041129e52aa66e6c815ac5443ef
 classification = "adapted"
 reason = "The z-sort insert with a previous-node hint (c.b), pure list dispatch over zsort_link: if the hint is set (!= -1) and node sorts at or after it (zsort_link(hint, node) returns false meaning not-new-head within that sublist), return false leaving the head unchanged; otherwise insert from the list head and return whether node became the new head. The bytecode's `if hint == -1 || zsort_link(hint,node) then return zsort_link(head,node) else return false` reads as the Rust's early-return guard; the two invokestatic d:(II)Z sites both resolve to zsort_link. Confirming crosswalk."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 20
 rust_node_counts = [30]
 operation = [{ semantic = "dispatch: try the hinted sublist first, else insert from the head, over zsort_link", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
@@ -2341,6 +2346,7 @@ java_ast_sha256 = "af8efa65b58d6c7fe0ff424e1e21ced8cb1d6a5b814d321cc7e0d17a7c5bc
 classification = "adapted"
 reason = "Reviewed against the bytecode: exactly three c.f (set_font_slot) calls with constants (0,0,0), (1,-2,0), (2,-2,0) in that order. The Rust calls the ported set_font_slot with the same constants."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 22
 rust_node_counts = [27]
 operation = [
@@ -3376,6 +3382,7 @@ java_ast_sha256 = "17c18765506a056197f4a4760ce5616dba3c62ef634e50a1709ed4ed97775
 classification = "adapted"
 reason = "Reviewed against the bytecode: the min curve (s1 + s2 + 2*wd) with the -20 bias term: base*100 + (-20*base), /200. The compound return-assign kept."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 30
 rust_node_counts = [28]
 operation = [{ semantic = "the min damage curve", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] }]
@@ -5244,6 +5251,7 @@ java_ast_sha256 = "9d229e78c3e9f9c7f7fd87b248d13591b4cf1941d3740e17b1e5f6c73a9fd
 classification = "adapted"
 reason = "The active quickslot's (w[40]) bound inventory CATEGORY: -1 when the w[39] bound bit is clear, else the LOW short of w[31 + slot]. The 1 << slot is wrapping_shl per the JVM shift masking; the (short) narrow is the as-i16 pair."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [48]
 operation = [{ semantic = "the bound-bit guard and the low-short read", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 47 }] }]
@@ -6000,6 +6008,7 @@ java_ast_sha256 = "2705024b8d9e4cd2359b2902040aaf514bce0499d873b1d6ffb2fabb208a3
 classification = "adapted"
 reason = "The first inactive (col6 == -1) table_v slot, else -1 (batch 7)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 28
 rust_node_counts = [33]
 operation = [{ semantic = "the slot scan", java_node_ranges = [[0, 27]], rust_node_ranges = [{ target = 0, start = 0, end = 32 }] }]
@@ -7826,6 +7835,7 @@ java_ast_sha256 = "e4a5b6f6af9b65d4cbc331b93a83f34ed0f379f29a9960fb2cf6aaf4b69b6
 classification = "adapted"
 reason = "the level guard and the i2*i2*60 are verbatim; the multiplies are wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 15
 rust_node_counts = [17]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] }]
@@ -7862,6 +7872,7 @@ java_ast_sha256 = "abdd65010cf6854f490ca78770bbbbcc0a1a93a03c97ac880b6f9227789a3
 classification = "adapted"
 reason = "the 0x4 flag gate, the col-6 low-short narrow (as-i16, R8), and the 0..=17 range test are verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 37
 rust_node_counts = [38]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 37 }] }]
@@ -8686,6 +8697,7 @@ java_ast_sha256 = "8f996ea4bbbbdd19ac8728086c842137c1252cd5f4ec6f785ee98553e264d
 classification = "adapted"
 reason = "the col-7 low read with the off-model gate; the short narrow is as-i16 (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 23
 rust_node_counts = [26]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] }]
@@ -8704,6 +8716,7 @@ java_ast_sha256 = "a838799eff1dc063e645646c329c4b7366dc1e50b18db951aad252cdc7abf
 classification = "adapted"
 reason = "the col-8 low read with the off-model gate; the short narrow is as-i16 (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 23
 rust_node_counts = [26]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] }]

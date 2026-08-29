@@ -201,6 +201,41 @@ def _norm32(value: int) -> int:
     return value
 
 
+def _java_literal_map(nodes: list[str]) -> dict[int, int]:
+    """index -> integer value for each javac numeric/char literal node.
+
+    A ``UNARY_MINUS`` immediately preceding the literal in pre-order folds its
+    sign (``- 1`` written as a unary minus), matching how the Rust side spells
+    every negative literal. ``a - 1`` is a BINARY minus (a separate kind), so
+    its ``1`` is never folded, and ``+5`` vs ``-5`` stay distinct.
+    """
+
+    result: dict[int, int] = {}
+    for index, text in enumerate(nodes):
+        value = _java_literal_value(text)
+        if value is None:
+            continue
+        if index > 0 and nodes[index - 1].split("\t", 1)[0] == "UNARY_MINUS":
+            value = -value
+        result[index] = value
+    return result
+
+
+def _rust_literal_map(nodes: list[str]) -> dict[int, int]:
+    """index -> integer value for each syn LITERAL node (Rust folds no sign into
+    a literal token, so a leading ``UNARY -`` supplies it)."""
+
+    result: dict[int, int] = {}
+    for index, text in enumerate(nodes):
+        value = _rust_literal_value(text)
+        if value is None:
+            continue
+        if index > 0 and nodes[index - 1] == "UNARY\t-":
+            value = -value
+        result[index] = value
+    return result
+
+
 def _realizes(kind: str, rust_texts: list[str]) -> bool:
     operator_pattern, helpers = MUST_REALIZE[kind]
     for text in rust_texts:
@@ -278,6 +313,8 @@ def per_node_findings(
     findings: list[str] = []
     java_texts = list(java_evidence.nodes)
     rust_texts = [list(evidence.nodes) for evidence in rust_evidence]
+    java_litmap = _java_literal_map(java_texts)
+    rust_litmaps = [_rust_literal_map(texts) for texts in rust_texts]
     for index, op in enumerate(body.get("operation", [])):
         context = f"operation {index} ({op.get('semantic', 'unnamed')})"
         java_refs, rust_refs = expand_op_refs(op)
@@ -310,14 +347,12 @@ def per_node_findings(
         # --- literal / index parity ---
         if not (op.get("shape_note") or op.get("literal_note")):
             java_literals = Counter(
-                _norm32(value)
-                for text in op_java_texts
-                if (value := _java_literal_value(text)) is not None
+                _norm32(java_litmap[i]) for i in java_refs if i in java_litmap
             )
             rust_literals = Counter(
-                _norm32(value)
-                for text in op_rust_texts
-                if (value := _rust_literal_value(text)) is not None
+                _norm32(rust_litmaps[t][n])
+                for (t, n) in rust_refs
+                if 0 <= t < len(rust_litmaps) and n in rust_litmaps[t]
             )
             java_only = sorted((java_literals - rust_literals).elements())
             rust_only = sorted((rust_literals - java_literals).elements())
