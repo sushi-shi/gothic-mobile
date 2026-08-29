@@ -622,6 +622,7 @@ dependencies = [
  "gothic-game-xlat",
  "gothic-jvm",
  "gothic-me",
+ "png",
  "softbuffer",
  "winit",
  "zip",

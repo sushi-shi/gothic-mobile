@@ -14,12 +14,16 @@
 //!   --scene <menu|ingame>     which surface to present (default: menu)
 //!   --exit-after-frames <N>   headless: run N frames, validate, exit (no window)
 //!   --scale <n>               windowed: integer pixel scale (default 3)
+//!   --script <route.txt>      frame-oracle: drive one shared java-me route and
+//!                             write one PNG per `shot` into --capture-dir (no window)
+//!   --capture-dir <dir>       where `--script` writes frames (default: cwd)
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use gothic_me::canvas::{KEY_DOWN, KEY_RIGHT};
 
+use gothic_linux::capture;
 use gothic_linux::frame::analyze;
 use gothic_linux::host::{GameHost, InputEvent, Scene};
 use gothic_linux::shell;
@@ -48,9 +52,39 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    if let Some(script) = args.script.clone() {
+        return run_capture(&jar_path, args.scene, &script, args.capture_dir.clone());
+    }
+
     match args.exit_after_frames {
         Some(n) => run_headless(&jar_path, args.scene, n),
         None => run_windowed(&jar_path, args.scene, args.scale),
+    }
+}
+
+/// Frame-oracle capture: drive one shared java-me route through [`GameHost`] and
+/// write one PNG per `shot` into `capture_dir` (default: the current directory).
+/// No window. Exits 0 on success, 1 on any route/IO error — a usable gate.
+fn run_capture(
+    jar: &std::path::Path,
+    scene: Scene,
+    script: &std::path::Path,
+    capture_dir: Option<PathBuf>,
+) -> ExitCode {
+    let out = capture_dir.unwrap_or_else(|| PathBuf::from("."));
+    match capture::run_route(jar, scene, script, &out) {
+        Ok(shots) => {
+            println!(
+                "gothic-linux capture: {} -> {shots} frames in {}",
+                script.display(),
+                out.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("gothic-linux capture: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -114,13 +148,16 @@ fn run_windowed(jar: &std::path::Path, scene: Scene, scale: u32) -> ExitCode {
 
 const USAGE: &str = "\
 usage: gothic-linux [--jar <path>] [--scene menu|ingame]
-                    [--exit-after-frames <N>] [--scale <n>]";
+                    [--exit-after-frames <N>] [--scale <n>]
+                    [--script <route.txt> [--capture-dir <dir>]]";
 
 struct Cli {
     jar: Option<PathBuf>,
     scene: Scene,
     exit_after_frames: Option<u64>,
     scale: u32,
+    script: Option<PathBuf>,
+    capture_dir: Option<PathBuf>,
 }
 
 impl Cli {
@@ -130,18 +167,43 @@ impl Cli {
             scene: Scene::Menu,
             exit_after_frames: None,
             scale: 3,
+            script: None,
+            capture_dir: None,
         };
         while let Some(arg) = args.next() {
+            // Accept `--flag=value` as well as `--flag value` (the capture scripts
+            // pass `--script=...`/`--capture-dir=...`, mirroring the stalker port).
+            let (arg, inline) = match arg.split_once('=') {
+                Some((flag, value)) if flag.starts_with("--") => {
+                    (flag.to_string(), Some(value.to_string()))
+                }
+                _ => (arg.clone(), None),
+            };
+            let mut take = |label: &str| -> Result<String, String> {
+                inline
+                    .clone()
+                    .or_else(|| args.next())
+                    .ok_or_else(|| format!("{label} needs an argument"))
+            };
             match arg.as_str() {
                 "--jar" => {
-                    cli.jar = Some(PathBuf::from(
-                        args.next().ok_or("--jar needs a path argument")?,
-                    ));
+                    cli.jar = Some(PathBuf::from(take("--jar")?));
+                }
+                "--script" => {
+                    cli.script = Some(PathBuf::from(take("--script")?));
+                }
+                "--capture-dir" => {
+                    cli.capture_dir = Some(PathBuf::from(take("--capture-dir")?));
+                }
+                // Accepted for symmetry with the stalker port's capture invocation;
+                // this host has one CPU renderer, so the value is not consulted.
+                "--renderer" => {
+                    let _ = take("--renderer")?;
                 }
                 "--scene" => {
-                    cli.scene = match args.next().as_deref() {
-                        Some("menu") => Scene::Menu,
-                        Some("ingame") => Scene::Ingame,
+                    cli.scene = match take("--scene")?.as_str() {
+                        "menu" => Scene::Menu,
+                        "ingame" => Scene::Ingame,
                         other => {
                             return Err(format!(
                                 "--scene expects `menu` or `ingame`, got {other:?}"
@@ -150,12 +212,12 @@ impl Cli {
                     };
                 }
                 "--exit-after-frames" => {
-                    let n = args.next().ok_or("--exit-after-frames needs a count")?;
+                    let n = take("--exit-after-frames")?;
                     cli.exit_after_frames =
                         Some(n.parse().map_err(|_| format!("bad frame count: {n:?}"))?);
                 }
                 "--scale" => {
-                    let n = args.next().ok_or("--scale needs a number")?;
+                    let n = take("--scale")?;
                     cli.scale = n.parse().map_err(|_| format!("bad scale: {n:?}"))?;
                 }
                 "-h" | "--help" => return Err("help".to_string()),

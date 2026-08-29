@@ -1,0 +1,242 @@
+//! `--script` / `--capture-dir` — drive one SHARED java-me route script into the
+//! transliteration ([`GameHost`]) and write one PNG per `shot`, in the layout the
+//! comparison tool (`tools/transliteration/compare_java_me_frames.py`) expects.
+//!
+//! The routes in `tools/transliteration/java-me/routes/` are the *same files* that
+//! drive FreeJ2ME-Plus through `capture_java_me_reference.sh`. Feeding the same
+//! keystrokes into both runtimes is what makes the comparison a comparison of
+//! behaviour, and it exercises the real input path — the R9 serial queue — which
+//! seeding a save into both would not. `capture_port_frames.sh` loops the routes
+//! and passes over this binary and writes the provenance manifest, mirroring the
+//! reference-side capture script.
+//!
+//! ## The route format (a strict subset of the emulator driver's)
+//!
+//! One command per line; `#` starts a comment. Every command may carry trailing
+//! `key=value` tokens, and any this consumer does not know is ignored — the file
+//! is shared with the emulator driver and the Python comparator, and each takes
+//! the tokens it needs. The port's time unit is `frames=` (the emulator's is
+//! milliseconds); the emulator-only `java_frames=`/`java_settle_frames=`/`fps`/
+//! `seed`/`expect`/`layer=`/`same-as=` tokens are accepted and ignored here.
+//!
+//!   wait <ms> frames=<F>                 advance F frames with no input
+//!   tap <KEY> <ms> <settle> frames=<F> settle_frames=<S>
+//!                                        press KEY, hold F frames, release, settle S
+//!   hold <KEY> <ms> frames=<F>           press and hold across F frames
+//!   release <KEY> <ms> frames=<F>        release and advance F frames
+//!   shot <label> [layer=..] [same-as=..] [port=unreachable reason=..]
+//!                                        write <route>/<label>.png
+//!   fps <n> / seed <n> / expect ... / echo ...   emulator-only; no-ops here
+//!
+//! ## Boot alignment with the emulator (`port=skip`)
+//!
+//! [`GameHost`] boots straight to the interactive main menu (game_state 5); the
+//! real MIDlet first shows an "Activate sound?" prompt and a splash before that
+//! menu. The prompt is answered with SOFT1 — but SOFT1 on the port's *menu*
+//! activates the selected row (New Game), so that keystroke must not be replayed
+//! to the port. A command carrying `port=skip` is therefore run by the emulator
+//! driver (which ignores the token) and skipped here, so both runtimes arrive at
+//! the same main menu by the first shared `shot`. This is the one declared
+//! boot-path deviation; every keystroke after the first shot is shared. Routes
+//! never activate an unported menu item on the port half — that is a recorded
+//! host boundary, not this oracle's concern.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+
+use crate::host::{GameHost, InputEvent, Scene, H, W};
+
+/// One parsed route command.
+struct Command {
+    verb: String,
+    positional: Vec<String>,
+    named: HashMap<String, String>,
+}
+
+impl Command {
+    fn parse(line: &str) -> Command {
+        let mut positional = Vec::new();
+        let mut named = HashMap::new();
+        let mut tokens = line.split_whitespace();
+        let verb = tokens.next().unwrap_or("").to_string();
+        for token in tokens {
+            if let Some((k, v)) = token.split_once('=') {
+                named.insert(k.to_string(), v.to_string());
+            } else {
+                positional.push(token.to_string());
+            }
+        }
+        Command {
+            verb,
+            positional,
+            named,
+        }
+    }
+
+    /// The port's frame budget for this command: the `frames=` (or `settle_frames=`)
+    /// token, defaulting to `default` when absent. The emulator's millisecond
+    /// positionals are ignored — the port advances in whole frames.
+    fn frames(&self, key: &str, default: u64) -> u64 {
+        self.named
+            .get(key)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    }
+}
+
+/// Advance one host frame, delivering `event` (if any) into the R9 serial queue.
+fn tick_with(host: &mut GameHost, event: Option<InputEvent>) {
+    match event {
+        Some(ev) => host.tick(&[ev]),
+        None => host.tick(&[]),
+    }
+}
+
+/// Map a route key name to the raw Nokia code the game's `keyPressed(int)` sees.
+/// These are the exact codes `gothic-me::canvas` and the emulator driver use.
+fn key_code(name: &str) -> Result<i32, String> {
+    Ok(match name.to_ascii_uppercase().as_str() {
+        "UP" => -1,
+        "DOWN" => -2,
+        "LEFT" => -3,
+        "RIGHT" => -4,
+        "FIRE" => -5,
+        "SOFT1" => -6,
+        "SOFT2" => -7,
+        "SEND" => -10,
+        "END" => -11,
+        "STAR" => 42,
+        "POUND" => 35,
+        other if other.starts_with("NUM") => {
+            let d: i32 = other[3..]
+                .parse()
+                .map_err(|_| format!("bad NUM key: {name}"))?;
+            if !(0..=9).contains(&d) {
+                return Err(format!("NUM key out of range: {name}"));
+            }
+            48 + d
+        }
+        _ => return Err(format!("unknown key {name}")),
+    })
+}
+
+/// Run one route file against a fresh [`GameHost`], writing a PNG per `shot` into
+/// `out_dir/<route_stem>/`. Returns the number of shots written.
+pub fn run_route(
+    jar: &Path,
+    scene: Scene,
+    route_file: &Path,
+    out_dir: &Path,
+) -> Result<usize, String> {
+    let stem = route_file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("route file has no stem")?
+        .to_string();
+    let route_out = out_dir.join(&stem);
+    fs::create_dir_all(&route_out).map_err(|e| format!("mkdir {}: {e}", route_out.display()))?;
+
+    let text = fs::read_to_string(route_file)
+        .map_err(|e| format!("read {}: {e}", route_file.display()))?;
+
+    let mut host = GameHost::new(jar, scene).map_err(|e| format!("construct game: {e}"))?;
+    let mut shots = 0usize;
+
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let cmd = Command::parse(line);
+        // `port=skip` marks an emulator-only command -- the boot preamble that
+        // dismisses the real MIDlet's "Activate sound?" prompt, which the port's
+        // GameHost never shows (it boots straight to the menu). The emulator driver
+        // ignores the token and runs the command; the port skips it, so both arrive
+        // at the same main menu by the first shared `shot`. This is the one declared
+        // boot-path deviation; from the menu onward the keystrokes are shared.
+        if cmd.named.get("port").map(String::as_str) == Some("skip") {
+            continue;
+        }
+        match cmd.verb.as_str() {
+            // Emulator-only directives: accepted, no-op on the port.
+            "echo" | "fps" | "seed" | "expect" => {}
+
+            "wait" => {
+                for _ in 0..cmd.frames("frames", 1) {
+                    host.tick(&[]);
+                }
+            }
+
+            "tap" => {
+                let code = key_code(cmd.positional.first().ok_or("tap needs a key")?)?;
+                let held = cmd.frames("frames", 1).max(1);
+                let settle = cmd.frames("settle_frames", 1);
+                for i in 0..held {
+                    tick_with(&mut host, (i == 0).then_some(InputEvent::Press(code)));
+                }
+                for i in 0..settle {
+                    tick_with(&mut host, (i == 0).then_some(InputEvent::Release(code)));
+                }
+            }
+
+            "hold" | "down" => {
+                let code = key_code(cmd.positional.first().ok_or("hold needs a key")?)?;
+                for i in 0..cmd.frames("frames", 1).max(1) {
+                    tick_with(&mut host, (i == 0).then_some(InputEvent::Press(code)));
+                }
+            }
+
+            "release" | "up" => {
+                let code = key_code(cmd.positional.first().ok_or("release needs a key")?)?;
+                let frames = cmd.frames("frames", 1);
+                // Release on the first tick; a `frames=0` release still delivers it.
+                for i in 0..frames.max(1) {
+                    tick_with(&mut host, (i == 0).then_some(InputEvent::Release(code)));
+                }
+            }
+
+            "shot" => {
+                let label = cmd.positional.first().ok_or("shot needs a label")?;
+                let path = route_out.join(format!("{label}.png"));
+                write_frame_png(host.frame().pixels(), W, H, &path)?;
+                shots += 1;
+            }
+
+            other => return Err(format!("bad script cmd: {other} (line: {line})")),
+        }
+    }
+
+    Ok(shots)
+}
+
+/// Write an ARGB framebuffer as an 8-bit RGB PNG (alpha dropped — both runtimes
+/// composite into one opaque surface, and the comparator reads RGB). The channel
+/// order matches the emulator's `TYPE_INT_RGB` output.
+fn write_frame_png(pixels: &[u32], w: i32, h: i32, path: &Path) -> Result<(), String> {
+    let (w, h) = (w as usize, h as usize);
+    if pixels.len() != w * h {
+        return Err(format!(
+            "framebuffer is {} px, expected {w}x{h}={}",
+            pixels.len(),
+            w * h
+        ));
+    }
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for &p in pixels {
+        rgb.push(((p >> 16) & 0xFF) as u8);
+        rgb.push(((p >> 8) & 0xFF) as u8);
+        rgb.push((p & 0xFF) as u8);
+    }
+    let file = fs::File::create(path).map_err(|e| format!("create {}: {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder
+        .write_header()
+        .map_err(|e| format!("png header {}: {e}", path.display()))?;
+    writer
+        .write_image_data(&rgb)
+        .map_err(|e| format!("png data {}: {e}", path.display()))?;
+    Ok(())
+}

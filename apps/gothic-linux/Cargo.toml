@@ -31,6 +31,11 @@ gothic-jvm = { path = "../../transliteration/crates/gothic-jvm" }
 # the only codec the JARs use (matches the content importer).
 zip = { workspace = true }
 
+# Encode captured framebuffers to PNG for the `--script`/`--capture-dir` frame
+# oracle (the reference side is FreeJ2ME-Plus; the compare tool reads both as
+# 8-bit RGB). Same encoder the content importer already pins at the workspace.
+png = { workspace = true }
+
 # Windowing + CPU framebuffer presentation (the `shell` module only).
 winit = { workspace = true }
 softbuffer = { workspace = true }
