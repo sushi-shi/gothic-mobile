@@ -379,3 +379,122 @@ fn a_scripted_conversation_paints_the_line_and_advances() {
     let line2 = g.canvas.conversation_text.clone();
     assert_ne!(line1, line2, "advancing did not show a different next line");
 }
+
+/// THE CAMPAIGN ENDING, end to end through the live sim (batch 5): the real map-40
+/// BOSS (npc 0, def 56, 400 HP) dies inside `update_npcs` → `handle_entity_death`'s
+/// type-4 death trigger (the retired collapse) arms the real ending script (blob 2:
+/// latch → sound 73 → quest-16 complete (81, the G-4 decode) → +1000 XP (64) →
+/// info-overlay close (76, ported batch 4) → the finale dialogue/waits → the actor
+/// move/despawn tail → run-off-end) — and `run_scripts` frames drive it to the
+/// terminal state with each finale line dismissed through the real
+/// `conversation_advance`.
+#[test]
+fn boss_death_arms_and_completes_the_campaign_ending() {
+    require_unzip();
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    // The real map-40 world over a live player.
+    g.canvas.player_state = vec![0i32; 55];
+    g.canvas.player_state[3] = 0x10; // the player-actor flag
+    g.canvas.player_state[11] = 40; // standing on map 40
+    g.canvas.player_state[12] = 50 | (50 << 16); // alive
+    g.canvas.quest_table = vec![vec![0i32; 4]; 19]; // c.s = new int[19][4]
+    g.canvas.progress_mask_d = vec![0i32; 23]; // c.D = new int[23] (new-game init)
+    {
+        let mut dis = ByteSource::new(to_i8(&read_member(&jar, "d")));
+        read_pack_header(&mut g, &mut dis).expect("read_pack_header over real /d");
+        let grid = read_map_section(&mut g, 40, &mut dis)
+            .expect("read_map_section")
+            .expect("map 40 present");
+        g.world.tile_map = grid;
+    }
+    alloc_entity_spatial_grid(&mut g);
+    build_entity_table(&mut g);
+    // The c.S occupancy/A* grid exactly as build_level allocates it (the pursuit
+    // pathfinding reads it).
+    g.canvas.tile_render = vec![0i32; (g.world.dim1 * 2 * g.world.dim0 * 2 * 3) as usize];
+    g.canvas.game_state = 6;
+    let _table = load_dialogue_misc(&mut g, &jar);
+    compute_conversation_region(&mut g);
+
+    // The real data facts this test rides on.
+    assert_eq!(
+        g.canvas.trigger_table[2],
+        vec![4, 1, 0, 0, 0, 0, 2],
+        "map 40 carries the type-4 death trigger on entity 0 -> script blob 2"
+    );
+    assert_eq!(
+        (g.canvas.npc_entities[0][12] & 0xFFFF) as i16,
+        400,
+        "the boss (npc 0) has its 400 HP"
+    );
+    // Opcode 64[25,1000]: apply_stat_delta maps STAT index 25 -> COLUMN 17
+    // (the full-word XP counter; stat 17 is a different, split stat on col 25).
+    let xp0 = g.canvas.player_state[17];
+    assert_eq!(
+        (g.canvas.quest_table[16][0] & 0xFFFF) as i16,
+        0,
+        "quest 16 untouched before the ending"
+    );
+
+    let clock = VirtualClock::new(1_000_000);
+    // The killing blow lands: drop the boss to 0 HP (the swing's outcome), then the
+    // live sim's next tick detects the death and runs the FULL commit.
+    g.canvas.npc_entities[0][12] &= 0xFFFF0000u32 as i32; // HP low short = 0
+    gothic_game_xlat::npc::update_npcs(&mut g, &clock);
+    let armed: Vec<usize> = (0..4)
+        .filter(|&s| g.canvas.active_scripts[s][0] != 0)
+        .collect();
+    assert_eq!(
+        armed.len(),
+        1,
+        "the boss death armed exactly one script slot"
+    );
+    assert_eq!(
+        g.canvas.active_scripts[armed[0]][2], 2,
+        "the armed slot carries the ENDING script (blob 2)"
+    );
+    assert_ne!(
+        g.canvas.enemies_killed_mask[40] & 1,
+        0,
+        "the persistent kill bit for entity 0 is set"
+    );
+
+    // Drive the ending to completion: run_scripts frames; dismiss each finale
+    // dialogue line through the real conversation_advance (the FIRE-key path).
+    let mut frames = 0;
+    loop {
+        run_scripts(&mut g, &clock);
+        if g.canvas.in_conversation {
+            gothic_game_xlat::canvas::conversation_advance(&mut g);
+        }
+        let live = (0..4).any(|s| g.canvas.active_scripts[s][0] != 0);
+        frames += 1;
+        if !live {
+            break;
+        }
+        assert!(frames < 2000, "the ending script must terminate (no spin)");
+    }
+
+    // The terminal state.
+    assert_eq!(
+        (g.canvas.quest_table[16][0] & 0xFFFF) as i16,
+        2,
+        "opcode 81 marked quest 16 DONE"
+    );
+    assert_eq!(
+        g.canvas.player_state[17] - xp0,
+        1000,
+        "opcode 64 granted the +1000 XP ending reward (stat 25 -> col 17)"
+    );
+    assert_ne!(
+        g.canvas.progress_mask_d[5] & (1 << 4),
+        0,
+        "the ending latch (flag D[5] bit 4) is set - a re-trigger jumps straight off-end"
+    );
+    assert!(
+        !g.canvas.scripted_input_lock,
+        "the off-end retire released the opcode-76 scripted lock"
+    );
+    assert!(!g.canvas.in_conversation, "no dangling finale dialogue");
+}

@@ -1518,6 +1518,22 @@ pub fn entity_point(row: &[i32]) -> [i32; 2] {
     [x, y]
 }
 
+/// `a.b:([I[I)Z` — `has_clear_shot`: the ranged-attack clear-shot gate. Reference-point
+/// both entities ([`entity_point`] = `a.c`, the Java scratch vectors `a.n`/`a.g` are
+/// locals here, D6), raycast between them with the los mask `4144`
+/// (`0x1000 | 0x20 | 0x10`, per-entity scan on), and accept a fully clear line (`-2`)
+/// or one whose FIRST blocker is the target itself (the returned blocker id equals the
+/// target's `col2` low short). Consumed by [`crate::npc::attack_decision`]'s
+/// weapon-class 2/3 (ranged) arm.
+pub(crate) fn has_clear_shot(g: &mut Game, a_row: &[i32], b_row: &[i32]) -> bool {
+    let n = entity_point(a_row); // a.c(nArray, a.n)
+    let gv = entity_point(b_row); // a.c(nArray2, a.g)
+    let mut c = [0i32; 2]; // a.c (the los out scratch)
+    let r = los_clear(g, n[0], n[1], gv[0], gv[1], 4144, &mut c, true);
+    let s = (b_row[2] & 0xFFFF) as i16 as i32;
+    r == -2 || r == s
+}
+
 /// `c.a:(I[I)Z` — the target-eligibility test the AI runs as `a(i6, a.d[link])`
 /// (jadx `a(int, int[])`): may creature `i2` (a row of `npc_entities`) engage the
 /// candidate `target` row? A candidate flagged the player (`col3 & 16`) is engageable
@@ -2017,15 +2033,10 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
             // (`Q[i4] hi > 0`).
             if row[13] & 2 != 0 {
                 let i4 = (row[17] & 0xFFFF) as i16 as i32;
-                // RECORDED COMPENSATION: the container-stock builder (`a.p`) is
-                // unported, so a live world may carry an UNBUILT (empty) `c.Q`;
-                // retail always builds it before any probe. An unbuilt table reads
-                // as "no contents" — a built one is indexed exactly as retail.
-                let i5 = if g.canvas.container_contents.is_empty() {
-                    0
-                } else {
-                    ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32
-                };
+                // COMPENSATION RETIRED (batch 5): `build_container_stock` (`a.p`)
+                // is ported and runs in build_level, so a live world carries the
+                // built `c.Q` — indexed exactly as retail.
+                let i5 = ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32;
                 if i5 > 0 {
                     g.canvas.interaction_target_id = idx;
                     g.canvas.pick_object_kind = 7;
@@ -2049,14 +2060,10 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
                     // panicking on the null-model empty slice). The chest-door pick asks
                     // for the door's container slot base.
                     let i5 = crate::canvas::resolve_container_slot_base(g, idx, None);
-                    // RECORDED COMPENSATION: an unbuilt `c.Q` (the unported `a.p`
-                    // stock builder) reads as "no contents" — see the creature
-                    // container above.
-                    let hi = if g.canvas.container_contents.is_empty() {
-                        0
-                    } else {
-                        ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32
-                    };
+                    // COMPENSATION RETIRED (batch 5): `build_door_stock` (`a.b`)
+                    // fills the door slots in build_level; `c.Q` is the built table.
+                    let hi =
+                        ((g.canvas.container_contents[i5 as usize] & MASK_HI) >> 16) as i16 as i32;
                     if hi == 0 {
                         idx = (row[1] & 0xFFFF) as i16 as i32; // 839: next
                         continue;
@@ -3099,7 +3106,15 @@ fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
 /// omitted: it is a pure computation whose result is not read on this path (an inert
 /// scratch, D6). R8: `occupancy_index` is the faithful `i5*dim0*2*3 + i4*3 + 2`; the
 /// bbox spans use `>> 11`; the resident-entity byte reads sign-extend (`as i8`).
-fn can_occupy_tile(g: &mut Game, i2: usize, i3: i32, i4: i32, i5: i32, z2: bool, z3: bool) -> bool {
+pub(crate) fn can_occupy_tile(
+    g: &mut Game,
+    i2: usize,
+    i3: i32,
+    i4: i32,
+    i5: i32,
+    z2: bool,
+    z3: bool,
+) -> bool {
     let dim0 = g.world.dim0; // a.r
     let dim1 = g.world.dim1; // a.F
     if i4 < 0 || i5 < 0 || i5 >= dim1.wrapping_mul(2) || i4 >= dim0.wrapping_mul(2) {
@@ -3304,7 +3319,7 @@ fn m79f(g: &mut Game, i2: usize) -> bool {
 /// R8: `Math.abs` is `wrapping_abs`; `i9 / 6` is a non-negative division (`java_div` not
 /// needed); the node cost/state/parent narrow through signed shorts; the grid indices are
 /// the faithful `row*dim0*2*3 + col*3 + n`.
-fn m80g(g: &mut Game, i2: usize) -> bool {
+fn m80g(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) -> bool {
     let dim0 = g.world.dim0; // a.r
     let dim1 = g.world.dim1; // a.F
                              // Clear the per-node A* working state (S[+1] high half) across the double-res grid.
@@ -3340,7 +3355,17 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
             if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
                 g.canvas.npc_entities[i2][13] &= !0x10000;
                 g.canvas.npc_entities[i2][13] &= !0x20000;
-                boundary!("c.m80g give-up trigger 14 (c.a(14,…)) (increment 17)")
+                // RETIRED collapse (batch 5): c.a(14, n, s/2, n9/2, 0, false).
+                let _ = crate::canvas::dispatch_trigger(
+                    g,
+                    14,
+                    i2 as i32,
+                    s2 / 2,
+                    s3 / 2,
+                    0,
+                    false,
+                    clock,
+                );
             }
             g.canvas.npc_entities[i2][22] = -1;
             return false;
@@ -3376,7 +3401,9 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
             g.canvas.npc_entities[i2][13] &= !0x10000;
             g.canvas.npc_entities[i2][13] &= !0x20000;
-            boundary!("c.m80g already-at-target trigger 14 (c.a(14,…)) (increment 17)")
+            // RETIRED collapse (batch 5).
+            let _ =
+                crate::canvas::dispatch_trigger(g, 14, i2 as i32, s2 / 2, s3 / 2, 0, false, clock);
         }
         g.canvas.npc_entities[i2][22] = -1;
         return false;
@@ -3453,7 +3480,10 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
             }
             g.canvas.npc_entities[i2][13] &= !0x10000;
             g.canvas.npc_entities[i2][13] &= !0x20000;
-            boundary!("c.m80g exhausted-search trigger 14 (c.a(14,…)) (increment 17)")
+            // RETIRED collapse (batch 5).
+            let _ =
+                crate::canvas::dispatch_trigger(g, 14, i2 as i32, s2 / 2, s3 / 2, 0, false, clock);
+            return false;
         }
         mark_node(g, i7, i8, 2); // e(i7, i8, 2) — close the picked node
         if i7 == s2 && i8 == s3 {
@@ -3461,71 +3491,171 @@ fn m80g(g: &mut Game, i2: usize) -> bool {
         }
         i14 += 1;
     }
-    // SUCCESS: a path was found. The remaining tail — the `node_parent` back-trace that
-    // BUILDS the `f123b` waypoint row + its per-waypoint footprint occupancy writes, the
-    // `col13 & 64` patrol-follower flag, then the [`commit_patrol_path`] stamp — is a
-    // larger A* path-materialization subsystem deferred whole (R10). `commit_patrol_path`
-    // (`m81b`, the final stamp) is itself now ported (increment 38-B) and used by
-    // `reposition_npc`; this boundary is the surrounding f123b BUILD, not the commit.
-    let _ = (node_parent(g, i7, i8, dim0), i9);
-    boundary!(
-        "c.m80g success path materialization: node_parent back-trace f123b build + \
-         footprint occupancy + commit_patrol_path (increment 17)"
-    )
+    // SUCCESS (the RETIRED batch-5 materialization): count the node_parent back-trace,
+    // (re)allocate the f123b waypoint row (creature_aux[i2], empty = the Java null),
+    // then walk it again writing each waypoint (packed lo/hi) and stamping the
+    // footprint cells' owner byte (bits 16..23 = i2) and waypoint index (bits 24..31),
+    // set the walk phase (col24 = 0) and the follower flag (col13 |= 0x40), seed col22
+    // from waypoint 0 when unset, and unlink the mover's occupancy.
+    let mut i22 = 0i32;
+    let mut i23 = 0i32; // the back-trace length (n2)
+    {
+        let mut cx = i7;
+        let mut cy = i8;
+        while i22 < 0x7F007F {
+            i22 = node_parent(g, cx, cy, dim0);
+            cx = (i22 & 0xFFFF) as i16 as i32;
+            cy = ((i22 & MASK_HI) >> 16) as i16 as i32;
+            i23 += 1;
+        }
+    }
+    let _ = i9;
+    commit_patrol_path(g, i2 as i32); // c.b(n) — clear the previous stamps
+    if g.canvas.creature_aux[i2].is_empty() || g.canvas.creature_aux[i2].len() as i32 != i23 - 1 {
+        if i23 > 1 {
+            g.canvas.creature_aux[i2] = vec![0i32; (i23 - 1) as usize]; // b[n] = new int[n2-1]
+        } else {
+            // Already at the target: unlink, fire the arrival trigger, drop the order.
+            register_in_occupancy_grid(
+                g,
+                EntityRef {
+                    src: EntitySource::Npc,
+                    row: i2,
+                },
+                false,
+            );
+            register_in_occupancy_grid(g, PLAYER, false);
+            if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+                g.canvas.npc_entities[i2][13] &= !0x10000;
+                g.canvas.npc_entities[i2][13] &= !0x20000;
+                let _ = crate::canvas::dispatch_trigger(
+                    g,
+                    14,
+                    i2 as i32,
+                    s2 / 2,
+                    s3 / 2,
+                    0,
+                    false,
+                    clock,
+                );
+            }
+            g.canvas.npc_entities[i2][22] = -1;
+            return false;
+        }
+    }
+    let mut cx = s2;
+    let mut cy = s3;
+    let q1 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+        .expect("m80g: a pathing creature has a def row (Java NPE)")
+        .clone();
+    let i20 = (((q1[3] & 0xFFFF) as i16 as i32) - ((q1[2] & 0xFFFF) as i16 as i32)) >> 11;
+    let i21 = ((((q1[3] & MASK_HI) >> 16) as i16 as i32)
+        - (((q1[2] & MASK_HI) >> 16) as i16 as i32))
+        >> 11;
+    let mut n2 = i23;
+    while n2 > 1 {
+        g.canvas.creature_aux[i2][(n2 - 2) as usize] =
+            ((cx as i16 as i32) & 0xFFFF) | (gothic_jvm::ishl(cy as i16 as i32, 16) & MASK_HI); // b[n][n2-2] = pack(n4, n8)
+        let mut iy = cy;
+        while iy <= cy + i21 {
+            let mut ix = cx;
+            while ix <= cx + i20 {
+                let idx = (iy * dim0 * 2 * 3 + ix * 3 + 2) as usize;
+                g.canvas.tile_render[idx] &= 0xFF00FFFFu32 as i32;
+                g.canvas.tile_render[idx] |= gothic_jvm::ishl(i2 as i8 as i32, 16) & 0xFF0000; // owner byte
+                g.canvas.tile_render[idx] &= 0xFFFFFF;
+                g.canvas.tile_render[idx] |=
+                    gothic_jvm::ishl((n2 - 2) as i8 as i32, 24) & (0xFF000000u32 as i32); // index byte
+                ix += 1;
+            }
+            iy += 1;
+        }
+        let step = node_parent(g, cx, cy, dim0); // a.b(n4, n8)
+        cx = (step & 0xFFFF) as i16 as i32;
+        cy = ((step & MASK_HI) >> 16) as i16 as i32;
+        n2 -= 1;
+    }
+    g.canvas.npc_entities[i2][24] = 0; // the walk phase
+    g.canvas.npc_entities[i2][13] |= 0x40; // the follower flag
+    if g.canvas.npc_entities[i2][22] == -1 {
+        g.canvas.npc_entities[i2][22] = g.canvas.creature_aux[i2][0]; // col22 = b[n][0]
+    }
+    register_in_occupancy_grid(
+        g,
+        EntityRef {
+            src: EntitySource::Npc,
+            row: i2,
+        },
+        false,
+    ); // b(q[n], false)
+    true
 }
 
-/// `c.m77e:(I)V` — move NPC `i2` toward its acquired waypoint target (`col 22`), the
-/// straight-line move-toward-target arm the flag-gated tree routes to. **Ported:** the
-/// col-22 target centre (double-resolution tile → fixed point, `<<11`), the [`los_clear`]
-/// path-clearance gate, the speed `entity_descriptor(row)[9]`, and the [`dist_sq`]
-/// near/far split:
+/// `c.m77e:(I)V` (`c.e:(I)V` = `move_toward_target`) — move NPC `i2` toward its target:
+/// the `col 22` waypoint centre (double-resolution tile → fixed point, `<<11`), or — for
+/// a patrol follower (`col13 & 64`, batch 5) — the `col 24` waypoint of its
+/// `creature_aux` row (`f123b`, built by [`m80g`]) offset back by the descriptor anchor.
+/// A non-follower whose straight line is clipped ([`los_clear`] mask 4128) diverts to the
+/// `m80g` A* re-path; a follower skips the los gate. Then the [`dist_sq`] near/far split
+/// over the def speed (`desc[9]`):
 ///
-/// * **NEAR** (target within one step): the direct [`move_entity`] to it (which resolves
-///   the tile/occupancy collision) then the `col 22` clear.
-/// * **FAR** (increment 16): a single speed-length step along the [`normalize_step`]
-///   delta — unlink, advance `col4`/`col5`, update `col0`, gate the new tile on
-///   [`can_occupy_tile`] (`c.a(IIIIZZ)`), then, on success, re-[`link_entity`], latch the
-///   [`facing`] (`m87b`) into `col 27`, and [`set_anim`] (`m95f`) the walk frame. The
-///   `col 22` waypoint is kept, so a distant target is pursued over multiple tiles. On a
-///   blocked step it REVERTS, re-[`acquire_target`]s, and diverts to the `c.m80g`
-///   pathfinding boundary (increment 16 batch 3).
+/// * **NEAR** (within one step): the direct [`move_entity`]. A patrol follower then
+///   clears its footprint stamps at the current tile, steps `col 24`, and either walks
+///   out the path (drop the flag, [`commit_patrol_path`], the col0-args arrival trigger
+///   14) or checks the next waypoint ([`can_occupy_tile`]), re-pathing via `m80g` when
+///   blocked. A plain mover clears `col 22` and fires the trigger-14 arrival for a
+///   scripted (0x10000) order — the args are the SINGLE-res `col 0` halves.
+/// * **FAR**: a single speed-length step along the [`normalize_step`] delta — unlink,
+///   advance `col4`/`col5`, update `col0`, gate the new tile on [`can_occupy_tile`],
+///   then re-[`link_entity`], latch the [`facing`] into `col 27`, and [`set_anim`] the
+///   walk frame. On a blocked step it REVERTS, unstamps its occupancy
+///   ([`register_in_occupancy_grid`] — G-22: the bytecode wire is `c.b:([IZ)V`, not the
+///   same-letter `c.b:(IZ)V` acquire_target), re-links, idles the anim, and diverts to
+///   `m80g`.
 ///
-/// **Boundaries:** the `col13 & 64` patrol-path branch (`f123b` waypoint arrays,
-/// unmodeled); the `los_clear != -2` pathfinding divert (`c.m80g`, still a boundary); the
-/// reached-target trigger 14 (`c.a(14,…)`). For a real modeled creature `m95f` writes its
-/// own frame counters (no unmodeled model-page table is touched here). R8: `i12*i12` is an
-/// `int` product (wrap) widened for the `long` compare; the far step is `wrapping_add`/
-/// `wrapping_sub` of the clamped `normalize_step`.
-///
-/// Reached from [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
+/// R8: `i12*i12` is an `int` product (wrap) widened for the `long` compare; the far step
+/// is `wrapping_add`/`wrapping_sub` of the clamped `normalize_step`. Reached from
+/// [`crate::npc::dispatch_entity_behavior`] under the real move gate `z9 &&
 /// (col13 & 0x200) == 0`.
-pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
+pub(crate) fn move_toward_target(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) {
     let er = EntityRef {
         src: EntitySource::Npc,
         row: i2,
     };
     let row = &g.canvas.npc_entities[i2];
     let flag64 = (row[13] & 64) != 0;
-    let i3 = (((row[22] & 0xFFFF) as i16 as i32) << 11) + 2048;
-    let i4 = ((((row[22] & MASK_HI) >> 16) as i16 as i32) << 11) + 2048;
+    let mut i3 = (((row[22] & 0xFFFF) as i16 as i32) << 11) + 2048;
+    let mut i4 = ((((row[22] & MASK_HI) >> 16) as i16 as i32) << 11) + 2048;
+    let desc = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+        .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")
+        .clone();
     if flag64 {
-        // The patrol-path target offset reads `f123b[i2][col24]` (waypoint arrays) —
-        // unmodeled; the whole patrol branch is deferred.
-        boundary!("c.m77e patrol path: f123b waypoint arrays (increment 15)")
+        // The patrol-path target: the col-24 waypoint of the creature_aux row (f123b,
+        // built by m80g), offset back by the descriptor's sprite anchor (desc[2]).
+        // RETIRED boundary (batch 5): creature_aux is modeled.
+        let n3 = g.canvas.npc_entities[i2][24] as usize;
+        let wp = g.canvas.creature_aux[i2][n3];
+        i3 = ((wp & 0xFFFF) as i16 as i32) << 11;
+        i4 = (((wp & MASK_HI) >> 16) as i16 as i32) << 11;
+        i3 -= (desc[2] & 0xFFFF) as i16 as i32;
+        i4 -= ((desc[2] & MASK_HI) >> 16) as i16 as i32;
     }
+    let row = &g.canvas.npc_entities[i2];
     let i8 = row[4];
     let i9 = row[5];
     let i10 = i3;
     let i11 = i4;
     // The pathfinding gate: a clipped line to the target diverts to `c.m80g`.
+    // A patrol follower (col13 & 0x40) SKIPS the los gate — it walks its path.
     let mut f173e = [0i32; 2];
-    if los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2 {
-        m80g(g, i2);
+    if (g.canvas.npc_entities[i2][13] & 64) == 0
+        && los_clear(g, i8, i9, i10, i11, 4128, &mut f173e, false) != -2
+    {
+        m80g(g, i2, clock);
         return;
     }
-    // i12 = iArrA[9] — the creature-def speed (entity_descriptor = c.a(int[])).
-    let i12 = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
-        .expect("move_toward_target: a def-linked NPC has a descriptor (Java NPEs otherwise)")[9];
+    // i12 = iArrA[9] — the creature-def speed (the descriptor read above).
+    let i12 = desc[9];
     // f170v = current pos; f171y = delta to target; f172q = target pos.
     let f170v = [i8, i9];
     let f171y = [i10.wrapping_sub(i8), i11.wrapping_sub(i9)];
@@ -3550,19 +3680,21 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
         if (g.canvas.npc_entities[i2][13] & 64) == 0
             && !can_occupy_tile(g, i2, 0, s2, s3, true, false)
         {
-            // The stepped-onto tile is blocked — REVERT the position, re-acquire, re-link,
-            // idle-animate, then divert to the m80g pathfinding detour.
+            // The stepped-onto tile is blocked — REVERT the position, unstamp the
+            // occupancy, re-link, idle-animate, then divert to the m80g detour.
             g.canvas.npc_entities[i2][4] = g.canvas.npc_entities[i2][4].wrapping_sub(step[0]);
             g.canvas.npc_entities[i2][5] = g.canvas.npc_entities[i2][5].wrapping_sub(step[1]);
             g.canvas.npc_entities[i2][0] = pack_lo_hi(
                 g.canvas.npc_entities[i2][4] >> 12,
                 g.canvas.npc_entities[i2][5] >> 12,
             );
-            crate::npc::acquire_target(g, i2, false); // b(q[i2], false)
+            // G-22: the bytecode invokes c.b:([IZ)V (register_in_occupancy_grid) here —
+            // the earlier port miswired the same-letter c.b:(IZ)V (acquire_target).
+            register_in_occupancy_grid(g, er, false); // b(q[i2], false)
             link_entity(g, er); // a.a(q[i2])
             let dir = (g.canvas.npc_entities[i2][27] & 0xFFFF) as i16 as i32;
             crate::model::set_anim(&mut g.canvas.npc_entities[i2], dir); // m95f(q[i2], 0 + lo16(col27))
-            m80g(g, i2);
+            m80g(g, i2, clock);
             return;
         }
         link_entity(g, er); // a.a(q[i2])
@@ -3581,11 +3713,78 @@ pub(crate) fn move_toward_target(g: &mut Game, i2: usize) {
     }
     // NEAR (target within one step): move directly through the collision chain.
     move_entity(g, er, i10, i11, 0);
-    if (g.canvas.npc_entities[i2][13] & 64) == 0 {
-        g.canvas.npc_entities[i2][22] = -1;
-        if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
-            boundary!("c.m77e reached-target trigger 14 (c.a(14,…)) (increment 15)")
+    if (g.canvas.npc_entities[i2][13] & 64) != 0 {
+        // The patrol-follow arrival (RETIRED boundary, batch 5): clear this creature's
+        // footprint stamps at the CURRENT tile, step col24, and either finish the path
+        // (drop the follower flag, commit, arrival trigger) or head for the next
+        // waypoint (re-pathing when it is blocked).
+        let dim0 = g.world.dim0;
+        let dim1 = g.world.dim1;
+        let n9 = ((g.canvas.npc_entities[i2][0] & 0xFFFF) as i16 as i32).wrapping_mul(2);
+        let n10 = (((g.canvas.npc_entities[i2][0] & MASK_HI) >> 16) as i16 as i32).wrapping_mul(2);
+        let n11 =
+            n9 + ((((desc[3] & 0xFFFF) as i16 as i32) - ((desc[2] & 0xFFFF) as i16 as i32)) >> 11);
+        let n12 = n10
+            + (((((desc[3] & MASK_HI) >> 16) as i16 as i32)
+                - (((desc[2] & MASK_HI) >> 16) as i16 as i32))
+                >> 11);
+        let mut iy = n10;
+        while iy <= n12 {
+            let mut jx = n9;
+            while jx <= n11 {
+                // c.a(0, a.F*2, i) / c.a(0, a.r*2, j) bounds + the owner-byte match.
+                if (0..dim1.wrapping_mul(2)).contains(&iy)
+                    && (0..dim0.wrapping_mul(2)).contains(&jx)
+                {
+                    let idx = (iy * dim0 * 2 * 3 + jx * 3 + 2) as usize;
+                    if ((g.canvas.tile_render[idx] >> 16) & 0xFF) as i8 as i32 == i2 as i32 {
+                        g.canvas.tile_render[idx] &= 0xFFFF;
+                        g.canvas.tile_render[idx] |= 0xFFFF0000u32 as i32;
+                    }
+                }
+                jx += 1;
+            }
+            iy += 1;
         }
+        g.canvas.npc_entities[i2][24] += 1;
+        if g.canvas.npc_entities[i2][24] >= g.canvas.creature_aux[i2].len() as i32 {
+            // The path is walked out: drop the waypoint + follower flag, clear the
+            // remaining stamps, and fire the arrival trigger for a scripted order.
+            g.canvas.npc_entities[i2][22] = -1;
+            g.canvas.npc_entities[i2][13] &= !0x40;
+            commit_patrol_path(g, i2 as i32); // c.b(n)
+            if (g.canvas.npc_entities[i2][13] & 0x10000) == 0 {
+                return;
+            }
+            g.canvas.npc_entities[i2][13] &= !0x10000;
+            g.canvas.npc_entities[i2][13] &= !0x20000;
+            let t2 = (g.canvas.npc_entities[i2][0] & 0xFFFF) as i16 as i32;
+            let t3 = ((g.canvas.npc_entities[i2][0] & MASK_HI) >> 16) as i16 as i32;
+            let _ = crate::canvas::dispatch_trigger(g, 14, i2 as i32, t2, t3, 0, false, clock);
+            return;
+        }
+        let wp = g.canvas.creature_aux[i2][g.canvas.npc_entities[i2][24] as usize];
+        let w9 = (wp & 0xFFFF) as i16 as i32;
+        let w10 = ((wp & MASK_HI) >> 16) as i16 as i32;
+        register_in_occupancy_grid(g, er, true); // b(q[i2], true)
+        if !can_occupy_tile(g, i2, 1, w9, w10, true, false) {
+            // The next waypoint is blocked: re-aim at the path's end and re-path.
+            g.canvas.npc_entities[i2][22] =
+                g.canvas.creature_aux[i2][g.canvas.creature_aux[i2].len() - 1];
+            m80g(g, i2, clock); // c.g(i2)
+        }
+        register_in_occupancy_grid(g, er, false); // b(q[i2], false)
+        return;
+    }
+    g.canvas.npc_entities[i2][22] = -1;
+    if (g.canvas.npc_entities[i2][13] & 0x10000) != 0 {
+        // The reached-target trigger for a scripted move order (RETIRED boundary,
+        // batch 5): args are the SINGLE-res col0 tile halves.
+        g.canvas.npc_entities[i2][13] &= !0x10000;
+        g.canvas.npc_entities[i2][13] &= !0x20000;
+        let t2 = (g.canvas.npc_entities[i2][0] & 0xFFFF) as i16 as i32;
+        let t3 = ((g.canvas.npc_entities[i2][0] & MASK_HI) >> 16) as i16 as i32;
+        let _ = crate::canvas::dispatch_trigger(g, 14, i2 as i32, t2, t3, 0, false, clock);
     }
 }
 
@@ -4295,9 +4494,9 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 88;
     center_camera(g); // c.ad()
     g.level_load_task.progress_percent = 90;
-    build_world_nav(g); // a.m47b()
+    build_door_stock(g); // a.b() = m47b — the chest-door container sweep
     g.level_load_task.progress_percent = 93;
-    build_world_paths(g); // a.p()
+    build_container_stock(g); // a.p() — the merchant/chest stock rolls
     g.level_load_task.progress_percent = 95;
     // c.a(0, 0, b[0].length * 2, b.length * 2, true) — the terrain/occupancy staging
     // over the WHOLE cell grid (the array dims, not a.r/a.F, faithfully).
@@ -4398,10 +4597,255 @@ fn build_scripts(_g: &mut Game) {}
 /// `c.ad:()V` — `snap_camera_to_player` (symbols.toml): centre the camera on the
 /// player (`f166q/f167c` + `k()`). Collapsed (unmodeled render camera).
 fn center_camera(_g: &mut Game) {}
-/// `a.m47b:()V` — world nav-graph build. Collapsed (unmodeled nav).
-fn build_world_nav(_g: &mut Game) {}
-/// `a.p:()V` — world path/region build. Collapsed (unmodeled).
-fn build_world_paths(_g: &mut Game) {}
+/// Seed one `c.Q` container slot to `0x0000FFFF` (head -1, count 0) — the retail
+/// four-store pattern nets to this single value.
+fn q_seed(g: &mut Game, slot: usize) {
+    g.canvas.container_contents[slot] &= MASK_HI;
+    g.canvas.container_contents[slot] |= 0xFFFF;
+    g.canvas.container_contents[slot] &= 0xFFFF;
+    g.canvas.container_contents[slot] |= 0;
+}
+
+/// One `build_container_stock` roll section: fill container slot `slot` with
+/// `HG.b(5, 15)` picks from the category table `cat` (0 -> `c.i`+`def_e`,
+/// 1 -> `c.n`+`def_p`, 2 -> `c.f121y`+`def_h`): the def pick is uniform below the
+/// first affix-flagged def (col3 & 1) minus one; `def25` gates the generate roll
+/// (`HG.e(100) < def[25]`); each materialized row is def-applied
+/// ([`apply_placement_category_def`]), hidden (0x10000), unlinked when placed
+/// (col3 & 2), duplicate-merged against the chain (same col4 and both sides'
+/// cols 6/7 clear -> col4 = -1), else PREPENDED (col1 low = the old head; the
+/// slot head low = this entity index). The slot's high half takes the expected
+/// count roll up front.
+fn stock_roll(g: &mut Game, slot: usize, def25: i32, cat: u8) {
+    // n5 = the pick bound: the first (col3 & 1) def row minus 1, else the length.
+    let bound = {
+        let table = match cat {
+            0 => &g.canvas.def_e,
+            1 => &g.canvas.def_p,
+            _ => &g.canvas.def_h,
+        };
+        let mut n5 = table.len() as i32;
+        for (i, r) in table.iter().enumerate() {
+            if (r[3] & 1) != 0 {
+                n5 = i as i32 - 1;
+                break;
+            }
+        }
+        n5
+    };
+    let ib = random_in_range(g, 5, 15);
+    g.canvas.container_contents[slot] &= 0xFFFF;
+    g.canvas.container_contents[slot] |= (ib as i16 as i32).wrapping_shl(16) & MASK_HI;
+    for _ in 0..ib {
+        let ia = crate::canvas::free_instance_row(match cat {
+            0 => &g.canvas.placement_category_0,
+            1 => &g.canvas.placement_category_1,
+            _ => &g.canvas.placement_category_2,
+        });
+        if ia < 0 {
+            continue;
+        }
+        let pick = crate::shell_random::random_below(g, bound);
+        let flagged = crate::shell_random::random_below(g, 100) < def25;
+        let s3 = {
+            let table = match cat {
+                0 => &g.canvas.placement_category_0,
+                1 => &g.canvas.placement_category_1,
+                _ => &g.canvas.placement_category_2,
+            };
+            (table[ia as usize][2] & 0xFFFF) as i16 as i32
+        };
+        let er = g.world.entities[s3 as usize];
+        // a(iE, z, d[s3]) — take/apply/replace around the shared-borrow helpers.
+        let mut row = std::mem::take(entity_row_mut(g, er));
+        apply_placement_category_def(g, pick, flagged, &mut row);
+        row[3] |= 65536; // hidden while stocked
+        let placed = (row[3] & 2) != 0;
+        *entity_row_mut(g, er) = row;
+        if placed {
+            unlink_entity(g, er); // a.m34b(d[s3])
+        }
+        // The duplicate-merge scan over the chain.
+        let s4 = (g.canvas.container_contents[slot] & 0xFFFF) as i16 as i32;
+        let (c4, c6, c7) = {
+            let r = entity_row(g, er);
+            (r[4], r[6], r[7])
+        };
+        let mut merged = false;
+        let mut s5 = s4;
+        while s5 != -1 {
+            let n = entity_row(g, g.world.entities[s5 as usize]);
+            if n[4] == c4 && n[6] == -1 && n[7] == -1 && c6 == -1 && c7 == -1 {
+                merged = true;
+                break;
+            }
+            s5 = (n[1] & 0xFFFF) as i16 as i32;
+        }
+        if merged {
+            entity_row_mut(g, er)[4] = -1;
+            continue;
+        }
+        // The prepend: col1 low = the old head; the slot head low = this index.
+        {
+            let r = entity_row_mut(g, er);
+            r[1] &= MASK_HI;
+            r[1] |= s4 & 0xFFFF;
+        }
+        g.canvas.container_contents[slot] &= MASK_HI;
+        g.canvas.container_contents[slot] |= (s3 as i16 as i32) & 0xFFFF;
+    }
+}
+
+/// `a.b:()V` (jadx `m47b`) — `build_door_stock` (batch 5; retires the container
+/// compensations with [`build_container_stock`]): for every chest/container door
+/// (an exit row whose col-8 low byte is 4 or 8) assign the next `c.Q` slot into
+/// its col-9 low, seed the head -1, then sweep the door tile's spatial-grid chain
+/// collecting every item-ish entity (col-3 flags 0x100/0x200/0x40/0x80/0x400/
+/// 0x2000) into the container: hide (0x10000), unlink when placed, prepend, and
+/// finally stamp the collected count into the slot's high half.
+pub fn build_door_stock(g: &mut Game) {
+    if g.canvas.container_contents.is_empty() {
+        g.canvas.container_contents = vec![0i32; g.world.tally_c.max(0) as usize];
+        g.world.tally_c = 0;
+    }
+    for i2 in 0..g.canvas.placement_exits.len() {
+        let b2 = (g.canvas.placement_exits[i2][8] & 0xFF) as i8 as i32;
+        if b2 != 4 && b2 != 8 {
+            continue;
+        }
+        g.canvas.placement_exits[i2][9] &= MASK_HI;
+        g.canvas.placement_exits[i2][9] |= (g.world.tally_c as i16 as i32) & 0xFFFF;
+        let s2 = (g.canvas.placement_exits[i2][9] & 0xFFFF) as i16 as i32 as usize;
+        g.canvas.container_contents[s2] &= MASK_HI;
+        g.canvas.container_contents[s2] |= 0xFFFF;
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        let tx = (g.canvas.placement_exits[i2][0] & 0xFFFF) as i16 as i32;
+        let ty = ((g.canvas.placement_exits[i2][0] & MASK_HI) >> 16) as i16 as i32;
+        let mut i3 = g.world.entity_spatial_grid[ty as usize][tx as usize];
+        let mut i4 = 0i32;
+        while i3 != -1 {
+            let next = {
+                let r = entity_row(g, g.world.entities[i3 as usize]);
+                (r[1] & 0xFFFF) as i16 as i32
+            };
+            let flags = entity_row(g, g.world.entities[i3 as usize])[3];
+            if (flags & 0x100) != 0
+                || (flags & 0x200) != 0
+                || (flags & 0x40) != 0
+                || (flags & 0x80) != 0
+                || (flags & 0x400) != 0
+                || (flags & 0x2000) != 0
+            {
+                let er = g.world.entities[i3 as usize];
+                entity_row_mut(g, er)[3] |= 65536;
+                if entity_row(g, er)[3] & 2 != 0 {
+                    unlink_entity(g, er);
+                }
+                let s4 = (g.canvas.placement_exits[i2][9] & 0xFFFF) as i16 as i32 as usize;
+                let s5 = (g.canvas.container_contents[s4] & 0xFFFF) as i16 as i32;
+                {
+                    let r = entity_row_mut(g, er);
+                    r[1] &= MASK_HI;
+                    r[1] |= s5 & 0xFFFF;
+                }
+                g.canvas.container_contents[s4] &= MASK_HI;
+                g.canvas.container_contents[s4] |= (i3 as i16 as i32) & 0xFFFF;
+                i4 += 1;
+            }
+            i3 = next;
+        }
+        g.canvas.container_contents[s2] &= 0xFFFF;
+        g.canvas.container_contents[s2] |= (i4 as i16 as i32).wrapping_shl(16) & MASK_HI;
+    }
+}
+
+/// `a.p:()V` — `build_container_stock` (batch 5; the a.p stock builder): allocate
+/// the ONE `c.Q` container-contents table (sized by the placement tally `c`,
+/// which then restarts as the slot cursor) once, then give every merchant/chest
+/// creature (def type 7/8) its FOUR consecutive slots — col-17 low takes the
+/// first: a type-7 rolls category-0 (def_e picks) and category-1 (def_p) stock,
+/// EVERY 7/8 rolls the def_r gold/consumable stock into fresh
+/// `placement_objects` rows (rows gated on `def_r[i][5] != 0` and the player's
+/// col-18 progress; type 7 counts 100..300 else 5..10), and a type-8 rolls
+/// category-2 (def_h) stock.
+pub fn build_container_stock(g: &mut Game) {
+    if g.canvas.container_contents.is_empty() {
+        g.canvas.container_contents = vec![0i32; g.world.tally_c.max(0) as usize];
+        g.world.tally_c = 0;
+    }
+    for i2 in 0..g.canvas.npc_entities.len() {
+        let (d27, def25) = {
+            let d = g.canvas.npc_entities[i2][11] as usize;
+            (g.canvas.npc_defs[d][27], g.canvas.npc_defs[d][25])
+        };
+        if d27 != 7 && d27 != 8 {
+            continue;
+        }
+        g.canvas.npc_entities[i2][17] &= MASK_HI;
+        g.canvas.npc_entities[i2][17] |= (g.world.tally_c as i16 as i32) & 0xFFFF;
+        let s2 = (g.canvas.npc_entities[i2][17] & 0xFFFF) as i16 as i32 as usize;
+        q_seed(g, s2);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        if d27 == 7 {
+            stock_roll(g, s2, def25, 0);
+        }
+        let i6 = s2 + 1;
+        q_seed(g, i6);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        if d27 == 7 {
+            stock_roll(g, i6, def25, 1);
+        }
+        let i10 = i6 + 1;
+        q_seed(g, i10);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        // The def_r stock section (every type 7/8).
+        let mut i11 = 3i32;
+        let mut len3 = g.canvas.def_r.len() as i32 - 1;
+        if d27 == 7 {
+            i11 = 1;
+            len3 = 2;
+        }
+        let ib3 = random_in_range(g, 5, 15);
+        g.canvas.container_contents[i10] &= 0xFFFF;
+        g.canvas.container_contents[i10] |= (ib3 as i16 as i32).wrapping_shl(16) & MASK_HI;
+        let mut i12 = i11;
+        while i12 <= len3 {
+            let gate = g.canvas.def_r[i12 as usize][5];
+            if gate != 0 && g.canvas.player_state[18] >= gate {
+                let ia = crate::canvas::free_instance_row(&g.canvas.placement_objects);
+                if ia >= 0 {
+                    let s9 = (g.canvas.placement_objects[ia as usize][2] & 0xFFFF) as i16 as i32;
+                    g.canvas.placement_objects[ia as usize][4] = i12;
+                    g.canvas.placement_objects[ia as usize][6] = if d27 == 7 {
+                        random_in_range(g, 100, 300)
+                    } else {
+                        random_in_range(g, 5, 10)
+                    };
+                    let er = g.world.entities[s9 as usize];
+                    entity_row_mut(g, er)[3] |= 65536;
+                    if entity_row(g, er)[3] & 2 != 0 {
+                        unlink_entity(g, er);
+                    }
+                    let s10 = (g.canvas.container_contents[i10] & 0xFFFF) as i16 as i32;
+                    {
+                        let r = entity_row_mut(g, er);
+                        r[1] &= MASK_HI;
+                        r[1] |= s10 & 0xFFFF;
+                    }
+                    g.canvas.container_contents[i10] &= MASK_HI;
+                    g.canvas.container_contents[i10] |= (s9 as i16 as i32) & 0xFFFF;
+                }
+            }
+            i12 += 1;
+        }
+        let i13 = i10 + 1;
+        q_seed(g, i13);
+        g.world.tally_c = g.world.tally_c.wrapping_add(1);
+        if d27 == 8 {
+            stock_roll(g, i13, def25, 2);
+        }
+    }
+}
 /// `c.a:(IIIIZ)V` — `rebuild_occupancy_region`, the `build_level` TERRAIN staging
 /// (increment 40-B, retiring the D29 `build_render_grid` no-op). Over the half-tile
 /// cell window `[i2, i4) × [i3, i5)` of the ONE `c.S` occupancy/render grid

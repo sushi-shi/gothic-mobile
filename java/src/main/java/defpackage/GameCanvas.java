@@ -97,7 +97,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int[][] triggers;
 
     /** {@code c.k:[[I} — the four active-script slots: their cells are the VM registers. */
-    public static int[][] active_scripts;
+    public static int[][] active_scripts = new int[4][20];
 
     /** {@code c.q:[[I} — runtime NPC/creature records. */
     public static int[][] npc_entities;
@@ -173,10 +173,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int conversation_scroll_i;
 
     /** {@code c.L:I} — the modal box's LEFT soft-key action id (106: none). */
-    public static int soft_key_left_action;
+    public static int soft_key_left_action = -1;
 
     /** {@code c.aB:I} — the modal box's RIGHT soft-key action id (106: none). */
-    public static int soft_key_right_action;
+    public static int soft_key_right_action = -1;
 
     /** {@code c.ar:I} — the quantity spinner's minimum. */
     public static int spinner_min;
@@ -188,7 +188,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static String spinner_input_buffer;
 
     /** {@code c.g:[S} — per-region font scroll offsets. */
-    public static short[] font_offset_table;
+    public static short[] font_offset_table = new short[45];
 
     /** {@code c.H:()V} — {@code conversation_advance}. NOT YET RECOVERED. */
     public static void conversation_advance() {
@@ -199,7 +199,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int[] travel_resume_regs;
 
     /** {@code c.g:I} — the blocked travel-confirm script's slot index. */
-    public static int travel_resume_slot;
+    public static int travel_resume_slot = -1;
 
     /**
      * {@code c.M:I} — the active-script slot a message box blocked (the
@@ -215,19 +215,19 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static int dialog_resume_ag;
 
     /** {@code c.Q:I} — the quest-marker destination area (the HUD action id). */
-    public static int hud_action_id;
+    public static int hud_action_id = -1;
 
     /** {@code c.Q:[I} — the flat container-contents list (per-container slot runs). */
     public static int[] container_contents;
 
     /** {@code c.ax:I} — the quest-marker icon. */
-    public static int quest_marker_icon;
+    public static int quest_marker_icon = -1;
 
     /** {@code c.Y:I} — the quest-marker teleport spawn X. */
-    public static int quest_marker_spawn_x;
+    public static int quest_marker_spawn_x = -1;
 
     /** {@code c.aw:I} — the quest-marker teleport spawn Y. */
-    public static int quest_marker_spawn_y;
+    public static int quest_marker_spawn_y = -1;
 
     /** {@code c.ah:I} — the LP-training opcode 54's restart PC (55 jumps back to it). */
     public static int script_scratch_ah;
@@ -1238,6 +1238,36 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
     }
 
+    /**
+     * {@code c.a:([[I)I} — {@code free_instance_row}: the first row of a runtime
+     * instance table whose key col-4 is free ({@code < 0}), else -1.
+     */
+    public static int free_instance_row(int[][] table) {
+        for (int i = 0; i < table.length; ++i) {
+            if (table[i][4] < 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@code c.a:([[I)V} — {@code clear_placement_table}: reset every row's id
+     * columns 4 and 0 to -1 (the reserved tail included) — the seed the placement
+     * parsers apply before writing rows.
+     */
+    public static void clear_placement_table(int[][] table) {
+        for (int i = 0; i < table.length; ++i) {
+            table[i][4] = -1;
+            table[i][0] = -1;
+        }
+    }
+
+    /** {@code c.c:(I)I} — {@code creature_init}: a creature's rolled initial derived stat (col 19). NOT YET RECOVERED. */
+    public static int creature_init(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)I");
+    }
+
     /** {@code c.a:([I)[I} — {@code entity_descriptor}: the def row of an entity, or null. */
     public static int[] entity_descriptor(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)[I");
@@ -1382,6 +1412,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(III)V");
     }
 
+    /** {@code c.h:(I)I} — {@code random_door_mask}: {@code n} independent coin flips into a bitmask. NOT YET RECOVERED. */
+    public static int random_door_mask(int n) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)I");
+    }
+
     /** {@code c.a:([IZ)V} — {@code mark_entity_anim_dirty}. */
     public static void mark_entity_anim_dirty(int[] entity, boolean flag) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([IZ)V");
@@ -1504,13 +1539,54 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static byte[] key_up_state = new byte[20];
 
     /** {@code c.d:[[B} — the action→buttons map: row = {actionId, repeatFlag, buttons...}. */
-    public static byte[][] action_key_map;
+    public static byte[][] action_key_map = {
+        {15, 15, 0, 7},
+        {20, 15, 3, 13},
+        {25, 15, 1, 9},
+        {30, 15, 2, 11},
+        {31, 15, 8},
+        {32, 15, 14},
+        {33, 15, 6},
+        {34, 15, 12},
+        {35, 15, 4, 10},
+        {50, 0, 17},
+        {45, 0, 18},
+        {40, 0, 5},
+        {55, 0, 0, 7},
+        {60, 0, 3, 13},
+        {61, 0, 1, 9},
+        {62, 0, 2, 11},
+        {65, 0, 4, 10},
+        {85, 0, 17},
+        {80, 0, 18},
+        {90, 0, 5},
+        {95, 0, 15},
+        {100, 0, 16},
+        {101, 0, 6},
+        {102, 0, 7},
+        {103, 0, 8},
+        {104, 0, 9},
+        {115, 0, 10},
+        {105, 0, 11},
+        {106, 0, 12},
+        {107, 0, 13},
+        {108, 0, 14},
+        {109, 0, 16},
+        {110, 0, 6},
+        {111, 0, 8},
+        {112, 0, 12},
+        {113, 0, 14},
+        {114, 0, 15},
+        {116, 15, 0},
+        {117, 15, 3},
+        {118, 0, 5},
+    };
 
     /** {@code c.al:I} — the populated {@code action_key_map} row count (behavioral name). */
     public static int action_row_count_al;
 
     /** {@code c.e:[B} — per-action edge state {0,5,10} (behavioral name). */
-    public static byte[] action_state;
+    public static byte[] action_state = new byte[action_key_map.length];
 
     /** {@code c.A:Z} — the pause-key arming guard (behavioral name, mirrored). */
     public static boolean pause_key_armed;
@@ -1552,13 +1628,19 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static long cheat_code_accum;
 
     /** {@code c.b:I} — the kind of object under the interaction cursor (-1 none). */
-    public static int pick_object_kind;
+    public static int pick_object_kind = -1;
 
     /** {@code c.V:I} — {@code pick_object_style}: the picked object's outline style. */
-    public static int pick_object_style;
+    public static int pick_object_style = -1;
 
     /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
     public static int[][] table_v;
+
+    /** {@code c.j:[[I} — {@code table_j}: the level-build particle rows. */
+    public static int[][] table_j;
+
+    /** {@code c.o:[[I} — {@code table_o}: the level-build projectile rows. */
+    public static int[][] table_o;
 
     /** {@code c.v:Z} — {@code god_mode}: the cheat flag suppressing player HP loss. */
     public static boolean god_mode;
@@ -1566,10 +1648,22 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.n:[[I} — {@code placement_category_1}: the worn-equipment placement rows. */
     public static int[][] placement_category_1;
 
+    /** {@code c.y:[[I} — {@code placement_category_2}: the third placement-category rows. */
+    public static int[][] placement_category_2;
+
+    /** {@code c.f:[[I} — {@code placement_markers}: the marker placement rows. */
+    public static int[][] placement_markers;
+
+    /** {@code c.x:[[I} — {@code placement_exits}: the exit/door placement rows. */
+    public static int[][] placement_exits;
+
     /** {@code c.i:[[I} — {@code placement_category_0}: the carried-item placement rows. */
     public static int[][] placement_category_0;
 
-    /** {@code c.l:[[I} — {@code placement_items}: the loose-item placement rows. */
+    /** {@code c.l:[[I} — {@code placement_objects}: the object/loose-item placement rows (G-23: was mislabeled placement_items). */
+    public static int[][] placement_objects;
+
+    /** {@code c.d:[[I} — {@code placement_items}: the item placement rows. */
     public static int[][] placement_items;
 
     /** {@code c.v:[I} (1-D) — {@code dist_scratch_v}: the first dist_sq operand. */
@@ -1577,6 +1671,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.y:[I} (1-D) — {@code dist_scratch_y}: the second dist_sq operand. */
     public static int[] dist_scratch_y = new int[2];
+
+    /** {@code c.q:[I} (1-D) — {@code dist_scratch_q}: the third scratch vector (target pos / step out). */
+    public static int[] dist_scratch_q = new int[2];
+
+    /** {@code c.e:[I} (1-D) — {@code los_scratch_e}: the los_clear hit-point out vector. */
+    public static int[] los_scratch_e = new int[2];
+
+    /** {@code c.b:[[I} — {@code creature_aux}: the per-creature patrol waypoint rows (f123b; null = none). */
+    public static int[][] creature_aux;
 
     /** {@code c.ae:I} — the current combat target (-1 none). */
     public static int combat_target;
@@ -1597,10 +1700,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static boolean sim_frozen;
 
     /** {@code c.aA:I} — {@code walk_anim_counter}: the 4-frame walk cadence. */
-    public static int walk_anim_counter;
+    public static int walk_anim_counter = -1;
 
     /** {@code c.d:I} (int) — {@code attack_cooldown}: frames until the next swing may start. */
-    public static int attack_cooldown;
+    public static int attack_cooldown = -1;
 
     /** {@code c.h:Z} — a death-cleared interaction-hint flag (behavioral name, low). */
     public static boolean hint_flag_h;
@@ -3160,7 +3263,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /** {@code c.f:[S} — the scroll-region table: 11 shorts per region (rect, flags, content box, pad). */
-    public static short[] scroll_region_table;
+    public static short[] scroll_region_table = new short[165];
 
     /** {@code c.j:[I} — per-sprite load-request flags (bit 0 = requested; bits 1-15 = frames). */
     public static int[] sprite_load_flags;
@@ -3469,6 +3572,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.w:[[I} — the {@code def_w} creature def table (behavioral name, mirrored). */
     public static int[][] def_w;
+
+    /** {@code c.g:[[I} — the {@code def_g} def table (5 columns). */
+    public static int[][] def_g;
+
+    /** {@code c.t:I} — {@code def_g_count_type0}: the col-1 == 0 row tally. */
+    public static int def_g_count_type0;
+
+    /** {@code c.ab:I} — {@code def_g_count_type1}: the col-1 == 1 row tally. */
+    public static int def_g_count_type1;
 
     /** {@code c.E:[I} — the shared 3-slot projection scratch (behavioral name, low). */
     public static int[] projection_scratch_e;
@@ -3809,10 +3921,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static String[] message_box_body;
 
     /** {@code c.T:I} — the body row carrying the {@code @1} price placeholder (-1 none). */
-    public static int spinner_price_line;
+    public static int spinner_price_line = -1;
 
     /** {@code c.ay:I} — the body row carrying the {@code @x} count placeholder (-1 none). */
-    public static int spinner_count_line;
+    public static int spinner_count_line = -1;
 
     /** {@code c.W:I} — the spinner's per-unit base value (the price multiplicand). */
     public static int spinner_base_value;
@@ -4067,19 +4179,152 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.c:(I)Z} — {@code handle_entity_death}. NOT YET RECOVERED. */
+    /** {@code c.a:(I)V} — the on-death loot spawn (behavioral name). NOT YET RECOVERED. */
+    public static void spawn_death_loot(int index) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)V");
+    }
+
+    /**
+     * {@code c.c:(I)Z} — {@code handle_entity_death}: true while the entity is
+     * dead (HP low short &lt;= 0). The death pose and a non-looping anim step
+     * run every call; the once-only commit marks the corpse passive/hidden,
+     * re-stamps the occupancy, sets the persistent per-level kill bit, spawns
+     * the loot, plays the def's death sound, restarts the region music and
+     * fires trigger 15 when the last counted enemy fell, and fires the type-4
+     * per-entity death trigger — the ending-arming wire.
+     */
     public static boolean handle_entity_death(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I)Z");
+        if ((short) (npc_entities[index][12] & 0xFFFF) > 0) {
+            return false;
+        }
+        set_anim(npc_entities[index], 16);
+        advance_model_anim(npc_entities[index], false);
+        if ((npc_entities[index][13] & 2) == 0) {
+            int[] mark = npc_entities[index];
+            mark[13] = mark[13] | 2;
+            int[] hide = npc_entities[index];
+            hide[3] = hide[3] | 0x8000;
+            register_in_occupancy_grid(npc_entities[index], true);
+            if (player_state[11] >= 0) {
+                int map = player_state[11];
+                enemies_killed_mask[map] = enemies_killed_mask[map] | 1 << index;
+            }
+            spawn_death_loot(index);
+            GameShell.request_sound(npc_defs[npc_entities[index][11]][28]);
+            if (!entity_def_type_is_hostile(index) && --active_enemy_count <= 0) {
+                GameShell.stop_all_sounds();
+                GameShell.request_sound(region_music_track);
+                dispatch_trigger(15, 0, 0, 0, 0, false);
+            }
+            dispatch_trigger(4, index, 0, 0, 0, false);
+        }
+        return true;
     }
 
-    /** {@code c.a:(I[I)Z} — {@code can_target}: the AI link is still valid/visible. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(I[I)Z} — {@code can_target}: is the AI link from creature
+     * {@code index} to {@code target} still engageable. The player target
+     * ({@code col3 & 0x10}) holds while this creature is not fleeing and the
+     * player is alive; a creature target ({@code col3 & 0x20}) holds unless it
+     * is dead ({@code col13 & 2}) or hidden ({@code col3 & 0x10000}), and then
+     * only if at least one side is not fleeing. Anything else: no.
+     */
     public static boolean can_target(int index, int[] target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I[I)Z");
+        if ((target[3] & 0x10) != 0) {
+            return (npc_entities[index][13] & 0x80) == 0 && (short) (player_state[12] & 0xFFFF) > 0;
+        }
+        if ((target[3] & 0x20) != 0) {
+            if ((target[13] & 2) != 0 || (target[3] & 0x10000) != 0) {
+                return false;
+            }
+            return (npc_entities[index][13] & 0x80) == 0 || (target[13] & 0x80) == 0;
+        }
+        return false;
     }
 
-    /** {@code c.a:(IIZ)I} — {@code attack_decision}. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(IIZ)I} — {@code attack_decision}: commit the swing. Stores the
+     * target id in col 20's HIGH half, then tries each worn slot (col 14 main hand
+     * — a commit clears {@code col13 & 0x2000} — then col 15 off hand — sets it):
+     * the slot rearms col 29 from its weapon's range and commits when the caller's
+     * scratch distance is within that range squared; a ranged class (2/3)
+     * additionally needs a clear shot to the target, ammo (col 28), and
+     * {@code !in_reach}, spending one ammo. The commit picks the weapon attack
+     * pose and returns the weapon class. Unarmed (both slots -1): col 29 back to
+     * {@code def[29]}, return 5. Otherwise -1 (no swing).
+     */
     public static int attack_decision(int index, int target, boolean in_reach) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZ)I");
+        int kind;
+        boolean commit;
+        int reach;
+        int slot;
+        int[] armed = npc_entities[index];
+        armed[20] = armed[20] & 0xFFFF;
+        int[] armed2 = npc_entities[index];
+        armed2[20] = armed2[20] | (short) target << 16 & 0xFFFF0000;
+        long dist = dist_sq(dist_scratch_v, dist_scratch_y);
+        if (npc_entities[index][14] >= 0) {
+            slot = npc_entities[index][14];
+            npc_entities[index][29] = reach = weapon_range(placement_category_0[slot]);
+            if (dist <= (long) (reach * reach)) {
+                commit = true;
+                kind = weapon_class(placement_category_0[slot]);
+                if (kind == 2 || kind == 3) {
+                    if (!World.has_clear_shot(npc_entities[index], World.entities[target])
+                            || npc_entities[index][28] <= 0
+                            || in_reach) {
+                        commit = false;
+                    } else {
+                        int[] ammo = npc_entities[index];
+                        ammo[28] = ammo[28] - 1;
+                    }
+                }
+                if (commit) {
+                    weapon_anim_select(index, entity_descriptor(placement_category_0[slot]));
+                    int[] hand = npc_entities[index];
+                    hand[13] = hand[13] & 0xFFFFDFFF;
+                    return kind;
+                }
+            }
+        }
+        if (npc_entities[index][15] >= 0) {
+            slot = npc_entities[index][15];
+            npc_entities[index][29] = reach = weapon_range(placement_category_0[slot]);
+            if (dist <= (long) (reach * reach)) {
+                commit = true;
+                kind = weapon_class(placement_category_0[slot]);
+                if (kind == 2 || kind == 3) {
+                    if (!World.has_clear_shot(npc_entities[index], World.entities[target])
+                            || npc_entities[index][28] <= 0
+                            || in_reach) {
+                        commit = false;
+                    } else {
+                        int[] ammo2 = npc_entities[index];
+                        ammo2[28] = ammo2[28] - 1;
+                    }
+                }
+                if (commit) {
+                    weapon_anim_select(index, entity_descriptor(placement_category_0[slot]));
+                    int[] hand2 = npc_entities[index];
+                    hand2[13] = hand2[13] | 0x2000;
+                    return kind;
+                }
+            }
+        }
+        if (npc_entities[index][14] == -1 && npc_entities[index][15] == -1) {
+            npc_entities[index][29] = npc_defs[npc_entities[index][11]][29];
+            return 5;
+        }
+        return -1;
+    }
+
+    /**
+     * {@code c.b:(I[I)V} — {@code weapon_anim_select}: pick creature {@code index}'s
+     * attack pose from the model anim-state map by the weapon def's class (col 15).
+     * NOT YET RECOVERED.
+     */
+    public static void weapon_anim_select(int index, int[] weapon_def) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I[I)V");
     }
 
     /** {@code c.m:(I)Z} — {@code apply_melee_attack}. NOT YET RECOVERED. */
@@ -4087,14 +4332,169 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:(I)Z");
     }
 
-    /** {@code c.b:(I)V} — {@code commit_patrol_path}. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:(I)V} — {@code commit_patrol_path}: clear creature {@code index}'s
+     * footprint stamps from every waypoint of its {@code creature_aux} path (the
+     * owner byte must match), restoring the cells passable. A null path is a no-op.
+     */
     public static void commit_patrol_path(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I)V");
+        if (creature_aux[index] != null) {
+            int[] descriptor = entity_descriptor(npc_entities[index]);
+            int fw = (short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11;
+            int fh =
+                    (short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                    - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                            >> 11;
+            for (int i = 0; i < creature_aux[index].length; ++i) {
+                int wy;
+                int wx = creature_aux[index][i] & 0xFFFF;
+                for (int j = wy = (int) ((creature_aux[index][i] & 0xFFFF0000) >> 16);
+                        j <= wy + fh;
+                        ++j) {
+                    for (int k = wx; k <= wx + fw; ++k) {
+                        if ((byte)
+                                        (tile_render[j * World.tile_grid_width * 2 * 3 + k * 3 + 2] >> 16
+                                                & 0xFF)
+                                != index) {
+                            continue;
+                        }
+                        int c1 = j * World.tile_grid_width * 2 * 3 + k * 3 + 2;
+                        tile_render[c1] = tile_render[c1] & 0xFFFF;
+                        int c2 = j * World.tile_grid_width * 2 * 3 + k * 3 + 2;
+                        tile_render[c2] = tile_render[c2] | 0xFFFF0000;
+                    }
+                }
+            }
+        }
     }
 
-    /** {@code c.b:(IZ)V} — {@code acquire_target}. NOT YET RECOVERED. */
-    public static void acquire_target(int index, boolean passive) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(IZ)V");
+    /**
+     * {@code c.e:(III)V} — {@code mark_node}: set the A* node state ({@code S[+1]}
+     * high short) at {@code (x, y)}; out-of-grid coordinates are a no-op.
+     */
+    public static void mark_node(int x, int y, int state) {
+        if (x < 0 || y < 0 || y >= World.tile_grid_height * 2 || x >= World.tile_grid_width * 2) {
+            return;
+        }
+        int c1 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c1] = tile_render[c1] & 0xFFFF;
+        int c2 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c2] = tile_render[c2] | (short) state << 16 & 0xFFFF0000;
+    }
+
+    /**
+     * {@code c.a:(IIIIIIII)V} — {@code write_node}: write an A* node at
+     * {@code (x, y)} — {@code S[+0]} = f | g&lt;&lt;16, {@code S[+1]} = h | state&lt;&lt;16 —
+     * and its parent via {@code World.write_node_parent}; out-of-grid is a no-op.
+     */
+    public static void write_node(int x, int y, int f, int g, int h, int state, int px, int py) {
+        if (x < 0 || y < 0 || y >= World.tile_grid_height * 2 || x >= World.tile_grid_width * 2) {
+            return;
+        }
+        int c1 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c1] = tile_render[c1] & 0xFFFF0000;
+        int c2 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c2] = tile_render[c2] | (short) f & 0xFFFF;
+        int c3 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c3] = tile_render[c3] & 0xFFFF;
+        int c4 = y * World.tile_grid_width * 2 * 3 + x * 3 + 0;
+        tile_render[c4] = tile_render[c4] | (short) g << 16 & 0xFFFF0000;
+        int c5 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c5] = tile_render[c5] & 0xFFFF0000;
+        int c6 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c6] = tile_render[c6] | (short) h & 0xFFFF;
+        int c7 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c7] = tile_render[c7] & 0xFFFF;
+        int c8 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+        tile_render[c8] = tile_render[c8] | (short) state << 16 & 0xFFFF0000;
+        World.write_node_parent(x, y, px, py);
+    }
+
+    /**
+     * {@code c.b:(IZ)V} — {@code acquire_target}: scan for a combat target within
+     * the def's aggro radius ({@code def[11] * 4096}): the player first (for a
+     * non-counted creature that is not fleeing), then — with {@code scan_pack} —
+     * the hostile/pack-flagged creatures of another faction, or (a counted or
+     * fleeing creature) any non-counted creature. Stores the winner's combat tile
+     * in col 22 and its entity id in col 20's low half ({@code 0xFFFF} = none);
+     * when the link CHANGED (vs col 20's high half) it rearms the weapon attack
+     * range (col 29 from the worn col-14 item) and the col-26 anim timer.
+     */
+    public static void acquire_target(int index, boolean scan_pack) {
+        int[] def = npc_defs[npc_entities[index][11]];
+        long range = def[11] * 4096;
+        short found = -1;
+        dist_scratch_v[0] = npc_entities[index][4];
+        dist_scratch_v[1] = npc_entities[index][5];
+        if ((npc_entities[index][13] & 0x80) == 0 && !entity_def_type_is_hostile(index)) {
+            dist_scratch_y[0] = player_state[4];
+            dist_scratch_y[1] = player_state[5];
+            long d = dist_sq(dist_scratch_v, dist_scratch_y);
+            if (d <= range * range && (short) (player_state[12] & 0xFFFF) > 0) {
+                npc_entities[index][22] = entity_combat_tile(player_state);
+                found = (short) (player_state[2] & 0xFFFF);
+            }
+        }
+        if (scan_pack && (npc_entities[index][13] & 0x80) == 0) {
+            for (int i = 0; i < npc_entities.length; ++i) {
+                if (i == index
+                        || (npc_defs[npc_entities[i][11]][13] & 8) == 0
+                                && !entity_def_type_is_hostile(i)
+                        || (short) (npc_defs[npc_entities[i][11]][1] & 0xFFFF)
+                                        == (short) (def[1] & 0xFFFF)
+                                && (npc_entities[index][13] & 0x80) == 0) {
+                    continue;
+                }
+                dist_scratch_y[0] = npc_entities[i][4];
+                dist_scratch_y[1] = npc_entities[i][5];
+                long d = dist_sq(dist_scratch_v, dist_scratch_y);
+                if (d > range * range || !can_target(index, npc_entities[i])) {
+                    continue;
+                }
+                npc_entities[index][22] = entity_combat_tile(npc_entities[i]);
+                found = (short) (npc_entities[i][2] & 0xFFFF);
+                break;
+            }
+        } else if (entity_def_type_is_hostile(index) || (npc_entities[index][13] & 0x80) != 0) {
+            for (int i = 0; i < npc_entities.length; ++i) {
+                if (i == index || entity_def_type_is_hostile(i)) {
+                    continue;
+                }
+                dist_scratch_y[0] = npc_entities[i][4];
+                dist_scratch_y[1] = npc_entities[i][5];
+                long d = dist_sq(dist_scratch_v, dist_scratch_y);
+                if (d > range * range || !can_target(index, npc_entities[i])) {
+                    continue;
+                }
+                npc_entities[index][22] = entity_combat_tile(npc_entities[i]);
+                found = (short) (npc_entities[i][2] & 0xFFFF);
+                break;
+            }
+        }
+        if (found >= 0) {
+            int[] unsettle = npc_entities[index];
+            unsettle[13] = unsettle[13] & 0xFFFFFDFF;
+            int[] link = npc_entities[index];
+            link[20] = link[20] & 0xFFFF0000;
+            int[] link2 = npc_entities[index];
+            link2[20] = link2[20] | (short) found & 0xFFFF;
+        } else {
+            int[] none = npc_entities[index];
+            none[20] = none[20] & 0xFFFF0000;
+            int[] none2 = npc_entities[index];
+            none2[20] = none2[20] | 0xFFFF;
+            int[] unflag = npc_entities[index];
+            unflag[13] = unflag[13] & 0xFFFF7FFF;
+        }
+        if (found != (short) ((npc_entities[index][20] & 0xFFFF0000) >> 16)) {
+            int slot = npc_entities[index][14];
+            if (slot >= 0) {
+                npc_entities[index][29] = weapon_range(placement_category_0[slot]);
+            }
+            npc_entities[index][26] = 0x150000;
+            int[] rearm = npc_entities[index];
+            rearm[13] = rearm[13] & 0xFFFF7FFF;
+        }
     }
 
     /** {@code c.a:(IIIIZZ)Z} — {@code can_occupy_tile}. NOT YET RECOVERED. */
@@ -4107,9 +4507,482 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I[I)J");
     }
 
-    /** {@code c.e:(I)V} — {@code move_toward_target}. NOT YET RECOVERED. */
+    /**
+     * {@code c.e:(I)V} — {@code move_toward_target}: move creature {@code index}
+     * toward its target — the col-22 waypoint centre, or (a {@code col13 & 0x40}
+     * patrol follower) the col-24 waypoint of its {@code creature_aux} path offset
+     * back by the descriptor anchor. A non-follower whose straight line is clipped
+     * (los mask 4128) diverts to {@code pathfind_divert}. NEAR (within one def-speed
+     * step): {@code move_entity} straight there; a follower then clears its
+     * footprint stamps, steps col 24, and either walks out the path (drop the flag,
+     * commit, the col0-args trigger 14) or probes the next waypoint, re-pathing when
+     * blocked; a plain mover clears col 22 and fires the scripted-order (0x10000)
+     * arrival trigger. FAR: one normalized step — unlink, advance, re-gate the tile,
+     * link, latch the facing, walk-animate; a blocked step reverts, unstamps the
+     * occupancy, re-links, idles, and diverts to the re-path.
+     */
     public static void move_toward_target(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(I)V");
+        int t;
+        int tx = ((short) (npc_entities[index][22] & 0xFFFF) << 11) + 2048;
+        int ty = ((short) ((npc_entities[index][22] & 0xFFFF0000) >> 16) << 11) + 2048;
+        int[] descriptor = entity_descriptor(npc_entities[index]);
+        if ((npc_entities[index][13] & 0x40) != 0) {
+            t = npc_entities[index][24];
+            tx = (short) (creature_aux[index][t] & 0xFFFF) << 11;
+            ty = (short) ((creature_aux[index][t] & 0xFFFF0000) >> 16) << 11;
+            tx -= (short) (descriptor[2] & 0xFFFF);
+            ty -= (short) ((descriptor[2] & 0xFFFF0000) >> 16);
+        }
+        t = npc_entities[index][4];
+        int sy = npc_entities[index][5];
+        int dx = tx;
+        int dy = ty;
+        if ((npc_entities[index][13] & 0x40) == 0
+                && World.los_clear_default(t, sy, dx, dy, 4128, los_scratch_e) != -2) {
+            pathfind_divert(index);
+            return;
+        }
+        int speed = descriptor[9];
+        dist_scratch_v[0] = t;
+        dist_scratch_v[1] = sy;
+        dist_scratch_y[0] = dx - t;
+        dist_scratch_y[1] = dy - sy;
+        dist_scratch_q[0] = dx;
+        dist_scratch_q[1] = dy;
+        if (dist_sq(dist_scratch_v, dist_scratch_q) <= (long) (speed * speed)) {
+            World.move_entity(npc_entities[index], dx, dy, 0);
+            if ((npc_entities[index][13] & 0x40) != 0) {
+                int fx = (short) (npc_entities[index][0] & 0xFFFF) * 2;
+                int fy = (short) ((npc_entities[index][0] & 0xFFFF0000) >> 16) * 2;
+                int fx2 = fx + ((short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11);
+                int fy2 = fy
+                        + ((short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                        - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                                >> 11);
+                for (int i = fy; i <= fy2; ++i) {
+                    for (int j = fx; j <= fx2; ++j) {
+                        if (!in_range(0, World.tile_grid_height * 2, i)
+                                || !in_range(0, World.tile_grid_width * 2, j)
+                                || (byte) (tile_render[i * World.tile_grid_width * 2 * 3 + j * 3 + 2] >> 16
+                                                & 0xFF)
+                                        != index) {
+                            continue;
+                        }
+                        int c1 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                        tile_render[c1] = tile_render[c1] & 0xFFFF;
+                        int c2 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                        tile_render[c2] = tile_render[c2] | 0xFFFF0000;
+                    }
+                }
+                int[] step = npc_entities[index];
+                step[24] = step[24] + 1;
+                if (npc_entities[index][24] >= creature_aux[index].length) {
+                    npc_entities[index][22] = -1;
+                    int[] done = npc_entities[index];
+                    done[13] = done[13] & 0xFFFFFFBF;
+                    commit_patrol_path(index);
+                    if ((npc_entities[index][13] & 0x10000) == 0) {
+                        return;
+                    }
+                    int[] fired = npc_entities[index];
+                    fired[13] = fired[13] & 0xFFFEFFFF;
+                    int[] fired2 = npc_entities[index];
+                    fired2[13] = fired2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(
+                            14,
+                            index,
+                            (short) (npc_entities[index][0] & 0xFFFF),
+                            (short) ((npc_entities[index][0] & 0xFFFF0000) >> 16),
+                            0,
+                            false);
+                    return;
+                }
+                fx = (short) (creature_aux[index][npc_entities[index][24]] & 0xFFFF);
+                fy = (short) ((creature_aux[index][npc_entities[index][24]] & 0xFFFF0000) >> 16);
+                register_in_occupancy_grid(npc_entities[index], true);
+                if (!can_occupy_tile(index, 1, fx, fy, true, false)) {
+                    npc_entities[index][22] = creature_aux[index][creature_aux[index].length - 1];
+                    pathfind_divert(index);
+                }
+                register_in_occupancy_grid(npc_entities[index], false);
+                return;
+            }
+            npc_entities[index][22] = -1;
+            if ((npc_entities[index][13] & 0x10000) == 0) {
+                return;
+            }
+            int[] arrived = npc_entities[index];
+            arrived[13] = arrived[13] & 0xFFFEFFFF;
+            int[] arrived2 = npc_entities[index];
+            arrived2[13] = arrived2[13] & 0xFFFDFFFF;
+            dispatch_trigger(
+                    14,
+                    index,
+                    (short) (npc_entities[index][0] & 0xFFFF),
+                    (short) ((npc_entities[index][0] & 0xFFFF0000) >> 16),
+                    0,
+                    false);
+            return;
+        }
+        if ((npc_entities[index][3] & 2) != 0) {
+            World.unlink_entity(npc_entities[index]);
+        }
+        normalize_step(dist_scratch_y, speed, dist_scratch_q);
+        int[] moved = npc_entities[index];
+        moved[4] = moved[4] + dist_scratch_q[0];
+        int[] moved2 = npc_entities[index];
+        moved2[5] = moved2[5] + dist_scratch_q[1];
+        int tile = entity_combat_tile(npc_entities[index]);
+        short cx = (short) (tile & 0xFFFF);
+        short cy = (short) ((tile & 0xFFFF0000) >> 16);
+        npc_entities[index][0] =
+                (short) (npc_entities[index][4] >> 12) & 0xFFFF
+                        | (short) (npc_entities[index][5] >> 12) << 16 & 0xFFFF0000;
+        if ((npc_entities[index][13] & 0x40) == 0 && !can_occupy_tile(index, 0, cx, cy, true, false)) {
+            int[] revert = npc_entities[index];
+            revert[4] = revert[4] - dist_scratch_q[0];
+            int[] revert2 = npc_entities[index];
+            revert2[5] = revert2[5] - dist_scratch_q[1];
+            npc_entities[index][0] =
+                    (short) (npc_entities[index][4] >> 12) & 0xFFFF
+                            | (short) (npc_entities[index][5] >> 12) << 16 & 0xFFFF0000;
+            register_in_occupancy_grid(npc_entities[index], false);
+            World.link_entity(npc_entities[index]);
+            set_anim(npc_entities[index], 0 + (short) (npc_entities[index][27] & 0xFFFF));
+            pathfind_divert(index);
+            return;
+        }
+        World.link_entity(npc_entities[index]);
+        int face = facing(dist_scratch_y[0], dist_scratch_y[1]);
+        if ((short) ((npc_entities[index][27] & 0xFFFF0000) >> 16) == face) {
+            int[] latch = npc_entities[index];
+            latch[27] = latch[27] & 0xFFFF0000;
+            int[] latch2 = npc_entities[index];
+            latch2[27] = latch2[27] | (short) face & 0xFFFF;
+        }
+        int[] latch3 = npc_entities[index];
+        latch3[27] = latch3[27] & 0xFFFF;
+        int[] latch4 = npc_entities[index];
+        latch4[27] = latch4[27] | (short) face << 16 & 0xFFFF0000;
+        face = (short) (npc_entities[index][27] & 0xFFFF);
+        set_anim(npc_entities[index], 4 + face);
+    }
+
+    /** {@code c.a:(III)Z} — {@code in_range}: {@code lo <= v < hi}. */
+    public static boolean in_range(int lo, int hi, int v) {
+        return v >= lo && v < hi;
+    }
+
+    /** {@code c.a:([II[I)V} — {@code normalize_step}: the clamped speed-length step along a delta. NOT YET RECOVERED. */
+    public static void normalize_step(int[] delta, int speed, int[] out) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([II[I)V");
+    }
+
+    /**
+     * {@code c.f:(I)Z} — {@code flee_reposition}: when a linked creature's target
+     * tile is blocked, scan the tiles within its attack range (col 29) around the
+     * target's combat tile for the NEAREST occupiable one and store it as the new
+     * col-22 waypoint. Returns whether one was found.
+     */
+    public static boolean flee_reposition(int index) {
+        short link = (short) (npc_entities[index][20] & 0xFFFF);
+        int range = npc_entities[index][29];
+        int radius = range >> 11;
+        range *= range;
+        int best = -1;
+        long best_dist = -1L;
+        if (link >= 0) {
+            int self = entity_combat_tile(npc_entities[index]);
+            int goal = entity_combat_tile(World.entities[link]);
+            dist_scratch_v[0] = (short) (self & 0xFFFF) << 11;
+            dist_scratch_v[1] = (short) ((self & 0xFFFF0000) >> 16) << 11;
+            int fw = 0;
+            int fh = 0;
+            if ((World.entities[link][3] & 0x10) != 0) {
+                fw = 1;
+                fh = 1;
+            } else {
+                int[] descriptor = entity_descriptor(World.entities[link]);
+                fw = (short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11;
+                fh =
+                        (short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                        - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                                >> 11;
+            }
+            dist_scratch_q[0] = (short) (goal & 0xFFFF) << 11;
+            dist_scratch_q[1] = (short) ((goal & 0xFFFF0000) >> 16) << 11;
+            for (int i = -radius; i <= radius + fw; ++i) {
+                for (int j = -radius; j <= radius + fh; ++j) {
+                    if (j == 0 && i == 0) {
+                        continue;
+                    }
+                    int cx = (short) (goal & 0xFFFF) + i;
+                    int cy = (short) ((goal & 0xFFFF0000) >> 16) + j;
+                    dist_scratch_y[0] = cx << 11;
+                    dist_scratch_y[1] = cy << 11;
+                    long from_self = dist_sq(dist_scratch_y, dist_scratch_v);
+                    long from_goal = dist_sq(dist_scratch_y, dist_scratch_q);
+                    if (from_goal > (long) range
+                            || !can_occupy_tile(index, 1, cx, cy, true, false)
+                            || from_self >= best_dist && best_dist != -1L) {
+                        continue;
+                    }
+                    best = (short) cx & 0xFFFF | (short) cy << 16 & 0xFFFF0000;
+                    best_dist = from_self;
+                }
+            }
+        }
+        if (best >= 0) {
+            npc_entities[index][22] = best;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@code c.g:(I)Z} — {@code pathfind_divert}: the Manhattan-heuristic A* re-path
+     * a blocked straight-line move diverts to. Clears the per-node state, stamps the
+     * mover (and, when its link is the player, the player), validates or repositions
+     * the target tile, then expands 8-neighbours ({@code write_node}) closing the
+     * min-f open node each pass (250 passes max). On success it back-traces the
+     * parent chain into a fresh {@code creature_aux} waypoint row, stamps each
+     * waypoint's footprint owner/index bytes, and turns the creature into a
+     * {@code col13 & 0x40} patrol follower. Every give-up arm fires the scripted-order
+     * (0x10000) trigger 14 with the HALVED double-res target tile.
+     */
+    public static boolean pathfind_divert(int index) {
+        int t2;
+        int t;
+        int x;
+        int y;
+        for (y = 0; y < World.tile_grid_height * 2; ++y) {
+            for (x = 0; x < World.tile_grid_width * 2; ++x) {
+                int c1 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+                tile_render[c1] = tile_render[c1] & 0xFFFF;
+                int c2 = y * World.tile_grid_width * 2 * 3 + x * 3 + 1;
+                tile_render[c2] = tile_render[c2] | 0;
+            }
+        }
+        register_in_occupancy_grid(npc_entities[index], true);
+        if ((short) (npc_entities[index][20] & 0xFFFF) == 0) {
+            register_in_occupancy_grid(player_state, true);
+        }
+        y = entity_combat_tile(npc_entities[index]);
+        x = (short) (y & 0xFFFF);
+        int sy = (y & 0xFFFF0000) >> 16;
+        short tx = (short) (npc_entities[index][22] & 0xFFFF);
+        int ty = (npc_entities[index][22] & 0xFFFF0000) >> 16;
+        if (!can_occupy_tile(index, 1, tx, ty, true, false)) {
+            if ((short) (npc_entities[index][20] & 0xFFFF) >= 0) {
+                if (!flee_reposition(index)) {
+                    register_in_occupancy_grid(npc_entities[index], false);
+                    register_in_occupancy_grid(player_state, false);
+                    npc_entities[index][22] = -1;
+                    npc_entities[index][20] = -1;
+                    return false;
+                }
+                tx = (short) (npc_entities[index][22] & 0xFFFF);
+                ty = (short) ((npc_entities[index][22] & 0xFFFF0000) >> 16);
+            } else {
+                if ((npc_entities[index][13] & 0x10000) != 0) {
+                    int[] halt = npc_entities[index];
+                    halt[13] = halt[13] & 0xFFFEFFFF;
+                    int[] halt2 = npc_entities[index];
+                    halt2[13] = halt2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+                }
+                npc_entities[index][22] = -1;
+                return false;
+            }
+        }
+        short gcost = 0;
+        int h = (Math.abs(tx - x) + Math.abs(ty - sy)) * 10;
+        int f = 0 + h;
+        int nx = 0;
+        int ny = 0;
+        int minx = World.tile_grid_width;
+        int miny = World.tile_grid_height;
+        int maxx = -1;
+        int maxy = -1;
+        boolean found = false;
+        write_node(x, sy, f, 0, h, 2, -1, -1);
+        if (x == tx && sy == ty) {
+            if ((npc_entities[index][13] & 0x10000) != 0) {
+                int[] there = npc_entities[index];
+                there[13] = there[13] & 0xFFFEFFFF;
+                int[] there2 = npc_entities[index];
+                there2[13] = there2[13] & 0xFFFDFFFF;
+                dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+            }
+            npc_entities[index][22] = -1;
+            return false;
+        }
+        int passes = 0;
+        while (!found) {
+            int t3;
+            for (t = -1; t < 2; ++t) {
+                for (t2 = -1; t2 < 2; ++t2) {
+                    t3 = gcost / 6 + 1;
+                    nx = x + t;
+                    ny = sy + t2;
+                    if (!can_occupy_tile(index, t3, nx, ny, true, true)
+                            || (short)
+                                            ((tile_render[ny * World.tile_grid_width * 2 * 3 + nx * 3 + 1]
+                                                            & 0xFFFF0000)
+                                                    >> 16)
+                                    == 2) {
+                        continue;
+                    }
+                    gcost =
+                            t != 0 && t2 != 0
+                                    ? (short)
+                                            ((short)
+                                                            ((tile_render[
+                                                                            sy * World.tile_grid_width * 2 * 3
+                                                                                    + x * 3
+                                                                                    + 0]
+                                                                            & 0xFFFF0000)
+                                                                    >> 16)
+                                                    + 7)
+                                    : (short)
+                                            ((short)
+                                                            ((tile_render[
+                                                                            sy * World.tile_grid_width * 2 * 3
+                                                                                    + x * 3
+                                                                                    + 0]
+                                                                            & 0xFFFF0000)
+                                                                    >> 16)
+                                                    + 5);
+                    if ((short)
+                                            ((tile_render[ny * World.tile_grid_width * 2 * 3 + nx * 3 + 1]
+                                                            & 0xFFFF0000)
+                                                    >> 16)
+                                    == 1
+                            && gcost
+                                    > (short)
+                                            ((tile_render[ny * World.tile_grid_width * 2 * 3 + nx * 3 + 0]
+                                                            & 0xFFFF0000)
+                                                    >> 16)) {
+                        continue;
+                    }
+                    h = (Math.abs(tx - nx) + Math.abs(ty - ny)) * 10;
+                    f = gcost + h;
+                    if (nx < minx) {
+                        minx = nx;
+                    } else if (nx > maxx) {
+                        maxx = nx;
+                    }
+                    if (ny < miny) {
+                        miny = ny;
+                    } else if (ny > maxy) {
+                        maxy = ny;
+                    }
+                    write_node(nx, ny, f, gcost, h, 1, x, sy);
+                }
+            }
+            t = -1;
+            for (t2 = minx; t2 <= maxx; ++t2) {
+                for (t3 = miny; t3 <= maxy; ++t3) {
+                    if ((short)
+                                            ((tile_render[t3 * World.tile_grid_width * 2 * 3 + t2 * 3 + 1]
+                                                            & 0xFFFF0000)
+                                                    >> 16)
+                                    != 1
+                            || t <= (int)
+                                            (tile_render[t3 * World.tile_grid_width * 2 * 3 + t2 * 3 + 0]
+                                                    & 0xFFFF)
+                                    && t >= 0) {
+                        continue;
+                    }
+                    t = (short) (tile_render[t3 * World.tile_grid_width * 2 * 3 + t2 * 3 + 0] & 0xFFFF);
+                    x = t2;
+                    sy = t3;
+                }
+            }
+            if (t == -1 || passes > 250) {
+                int[] settle = npc_entities[index];
+                settle[13] = settle[13] & 0xFFFFFEFF;
+                int[] settle2 = npc_entities[index];
+                settle2[13] = settle2[13] | 0x200;
+                npc_entities[index][30] = 20;
+                register_in_occupancy_grid(npc_entities[index], false);
+                register_in_occupancy_grid(player_state, false);
+                if ((npc_entities[index][13] & 0x10000) != 0) {
+                    int[] gone = npc_entities[index];
+                    gone[13] = gone[13] & 0xFFFEFFFF;
+                    int[] gone2 = npc_entities[index];
+                    gone2[13] = gone2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+                }
+                return false;
+            }
+            mark_node(x, sy, 2);
+            if (x == tx && sy == ty) {
+                found = true;
+            }
+            ++passes;
+        }
+        t = 0;
+        t2 = 0;
+        while (t < 0x7F007F) {
+            t = World.node_parent(x, sy);
+            x = (short) (t & 0xFFFF);
+            sy = (short) ((t & 0xFFFF0000) >> 16);
+            ++t2;
+        }
+        commit_patrol_path(index);
+        if (creature_aux[index] == null || creature_aux[index].length != t2 - 1) {
+            if (t2 > 1) {
+                creature_aux[index] = new int[t2 - 1];
+            } else {
+                register_in_occupancy_grid(npc_entities[index], false);
+                register_in_occupancy_grid(player_state, false);
+                if ((npc_entities[index][13] & 0x10000) != 0) {
+                    int[] close = npc_entities[index];
+                    close[13] = close[13] & 0xFFFEFFFF;
+                    int[] close2 = npc_entities[index];
+                    close2[13] = close2[13] & 0xFFFDFFFF;
+                    dispatch_trigger(14, index, tx / 2, ty / 2, 0, false);
+                }
+                npc_entities[index][22] = -1;
+                return false;
+            }
+        }
+        x = tx;
+        sy = ty;
+        int[] descriptor = entity_descriptor(npc_entities[index]);
+        int fw = (short) (descriptor[3] & 0xFFFF) - (short) (descriptor[2] & 0xFFFF) >> 11;
+        int fh =
+                (short) ((descriptor[3] & 0xFFFF0000) >> 16)
+                                - (short) ((descriptor[2] & 0xFFFF0000) >> 16)
+                        >> 11;
+        while (t2 > 1) {
+            creature_aux[index][t2 - 2] = (short) x & 0xFFFF | (short) sy << 16 & 0xFFFF0000;
+            for (int i = sy; i <= sy + fh; ++i) {
+                for (int j = x; j <= x + fw; ++j) {
+                    int c1 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c1] = tile_render[c1] & 0xFF00FFFF;
+                    int c2 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c2] = tile_render[c2] | (byte) index << 16 & 0xFF0000;
+                    int c3 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c3] = tile_render[c3] & 0xFFFFFF;
+                    int c4 = i * World.tile_grid_width * 2 * 3 + j * 3 + 2;
+                    tile_render[c4] = tile_render[c4] | (byte) (t2 - 2) << 24 & 0xFF000000;
+                }
+            }
+            t = World.node_parent(x, sy);
+            x = (short) (t & 0xFFFF);
+            sy = (short) ((t & 0xFFFF0000) >> 16);
+            --t2;
+        }
+        npc_entities[index][24] = 0;
+        int[] follow = npc_entities[index];
+        follow[13] = follow[13] | 0x40;
+        if (npc_entities[index][22] == -1) {
+            npc_entities[index][22] = creature_aux[index][0];
+        }
+        register_in_occupancy_grid(npc_entities[index], false);
+        return true;
     }
 
     /** {@code c.h:(III)V} — {@code spawn_heal_effect} (behavioral name, low). NOT YET RECOVERED. */
@@ -4226,7 +5099,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                             continue;
                         }
                         t1 = 0;
-                        int[] potion = entity_descriptor(placement_items[t3]);
+                        int[] potion = entity_descriptor(placement_objects[t3]);
                         if (potion[6] != 0 || potion[3] <= 0) {
                             continue;
                         }

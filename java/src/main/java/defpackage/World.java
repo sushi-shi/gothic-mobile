@@ -1,5 +1,8 @@
 package defpackage;
 
+import java.io.DataInputStream;
+import java.io.IOException;
+
 /**
  * The world/level model — obfuscated class {@code a} of the
  * {@code handygames_en_v10} baseline.
@@ -46,6 +49,33 @@ public final class World {
 
     /** {@code a.p:I} — the tile cell height (pixels). */
     public static int tile_cell_height;
+
+    /** {@code a.b:I} — {@code map_category}: the map-category selector the placement parsers consume. */
+    public static int map_category;
+
+    /** {@code a.j:I} — {@code placement_item_count}: the live item-row count {@code read_placement_items} stamps. */
+    public static int placement_item_count;
+
+    /** {@code a.B:I} — {@code tally_b}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_b;
+
+    /** {@code a.J:I} — {@code tally_j}: the placement-item tally ({@code read_placement_items} sizing). */
+    public static int tally_j;
+
+    /** {@code a.l:I} — {@code tally_l}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_l;
+
+    /** {@code a.K:I} — {@code tally_k}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_k;
+
+    /** {@code a.n:I} — {@code tally_n}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_n;
+
+    /** {@code a.E:I} — {@code tally_e}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_e;
+
+    /** {@code a.c:I} — {@code tally_c}: a placement tally {@code read_map_section} zeroes. */
+    public static int tally_c;
 
     /** {@code a.b:I} — the animated-tile page column (behavioral name, low). */
     public static int animated_page_column_b;
@@ -96,9 +126,9 @@ public final class World {
         LevelLoadTask.PROGRESS_PERCENT = 88;
         GameCanvas.snap_camera_to_player();
         LevelLoadTask.PROGRESS_PERCENT = 90;
-        build_world_nav();
+        build_door_stock();
         LevelLoadTask.PROGRESS_PERCENT = 93;
-        build_world_paths();
+        build_container_stock();
         LevelLoadTask.PROGRESS_PERCENT = 95;
         GameCanvas.rebuild_occupancy_region(0, 0, tile_map[0].length * 2, tile_map.length * 2, true);
         LevelLoadTask.PROGRESS_PERCENT = 97;
@@ -547,6 +577,47 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([I[I)V");
     }
 
+    /**
+     * {@code a.b:([I[I)Z} — {@code has_clear_shot}: the ranged-attack clear-shot gate —
+     * reference-point both entities, raycast between them (los mask 4144), and accept a
+     * fully clear line or one whose first blocker is the target itself. NOT YET RECOVERED.
+     */
+    public static boolean has_clear_shot(int[] attacker, int[] target) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I[I)Z");
+    }
+
+    /** {@code a.a:(IIII)V} — {@code write_node_parent}: pack the parent tile into {@code S[+2]} bits 0-13. */
+    public static void write_node_parent(int x, int y, int px, int py) {
+        int packed = px & 0x7F | (py & 0x7F) << 7;
+        int base = y * tile_grid_width * 2 * 3 + x * 3;
+        int c1 = base + 2;
+        GameCanvas.tile_render[c1] = GameCanvas.tile_render[c1] & 0xFFFFC000;
+        int c2 = base + 2;
+        GameCanvas.tile_render[c2] = GameCanvas.tile_render[c2] | packed & 0x3FFF;
+    }
+
+    /** {@code a.b:(II)I} — {@code node_parent}: decode the parent tile packed in {@code S[+2]} bits 0-13. */
+    public static int node_parent(int x, int y) {
+        int v = GameCanvas.tile_render[y * tile_grid_width * 2 * 3 + x * 3 + 2];
+        int px = v & 0x7F;
+        int py = v >> 7 & 0x7F;
+        return (short) px & 0xFFFF | (short) py << 16 & 0xFFFF0000;
+    }
+
+    /** {@code a.a:(IIIII[I)I} — {@code los_clear_default}: the non-scanning raycast forwarder. */
+    public static int los_clear_default(int x0, int y0, int x1, int y1, int mask, int[] out) {
+        return los_clear(x0, y0, x1, y1, mask, out, false);
+    }
+
+    /**
+     * {@code a.a:(IIIII[IZ)I} — {@code los_clear}: the path-clearance raycast from
+     * {@code (x0, y0)} to {@code (x1, y1)}: -2 clear, -1 tile-walled, else the blocking
+     * entity index; {@code out} takes the hit point. NOT YET RECOVERED.
+     */
+    public static int los_clear(int x0, int y0, int x1, int y1, int mask, int[] out, boolean scan) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IIIII[IZ)I");
+    }
+
     /** {@code a.c:([I)I} — {@code entity_depth_key}. NOT YET RECOVERED. */
     public static int entity_depth_key(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:([I)I");
@@ -554,12 +625,1275 @@ public final class World {
 
     /** {@code a.f:()V} — {@code alloc_entity_spatial_grid}: every cell -1 (empty head). */
     public static void alloc_entity_spatial_grid() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.f:()V");
+        entity_spatial_grid = new int[tile_grid_height][tile_grid_width];
+        for (int i = 0; i < entity_spatial_grid.length; ++i) {
+            for (int j = 0; j < entity_spatial_grid[i].length; ++j) {
+                entity_spatial_grid[i][j] = -1;
+            }
+        }
     }
 
-    /** {@code a.o:()V} — {@code build_entity_table}. */
+    /**
+     * {@code a.o:(Ljava/io/DataInputStream;)V} — {@code read_pack_header}: consume the
+     * nine {@code d}-pack header sections in their retail order.
+     */
+    public static void read_pack_header(DataInputStream dis) throws IOException {
+        read_entity_defs(dis);
+        read_def_r(dis);
+        read_def_c(dis);
+        read_def_e(dis);
+        read_def_p(dis);
+        read_sprite_defs(dis);
+        read_def_h(dis);
+        read_def_u(dis);
+        read_def_g(dis);
+    }
+
+    /**
+     * {@code a.b:(Ljava/io/DataInputStream;)V} — {@code read_placement_tables}: decode
+     * the ten per-map placement tables after the tile table, in the retail order.
+     */
+    public static void read_placement_tables(DataInputStream dis) throws IOException {
+        read_placement_creatures(dis);
+        read_placement_objects(dis);
+        read_placement_items(dis);
+        read_placement_category(dis, 0);
+        read_placement_category(dis, 1);
+        read_placement_exits(dis);
+        read_placement_category(dis, 2);
+        read_placement_markers(dis);
+        read_placement_triggers(dis);
+        read_placement_blobs(dis);
+    }
+
+    /**
+     * {@code a.a:(ILjava/io/DataInputStream;)[[I} — {@code read_map_section}: derive the
+     * map category, reset the placement tallies, read the map directory (allocating the
+     * per-level bitmask tables once), then skip section by section to map {@code n},
+     * read its tile table, and decode its placement body.
+     */
+    public static int[][] read_map_section(int n, DataInputStream dis) throws IOException {
+        map_category = 0;
+        if (n == 4 || n == 15) {
+            map_category = 1;
+        }
+        if (n == 5 || n == 16) {
+            map_category = 0;
+        }
+        if (n == 6 || n == 17) {
+            map_category = 2;
+        }
+        if (n == 7 || n == 18) {
+            map_category = 3;
+        }
+        if (n == 12 || n == 48) {
+            map_category = 4;
+        }
+        if (n == 3 || n == 24) {
+            map_category = 0;
+        }
+        tally_b = 0;
+        tally_j = 0;
+        tally_l = 0;
+        tally_k = 0;
+        tally_n = 0;
+        tally_e = 0;
+        tally_c = 0;
+        dis.readShort();
+        int maps = dis.readShort();
+        if (GameCanvas.level_bitmask_n == null) {
+            GameCanvas.level_bitmask_n = new int[maps];
+            GameCanvas.level_bitmask_o = new int[maps];
+            GameCanvas.enemies_killed_mask = new int[maps];
+            GameCanvas.level_bitmask_k = new int[maps];
+            GameCanvas.level_bitmask_t = new int[maps];
+            GameCanvas.level_bitmask_m = new int[maps];
+            GameCanvas.level_bitmask_j = new int[maps];
+            GameCanvas.level_bitmask_p = new int[maps];
+        }
+        for (int i = 0; i < maps; ++i) {
+            short len = dis.readShort();
+            if (i == n) {
+                int[][] grid = read_int_table(dis, true);
+                read_placement_tables(dis);
+                return grid;
+            }
+            dis.skip(len);
+        }
+        return null;
+    }
+
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;Z)[[I} — {@code read_int_table}: read the
+     * grid dimensions then fold each of the {@code planes} packed 16-bit planes into
+     * the one int grid via {@code read_packed_int_table}.
+     */
+    public static int[][] read_int_table(DataInputStream dis, boolean stamp_origin)
+            throws IOException {
+        tile_grid_width = dis.readShort();
+        tile_grid_height = dis.readShort();
+        int planes = dis.readByte();
+        int[][] grid = null;
+        for (int i = 0; i < planes; ++i) {
+            grid = read_packed_int_table(dis, i, grid, stamp_origin);
+        }
+        return grid;
+    }
+
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;I[[IZ)[[I} — {@code read_packed_int_table}:
+     * one 16-bit plane of the tile grid — the raw (encoding 0) or RLE (encoding 1)
+     * cells OR-folded into the plane's half of each int; the header also sets the tile
+     * cell size (8 on map 0, else 16) and, with {@code stamp_origin}, the level-origin
+     * half. An unknown encoding is an {@code IOException}.
+     */
+    public static int[][] read_packed_int_table(
+            DataInputStream dis, int plane, int[][] grid, boolean stamp_origin) throws IOException {
+        int w = dis.readShort();
+        int h = dis.readShort();
+        byte origin = dis.readByte();
+        if (GameCanvas.player_state[11] == 0) {
+            tile_cell_width = 8;
+            tile_cell_height = 8;
+        } else {
+            tile_cell_width = 16;
+            tile_cell_height = 16;
+        }
+        if (stamp_origin) {
+            if (plane == 0) {
+                level_origin_id &= 0xFFFF0000;
+                level_origin_id |= (short) origin & 0xFFFF;
+            } else {
+                level_origin_id &= 0xFFFF;
+                level_origin_id |= (short) origin << 16 & 0xFFFF0000;
+            }
+        }
+        byte encoding = dis.readByte();
+        switch (encoding) {
+            case 0: {
+                if (grid == null) {
+                    grid = new int[h][w];
+                }
+                for (int i = 0; i < h; ++i) {
+                    int col = 0;
+                    while (col < w) {
+                        byte lo = dis.readByte();
+                        byte hi = dis.readByte();
+                        int v = (lo | hi << 8) << 16 * plane;
+                        int[] row = grid[i];
+                        int at = col++;
+                        row[at] = row[at] | v & 65535 << 16 * plane;
+                    }
+                }
+                break;
+            }
+            case 1: {
+                if (grid == null) {
+                    grid = new int[h][w];
+                }
+                int col = 0;
+                int rowAt = 0;
+                while (rowAt < h) {
+                    int v;
+                    int run = dis.readByte();
+                    if (run < 0) {
+                        while (++run <= 0) {
+                            v = -1 << 16 * plane;
+                            int[] row = grid[rowAt];
+                            int at = col++;
+                            row[at] = row[at] | v & 65535 << 16 * plane;
+                            if (col < w) {
+                                continue;
+                            }
+                            col = 0;
+                            ++rowAt;
+                        }
+                        continue;
+                    }
+                    while (--run >= 0) {
+                        v = dis.readByte();
+                        byte hi = dis.readByte();
+                        int packed = (v | hi << 8) << 16 * plane;
+                        int[] row = grid[rowAt];
+                        int at = col++;
+                        row[at] = row[at] | packed & 65535 << 16 * plane;
+                        if (col < w) {
+                            continue;
+                        }
+                        col = 0;
+                        ++rowAt;
+                    }
+                }
+                break;
+            }
+            default: {
+                throw new IOException();
+            }
+        }
+        return grid;
+    }
+
+    /**
+     * {@code a.i:(Ljava/io/DataInputStream;)V} — {@code read_entity_defs}: the
+     * 30-column creature def table {@code npc_defs} (once; a re-read skips the
+     * section) — the packed id, the stat/slot bytes, the derived speed
+     * (4096 / step) and base reach (byte * 4096 / 10), the type-bit + flag byte
+     * into col 13, the tile-scaled bbox corners (cols 2/3), the faction/name
+     * pack (col 1), the optional col-4 sub-bytes, and the type-9 col-4 clamp.
+     */
+    public static void read_entity_defs(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.npc_defs == null) {
+            GameCanvas.npc_defs = new int[n][30];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.npc_defs[i][13] = 0;
+                GameCanvas.npc_defs[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.npc_defs[i][6] = dis.readShort();
+                GameCanvas.npc_defs[i][12] = dis.readShort();
+                GameCanvas.npc_defs[i][5] = dis.readByte();
+                GameCanvas.npc_defs[i][7] = dis.readByte();
+                GameCanvas.npc_defs[i][8] = dis.readByte();
+                GameCanvas.npc_defs[i][10] = dis.readByte();
+                GameCanvas.npc_defs[i][17] = dis.readByte();
+                GameCanvas.npc_defs[i][18] = dis.readByte();
+                GameCanvas.npc_defs[i][19] = dis.readByte();
+                GameCanvas.npc_defs[i][20] = dis.readByte();
+                GameCanvas.npc_defs[i][11] = dis.readByte();
+                GameCanvas.npc_defs[i][14] = dis.readByte();
+                GameCanvas.npc_defs[i][15] = dis.readByte();
+                GameCanvas.npc_defs[i][16] = dis.readByte();
+                GameCanvas.npc_defs[i][25] = dis.readByte();
+                GameCanvas.npc_defs[i][27] = dis.readByte();
+                GameCanvas.npc_defs[i][23] = dis.readByte();
+                GameCanvas.npc_defs[i][24] = dis.readByte();
+                GameCanvas.npc_defs[i][26] = dis.readByte();
+                GameCanvas.npc_defs[i][21] = dis.readByte();
+                GameCanvas.npc_defs[i][22] = dis.readByte();
+                GameCanvas.npc_defs[i][28] = dis.readByte();
+                GameCanvas.npc_defs[i][9] = 4096 / dis.readByte();
+                GameCanvas.npc_defs[i][29] = dis.readByte() * 4096 / 10;
+                int[] row = GameCanvas.npc_defs[i];
+                row[13] = row[13] | 1 << dis.readByte();
+                byte flags = dis.readByte();
+                if ((flags & 1) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x200;
+                }
+                if ((flags & 2) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x400;
+                }
+                if ((flags & 4) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x800;
+                }
+                if ((flags & 8) != 0) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[13] = row2[13] | 0x80;
+                }
+                int box = dis.readInt();
+                GameCanvas.npc_defs[i][2] =
+                        (short) (((byte) (box >> 24 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box >> 8 & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.npc_defs[i][3] =
+                        (short) (((byte) (box >> 16 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.npc_defs[i][1] =
+                        dis.readShort() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.npc_defs[i][4] = -1;
+                byte sub = dis.readByte();
+                if (sub == 1) {
+                    int[] row2 = GameCanvas.npc_defs[i];
+                    row2[4] = row2[4] & 0xFFFFFF00;
+                    int[] row3 = GameCanvas.npc_defs[i];
+                    row3[4] = row3[4] | dis.readByte() & 0xFF;
+                    int[] row4 = GameCanvas.npc_defs[i];
+                    row4[4] = row4[4] & 0xFFFF00FF;
+                    int[] row5 = GameCanvas.npc_defs[i];
+                    row5[4] = row5[4] | dis.readByte() << 8 & 0xFF00;
+                    int[] row6 = GameCanvas.npc_defs[i];
+                    row6[4] = row6[4] & 0xFF00FFFF;
+                    int[] row7 = GameCanvas.npc_defs[i];
+                    row7[4] = row7[4] | dis.readByte() << 16 & 0xFF0000;
+                }
+                if (GameCanvas.npc_defs[i][27] != 9) {
+                    continue;
+                }
+                int[] row2 = GameCanvas.npc_defs[i];
+                row2[4] = row2[4] & 0xFFFFFF00;
+                int[] row3 = GameCanvas.npc_defs[i];
+                row3[4] = row3[4] | 0;
+                int[] row4 = GameCanvas.npc_defs[i];
+                row4[4] = row4[4] & 0xFFFF00FF;
+                int[] row5 = GameCanvas.npc_defs[i];
+                row5[4] = row5[4] | 0;
+                int[] row6 = GameCanvas.npc_defs[i];
+                row6[4] = row6[4] & 0xFF00FFFF;
+                int[] row7 = GameCanvas.npc_defs[i];
+                row7[4] = row7[4] | 0;
+                int[] row8 = GameCanvas.npc_defs[i];
+                row8[4] = row8[4] & 0xFFFF;
+                int[] row9 = GameCanvas.npc_defs[i];
+                row9[4] = row9[4] | 0;
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /** {@code a.q:(Ljava/io/DataInputStream;)V} — {@code read_def_r}: the 7-column {@code def_r} table (once). */
+    public static void read_def_r(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_r == null) {
+            GameCanvas.def_r = new int[n][7];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_r[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_r[i][5] = dis.readByte();
+                GameCanvas.def_r[i][3] = dis.readByte();
+                GameCanvas.def_r[i][6] = dis.readByte();
+                GameCanvas.def_r[i][4] = dis.readShort();
+                int[] row = GameCanvas.def_r[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_r[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_r[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /** {@code a.d:(Ljava/io/DataInputStream;)V} — {@code read_def_c}: the 5-column {@code def_c} table (once). */
+    public static void read_def_c(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_c == null) {
+            GameCanvas.def_c = new int[n][5];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_c[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_c[i][3] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_c[i][4] = dis.readByte();
+                int[] row = GameCanvas.def_c[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_c[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_c[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /**
+     * {@code a.c:(Ljava/io/DataInputStream;)V} — {@code read_def_e}: the 17-column
+     * {@code def_e} item/weapon table (once) — class, damage, packed col 10, the
+     * range (byte * 4096 / 10), speed, the sprite id, crit, the -1-seeded
+     * variable affix list (cols 5..9, its presence setting col-3 bit 1), the
+     * name pack, and cols 2/16.
+     */
+    public static void read_def_e(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_e == null) {
+            GameCanvas.def_e = new int[n][17];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_e[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_e[i][15] = dis.readByte();
+                GameCanvas.def_e[i][11] = dis.readByte();
+                GameCanvas.def_e[i][10] =
+                        (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_e[i][13] = dis.readByte() * 4096 / 10;
+                GameCanvas.def_e[i][12] = dis.readByte();
+                GameCanvas.def_e[i][4] = dis.readShort();
+                GameCanvas.def_e[i][14] = dis.readByte();
+                for (int k = 0; k < 5; ++k) {
+                    GameCanvas.def_e[i][5 + k] = -1;
+                }
+                byte affixes = dis.readByte();
+                if (affixes >= 1) {
+                    int[] row = GameCanvas.def_e[i];
+                    row[3] = row[3] | 1;
+                    for (int j = 0; j < affixes; ++j) {
+                        GameCanvas.def_e[i][5 + j] =
+                                (short) dis.readByte() & 0xFFFF
+                                        | (short) dis.readByte() << 16 & 0xFFFF0000;
+                    }
+                }
+                int[] row = GameCanvas.def_e[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_e[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_e[i][2] = dis.readByte();
+                GameCanvas.def_e[i][16] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /**
+     * {@code a.l:(Ljava/io/DataInputStream;)V} — {@code read_def_p}: the 14-column
+     * {@code def_p} table (once), with the same -1-seeded affix list as def_e.
+     */
+    public static void read_def_p(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_p == null) {
+            GameCanvas.def_p = new int[n][14];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_p[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_p[i][10] =
+                        (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_p[i][11] = dis.readByte();
+                GameCanvas.def_p[i][12] = dis.readByte();
+                GameCanvas.def_p[i][13] = dis.readByte();
+                GameCanvas.def_p[i][4] = dis.readShort();
+                for (int k = 0; k < 5; ++k) {
+                    GameCanvas.def_p[i][5 + k] = -1;
+                }
+                byte affixes = dis.readByte();
+                if (affixes >= 1) {
+                    int[] row = GameCanvas.def_p[i];
+                    row[3] = row[3] | 1;
+                    for (int j = 0; j < affixes; ++j) {
+                        GameCanvas.def_p[i][5 + j] =
+                                (short) dis.readByte() & 0xFFFF
+                                        | (short) dis.readByte() << 16 & 0xFFFF0000;
+                    }
+                }
+                int[] row = GameCanvas.def_p[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_p[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_p[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /**
+     * {@code a.p:(Ljava/io/DataInputStream;)V} — {@code read_sprite_defs}: the
+     * 6-column {@code def_w} sprite/tile-graphic table (once) — the tile-scaled
+     * corner packs (cols 2/3), the scaled col 4, and the col-1 pack whose high
+     * byte's sign bit sets col 5.
+     */
+    public static void read_sprite_defs(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_w == null) {
+            GameCanvas.def_w = new int[n][6];
+            for (int i = 0; i < n; ++i) {
+                int box = dis.readInt();
+                GameCanvas.def_w[i][2] =
+                        (short) (((byte) (box >> 24 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box >> 8 & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.def_w[i][3] =
+                        (short) (((byte) (box >> 16 & 0xFF) << 12) / tile_cell_width) & 0xFFFF
+                                | (short) (((byte) (box & 0xFF) << 12) / tile_cell_width) << 16
+                                        & 0xFFFF0000;
+                GameCanvas.def_w[i][4] = (dis.readByte() << 12) / tile_cell_width;
+                short name = dis.readShort();
+                int high = dis.readByte();
+                if ((high & 0x80) == 128) {
+                    GameCanvas.def_w[i][5] = 1;
+                    high = (byte) (high & 0x7F);
+                }
+                GameCanvas.def_w[i][1] =
+                        (short) name & 0xFFFF | (short) high << 16 & 0xFFFF0000;
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /**
+     * {@code a.r:(Ljava/io/DataInputStream;)V} — {@code read_def_h}: the 12-column
+     * {@code def_h} table (once), with the -1-seeded affix list.
+     */
+    public static void read_def_h(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_h == null) {
+            GameCanvas.def_h = new int[n][12];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_h[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_h[i][10] = dis.readByte();
+                GameCanvas.def_h[i][11] = dis.readByte();
+                GameCanvas.def_h[i][4] = dis.readShort();
+                for (int k = 0; k < 5; ++k) {
+                    GameCanvas.def_h[i][5 + k] = -1;
+                }
+                byte affixes = dis.readByte();
+                if (affixes >= 1) {
+                    int[] row = GameCanvas.def_h[i];
+                    row[3] = row[3] | 1;
+                    for (int j = 0; j < affixes; ++j) {
+                        GameCanvas.def_h[i][5 + j] =
+                                (short) dis.readByte() & 0xFFFF
+                                        | (short) dis.readByte() << 16 & 0xFFFF0000;
+                    }
+                }
+                int[] row = GameCanvas.def_h[i];
+                row[1] = row[1] & 0xFFFF0000;
+                int[] row2 = GameCanvas.def_h[i];
+                row2[1] = row2[1] | dis.readShort() & 0xFFFF;
+                GameCanvas.def_h[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /** {@code a.e:(Ljava/io/DataInputStream;)V} — {@code read_def_u}: the 11-column {@code def_u} table (once). */
+    public static void read_def_u(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_u == null) {
+            GameCanvas.def_u = new int[n][11];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_u[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_u[i][10] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_u[i][8] = dis.readByte();
+                GameCanvas.def_u[i][3] = dis.readByte();
+                GameCanvas.def_u[i][4] = dis.readByte();
+                GameCanvas.def_u[i][5] = dis.readByte();
+                GameCanvas.def_u[i][6] =
+                        (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_u[i][7] = dis.readByte();
+                GameCanvas.def_u[i][9] = dis.readByte();
+                GameCanvas.def_u[i][1] =
+                        (short) dis.readShort() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                GameCanvas.def_u[i][2] = dis.readByte();
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /**
+     * {@code a.m:(Ljava/io/DataInputStream;)V} — {@code read_def_g}: the 5-column
+     * {@code def_g} table (once), tallying the col-1 types into
+     * {@code def_g_count_type0}/{@code def_g_count_type1}.
+     */
+    public static void read_def_g(DataInputStream dis) throws IOException {
+        short len = dis.readShort();
+        int n = dis.readShort();
+        if (GameCanvas.def_g == null) {
+            GameCanvas.def_g = new int[n][5];
+            for (int i = 0; i < n; ++i) {
+                GameCanvas.def_g[i][0] = dis.readByte() << 16 | dis.readShort();
+                GameCanvas.def_g[i][1] = dis.readByte();
+                GameCanvas.def_g[i][3] = dis.readByte();
+                GameCanvas.def_g[i][2] = dis.readByte();
+                GameCanvas.def_g[i][4] = dis.readByte();
+                if (GameCanvas.def_g[i][1] == 0) {
+                    ++GameCanvas.def_g_count_type0;
+                    continue;
+                }
+                if (GameCanvas.def_g[i][1] != 1) {
+                    continue;
+                }
+                ++GameCanvas.def_g_count_type1;
+            }
+        } else {
+            dis.skip(len - 2);
+        }
+    }
+
+    /**
+     * {@code a.f:(Ljava/io/DataInputStream;)V} — {@code read_placement_creatures}:
+     * the creature section — per row the def id, spawn tile, worn slots, the
+     * flag byte (0x400/0x800/0x1000), the loot-sizing tallies, the two carried
+     * entries (kinds 2/3/5), the rolled col-19 stat, the persistent kill-bit
+     * replay (a boss re-arms instead of despawning), and the facing byte.
+     */
+    public static void read_placement_creatures(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        GameCanvas.npc_entities = new int[count][32];
+        GameCanvas.creature_aux = new int[count][];
+        if (GameCanvas.player_state[11] <= 2) {
+            rebuild_tiles = false;
+        }
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.npc_entities[i][11] = dis.readByte();
+            int kind = GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27];
+            if (kind != 9 && (kind < 6 || kind > 8)) {
+                rebuild_tiles = true;
+            }
+            byte bx = dis.readByte();
+            byte by = dis.readByte();
+            GameCanvas.npc_entities[i][4] = bx * 4096 + 2048;
+            GameCanvas.npc_entities[i][5] = by * 4096 + 4095;
+            GameCanvas.npc_entities[i][12] =
+                    (short) GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][6] & 0xFFFF
+                            | (short) GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][6] << 16
+                                    & 0xFFFF0000;
+            GameCanvas.npc_entities[i][14] = dis.readByte();
+            GameCanvas.npc_entities[i][15] = dis.readByte();
+            byte flags = dis.readByte();
+            if ((flags & 1) != 0) {
+                int[] row = GameCanvas.npc_entities[i];
+                row[13] = row[13] | 0x400;
+            }
+            if ((flags & 2) != 0) {
+                int[] row = GameCanvas.npc_entities[i];
+                row[13] = row[13] | 0x800;
+            }
+            if ((flags & 4) != 0) {
+                int[] row = GameCanvas.npc_entities[i];
+                row[13] = row[13] | 0x1000;
+            }
+            if (GameCanvas.npc_entities[i][14] >= 0
+                    || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][23] >= 0
+                            && GameCanvas.npc_entities[i][14] != -2) {
+                ++tally_b;
+            }
+            if (GameCanvas.npc_entities[i][15] >= 0
+                    || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][24] >= 0
+                            && GameCanvas.npc_entities[i][15] != -2) {
+                ++tally_b;
+            }
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][26] >= 0) {
+                ++tally_l;
+            }
+            int weapon_kind = -1;
+            if (GameCanvas.npc_entities[i][14] >= 0) {
+                weapon_kind = GameCanvas.def_e[GameCanvas.npc_entities[i][14]][15];
+            }
+            if (GameCanvas.npc_entities[i][15] >= 0 && weapon_kind != 2 && weapon_kind != 3) {
+                weapon_kind = GameCanvas.def_e[GameCanvas.npc_entities[i][15]][15];
+            }
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][23] >= 0
+                    && weapon_kind != 2
+                    && weapon_kind != 3) {
+                weapon_kind = GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][23];
+            }
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][24] >= 0
+                    && weapon_kind != 2
+                    && weapon_kind != 3) {
+                weapon_kind = GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][24];
+            }
+            if (weapon_kind == 2 || weapon_kind == 3) {
+                ++tally_j;
+            }
+            boolean latched = false;
+            for (int j = 0; j < 2; ++j) {
+                byte carried = dis.readByte();
+                switch (carried) {
+                    case 2: {
+                        GameCanvas.npc_entities[i][17 + j] =
+                                (short) carried & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                        ++tally_j;
+                        break;
+                    }
+                    case 3: {
+                        GameCanvas.npc_entities[i][17 + j] =
+                                (short) carried & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                        ++tally_k;
+                        break;
+                    }
+                    case 5: {
+                        GameCanvas.npc_entities[i][17 + j] =
+                                (short) carried & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+                        latched = true;
+                        ++tally_n;
+                        break;
+                    }
+                    default: {
+                        GameCanvas.npc_entities[i][17 + j] = -1;
+                    }
+                }
+                if (GameCanvas.npc_entities[i][17 + j] != -1
+                        || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][21 + j] == -1) {
+                    continue;
+                }
+                ++tally_j;
+            }
+            GameCanvas.npc_entities[i][19] = GameCanvas.creature_init(i);
+            GameCanvas.npc_entities[i][21] = -1;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7
+                    || GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 8) {
+                tally_b += 25;
+                tally_j += 25;
+                tally_l += 25;
+                tally_k += 25;
+                tally_c += 4;
+            } else {
+                ++tally_c;
+            }
+            if ((GameCanvas.enemies_killed_mask[GameCanvas.player_state[11]] & 1 << i) != 0) {
+                if (latched) {
+                    GameCanvas.npc_entities[i][14] = -1;
+                    GameCanvas.npc_entities[i][15] = -1;
+                    GameCanvas.npc_entities[i][19] = 0;
+                    if ((short) (GameCanvas.npc_entities[i][17] & 0xFFFF) != 5) {
+                        GameCanvas.npc_entities[i][17] = -1;
+                    }
+                    if ((short) (GameCanvas.npc_entities[i][18] & 0xFFFF) != 5) {
+                        GameCanvas.npc_entities[i][18] = -1;
+                    }
+                    int[] row = GameCanvas.npc_entities[i];
+                    row[12] = row[12] & 0xFFFF0000;
+                    int[] row2 = GameCanvas.npc_entities[i];
+                    row2[12] = row2[12] | 0xFFFF;
+                    int map = GameCanvas.player_state[11];
+                    GameCanvas.enemies_killed_mask[map] =
+                            GameCanvas.enemies_killed_mask[map] & ~(1 << i);
+                } else {
+                    int[] row = GameCanvas.npc_entities[i];
+                    row[3] = row[3] | 0x10000;
+                    GameCanvas.npc_entities[i][0] = -1;
+                }
+            }
+            int[] row = GameCanvas.npc_entities[i];
+            row[27] = row[27] & 0xFFFF0000;
+            int[] row2 = GameCanvas.npc_entities[i];
+            row2[27] = row2[27] | (short) dis.readByte() & 0xFFFF;
+            if (GameCanvas.player_state[11] > 2 || kind != 9) {
+                continue;
+            }
+            int[] row3 = GameCanvas.npc_entities[i];
+            row3[3] = row3[3] | 0x10000;
+        }
+    }
+
+    /**
+     * {@code a.g:(Ljava/io/DataInputStream;)V} — {@code read_placement_objects}:
+     * the 7-column object table, sized {@code count + tally_j + 15}; per row the
+     * id, two packed byte-pairs, a type byte, and the consumed flag from the
+     * per-level bitmask {@code level_bitmask_o}.
+     */
+    public static void read_placement_objects(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        GameCanvas.placement_objects = new int[count + tally_j + 15][7];
+        GameCanvas.clear_placement_table(GameCanvas.placement_objects);
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.placement_objects[i][4] = dis.readByte();
+            GameCanvas.placement_objects[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_objects[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_objects[i][6] = dis.readByte();
+            if (GameCanvas.player_state[11] < 0
+                    || (GameCanvas.level_bitmask_o[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row = GameCanvas.placement_objects[i];
+            row[3] = row[3] | 0x10000;
+        }
+    }
+
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;)V} — {@code read_placement_items}:
+     * the 6-column item table, sized {@code count + tally_n}; stamps
+     * {@code placement_item_count}; the consumed flag comes from
+     * {@code level_bitmask_k}.
+     */
+    public static void read_placement_items(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        placement_item_count = count;
+        GameCanvas.placement_items = new int[count + tally_n][6];
+        GameCanvas.clear_placement_table(GameCanvas.placement_items);
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.placement_items[i][4] = dis.readByte();
+            GameCanvas.placement_items[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_items[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            if (GameCanvas.player_state[11] < 0
+                    || (GameCanvas.level_bitmask_k[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row = GameCanvas.placement_items[i];
+            row[3] = row[3] | 0x10000;
+        }
+    }
+
+    /**
+     * {@code a.a:(Ljava/io/DataInputStream;I)V} — {@code read_placement_category}:
+     * one of the three category tables (0 -> {@code placement_category_0} sized
+     * {@code + tally_b + 15}, type bit 6, bitmask t; 1 -> {@code
+     * placement_category_1} sized {@code + tally_l + 15}, bit 7, bitmask m; 2 ->
+     * {@code placement_category_2} sized {@code + tally_k + 15}, bit 13, bitmask
+     * j); per row the id, two packed byte-pairs, the 0x20000 flag byte, the
+     * def-applied seed, and the consumed flag.
+     */
+    public static void read_placement_category(DataInputStream dis, int category)
+            throws IOException {
+        int count = dis.readByte();
+        int[][] table = null;
+        int[] bitmask = null;
+        int type_bit = 0;
+        switch (category) {
+            case 0: {
+                GameCanvas.placement_category_0 = new int[count + tally_b + 15][9];
+                table = GameCanvas.placement_category_0;
+                type_bit = 6;
+                bitmask = GameCanvas.level_bitmask_t;
+                break;
+            }
+            case 1: {
+                GameCanvas.placement_category_1 = new int[count + tally_l + 15][9];
+                table = GameCanvas.placement_category_1;
+                type_bit = 7;
+                bitmask = GameCanvas.level_bitmask_m;
+                break;
+            }
+            case 2: {
+                GameCanvas.placement_category_2 = new int[count + tally_k + 15][8];
+                table = GameCanvas.placement_category_2;
+                type_bit = 13;
+                bitmask = GameCanvas.level_bitmask_j;
+            }
+        }
+        GameCanvas.clear_placement_table(table);
+        for (int i = 0; i < count; ++i) {
+            table[i][4] = dis.readByte();
+            table[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            table[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            if (dis.readByte() == 1) {
+                int[] row = table[i];
+                row[3] = row[3] | 0x20000;
+            }
+            int[] row = table[i];
+            row[3] = row[3] | 1 << type_bit;
+            apply_placement_category_def(table[i][4], (table[i][3] & 0x20000) != 0, table[i]);
+            if (GameCanvas.player_state[11] < 0
+                    || (bitmask[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row2 = table[i];
+            row2[3] = row2[3] | 0x10000;
+        }
+    }
+
+    /**
+     * {@code a.h:(Ljava/io/DataInputStream;)V} — {@code read_placement_exits}: the
+     * 11-column exit/portal table — per record a fixed 9-byte frame (id, four tile
+     * bytes, cols 6/7, the type byte into col 8's low with its argument high),
+     * then the type-derived state: a non-positive type seeds a random animation
+     * phase from the sprite frame count; type 4/5 packs the col-6 height into
+     * col 8's top byte, rolls the door mask, stamps the per-map instance id
+     * (tally_e, stepped by 2) and — replayed from the level bitmask — the
+     * held-open frame (type 5 also hiding + raising {@code world_flag_n});
+     * type 8 counts a container; finally the scaled tile/offset packs and the
+     * degenerate-sprite hide.
+     */
+    public static void read_placement_exits(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        GameCanvas.placement_exits = new int[count][11];
+        for (int i = 0; i < count; ++i) {
+            int frames;
+            int at;
+            GameCanvas.placement_exits[i][4] = dis.readByte();
+            byte bx = dis.readByte();
+            byte by = dis.readByte();
+            byte ox = dis.readByte();
+            byte oy = dis.readByte();
+            GameCanvas.placement_exits[i][6] = dis.readByte();
+            GameCanvas.placement_exits[i][7] = dis.readByte();
+            byte kind = dis.readByte();
+            byte karg = dis.readByte();
+            GameCanvas.placement_exits[i][8] =
+                    (short) kind & 0xFFFF | (short) karg << 16 & 0xFFFF0000;
+            if (kind > 0) {
+                if (kind == 4 || kind == 5) {
+                    frames = GameCanvas.placement_exits[i][6];
+                    int[] pack = GameCanvas.placement_exits[i];
+                    pack[8] = pack[8] & 0xFFFFFF;
+                    int[] pack2 = GameCanvas.placement_exits[i];
+                    pack2[8] = pack2[8] | (byte) frames << 24 & 0xFF000000;
+                    GameCanvas.placement_exits[i][6] = 0;
+                    ++tally_c;
+                    at = GameCanvas.random_door_mask(frames);
+                    int[] mask = GameCanvas.placement_exits[i];
+                    mask[9] = mask[9] & 0xFFFF;
+                    int[] mask2 = GameCanvas.placement_exits[i];
+                    mask2[9] = mask2[9] | (short) at << 16 & 0xFFFF0000;
+                    if (GameCanvas.player_state[11] >= 0
+                            && (GameCanvas.level_bitmask_n[GameCanvas.player_state[11]] & 1 << tally_e)
+                                    != 0) {
+                        int held =
+                                GameCanvas.sprite_meta[
+                                                GameCanvas.def_w[GameCanvas.placement_exits[i][4]][1] * 11
+                                                        + 5]
+                                        - 1;
+                        int[] frame = GameCanvas.placement_exits[i];
+                        frame[10] = frame[10] & 0xFFFF0000;
+                        int[] frame2 = GameCanvas.placement_exits[i];
+                        frame2[10] = frame2[10] | (short) held & 0xFFFF;
+                        if (kind == 5) {
+                            int[] hide = GameCanvas.placement_exits[i];
+                            hide[3] = hide[3] | 0x8000;
+                            GameCanvas.world_flag_n = true;
+                        }
+                    }
+                    int[] slot = GameCanvas.placement_exits[i];
+                    slot[8] = slot[8] & 0xFFFF00FF;
+                    int[] slot2 = GameCanvas.placement_exits[i];
+                    slot2[8] = slot2[8] | (byte) tally_e << 8 & 0xFF00;
+                    tally_e += 2;
+                } else if (kind == 8) {
+                    ++tally_c;
+                }
+            } else {
+                frames =
+                        GameCanvas.sprite_meta[
+                                GameCanvas.def_w[GameCanvas.placement_exits[i][4]][1] * 11 + 5];
+                if (frames > 1) {
+                    int[] phase = GameCanvas.placement_exits[i];
+                    phase[10] = phase[10] & 0xFFFF0000;
+                    int[] phase2 = GameCanvas.placement_exits[i];
+                    phase2[10] = phase2[10] | (short) GameShell.random_below(frames) & 0xFFFF;
+                    GameCanvas.mark_entity_anim_dirty(GameCanvas.placement_exits[i], true);
+                }
+            }
+            int[] on = GameCanvas.placement_exits[i];
+            on[10] = on[10] & 0xFFFFFF;
+            int[] on2 = GameCanvas.placement_exits[i];
+            on2[10] = on2[10] | 0x1000000;
+            frames = (bx << 12) + (ox << 12) / tile_cell_width + 2048;
+            at =
+                    (by << 12)
+                            - (oy << 12) / tile_cell_width
+                            + 4096
+                            + GameCanvas.placement_exits[i][6] * 4096
+                            - 1;
+            GameCanvas.placement_exits[i][0] =
+                    (short) (frames >> 12) & 0xFFFF | (short) (at >> 12) << 16 & 0xFFFF0000;
+            GameCanvas.placement_exits[i][5] =
+                    (short) (frames % 4096) & 0xFFFF | (short) (at % 4096) << 16 & 0xFFFF0000;
+            if (GameCanvas.def_w[GameCanvas.placement_exits[i][4]][2]
+                    != GameCanvas.def_w[GameCanvas.placement_exits[i][4]][3]) {
+                continue;
+            }
+            int[] hide = GameCanvas.placement_exits[i];
+            hide[3] = hide[3] | 0x8000;
+        }
+    }
+
+    /**
+     * {@code a.n:(Ljava/io/DataInputStream;)V} — {@code read_placement_markers}:
+     * the 6-column marker table; the consumed flag comes from
+     * {@code level_bitmask_p}.
+     */
+    public static void read_placement_markers(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        GameCanvas.placement_markers = new int[count][6];
+        GameCanvas.clear_placement_table(GameCanvas.placement_markers);
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.placement_markers[i][4] = dis.readByte();
+            GameCanvas.placement_markers[i][0] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            GameCanvas.placement_markers[i][5] =
+                    (short) dis.readByte() & 0xFFFF | (short) dis.readByte() << 16 & 0xFFFF0000;
+            if (GameCanvas.player_state[11] < 0
+                    || (GameCanvas.level_bitmask_p[GameCanvas.player_state[11]] & 1 << i) == 0) {
+                continue;
+            }
+            int[] row = GameCanvas.placement_markers[i];
+            row[3] = row[3] | 0x10000;
+        }
+    }
+
+    /**
+     * {@code a.k:(Ljava/io/DataInputStream;)V} — {@code read_placement_triggers}:
+     * the 7-column trigger table — the type byte, the armed flag (col 1 = 1), the
+     * per-type argument shapes (8/13/18: four bytes; 3/11: byte + short; 12: byte
+     * + short + byte; 4/9: short; 14: short + two bytes), and the script id.
+     */
+    public static void read_placement_triggers(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        GameCanvas.triggers = new int[count][7];
+        for (int i = 0; i < count; ++i) {
+            GameCanvas.triggers[i][0] = dis.readByte();
+            GameCanvas.triggers[i][1] = 1;
+            switch (GameCanvas.triggers[i][0]) {
+                case 8:
+                case 13:
+                case 18: {
+                    GameCanvas.triggers[i][2] = dis.readByte();
+                    GameCanvas.triggers[i][3] = dis.readByte();
+                    GameCanvas.triggers[i][4] = dis.readByte();
+                    GameCanvas.triggers[i][5] = dis.readByte();
+                    break;
+                }
+                case 3:
+                case 11: {
+                    GameCanvas.triggers[i][2] = dis.readByte();
+                    GameCanvas.triggers[i][3] = dis.readShort();
+                    break;
+                }
+                case 12: {
+                    GameCanvas.triggers[i][2] = dis.readByte();
+                    GameCanvas.triggers[i][3] = dis.readShort();
+                    GameCanvas.triggers[i][4] = dis.readByte();
+                    break;
+                }
+                case 4:
+                case 9: {
+                    GameCanvas.triggers[i][2] = dis.readShort();
+                    break;
+                }
+                case 14: {
+                    GameCanvas.triggers[i][2] = dis.readShort();
+                    GameCanvas.triggers[i][3] = dis.readByte();
+                    GameCanvas.triggers[i][4] = dis.readByte();
+                }
+            }
+            GameCanvas.triggers[i][6] = dis.readByte();
+        }
+    }
+
+    /**
+     * {@code a.j:(Ljava/io/DataInputStream;)V} — {@code read_placement_blobs}: the
+     * per-map byte-script blobs, each a length-prefixed byte block.
+     */
+    public static void read_placement_blobs(DataInputStream dis) throws IOException {
+        int count = dis.readByte();
+        GameCanvas.placement_blobs = new byte[count][];
+        for (int i = 0; i < count; ++i) {
+            short len = dis.readShort();
+            GameCanvas.placement_blobs[i] = new byte[len];
+            dis.read(GameCanvas.placement_blobs[i], 0, len);
+        }
+    }
+
+    /** {@code a.a:(IZ[I)V} — {@code apply_placement_category_def}: seed a category row from its def. NOT YET RECOVERED. */
+    public static void apply_placement_category_def(int id, boolean flagged, int[] row) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IZ[I)V");
+    }
+
+    /**
+     * {@code a.o:()V} — {@code build_entity_table}: assemble the master entity
+     * table {@code entities} — the player record first (col 2 = 0, link cleared,
+     * flags 0x10|4|8 rebuilt), then every placement/level table's rows aliased in
+     * with col 2 = (running index | source row << 16), col 1 = -1, and the
+     * per-source category flag — and finally register everything not flagged
+     * 0x10000 into the spatial grid at its combat position.
+     */
     public static void build_entity_table() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.o:()V");
+        int i;
+        int at = 0;
+        at = 1 + GameCanvas.npc_entities.length;
+        at += GameCanvas.placement_exits.length;
+        at += GameCanvas.placement_category_0.length;
+        at += GameCanvas.placement_category_1.length;
+        at += GameCanvas.placement_objects.length;
+        at += GameCanvas.placement_items.length;
+        at += GameCanvas.placement_category_2.length;
+        at += GameCanvas.placement_markers.length;
+        at += GameCanvas.table_j.length;
+        at += GameCanvas.table_o.length;
+        entities = new int[at += GameCanvas.table_v.length][];
+        at = 0;
+        entities[0] = GameCanvas.player_state;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] & 0xFFFF0000;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] | 0;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] & 0xFFFF;
+        GameCanvas.player_state[2] = GameCanvas.player_state[2] | 0;
+        GameCanvas.player_state[1] = -1;
+        GameCanvas.player_state[3] = 0;
+        GameCanvas.player_state[3] = GameCanvas.player_state[3] | 0x10;
+        GameCanvas.player_state[3] = GameCanvas.player_state[3] | 4;
+        GameCanvas.player_state[3] = GameCanvas.player_state[3] | 8;
+        ++at;
+        for (i = 0; i < GameCanvas.npc_entities.length; ++i) {
+            entities[at] = GameCanvas.npc_entities[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x20;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            int[] row7 = entities[at];
+            row7[3] = row7[3] | 4;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_exits.length; ++i) {
+            entities[at] = GameCanvas.placement_exits[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x1000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_category_0.length; ++i) {
+            entities[at] = GameCanvas.placement_category_0[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x40;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_category_1.length; ++i) {
+            entities[at] = GameCanvas.placement_category_1[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x80;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_objects.length; ++i) {
+            entities[at] = GameCanvas.placement_objects[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x100;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_items.length; ++i) {
+            entities[at] = GameCanvas.placement_items[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x200;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_category_2.length; ++i) {
+            entities[at] = GameCanvas.placement_category_2[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x2000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.placement_markers.length; ++i) {
+            entities[at] = GameCanvas.placement_markers[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x400;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.table_j.length; ++i) {
+            entities[at] = GameCanvas.table_j[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x800;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            int[] row7 = entities[at];
+            row7[3] = row7[3] | 0x10000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.table_o.length; ++i) {
+            entities[at] = GameCanvas.table_o[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x40000;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            int[] row7 = entities[at];
+            row7[3] = row7[3] | 0x8000;
+            int[] row8 = entities[at];
+            row8[3] = row8[3] | 0x10000;
+            ++at;
+        }
+        for (i = 0; i < GameCanvas.table_v.length; ++i) {
+            entities[at] = GameCanvas.table_v[i];
+            int[] row = entities[at];
+            row[2] = row[2] & 0xFFFF0000;
+            int[] row2 = entities[at];
+            row2[2] = row2[2] | (short) at & 0xFFFF;
+            int[] row3 = entities[at];
+            row3[2] = row3[2] & 0xFFFF;
+            int[] row4 = entities[at];
+            row4[2] = row4[2] | (short) i << 16 & 0xFFFF0000;
+            entities[at][1] = -1;
+            int[] row5 = entities[at];
+            row5[3] = row5[3] | 0x4000;
+            int[] row6 = entities[at];
+            row6[3] = row6[3] | 8;
+            ++at;
+        }
+        for (i = 0; i < at; ++i) {
+            if ((entities[i][3] & 0x10000) != 0) {
+                continue;
+            }
+            int pos = combat_position(entities[i]);
+            place_entity(entities[i], (short) (pos & 0xFFFF), (short) ((pos & 0xFFFF0000) >> 16));
+        }
     }
 
     /** {@code a.l:()V} — the region/level track builder (behavioral name, low). */
@@ -567,14 +1901,234 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.l:()V");
     }
 
-    /** {@code a.b:()V} — the world nav-graph builder (behavioral name, low). */
-    public static void build_world_nav() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:()V");
+    /**
+     * {@code a.b:()V} — {@code build_door_stock}: give every chest/container door
+     * (exit col-8 low byte 4 or 8) the next {@code container_contents} slot
+     * (col 9 low) and sweep its tile's spatial-grid chain, collecting every
+     * item-category entity into the container chain (hide, unlink when placed,
+     * prepend), stamping the count into the slot's high half.
+     */
+    public static void build_door_stock() {
+        if (GameCanvas.container_contents == null) {
+            GameCanvas.container_contents = new int[tally_c];
+            tally_c = 0;
+        }
+        for (int i = 0; i < GameCanvas.placement_exits.length; ++i) {
+            byte kind = (byte) (GameCanvas.placement_exits[i][8] & 0xFF);
+            if (kind != 4 && kind != 8) {
+                continue;
+            }
+            int[] door = GameCanvas.placement_exits[i];
+            door[9] = door[9] & 0xFFFF0000;
+            int[] door2 = GameCanvas.placement_exits[i];
+            door2[9] = door2[9] | (short) tally_c & 0xFFFF;
+            short slot = (short) (GameCanvas.placement_exits[i][9] & 0xFFFF);
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF0000;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] | 0xFFFF;
+            ++tally_c;
+            int walk =
+                    entity_spatial_grid[
+                            (short) ((GameCanvas.placement_exits[i][0] & 0xFFFF0000) >> 16)][
+                            (short) (GameCanvas.placement_exits[i][0] & 0xFFFF)];
+            int count = 0;
+            while (walk != -1) {
+                short next = (short) (entities[walk][1] & 0xFFFF);
+                if ((entities[walk][3] & 0x100) != 0
+                        || (entities[walk][3] & 0x200) != 0
+                        || (entities[walk][3] & 0x40) != 0
+                        || (entities[walk][3] & 0x80) != 0
+                        || (entities[walk][3] & 0x400) != 0
+                        || (entities[walk][3] & 0x2000) != 0) {
+                    int[] taken = entities[walk];
+                    taken[3] = taken[3] | 0x10000;
+                    if ((entities[walk][3] & 2) != 0) {
+                        unlink_entity(entities[walk]);
+                    }
+                    short at = (short) (GameCanvas.placement_exits[i][9] & 0xFFFF);
+                    short head = (short) (GameCanvas.container_contents[at] & 0xFFFF);
+                    int[] linked = entities[walk];
+                    linked[1] = linked[1] & 0xFFFF0000;
+                    int[] linked2 = entities[walk];
+                    linked2[1] = linked2[1] | head & 0xFFFF;
+                    GameCanvas.container_contents[at] =
+                            GameCanvas.container_contents[at] & 0xFFFF0000;
+                    GameCanvas.container_contents[at] =
+                            GameCanvas.container_contents[at] | (short) walk & 0xFFFF;
+                    ++count;
+                }
+                walk = next;
+            }
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF;
+            GameCanvas.container_contents[slot] =
+                    GameCanvas.container_contents[slot] | (short) count << 16 & 0xFFFF0000;
+        }
     }
 
-    /** {@code a.p:()V} — the world path builder (behavioral name, low). */
-    public static void build_world_paths() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.p:()V");
+    /**
+     * {@code a.p:()V} — {@code build_container_stock}: allocate the one
+     * {@code container_contents} table (sized by the placement tally, which then
+     * restarts as the slot cursor) and give every merchant/chest creature (def
+     * type 7/8) its four consecutive slots — a type 7 rolls category-0 (def_e
+     * picks) and category-1 (def_p) stock, every 7/8 rolls the def_r
+     * gold/consumable stock into fresh {@code placement_objects} rows, and a
+     * type 8 rolls category-2 (def_h) stock.
+     */
+    public static void build_container_stock() {
+        if (GameCanvas.container_contents == null) {
+            GameCanvas.container_contents = new int[tally_c];
+            tally_c = 0;
+        }
+        for (int i = 0; i < GameCanvas.npc_entities.length; ++i) {
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] != 7
+                    && GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] != 8) {
+                continue;
+            }
+            int[] holder = GameCanvas.npc_entities[i];
+            holder[17] = holder[17] & 0xFFFF0000;
+            int[] holder2 = GameCanvas.npc_entities[i];
+            holder2[17] = holder2[17] | (short) tally_c & 0xFFFF;
+            short slot = (short) (GameCanvas.npc_entities[i][17] & 0xFFFF);
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF0000;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] | 0xFFFF;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] | 0;
+            ++tally_c;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7) {
+                stock_roll(slot, GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][25], 0);
+            }
+            int slot_b = slot + 1;
+            GameCanvas.container_contents[slot_b] =
+                    GameCanvas.container_contents[slot_b] & 0xFFFF0000;
+            GameCanvas.container_contents[slot_b] = GameCanvas.container_contents[slot_b] | 0xFFFF;
+            GameCanvas.container_contents[slot_b] = GameCanvas.container_contents[slot_b] & 0xFFFF;
+            GameCanvas.container_contents[slot_b] = GameCanvas.container_contents[slot_b] | 0;
+            ++tally_c;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7) {
+                stock_roll(slot_b, GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][25], 1);
+            }
+            int slot_c = slot_b + 1;
+            GameCanvas.container_contents[slot_c] =
+                    GameCanvas.container_contents[slot_c] & 0xFFFF0000;
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] | 0xFFFF;
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] & 0xFFFF;
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] | 0;
+            ++tally_c;
+            int from = 3;
+            int to = GameCanvas.def_r.length - 1;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7) {
+                from = 1;
+                to = 2;
+            }
+            int expect = GameShell.random_in_range(5, 15);
+            GameCanvas.container_contents[slot_c] = GameCanvas.container_contents[slot_c] & 0xFFFF;
+            GameCanvas.container_contents[slot_c] =
+                    GameCanvas.container_contents[slot_c] | (short) expect << 16 & 0xFFFF0000;
+            for (int r = from; r <= to; ++r) {
+                int free;
+                if (GameCanvas.def_r[r][5] == 0
+                        || GameCanvas.player_state[18] < GameCanvas.def_r[r][5]
+                        || (free = GameCanvas.free_instance_row(GameCanvas.placement_objects)) < 0) {
+                    continue;
+                }
+                short who = (short) (GameCanvas.placement_objects[free][2] & 0xFFFF);
+                GameCanvas.placement_objects[free][4] = r;
+                GameCanvas.placement_objects[free][6] =
+                        GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 7
+                                ? GameShell.random_in_range(100, 300)
+                                : GameShell.random_in_range(5, 10);
+                int[] taken = entities[who];
+                taken[3] = taken[3] | 0x10000;
+                if ((entities[who][3] & 2) != 0) {
+                    unlink_entity(entities[who]);
+                }
+                short head = (short) (GameCanvas.container_contents[slot_c] & 0xFFFF);
+                int[] linked = entities[who];
+                linked[1] = linked[1] & 0xFFFF0000;
+                int[] linked2 = entities[who];
+                linked2[1] = linked2[1] | head & 0xFFFF;
+                GameCanvas.container_contents[slot_c] =
+                        GameCanvas.container_contents[slot_c] & 0xFFFF0000;
+                GameCanvas.container_contents[slot_c] =
+                        GameCanvas.container_contents[slot_c] | who & 0xFFFF;
+            }
+            int slot_d = slot_c + 1;
+            GameCanvas.container_contents[slot_d] =
+                    GameCanvas.container_contents[slot_d] & 0xFFFF0000;
+            GameCanvas.container_contents[slot_d] = GameCanvas.container_contents[slot_d] | 0xFFFF;
+            GameCanvas.container_contents[slot_d] = GameCanvas.container_contents[slot_d] & 0xFFFF;
+            GameCanvas.container_contents[slot_d] = GameCanvas.container_contents[slot_d] | 0;
+            ++tally_c;
+            if (GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][27] == 8) {
+                stock_roll(slot_d, GameCanvas.npc_defs[GameCanvas.npc_entities[i][11]][25], 2);
+            }
+        }
+    }
+
+    /**
+     * The shared stock-roll section of {@code build_container_stock} (the original
+     * inlines it three times; the canonical factors the identical body — the
+     * crosswalk records the inline). Rolls 5..15 picks from the category table
+     * into container slot {@code slot}: the def pick is uniform below the first
+     * affix-flagged def row minus one, {@code chance} gates the generate roll,
+     * each pick is def-applied, hidden, unlinked when placed, duplicate-merged
+     * against the chain, else prepended.
+     */
+    private static void stock_roll(int slot, int chance, int category) {
+        int[][] defs =
+                category == 0 ? GameCanvas.def_e : category == 1 ? GameCanvas.def_p : GameCanvas.def_h;
+        int[][] table =
+                category == 0
+                        ? GameCanvas.placement_category_0
+                        : category == 1 ? GameCanvas.placement_category_1 : GameCanvas.placement_category_2;
+        int bound = defs.length;
+        for (int i = 0; i < defs.length; ++i) {
+            if ((defs[i][3] & 1) != 0) {
+                bound = i - 1;
+                break;
+            }
+        }
+        int expect = GameShell.random_in_range(5, 15);
+        GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF;
+        GameCanvas.container_contents[slot] =
+                GameCanvas.container_contents[slot] | (short) expect << 16 & 0xFFFF0000;
+        for (int i = 0; i < expect; ++i) {
+            int free = GameCanvas.free_instance_row(table);
+            if (free < 0) {
+                continue;
+            }
+            int pick = GameShell.random_below(bound);
+            boolean flagged = GameShell.random_below(100) < chance;
+            short who = (short) (table[free][2] & 0xFFFF);
+            apply_placement_category_def(pick, flagged, entities[who]);
+            int[] taken = entities[who];
+            taken[3] = taken[3] | 0x10000;
+            if ((entities[who][3] & 2) != 0) {
+                unlink_entity(entities[who]);
+            }
+            short head = (short) (GameCanvas.container_contents[slot] & 0xFFFF);
+            boolean merged = false;
+            for (short at = head; at != -1; at = (short) (entities[at][1] & 0xFFFF)) {
+                if (entities[at][4] == entities[who][4]
+                        && entities[at][6] == -1
+                        && entities[at][7] == -1
+                        && entities[who][6] == -1
+                        && entities[who][7] == -1) {
+                    entities[who][4] = -1;
+                    merged = true;
+                    break;
+                }
+            }
+            if (merged) {
+                continue;
+            }
+            int[] linked = entities[who];
+            linked[1] = linked[1] & 0xFFFF0000;
+            int[] linked2 = entities[who];
+            linked2[1] = linked2[1] | head & 0xFFFF;
+            GameCanvas.container_contents[slot] = GameCanvas.container_contents[slot] & 0xFFFF0000;
+            GameCanvas.container_contents[slot] =
+                    GameCanvas.container_contents[slot] | who & 0xFFFF;
+        }
     }
 
     /** {@code a.a:([I)V} — {@code link_entity}: link an entity row into the live world. */
@@ -585,6 +2139,11 @@ public final class World {
     /** {@code a.b:([I)V} — {@code unlink_entity}. */
     public static void unlink_entity(int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I)V");
+    }
+
+    /** {@code a.b:([I)I} — {@code combat_position}: the packed single-res position tile. NOT YET RECOVERED. */
+    public static int combat_position(int[] entity) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:([I)I");
     }
 
     /** {@code a.a:([III)V} — {@code place_entity} at a tile. */

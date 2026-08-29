@@ -514,6 +514,57 @@ every call to `(owner class, name, descriptor)`, not descriptor alone.
 Same-descriptor same-name methods on different classes are common in
 obfuscated code, and a wrong-class wire type-checks perfectly.
 
+## G-22 — `move_toward_target`'s blocked revert re-scanned for targets instead of unstamping
+
+**Node discrepancy.** In `c.e:(I)V` (`move_toward_target`), the FAR-step
+blocked-revert arm reads in CFR as `c.b(q[n], false)`. The bytecode (offset
+1116) invokes `c.b:([IZ)V` — `register_in_occupancy_grid(q[n], false)`, the
+occupancy unstamp. The port had wired the same-LETTER, different-descriptor
+`c.b:(IZ)V` — `acquire_target(i2, false)` — so a creature whose step landed
+on a blocked tile ran a full target re-acquisition (rewriting `col20`,
+`col22`, and the `col26` anim timer, and possibly re-aiming mid-approach)
+where retail merely lifted its occupancy stamp before re-linking and
+diverting to the `m80g` re-path.
+
+**Fix.** The arm calls `register_in_occupancy_grid(er, false)`
+(`world.rs::move_toward_target`), comment-tagged G-22. The batch-5 patrol
+port of the same method (the `col13 & 64` follower branch) landed in the
+same slice and its arrival triggers use the SINGLE-res `col0` halves —
+distinct from `m80g`'s `s/2` double-res halves — another place the same
+trigger call takes different coordinate scales three lines apart.
+
+**Lesson.** *The G-21 discipline applies to argument SHAPES too*: `b(q[n],
+false)` and `b(n, false)` differ only in whether the first argument is the
+row or its index — invisible in obfuscated CFR reading, decisive in the
+bytecode descriptor. Every `X(<row-or-index>, bool)` call in a port must be
+re-verified against the invoked descriptor, not the CFR argument spelling.
+
+## G-23 — the canonical `placement_items` declaration was bound to the wrong raw field
+
+**Node discrepancy.** The canonical GameCanvas declared `placement_items`
+doc-tagged `c.l:[[I` — but the ledger (the naming authority) binds `c.l` to
+`placement_objects` and reserves `placement_items` for `c.d:[[I`, and the
+Rust owners agree (`c.f115l` → `placement_objects`, `c.f116d` →
+`placement_items`). The one canonical use — the panic potion-drink arm's
+`entity_descriptor(placement_items[t3])`, whose retail read is `c.a(c.l[n3])`
+— therefore wore the wrong table's name, and the declaration group happily
+paired the canonical `placement_items` (really c.l) to the RUST
+`placement_items` (really c.d) by exact-name match: a cross-field bind.
+
+**Fix.** The declaration is renamed `placement_objects` (its c.l tag kept),
+a real `placement_items` (c.d) declaration added, and the potion arm reads
+`placement_objects[t3]`. Surfaced while crosswalking the placement parsers
+(`a.g` fills c.l sized `n + tally_j + 15`; `a.a(DIS)` fills c.d sized
+`n + tally_n` — the parsers pin the identities beyond doubt).
+
+**Lesson.** *Name-for-name group pairing is only as safe as each side's
+binding to the RAW field.* A java-side one-sided adaptation (the potion arm
+carried no Rust nodes) can smuggle a wrong-field name into the tree, and the
+exact-name pair then "confirms" it against the other side's correct field.
+When recovering a body whose nodes will be one-sided, resolve every field
+reference against the ledger's (obf, descriptor) — not against a
+neighboring doc comment.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
