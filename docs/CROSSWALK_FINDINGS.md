@@ -986,25 +986,75 @@ populated relative to the build is the bug surface. The crosswalk's own hypothes
 (a wrong branch / wrong predicate) was falsified by parsing `/a` and probing the
 port: always read the real master-data row and the live inputs before blaming the branch.
 
-## G-36 — New Game skips the opening narrative and enters the world directly — OPEN
+## G-36 — New Game skips the opening narrative and enters the world directly — RESOLVED (2026-08-29)
 
 **What the oracle shows.** Activating the default "Start" row (FIRE) begins a New
 Game on both runtimes, but the original bytecode first plays an OPENING NARRATIVE
 — a framed text page ("Xardas!... Xardas!! Help me!!!") under a "Ghost" speaker
-portrait — before the playable world. The port's New-Game path enters the tile
-world immediately and never shows that narrative (route `02-new-game`; the
-`newgame-opening` label is declared `port=unreachable` so the suite records the
-divergence and would flag it if the port ever produced the narrative frame).
+portrait — before the playable world. The port's New-Game path entered the tile
+world immediately and never showed that narrative (route `02-new-game`).
 
-**Root (to locate).** The opening narrative is a distinct game state/mode entered
-on New Game before the world sim; the transliterated New-Game path
-(`menu_action` 31→1 → the level-load task → the in-world state) does not appear to
-enter it. The owning lane should identify the narrative state in the bytecode
-(the state the MIDlet enters between the New-Game menu action and the first world
-frame) and confirm whether the transliteration models it at all.
+**Root cause (verified — TWO defects, both in the transliteration lane).** The
+narrative is not a separate state: it is a scripted CONVERSATION the first map
+plays on load, and the port already had every part to show it (the trigger-script
+interpreter, `start_conversation`, `paint_conversation`). Two collapsed steps kept
+it from ever firing:
+
+1. **The map-entry trigger dispatch was a no-op.** `load_map`'s tail runs
+   `c.a(2,0,0,0,0,true)` then `c.a(18,n2,n3,0,0,false)` (recovered bytecode, `a`'s
+   load method offsets 143/153) — [`dispatch_trigger`] for the type-2 MAP-ENTRY
+   triggers (immediate-run) and the type-18 inside-area triggers. The port collapsed
+   both to an empty `load_map_enqueue` on the premise "nothing before `set_state(6)`
+   reads their effect" — false under a running loop: the type-2 dispatch (`bl=true`)
+   arms *and inline-runs* the map's opening cut-scene script (map 13, trigger row
+   `[2,1,0,0,0,0,0]` → blob 0), whose opcode-50 opens the conversation the state-6
+   `world_step`/`run_scripts` then paints. Ported faithfully.
+
+2. **The DIALOGUE string tables were never loaded.** With the trigger firing, the
+   line still painted the `"lol :D"` missing-slot sentinel: `dialogue_text` resolves
+   `language_strings[table][index]` (table `(id>>16)&0xFF`; the opening line is
+   `0x301C9` → table 3 DIALOGUE_MISC, index 457), but only MAIN was ever loaded, and
+   the DIALOGUE tables' load policy (2, not 4) blocks `localized_text`'s lazy reload.
+   The recovered `c.o` (`prefetch_dialogue_texts`, modeled as the `rebuild_blob_events`
+   no-op) is exactly the map-load step that stages the dialogue text; it now loads the
+   DIALOGUE tables (1/2/3) so the line resolves to "Xardas!... Xardas!! Help me!!!".
+   The host boot also registers every shipped `.lng`, not just MAIN.
+
+**Oracle evidence.** `02-new-game/newgame-opening` moved from `port-unreachable`
+(the port showed the world, the emulator the narrative) to **COMPARED, 4369 px**
+differ vs the FreeJ2ME-Plus reference. Both runtimes now paint the identical framed
+narrative — the Xardas text, the divider, the "Ghost" speaker + portrait register;
+the residual is the substituted LCDUI font plus the speaker-portrait sprite and a
+one-pixel divider offset. The route's `port=unreachable` was removed and the label
+is wired live; ratchet recorded in `java-me/agreement.toml`. The opening is a
+MULTI-LINE scripted dialogue (advanced one line per FIRE, then the world becomes
+walkable — proven by the updated `new_game_walks_live_and_the_world_advances` smoke).
 
 **Why it matters / lesson.** The crosswalk proves each ported *body* faithful; it
-cannot prove the *sequence of states* the game moves through is complete. A whole
-screen that the original interposes in a flow — an intro, a splash, a confirm —
-can be absent while every individual method still crosswalks green. Screen-flow
-completeness is exactly what a frame oracle driven through real input is for.
+cannot prove the *sequence of states* the game moves through is complete. Here the
+missing screen was not a missing method but two DELIBERATE collapses (a trigger
+dispatch and a text-prefetch) each justified by "nothing downstream reads this" —
+true for the unit, false once a real loop runs on. When a load-time side effect is
+collapsed, the question is not "does this method's return matter" but "does anything
+the game runs AFTER this depend on the state it would have set". A frame oracle
+driven through real input is what catches the second kind.
+
+**Follow-on (open):** the speaker portrait differs from the emulator's (part of the
+4369-px residual) — logged as **G-37**.
+
+## G-37 — the conversation speaker portrait differs from the emulator's — OPEN
+
+**What the oracle shows.** With G-36 resolved, the `02-new-game/newgame-opening`
+frames now agree on the framed narrative page, the "Xardas!… Help me!!!" text, the
+divider, and the "Ghost" speaker NAME — but the small speaker PORTRAIT at the
+bottom-left differs between the two runtimes (visible in
+`_reference/java-me-captures/diff/02-new-game/newgame-opening.diff.png`, and a
+component of the recorded 4369-px residual alongside the substituted font).
+
+**Root (to locate).** The portrait is drawn by `paint_conversation_header`
+(`c.a:(Graphics,ILjava/lang/String;)V`) from the speaker id (the opening line's
+`n = 115`). Whether the divergence is a wrong portrait-sprite selection, a
+different sprite frame/atlas region, or the same substitution class as the LCDUI
+font (a device-supplied glyph/asset the port renders differently) is not yet
+determined. Surfaced by the G-36 fix; low priority next to the closed screen-flow
+gap, but recorded so the residual is accounted for rather than assumed to be font.

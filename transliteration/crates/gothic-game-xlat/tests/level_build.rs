@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gothic_formats::dpack::{DPack, MapId};
-use gothic_game_xlat::canvas::{load_master_data, set_state};
+use gothic_game_xlat::canvas::{alloc_core_arrays, load_master_data, set_state};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::input::{key_pressed, process_input_actions, process_key_edges};
@@ -1579,6 +1579,13 @@ fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
     // fonts[2] is the banner font build_particles (c.m) measures with; the real
     // boot font build populates the slots before the map load.
     g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
+    // The New-Game character reset (`c.z`) the real path runs before the map load:
+    // it allocates the core game-state arrays (`progress_mask_d`, inventory, quest
+    // table) the map-entry trigger script now reads — the load task fires that script
+    // inline via `c.a(2,..)` (G-36), and its opcode-36 progress-flag read would index
+    // an unallocated table otherwise. It rezeroes `player_state`, so the stamps below
+    // still stand.
+    alloc_core_arrays(&mut g);
     g.canvas.player_state[12] = 1;
     g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
     g.canvas.player_state[45] = -1; // no equipped spell

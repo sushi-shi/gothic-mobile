@@ -25,7 +25,7 @@ use gothic_jvm::VirtualClock;
 use gothic_linux::frame::analyze;
 use gothic_linux::host::{GameHost, InputEvent, Scene, H, W};
 
-use gothic_me::canvas::{KEY_DOWN, KEY_RIGHT, KEY_UP};
+use gothic_me::canvas::{KEY_DOWN, KEY_FIRE, KEY_RIGHT, KEY_UP};
 use gothic_me::Image;
 
 /// Walk up from this crate to `_originals/` and return the baseline EN v10 JAR.
@@ -85,6 +85,41 @@ fn new_game_walks_live_and_the_world_advances() {
         s0.is_real_frame(),
         "the initial in-world frame is blank/degenerate: {s0:?}"
     );
+
+    // New Game now opens the map-13 OPENING NARRATIVE before the world is
+    // interactive (G-36: the `c.a(2,..)` map-entry trigger fires the scripted
+    // "Xardas!... Xardas!! Help me!!!" conversation under the "Ghost" speaker).
+    // It is a MULTI-LINE scripted dialogue; while it is up the movement keys drive
+    // the dialogue, not the player. Advance through it one line per FIRE edge (the
+    // clock is stepped in case a line arms the 500 ms advance-grace) until the
+    // conversation closes, then the player becomes walkable. Bounded so a stuck
+    // dialogue fails loudly rather than hanging.
+    let mut dismissed = false;
+    for _ in 0..40 {
+        if !host.in_conversation() {
+            dismissed = true;
+            break;
+        }
+        host.advance_clock(1000);
+        host.tick(&[InputEvent::Press(KEY_FIRE)]);
+        host.tick(&[]);
+        host.tick(&[InputEvent::Release(KEY_FIRE)]);
+        host.tick(&[]);
+        assert_eq!(
+            host.game_state(),
+            6,
+            "left the in-world state while advancing the opening narrative"
+        );
+    }
+    assert!(
+        dismissed,
+        "the opening narrative never closed after 40 FIRE edges"
+    );
+    assert!(
+        analyze(host.frame()).is_real_frame(),
+        "the frame after dismissing the opening narrative is blank/degenerate"
+    );
+
     let initial = host.frame().pixels().to_vec();
     let player_x0 = host.player_x();
 

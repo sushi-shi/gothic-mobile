@@ -33,4 +33,5 @@ differing_pixels = 1603
 
 [shots."02-new-game/newgame-opening"]
 layer = "2d"
-verdict = "port-unreachable"
+verdict = "compared"
+differing_pixels = 4369

@@ -295,6 +295,12 @@ pub fn lshl(x: i64, n: i32) -> i64 {
 /// deterministic (a `VirtualClock` in traces and tests).
 pub trait Clock {
     fn current_time_millis(&self) -> i64;
+
+    /// Advance the clock by `delta_millis`. A no-op for a real wall clock (time
+    /// already moves); a deterministic clock (`VirtualClock`) steps its counter.
+    /// Lets a driver/test move time forward through a `&dyn Clock` — the
+    /// transliteration itself never calls this (it only reads `current_time_millis`).
+    fn advance(&self, _delta_millis: i64) {}
 }
 
 /// Production clock: real wall time.
@@ -333,6 +339,9 @@ impl VirtualClock {
 impl Clock for VirtualClock {
     fn current_time_millis(&self) -> i64 {
         self.millis.get()
+    }
+    fn advance(&self, delta_millis: i64) {
+        VirtualClock::advance(self, delta_millis);
     }
 }
 
