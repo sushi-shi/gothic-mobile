@@ -184,7 +184,7 @@ fn first_ingame_frame_paints_the_tile_world() {
     g.canvas.game_state = 6;
     g.shell.hud_overlay_active = true;
     g.shell.current_menu_id = 18;
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.shell.menu_flags = 0;
 
     // Paint the in-world frame through the real entry point (c.f).
@@ -292,7 +292,7 @@ fn simple_render_path_paints_the_player() {
     g.canvas.player_state[11] = 0;
     g.canvas.game_state = 6;
     g.shell.hud_overlay_active = false;
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.shell.menu_flags = 0;
 
     // Paint two frames over identical state: one WITHOUT the player (tiles only)
@@ -359,7 +359,7 @@ fn a_hud_number_renders_its_digits_over_the_world_frame() {
     g.canvas.player_state[11] = 0;
     g.canvas.game_state = 6;
     g.shell.hud_overlay_active = false;
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.shell.menu_flags = 0;
 
     // Simulate the info-plate builder `c.m()`: activate region 11 with the plate

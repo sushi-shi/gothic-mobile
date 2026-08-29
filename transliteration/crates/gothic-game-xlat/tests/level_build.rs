@@ -136,6 +136,15 @@ fn fresh_game() -> Game {
     // long before any map load): the now-real load_flagged_sprites pass
     // (c.a(true,50,75)) walks it during the build.
     g.canvas.sprite_load_flags = vec![0i32; 273];
+    // The quickslot layout (c.R at progress 79, batch 6) reads the 126/150 HUD
+    // sprite regions and font_metrics[1] — resident on the real boot (the atlas
+    // + font build); this harness skips /i, so seed empty stand-ins.
+    g.canvas.sprite_regions = vec![None; 273];
+    g.canvas.sprite_regions[126] = Some(vec![0i16; 7]);
+    g.canvas.sprite_regions[150] = Some(vec![0i16; 7]);
+    if g.canvas.font_metrics.len() < 2 {
+        g.canvas.font_metrics = vec![0i32; 3];
+    }
     g
 }
 
@@ -1543,6 +1552,10 @@ fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
     set_state(&mut g, 1, &VirtualClock::new(0)); // load_master_data (/a)
     init_audio(&mut g);
     init_sprite_atlas(&mut g); // /i
+                               // The quickslot layout (c.R, batch 6) reads font_metrics[1] — the boot's
+                               // build_font_metrics populates it on the real path; this harness has no
+                               // device fonts, so seed a zeroed table.
+    g.canvas.font_metrics = vec![0i32; 3];
     g.canvas.player_state[12] = 1;
     g.canvas.player_state[11] = k as i32;
     configure_map_load(&mut g, k as i32, 10, 20, false);
@@ -1889,7 +1902,7 @@ fn live_b_run_builds_real_terrain_and_the_game_enters() {
     // world-render guard still passes: overlay flag + menu id > 17).
     g.shell.hud_overlay_active = true;
     g.shell.current_menu_id = 18;
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.shell.menu_flags = 0;
 
     let mut frame = Image::create_mutable(240, 320);

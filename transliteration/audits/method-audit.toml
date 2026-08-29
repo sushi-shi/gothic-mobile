@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 176
-semantic_reviewed_body_count = 176
+reviewed_body_count = 224
+semantic_reviewed_body_count = 224
 semantic_reviewed_helper_count = 1
-total_field_count = 282
-semantic_reviewed_field_count = 249
+total_field_count = 322
+semantic_reviewed_field_count = 278
 reviewed_rust_only_count = 0
 
 # ===========================================================================
@@ -276,26 +276,26 @@ java_method = "g"
 java_descriptor = "([II)V"
 java_item = "run_script_action(int[],int)"
 original_code_sha256 = "d2a9bdb604cc55ffe15aacc30b8fa9bb30369739fc446a72314c9569baf26ad0"
-java_ast_sha256 = "c1f1f09914dfdf85365423ad4639e7e57059e2bc2698c1e43bab05d4b65a459e"
+java_ast_sha256 = "cf74c8628910abe8a6efab17c872878a344ae84cc47b82f707afda70902a7789"
 classification = "adapted"
-reason = "The trigger byte-script VM, crosswalked arm by arm against the bytecode's two tableswitches (decode at offset 97, dispatch at 1552). Reviewed the register prologue from the slot cells, the blocked-slot ([0]==2) early return, the end-of-script flag, EVERY operand-decode case's exact byte/short/i24 reads (sign-extended baload; the (short) i2s; the i24's 0xFF0000 | sext16 OR), all ported dispatch arms (waits, the six stack-compare jumps, 26->27 fall-through compare, the five script globals, flag test/set/clear, trigger arm/disarm, dialogue/message/travel/teleport/facing, entity spawn/despawn with their sound tails and the seven story-mask suppressors, the 74->42 fall-through with its doubled off-map reposition, entity move/reposition, reward/debit, quest 80/81, marker 75, sound 73, item ops 67/68/69/70/71/72), the consumed->0 loop tail, and the epilogue that persists ONLY registers [3..6] (the stack pointer deliberately not persisted). This crosswalk surfaced G-4 (opcode 81 decoded short+i24 instead of the bytecode's byte+i24 — a script-PC desync; the unit test had been written to the wrong layout) and G-5 (the dispatch default is a silent one-byte no-op in retail, while the Rust catch-all panicked on every unlisted opcode); both fixed, see docs/CROSSWALK_FINDINGS.md. The four real-but-unported opcodes (52/54/55/66) are one-sided: their canonical-Java bodies are java-side adaptations and the loud script_opcode_boundary arm is the rust-side adaptation. Opcode 76 (the info-overlay close, the ending epilogue) was PORTED in batch 4 once its five member owners landed, retiring its boundary; the ending-shaped chain 73->81->64->76->off-end is gated by ending_shaped_script_runs_to_completion_and_retires."
+reason = "The trigger byte-script VM, crosswalked arm by arm against the bytecode's two tableswitches (decode at offset 97, dispatch at 1552). Reviewed the register prologue from the slot cells, the blocked-slot ([0]==2) early return, the end-of-script flag, EVERY operand-decode case's exact byte/short/i24 reads (sign-extended baload; the (short) i2s; the i24's 0xFF0000 | sext16 OR), all ported dispatch arms (waits, the six stack-compare jumps, 26->27 fall-through compare, the five script globals, flag test/set/clear, trigger arm/disarm, dialogue/message/travel/teleport/facing, entity spawn/despawn with their sound tails and the seven story-mask suppressors, the 74->42 fall-through with its doubled off-map reposition, entity move/reposition, reward/debit, quest 80/81, marker 75, sound 73, item ops 67/68/69/70/71/72), the consumed->0 loop tail, and the epilogue that persists ONLY registers [3..6] (the stack pointer deliberately not persisted). This crosswalk surfaced G-4 (opcode 81 decoded short+i24 instead of the bytecode's byte+i24 — a script-PC desync; the unit test had been written to the wrong layout) and G-5 (the dispatch default is a silent one-byte no-op in retail, while the Rust catch-all panicked on every unlisted opcode); both fixed, see docs/CROSSWALK_FINDINGS.md. The LP-training pair (54/55) are the last one-sided opcodes: their canonical-Java bodies are java-side adaptations and the loud script_opcode_boundary arm is the rust-side adaptation; 52 (the container-menu open) and 66 (GIVE ITEM) ported batch 6 - and the 66 crosswalk surfaced G-25 (the canonical had recovered the collect call as the same-letter direction helper c.c:(I[I)V where the bytecode invokes c.c:(I[I)Z add_inventory_item and pops). Opcode 76 (the info-overlay close, the ending epilogue) was PORTED in batch 4 once its five member owners landed, retiring its boundary; the ending-shaped chain 73->81->64->76->off-end is gated by ending_shaped_script_runs_to_completion_and_retires."
 semantic_status = "crosswalked"
 java_node_count = 3573
-rust_node_counts = [3301, 22, 37, 56, 92, 3]
+rust_node_counts = [3471, 22, 37, 56, 92, 3]
 operation = [
-  { semantic = "the VM skeleton: load the registers from the slot cells, loop while unblocked, detect end-of-script, and persist exactly registers [3..6] back (the stack pointer intentionally re-reads [9] next entry)", java_node_ranges = [[0, 104], [3511, 3572]], rust_node_ranges = [{ target = 0, start = 0, end = 163 }, { target = 0, start = 3194, end = 3300 }] },
+  { semantic = "the VM skeleton: load the registers from the slot cells, loop while unblocked, detect end-of-script, and persist exactly registers [3..6] back (the stack pointer intentionally re-reads [9] next entry)", java_node_ranges = [[0, 104], [3511, 3572]], rust_node_ranges = [{ target = 0, start = 0, end = 163 }, { target = 0, start = 3364, end = 3470 }] },
   { semantic = "the operand decode: every opcode's exact byte (sign-extended), (short)-narrowed two-byte, and 0xFF0000|sext16 three-byte reads, including opcode 54's restart-PC scratch write and opcode 81's byte+i24 layout (G-4)", java_node_ranges = [[105, 1001]], rust_node_ranges = [{ target = 0, start = 164, end = 717 }, { target = 1, start = 0, end = 21 }, { target = 2, start = 0, end = 36 }, { target = 3, start = 0, end = 55 }] },
-  { semantic = "the ported dispatch arms over their one owners: waits/jumps/stack compare, script globals, progress flags, trigger arm/disarm, dialogue/choice/conversation, travel confirm, map teleport, facing, entity spawn/despawn with sound tails, 74->42 fall-through move orders, reposition, move-to-entity, door consume, rewards/debits, quest 80/81, marker 75, sound 73, the item queries/takes, and the info-overlay close 76 (the ending epilogue, ported batch 4)", java_node_ranges = [[1002, 2478], [2561, 2701], [2728, 2937], [3484, 3510]], rust_node_ranges = [{ target = 0, start = 718, end = 3186 }, { target = 4, start = 0, end = 91 }] },
+  { semantic = "the ported dispatch arms over their one owners: waits/jumps/stack compare, script globals, progress flags, trigger arm/disarm, dialogue/choice/conversation, travel confirm, map teleport, facing, entity spawn/despawn with sound tails, 74->42 fall-through move orders, reposition, move-to-entity, door consume, rewards/debits, quest 80/81, marker 75, sound 73, the item queries/takes, and the info-overlay close 76 (the ending epilogue, ported batch 4)", java_node_ranges = [[1002, 2478], [2561, 2701], [2728, 2937], [3484, 3510]], rust_node_ranges = [{ target = 0, start = 718, end = 3189 }, { target = 4, start = 0, end = 91 }] },
+  { semantic = "opcode 66 GIVE ITEM (batch 6, G-25): resolve_instance -> the inventory_has_room gate; with room clear the HIDDEN 0x10000 bit and run the add_inventory_item intake (c.c:(I[I)Z, result popped - NOT the same-letter direction helper c.c:(I[I)V the decompilers conflate); full shows the 227/230 box and place_entity drops it at the player tile. Gated by interpreter_opcode_66_gives_the_item_into_the_one_inventory_owner", java_node_ranges = [[2479, 2560]], rust_node_ranges = [{ target = 0, start = 3219, end = 3356 }] },
+  { semantic = "opcode 52 PARTY/CONTAINER MENU OPEN (batch 6): container_tab from first_occupied_q_slot, the info-line clear, set_menu_state(21), the overlay flag - the case-7 shop-open shape", java_node_ranges = [[2702, 2727]], rust_node_ranges = [{ target = 0, start = 3190, end = 3218 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[2479, 2560]], reason = "opcode 66 (GIVE-ITEM commit): recovered in canonical Java; the Rust keeps it a recorded boundary until the marker-direction c.c:(I[I)V subsystem is ported." },
-  { side = "java", java_node_ranges = [[2702, 2727]], reason = "opcode 52 (party/info menu open, HG.G + menu state 21): recovered in canonical Java; unported menu subsystem, a recorded Rust boundary." },
   { side = "java", java_node_ranges = [[2938, 3152]], reason = "opcode 55 (LP-training commit): recovered in canonical Java; the training subsystem is a recorded Rust boundary." },
   { side = "java", java_node_ranges = [[3153, 3483]], reason = "opcode 54 (LP-training menu build): recovered in canonical Java; the training subsystem is a recorded Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 3187, end = 3193 }, { target = 5, start = 0, end = 2 }], reason = "the loud boundary arm for exactly the four real-but-unported opcodes (52/54/55/66) plus the explicit `_ => {}` rendering of the original dispatch tableswitch default (retail's silent one-byte no-op, G-5); Java needs no node for an absent default." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 3357, end = 3363 }, { target = 5, start = 0, end = 2 }], reason = "the loud boundary arm for the LP-training pair (54/55, the last unported opcodes - 52/66 ported batch 6) plus the explicit `_ => {}` rendering of the original dispatch tableswitch default (retail's silent one-byte no-op, G-5); Java needs no node for an absent default." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_script_action", ast_sha256 = "e3abc4dd3feb5dcb847b55583978d15b7e4b5d7f3444e6e1398bf94bbbca2f8d" },
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_script_action", ast_sha256 = "af77ddc733be8ce06e5fba4f0eaa1fb7a3b53e08daa393d844ad40cadf73a191" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_byte", ast_sha256 = "b65d5d8f968399c0851683ee6df6eed41b7e5a0f6c82a1c47c2b03ac9fdc0f2f" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_short", ast_sha256 = "13008f7aa334556d832c74c18c87131c002ee03015427a740c288fccf60341ac" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:script_rd_i24", ast_sha256 = "6bd4209dd13c43f0fc8ef0eb5c5eef041b65688b5cd7de2a4f3c04efccaedbfa" },
@@ -314,9 +314,9 @@ java_method = "c"
 java_descriptor = "(II)V"
 java_item = "build_level(int,int)"
 original_code_sha256 = "e68877438f5c06d0b9192bacada8050a32997b9bd5b8285e62cfe766e47114fc"
-java_ast_sha256 = "a4ff703e8945e733564947c389e2a38f03b7fc3b942452429990d9493faffd08"
+java_ast_sha256 = "8a35ee7222c0474c7fc4054424bcb68564da1e8cd3e5ac56b44d20e4ea1e7fee"
 classification = "adapted"
-reason = "The level-build driver, reviewed call for call against the bytecode: the progress-percent stores (including the doubled 50/75 stores and the dead re-store of the switch operand, both kept in the canonical Java), the conditional render-grid allocation with every third cell's low short preset to -1 (exact & 0xFFFF0000 then | 0xFFFF pair), the c.V/c.K/c.n/c.T/c.j terrain builders, a.f/a.o entity build, the spawn/NPC/render/sim tail in exact order, the whole-grid occupancy staging over the ARRAY dims (b[0].length*2 x b.length*2, not a.r/a.F), the region-music switch on the level origin's high short (3|5->4, 4|6->5, 7->6, else 3), the Q=-1 and paused=false tail stores, and System.gc. The Rust splits the tail into finish_build_level (the seam call carries n2/n3); the still-collapsed builder callees (a.l, c.a(ZII), c.m/R/v/q, c.ad, a.b()V, a.p) are separate bodies — their CALLS are paired here, their bodies are documented no-op collapses pending their subsystems. This crosswalk surfaced G-6 (the ONE c.Q:I split into hud_action_id + pending_teleport, an R4 violation — merged) and G-7 (the c.r() step collapsed to a no-op while compute_conversation_region sat ported but orphaned — wired); System.gc is the documented D7 no-op."
+reason = "The level-build driver, reviewed call for call against the bytecode: the progress-percent stores (including the doubled 50/75 stores and the dead re-store of the switch operand, both kept in the canonical Java), the conditional render-grid allocation with every third cell's low short preset to -1 (exact & 0xFFFF0000 then | 0xFFFF pair), the c.V/c.K/c.n/c.T/c.j terrain builders, a.f/a.o entity build, the spawn/NPC/render/sim tail in exact order, the whole-grid occupancy staging over the ARRAY dims (b[0].length*2 x b.length*2, not a.r/a.F), the region-music switch on the level origin's high short (3|5->4, 4|6->5, 7->6, else 3), the Q=-1 and paused=false tail stores, and System.gc. The Rust splits the tail into finish_build_level (the seam call carries n2/n3); the still-collapsed builder callees (a.l, c.a(ZII), c.m/v/q, c.ad, a.b()V, a.p) are separate bodies (c.R and c.q graduated batch 6: init_quickslot_layout nee build_projectiles, init_target_plate_layout nee build_scripts) — their CALLS are paired here, their bodies are documented no-op collapses pending their subsystems. This crosswalk surfaced G-6 (the ONE c.Q:I split into hud_action_id + pending_teleport, an R4 violation — merged) and G-7 (the c.r() step collapsed to a no-op while compute_conversation_region sat ported but orphaned — wired); System.gc is the documented D7 no-op."
 semantic_status = "crosswalked"
 java_node_count = 304
 rust_node_counts = [120, 220, 6, 3]
@@ -327,7 +327,7 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_level", ast_sha256 = "e69545c507f645112282380271097538b457ee459dd319aa04183bdc9ca0ad3b" },
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "356855a8a45fc5e9e5fc71c44fbda6dd593500013e643c9ee834d6d6d6694f5d" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "749d9a1528949582b12e022210a12af511872be409c63803e17d1096fae65a28" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
@@ -928,41 +928,49 @@ java_method = "Y"
 java_descriptor = "()V"
 java_item = "process_input_actions()"
 original_code_sha256 = "ea83c2eaefb4c16c8f61871fb4da44a1170140f01cf121dd0bbb5beb525528f6"
-java_ast_sha256 = "3fd75b319044394f4063b2780c0e4ee05493e291765c0249abc987773f14ba44"
+java_ast_sha256 = "9c04d12bc41a57df68cfa05b15e8df10b1e55a1e97d72051734a24f9d20d5fe4"
 classification = "adapted"
-reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleport and interact guards, the complete movement-intent mapping, the a(95) map-overlay open), and process_key_edges at the end. The five still-unported menu screens (21/24/23/25), the a(50)/a(45)/a(65) deep arms, the three modal handler calls, and the a(95) c.f() call are one-sided: canonical-Java adaptations against the loud input_boundary! macros (now visible nodes, G-12). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/check_cheat_code — a structural split, each fully paired. Verified clean — no new divergence; noted: the a(45)/a(65) teleport arms' callees are all ported now, so those boundaries are retire-able."
+reason = "The per-tick input controller, crosswalked whole against the bytecode: the pause toggle with its arming guard and the enter/resume calls, the paused cheat accumulation ((e << 4) + button, long-wrapping) with the check-and-reset, the exact modal-lock else-if chain (message box, conversation, quick/info/map each gated on !scripted_input_lock with the locked fall-through preserved), the HUD-menu arm (directional nav keyed on the row kind 106/107, the FULLY ported inventory screen 19 with its category wraparound, the resolve-selected preamble and the USE/EQUIP/EXAMINE/DROP gates, the 80/65/85 activation/back with the per-menu overrides, the 109 shortcut), the world case-6 arm (the a(45)/a(65) quest-marker teleports run the load task synchronously - D6; the movement-intent mapping is factored into move_intent_mapping, ONE fn for the bytecode's fall-through-shared block, called from the no-fire arm and after the interaction switch; the a(95) map-overlay open + c.f()), the FULLY ported a(65) interaction switch (pick / talk with the D36 dialogue_from_world_e world-talk stamp and the null-slot start_conversation / door-lock with the key-scan and door_mask round-trip / shop with the first-stocked-tab pick, then the shared edge reset), and process_key_edges at the end. The batch-6 quest recovery ports the menu-23 stats and menu-25 quest-tab paging arms (the tab field is quest_tab, nee the mislabeled settings_page_h). The batch-6 shop-loop port lands the menu-21 container/shop arm (rows + tab cycles) and the menu-24 back-out arm. The batch-6 N-3 resolution ports all THREE modal handlers (lockpick c.B / quickslot assign c.y / quickslot use c.ae) and the door sub-arm now opens the lockpick live (open_lockpick + the STALE-on-0-picks J read) - the controller carries NO remaining input_boundary! macros; the switch's absent default renders as an explicit `_ => {}` (the G-5 pattern). The Rust extracts the arms into menu_input_arm/inventory_input_arm/resolve_selected_item/world_case6_input/move_intent_mapping/check_cheat_code — a structural split, each fully paired. The talk arm folds the four duplicated masked col-27 facing writes into one computed write; the switch port surfaced G-24 in add_inventory_item (see that entry)."
 semantic_status = "crosswalked"
 java_node_count = 2228
-rust_node_counts = [247, 306, 385, 73, 257, 2]
+rust_node_counts = [279, 743, 385, 73, 1403, 2, 200]
 operation = [
-  { semantic = "the rust-ported controller: pause toggle + cheat accumulation, the modal-lock routing chain, the menu nav/inventory/activation arms, the world guards + movement mapping + map-overlay open, and the final edge fold", java_node_ranges = [[0, 98], [102, 108], [112, 118], [122, 581], [892, 1004], [1021, 1037], [1100, 1103], [2085, 2220], [2224, 2227]], rust_node_ranges = [
-      { target = 0, start = 0, end = 153 }, { target = 0, start = 155, end = 166 }, { target = 0, start = 168, end = 170 }, { target = 0, start = 172, end = 174 }, { target = 0, start = 176, end = 246 },
-      { target = 1, start = 0, end = 128 }, { target = 1, start = 130, end = 138 }, { target = 1, start = 140, end = 148 }, { target = 1, start = 150, end = 158 }, { target = 1, start = 160, end = 305 },
+  { semantic = "the rust-ported controller: pause toggle + cheat accumulation, the modal-lock routing chain, the menu nav/inventory/activation arms, the world case-6 guards, and the final edge fold", java_node_ranges = [[0, 98], [102, 108], [112, 118], [122, 581], [778, 1004], [1021, 1037], [1100, 1103], [2224, 2227]], rust_node_ranges = [
+      { target = 0, start = 0, end = 153 }, { target = 0, start = 173, end = 181 }, { target = 0, start = 200, end = 201 }, { target = 0, start = 209, end = 278 },
+      { target = 1, start = 0, end = 128 }, { target = 1, start = 375, end = 382 }, { target = 1, start = 422, end = 428 }, { target = 1, start = 429, end = 511 }, { target = 1, start = 512, end = 516 }, { target = 1, start = 517, end = 597 }, { target = 1, start = 598, end = 742 },
       { target = 2, start = 0, end = 384 }, { target = 3, start = 0, end = 72 },
-      { target = 4, start = 0, end = 8 }, { target = 4, start = 38, end = 240 },
+      { target = 4, start = 0, end = 8 },
       { target = 5, start = 0, end = 1 } ] },
+  { semantic = "the a(50) in-game menu-14 open (batch 6): clear info_lines, set_menu_state(14), the overlay flag", java_node_ranges = [[1005, 1020]], rust_node_ranges = [{ target = 0, start = 154, end = 172 }] },
+  { semantic = "the quickslot ASSIGN overlay route (batch 6, N-3): the c.y handler call", java_node_ranges = [[109, 111]], rust_node_ranges = [{ target = 0, start = 182, end = 190 }] },
+  { semantic = "the quickslot USE overlay route (batch 6, N-3): the c.ae handler call", java_node_ranges = [[119, 121]], rust_node_ranges = [{ target = 0, start = 191, end = 199 }] },
+  { semantic = "the LOCKPICK modal route (batch 6): the c.B handler call", java_node_ranges = [[99, 101]], rust_node_ranges = [{ target = 0, start = 202, end = 208 }] },
+  { semantic = "the door lockpick sub-arm (batch 6): open_lockpick on the target, and the lockpick_start_count == 0 fail-sound 31 (the STALE-on-0-picks retail read, bytecode getstatic J:I)", java_node_ranges = [[1814, 1834]], rust_node_ranges = [{ target = 4, start = 990, end = 1014 }] },
+  { semantic = "the a(45) arms (batch 6): the quest-marker teleport (trigger 10, the configured load task run synchronously - the D6 thread collapse) or the in-game menu 18", java_node_ranges = [[1038, 1099]], rust_node_ranges = [{ target = 4, start = 9, end = 97 }] },
+  { semantic = "the a(65)-fire teleport twin (batch 6)", java_node_ranges = [[1104, 1136]], rust_node_ranges = [{ target = 4, start = 112, end = 166 }] },
+  { semantic = "the movement-intent mapping, shared by the no-fire arm and the post-switch fall-through (the bytecode reaches ONE mapping block by fall-through; the Rust factors it into move_intent_mapping with two call sites - a recorded structural split)", java_node_ranges = [[2084, 2220]], rust_node_ranges = [{ target = 4, start = 98, end = 111 }, { target = 4, start = 1398, end = 1402 }, { target = 6, start = 0, end = 194 }] },
+  { semantic = "the a(95) map-overlay open + build_quickslot_name (batch 6)", java_node_ranges = [[2221, 2223]], rust_node_ranges = [{ target = 6, start = 195, end = 199 }] },
+  { semantic = "the a(65) interaction guard + switch head (batch 6): pick_object_kind >= 0 && combat_target == -1 over the kind selector", java_node_ranges = [[1137, 1149]], rust_node_ranges = [{ target = 4, start = 167, end = 189 }] },
+  { semantic = "case 0 PICK UP (batch 6): pick_up_object, the probe-identity reset, and the re-probe under the player", java_node_ranges = [[1150, 1187]], rust_node_ranges = [{ target = 4, start = 190, end = 256 }] },
+  { semantic = "case 1 TALK (batch 6): face the NPC by relative position (the four duplicated masked col-27 write pairs fold to one write of the computed facing), the type-9 trigger override, the def-13 line-pool/speaker pick with the 149-descriptor speaker override, the D36 dialogue_from_world_e stamp, and the null-slot start_conversation", java_node_ranges = [[1188, 1537]], rust_node_ranges = [{ target = 4, start = 257, end = 620 }] },
+  { semantic = "cases 3-6 DOOR/LOCK (batch 6): door_mask_read, the bit/key_item/pick_item unpack from col 8, the key-scan over inventory[5] vs def_c col 4 with the open tail (trigger 12, anim dirty, the type-5 hide+occupancy+world_flag_n, sound 9), the key-fail sound-31 + trigger, the first-try arming (bit+1, trigger, sound 31), the free-open tail, door_mask_write, and the re-probe", java_node_ranges = [[1538, 1813], [1835, 2003]], rust_node_ranges = [{ target = 4, start = 621, end = 989 }, { target = 4, start = 1015, end = 1266 }] },
+  { semantic = "case 7 SHOP/TRADE (batch 6): the type-12/8 trigger override, the live-creature (col3 0x20, col13 bit-2 clear) first-stocked-tab pick via first_occupied_q_slot else tab 0, and the menu-21 open", java_node_ranges = [[2004, 2077]], rust_node_ranges = [{ target = 4, start = 1267, end = 1385 }] },
+  { semantic = "the post-switch edge reset (batch 6): reset_key_release_state + clear_action_state", java_node_ranges = [[2078, 2083]], rust_node_ranges = [{ target = 4, start = 1388, end = 1397 }] },
+  { semantic = "the menu-21 container/shop arm (batch 6): the 112 EXAMINE and 113 TAKE/BUY row handlers (resolve the row's masked entity into info_subject_item, stamp shop_row_B = j - 1, dispatch menu_action 27/19) under test_context(6), and the screen_tabs_visible LEFT/RIGHT tab cycles (a.d()/a.g()) with the selection reset + rebuild", java_node_ranges = [[582, 742]], rust_node_ranges = [{ target = 1, start = 129, end = 374 }] },
+  { semantic = "the menu-24 detail-screen arm (batch 6): the 112 soft action backs out one screen via menu_action(6), twice when the pop lands on the value-box screen 20", java_node_ranges = [[743, 777]], rust_node_ranges = [{ target = 1, start = 383, end = 421 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[99, 101]], reason = "the quick-item modal handler call (c.B) — a recorded Rust boundary until that screen is ported." },
-  { side = "java", java_node_ranges = [[109, 111]], reason = "the info/stats overlay handler call (c.y) — a recorded Rust boundary." },
-  { side = "java", java_node_ranges = [[119, 121]], reason = "the map/quest overlay handler call (c.ae) — a recorded Rust boundary." },
-  { side = "java", java_node_ranges = [[582, 742]], reason = "the menu-21 container/shop arm (examine/take + the tab cycle) — a recorded Rust boundary." },
-  { side = "java", java_node_ranges = [[743, 777]], reason = "the menu-24 detail-screen arm — a recorded Rust boundary." },
-  { side = "java", java_node_ranges = [[778, 834]], reason = "the menu-23 stats paging arm — a recorded Rust boundary." },
-  { side = "java", java_node_ranges = [[835, 891]], reason = "the menu-25 settings paging arm — a recorded Rust boundary." },
-  { side = "java", java_node_ranges = [[1005, 1020]], reason = "the a(50) in-game menu open (menu 14) — a recorded Rust boundary; every callee is now ported, retire-able." },
-  { side = "java", java_node_ranges = [[1038, 1099]], reason = "the a(45) arm bodies (quest-marker teleport / in-game menu 18 open) — recorded Rust boundaries; every callee is now ported, retire-able." },
-  { side = "java", java_node_ranges = [[1104, 2084]], reason = "the a(65) fire arm: the quest-marker teleport and the deep pick/talk/door/shop interaction switch — recorded Rust boundaries (the f148b interaction subsystem)." },
-  { side = "java", java_node_ranges = [[2221, 2223]], reason = "the a(95) build_quickslot_name (c.f) call — the Rust sets the overlay flag then hits the boundary." },
-  { side = "rust", rust_nodes = ["0:154", "0:167", "0:171", "0:175", "1:129", "1:139", "1:149", "1:159", "4:241"], rust_node_ranges = [{ target = 4, start = 9, end = 37 }, { target = 4, start = 242, end = 256 }], reason = "the loud input_boundary! macros (and, in world_case6_input, their guard scaffolding) that render every unported arm as a precise panic — visible as nodes since G-12." },
+
+  { side = "rust", rust_node_ranges = [{ target = 4, start = 1386, end = 1387 }], reason = "the explicit `_ => {}` rendering of the interaction switch's absent default (kind 2 and out-of-range kinds fall through in the bytecode); Java needs no node for an absent default (the G-5 pattern)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_input_actions", ast_sha256 = "2a299d7e4de22798cc873edd604e722c7f0b7636bcd68397447fab1f147fd014" },
-  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:menu_input_arm", ast_sha256 = "7c78dc28b4731f30b35408382472e22a0eb3d8a2a44815d8c0e654b2fa01863a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_input_actions", ast_sha256 = "60fb1296fc292dab8ab160c9749a3f70295eac1e95a79881fc96e1c3108751a5" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:menu_input_arm", ast_sha256 = "5439f5ccfbe8951fe8871d6d68abf844e05a0452db5a84f6ea3825db152bfe91" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:inventory_input_arm", ast_sha256 = "20e5b48f38b91072d0c5eccdb24c8f85b96988cff658350faf4b9d011010a6ed" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:resolve_selected_item", ast_sha256 = "a4773f361f0cc62c66eaf4fc1054171674d344341b5196fece4544d1a14c60c6" },
-  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:world_case6_input", ast_sha256 = "8600f5a10e5cbbf6c01d87f4d61926b471c932c2b956ee97f9d7161bf19d5734" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:world_case6_input", ast_sha256 = "17f62137368f7b479e5cf61bf5e6b56cf149b66d6a6de7ff8d6542c340ff9bb5" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "25229d97179e4e3d59a9f594a246209c625ab912592d0979c7a853bd08281cab" },
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:move_intent_mapping", ast_sha256 = "52a0aa7834b6fa60c9a875dbdc92947349493fe802ef41e2461c41ac011dc3ab" },
 ]
 [[body]]
 java_class = "GameCanvas"
@@ -1239,28 +1247,22 @@ java_class = "GameShell"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameShell"
 naming = "exact"
-java_count = 85
-rust_count = 86
-java_inventory_sha256 = "acf3e50e1ada36da290a059ceda031f7b4cf875f2a2f762f240b43474b043467"
-rust_inventory_sha256 = "089843ee47839cb872047988f7110bce3779b4f731d05c29c0e94fcc5468af5f"
-reason = "79 of the 85 canonical GameShell statics map name-for-name to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu recovery moved the whole menu model home - the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, the row2/row3 action-override sextet - and the paint recovery added the four paint cursors' remaining homes (paint_row_emitted, paint_last_drawn_row) plus the info_values/info_value_cursor detail columns. The six java-unpaired members are the singleton/canvas handles (R4 collapse), the three not-yet-ported menu scalars (menu_slot_G/settings_page_h/shop_row_B), and quest_detail_row (menu_action case 28 recovered; the quest screens are Rust boundaries). The 7 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), color_table_count, and the info detail home whose canonical Java is still pending. Every observed type conversion is enumerated; both complete inventories are hash-locked."
-rename = { ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types" }
+java_count = 88
+rust_count = 91
+java_inventory_sha256 = "6fa7bef38ea1eb60fc08ef0e3e393d4ec9da5cf605bbb22da986a736a84a5749"
+rust_inventory_sha256 = "da10e6baadd45f831292b1b97f4db000d1ff0f0b0eb7307799a2e306a1c9fdbd"
+reason = "82 of the 88 canonical GameShell statics map name-for-name (the batch-6 HG.<clinit> recovery lands TEXT_BREAK_CHARS - a sixth SCREAMING_CASE rename - plus rng, seeded from wall time in production and deterministically in tests, and color_table_count) to the sole Rust GameShell owner (five locked renames: the ticker started-flag and the four SCREAMING_CASE constant tables). The batch-3 menu recovery moved the whole menu model home - the menus table, the screen back-stack (Java Integer Stack -> Vec<i32>, boxing erased), the row model (labels/list content/row count/option count/context flags with their reviewed nullable overrides), the promo URL (nullable), the scroll baseline and layout rectangle, the row2/row3 action-override sextet - and the paint recovery added the four paint cursors' remaining homes (paint_row_emitted, paint_last_drawn_row) plus the info_values/info_value_cursor detail columns. The four java-unpaired members are the singleton/canvas handles (R4 collapse; hint_flag_h was the G-26 ghost second declaration of c.h:Z = quickslot_use_open, deleted); shop_row_B joins the pairs as the locked rename shop_row_b with the batch-6 shop-loop port (the menu-21 row handlers stamp it); container_tab (nee the placeholder menu_slot_G) gains its Rust home with the menu-21 recovery; the batch-6 quest recovery gives quest_tab (nee the mislabeled settings_page_h) and quest_detail_row their Rust homes, and quest_detail_row (menu_action case 28 recovered; the quest screens are Rust boundaries). The 7 Rust-only fields are the host/runtime surface (resources, rms, media, rng, system_locale), color_table_count, and the info detail home whose canonical Java is still pending. Every observed type conversion is enumerated; both complete inventories are hash-locked."
+rename = { shop_row_B = "shop_row_b", ticker_thread = "ticker_thread_started", LANGUAGE_TABLE_NAMES = "language_table_names", LANGUAGE_TABLE_LOAD_POLICY = "language_table_load_policy", AUDIO_EXTENSIONS = "audio_extensions", AUDIO_MIME_TYPES = "audio_mime_types", TEXT_BREAK_CHARS = "text_break_chars" }
 java_unpaired = [
   "canvas",
   "instance",
-  "menu_slot_G",
-  "quest_detail_row",
-  "settings_page_h",
-  "shop_row_B",
 ]
 rust_only = [
-  "color_table_count",
   "media",
+  "midlet_version",
   "resources",
   "rms",
-  "rng",
   "system_locale",
-  "text_break_chars",
 ]
 type_override = { info_title = "Option<String>", language_strings = "Vec<Option<Vec<Option<String>>>>", lng_decode_buffer = "Option<Vec<i8>>", menu_context_flags = "Option<Vec<i8>>", menu_item_strings = "Option<Vec<Option<String>>>", promo_url = "Option<String>", sound_channels = "Vec<Vec<i32>>", sound_resume_id = "Vec<i32>" }
 type_map = [
@@ -1280,6 +1282,8 @@ type_map = [
   { java = "int", rust = "i32" },
   { java = "int[]", rust = "Option<Vec<i32>>" },
   { java = "int[][]", rust = "Option<Vec<Vec<i32>>>" },
+  { java = "char[]", rust = "Vec<u16>" },
+  { java = "java.util.Random", rust = "JavaRandom" },
   { java = "java.util.Stack", rust = "Vec<i32>" },
   { java = "java.util.Vector", rust = "Vec<String>" },
   { java = "long", rust = "i64" },
@@ -1374,22 +1378,20 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 156
-rust_count = 162
-java_inventory_sha256 = "3b67c9e5b4937ac216fef6d79bf05a667fe14d739ecf2d731b14f1ff2bc5b041"
-rust_inventory_sha256 = "24b6a537ac6eca29a590d4826df8ef89c2ba3a32003ebbcc817edb6229572f9d"
-reason = "131 of the 156 canonical GameCanvas statics map name-for-name (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
+java_count = 175
+rust_count = 182
+java_inventory_sha256 = "846e3e66d62b597d01594d7d927f0bb096689af4a23fcb67cce051fd536f6d3a"
+rust_inventory_sha256 = "322eccc9a6fe99cd8d94d4d5b95366ee1c74a40f84b65318ff4763e957201ca3"
+reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table" }
 java_unpaired = [
   "action_row_count_al",
   "boot_menu_at",
-  "dialogue_from_world_e",
   "dist_scratch_q",
   "dist_scratch_v",
   "dist_scratch_y",
-  "hint_flag_h",
-  "interact_result_j",
   "load_task",
+  "loop_thread",
   "los_scratch_e",
   "projection_scratch_e",
   "shell",
@@ -1433,13 +1435,14 @@ rust_only = [
   "message_box_top",
   "models",
   "probe_scan_priority",
-  "quickslot_info_text",
   "tile_buffer",
   "tile_buffer_gfx",
   "tooltip_text",
 ]
+type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>", target_plate_text = "Option<String>" }
 type_map = [
   { java = "DataInputStream", rust = "Option<ByteSource>" },
+  { java = "short", rust = "i16" },
   { java = "Image", rust = "Option<Unmodeled>" },
   { java = "Image[][]", rust = "Vec<Option<Vec<Option<gothic_me::Image>>>>" },
   { java = "String", rust = "String" },
@@ -1587,17 +1590,33 @@ java_class = "World"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "World"
 naming = "exact"
-java_count = 28
+java_count = 46
 rust_count = 32
-java_inventory_sha256 = "54e67381b06b9a576b7e0bf56034f15a217a4e7ae341bc0a503b63e40235f1b4"
+java_inventory_sha256 = "68bea28e00153cc0b9fa1b0545bc19f832ce0053927d17edc8aa7d9cd3446163"
 rust_inventory_sha256 = "a744acbfe2ed5ff82b3f5a8e38b4c40f35ce0ccc85828c85aed04beb9daeaef3"
-reason = "26 of the 28 canonical World statics map to the sole Rust owners (placement_item_count joins from the item-parser recovery) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
+reason = "27 of the 46 canonical World statics map to the sole Rust owners (the batch-6 a.<clinit> recovery declares the twelve remaining shared geometry scratch vectors - Rust call-scoped locals, D6, like the dist scratch - the four recovered autotile/model data literals and the model page cache, all java-unpaired: the autotile grid and the composed-model page arena are the recorded D28 render-cache collapse) (placement_item_count joins from the item-parser recovery) (the batch-6 door-lock recovery declares departed_level - the a.d:I area-less door-mask fallback slot, out of rust_only into the exact-name pairs) (the batch-5 loader recovery names map_category and the seven placement tallies out of rust_only into the exact-name pairs) (the five locked renames from N-1 plus the three movement scratch aliases scratch_p/b/d -> the Rust jadx-derived scratch_f62p/f61b/f63d names). The movement-core recovery moved the seven shared collision scratch statics home - preserved as FIELDS on both sides (R4: axis_move reads the STALE scratch_p for scratch_h, so the aliasing is behavior); the [i32; N] fixed arrays are the reviewed representation of the never-null scratch int[]s. The two java-unpaired members are the spatial-grid helper surfaces whose Rust homes are structural (entity refs), kept visible. Both complete inventories are hash-locked."
 rename = { level_origin_id = "level_origin", tile_cell_width = "tile_w", tile_cell_height = "tile_h", tile_grid_height = "dim1", tile_grid_width = "dim0", scratch_p = "scratch_f62p", scratch_b = "scratch_f61b", scratch_d = "scratch_f63d" }
 java_unpaired = [
   "animated_page_column_b",
+  "autotile_corner_map",
+  "autotile_neighbor_map",
+  "autotile_variants",
+  "model_page_cache",
+  "model_page_counts",
+  "scratch_a",
+  "scratch_c",
+  "scratch_f",
+  "scratch_g",
+  "scratch_k",
+  "scratch_l",
+  "scratch_n",
+  "scratch_q",
+  "scratch_r",
+  "scratch_t",
+  "scratch_u",
+  "scratch_v",
 ]
 rust_only = [
-  "departed_level",
   "gen_h",
   "gen_w",
   "scratch_e",
@@ -1844,22 +1863,19 @@ java_method = "d"
 java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
 java_item = "render_world(Graphics)"
 original_code_sha256 = "b3f3aa4252d1ae54574fe5552991c0dac892cfc9c2beab5005b10ef05681e2ad"
-java_ast_sha256 = "293d98200649ea3b0ac201ac9b6bedfb51ad6878f07deebbd36969302564d029"
+java_ast_sha256 = "592cc5122683068610e8208180857339f89eed640a05d589a12e73c8861f828d"
 classification = "adapted"
-reason = "Reviewed the jadx-exact guard (menu id > 17 under the overlay, no conversation, menu_flags 0 - the extracted fn:world_render_guard), the viewport cull with its Java-truncating divisions and the 6/7-tile widening, the full-screen clip, the base-tile blit call, the spatial-grid walk that resets each occupant z-link (col-1 high half) and threads it onto the main or elevated (0x1000 with col 6 != 0) depth list via zsort_try_insert with the per-row hints, the behind pass, the main pass interleaved with each row elevated-tile chains (the <= (row+1)*4096 depth threshold and the bits-12..14 / 28..30 chain walk), the two tails, and the no-menu HUD tail in exact order. fn:link_next is the (short) high-half z-link reader the passes share. One-sided: the quick-item overlay call vs its loud paint_boundary macro."
+reason = "Reviewed the jadx-exact guard (menu id > 17 under the overlay, no conversation, menu_flags 0 - the extracted fn:world_render_guard), the viewport cull with its Java-truncating divisions and the 6/7-tile widening, the full-screen clip, the base-tile blit call, the spatial-grid walk that resets each occupant z-link (col-1 high half) and threads it onto the main or elevated (0x1000 with col 6 != 0) depth list via zsort_try_insert with the per-row hints, the behind pass, the main pass interleaved with each row elevated-tile chains (the <= (row+1)*4096 depth threshold and the bits-12..14 / 28..30 chain walk), the two tails, and the no-menu HUD tail in exact order. fn:link_next is the (short) high-half z-link reader the passes share. The lockpick overlay route ported batch 6 (paint_lockpick_overlay, nee the N-3 quick-item mislabel) - the render tail carries no remaining boundary."
 semantic_status = "crosswalked"
 java_node_count = 724
-rust_node_counts = [893, 33, 28, 3]
+rust_node_counts = [898, 33, 28, 3]
 operation = [
-  { semantic = "the guarded depth-sorted world render: cull, base blit, spatial-grid threading onto the two depth lists, the three passes with the elevated-tile interleave, and the no-menu HUD tail", java_node_ranges = [[0, 702], [708, 723]], rust_node_ranges = [{ target = 0, start = 0, end = 864 }, { target = 0, start = 866, end = 892 }, { target = 1, start = 0, end = 32 }, { target = 2, start = 0, end = 27 }, { target = 3, start = 0, end = 2 }] },
-]
-adaptation = [
-  { side = "java", java_node_ranges = [[703, 707]], reason = "the quick-item overlay paint call (c.b(graphics)): unported, dormant on the common in-world frame." },
-  { side = "rust", rust_nodes = ["0:865"], reason = "the loud paint_boundary macro rendering that unported overlay arm." },
+  { semantic = "the guarded depth-sorted world render: cull, base blit, spatial-grid threading onto the two depth lists, the three passes with the elevated-tile interleave, and the no-menu HUD tail", java_node_ranges = [[0, 702], [708, 723]], rust_node_ranges = [{ target = 0, start = 0, end = 864 }, { target = 0, start = 872, end = 897 }, { target = 1, start = 0, end = 32 }, { target = 2, start = 0, end = 27 }, { target = 3, start = 0, end = 2 }] },
+  { semantic = "the lockpick overlay paint route (batch 6): the c.b(graphics) call under lockpick_open", java_node_ranges = [[703, 707]], rust_node_ranges = [{ target = 0, start = 865, end = 871 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_world", ast_sha256 = "f723a2c34b929ce11494733628d4b4951cd502914f696226985142f6465792a7" },
-  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:world_render_guard", ast_sha256 = "2e2a1417429795531030372a6b6b036af18acc2335afec738233fc50808eb993" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_world", ast_sha256 = "e80e9d3d49b8cb11336b0f68c791d5967d88f8456fb2adcbb42bcdfef0917e4f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:world_render_guard", ast_sha256 = "cd013898225a617834bf3db0459afda8261cdcb90043807a1c7f8c2639478955" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:link_next", ast_sha256 = "0c8aa2e72fdcb0bddc9990e400b1766e53ea3202adbf6b5b36a1228f44c836fe" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
@@ -2138,24 +2154,23 @@ java_item = "select_menu_row()"
 original_code_sha256 = "40aabb9bc74c0452334b348fa856e6f3196624b813eaa5ad0c480b96fc5b18d4"
 java_ast_sha256 = "cd6670af025edffd5cd7e67a61352124be14d3845ead411813af55083e7ebec2"
 classification = "adapted"
-reason = "Reviewed against the bytecode's tableswitch (100..109): 100/107 push (menu, selection) and enter the submenu, 101/105/106/109 dispatch menu_action, 102 is the settings-radio body, and 103/104/108 share the default's fall-to-return. The Java guard scopes the body inside if (j >= 0 && j < total); the Rust inverts it into an early return - the same branch table. The screen stack holds Java Integer boxes; the Rust Vec<i32> erases the boxing (the reviewed representation). The Rust menu_action call threads the Clock capability - the Java reads the ambient clock inside the callee. The 102 arm is recovered in canonical Java (ordinal of the activated 102 row by counting 102-rows through the selection with <=; clear every flag in the row's group; set this row's flag; apply_context_choice(field1, 1)) and stays a loud Rust boundary until the settings screen is ported."
+reason = "Reviewed against the bytecode's tableswitch (100..109): 100/107 push (menu, selection) and enter the submenu, 101/105/106/109 dispatch menu_action, 102 is the settings-radio body (PORTED batch 6: the ordinal of the activated 102 row counted through the selection with <=, the group-wide flag clear over menu_context_flags, this row's flag set, and apply_context_choice(field1, 1)), and 103/104/108 share the default's fall-to-return. The Java guard scopes the body inside if (j >= 0 && j < total); the Rust inverts it into an early return - the same branch table. The screen stack holds Java Integer boxes; the Rust Vec<i32> erases the boxing (the reviewed representation). The Rust menu_action call threads the Clock capability - the Java reads the ambient clock inside the callee. The group read (rows[base+3]) is live on both sides now; the Option-wrapped menu_context_flags expects are the A-1 rendering of the Java null-until-built array (the radio screen's builder always allocates it before a 102 row can be selected)."
 semantic_status = "crosswalked"
 java_node_count = 237
-rust_node_counts = [139]
+rust_node_counts = [320]
 operation = [
   { semantic = "the selection-in-range guard (Rust-inverted early return)", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 42 }] },
-  { semantic = "the row-base offset and the field-1/kind reads", java_node_ranges = [[20, 40], [49, 56]], rust_node_ranges = [{ target = 0, start = 43, end = 89 }] },
-  { semantic = "the kind dispatch", java_node_ranges = [[57, 59]], rust_node_ranges = [{ target = 0, start = 90, end = 92 }] },
-  { semantic = "the submenu arm (100/107): push the return frame, enter the target", java_node_ranges = [[60, 83]], rust_node_ranges = [{ target = 0, start = 93, end = 121 }] },
-  { semantic = "the action arm (101/105/106/109): dispatch menu_action", java_node_ranges = [[84, 97]], rust_node_ranges = [{ target = 0, start = 122, end = 132 }] },
+  { semantic = "the row-base offset and the field-1/group/kind reads (the group read joins live with the 102 port)", java_node_ranges = [[20, 56]], rust_node_ranges = [{ target = 0, start = 43, end = 107 }] },
+  { semantic = "the kind dispatch", java_node_ranges = [[57, 59]], rust_node_ranges = [{ target = 0, start = 108, end = 110 }] },
+  { semantic = "the submenu arm (100/107): push the return frame, enter the target", java_node_ranges = [[60, 83]], rust_node_ranges = [{ target = 0, start = 111, end = 139 }] },
+  { semantic = "the action arm (101/105/106/109): dispatch menu_action", java_node_ranges = [[84, 97]], rust_node_ranges = [{ target = 0, start = 140, end = 150 }] },
+  { semantic = "the settings-radio arm (102, batch 6): the 102-row ordinal, the radio-group flag clear, the flag set, apply_context_choice", java_node_ranges = [[98, 236]], rust_node_ranges = [{ target = 0, start = 151, end = 317 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[41, 48]], reason = "the group read (rows[base+3], the bytecode's unconditional istore 4) - consumed only by the 102 arm, which is a Rust boundary; the Rust never reads it." },
-  { side = "java", java_node_ranges = [[98, 236]], reason = "the 102 settings-radio arm - recovered in canonical Java (radio ordinal, group clear, flag set, apply_context_choice); a recorded Rust boundary until the settings screen is ported." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 133, end = 138 }], reason = "the loud boundary! macro rendering the 102 arm (G-12 visible node) plus the explicit empty wildcard arm rendering the tableswitch's fall-to-return cases (103/104/108/default) - Java needs no nodes for cases that fall to the shared return." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 318, end = 319 }], reason = "the explicit empty wildcard arm rendering the tableswitch's fall-to-return cases (103/104/108/default) - Java needs no nodes for cases that fall to the shared return." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:select_menu_row", ast_sha256 = "3fafd303b4b72b8e6c2fe55d22459de1697d73deb462c58321737d1c77fc9780" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:select_menu_row", ast_sha256 = "e440396f27f95160f5a24ff81a0ebc6161a42d880c6851b1a748b88eaeb26f67" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -2183,60 +2198,59 @@ java_method = "q"
 java_descriptor = "(I)V"
 java_item = "menu_action(int)"
 original_code_sha256 = "8fdf8f85030cc4eb395cf14fdcb0065bbfbdcc7cd67bb81aef9583157d330945"
-java_ast_sha256 = "7e531dc27255406e082e5d100e45f15fb616cddb385f6f1b1a066ac0e8ad9910"
+java_ast_sha256 = "ce896357565d143c43c5e6e621350c0bf3e5bd5cdfe8b80d4f41aeca3bb63c6e"
 classification = "adapted"
-reason = "The whole 42-arm action dispatcher, recovered arm by arm against the bytecode tableswitch (1..105, offsets 436..3045) - the mangled CFR arms (22's lbl-goto ladder, 19's container walk, 7's mixed b-overloads, the g()V try/finally caller) were reconstructed from the raw bytecode. This crosswalk surfaced G-17: cases 23 and 24 call DIFFERENT c.a(boolean) overloads - 23 the sell/give commit c.a:(Z)V give_transfer, 24 the container/shop BUY commit c.a:(Z)Z take_or_buy_container_item (CFR renders both as c.a(true)); the Rust had merged 23|24 into give_transfer, now split with 24 a loud boundary (regression test menu_action_buy_confirm_is_a_loud_boundary_not_give_transfer). Also reconstructed en route: case 19's two c.a:(Z)Z call sites, its pick_up_object (I)Z pop, the case-7 b:(I)Z test_context vs b:(I)I sound_state split, and the case-4 -> 34 fall-through. The ported arms pair node for node; the clock capability threads through the Rust calls (the Java reads the ambient clock in the callees); the screen-stack Integer boxing erases per the menu_back review."
+reason = "The whole 42-arm action dispatcher, recovered arm by arm against the bytecode tableswitch (1..105, offsets 436..3045) - the mangled CFR arms (22's lbl-goto ladder, 19's container walk, 7's mixed b-overloads, the g()V try/finally caller) were reconstructed from the raw bytecode. This crosswalk surfaced G-17: cases 23 and 24 call DIFFERENT c.a(boolean) overloads - 23 the sell/give commit c.a:(Z)V give_transfer, 24 the container/shop BUY commit c.a:(Z)Z take_or_buy_container_item (CFR renders both as c.a(true)); the Rust had merged 23|24 into give_transfer, split loud at the finding and PORTED batch 6 - the G-17 guard graduated into the behavioral buy-back round trip shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner (drop_trade.rs). Case 19 (the shop/container row activation) and its take_or_buy_container_item callee are ported the same batch, and the four detail/save openers (40/21/12/28) follow — every builder they raise (menus 15/20/22/26) is live in menu_layout. The batch-6 completion pass ports Continue/map-change (30/39, the load_game twins of New Game), clear-to-HUD (3), the death/end action (33), Save (32), the three confirm-box openers (38/36/37), and the retail no-op 35 (which had wrongly fallen into the loud wildcard). The context-register persistence port (HG.c/HG.q) then lands the language accepts 9/10 and the settings apply/cancel 7/8. The sibling travel-confirm 102 and the select_menu_row settings-radio arm land with the same pass. Still one-sided: the save-and-exit 4->34 fall-through and exit-to-menu 34 (unload_world and its nine unmapped teardown callees), Exit 2 (destroyApp), and the promo arm 5 (platformRequest). Also reconstructed en route: case 19's two c.a:(Z)Z call sites, its pick_up_object (I)Z pop, the case-7 b:(I)Z test_context vs b:(I)I sound_state split, and the case-4 -> 34 fall-through. The ported arms pair node for node; the clock capability threads through the Rust calls (the Java reads the ambient clock in the callees); the screen-stack Integer boxing erases per the menu_back review."
 semantic_status = "crosswalked"
 java_node_count = 2157
-rust_node_counts = [1218, 3]
+rust_node_counts = [2739, 3]
 operation = [
   { semantic = "the action dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }] },
-  { semantic = "back one screen (6)", java_node_ranges = [[4, 10]], rust_node_ranges = [{ target = 0, start = 1182, end = 1186 }] },
+  { semantic = "back one screen (6)", java_node_ranges = [[4, 10]], rust_node_ranges = [{ target = 0, start = 2703, end = 2707 }] },
   { semantic = "the dialogue-resume YES/NO (103/104): push the answer at the slot's stack pointer, bump it, re-arm [0]=1", java_node_ranges = [[11, 100]], rust_node_ranges = [{ target = 0, start = 162, end = 231 }] },
   { semantic = "the dialogue-resume acknowledge (105): re-arm only", java_node_ranges = [[101, 114]], rust_node_ranges = [{ target = 0, start = 232, end = 251 }] },
   { semantic = "the travel-confirm OK (100): re-arm and resume the blocked script, clear the pending-resume owner, fire the leave triggers, arm the map load", java_node_ranges = [[149, 207]], rust_node_ranges = [{ target = 0, start = 252, end = 335 }] },
   { semantic = "the travel-confirm Cancel (101): free the blocked slot, dismiss the box", java_node_ranges = [[208, 240]], rust_node_ranges = [{ target = 0, start = 336, end = 377 }] },
-  { semantic = "close the menu overlay (11)", java_node_ranges = [[241, 260]], rust_node_ranges = [{ target = 0, start = 1187, end = 1212 }] },
+  { semantic = "close the menu overlay (11)", java_node_ranges = [[241, 260]], rust_node_ranges = [{ target = 0, start = 2708, end = 2733 }] },
   { semantic = "EXAMINE (27): push the frame, open the item-detail screen 24", java_node_ranges = [[269, 290]], rust_node_ranges = [{ target = 0, start = 378, end = 405 }] },
-  { semantic = "DROP (13): a stackable opens the quantity box (confirm 26), else remove one and rebuild/pop", java_node_ranges = [[395, 478]], rust_node_ranges = [{ target = 0, start = 406, end = 535 }] },
-  { semantic = "the GIVE-at-target quantity confirm (29): w[0] saved, swapped to the target tile around the drop, restored", java_node_ranges = [[479, 608]], rust_node_ranges = [{ target = 0, start = 1036, end = 1181 }] },
-  { semantic = "the stackable-DROP quantity confirm (26): drop spinner_value units, rebuild/pop", java_node_ranges = [[609, 640]], rust_node_ranges = [{ target = 0, start = 978, end = 1035 }] },
-  { semantic = "the GIVE-into-list confirm (25): give_transfer(false)", java_node_ranges = [[641, 649]], rust_node_ranges = [{ target = 0, start = 972, end = 977 }] },
-  { semantic = "TRADE (22): sell to a merchant (40%-of-even value) / give at a 0x27C0 target / give into the list, each stackable path opening its box, with the shared stay-or-pop tail", java_node_ranges = [[650, 652], [657, 942]], rust_node_ranges = [{ target = 0, start = 568, end = 963 }] },
-  { semantic = "the SELL confirm (23): give_transfer(true) - the (Z)V overload", java_node_ranges = [[943, 951]], rust_node_ranges = [{ target = 0, start = 964, end = 969 }] },
+  { semantic = "the save-menu open (40 -> menu 15), batch 6", java_node_ranges = [[261, 268]], rust_node_ranges = [{ target = 0, start = 406, end = 411 }] },
+  { semantic = "the container-row detail (21 -> menu 22, batch 6): the row's masked entity into info_subject_item, shop_row_B stamped, the frame pushed", java_node_ranges = [[291, 344]], rust_node_ranges = [{ target = 0, start = 412, end = 503 }] },
+  { semantic = "the inventory-row detail (12 -> menu 20, batch 6): selected_item_ref/info_subject_item from the row, the frame pushed", java_node_ranges = [[345, 394]], rust_node_ranges = [{ target = 0, start = 504, end = 598 }] },
+  { semantic = "the quest-detail open (28 -> menu 26, batch 6): scan quest_table col 3 for the selected display row -> quest_detail_row, the frame pushed", java_node_ranges = [[1500, 1551]], rust_node_ranges = [{ target = 0, start = 599, end = 661 }] },
+  { semantic = "CONTINUE (30, batch 6): flags, canvas load state 5, fresh core arrays + character, load_game(2), the saved-spawn (w[11], w[0]) map load via the load task (D6: load_task_active arms the deferred run)", java_node_ranges = [[1629, 1705]], rust_node_ranges = [{ target = 0, start = 2362, end = 2460 }] },
+  { semantic = "the MAP-CHANGE continue (39, batch 6): the slot-3 twin of case 30", java_node_ranges = [[1706, 1782]], rust_node_ranges = [{ target = 0, start = 2461, end = 2559 }] },
+  { semantic = "clear-to-HUD (3, batch 6): empty the screen stack, close the overlay, reset the key edges", java_node_ranges = [[1846, 1869]], rust_node_ranges = [{ target = 0, start = 2560, end = 2590 }] },
+  { semantic = "the death/end-screen action (33, batch 6): HP <= 0 exits via menu_action(34) (the still-loud exit arm), else the frame push + menu 16 (no level) / 15", java_node_ranges = [[1870, 1924]], rust_node_ranges = [{ target = 0, start = 2591, end = 2662 }] },
+  { semantic = "SAVE (32, batch 6): save_game(2)", java_node_ranges = [[2005, 2013]], rust_node_ranges = [{ target = 0, start = 2663, end = 2673 }] },
+  { semantic = "the three confirm-box openers (38/36/37, batch 6): the localized 313/312/462 boxes wired to confirm arms 39/30/32", java_node_ranges = [[1969, 2004]], rust_node_ranges = [{ target = 0, start = 2674, end = 2700 }] },
+  { semantic = "the retail no-op arm (35, batch 6): an explicit empty body - the arm EXISTS in the tableswitch, so it must not fall into the loud wildcard", java_node_ranges = [[2124, 2127]], rust_node_ranges = [{ target = 0, start = 2701, end = 2702 }] },
+  { semantic = "the sibling travel-confirm OK (102, batch 6): no blocked script to resume - fire the leave triggers (10) and arm the dialog-resume (slot/r/ag) map load with the resume flag, run by the load task (D6)", java_node_ranges = [[115, 148]], rust_node_ranges = [{ target = 0, start = 2101, end = 2148 }] },
+  { semantic = "the language-radio accepts (9/10, batch 6): 9 arms context 1 + persists only when context 0 is set, 10 arms context 0 + persists; both re-enter canvas state 2 (the language boot re-run)", java_node_ranges = [[1552, 1591]], rust_node_ranges = [{ target = 0, start = 2149, end = 2200 }] },
+  { semantic = "the SETTINGS APPLY (7, batch 6): persist_context_register, then the master-off / effects-only / in-game (combat 2 vs region track) / menu-song restart ladder over test_context (b:(I)Z) and sound_state (b:(I)I) - the two same-letter b overloads the CFR conflates (R10) - then back", java_node_ranges = [[2014, 2113]], rust_node_ranges = [{ target = 0, start = 2201, end = 2349 }] },
+  { semantic = "the SETTINGS CANCEL (8, batch 6): load_context_register + back", java_node_ranges = [[2114, 2123]], rust_node_ranges = [{ target = 0, start = 2350, end = 2361 }] },
+  { semantic = "DROP (13): a stackable opens the quantity box (confirm 26), else remove one and rebuild/pop", java_node_ranges = [[395, 478]], rust_node_ranges = [{ target = 0, start = 662, end = 791 }] },
+  { semantic = "the GIVE-at-target quantity confirm (29): w[0] saved, swapped to the target tile around the drop, restored", java_node_ranges = [[479, 608]], rust_node_ranges = [{ target = 0, start = 1955, end = 2100 }] },
+  { semantic = "the stackable-DROP quantity confirm (26): drop spinner_value units, rebuild/pop", java_node_ranges = [[609, 640]], rust_node_ranges = [{ target = 0, start = 1897, end = 1954 }] },
+  { semantic = "the GIVE-into-list confirm (25): give_transfer(false)", java_node_ranges = [[641, 649]], rust_node_ranges = [{ target = 0, start = 1891, end = 1896 }] },
+  { semantic = "TRADE (22): sell to a merchant (40%-of-even value) / give at a 0x27C0 target / give into the list, each stackable path opening its box, with the shared stay-or-pop tail", java_node_ranges = [[650, 652], [657, 942]], rust_node_ranges = [{ target = 0, start = 824, end = 1219 }] },
+  { semantic = "the SELL confirm (23): give_transfer(true) - the (Z)V overload", java_node_ranges = [[943, 951]], rust_node_ranges = [{ target = 0, start = 1874, end = 1879 }] },
+  { semantic = "the BUY confirm (24): take_or_buy_container_item(true) - the c.a:(Z)Z overload, NOT case 23's give_transfer (G-17); ported batch 6, gated by the buy-back round trip", java_node_ranges = [[952, 960]], rust_node_ranges = [{ target = 0, start = 1880, end = 1890 }] },
+  { semantic = "the shop/container row activation (19, batch 6): the head resolve (container slot list for a 0x20/0x1000 holder, else the spatial-grid walk over the 10176-flag links), the shop_row_B-th row walk with the predecessor-tracked skip, the merchant BUY box (the stackable quantity spinner else the plain 24-confirm), the loot-chain direct pick_up_object + build_dialogue_menu(21) rebuild with the status-1 head 0x80000/0x100000 clears and the status-0 close-11, and the free-take take_or_buy_container_item(false) with back-on-success / close-11-when-empty", java_node_ranges = [[961, 981], [986, 1446]], rust_node_ranges = [{ target = 0, start = 1220, end = 1873 }] },
   { semantic = "USE (14): apply the selected item, rebuild the 19/21 list else pop", java_node_ranges = [[1447, 1474]], rust_node_ranges = [{ target = 0, start = 4, end = 51 }] },
-  { semantic = "the quickslot info overlay (15): close the menu, build the name, raise the overlay", java_node_ranges = [[1475, 1499]], rust_node_ranges = [{ target = 0, start = 536, end = 567 }] },
+  { semantic = "the quickslot info overlay (15): close the menu, build the name, raise the overlay", java_node_ranges = [[1475, 1499]], rust_node_ranges = [{ target = 0, start = 792, end = 823 }] },
   { semantic = "Play (31): with save slot 2 or 3 openable push the frame into the load menu, else New Game", java_node_ranges = [[1592, 1628]], rust_node_ranges = [{ target = 0, start = 109, end = 161 }] },
   { semantic = "New Game (1): flags, key reset, character reset, the 13/(7,3) map load", java_node_ranges = [[1783, 1831]], rust_node_ranges = [{ target = 0, start = 52, end = 108 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[653, 656]], reason = "case 22's dead flag local (iconst_0 istore_1) - never read; the Rust has no counterpart." },
-  { side = "java", java_node_ranges = [[115, 148]], reason = "the sibling travel-confirm OK (102, no pending-resume script) - recovered; a recorded Rust boundary (falls to the wildcard)." },
-  { side = "java", java_node_ranges = [[261, 268]], reason = "the save-menu open (40 -> menu 15) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[291, 344]], reason = "the container-row detail (21 -> menu 22, info_subject_item from the row's masked field-3 entity) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[345, 394]], reason = "the inventory-row detail (12 -> menu 20) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[952, 960]], reason = "the BUY confirm (24): take_or_buy_container_item(true) - the c.a:(Z)Z overload, NOT case 23's give_transfer (finding G-17); recovered, a loud Rust boundary until the container/shop subsystem is ported." },
-  { side = "java", java_node_ranges = [[961, 1446]], reason = "the shop/container row activation (19): the head resolve (container slot list or spatial-grid walk over the 10176-flag links), the shop_row_B-th sellable, the merchant BUY box (confirm 24), the pick_up_object + menu-21 rebuild path with the 0x80000/0x100000 clears, and the free-take c.a:(Z)Z path - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1500, 1551]], reason = "the quest-detail open (28: scan quest_table for the selected row -> quest_detail_row, menu 26) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1552, 1574]], reason = "the language-radio accept (9): arm context 1 when 0 is set, persist, canvas state 2 - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1575, 1591]], reason = "the language-radio accept (10): arm context 0, persist, canvas state 2 - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1629, 1705]], reason = "Continue (30): load_game(2) + the saved-spawn map load - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1706, 1782]], reason = "the map-change continue (39): load_game(3) + the saved-spawn map load - recovered; a Rust boundary." },
+  { side = "java", java_node_ranges = [[982, 985]], reason = "case 19's dead `int unused = 0` local (iconst_0 istore) - never read; the Rust has no counterpart (the case-22 dead-flag pattern)." },
   { side = "java", java_node_ranges = [[1832, 1845]], reason = "Exit (2): canvas state 4 + destroyApp(false) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1846, 1869]], reason = "clear-to-HUD (3): empty the screen stack, close the overlay - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[1870, 1924]], reason = "the death/end-screen action (33): HP <= 0 exits to the main menu (34), else the frame + menu 16/15 on player_state[11] - recovered; a Rust boundary." },
   { side = "java", java_node_ranges = [[1925, 1968]], reason = "Save-and-exit (4, save_game(2)) FALLING THROUGH into exit-to-main-menu (34: unload_world, canvas state 5, menu 0, the menu song) - recovered with the fall-through; Rust boundaries." },
-  { side = "java", java_node_ranges = [[1969, 2004]], reason = "the three confirm-box openers (38/36/37: localized 313/312/462 boxes with confirm keys 39/30/32) - recovered; Rust boundaries." },
-  { side = "java", java_node_ranges = [[2005, 2013]], reason = "Save (32): save_game(2) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[2014, 2113]], reason = "the settings apply (7): persist the context register, then the master-off / effects-only / in-game (combat 2 vs region track) / menu-song restart ladder over test_context (b:(I)Z) and sound_state (b:(I)I) - two b overloads the CFR conflates; recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[2114, 2123]], reason = "the settings cancel (8): load_context_register + back - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[2124, 2127]], reason = "the no-op arm (35) - recovered; falls to the Rust wildcard." },
   { side = "java", java_node_ranges = [[2128, 2156]], reason = "the promo/about arm (5): request_promo_url -> canvas state 4, else menu 0; no URL -> menu 13 - recovered; a Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 970, end = 971 }], reason = "the loud G-17 boundary macro rendering case 24 (the take_or_buy_container_item(true) commit is unported)." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 1213, end = 1217 }, { target = 1, start = 0, end = 2 }], reason = "the wildcard dispatch into fn menu_action_boundary and that boundary fn's body - the loud rendering of every recovered-but-unported arm; Java needs no wildcard (the tableswitch default is the shared return)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 2734, end = 2738 }, { target = 1, start = 0, end = 2 }], reason = "the wildcard dispatch into fn menu_action_boundary and that boundary fn's body - the loud rendering of every recovered-but-unported arm; Java needs no wildcard (the tableswitch default is the shared return)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "482b28167ce5d2fd6d6f28dbdf3b0893c1b0b8fd52751c20ab95f0702e1027e9" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action", ast_sha256 = "be0089ef36969834de2299bc3ab217fd1f8d7eb6ceeda373a597a65704e05b7c" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_action_boundary", ast_sha256 = "058acdbf83e37361f0fc648043568deec3aac11e186fffa149b9df144c68abfb" },
 ]
 [[body]]
@@ -2251,7 +2265,7 @@ classification = "adapted"
 reason = "The menu row-model builder, crosswalked against the bytecode: the menu_layout gate (its boolean preserves the selection), the baseline reset, the count/realloc, the six action-override scratch captures (types 2/3 -> the row2/row3 f0/f1/f3 sextet), the 12-way lookupswitch with 102 FALLING INTO the default label path and 109 sharing it, 106/107's option count + label, 50/103/104 counting list rows, 4/5/6 decorative no-ops, the radio-flag fill via context_byte_for_row, the height measure, and the two-stage selection validation (the || short-circuits before the array read). The row-source binding reads menus[current_menu_id] while the label lookups use the s2 ARGUMENT - the Rust indexes menus[s2] throughout; value-identical because every caller (set_menu_state after the id store, the menu_action rebuild arms passing the current id) has them equal. The list-content word-wrap block is recovered in canonical Java against the loud Rust boundary (device Font metrics, a later increment)."
 semantic_status = "crosswalked"
 java_node_count = 500
-rust_node_counts = [680]
+rust_node_counts = [901]
 operation = [
   { semantic = "the layout pass and the scroll-baseline reset", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }] },
   { semantic = "the row count", java_node_ranges = [[22, 27]], rust_node_ranges = [{ target = 0, start = 18, end = 34 }] },
@@ -2259,17 +2273,16 @@ operation = [
   { semantic = "the list/radio counters, the option count, and the six scratch resets", java_node_ranges = [[45, 80]], rust_node_ranges = [{ target = 0, start = 66, end = 117 }] },
   { semantic = "the row loop: the 12-way kind dispatch building labels, counts, and the override captures", java_node_ranges = [[81, 240]], rust_node_ranges = [{ target = 0, start = 118, end = 420 }] },
   { semantic = "the settings-radio flag fill (realloc + per-102-row context_byte_for_row)", java_node_ranges = [[241, 318]], rust_node_ranges = [{ target = 0, start = 421, end = 555 }] },
-  { semantic = "the total-height measure", java_node_ranges = [[436, 441]], rust_node_ranges = [{ target = 0, start = 564, end = 577 }] },
-  { semantic = "the default-selection reset when the layout did not keep it", java_node_ranges = [[442, 452]], rust_node_ranges = [{ target = 0, start = 578, end = 596 }] },
-  { semantic = "the selection validation: out of range or non-selectable snaps to the default", java_node_ranges = [[453, 499]], rust_node_ranges = [{ target = 0, start = 597, end = 679 }] },
+  { semantic = "the list-content build (batch 6 - the text-metrics closure): the f44c alloc (null rows = empty Vecs, A-1), the 103/50 rows word-wrapped via word_wrap, the 104 rows via canned_text_lines, both against fonts[2] and the panel width", java_node_ranges = [[319, 435]], rust_node_ranges = [{ target = 0, start = 556, end = 784 }] },
+  { semantic = "the total-height measure", java_node_ranges = [[436, 441]], rust_node_ranges = [{ target = 0, start = 785, end = 798 }] },
+  { semantic = "the default-selection reset when the layout did not keep it", java_node_ranges = [[442, 452]], rust_node_ranges = [{ target = 0, start = 799, end = 817 }] },
+  { semantic = "the selection validation: out of range or non-selectable snaps to the default", java_node_ranges = [[453, 499]], rust_node_ranges = [{ target = 0, start = 818, end = 900 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[11, 21]], reason = "the dead null init (aconst_null astore_2) and the rows binding from menus[current_menu_id] - the Rust indexes menus[s2] inline at every use (value-identical: s2 == current_menu_id at every call site)." },
-  { side = "java", java_node_ranges = [[319, 435]], reason = "the list-content build (103/50 rows word-wrapped via word_wrap, 104 rows via wrap_localized_text, both against fonts[2] and the panel width) - recovered in canonical Java; a recorded Rust boundary (device Font metrics)." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 556, end = 563 }], reason = "the i2>0 guard and the loud boundary! macro rendering the unported list-content build (G-12 visible nodes)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_menu_strings", ast_sha256 = "a8160ef1d0b576944c5f3b003734747dc29eef1f002c02205bb18ff9ffc51018" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_menu_strings", ast_sha256 = "4f312b2b3706862d061f1251989bab2d99388f0298e50c94fb45ef4e978aceae" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -2280,36 +2293,34 @@ java_item = "menu_layout(short)"
 original_code_sha256 = "12db1ae6be94679fbc87560431d5684aa325bd24ab73d4e28ee953be0736dbe9"
 java_ast_sha256 = "4354ae09291fff7b60a67041e5d5fd7d7ac8a4f7b3e844c1ca80e125d8e7ff23"
 classification = "adapted"
-reason = "The per-menu layout pass, crosswalked against the bytecode: the three-way panel geometry (a full-screen framed menu when the first row is type 6 with field-3 1 - every dimension a sprite_meta ratio around menu_header_height(true); the main menu id 0 and the titled sub-menu both on the fixed 17-pixel margin, the sub-menu adding the font-2 line and the type-2 scroll strip via set_scroll_region_bounds), the shared region-0/1 set_scroll_region writes, the 26-way content-builder tableswitch (1..26, most falling to the shared exit), and the reset_font_offsets tail returning the keep-selection flag (set by the inventory 19 and dialogue 21 builders). The ported arms (18's flag clear, 19's build_inventory_menu + keep, 24's build_item_detail_page, the 23/25 flag ORs) pair node for node; the eight not-yet-ported builders are recovered one-sided calls against the loud Rust boundary macros. The overload discipline from G-17 applied: case 21 calls f:(I)I (build_dialogue_menu, result popped) while case 24 calls f:(I)V (build_item_detail_page) - two f overloads the CFR prints identically."
+reason = "The per-menu layout pass, crosswalked against the bytecode: the three-way panel geometry (a full-screen framed menu when the first row is type 6 with field-3 1 - every dimension a sprite_meta ratio around menu_header_height(true); the main menu id 0 and the titled sub-menu both on the fixed 17-pixel margin, the sub-menu adding the font-2 line and the type-2 scroll strip via set_scroll_region_bounds), the shared region-0/1 set_scroll_region writes, the 26-way content-builder tableswitch (1..26, most falling to the shared exit), and the reset_font_offsets tail returning the keep-selection flag (set by the inventory 19 and dialogue 21 builders). The ported arms (18's flag clear, 19's build_inventory_menu + keep, 24's build_item_detail_page, the 23/25 flag ORs) pair node for node; batch 6 ports EVERY content builder - the save-slot pair (1/14), the quest pair (25/26), the info pair (20/22), the stats page (23), and the 21 container list; the dispatch has no remaining boundaries. The overload discipline from G-17 applied: case 21 calls f:(I)I (build_dialogue_menu, result popped) while case 24 calls f:(I)V (build_item_detail_page) - two f overloads the CFR prints identically."
 semantic_status = "crosswalked"
 java_node_count = 451
-rust_node_counts = [634]
+rust_node_counts = [696]
 operation = [
   { semantic = "the row-type/field reads and the keep-selection default", java_node_ranges = [[0, 23]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
   { semantic = "branch A - the full-screen framed panel from the sprite_meta ratios and menu_header_height", java_node_ranges = [[24, 157]], rust_node_ranges = [{ target = 0, start = 27, end = 256 }] },
   { semantic = "branch B - the main-menu panel on the 17-pixel margin", java_node_ranges = [[158, 232]], rust_node_ranges = [{ target = 0, start = 257, end = 390 }] },
   { semantic = "branch C - the titled sub-menu panel with the type-2 title strip", java_node_ranges = [[233, 340]], rust_node_ranges = [{ target = 0, start = 391, end = 561 }] },
   { semantic = "the content-builder dispatch", java_node_ranges = [[341, 343]], rust_node_ranges = [{ target = 0, start = 562, end = 564 }] },
-  { semantic = "case 19 - build_inventory_menu, keep-selection", java_node_ranges = [[352, 362]], rust_node_ranges = [{ target = 0, start = 577, end = 587 }] },
-  { semantic = "case 23's stats flag (menu_flags |= 8)", java_node_ranges = [[391, 397]], rust_node_ranges = [{ target = 0, start = 594, end = 601 }] },
-  { semantic = "case 24 - build_item_detail_page", java_node_ranges = [[403, 410]], rust_node_ranges = [{ target = 0, start = 604, end = 612 }] },
-  { semantic = "case 25's quest flag (menu_flags |= 4)", java_node_ranges = [[411, 417]], rust_node_ranges = [{ target = 0, start = 613, end = 620 }] },
-  { semantic = "case 18 - clear the menu flags", java_node_ranges = [[439, 445]], rust_node_ranges = [{ target = 0, start = 569, end = 576 }] },
-  { semantic = "the reset_font_offsets tail and the keep-selection return", java_node_ranges = [[446, 450]], rust_node_ranges = [{ target = 0, start = 627, end = 633 }] },
+  { semantic = "case 1 - build_boot_menu (batch 6: the save/load slot pair ported)", java_node_ranges = [[344, 351]], rust_node_ranges = [{ target = 0, start = 565, end = 573 }] },
+  { semantic = "case 14 - build_ingame_menu (batch 6: the save-game row + the save/load pair ported)", java_node_ranges = [[431, 438]], rust_node_ranges = [{ target = 0, start = 574, end = 582 }] },
+  { semantic = "case 19 - build_inventory_menu, keep-selection", java_node_ranges = [[352, 362]], rust_node_ranges = [{ target = 0, start = 591, end = 601 }] },
+  { semantic = "case 20 - build_item_info_menu (batch 6)", java_node_ranges = [[383, 390]], rust_node_ranges = [{ target = 0, start = 602, end = 610 }] },
+  { semantic = "case 21 - build_dialogue_menu (the popped count) + keep-selection (batch 6)", java_node_ranges = [[363, 374]], rust_node_ranges = [{ target = 0, start = 611, end = 625 }] },
+  { semantic = "case 22 - build_entity_info_menu (batch 6)", java_node_ranges = [[375, 382]], rust_node_ranges = [{ target = 0, start = 626, end = 634 }] },
+  { semantic = "case 23 - the stats flag (menu_flags |= 8) + build_stats_page (batch 6)", java_node_ranges = [[391, 402]], rust_node_ranges = [{ target = 0, start = 635, end = 650 }] },
+  { semantic = "case 24 - build_item_detail_page", java_node_ranges = [[403, 410]], rust_node_ranges = [{ target = 0, start = 651, end = 659 }] },
+  { semantic = "case 25 - the quest flag (menu_flags |= 4) + build_quest_menu (batch 6)", java_node_ranges = [[411, 422]], rust_node_ranges = [{ target = 0, start = 660, end = 676 }] },
+  { semantic = "case 26 - build_quest_detail_menu (batch 6)", java_node_ranges = [[423, 430]], rust_node_ranges = [{ target = 0, start = 677, end = 685 }] },
+  { semantic = "case 18 - clear the menu flags", java_node_ranges = [[439, 445]], rust_node_ranges = [{ target = 0, start = 583, end = 590 }] },
+  { semantic = "the reset_font_offsets tail and the keep-selection return", java_node_ranges = [[446, 450]], rust_node_ranges = [{ target = 0, start = 689, end = 695 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[344, 351]], reason = "case 1 - the save/load slot menu builder (b:(I)V) - recovered call; a Rust boundary." },
-  { side = "java", java_node_ranges = [[363, 374]], reason = "case 21 - build_dialogue_menu (f:(I)I, result popped) + keep-selection - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[375, 382]], reason = "case 22 - the entity-info builder (n:(I)V) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[383, 390]], reason = "case 20 - the item-info builder (p:(I)V) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[398, 402]], reason = "case 23's build_stats_page call - recovered; the Rust arm ends in the boundary macro." },
-  { side = "java", java_node_ranges = [[418, 422]], reason = "case 25's build_quest_menu call - recovered; the Rust arm ends in the boundary macro." },
-  { side = "java", java_node_ranges = [[423, 430]], reason = "case 26 - the quest-detail builder (o:(I)V) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[431, 438]], reason = "case 14 - the in-game menu builder (a:(I)V) - recovered; a Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 565, end = 566 }, { target = 0, start = 567, end = 568 }, { target = 0, start = 588, end = 589 }, { target = 0, start = 590, end = 591 }, { target = 0, start = 592, end = 593 }, { target = 0, start = 602, end = 603 }, { target = 0, start = 621, end = 622 }, { target = 0, start = 623, end = 624 }, { target = 0, start = 625, end = 626 }], reason = "the loud boundary! macros for the eight unported content builders plus the explicit empty wildcard rendering the tableswitch's fall-to-exit cases (G-12 visible nodes)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 686, end = 688 }], reason = "the explicit empty wildcard rendering the tableswitch's fall-to-exit cases (G-12 visible nodes); every content builder is ported." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_layout", ast_sha256 = "d213d1ceaa7ec375eb0dd71fa789dd94fd197a65f262d127b0e93924628a1c5b" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_layout", ast_sha256 = "9e94e7899f905caa408a089e297436d69c45c031b42fb9231385914ece593626" },
 ]
 [[body]]
 java_class = "GameShell"
@@ -2323,25 +2334,23 @@ classification = "adapted"
 reason = "The scroll-extent measurer, crosswalked against the bytecode: every measurable row type runs its PAINTER with a null Graphics (the measure path) - 50 the list block (consuming menu_list_content with the shared cursor), 105 the item row, 103/104 the scroll-list block with the row's low-byte style, 102 the radio row, 108 the detail block, 109 the shortcut row, 100/101 the plain label - summing the returned heights; the row count is refreshed first. The Rust ports the 100/101, 105, and 108 arms against the ported shell_paint measurers; the four text-metrics arms (50/103/104, 102, 109) are recovered one-sided calls against the loud shared boundary arm. Two dead zero locals (istore 4/5) are one-sided; the Java for-loop carries its step inside the loop node while the Rust while-loop steps at the tail (same trip count)."
 semantic_status = "crosswalked"
 java_node_count = 181
-rust_node_counts = [126]
+rust_node_counts = [286]
 operation = [
-  { semantic = "the running total, the row-count refresh, and the content cursor", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
-  { semantic = "the row loop and the kind dispatch", java_node_ranges = [[30, 55]], rust_node_ranges = [{ target = 0, start = 22, end = 55 }] },
-  { semantic = "the item row (105) measured via paint_item_row", java_node_ranges = [[76, 89]], rust_node_ranges = [{ target = 0, start = 75, end = 94 }] },
-  { semantic = "the detail block (108) measured via paint_detail_lines", java_node_ranges = [[140, 150]], rust_node_ranges = [{ target = 0, start = 95, end = 110 }] },
+  { semantic = "the running total, the row-count refresh, and the content cursor (the once-dead Java zero locals now pair with the Rust list_i cursor, batch 6)", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "the row loop and the kind dispatch", java_node_ranges = [[30, 55]], rust_node_ranges = [{ target = 0, start = 24, end = 55 }] },
   { semantic = "the plain label rows (100/101) measured via paint_menu_item", java_node_ranges = [[165, 178]], rust_node_ranges = [{ target = 0, start = 56, end = 74 }] },
-  { semantic = "the loop step and the total return", java_node_ranges = [[179, 180]], rust_node_ranges = [{ target = 0, start = 117, end = 125 }] },
+  { semantic = "the item row (105) measured via paint_item_row", java_node_ranges = [[76, 89]], rust_node_ranges = [{ target = 0, start = 75, end = 94 }] },
+  { semantic = "the detail block (108) measured via paint_detail_lines", java_node_ranges = [[140, 150]], rust_node_ranges = [{ target = 0, start = 95, end = 112 }] },
+  { semantic = "the type-50 list block measured via paint_list_lines (batch 6)", java_node_ranges = [[56, 75]], rust_node_ranges = [{ target = 0, start = 113, end = 155 }] },
+  { semantic = "the type-102 row measured via paint_context_toggle_row (batch 6)", java_node_ranges = [[126, 139]], rust_node_ranges = [{ target = 0, start = 156, end = 173 }] },
+  { semantic = "the type-103/104 block measured via paint_scrolled_lines with the row's low-byte pad (batch 6)", java_node_ranges = [[90, 125]], rust_node_ranges = [{ target = 0, start = 174, end = 255 }] },
+  { semantic = "the type-109 row measured via paint_icon_label_row (batch 6)", java_node_ranges = [[151, 164]], rust_node_ranges = [{ target = 0, start = 256, end = 274 }] },
+  { semantic = "the wildcard, the loop step, and the total return", java_node_ranges = [[179, 180]], rust_node_ranges = [{ target = 0, start = 275, end = 285 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[22, 29]], reason = "two dead zero locals (iconst_0 istore 4/5) - never read; the Rust has no counterpart." },
-  { side = "java", java_node_ranges = [[56, 75]], reason = "the type-50 list block measure (paint_list_block over menu_list_content) - recovered; reaches the text-metrics boundary." },
-  { side = "java", java_node_ranges = [[90, 125]], reason = "the type-103/104 scroll-list measure (paint_scroll_list_block with the row's low-byte style) - recovered; the same boundary." },
-  { side = "java", java_node_ranges = [[126, 139]], reason = "the type-102 radio-row measure (paint_radio_row) - recovered; the same boundary." },
-  { side = "java", java_node_ranges = [[151, 164]], reason = "the type-109 shortcut-row measure (paint_shortcut_row) - recovered; the same boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 111, end = 114 }, { target = 0, start = 115, end = 116 }], reason = "the loud shared boundary arm for the four text-metrics row types and the explicit empty wildcard for the unmeasured rows (G-12 visible nodes)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:measure_menu_height", ast_sha256 = "0eb4847ce32f7fca9a79c46eff2655ebf8cafcc7649a912db8a5614c5bf8654a" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:measure_menu_height", ast_sha256 = "45220fc7f1cdb339be536593db9462b7957a4dcd14ed60b8c2df99b852d55f24" },
 ]
 
 # ===========================================================================
@@ -2484,46 +2493,33 @@ java_item = "paint_menu(javax.microedition.lcdui.Graphics)"
 original_code_sha256 = "20bb92e132eff3fde1446ee2d7533f3cf284de3cf05df9dba14123b54fa6effc"
 java_ast_sha256 = "684279c7f1ed6932603c9a166301ccf39a3df089d041511c3dbb49c0ac093e9a"
 classification = "adapted"
-reason = "The whole menu-screen painter, crosswalked against the bytecode's 15-way lookupswitch: the pause/no-menu gates, the <=17 background, the per-frame scroll-cursor resets, the per-row kind dispatch (negative kinds skipped, the panel clip re-set per row, the null-label fallback), and the 19/21 separator + footer tail. In the BYTECODE case 102 is an explicit switch entry pointing AT the default target - the canonical writes case 102: default: sharing one arm whose ternary and sub-branches handle the radio row; the Rust renders 102 as its own loud arm, so the 102-specific java nodes are one-sided. The drew-list-gated down-scroll arming (bl && i > j -> paint_can_scroll_down/paint_first_hidden_row) has NO Rust nodes: drew_list can only become true after a 103/104 block draws, which is a loud boundary in the port - the omission is boundary-gated, never silent. The ported arms (105 item rows, 108 detail blocks, the type-6 chrome with its region-10 footer strip, the 2/3/4 no-ops, the label default) pair node for node; the row-loop step pairs into the head machinery."
+reason = "The whole menu-screen painter, crosswalked against the bytecode's 15-way lookupswitch: the pause/no-menu gates, the <=17 background, the per-frame scroll-cursor resets, the per-row kind dispatch (negative kinds skipped, the panel clip re-set per row, the null-label fallback), and the 19/21 separator + footer tail. In the BYTECODE case 102 is an explicit switch entry pointing AT the default target - the canonical writes case 102: default: sharing one arm whose ternary and sub-branches handle the radio row; the Rust mirrors that shape: one shared arm whose s2 == 102 branches thread the context ordinal (batch 6). Batch 6 (the text-metrics closure) ports the 50/103-104/109 arms, the 102 branch of the shared default arm (its context ordinal threaded), and the drew-list-gated down-scroll arming. The ported arms (105 item rows, 108 detail blocks, the type-6 chrome with its region-10 footer strip, the 2/3/4 no-ops, the label default) pair node for node; the row-loop step pairs into the head machinery."
 semantic_status = "crosswalked"
 java_node_count = 806
-rust_node_counts = [712, 7]
+rust_node_counts = [1109, 7]
 operation = [
   { semantic = "the pause gate", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 5 }] },
-  { semantic = "the no-menu/background gates, the per-frame resets, and the row-loop machinery (incl. the per-row kind read, clip, and label fallback)", java_node_ranges = [[0, 0], [12, 138]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 159 }, { target = 0, start = 648, end = 654 }, { target = 1, start = 0, end = 6 }] },
-  { semantic = "the kind dispatch", java_node_ranges = [[139, 141]], rust_node_ranges = [{ target = 0, start = 160, end = 162 }] },
-  { semantic = "the item row arm (105)", java_node_ranges = [[168, 202]], rust_node_ranges = [{ target = 0, start = 443, end = 507 }] },
-  { semantic = "the detail block arm (108)", java_node_ranges = [[317, 331]], rust_node_ranges = [{ target = 0, start = 514, end = 533 }] },
-  { semantic = "the framed-overlay chrome arm (6) with the flag decode and the region-10 footer strip", java_node_ranges = [[561, 765]], rust_node_ranges = [{ target = 0, start = 171, end = 436 }] },
-  { semantic = "the decorative no-op arm (2/3/4)", java_node_ranges = [[766, 771]], rust_node_ranges = [{ target = 0, start = 165, end = 168 }] },
-  { semantic = "the default arm's label + selected flag", java_node_ranges = [[411, 418]], rust_node_ranges = [{ target = 0, start = 538, end = 547 }] },
-  { semantic = "the default arm's measure call", java_node_ranges = [[437, 442]], rust_node_ranges = [{ target = 0, start = 548, end = 565 }] },
-  { semantic = "the pre-cull emitted flag", java_node_ranges = [[443, 446]], rust_node_ranges = [{ target = 0, start = 566, end = 571 }] },
-  { semantic = "the row/window bounds", java_node_ranges = [[447, 458]], rust_node_ranges = [{ target = 0, start = 572, end = 587 }] },
-  { semantic = "the cull-or-selected test", java_node_ranges = [[459, 469]], rust_node_ranges = [{ target = 0, start = 588, end = 605 }] },
-  { semantic = "the label draw", java_node_ranges = [[470, 470], [488, 495]], rust_node_ranges = [{ target = 0, start = 606, end = 626 }] },
-  { semantic = "the drawn emitted flag", java_node_ranges = [[518, 521]], rust_node_ranges = [{ target = 0, start = 627, end = 632 }] },
-  { semantic = "the last-drawn-row record", java_node_ranges = [[522, 525]], rust_node_ranges = [{ target = 0, start = 633, end = 639 }] },
-  { semantic = "the pen advance", java_node_ranges = [[535, 539]], rust_node_ranges = [{ target = 0, start = 640, end = 647 }] },
-  { semantic = "the 19/21 separator line and the footer", java_node_ranges = [[772, 805]], rust_node_ranges = [{ target = 0, start = 655, end = 711 }] },
+  { semantic = "the no-menu/background gates, the per-frame resets, the row cursors (list/context/seen-list, batch 6), and the row-loop machinery incl. the step", java_node_ranges = [[0, 0], [12, 138]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 165 }, { target = 0, start = 1045, end = 1051 }, { target = 1, start = 0, end = 6 }] },
+  { semantic = "the kind dispatch", java_node_ranges = [[139, 141]], rust_node_ranges = [{ target = 0, start = 166, end = 168 }] },
+  { semantic = "the decorative no-op arm (2/3/4)", java_node_ranges = [[766, 771]], rust_node_ranges = [{ target = 0, start = 171, end = 174 }] },
+  { semantic = "the framed-overlay chrome arm (6) with the flag decode and the region-10 footer strip", java_node_ranges = [[561, 765]], rust_node_ranges = [{ target = 0, start = 177, end = 442 }] },
+  { semantic = "the list-content arm (50) via paint_list_lines (batch 6)", java_node_ranges = [[142, 167]], rust_node_ranges = [{ target = 0, start = 443, end = 490 }] },
+  { semantic = "the scrolled-list arm (103/104): measure, cull, draw with the high-byte color, the up-scroll arming (batch 6)", java_node_ranges = [[203, 316]], rust_node_ranges = [{ target = 0, start = 491, end = 673 }] },
+  { semantic = "the item row arm (105)", java_node_ranges = [[168, 202]], rust_node_ranges = [{ target = 0, start = 674, end = 738 }] },
+  { semantic = "the detail block arm (108)", java_node_ranges = [[317, 331]], rust_node_ranges = [{ target = 0, start = 745, end = 764 }] },
+  { semantic = "the icon-label row arm (109) via paint_icon_label_row (batch 6)", java_node_ranges = [[378, 408]], rust_node_ranges = [{ target = 0, start = 765, end = 830 }] },
+  { semantic = "the shared default/102 arm: the label + selected flag, the 102-vs-label measure ternary, the cull-or-selected draw with the 102 context ordinal, the drew-list down-scroll arming, the emitted/last-drawn flags, and the pen advance (batch 6 - the 102 and down-scroll one-sideds all live)", java_node_ranges = [[409, 539]], rust_node_ranges = [{ target = 0, start = 831, end = 1044 }] },
+  { semantic = "the 19/21 separator line and the footer", java_node_ranges = [[772, 805]], rust_node_ranges = [{ target = 0, start = 1052, end = 1108 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[5, 11]], reason = "the pause-overlay call (c.n, recovered) - a loud Rust boundary." },
-  { side = "java", java_node_ranges = [[142, 167]], reason = "the list-content arm (50, paint_list_block) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[203, 316]], reason = "the scrolled-list arm (103/104: measure, cull, draw with the high-byte selection, and the up-scroll arming) - recovered; a Rust boundary." },
   { side = "java", java_node_ranges = [[332, 340]], reason = "the titled-label arm (1) - recovered call; a Rust boundary." },
   { side = "java", java_node_ranges = [[341, 377]], reason = "the icon-grid arm (106/107 with the column counter) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[378, 408]], reason = "the shortcut-row arm (109) - recovered; a Rust boundary." },
-  { side = "java", java_node_ranges = [[409, 410]], reason = "the case-102 label sharing the default arm - the Rust renders 102 as its own loud arm." },
-  { side = "java", java_node_ranges = [[419, 436]], reason = "the row-height zero-init and the kind==102 measure ternary (the radio measure branch) - the Rust's 102 arm is loud, its default measures labels only." },
-  { side = "java", java_node_ranges = [[471, 487]], reason = "the kind==102 draw gate with the radio draw + ordinal advance - one-sided against the loud 102 arm." },
-  { side = "java", java_node_ranges = [[496, 517]], reason = "the drew-list-gated down-scroll arming - reachable only after a 103/104 block drew, which is a loud Rust boundary; no Rust nodes (boundary-gated omission, recorded)." },
-  { side = "java", java_node_ranges = [[526, 534]], reason = "the culled-102 ordinal advance (else-if) - one-sided against the loud 102 arm." },
   { side = "java", java_node_ranges = [[540, 560]], reason = "the status-bars arm (5, c.b) - recovered call; a Rust boundary." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 8 }, { target = 0, start = 163, end = 164 }, { target = 0, start = 169, end = 170 }, { target = 0, start = 437, end = 438 }, { target = 0, start = 439, end = 442 }, { target = 0, start = 508, end = 513 }, { target = 0, start = 534, end = 535 }, { target = 0, start = 536, end = 537 }], reason = "the loud paint_boundary! arms (pause, 1, 5, 50, 103/104 with its range-pattern literals, 106/107, 109, 102) - G-12 visible nodes; Java needs no wildcard." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 6, end = 8 }, { target = 0, start = 169, end = 170 }, { target = 0, start = 175, end = 176 }, { target = 0, start = 739, end = 744 }], reason = "the loud paint_boundary! arms (pause, 1, 5, 106/107 with its pattern literals) - G-12 visible nodes; Java needs no wildcard." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "b8930943da64d92e5e6431e75d3b8bb09ffdfa148d49f293b81d81a64d2df4a6" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu", ast_sha256 = "2606c2c280d20a356b0b5a718739f6bcfc830299b1d4c9b1c5bf41a528648298" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:ishl2", ast_sha256 = "621c9ed241a757f24022b414c3c1d930970406ac767fcd9df0be0db4bacd0425" },
 ]
 
@@ -2771,37 +2767,39 @@ java_method = "Z"
 java_descriptor = "()V"
 java_item = "player_move_tick()"
 original_code_sha256 = "c48fc739d77439fb4dedd560058b42c7e3c6d5424e7f956ea72988142b95e757"
-java_ast_sha256 = "e366cd8f24b3467e919ece245841db8f4ec21dde77b6e6942fb8672e9f4ba3a5"
+java_ast_sha256 = "ede7d433a9edd10444cdd5e32adb11670737b0aae4250d9af35cf7bd835331b9"
 classification = "adapted"
-reason = "The per-frame player step, crosswalked against the bytecode: the fire-latch clear (w[11]==0), the death gate ((short)(w[12] & 0xFFFF) <= 0 - its whole branch recovered one-sided: the death pose, the once-only type-17 trigger burst with sound 30/vibra/dead-flag writes, the table-v and script-slot sweeps, the menu close, and the continue/load box keyed on the save slots' timestamps), the 20-frame HP regen (3 percent of max, floored at 1), the level-up gate (the threshold read hoisted into the Rust i_f local - the Java assigns in the condition), the melee-contact block (the four-part p_field test rendered as the Rust matches! 8..=11; the armed path is a loud boundary and the Java's unconditional equipped_weapon() null-model becomes the Rust -1 weapon arg into compute_and_apply_damage - the value-identical unarmed restructure, reviewed), the movement slice (the diagonal msqrt step, the facing writes, the 4-frame walk cadence, move_entity with the speed ramp/halve, the tile-crossing 8/13/18 trigger scans and the overworld-encounter return), the cooldown decrement and no-spell sim-frozen clear, the fire arm (the spell cast a loud boundary; the target-facing swing start and the untargeted swing both paired, cooldown parked at MAX), the walk/idle anim tail, the per-move interaction probe (its collapse RETIRED this batch - the ported probe_interaction is called exactly as retail, which surfaced G-20/G-21 in the pick), and the six intent clears. The auto-target arm (c.a():Z gate, acquire/validate/ammo-check over ae/g/m) is the reviewed D41 collapse - recovered one-sided in canonical Java with NO Rust nodes; c.X (update_player_pose, the equipment pose selector) likewise. The clock threads the trigger scans (D9)."
+reason = "The per-frame player step, crosswalked against the bytecode: the fire-latch clear (w[11]==0), the death gate and its PORTED branch (batch 6: the death pose, the once-only type-17 trigger burst with sound 30 and the dead-flag writes, the table-v and script-slot sweeps, the menu close, the target-plate refresh, and the continue/load box keyed on the save slots' timestamps - the Nokia vibra stays the one-sided device call; gated by player_death_latches_once_and_offers_the_continue_box), the 20-frame HP regen (3 percent of max, floored at 1), the level-up gate and its PORTED body (batch 6: the threshold read hoisted into the Rust i_f local - the Java assigns in the condition; w[18]++, sound 7, the two +10 grants; the particle burst stays the one-sided D28 collapse; gated by player_level_up_grants_the_stats_once_the_threshold_is_met), the melee-contact block (the four-part p_field test rendered as the Rust matches! 8..=11; the armed path is a loud boundary and the Java's unconditional equipped_weapon() null-model becomes the Rust -1 weapon arg into compute_and_apply_damage - the value-identical unarmed restructure, reviewed), the movement slice (the diagonal msqrt step, the facing writes, the 4-frame walk cadence, move_entity with the speed ramp/halve, the tile-crossing 8/13/18 trigger scans and the overworld-encounter return), the cooldown decrement and no-spell sim-frozen clear, the fire arm (the spell cast a loud boundary; the target-facing swing start and the untargeted swing both paired, cooldown parked at MAX), the walk/idle anim tail, the per-move interaction probe (its collapse RETIRED this batch - the ported probe_interaction is called exactly as retail, which surfaced G-20/G-21 in the pick), and the six intent clears. The auto-target arm (c.a():Z gate, acquire/validate/ammo-check over ae/g/m) is the reviewed D41 collapse - recovered one-sided in canonical Java with NO Rust nodes; c.X (update_player_pose, the equipment pose selector) likewise. The clock threads the trigger scans (D9)."
 semantic_status = "crosswalked"
 java_node_count = 1280
-rust_node_counts = [1083, 3, 7]
+rust_node_counts = [1494, 3, 7]
 operation = [
   { semantic = "the hoisted locals and the w[11]==0 fire-latch clear", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
   { semantic = "the death gate ((short)(w[12] & 0xFFFF) <= 0)", java_node_ranges = [[27, 38]], rust_node_ranges = [{ target = 0, start = 21, end = 36 }] },
-  { semantic = "the 20-frame HP regen (3 percent of max HP, floored at 1)", java_node_ranges = [[339, 385]], rust_node_ranges = [{ target = 0, start = 40, end = 115 }] },
-  { semantic = "the level-up gate (the threshold hoist)", java_node_ranges = [[386, 403]], rust_node_ranges = [{ target = 0, start = 116, end = 141 }] },
-  { semantic = "the melee-contact gate (p_field in 8..=11)", java_node_ranges = [[453, 478]], rust_node_ranges = [{ target = 0, start = 144, end = 146 }] },
-  { semantic = "the swing step (advance; still-animating raises the skip flag)", java_node_ranges = [[479, 490]], rust_node_ranges = [{ target = 0, start = 147, end = 171 }] },
-  { semantic = "the swing completion (the unarmed damage-or-10 cooldown, the lock clears; the weapon null-model as -1)", java_node_ranges = [[491, 533]], rust_node_ranges = [{ target = 0, start = 172, end = 192 }, { target = 0, start = 197, end = 269 }] },
-  { semantic = "the movement slice: intents, the diagonal msqrt step, move_entity with the speed ramp, the tile-cross trigger scans, and the encounter return", java_node_ranges = [[534, 904]], rust_node_ranges = [{ target = 0, start = 270, end = 744 }] },
-  { semantic = "the cooldown decrement and the no-spell sim-frozen clear", java_node_ranges = [[1055, 1069]], rust_node_ranges = [{ target = 0, start = 745, end = 772 }] },
-  { semantic = "the fire arm (the swing starts; the spell gate's condition)", java_node_ranges = [[1070, 1085], [1101, 1192]], rust_node_ranges = [{ target = 0, start = 773, end = 794 }, { target = 0, start = 799, end = 953 }] },
-  { semantic = "the walk/idle animation tail", java_node_ranges = [[1193, 1230]], rust_node_ranges = [{ target = 0, start = 954, end = 1009 }] },
-  { semantic = "the per-move interaction probe (the retired collapse)", java_node_ranges = [[1234, 1255]], rust_node_ranges = [{ target = 0, start = 1010, end = 1046 }] },
-  { semantic = "the intent clears - the 0xFFFF0000 mask and the PLAYER entity ref are the shared module constants, bound here so their values are part of this review", java_node_ranges = [[1256, 1279]], rust_node_ranges = [{ target = 0, start = 1047, end = 1082 }, { target = 1, start = 0, end = 2 }, { target = 2, start = 0, end = 6 }] },
+  { semantic = "the DEATH branch (batch 6): the pose-16 set, the ONCE-latched sweep (0x800000: trigger 17, sound 30, the vibra one-sided, the hide bit + occupancy, the target/probe resets, the G-26 quickslot_use_open clear, the table_v/active_scripts sweeps, the menu-11 close, the plate refresh), the anim-complete + fire continue box (the newer save slot arms 39/30, no saves arm 1), the intent clears, the return", java_node_ranges = [[39, 274], [297, 338]], rust_node_ranges = [{ target = 0, start = 37, end = 391 }] },
+  { semantic = "the LEVEL-UP body (batch 6): w[18]++, sound 7, the +10 LP (24) and +10 HP-pair (2) grants", java_node_ranges = [[404, 419], [439, 452]], rust_node_ranges = [{ target = 0, start = 494, end = 542 }] },
+  { semantic = "the 20-frame HP regen (3 percent of max HP, floored at 1)", java_node_ranges = [[339, 385]], rust_node_ranges = [{ target = 0, start = 392, end = 467 }] },
+  { semantic = "the level-up gate (the threshold hoist)", java_node_ranges = [[386, 403]], rust_node_ranges = [{ target = 0, start = 468, end = 493 }] },
+  { semantic = "the melee-contact gate (p_field in 8..=11)", java_node_ranges = [[453, 478]], rust_node_ranges = [{ target = 0, start = 543, end = 545 }] },
+  { semantic = "the swing step (advance; still-animating raises the skip flag)", java_node_ranges = [[479, 490]], rust_node_ranges = [{ target = 0, start = 546, end = 570 }] },
+  { semantic = "the swing completion (the unarmed damage-or-10 cooldown, the lock clears; the weapon null-model as -1)", java_node_ranges = [[491, 533]], rust_node_ranges = [{ target = 0, start = 571, end = 591 }, { target = 0, start = 596, end = 680 }] },
+  { semantic = "the movement slice: intents, the diagonal msqrt step, move_entity with the speed ramp, the tile-cross trigger scans, and the encounter return", java_node_ranges = [[534, 904]], rust_node_ranges = [{ target = 0, start = 681, end = 1155 }] },
+  { semantic = "the cooldown decrement and the no-spell sim-frozen clear", java_node_ranges = [[1055, 1069]], rust_node_ranges = [{ target = 0, start = 1156, end = 1183 }] },
+  { semantic = "the fire arm (the swing starts; the spell gate's condition)", java_node_ranges = [[1070, 1085], [1101, 1192]], rust_node_ranges = [{ target = 0, start = 1184, end = 1205 }, { target = 0, start = 1210, end = 1364 }] },
+  { semantic = "the walk/idle animation tail", java_node_ranges = [[1193, 1230]], rust_node_ranges = [{ target = 0, start = 1365, end = 1420 }] },
+  { semantic = "the per-move interaction probe (the retired collapse)", java_node_ranges = [[1234, 1255]], rust_node_ranges = [{ target = 0, start = 1421, end = 1457 }] },
+  { semantic = "the intent clears - the 0xFFFF0000 mask and the PLAYER entity ref are the shared module constants, bound here so their values are part of this review", java_node_ranges = [[1256, 1279]], rust_node_ranges = [{ target = 0, start = 1458, end = 1493 }, { target = 1, start = 0, end = 2 }, { target = 2, start = 0, end = 6 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[39, 338]], reason = "the death branch body - recovered whole (the once-only trigger burst, the sweeps, the save-timestamp continue box); a loud Rust boundary." },
-  { side = "java", java_node_ranges = [[404, 452]], reason = "the level-up body (the level bump, sound 7, the effect spawn, the two stat grants) - recovered; a loud Rust boundary." },
+  { side = "java", java_node_ranges = [[275, 296]], reason = "the death branch's Nokia DeviceControl vibra under test_context(3) with its try/catch - a host device effect (the D35 vibra precedent); no Rust nodes." },
+  { side = "java", java_node_ranges = [[420, 438]], reason = "the level-up particle burst (c.g(w[4], w[5], (short)(w[2] & 0xFFFF))) - writes the collapsed particle arena (c.o/c.b via c.m, the D28-family render collapse); a pure visual, no Rust nodes." },
   { side = "java", java_node_ranges = [[905, 1054]], reason = "the auto-target arm (the c.a():Z gate, action-key acquire, link validation, ammo gating over ae/g/m) - recovered; the reviewed D41 collapse has NO Rust nodes (no macro), recorded here." },
   { side = "java", java_node_ranges = [[1086, 1100]], reason = "the spell-cast arm body (cast_spell + the 12+facing pose) - recovered; a loud Rust boundary." },
   { side = "java", java_node_ranges = [[1231, 1233]], reason = "the c.X update_player_pose call (the equipment pose selector) - recovered call; the reviewed D29/D40 collapse has NO Rust nodes, recorded here." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 37, end = 39 }, { target = 0, start = 142, end = 143 }, { target = 0, start = 193, end = 196 }, { target = 0, start = 795, end = 798 }], reason = "the loud boundary! macros: the death branch, the level-up body, the armed melee path, and the spell cast (G-12 visible nodes)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 592, end = 595 }, { target = 0, start = 1206, end = 1209 }], reason = "the loud boundary! macros: the armed melee path and the spell cast (G-12 visible nodes; the death branch and level-up ported batch 6)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:player_move_tick", ast_sha256 = "5798714fb21cd6dddcccdbc2f05432423f4852d505b09d8b23b4a2e06eb8db3b" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:player_move_tick", ast_sha256 = "7466350463a61d49e8893677f1b14611c408a4f4ae2dc20e0a57714f37eb3a19" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:PLAYER", ast_sha256 = "98998ce6b815e9db8fe1582ef0766813df29bb2849eee80a9ce813bc87ff982a" },
 ]
@@ -3229,21 +3227,21 @@ java_method = "a"
 java_descriptor = "(I[I[I)Z"
 java_item = "apply_hp_damage(int,int[],int[])"
 original_code_sha256 = "3ca4c60e053304e42fa712d0c38e3d06237b7575cd4505f79a7c5c7c35a9f46e"
-java_ast_sha256 = "3b5e099611f9298b185231616bff6e5e66ada77c98a724f983716c41da2e0734"
+java_ast_sha256 = "31a70234f4cb14a06b68912192f21427d7c6b7aa9e0f7c17090e6859b4efbccd"
 classification = "adapted"
 reason = "The HP apply, crosswalked against the bytecode: the player arm (0x10) decrements the packed low-short HP only outside god mode; the creature arm always decrements, clears its col-13 bit 8, and refreshes the combat-target link (the c.d(ae) call recovered one-sided - the target-link subsystem is the D41 collapse); each arm raises died on the alive-to-dead crossing; a PLAYER kill of a CREATURE credits stat 25 with the target def col 12 - the D42 collapse RETIRED this slice (entity_descriptor and apply_stat_delta are ported), so kills now grant XP exactly as retail. Two dead flag locals one-sided."
 semantic_status = "crosswalked"
 java_node_count = 213
-rust_node_counts = [234]
+rust_node_counts = [246]
 operation = [
-  { semantic = "the two damage arms, the death crossings, and the retired XP grant", java_node_ranges = [[0, 10], [19, 163], [168, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 233 }] },
+  { semantic = "the two damage arms, the death crossings, and the retired XP grant", java_node_ranges = [[0, 10], [19, 163], [168, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 165 }, { target = 0, start = 178, end = 245 }] },
+  { semantic = "the target-plate refresh after a creature hit (batch 6): set_target_plate(combat_target) - c.d(ae), nee the collapse's death-hit-sound guess", java_node_ranges = [[164, 167]], rust_node_ranges = [{ target = 0, start = 166, end = 177 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[11, 18]], reason = "two dead flag locals - never read; the Rust has no counterpart." },
-  { side = "java", java_node_ranges = [[164, 167]], reason = "the c.d(ae) combat-target refresh after a creature hit - recovered call; the D41 target-link collapse has no Rust nodes, recorded." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_hp_damage", ast_sha256 = "8d25ef33e367457254bd458c0c9b8c669040da34f34c18e91c118b7b47c94540" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_hp_damage", ast_sha256 = "2bf2aa47ef5c692ab154fb6bc5a51ba4d8ef238f9aa44c45630c0b8905fa341c" },
 ]
 
 # ===========================================================================
@@ -3257,7 +3255,7 @@ java_method = "w"
 java_descriptor = "()V"
 java_item = "update_npcs()"
 original_code_sha256 = "23382ff54f8d8dc6c33d94d6680d1e0ebc820e766dc19291dec58541736aa0a5"
-java_ast_sha256 = "2f4afd5bde2a99d56cab7ef68d92c88d0d60b74d4bff613ac52622fe2676f564"
+java_ast_sha256 = "abace6a6a8a70b468b550adf9fe437059018908bad842fb2635cb71bb1118de9"
 classification = "adapted"
 reason = "The per-frame NPC-AI switch, recovered whole against the bytecode and paired across the Rust's five-way structural split (the driver update_npcs, the col-21/26 timer advance, the predicate block, the behavior dispatch, and the linked combat tree). Paired node-for-node: the loop with its per-iteration q.length read and the hidden/death gate; the twelve predicates (the wounded/critical percent tests with their high-short guards); the cooldown countdown and the packed col-26 target-anim advance (gated on the col-20 link); the flee (0x80) expiry with the MUTUAL unlink of both ends of the link; the timed-flee (0x200) countdown against the transient c.n force-clear; the scripted-idle skip; the def-0x200 panic RNG gates (60 percent under 20 percent HP, else 25 percent under 50, the || short-circuit preserving Java's draw order); the linked tree - target validation, both combat-tile centres into the dist scratch pair, the def[29] base reach, the in-reach test (dist <= reach_sq, or reach*reach with the anim window > 3), the swing start (facing both packed halves of col 27, pose 8+facing, the 0x10 attack flag, the pack alarm, the patrol commit, the 0x40/col22 clears), the give-up pose, the reachable_within pursuit with the passive-observer sub-arm (the 12+facing lunge inside the 20-tick window and the anim-completion pose reset), the target-drop (col20 low to -1 keeping the high half, col22 to the col23 spawn tile, col26 seeded 0x150000), the re-aim, and the def-flag-scaled leash (x4/x3/x2 by def13 bits 2/4/8) with the col-20 high-short retag; the pursue guard + the waypoint step; the acquire arm; and the trailing model-anim advance every path funnels into. One-sided java: the panic potion-drink loop (the item tables are the Rust's loud panic-drop boundary), the col-14/15 armed weapon-range bodies (their gates pair against the Rust's loud macros), the periodic pursue re-evaluation and the idle wander (both DEFERRED skip-with-count omissions - reachable, recorded, no Rust nodes yet), and the trailing c.n = false reset (c.n is the dormant-false D36 model, never set in the port). One-sided rust: the three loud macros and the UpdateNpcsStats test instrumentation (the stats local, the two += counters, and the returned struct - a test-only decomposition with no Java counterpart)."
 semantic_status = "crosswalked"
@@ -4165,17 +4163,17 @@ java_method = "<clinit>"
 java_descriptor = "()V"
 java_item = "<clinit>()"
 original_code_sha256 = "378f0b62fcfe417c9363e3559cfff8c558e696638f0eed03a346f80ab4aa04fb"
-java_ast_sha256 = "e3f349300699e92e5bd109218fa0d9c89b139a0a53cbae927b896880ad561965"
+java_ast_sha256 = "7348d4f71fab2e6b0cae8c989c299f158da2104195bdeb5258e393090280718b"
 classification = "adapted"
 reason = "The c class initializer, crosswalked against the bytecode - and the batch-5 recovery of its content into the canonical field initializers: the 40-row action_key_map literal (verbatim; repeatFlag 15 = fire-while-held, trailing entries = logical button indices), action_state sized by its length (the al mirror stays derived, R4), the key_down/key_up byte[20]s, the four dist/los scratch int[2]s, scroll_region_table short[165], font_offset_table short[45], active_scripts int[4][20], and the -1 sentinels (walk_anim_counter, pick_object_kind/style, attack_cooldown, hud_action_id, the quest-marker triple, the two soft keys, the two spinner lines, melee_lock_target, travel_resume_slot). The Rust owner is fn:class_init_c (the vec! literals count as single macro nodes in syn, hence the smaller rust count); fields left at Java defaults are Rust zero-defaults and carry no nodes on either side. The screen dims belong to the c(HG) constructor, not here."
 semantic_status = "crosswalked"
-java_node_count = 217
-rust_node_counts = [155]
+java_node_count = 218
+rust_node_counts = [161]
 operation = [
-  { semantic = "the whole initializer set: the key map + state arrays, the scratch/table allocs, and the -1 sentinels", java_node_ranges = [[0, 216]], rust_node_ranges = [{ target = 0, start = 0, end = 154 }] },
+  { semantic = "the whole initializer set: the key map + state arrays, the scratch/table allocs, the -1 sentinels, and the quickslot_gap_x = 4 seed (batch 6)", java_node_ranges = [[0, 217]], rust_node_ranges = [{ target = 0, start = 0, end = 160 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_c", ast_sha256 = "056d72d6d3ea5a682d8de3c2abae14fdd250716beb180c3c2444585e73edbd80" },
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_c", ast_sha256 = "cf1706d782383d89fa0c7304527c0805ce7673c77293b5324eba55dc311bdb26" },
 ]
 
 [[body]]
@@ -4256,4 +4254,886 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_d", ast_sha256 = "938ac5c485025b3594640fa1594cd9240dcd913b34d75e67d3dfc87e80a62f13" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "88749823477ec96f1b253b09064ed10f86b2423a3ea0cbb45f0e6b4c4923090b"
+java_ast_sha256 = "0aecae6228126242275c4a22c68d5c3c71fbef2208a804feb3385ae4f977abb1"
+classification = "adapted"
+reason = "The HG class initializer, crosswalked against the bytecode (76 stores; the explicit 0/false/null stores are Java defaults and carry canonical/Rust nodes only where non-default): the TEXT_BREAK_CHARS word-wrap set, the one RNG (production seeds from wall time; runs seed deterministically, R3), color_table_count/rms_status, the five language-table constants and their derived wanted/strings arrays, the language mode/code strings, the audio extension/MIME tables, sound_channel_count 0 and deferred_sound_id -1, the byte[7] context register, hud_overlay_active true, current_menu_id -1, the row2/row3 decorative-cursor sextet and info_value_cursor at -1. The Rust owner is fn:class_init_hg over the collapsed shell singleton; the canvas/instance handle nulls are the R4 singleton collapse (no Rust nodes)."
+semantic_status = "crosswalked"
+java_node_count = 80
+rust_node_counts = [204]
+operation = [
+  { semantic = "the whole initializer set: the text/RNG/locale/audio constants, the sentinels (quest_tab = 1 included, batch 6), and the register/flag seeds", java_node_ranges = [[0, 79]], rust_node_ranges = [{ target = 0, start = 0, end = 203 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_hg", ast_sha256 = "83ed0bf196dbe4d40f63b6e3bafa92c19b00279cd6e2b0c4d9b63245a5eff026" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "<clinit>"
+java_descriptor = "()V"
+java_item = "<clinit>()"
+original_code_sha256 = "ad724df63cb6ed1ca6630abc9d46cc5e211bb876409e6094766f93f6d8707969"
+java_ast_sha256 = "afca60ee5db7d3e83b18ea8a88460e3f8b3c322644ab87bbf56c6cc16c62b083"
+classification = "adapted"
+reason = "The a class initializer, crosswalked against the bytecode (43 stores) - and the batch-6 recovery of its content: the geometry sentinels (dim0/dim1 = -1, the 16x16 cell size, level_origin 0, rebuild_tiles true, door_facing -1), the explicit table nulls, the tally zeroes (Java defaults), the ~20 shared scratch vectors (the eight named earlier plus the twelve newly declared - Rust holds them as call-scoped locals, D6), the six-class model page cache, and the four recovered data literals: model_page_counts (the arena sizing), autotile_variants/autotile_neighbor_map/autotile_corner_map (the terrain autotiler). The Rust owner fn:class_init_a carries the sentinel stores; the scratch allocations and the autotile/model tables are java-side one-sided - the D6 local collapse and the D28 render/model-cache collapse respectively (the autotile grid f74e and the composed-model page arena are unmodeled; the recovered literals wait in the canonical for their consumers)."
+semantic_status = "crosswalked"
+java_node_count = 353
+rust_node_counts = [49]
+operation = [
+  { semantic = "the geometry sentinels + nulls (the Rust stores)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 48 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[9, 352]], reason = "the twelve scratch-vector allocations (D6: Rust call-scoped locals), the model page cache, and the four recovered data literals (model_page_counts, autotile_variants, autotile_neighbor_map, autotile_corner_map) - the D28 render/model-cache collapse; no Rust nodes until the autotiler/model arena are modeled." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_a", ast_sha256 = "bc20247bbdba6c05a064142e328eb1abbb0949e9ed0c624858ca5c56362067c7" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "<init>"
+java_descriptor = "()V"
+java_item = "<init>()"
+original_code_sha256 = "6d524a2a5600d39328f3ab193f01d11ce55fc2aa9b2e673bb4941ed568475605"
+java_ast_sha256 = "5f6761a88b35ec436edab18705324da2220447a8ead119125b7c5a9240c1b14b"
+classification = "adapted"
+reason = "The MIDlet constructor, crosswalked against the bytecode: the singleton back-reference, then (once, canvas == null) the canvas construction, c.F = load_palette() and c.a = load_fonts() (the bytecode resolves the two same-letter HG.a getters - the palette int[] and the Font[]), build_font_metrics, the Display.setCurrent hookup, the frame-loop Thread over the canvas Runnable, load_context_register, and set_state(1). The Rust has no MIDlet: the hosts (desktop/wasm/tests) drive class_init_all + the boot ops and supply the display; the loop thread is the D6 single-thread collapse (the frame loop is the host tick); set_state(1) is the host's boot_engine path. All java nodes are one-sided against that host split; class_init_all anchors reachability."
+semantic_status = "crosswalked"
+java_node_count = 64
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 63]], reason = "the MIDlet lifecycle body - the R4 singleton store, the host-driven canvas/palette/fonts/metrics/display construction, the D6 loop thread, and the host-sequenced context-register load + set_state(1)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_all", ast_sha256 = "0b18e60b75baad4632fb7bde457b88358dbe1e3ae3f4666584fc79b27374ef9f", role = "reachability" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "<init>"
+java_descriptor = "(LHG;)V"
+java_item = "<init>(GameShell)"
+original_code_sha256 = "649fc2de99cfa286c102346d05e0a743b20a356eb6fa19785f53be3114f80412"
+java_ast_sha256 = "53cfd7896f6b4604ec6b81c724aa86f371e8b40c48721c64a03297763ed44774"
+classification = "adapted"
+reason = "The canvas constructor, crosswalked against the bytecode: the shell back-reference (R4 - the Rust singleton collapse holds no handle) and the full-screen extent (screen_width/height from getWidth/getHeight - host-supplied in Rust: each host/test writes the real device extent into the one canvas owner). All java nodes are one-sided against the host split; class_init_all anchors reachability."
+semantic_status = "crosswalked"
+java_node_count = 16
+rust_node_counts = []
+operation = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 15]], reason = "the R4 shell handle store and the two host-supplied screen-extent reads." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_all", ast_sha256 = "0b18e60b75baad4632fb7bde457b88358dbe1e3ae3f4666584fc79b27374ef9f", role = "reachability" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "([SISS)V"
+java_item = "set_menu_entry(short[],int,short,short)"
+original_code_sha256 = "07fff74fca124d436d4f4f108d1ce5a21ddfa7ba127503d1c5bd0d7b1c03b325"
+java_ast_sha256 = "68a70b324561dcd0239e4b9abb8a519b699f99c025ad7aabee5a47b115d36cdc"
+classification = "adapted"
+reason = "The continue/load save-row patcher (the ledger's set_menu_entry), crosswalked against the bytecode: with BOTH save timestamps (slot 3 c.d, slot 2 c.a) the newer slot's row leads (label 373 + the slot-3 action / 374 + the slot-2 action) and the other follows, both type 101; with one, that row then a type-4 filler; with none, two fillers. The Java takes the menus row array by reference; the Rust takes the menu index and borrows g.shell.menus[m] (the same one owner, R4)."
+semantic_status = "crosswalked"
+java_node_count = 267
+rust_node_counts = [306]
+operation = [
+  { semantic = "the both-slots ordered pair, the single-slot row + filler, and the none double-filler", java_node_ranges = [[0, 266]], rust_node_ranges = [{ target = 0, start = 0, end = 305 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:set_menu_entry", ast_sha256 = "95e7fe1e17c69f47a728e8390dfb1068b4f004560a5d93fddaa92c1019d1aa2c" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "b"
+java_descriptor = "(I)V"
+java_item = "build_save_slot_menu(int)"
+original_code_sha256 = "acf7cd7a5e0c63a5ff189cd6335773ca2bc8955ba596e7d27487bc2c50e97633"
+java_ast_sha256 = "8e01863183080c318cb72db9709bb883e1c14fa07ff15b0053fd1a51078f77c7"
+classification = "adapted"
+reason = "The menu-1 (boot main menu) content builder (jadx m19b): the one set_menu_entry call patching the continue/load pair at rows 4..11 with the boot actions 30/39."
+semantic_status = "crosswalked"
+java_node_count = 14
+rust_node_counts = [11]
+operation = [
+  { semantic = "the set_menu_entry(rows, 4, 30, 39) call", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 10 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_save_slot_menu", ast_sha256 = "be7145d51d1a53285f0c102ccfbe612be95c49edaf9b7387cc5ca80657e8d3b8" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(I)V"
+java_item = "build_ingame_menu(int)"
+original_code_sha256 = "cec1ef629b18690533a8b383314ce56def2987c15b6b168c6c355fc19310f7e8"
+java_ast_sha256 = "996c652e4584ba5d251d9fcefce2ffc30c64de1eed0b5b08628e6f0dc54a5a43"
+classification = "adapted"
+reason = "The menu-14 (in-game menu) content builder (jadx m18a): the save-game row (247, action 37, type 101) gated on a live in-map player (w[11] != -1 and the HP low short positive; a dead/absent player gets the type-4 filler), then the continue/load pair at 16..23 with the in-game actions 36/38 via set_menu_entry."
+semantic_status = "crosswalked"
+java_node_count = 95
+rust_node_counts = [107]
+operation = [
+  { semantic = "the gated save row + the set_menu_entry pair", java_node_ranges = [[0, 94]], rust_node_ranges = [{ target = 0, start = 0, end = 106 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_ingame_menu", ast_sha256 = "01ad9e2983ed74a6599d5fcc44db0538848e66d7a4b209fb600b906e0d3c03b2" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "k"
+java_descriptor = "(I)V"
+java_item = "build_quest_menu(int)"
+original_code_sha256 = "b5490932dddeb77ffb69740423373bb4c6ef6f4c015bdc5caf7f322b37e8c6ce"
+java_ast_sha256 = "0c05a28760ff8040603a9266bfeb74a47f6776c0541ad939fc3c51d43780b7b8"
+classification = "adapted"
+reason = "The menu-25 quest-list builder, crosswalked against the bytecode: the tab title (244 + (quest_tab - 1)), header sprite 126, tabs on; every quest's col-3 row cursor cleared while counting the tab's quests (col-0 low == the tab), the row table (re)sized to (3 + count) * 4; then the type-6 header row, the tab's MAIN quests (col-0 high == 1) before the side quests (high == 0) as type-109 rows (the quest's col-1 text id, sprite 28, action 37) each stamping its 1-based list position into col 3, and the two trailing 136 rows (types 3 and 2). The Rust mem::takes the menus row for the resize (the same one owner)."
+semantic_status = "crosswalked"
+java_node_count = 405
+rust_node_counts = [465]
+operation = [
+  { semantic = "the title/header/tabs, the cursor clear + count, the resize, and the header/main/side/trailer row builds", java_node_ranges = [[0, 404]], rust_node_ranges = [{ target = 0, start = 0, end = 464 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_quest_menu", ast_sha256 = "143e05f194018305196266d7afe166e783c252c030ee1b5ef67460c9b249ba39" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "o"
+java_descriptor = "(I)V"
+java_item = "build_quest_detail_menu(int)"
+original_code_sha256 = "748bdb3eefc7d0cca00ebd7e6b2ed57b27589518abd01e51d15fa643d93d633c"
+java_ast_sha256 = "51cdeb9473d92cd3e19be3ec76d65f157c8229eed6b1233b451b0a315687dd45"
+classification = "adapted"
+reason = "The menu-26 quest-detail builder, crosswalked against the bytecode: the title from the selected quest's (quest_detail_row) col-1 text id; tabs off."
+semantic_status = "crosswalked"
+java_node_count = 16
+rust_node_counts = [39]
+operation = [
+  { semantic = "the title + tabs-off pair", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 38 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_quest_detail_menu", ast_sha256 = "9616a026c5f4d755f566799e4bd93d790ad85eefcb4e3488a8cebd52ba52f1cb" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I"
+java_item = "paint_list_block(javax.microedition.lcdui.Graphics,String[],int)"
+original_code_sha256 = "58eeb0c5c49df6ebae7e074b61d48b32ed42b0d0cc3a82c00c5c0c7c8f78134c"
+java_ast_sha256 = "1780405bbac549cdfea78cd49b99e374168c75029dbad0360458e3914be90a62"
+classification = "adapted"
+reason = "The type-50 wrapped-line block painter (batch 6, the text-metrics closure), crosswalked against the bytecode: the font-2 line height (font_metrics[2] byte 2), the centered draw (aC >> 1, anchor 17, palette 26, the byte-0/1 pen offsets) band-clipped to the menu rectangle, and the height = line x count on both the measure (null graphics) and draw paths. The Rust takes the lines as Option-of-String slices (the A-1 no-null representation)."
+semantic_status = "crosswalked"
+java_node_count = 113
+rust_node_counts = [169]
+operation = [
+  { semantic = "the line height, the centered visible-band draw loop, and the measured height", java_node_ranges = [[0, 112]], rust_node_ranges = [{ target = 0, start = 0, end = 168 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_list_block", ast_sha256 = "6790e1986afc7b111c61ff900a91089fe141ec9915e6bd80c6c0e32dab749356" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I"
+java_item = "paint_scroll_list_block(javax.microedition.lcdui.Graphics,String[],int,int,int)"
+original_code_sha256 = "45cd6da28acbb747ab5a1fee243a11021106320a5babb2fd1172170c65e0cd57"
+java_ast_sha256 = "d3dd6e042ed8ee5e0913c05a483a66cca594e73a75168d24b8b6c12808ddb453"
+classification = "adapted"
+reason = "The type-103/104 left-aligned block painter (batch 6), crosswalked against the bytecode: a null lines array measures 0; the font-2 line height; a menu id above 17 indents the pen (F+8, +5 y) else F+3; the color from the selection arg (<= 0 falls to palette 5); the band-clipped draw loop; and the height = line x count + the style pad (+5 on the deep menus, read from current_menu_id on BOTH paths)."
+semantic_status = "crosswalked"
+java_node_count = 170
+rust_node_counts = [235]
+operation = [
+  { semantic = "the null gate, the height/indent/color derivation, the draw loop, and the padded height", java_node_ranges = [[0, 169]], rust_node_ranges = [{ target = 0, start = 0, end = 234 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_scroll_list_block", ast_sha256 = "6c202d0f70dec77395d24c8a956274860017f70f83f045897f38b87789f6b728" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I"
+java_item = "paint_radio_row(javax.microedition.lcdui.Graphics,String,int,boolean,int)"
+original_code_sha256 = "4fb737dd0192123a10c1118c9973604d089e3843cd119d1969598534e3d0b3bb"
+java_ast_sha256 = "6e1176b2170d978cbaa0d2bc2beb4da2fa27dfecf5d95f58354feaf5c7c9862f"
+classification = "adapted"
+reason = "The type-102 context/settings row painter (batch 6), crosswalked against the bytecode: the font-2 row height + 5; the toggle-icon indent from the sprite_meta 1717/1721 ratio; the selected branch (palette-10 bar, the region-1 scroll text 281, the auto-scroll) vs the visible idle branch (region 0); and the sprite-156 toggle drawn from menu_context_flags[index] under the panel clip. Height on both paths."
+semantic_status = "crosswalked"
+java_node_count = 202
+rust_node_counts = [284]
+operation = [
+  { semantic = "the height, the indent ratio, the selected/idle text branches, and the toggle sprite", java_node_ranges = [[0, 201]], rust_node_ranges = [{ target = 0, start = 0, end = 283 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_radio_row", ast_sha256 = "1be58d40714535049d2251f5e55aab3ad0841579e4d4ae2d298a7ffaff1a8688" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I"
+java_item = "paint_shortcut_row(javax.microedition.lcdui.Graphics,String,int,int,boolean)"
+original_code_sha256 = "38bc36937d4b9f3bb0c47a4d1f540105fdea9678caecef1059ee90acdb529fd9"
+java_ast_sha256 = "a300e24a9b1e89f8f2f2af2ffbe44addcc4ef0a99aebcf9d2e178ca079a343c5"
+classification = "adapted"
+reason = "The type-109 boxed icon+label row painter (the quest-list rows; batch 6), crosswalked against the bytecode: the font-1 row height + 5; the sprite-150 icon at the row's index frame with the 1650/1655 x 1651/1656 sprite_meta centering; the selected branch (palette-10 fill, the outline, the region-1 scroll text 409, the auto-scroll) vs the visible idle branch (palette-9 fill, region 0, 281). Height on both paths."
+semantic_status = "crosswalked"
+java_node_count = 285
+rust_node_counts = [366]
+operation = [
+  { semantic = "the height, the clip, the icon ratios, and the selected/idle boxed branches", java_node_ranges = [[0, 284]], rust_node_ranges = [{ target = 0, start = 0, end = 365 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_shortcut_row", ast_sha256 = "6d8049df34522cef91bef8e116466ec015dcc4dc0161053f1ca493fb035bdc42" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;"
+java_item = "wrap_localized_text(int,javax.microedition.lcdui.Font,int)"
+original_code_sha256 = "c440c5f80ccef705a4988d2dae8a1500e02e952d57950de318adb30f87614fc9"
+java_ast_sha256 = "44c97ec7f2b060ef503f65c3ede425be5c8463efaab9c939c9ed45f3e790e41b"
+classification = "adapted"
+reason = "The six canned multi-line texts (batch 6), crosswalked against the bytecode: 1 - the About text ((c) 20 + the build-date chars [8]/[9] = 08, the 473/13 lines, and v + the MIDlet-Version app property: the Rust's host midlet_version surface, a null appending the Java literal null); 2/3/6 - the three controls/help label:value chains (the exact text-id sequences preserved; case 3 triple-newlines before its final pair); 4 - the quest description (col-1 + col-2, gated on the quest active); 5 - the REVERSE objective walk (newest first, blank-line separated, the active quest skipping its last id). Everything word-wraps through the ported word_wrap against the given font/width. The Rust factors the 2/3/6 chains through the canned_pairs table helper - the same strings, StringBuffer-free; the canonical keeps the verbatim chains."
+semantic_status = "crosswalked"
+java_node_count = 895
+rust_node_counts = [541, 91]
+operation = [
+  { semantic = "the six-case switch: the About build, the three canned chains (the Rust's canned_pairs tables), and the two quest-detail builders", java_node_ranges = [[0, 894]], rust_node_ranges = [{ target = 0, start = 0, end = 540 }, { target = 1, start = 0, end = 90 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:wrap_localized_text", ast_sha256 = "c7664613b2b9b79fd8cc1f6675d9ea8d5dfbe6fee8a74027d15fcc421da7b245" },
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:canned_pairs", ast_sha256 = "f108da466484fe07c972cc9fe6246cf6a8e9dfb975d3bbcd9ef1d50d287e7de6" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "f"
+java_descriptor = "()V"
+java_item = "build_quickslot_name()"
+original_code_sha256 = "f1985029a3d26516e0dbacea96da7a976dab21687053b25bfa4078caa7fa50b7"
+java_ast_sha256 = "3e68ff22700b1417f7833885782f7470c98c7e6e8188d1e5699373fd3eed3543"
+classification = "adapted"
+reason = "The quickslot overlay text builder (batch 6), crosswalked against the bytecode: an unassigned slot (w[39] bit w[40] clear) shows the localized 429 line; otherwise the slot's packed (category, index) from w[31 + slot] names inventory[cat][idx], the category-0 affix prefix/suffix names come from def_g rows keyed by the item's col-6/7 HIGH shorts (col-1 picks prefix vs suffix, col-0 the text id), and the base name is the category def table's col-0 text (0 def_e, 1 def_p, 2 def_r, 3 def_h, 4 def_u; the unreachable-category null falls to 0 in Rust where Java would NPE). The result lands in the one quickslot_info_text owner (Option-String)."
+semantic_status = "crosswalked"
+java_node_count = 286
+rust_node_counts = [314]
+operation = [
+  { semantic = "the unassigned gate, the slot decode, the affix scan, the def-table pick, and the three-part name build", java_node_ranges = [[0, 285]], rust_node_ranges = [{ target = 0, start = 0, end = 313 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:build_quickslot_name", ast_sha256 = "1432142cd0b6f333c7c6fcab2d97dd514942748038efb35f89a61d29e23cdf1d" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "p"
+java_descriptor = "(I)V"
+java_item = "build_item_info_menu(int)"
+original_code_sha256 = "775804746d7403c7aa7714209e897a82d6239992ccf812d55b06df313496a1e6"
+java_ast_sha256 = "0d47825dc4fccca3b22adb83dfeab5f0fd7af006e15efb30a9e3fd79921e3e68"
+classification = "adapted"
+reason = "The menu-20 item-action builder (batch 6), crosswalked against the bytecode: the title from the subject row's display name, tabs off; the first action row seeds EQUIP (217/14/109/40) and flips to UNEQUIP (222) when the selected slot matches the worn weapon/armor/rune-pair-or-44/spell/ammo player slots (w[42]/w[41]/w[43] both halves + w[44]/w[45] by category), stays 217 for the plain categories, or - a consumable/spell - blanks for category 5 or an unusable def_r (col 3 == 0) else USE (251); the second row blanks for spells/ammo/map 0, shows the shop-context 223-or-248/22 pair under the shop flag (v & 1, the 223 pick on a dead-or-noncreature interaction target - the Rust guards ai >= 0 where Java would AIOOBE on -1, a recorded leniency), else DROP 226/13; the third row blanks for armor/spells/the shop flag/an unusable consumable, else 246/15/109/47. The short-circuit order of every def_r read matches (no read for the categories that never reach it)."
+semantic_status = "crosswalked"
+java_node_count = 417
+rust_node_counts = [548]
+operation = [
+  { semantic = "the title/tabs, the equipped/usable/shop predicates, and the three action-row builds", java_node_ranges = [[0, 416]], rust_node_ranges = [{ target = 0, start = 0, end = 547 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_item_info_menu", ast_sha256 = "2cd881d5a02a36b055d454aee69da84c7ca417b61ccc9bbb0bb6b96c529894c4" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "n"
+java_descriptor = "(I)V"
+java_item = "build_entity_info_menu(int)"
+original_code_sha256 = "04d4434bc3595dfbf8482865f485c8a5fc7466e77ec057aa5e0d27eb6a3604c9"
+java_ast_sha256 = "1acdc52ca77c559512d3e28e1d4f5736ea08980c0ba62681a6514c7a273fbe89"
+classification = "adapted"
+reason = "The menu-22 interaction-menu builder (batch 6), crosswalked against the bytecode: the title from the snapshotted subject row's display name (HG.b = info_subject_item), tabs off, and the row-4/7 action pair toggled by the interaction target - a non-creature or dead creature offers 250/43, a live one 218/45."
+semantic_status = "crosswalked"
+java_node_count = 72
+rust_node_counts = [104]
+operation = [
+  { semantic = "the title/tabs and the target-toggled action pair", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 103 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_entity_info_menu", ast_sha256 = "ef18e9cbabb91c99d4655ba13b96815002b633fd56514d3315667adac6bd314e" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "i"
+java_descriptor = "(I)V"
+java_item = "build_stats_page(int)"
+original_code_sha256 = "01980a84670e64e995a0dc24d3eead838d9306802e3ff9652faf7556d6a79422"
+java_ast_sha256 = "df8fd0f97afb49d6ff068be7281753afc76de382f9f6f0582862bf63352cff14"
+classification = "adapted"
+reason = "The menu-23 stats-page builder (batch 6), crosswalked against the bytecode: the cursor/tabs/clear/title/header preamble (51 + the page id), then the four pages - 0: gold (w[18]... note the retail label order pairs 58 with w[18] and 51 with w[17]), the level_xp_threshold next-level line (the max-level 63 fallback), learning points; 1: HP/MP current/max with format_signed_delta suffixes against w[54]'s halves, the two w[14]/w[15] split stats; 2: the four skill low-minus-high deltas (w[20..23]) with the equipped weapon's class (weapon_class over equipped_weapon) routing w[51] into its skill, and the w[25] crit split; 3: the kills header + the two indented counters. The Rust folds the repeated StringBuffer chains through format!/loops over (id, col) tables - the same strings and draw order."
+semantic_status = "crosswalked"
+java_node_count = 797
+rust_node_counts = [602]
+operation = [
+  { semantic = "the preamble + the four page builders", java_node_ranges = [[0, 796]], rust_node_ranges = [{ target = 0, start = 0, end = 601 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_stats_page", ast_sha256 = "396e5bdb54b7dd3dc2034c3c3443c69cf6d398f6e5edf216f5ac212c14f1beea" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "f"
+java_descriptor = "(I)I"
+java_item = "build_dialogue_menu(int)"
+original_code_sha256 = "51c7ca75382c85a2c201399ad352c25fb73c75a2c7580a48061074b8fd2c2ded"
+java_ast_sha256 = "192324df377d5de759d22a58c236b36180f16c6429968caba6d684f1d07f176d"
+classification = "adapted"
+reason = "The menu-21 container/trade/loot list builder (the last content builder; batch 6), crosswalked against the bytecode: the item-chain head - a plain tile target walks its spatial chain past non-item categories (the 0x27C0 mask), a creature/door holder reads container_contents[resolve_container_slot_base + container_tab] (the newly homed tab, nee menu_slot_G); the trade (232+tab title, tabs on, header 113) / corpse (display name) / loot (221) titling; the thirty fixed rows - each present item a type-105 row with the descriptor col-0 name, sprite 21, and the master index carrying the 0x8000 unusable bit from item_requirement_met, the chain advanced past non-items; blank rows type 4; the empty-door 228 title; the first-item selection seed with the last-filled fallback. Returns the popped item count."
+semantic_status = "crosswalked"
+java_node_count = 539
+rust_node_counts = [712]
+operation = [
+  { semantic = "the head resolution, the titling, the thirty-row build with the chain walks, and the selection seed", java_node_ranges = [[0, 538]], rust_node_ranges = [{ target = 0, start = 0, end = 711 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_dialogue_menu", ast_sha256 = "75c2e4a8f6a938196e694f9f59ef5b4924b999c41080f6e897b7ebc3b4dba173" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "b"
+java_descriptor = "()I"
+java_item = "door_mask_read()"
+original_code_sha256 = "b5915d0729979c66505b3e9e6e8f2dde5bbdd06d721ce5d7e742a67d5ee455e7"
+java_ast_sha256 = "24353ee67b1dfcaa14d1d5f336417a319aff45c91ab455828a6196775df05ad8"
+classification = "adapted"
+reason = "The door-consumed-mask read: level_bitmask_n[player_state[11]] for a real area, else the area-less fallback departed_level (a.d:I, one owner per R4). The Rust ternary is an if-else expression over the same two loads; the statics resolve through the one Game owner."
+semantic_status = "crosswalked"
+java_node_count = 17
+rust_node_counts = [30]
+operation = [{ semantic = "select the area's bitmask slot or the -1 fallback and return it", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:door_mask_read", ast_sha256 = "623897706bd56d04ba903dc28975bdafaafbf85576b19bdaf0a9b136f609a1c6" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(I)V"
+java_item = "door_mask_write(int)"
+original_code_sha256 = "58819ba8d1390ecc4c624d903ce049fe9cf2b8497878f71b3d93e018131c2cab"
+java_ast_sha256 = "cc5d4d6d794e3c568ef832c35468560a54e822efe3109e9da0631c0888e1def6"
+classification = "adapted"
+reason = "The write side of door_mask_read: the same area-or-fallback selection, storing the mask. Same-shape if-else on both sides; one Game owner for both statics (R4)."
+semantic_status = "crosswalked"
+java_node_count = 25
+rust_node_counts = [36]
+operation = [{ semantic = "store the mask into the area's bitmask slot or the -1 fallback", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 35 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:door_mask_write", ast_sha256 = "3e6eb22eb62c1079086eb7f20b29439ce9ada93dbfaac2c56dfbec7a6ec1824f" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "()I"
+java_item = "first_occupied_q_slot()"
+original_code_sha256 = "18048f31217894570ab67cd1b1f33736309231ddd886fbae31695f0a1a95d1c1"
+java_ast_sha256 = "2c7ea24a7094d99e527f596859e696d32ce28f46ef82104b92d1421ca9dd2a38"
+classification = "adapted"
+reason = "The first stocked container tab: resolve_container_slot_base(interaction_target_id, null) then the first of the four c.Q slots whose HIGH short (the stacked count) is positive, else -1. The Rust None mirrors the null out-array; the (short) high-half extraction is the as-i16 cast pair; the wrapping_add mirrors the Java int add on the base index. Consumed by the case-7 shop open and the opcode-52 menu open (batch 6)."
+semantic_status = "crosswalked"
+java_node_count = 44
+rust_node_counts = [56]
+operation = [{ semantic = "resolve the target's Q base and scan the four slots for a positive stacked count", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:first_occupied_q_slot", ast_sha256 = "ff37dc57088f5155380bc41dc160b9e50a1ae9a703da1db64faa4adae6ef345a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(I[I)Z"
+java_item = "add_inventory_item(int,int[])"
+original_code_sha256 = "7e1a8a99934b4f58d40cd6a25709fcf165492c5f6c23fd48184f7cfcbdb5b140"
+java_ast_sha256 = "08b173628223648e48a464817efc6f9c55c7d14d4fc34bdd3f964f901782aa10"
+classification = "adapted"
+reason = "The inventory intake (batch 6): the 0x100000 clear, the gold route (category 2 def 0 -> add_gold), the category-2 stack merge, and the free-slot copy with the cols 2/1/0 reset, each success firing trigger 3 (master index) else 11 (def id), maintaining the player_state[53] potion counters (defs 1/2), re-binding unbound quickslots, voiding the source col 4 and playing sound 10. The Java int[] alias parameter becomes an EntityRef + an entry snapshot clone (D27): the aliasing was reviewed column by column - unlink_entity mutates only cols 3 (the 0x2 link bit) and 1 (the low next-link), and every post-unlink Java read (cols 2/4/6, the trigger args, the quickslot key) is of an untouched column, EXCEPT the free-slot copy loop, which reads the LIVE row after the unlink - the Rust re-clones there so the inventory copy inherits the cleared link bit (G-24; a pre-unlink snapshot kept the stale 0x2). The trigger returns discard via let _; the clock threads through (D9); the slots binding is inlined per-access (the Java iArr2 local aliases the c.a[category] table - the Rust borrows through the owner each access, same table, R4)."
+semantic_status = "crosswalked"
+java_node_count = 682
+rust_node_counts = [906]
+operation = [{ semantic = "the flag clear, the gold / stack-merge / free-slot intake routes with their shared trigger + potion-counter + quickslot-re-bind + void + sound tails", java_node_ranges = [[0, 681]], rust_node_ranges = [{ target = 0, start = 0, end = 905 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:add_inventory_item", ast_sha256 = "15212a9ceeb509b5e58fa0fe3a20dd34c3d737b6c5b74f27c50d46ab2dfdb1ce" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "i"
+java_descriptor = "(I)Z"
+java_item = "pick_up_object(int)"
+original_code_sha256 = "301a4e5e6f4c43bea14b34cc4145d357dbfc8ad29abfa20471fd98811dab2e9b"
+java_ast_sha256 = "4184cf08ea28e3f9c83b9ba1eb89f6e8623e44b2d9685b670dfbb4ee3798312e"
+classification = "adapted"
+reason = "The pickup router (batch 6): six arms keyed on the entity's col-3 kind flag (0x40->cat 0/bitmask t, 0x80->1/m, 0x100->2/o, 0x2000->3/j, 0x200->5/k, 0x400->4/p), each add_inventory_item success setting the entity's persistent per-level pickup bit (its col-2 HIGH master index) unless no level is loaded (player_state[11] < 0); the fall-through shows the localized 241 box and returns false. Expanded arm for arm in the Rust (a macro fold was rejected - opaque token nodes defeat the node pairing); the per-arm fresh entity_row reads mirror the Java's repeated World.entities[i] loads; the 1 << bit is wrapping_shl per the JVM shift-masking; the final arm's inverted guard (== 0 || !add) matches the bytecode's else-shape."
+semantic_status = "crosswalked"
+java_node_count = 407
+rust_node_counts = [544]
+operation = [{ semantic = "the six kind-flag arms with their per-level pickup-bit stamps, and the full-inventory 241 fall-through", java_node_ranges = [[0, 406]], rust_node_ranges = [{ target = 0, start = 0, end = 543 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:pick_up_object", ast_sha256 = "2c985aa4acb4bfeffe9e3419e1529aab85283d0ad228294062303d27bb36e1d2" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "g"
+java_descriptor = "()V"
+java_item = "cycle_menu_slot_forward()"
+original_code_sha256 = "78b5ff71eb99352f944c8027da0f1af0318d63e5d2303f1121d85036e38a5dfd"
+java_ast_sha256 = "64ddaf4748226fa9bcec3a51f9a970787d2134d0509f3b82936047ace2a1715d"
+classification = "adapted"
+reason = "The menu-21 RIGHT tab cycle: container_tab (HG.G) ++ modulo 4, then the empty-slot recursion — an empty landed slot recurses toward the next stocked tab (first_occupied_q_slot >= 0 guarantees termination) or resets to 0 for an empty holder. The pre/post ++ folds to the Rust += 1; the Q high-half count read is the as-i16 cast pair; recursion is kept (not a loop rewrite)."
+semantic_status = "crosswalked"
+java_node_count = 61
+rust_node_counts = [90]
+operation = [{ semantic = "step the tab forward mod 4 and recurse off an empty slot", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:cycle_menu_slot_forward", ast_sha256 = "74b96baf2337d2c6f0508802f2897a19e6088a7c8c20ea38efa3ab837635fb0f" },
+]
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "d"
+java_descriptor = "()V"
+java_item = "cycle_menu_slot_back()"
+original_code_sha256 = "794493eca404b8931bbb068ab74159e31b7f11854672b32ee75ec03dfd25528f"
+java_ast_sha256 = "355bc60ce9eddff671097c30532df2b1b4711489e4b68dddd633d10b805d2b92"
+classification = "adapted"
+reason = "The LEFT twin of cycle_menu_slot_forward: container_tab -- with the 3 wrap and the same empty-slot recursion; the retail empty-holder reset goes to 0 (not 3), preserved on both sides."
+semantic_status = "crosswalked"
+java_node_count = 61
+rust_node_counts = [90]
+operation = [{ semantic = "step the tab back mod 4 and recurse off an empty slot", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:cycle_menu_slot_back", ast_sha256 = "8b0cdb729c6e69d120f31010e70340fac4f417f50cd23469a8a7a554147b5972" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Z)Z"
+java_item = "take_or_buy_container_item(boolean)"
+original_code_sha256 = "64e3ce1af1ec4165c00582579c75970ad6c2347052981a3fc5901abc0d2fe3e7"
+java_ast_sha256 = "39bb7315f6c5a88912e1b2fb834e1452fc12839f26a9b077322910dbdd048bf3"
+classification = "adapted"
+reason = "The container/shop TAKE-or-BUY commit (batch 6) — the (Z)Z overload G-17 separated from give_transfer (Z)V. The chain walk to the shop_row_B-th row tracks the predecessor for the unlink; a BUY debits entity_value (x spinner_value for a stackable whose col 6 is pre-stamped with the bought count, cols 4/6 saved) via add_gold(-price) with the 240 failure box + stackable-count restore; the pick_up_object intake re-stamps a bought-stack remainder, unlinks an emptied row (head or predecessor), decrements the Q slot count, clears an emptied area-less holder's col 8, and rebuilds via build_dialogue_menu(21); a missing row on a BUY runs the retail no-op add_gold(0). Returns buy || the-tab-still-holds-items. The Java short locals walk/prev/found narrow via the as-i16 cast pairs; the price negation is wrapping_neg (JVM ineg); the entity rows resolve through EntityRef + the one owner (D27/R4); the discarded bool results take let _. Gated by the live buy-back round trip shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner (drop_trade.rs) with both negative controls verified."
+semantic_status = "crosswalked"
+java_node_count = 409
+rust_node_counts = [567]
+operation = [{ semantic = "the chain walk, the buy debit with the stackable pre-stamp/restore, the intake with the remainder re-stamp and the chain unlink + count decrement + col-8 clear, the rebuild, and the buy-or-stocked return", java_node_ranges = [[0, 408]], rust_node_ranges = [{ target = 0, start = 0, end = 566 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:take_or_buy_container_item", ast_sha256 = "7c41e1c5a8237c5b8b8c27d2df960c511f19c2df92abe6d8e77bbb9ff56e5829" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "c"
+java_descriptor = "()V"
+java_item = "persist_context_register()"
+original_code_sha256 = "8d3391ac29fd53a9fc2867e39a6c627c86786eea6c92c6ea6d3b7da284fb7d84"
+java_ast_sha256 = "407542b3ec44fc7f77c0230ea378f7c045264a46c097635c4f5b4399ff512190"
+classification = "adapted"
+reason = "Write the settings/context byte block into RMS slot 0 via write_save_record, status ignored (Java discards the int; Rust let _). The Rust clones the register out of the owner for the borrow (the write does not alias it)."
+semantic_status = "crosswalked"
+java_node_count = 6
+rust_node_counts = [17]
+operation = [{ semantic = "the slot-0 settings write, status discarded", java_node_ranges = [[0, 5]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:persist_context_register", ast_sha256 = "1cf0ff926b8540318bdd569b8baa2420aa0544c96041498b66fe0e51600ae7fb" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "q"
+java_descriptor = "()V"
+java_item = "load_context_register()"
+original_code_sha256 = "b47046cd67e282203d4fc40a1cc2e850adda7345b3f50a1c70f65d3ec591fd53"
+java_ast_sha256 = "b86760c40175d62edfd932f53dd43cef20b6e28d0ed325447deb3a115f2e1ba8"
+classification = "adapted"
+reason = "Read the settings block from RMS slot 0: openable -> read_save_record replaces the register (a length != 7 record swaps in a fresh zeroed block WITHOUT persisting); missing -> the seven live cells zero field by field (the retail store order 0/1/2/5/6/3/4 kept) and persist_context_register writes the fresh block. The Java can assign the null read result and would NPE at .length - the Rust expect models that (the openable guard makes the read succeed). Called by menu_action 8 (settings cancel) and the host boot (the MIDlet-ctor step the host sequence mirrors)."
+semantic_status = "crosswalked"
+java_node_count = 73
+rust_node_counts = [101]
+operation = [{ semantic = "the openable read-with-length-guard, else the zero-and-persist first-boot path", java_node_ranges = [[0, 72]], rust_node_ranges = [{ target = 0, start = 0, end = 100 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:load_context_register", ast_sha256 = "6b3c5841c19ddbf8030ac8c4c5e2f6c24decf10316ac9ffa42315bd4e1479b5d" },
+]
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "c"
+java_descriptor = "(II)V"
+java_item = "apply_context_choice(int,int)"
+original_code_sha256 = "f5aa36938066b4360935ca277d450eadb1426fa053c93a2b2a1e0c517017f3f6"
+java_ast_sha256 = "83ca197110fb26569d23412a51dc72a17e6949096bdde6a3cd416fef40557f99"
+classification = "adapted"
+reason = "The settings-radio tail (batch 6): map the activated radio row's field-1 to its context write, gated on value == 1 in every live arm - rows 0/1/2 arm context slots 0/1/2, row 8 arms slot 6, row 9 CLEARS slot 6; rows 3..7 and other arguments are no-ops. The Java break-vs-return arms fold to the Rust early-return + match fall-through (the same reachable writes); the explicit empty wildcard renders the absent default. Descriptor-disambiguated from persist_context_register (HG.c:()V) and the other same-letter HG.c members (R10)."
+semantic_status = "crosswalked"
+java_node_count = 83
+rust_node_counts = [86]
+operation = [{ semantic = "the five gated context writes over the one register owner", java_node_ranges = [[0, 82]], rust_node_ranges = [{ target = 0, start = 0, end = 85 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:apply_context_choice", ast_sha256 = "8a941c8e7c840ac3eecfc3ca8a4f0136058a05b73272436776264711ae2468e1" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "(I)I"
+java_item = "navigate_selection(int)"
+original_code_sha256 = "e5306f4ddb63874f31154e20219ffec91e695ccff6f8a369611b874bdcbe7b69"
+java_ast_sha256 = "61bf4ff404e5011450ea87583137645bffbcfdceab394da740d34b0741c01248"
+classification = "adapted"
+reason = "The 2x4 quickslot-grid navigation (batch 6): 61/62 step within the row (the 0/4 column guards), 55/60 jump between rows (+/-4), the digit actions 101..108 pick slot 0..7 directly setting quickslot_digit_pick (c.z:Z, cleared on entry). Shared by both quickslot overlay handlers. The pre/post ++/-- fold to the Rust compound assigns; every edge test is the ported is_action."
+semantic_status = "crosswalked"
+java_node_count = 191
+rust_node_counts = [245]
+operation = [{ semantic = "the digit-pick clear, the four directional steps with the grid guards, and the eight direct digit picks", java_node_ranges = [[0, 190]], rust_node_ranges = [{ target = 0, start = 0, end = 244 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:navigate_selection", ast_sha256 = "a106123a35b17f0a47fc7ce30c72a21c4149523f35435f51e5551384eba27177" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "()I"
+java_item = "active_quickslot_category()"
+original_code_sha256 = "6effe05e852b2c36f1d5c9c558d038f4f6785bd7a889ad1749c761f36df85060"
+java_ast_sha256 = "9d229e78c3e9f9c7f7fd87b248d13591b4cf1941d3740e17b1e5f6c73a9fd017"
+classification = "adapted"
+reason = "The active quickslot's (w[40]) bound inventory CATEGORY: -1 when the w[39] bound bit is clear, else the LOW short of w[31 + slot]. The 1 << slot is wrapping_shl per the JVM shift masking; the (short) narrow is the as-i16 pair."
+semantic_status = "crosswalked"
+java_node_count = 33
+rust_node_counts = [48]
+operation = [{ semantic = "the bound-bit guard and the low-short read", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 47 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:active_quickslot_category", ast_sha256 = "10e8cde8eb24335ba5924318a5567d4c0fe56f218c8dfe2f7e74b550e6d6ff05" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "()I"
+java_item = "active_quickslot_index()"
+original_code_sha256 = "d35ba194dd5f1837dea583f9855640b6bbc14ca308b6a05b3e4d3bcd76bc962a"
+java_ast_sha256 = "900c25ff429bb8822d3932b471871ffd7375998a70ff4399cf66db6c8dc6fde0"
+classification = "adapted"
+reason = "The HIGH-short twin of active_quickslot_category: -1 when unbound, else (short)((w[31 + slot] & 0xFFFF0000) >> 16)."
+semantic_status = "crosswalked"
+java_node_count = 36
+rust_node_counts = [54]
+operation = [{ semantic = "the bound-bit guard and the high-short read", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:active_quickslot_index", ast_sha256 = "a8c6f57e295648dc7d8b1b58a84a23c108253fe2eda624c83e0887bb274f1275" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "y"
+java_descriptor = "()V"
+java_item = "quickslot_assign_input()"
+original_code_sha256 = "b3d00f3b5a3d6e192b54caa9d88035810fdf1b559b01492fdc88976e35f1e977"
+java_ast_sha256 = "80e39a6c39f4d4ed4467794f4ced2624bada60945d6e51d4aeffefd847c8c66a"
+classification = "adapted"
+reason = "The quickslot ASSIGN overlay handler (batch 6; nee the N-3 mislabel info_overlay_input): navigate_selection over w[40]; a(65) or the digit pick packs (inventory_category, selected_item_ref) into w[31+slot] with the w[39] bound bit and clears any OTHER slot holding the same binding; 95/85/assigned closes (quickslot_assign_open false, reset_key_release_state, the 19/21 rebuild else menu_back, hud_overlay_active true); w[40] takes the navigated slot; build_quickslot_name refreshes the caption. The (short) casts in the binding pack are the as-i16 pairs; the trailing let _ = clock documents the clock-free Java handler behind the modal-arm signature (a visible one-sided Rust statement)."
+semantic_status = "crosswalked"
+java_node_count = 167
+rust_node_counts = [233]
+operation = [{ semantic = "the nav, the bind + dedupe, the close-with-rebuild tail, and the slot/caption refresh", java_node_ranges = [[0, 166]], rust_node_ranges = [{ target = 0, start = 0, end = 229 }] }]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 230, end = 232 }], reason = "the `let _ = clock` signature statement - the Java handler reads no clock; the Rust keeps the uniform modal-arm signature and discards it visibly." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:quickslot_assign_input", ast_sha256 = "8ac3bd8f9b00b5b8452409b9a61b50f056dcd586184cbc7abbfd8b5602f44960" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "ae"
+java_descriptor = "()V"
+java_item = "quickslot_use_input()"
+original_code_sha256 = "d3e878e0f49e6068efc83d775b2dfdd584a27c0d9e64f0668d4ad7f8654f9968"
+java_ast_sha256 = "3332e0c76c68a89a66b95bf406505071e1e883a6bff2f015a22f2e1d5c2475d5"
+classification = "adapted"
+reason = "The quickslot USE overlay handler (batch 6; nee the N-3 mislabel map_overlay_input): 95/85 closes; a(65) closes and USES the active slot BEFORE the nav (use_inventory_item(active_quickslot_category(), active_quickslot_index())); then w[40] = navigate_selection, build_quickslot_name, and the digit pick closes and uses the NEWLY navigated slot. The Rust tuple let binds the two getter results before the call (the Java evaluates them as nested arguments - same order, category first); the clock threads into use_inventory_item (D9)."
+semantic_status = "crosswalked"
+java_node_count = 73
+rust_node_counts = [135]
+operation = [{ semantic = "the close arms, the pre-nav use, the nav + caption refresh, and the digit-pick use tail", java_node_ranges = [[0, 72]], rust_node_ranges = [{ target = 0, start = 0, end = 134 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:quickslot_use_input", ast_sha256 = "701c9ca12141b0a9f8649906f37cf83e650c2b1b30df492d59aadedb18d23b54" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "h"
+java_descriptor = "(I)V"
+java_item = "open_lockpick(int)"
+original_code_sha256 = "b2fe25a30d0a6f28829954a0bca117217d5a100ae4606340b124ed7f5723bc35"
+java_ast_sha256 = "071e78f84d4522a9bde208f3668effec8e2acc8db14da2fbc63fb80234238b71"
+classification = "adapted"
+reason = "OPEN the lockpick minigame (batch 6; nee the placeholder interact_target_h): count the inventory[2] def-class-20 stacks; none -> the 239 box; else latch lockpick_start_count, the pattern length (door col-8 byte 3, the (byte) narrow as-i8), the pattern (door col-9 HIGH low-half | door index << 16), reset the progress, raise lockpick_open, and build the ' x N' caption (the StringBuffer append chain folds to format! - one string built either way). Gated by lockpick_pattern_walk_opens_the_door_over_the_one_owners."
+semantic_status = "crosswalked"
+java_node_count = 129
+rust_node_counts = [207]
+operation = [{ semantic = "the pick census, the 0-pick 239 abort, and the state latch + modal raise + caption", java_node_ranges = [[0, 128]], rust_node_ranges = [{ target = 0, start = 0, end = 206 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:open_lockpick", ast_sha256 = "86aaff00749bb65531efd4e51cc9f56649536bd3362ca13e990505ea47314e8a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "()Z"
+java_item = "lockpick_break_roll()"
+original_code_sha256 = "615c838427786e7e8793be1e86e7a0e2f1570187a9c8e4ee4cd96d8af1bf83de"
+java_ast_sha256 = "c0824e3740feb479062cd3ee679b5662f478eb7e710dc1070f3a8e0720c3ca38"
+classification = "adapted"
+reason = "The pick-break roll (batch 6): threshold 100 - (short)(w[25] & 0xFFFF); breaks when the threshold is non-negative and random_below(100) <= it (the seeded shell RNG - deterministic under tests per R3)."
+semantic_status = "crosswalked"
+java_node_count = 25
+rust_node_counts = [32]
+operation = [{ semantic = "the skill threshold and the gated random roll", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:lockpick_break_roll", ast_sha256 = "48f316df288f8429fa9b5050a36d2820cb7d40bbb677beca6f7b178199efcd66" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "M"
+java_descriptor = "()V"
+java_item = "commit_lockpick_use()"
+original_code_sha256 = "c9410518c6ac103dec67f1c61b27f21fc30adb91a4680caa367d851c4e70db0b"
+java_ast_sha256 = "7c063d9bc5e2938a576ce657904babb3621564940daa267018cbb36bad9ecad1"
+classification = "adapted"
+reason = "Consume the used picks (batch 6): used = lockpick_start_count - lockpick_count; the first inventory[2] def-class-20 stack takes take_item((def & 0xFFFF) | 0x20000, used) - the category-2 pack in the high half; a 0 used-count take is the retail no-op."
+semantic_status = "crosswalked"
+java_node_count = 58
+rust_node_counts = [74]
+operation = [{ semantic = "the used-pick count and the first-stack take", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:commit_lockpick_use", ast_sha256 = "7a945177636f4bb55bdbedfd855fdb90378e6c757b547892255355b02874b7af" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "B"
+java_descriptor = "()V"
+java_item = "lockpick_input()"
+original_code_sha256 = "7f207ad513ee6e2984182d0c878daf87ae10df2b5c37ad7160dcc97211c70684"
+java_ast_sha256 = "677eca2d92cb2b3a8447d9e5348b3d9bb5000ce843c563893b559108698881d6"
+classification = "adapted"
+reason = "The LOCKPICK minigame input (batch 6; nee the N-3 mislabel quick_menu_input): 61/62 walk the ap pattern bits at the progress (61 correct on a CLEAR bit, 62 on a SET bit; a wrong step resets the progress and, on a break roll, burns a pick with sound 32 and the caption rebuild), 85 closes with the pick commit; reaching the pattern length opens the door (trigger 12 on the col-2 HIGH id, the type-5 hide + occupancy re-register + world_flag_n, door_mask_write(read | bit), the anim-dirty mark, sound 9, the close + commit + re-probe); a 0 count shows the 239 box, commits, and closes. The clock threads into the sound/trigger callees (D9); the (byte)/(short) narrows are the as-i8/as-i16 pairs; the 1 << progress is wrapping_shl. Gated by the two lockpick unit tests (the walk-to-open and the break-burn)."
+semantic_status = "crosswalked"
+java_node_count = 279
+rust_node_counts = [415]
+operation = [{ semantic = "the two pattern-step arms with the break-roll burn, the 85 close, the completion door-open tail, and the out-of-picks abort", java_node_ranges = [[0, 278]], rust_node_ranges = [{ target = 0, start = 0, end = 414 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:lockpick_input", ast_sha256 = "c08b047bf2ef2ff3171447f0f0e5edc9a112c2b7dd531a08a8b97f9b333e472f" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "R"
+java_descriptor = "()V"
+java_item = "init_quickslot_layout()"
+original_code_sha256 = "90e29255f102a88d41f9c5c8eb1f6cda2f2bf98394a71fbcf41fd62771b599a6"
+java_ast_sha256 = "37e3358644007c7f931bc6e76c6a2ccbace02e045d41ba299fd50677d5b0f7bd"
+classification = "adapted"
+reason = "Alloc the 16-short quickslot cell table and run build_quickslot_layout (batch 6; nee the build_projectiles placeholder the level-build collapse carried - the N-2 family). Called at build progress 79."
+semantic_status = "crosswalked"
+java_node_count = 10
+rust_node_counts = [13]
+operation = [{ semantic = "the table alloc and the layout call", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:init_quickslot_layout", ast_sha256 = "5a437a2bbb9f52f010d7f24cab4eb3ecb48800c35c4e5b632242fb8b281c0f0e" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "()V"
+java_item = "build_quickslot_layout()"
+original_code_sha256 = "9d90dda4c3de0f86b630bbe8d43685d87a63793e4f357617d6f6dd0f0c7e3305"
+java_ast_sha256 = "9d4965fddbd35c7c76ec7c1b6284064065ec57bb150d9f7ffadc5e8316c291b8"
+classification = "adapted"
+reason = "The 2x4 quickslot grid layout (batch 6): the horizontal gap from the screen width minus the 126-sprite margins and four 150-cells (java_div, min 4), the vertical gap from the 1530/1607 metrics minus two 150-heights (min 4), the centred bottom-anchored origin (the y cap), the per-row x reset (the bytecode's saved local 4 - jadx mangles it to `i3 = i3`; the canonical and Rust restore the reset), the caption box under the grid (width = four cells + three gaps; height = the slot-1 font byte + 4), and the scroll-region-5 + font-slot-5 arm. The sprite-region reads expect the 126/150 frames resident (the load_flagged_sprites pass at progress 75 guarantees them; a missing region panics where Java NPEs)."
+semantic_status = "crosswalked"
+java_node_count = 277
+rust_node_counts = [388]
+operation = [{ semantic = "the gaps, the grid fill with the row reset, the caption box, and the region/font arm", java_node_ranges = [[0, 276]], rust_node_ranges = [{ target = 0, start = 0, end = 387 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_quickslot_layout", ast_sha256 = "1fb26a96338eabc805b239c0176a10e8874899c3adcd04e42630a82babbb4610" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "i"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_quickslot_bar(Graphics)"
+original_code_sha256 = "5bc6c727c9e2a41c89c81ce8a7b414d6250b6a54374f05b612ddcfaaedd330b8"
+java_ast_sha256 = "d24b5399e10bd6d6a1de0e59f61a7cfbe0cc5aab5475a58ed30d97d8ba928a03"
+classification = "adapted"
+reason = "The quickslot bar paint (batch 6): each of the eight cells draws sprite 150 frame 49 (a -1 category/index, a clear w[39] bound bit, or a voided item col-4) or the bound item's descriptor col-2 icon frame; the active slot (w[40]) overdraws frame 59; then paint_quickslot_caption. Painted by the paint_gameplay_hud arm when either quickslot overlay is open - the c.i paint boundary retired. The Graphics handle is the injected framebuffer graphics (R9); the descriptor resolve is the shared entity_descriptor with the Java-NPE expect."
+semantic_status = "crosswalked"
+java_node_count = 158
+rust_node_counts = [242]
+operation = [{ semantic = "the eight cell draws with the empty/icon split, the active-slot 59 overdraw, and the caption call", java_node_ranges = [[0, 157]], rust_node_ranges = [{ target = 0, start = 0, end = 241 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_bar", ast_sha256 = "0cd3e0fda18399ecc44baacd815241491594be433572c7a0cd95796ac172dd43" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "r"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_quickslot_caption(Graphics)"
+original_code_sha256 = "e9bfa5bd75efb757ef040173ea025eaf73b7b7fbea3c8328bd2bd35e959fb4cf"
+java_ast_sha256 = "f2588c36aa9a329364ad35d5a2c7b17692106482420fd976ed09a3e510a17699"
+classification = "adapted"
+reason = "The caption box paint (batch 6): the palette-22/23 double border rects, the 24 fill, the 25 text color, then draw_text_line(quickslot_info_text, 5, 1) into scroll region 5. The Rust unwrap_or_default renders the Java null-caption NPE surface (the callers always build the caption first)."
+semantic_status = "crosswalked"
+java_node_count = 76
+rust_node_counts = [131]
+operation = [{ semantic = "the border/fill/color sequence and the region-5 text line", java_node_ranges = [[0, 75]], rust_node_ranges = [{ target = 0, start = 0, end = 130 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_caption", ast_sha256 = "82795d068e0d1859d15d1bb220c0271307b587b2a02a308107f5c7c0403fbc39" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_lockpick_overlay(Graphics)"
+original_code_sha256 = "0cae8bad592ae8987af3959f75f6ca8e7d6764f4ccf5d530f9fb9f029fe89cec"
+java_ast_sha256 = "adc7151ac3b6e7ad9f4951db57037ca1bc4d97d2d8bf0651fd6beba0293ba0b0"
+classification = "adapted"
+reason = "The LOCKPICK overlay paint (batch 6; nee the N-3 mislabel paint_quick_item_overlay), closing the last lockpick boundary. The first-ever open (progress bit 2:1 set, 2:128 clear) shows the hint conversation (name 174, line 463 by speaker 126, the world-talk null-slot path - the paint carries no clock, and the null slot never arms the grace timer, so the Rust passes a dead VirtualClock, D9 reviewed) and latches 2:128. Else: the full-screen palette-3 wash, the shackle 160 caps (the 1760/1765 metric offset) + 161 body, the narrowed clip, the per-pin column (162 rails stepped by 1805, the passed-164 overlay, the current-168 marker), the passed pins' 165 tooth run toward the pattern side (transform 2 mirrors the left side), the 167 pick tips with the passed pin's side shift, the 166 shafts (the passed pin's run counter-shifted), the 163 top cap, the pick-count chip (137 frame 6) with the ' x N' caption in font 2 (the stringWidth-anchored x, the font_metrics[2] byte offsets), paint_status_bars(1), and the bottom-right 136 cap. The while-form for loops mirror the Java counters; ishr/java_div carry the shift/div semantics; the Graphics handle is the injected framebuffer graphics (R9)."
+semantic_status = "crosswalked"
+java_node_count = 766
+rust_node_counts = [1116]
+operation = [{ semantic = "the first-open hint route, then the wash, the shackle, the pin stack with the pick geometry, the count chip + caption, the bars, and the cap", java_node_ranges = [[0, 765]], rust_node_ranges = [{ target = 0, start = 0, end = 1115 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_lockpick_overlay", ast_sha256 = "cecb2d4ca5362d3996c592e579bc06582a4052dee120b9fc8b5f6c9ab7518e39" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "q"
+java_descriptor = "()V"
+java_item = "init_target_plate_layout()"
+original_code_sha256 = "8a5895ac8d45e6a1f0ce0f9642138d3f96ba769764233943a4857588ce590d36"
+java_ast_sha256 = "6ecb545c00b1b9ddc562052fa8c279aea099e478ef0b6d44a2e45afe0ff18801"
+classification = "adapted"
+reason = "Run the target-plate layout (batch 6; nee the build_scripts placeholder the level-build collapse carried). Called at build progress 84."
+semantic_status = "crosswalked"
+java_node_count = 4
+rust_node_counts = [6]
+operation = [{ semantic = "the layout call", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:init_target_plate_layout", ast_sha256 = "17a63e0b069f3d3a6f7144c48b10a95e5c2e10c05c95ab895cf3bd453ca2c0d5" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "()V"
+java_item = "build_target_plate_layout()"
+original_code_sha256 = "b03a3a985b95d0b9b99deeaebed1c0404272f937c1c32b7681f446d0caf9c8eb"
+java_ast_sha256 = "24bc652475470530c68edb0ff45b279d1a71ca24900f4f8a9936f2b5dbeeabbf"
+classification = "adapted"
+reason = "The top-of-screen target-plate geometry (batch 6): x = width >> 3, width = the rest, height = the slot-2 font byte (as-i8) + 4; scroll region 4 (x+4, 4, w-8, h; sprite 156) + font slot 4 arm the label draw; the three extent stores. The Java recomputes width twice (the local and the store) - both sides keep the doubled expression."
+semantic_status = "crosswalked"
+java_node_count = 67
+rust_node_counts = [97]
+operation = [{ semantic = "the geometry, the region/font arm, and the extent stores", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 96 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_target_plate_layout", ast_sha256 = "bc5550de3644f222bea6ad1c45c3aea44445821175e12316bcf6990f5d0101fb" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "d"
+java_descriptor = "(I)V"
+java_item = "set_target_plate(int)"
+original_code_sha256 = "e2a35a6a49701562678ed3adc49aec05cee63b002ad4fb485c6017d725436015"
+java_ast_sha256 = "3a9d21395f879b25e9dfbcf55019c6ebb328e434f4530fdcfdc7735afb29e628"
+classification = "adapted"
+reason = "Refresh the TARGET plate from NPC row npc (batch 6; the collapse comments had guessed 'post-swing model reset' and 'death-hit sound'): -1 clears the label; else the label = the def col-0 display name (localized_text over the one shell owner) and the fill = plate_w * hp / maxhp (the col-12 low/high as-i16 pair, java_div; a 0 max fills whole; the two clamps zero a negative or over-wide fill). Wired at its two live retail sites (the post-swing clear in player_move_tick and the creature-hit tail in apply_hp_damage); the D41 target-acquisition sites stay with that collapse."
+semantic_status = "crosswalked"
+java_node_count = 95
+rust_node_counts = [165]
+operation = [{ semantic = "the -1 clear, the name resolve, and the clamped HP-fraction fill", java_node_ranges = [[0, 94]], rust_node_ranges = [{ target = 0, start = 0, end = 164 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:set_target_plate", ast_sha256 = "b52c36044784ec7b4cc307b66849cdc585c0d6ab9521dce50d2a2e57948f650a" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "k"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_target_plate(Graphics)"
+original_code_sha256 = "64e4363ebd7c2ebfd0f865cc34573fa7a79f9f4d0d831c63e115980c8c770ab2"
+java_ast_sha256 = "ed21625c7557854f49966fca9c8fae2ed299c792387f33bbdb19dd0b23f27afc"
+classification = "adapted"
+reason = "The TARGET NAME + HP plate paint (batch 6; the earlier hud_status_plate rows guessed a channel/cast readout - the empty dormant collapse is retired): early-return while the label is None (the common no-target frame - the same observable as the old no-op), then the 14/15 double border, the 17 back fill, the 16 HP fill (target_plate_fill wide), and the 18-colored label via draw_text_line into scroll region 4. The Graphics handle is the injected framebuffer graphics (R9)."
+semantic_status = "crosswalked"
+java_node_count = 102
+rust_node_counts = [163]
+operation = [{ semantic = "the null guard, the border/fill layers, and the region-4 label", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 162 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_target_plate", ast_sha256 = "932579efeeadf3bdf43f3c4ab083ff92a194c4a323d1ce02c7333e56c87d2094" },
 ]

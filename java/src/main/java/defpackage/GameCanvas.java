@@ -184,7 +184,31 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.K:I} — the quantity spinner's maximum. */
     public static int spinner_max;
 
-    /** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
+        /** {@code c.a:Ljava/lang/String;} — {@code quickslot_info_text}: the quickslot overlay line. */
+    public static String quickslot_info_text;
+
+    /** {@code c.e:[S} — {@code quickslot_slot_pos}: the eight (x,y) quickslot cell positions. */
+    public static short[] quickslot_slot_pos;
+
+    /** {@code c.S:I} — {@code quickslot_gap_x}: the horizontal cell gap (min 4). */
+    public static int quickslot_gap_x = 4;
+
+    /** {@code c.x:I} — {@code quickslot_gap_y}: the vertical row gap (min 4). */
+    public static int quickslot_gap_y;
+
+    /** {@code c.d:S} — {@code quickslot_caption_x}: the caption box left. */
+    public static short quickslot_caption_x;
+
+    /** {@code c.b:S} — {@code quickslot_caption_y}: the caption box top. */
+    public static short quickslot_caption_y;
+
+    /** {@code c.c:S} — {@code quickslot_caption_w}: the caption box width. */
+    public static short quickslot_caption_w;
+
+    /** {@code c.a:S} — {@code quickslot_caption_h}: the caption box height. */
+    public static short quickslot_caption_h;
+
+/** {@code c.b:Ljava/lang/String;} — the spinner's typed digit buffer. */
     public static String spinner_input_buffer;
 
     /** {@code c.g:[S} — per-region font scroll offsets. */
@@ -972,12 +996,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     break;
                 }
                 case 66: {
-                    // GIVE ITEM: collect when the category has room, else drop the
+                    // GIVE ITEM: collect when the category has room (the intake result
+                    // is popped — retail calls c.c:(I[I)Z, NOT the same-letter
+                    // direction helper c.c:(I[I)V; finding G-25), else drop the
                     // entity into the world at the player tile after the full-box.
                     int[] given = resolve_instance(op1, op2);
                     if (inventory_has_room(op1, given)) {
                         given[3] = given[3] & 0xFFFEFFFF;
-                        marker_direction(op1, given);
+                        add_inventory_item(op1, given);
                         break;
                     }
                     show_message_box(
@@ -1028,7 +1054,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     break;
                 }
                 case 52: {
-                    GameShell.menu_slot_G = World.first_occupied_q_slot();
+                    GameShell.container_tab = World.first_occupied_q_slot();
                     GameShell.info_lines.removeAllElements();
                     GameShell.set_menu_state(21);
                     GameShell.hud_overlay_active = true;
@@ -1238,6 +1264,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(II)[I");
     }
 
+    /** {@code c.a:([I)Z} — {@code item_requirement_met}: the wearer meets the item's stat requirement. NOT YET RECOVERED. */
+    public static boolean item_requirement_met(int[] slot) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:([I)Z");
+    }
+
     /**
      * {@code c.a:([[I)I} — {@code free_instance_row}: the first row of a runtime
      * instance table whose key col-4 is free ({@code < 0}), else -1.
@@ -1438,8 +1469,13 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
-     * {@code c.c:(I[I)V} — the give-item collect path's marker/direction helper
-     * (behavioral name, low confidence; still a recorded boundary in the Rust).
+     * {@code c.c:(I[I)V} — {@code marker_direction}: write the normalized
+     * direction (x2048 / (magnitude + 1)) from the entity {@code v[i]} toward
+     * the marker row {@code m[i]} (or the entity's own col-9/10 point when no
+     * marker is bound) into {@code out[0..1]} — the {@code b}/{@code d} scratch
+     * pair feeds {@code r([I)I}. NOT the give-item intake (that is the
+     * same-letter {@code c.c:(I[I)Z} {@code add_inventory_item} — finding
+     * G-25). NOT YET RECOVERED.
      */
     public static void marker_direction(int category, int[] entity) {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(I[I)V");
@@ -1492,9 +1528,127 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:()V");
     }
 
-    /** {@code c.R:()V} — projectile table init (behavioral name, low). */
-    public static void build_projectiles() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.R:()V");
+    /**
+     * {@code c.R:()V} — {@code init_quickslot_layout}: alloc the 16-short cell
+     * position table and compute the layout (nee the placeholder
+     * build_projectiles). Called by the level build at progress 79.
+     */
+    public static void init_quickslot_layout() {
+        quickslot_slot_pos = new short[16];
+        build_quickslot_layout();
+    }
+
+    /**
+     * {@code c.d:()V} — {@code build_quickslot_layout}: the 2x4 quickslot grid —
+     * the horizontal/vertical gaps (min 4), the centred bottom-anchored origin
+     * with the per-row x reset, and the caption box under the grid; scroll
+     * region 5 + font slot 5 arm the caption draw.
+     */
+    public static void build_quickslot_layout() {
+        int cell = 0;
+        quickslot_gap_x = screen_width - (sprite_regions[126][3] << 1) - sprite_regions[150][3] * 4;
+        quickslot_gap_x /= 5;
+        if (quickslot_gap_x < 4) {
+            quickslot_gap_x = 4;
+        }
+        quickslot_gap_y = (sprite_meta[1530] + sprite_meta[1607] - (sprite_regions[150][4] << 1)) >> 1;
+        if (quickslot_gap_y < 4) {
+            quickslot_gap_y = 4;
+        }
+        int x = (screen_width - sprite_regions[150][3] * 4 - quickslot_gap_x * 3) >> 1;
+        int y = screen_height - sprite_meta[1530];
+        int y_cap = screen_height - (sprite_regions[150][4] + quickslot_gap_y) * 2;
+        if (y > y_cap) {
+            y = y_cap;
+        }
+        int top = y;
+        int x0 = x;
+        for (int row = 0; row < 2; ++row) {
+            for (int col = 0; col < 4; ++col) {
+                quickslot_slot_pos[(cell << 1) + 0] = (short) x;
+                quickslot_slot_pos[(cell << 1) + 1] = (short) y;
+                ++cell;
+                x += sprite_regions[150][3] + quickslot_gap_x;
+            }
+            x = x0;
+            y += sprite_regions[150][4] + quickslot_gap_y;
+        }
+        quickslot_caption_w = (short) ((sprite_regions[150][3] + quickslot_gap_x) * 4 - quickslot_gap_x);
+        quickslot_caption_h = (short) ((byte) (font_metrics[1] >> 16 & 0xFF) + 4);
+        quickslot_caption_x = (short) x;
+        quickslot_caption_y = (short) (top - quickslot_caption_h - quickslot_gap_y);
+        set_scroll_region_bounds(
+                5, quickslot_caption_x, quickslot_caption_y, quickslot_caption_w, quickslot_caption_h, 156);
+        set_font_slot(5, -2, 0);
+    }
+
+    /** {@code c.c:()V} — {@code clear_quickslot_name}: null the caption (the unload path). */
+    public static void clear_quickslot_name() {
+        quickslot_info_text = null;
+    }
+
+    /**
+     * {@code c.i:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_quickslot_bar}: each cell draws sprite 150 frame 49 (empty /
+     * unbound / voided) or the bound item's descriptor col-2 icon frame, the
+     * active slot overdraws frame 59, then the caption box.
+     */
+    public static void paint_quickslot_bar(Graphics graphics) {
+        int active = player_state[40];
+        for (int slot = 0; slot < 8; ++slot) {
+            short cat = (short) (player_state[31 + slot] & 0xFFFF);
+            short idx = (short) ((player_state[31 + slot] & 0xFFFF0000) >> 16);
+            if (cat == -1
+                    || idx == -1
+                    || (player_state[39] & 1 << slot) == 0
+                    || inventory[cat][idx][4] == -1) {
+                draw_sprite_frame(
+                        quickslot_slot_pos[(slot << 1) + 0],
+                        quickslot_slot_pos[(slot << 1) + 1],
+                        150,
+                        49,
+                        graphics);
+            } else {
+                draw_sprite_frame(
+                        quickslot_slot_pos[(slot << 1) + 0],
+                        quickslot_slot_pos[(slot << 1) + 1],
+                        150,
+                        entity_descriptor(inventory[cat][idx])[2],
+                        graphics);
+            }
+        }
+        draw_sprite_frame(
+                quickslot_slot_pos[(active << 1) + 0],
+                quickslot_slot_pos[(active << 1) + 1],
+                150,
+                59,
+                graphics);
+        paint_quickslot_caption(graphics);
+    }
+
+    /**
+     * {@code c.r:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_quickslot_caption}: the 22/23 double border, the 24 fill, the 25
+     * text color, then the caption line into scroll region 5.
+     */
+    public static void paint_quickslot_caption(Graphics graphics) {
+        graphics.setColor(color_palette[22]);
+        graphics.drawRect(
+                quickslot_caption_x - 1,
+                quickslot_caption_y - 1,
+                quickslot_caption_w + 2,
+                quickslot_caption_h + 2);
+        graphics.setColor(color_palette[23]);
+        graphics.drawRect(
+                quickslot_caption_x - 2,
+                quickslot_caption_y - 2,
+                quickslot_caption_w + 2,
+                quickslot_caption_h + 2);
+        graphics.setColor(color_palette[24]);
+        graphics.fillRect(
+                quickslot_caption_x, quickslot_caption_y, quickslot_caption_w, quickslot_caption_h);
+        graphics.setColor(color_palette[25]);
+        draw_text_line(quickslot_info_text, 5, 1, graphics);
     }
 
     /** {@code c.v:()V} — active-spell table init (behavioral name, low). */
@@ -1502,10 +1656,101 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.v:()V");
     }
 
-    /** {@code c.q:()V} — script/action-slot init (behavioral name, low). */
-    public static void build_scripts() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.q:()V");
+    /**
+     * {@code c.q:()V} — {@code init_target_plate_layout}: run the target-plate
+     * layout (nee the placeholder build_scripts). Called by the level build at
+     * progress 84.
+     */
+    public static void init_target_plate_layout() {
+        build_target_plate_layout();
     }
+
+    /**
+     * {@code c.b:()V} — {@code build_target_plate_layout}: the top-of-screen
+     * target plate — x = width/8, width = the rest, height = the slot-2 font
+     * byte + 4; scroll region 4 + font slot 4 arm the label draw.
+     */
+    public static void build_target_plate_layout() {
+        int x = screen_width >> 3;
+        int w = screen_width - (x << 1);
+        int h = (byte) (font_metrics[2] >> 16 & 0xFF) + 4;
+        set_scroll_region_bounds(4, x + 4, 4, w - 8, h, 156);
+        set_font_slot(4, -2, 0);
+        target_plate_x = x;
+        target_plate_w = screen_width - (x << 1);
+        target_plate_h = h;
+    }
+
+    /**
+     * {@code c.d:(I)V} — {@code set_target_plate}: refresh the TARGET plate
+     * from NPC row {@code npc} — -1 clears the label; else the label is the
+     * def's display name and the fill is the HP fraction of the plate width
+     * (col-12 low/high; a 0 max fills whole, out-of-range clamps to 0).
+     */
+    public static void set_target_plate(int npc) {
+        if (npc == -1) {
+            target_plate_text = null;
+            return;
+        }
+        target_plate_text = GameShell.localized_text(npc_defs[npc_entities[npc][11]][0]);
+        short hp = (short) (npc_entities[npc][12] & 0xFFFF);
+        short max_hp = (short) ((npc_entities[npc][12] & 0xFFFF0000) >> 16);
+        if (max_hp != 0) {
+            target_plate_fill = target_plate_w * hp / max_hp;
+        } else {
+            target_plate_fill = target_plate_w;
+        }
+        if (target_plate_fill < 0) {
+            target_plate_fill = 0;
+        }
+        if (target_plate_fill > target_plate_w) {
+            target_plate_fill = 0;
+        }
+    }
+
+    /** {@code c.O:()V} — {@code clear_target_plate}: null the label (the unload path). */
+    public static void clear_target_plate() {
+        target_plate_text = null;
+    }
+
+    /**
+     * {@code c.k:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_target_plate} (the ledger's earlier hud_status_plate guess): the
+     * target name + HP plate — early-return while the label is null; the 14/15
+     * double border, the 17 back fill, the 16 HP fill, the 18-colored label
+     * into scroll region 4.
+     */
+    public static void paint_target_plate(Graphics graphics) {
+        if (target_plate_text == null) {
+            return;
+        }
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[15]);
+        graphics.drawRect(target_plate_x - 1, 3, target_plate_w + 2, target_plate_h + 2);
+        graphics.setColor(color_palette[14]);
+        graphics.drawRect(target_plate_x - 2, 2, target_plate_w + 2, target_plate_h + 2);
+        graphics.setColor(color_palette[17]);
+        graphics.fillRect(target_plate_x, 4, target_plate_w, target_plate_h);
+        graphics.setColor(color_palette[16]);
+        graphics.fillRect(target_plate_x, 4, target_plate_fill, target_plate_h);
+        graphics.setColor(color_palette[18]);
+        draw_text_line(target_plate_text, 4, 2, graphics);
+    }
+
+    /** {@code c.c:Ljava/lang/String;} — {@code target_plate_text}: the plate label (null hides it). */
+    public static String target_plate_text;
+
+    /** {@code c.Z:I} — {@code target_plate_fill}: the HP-fraction fill width. */
+    public static int target_plate_fill;
+
+    /** {@code c.p:I} — {@code target_plate_x}: the plate left. */
+    public static int target_plate_x;
+
+    /** {@code c.aa:I} — {@code target_plate_w}: the plate width. */
+    public static int target_plate_w;
+
+    /** {@code c.ao:I} — {@code target_plate_h}: the plate height. */
+    public static int target_plate_h;
 
     /** {@code c.r:()V} — {@code compute_conversation_region} (see crosswalk G-7). */
     public static void compute_conversation_region() {
@@ -1597,14 +1842,33 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.q:Z} — a conversation is open. */
     public static boolean in_conversation;
 
-    /** {@code c.j:Z} — a quick-item modal is open (behavioral name, mirrored). */
-    public static boolean quick_menu_open;
+    /**
+     * {@code c.j:Z} — {@code lockpick_open}: the LOCKPICK minigame modal is open
+     * (raised by {@code open_lockpick}, consumed by {@code lockpick_input};
+     * nee the N-3 mislabel quick_menu_open).
+     */
+    public static boolean lockpick_open;
 
-    /** {@code c.r:Z} — the info/stats overlay is open (behavioral name, mirrored). */
-    public static boolean info_overlay_open;
+    /**
+     * {@code c.r:Z} — {@code quickslot_assign_open}: the quickslot ASSIGN
+     * overlay is open (raised by {@code menu_action(15)}, consumed by
+     * {@code quickslot_assign_input}; nee the N-3 mislabel info_overlay_open).
+     */
+    public static boolean quickslot_assign_open;
 
-    /** {@code c.h:Z} — the map/quest overlay is open (behavioral name, mirrored). */
-    public static boolean map_overlay_open;
+    /**
+     * {@code c.h:Z} — {@code quickslot_use_open}: the quickslot USE overlay is
+     * open (raised by the world {@code a(95)} arm, consumed by
+     * {@code quickslot_use_input}; nee the N-3 mislabel map_overlay_open).
+     */
+    public static boolean quickslot_use_open;
+
+    /**
+     * {@code c.z:Z} — {@code quickslot_digit_pick}: a digit action (101..108)
+     * picked a quickslot directly in {@code navigate_selection} — the overlay
+     * handlers treat it as an activation edge.
+     */
+    public static boolean quickslot_digit_pick;
 
     /** {@code c.f:Z} — movement intent: walk modifier. */
     public static boolean move_intent_walk;
@@ -1705,8 +1969,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.d:I} (int) — {@code attack_cooldown}: frames until the next swing may start. */
     public static int attack_cooldown = -1;
 
-    /** {@code c.h:Z} — a death-cleared interaction-hint flag (behavioral name, low). */
-    public static boolean hint_flag_h;
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
@@ -1714,8 +1976,31 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.e:Z} — set when a conversation opens from a world interaction (low). */
     public static boolean dialogue_from_world_e;
 
-    /** {@code c.J:I} — the last interact/consume result count (behavioral name, low). */
-    public static int interact_result_j;
+    /**
+     * {@code c.J:I} — {@code lockpick_start_count}: the pick count latched by
+     * {@code open_lockpick}; {@code commit_lockpick_use} derives the used picks
+     * from it, and the door arm reads it as the opened-at-all signal (STALE on
+     * a 0-pick open — retail; nee the placeholder interact_result_j).
+     */
+    public static int lockpick_start_count;
+
+    /** {@code c.k:I} — {@code lockpick_count}: the live pick count during the minigame. */
+    public static int lockpick_count;
+
+    /** {@code c.D:I} — {@code lockpick_pattern_len}: the pattern length (door col-8 byte 3). */
+    public static int lockpick_pattern_len;
+
+    /** {@code c.P:I} — {@code lockpick_progress}: the current pin index; a wrong step resets it. */
+    public static int lockpick_progress;
+
+    /**
+     * {@code c.ap:I} — {@code lockpick_pattern}: LOW = the door's pattern bits
+     * (col-9 HIGH short), HIGH = the door's master index.
+     */
+    public static int lockpick_pattern;
+
+    /** {@code c.f:Ljava/lang/String;} — {@code lockpick_caption}: the " x N" remaining-picks line. */
+    public static String lockpick_caption;
 
     /** {@code c.c:[[I} — the 5-column {@code def_c} item-def table ({@code a.d} fills it). */
     public static int[][] def_c;
@@ -2024,12 +2309,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             message_box_input();
         } else if (in_conversation) {
             conversation_input();
-        } else if (quick_menu_open && !scripted_input_lock) {
-            quick_menu_input();
-        } else if (info_overlay_open && !scripted_input_lock) {
-            info_overlay_input();
-        } else if (map_overlay_open && !scripted_input_lock) {
-            map_overlay_input();
+        } else if (lockpick_open && !scripted_input_lock) {
+            lockpick_input();
+        } else if (quickslot_assign_open && !scripted_input_lock) {
+            quickslot_assign_input();
+        } else if (quickslot_use_open && !scripted_input_lock) {
+            quickslot_use_input();
         } else if (GameShell.hud_overlay_active) {
             int entry_kind;
             if (GameShell.current_menu_id >= 0 && GameShell.menu_selected_index >= 0) {
@@ -2177,14 +2462,14 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 }
             } else if (GameShell.current_menu_id == 25) {
                 if (is_action(61)) {
-                    if (--GameShell.settings_page_h < 1) {
-                        GameShell.settings_page_h = 2;
+                    if (--GameShell.quest_tab < 1) {
+                        GameShell.quest_tab = 2;
                     }
                     GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
                 if (is_action(62)) {
-                    if (++GameShell.settings_page_h >= 3) {
-                        GameShell.settings_page_h = 1;
+                    if (++GameShell.quest_tab >= 3) {
+                        GameShell.quest_tab = 1;
                     }
                     GameShell.build_menu_strings(GameShell.current_menu_id);
                 }
@@ -2382,8 +2667,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                                                 }
                                             }
                                             if (pick_item > 0) {
-                                                interact_target_h(interaction_target_id);
-                                                if (interact_result_j == 0) {
+                                                open_lockpick(interaction_target_id);
+                                                if (lockpick_start_count == 0) {
                                                     GameShell.request_sound(31);
                                                 }
                                             }
@@ -2442,7 +2727,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                                             8,
                                             0,
                                             false)) break;
-                                    GameShell.menu_slot_G =
+                                    GameShell.container_tab =
                                             (World.entities[interaction_target_id][3] & 0x20) != 0
                                                             && (World.entities[interaction_target_id][13]
                                                                             & 2)
@@ -2493,7 +2778,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         move_intent_action = true;
                     }
                     if (is_action(95) && (short) (player_state[12] & 0xFFFF) > 0) {
-                        map_overlay_open = true;
+                        quickslot_use_open = true;
                         build_quickslot_name();
                     }
                     break;
@@ -2505,9 +2790,66 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     // The Y() modal handlers — separate original bodies, pending recovery.
 
-    /** {@code c.f:()V} — {@code build_quickslot_name}. NOT YET RECOVERED. */
+    /**
+     * {@code c.f:()V} — {@code build_quickslot_name}: the quickslot overlay text —
+     * an unassigned slot shows the localized 429 line; otherwise the affix
+     * prefix/suffix names (category 0, {@code def_g} keyed by the item's col-6/7
+     * high shorts) around the category def table's col-0 name.
+     */
     public static void build_quickslot_name() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:()V");
+        int slot = player_state[40];
+        if ((player_state[39] & (1 << slot)) == 0) {
+            quickslot_info_text = GameShell.localized_text(429);
+            return;
+        }
+        short cat = (short) (player_state[31 + slot] & 0xFFFF);
+        short idx = (short) ((player_state[31 + slot] & 0xFFFF0000) >> 16);
+        int[][] items = inventory[cat];
+        int[][] defs = null;
+        int prefix = -1;
+        int suffix = -1;
+        switch (cat) {
+            case 0: {
+                defs = def_e;
+                for (int affix = 6; affix <= 7; ++affix) {
+                    if (items[idx][affix] > 0) {
+                        if (def_g[(short) ((items[idx][affix] & 0xFFFF0000) >> 16)][1] == 0) {
+                            prefix = def_g[(short) ((items[idx][affix] & 0xFFFF0000) >> 16)][0];
+                        } else {
+                            suffix = def_g[(short) ((items[idx][affix] & 0xFFFF0000) >> 16)][0];
+                        }
+                    }
+                }
+                break;
+            }
+            case 1: {
+                defs = def_p;
+                break;
+            }
+            case 2: {
+                defs = def_r;
+                break;
+            }
+            case 3: {
+                defs = def_h;
+                break;
+            }
+            case 4: {
+                defs = def_u;
+                break;
+            }
+        }
+        quickslot_info_text = "";
+        if (prefix >= 0) {
+            quickslot_info_text =
+                    new StringBuffer().append(quickslot_info_text).append(GameShell.localized_text(prefix)).append(" ").toString();
+        }
+        quickslot_info_text =
+                new StringBuffer().append(quickslot_info_text).append(GameShell.localized_text(defs[items[idx][4]][0])).toString();
+        if (suffix >= 0) {
+            quickslot_info_text =
+                    new StringBuffer().append(quickslot_info_text).append(" ").append(GameShell.localized_text(suffix)).toString();
+        }
     }
 
     /** {@code c.d:()Z} — {@code check_cheat_code}. NOT YET RECOVERED. */
@@ -2541,19 +2883,206 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
 
-    /** {@code c.B:()V} — the quick-item menu input (behavioral name). NOT YET RECOVERED. */
-    public static void quick_menu_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.B:()V");
+    /**
+     * {@code c.B:()V} — {@code lockpick_input}: the LOCKPICK minigame input —
+     * 61/62 walk the pattern bits (a wrong step resets the progress and burns a
+     * pick with sound 32), 85 closes; completing the pattern opens the door
+     * (trigger 12, the type-5 hide, the door-mask bit, sound 9, the re-probe);
+     * running out of picks shows the 239 box and consumes the used picks (nee
+     * the N-3 mislabel quick_menu_input).
+     */
+    public static void lockpick_input() {
+        if (is_action(61)) {
+            if ((lockpick_pattern & 1 << lockpick_progress) != 0) {
+                lockpick_progress = 0;
+                if (lockpick_break_roll()) {
+                    --lockpick_count;
+                    GameShell.request_sound(32);
+                    lockpick_caption = " x " + lockpick_count;
+                }
+            } else {
+                ++lockpick_progress;
+            }
+        } else if (is_action(62)) {
+            if ((lockpick_pattern & 1 << lockpick_progress) == 0) {
+                lockpick_progress = 0;
+                if (lockpick_break_roll()) {
+                    --lockpick_count;
+                    GameShell.request_sound(32);
+                    lockpick_caption = " x " + lockpick_count;
+                }
+            } else {
+                ++lockpick_progress;
+            }
+        } else if (is_action(85)) {
+            lockpick_open = false;
+            commit_lockpick_use();
+        }
+        if (lockpick_progress >= lockpick_pattern_len) {
+            short door = (short) ((lockpick_pattern & 0xFFFF0000) >> 16);
+            byte bit = (byte) (World.entities[door][8] >> 8 & 0xFF);
+            byte kind = (byte) (World.entities[door][8] & 0xFF);
+            dispatch_trigger(
+                    12, 7, (short) ((World.entities[door][2] & 0xFFFF0000) >> 16), kind, 0, false);
+            if (kind == 5) {
+                World.entities[door][3] = World.entities[door][3] | 0x8000;
+                register_in_occupancy_grid(World.entities[door], true);
+                world_flag_n = true;
+            }
+            World.door_mask_write(World.door_mask_read() | 1 << bit);
+            mark_entity_anim_dirty(World.entities[door], false);
+            GameShell.request_sound(9);
+            lockpick_open = false;
+            commit_lockpick_use();
+            probe_interaction(
+                    (short) (player_state[0] & 0xFFFF),
+                    (short) ((player_state[0] & 0xFFFF0000) >> 16));
+        }
+        if (lockpick_count <= 0) {
+            show_message_box_localized(239, 230, 101, 106);
+            commit_lockpick_use();
+            lockpick_open = false;
+        }
     }
 
-    /** {@code c.y:()V} — the info/stats overlay input (behavioral name). NOT YET RECOVERED. */
-    public static void info_overlay_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.y:()V");
+    /**
+     * {@code c.y:()V} — {@code quickslot_assign_input}: the quickslot ASSIGN
+     * overlay handler — navigate the 2x4 grid, bind the selected inventory
+     * item on fire/digit-pick (deduping the binding from the other slots),
+     * close on 95/85/assigned with the 19/21 list rebuild else back.
+     */
+    public static void quickslot_assign_input() {
+        int slot = navigate_selection(player_state[40]);
+        boolean assigned = false;
+        if (is_action(65) || quickslot_digit_pick) {
+            int binding = (short) GameShell.inventory_category & 0xFFFF
+                    | (short) GameShell.selected_item_ref << 16 & 0xFFFF0000;
+            player_state[31 + slot] = binding;
+            player_state[39] = player_state[39] | 1 << slot;
+            for (int other = 0; other < 8; ++other) {
+                if (other != slot && binding == player_state[31 + other]) {
+                    player_state[31 + other] = -1;
+                    player_state[39] = player_state[39] & ~(1 << other);
+                }
+            }
+            assigned = true;
+        }
+        if (is_action(95) || is_action(85) || assigned) {
+            quickslot_assign_open = false;
+            reset_key_release_state();
+            if (GameShell.current_menu_id == 19 || GameShell.current_menu_id == 21) {
+                GameShell.build_menu_strings(GameShell.current_menu_id);
+            } else {
+                GameShell.menu_back();
+            }
+            GameShell.hud_overlay_active = true;
+        }
+        player_state[40] = slot;
+        build_quickslot_name();
     }
 
-    /** {@code c.ae:()V} — the map/quest overlay input (behavioral name). NOT YET RECOVERED. */
-    public static void map_overlay_input() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ae:()V");
+    /**
+     * {@code c.ae:()V} — {@code quickslot_use_input}: the quickslot USE overlay
+     * handler — 95/85 closes; fire (65) closes and USES the active slot before
+     * the nav; a digit pick closes and uses the newly navigated slot.
+     */
+    public static void quickslot_use_input() {
+        int slot = player_state[40];
+        if (is_action(95) || is_action(85)) {
+            quickslot_use_open = false;
+            reset_key_release_state();
+        }
+        if (is_action(65)) {
+            quickslot_use_open = false;
+            use_inventory_item(active_quickslot_category(), active_quickslot_index());
+            reset_key_release_state();
+        }
+        player_state[40] = navigate_selection(slot);
+        build_quickslot_name();
+        if (quickslot_digit_pick) {
+            quickslot_use_open = false;
+            use_inventory_item(active_quickslot_category(), active_quickslot_index());
+            reset_key_release_state();
+        }
+    }
+
+    /**
+     * {@code c.d:(I)I} — {@code navigate_selection}: the 2x4 quickslot-grid
+     * navigation — 61/62 step within the row, 55/60 jump between rows, and the
+     * digit actions 101..108 pick a slot directly, setting
+     * {@code quickslot_digit_pick} (cleared on entry).
+     */
+    public static int navigate_selection(int slot) {
+        quickslot_digit_pick = false;
+        if (is_action(61) && (slot < 4 && slot > 0 || slot > 4)) {
+            --slot;
+        }
+        if (is_action(62) && (slot < 3 || slot >= 4 && slot < 7)) {
+            ++slot;
+        }
+        if (is_action(55) && slot >= 4) {
+            slot -= 4;
+        }
+        if (is_action(60) && slot < 4) {
+            slot += 4;
+        }
+        if (is_action(101)) {
+            slot = 0;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(102)) {
+            slot = 1;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(103)) {
+            slot = 2;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(104)) {
+            slot = 3;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(105)) {
+            slot = 4;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(106)) {
+            slot = 5;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(107)) {
+            slot = 6;
+            quickslot_digit_pick = true;
+        }
+        if (is_action(108)) {
+            slot = 7;
+            quickslot_digit_pick = true;
+        }
+        return slot;
+    }
+
+    /**
+     * {@code c.d:()I} — {@code active_quickslot_category}: the active
+     * quickslot's bound inventory category, or -1 when unbound.
+     */
+    public static int active_quickslot_category() {
+        int slot = player_state[40];
+        if ((player_state[39] & 1 << slot) == 0) {
+            return -1;
+        }
+        return (short) (player_state[31 + slot] & 0xFFFF);
+    }
+
+    /**
+     * {@code c.c:()I} — {@code active_quickslot_index}: the active quickslot's
+     * bound inventory index, or -1 when unbound.
+     */
+    public static int active_quickslot_index() {
+        int slot = player_state[40];
+        if ((player_state[39] & 1 << slot) == 0) {
+            return -1;
+        }
+        return (short) ((player_state[31 + slot] & 0xFFFF0000) >> 16);
     }
 
     /**
@@ -2791,9 +3320,167 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         reset_key_release_state();
     }
 
-    /** {@code c.i:(I)Z} — {@code pick_up_object}. NOT YET RECOVERED. */
+    /**
+     * {@code c.c:(I[I)Z} — {@code add_inventory_item}: move the world item row
+     * {@code item} into inventory category {@code category}. Clears the row's
+     * 0x100000 consumed flag; gold (category 2, def 0) routes through
+     * {@code add_gold}; a category-2 stackable merges into the matching def's
+     * count; otherwise the first free slot (col 4 == -1) takes a full copy of
+     * the live row (the unlink above already cleared its link bit) with cols
+     * 2/1/0 reset. Every success unlinks a placed row, fires trigger 3 (the
+     * master index) else trigger 11 (the def id), maintains the {@code
+     * player_state[53]} potion counters (category-2 defs 1/2), re-binds any
+     * unbound quickslot stored for this (category, def), voids the source
+     * ({@code item[4] = -1}) and plays sound 10. A full inventory returns
+     * false with the row untouched beyond the flag clear.
+     */
+    public static boolean add_inventory_item(int category, int[] item) {
+        int[][] slots = inventory[category];
+        item[3] = item[3] & ~0x100000;
+        if (category == 2 && item[4] == 0) {
+            // Gold.
+            add_gold(item[6]);
+            if ((item[3] & 2) != 0) {
+                World.unlink_entity(item);
+            }
+            if (!dispatch_trigger(
+                    3, category, (short) ((item[2] & 0xFFFF0000) >> 16), 0, 0, false)) {
+                dispatch_trigger(11, category, item[4], 0, 0, false);
+            }
+            item[4] = -1;
+            GameShell.request_sound(10);
+            return true;
+        }
+        if (category == 2) {
+            // The stack merge on a matching def.
+            for (int slot = 0; slot < slots.length; ++slot) {
+                if (slots[slot][4] != item[4]) continue;
+                if (item[6] > 0) {
+                    slots[slot][6] = slots[slot][6] + item[6];
+                } else {
+                    slots[slot][6] = slots[slot][6] + 1;
+                }
+                if ((item[3] & 2) != 0) {
+                    World.unlink_entity(item);
+                }
+                if (!dispatch_trigger(
+                        3, category, (short) ((item[2] & 0xFFFF0000) >> 16), 0, 0, false)) {
+                    dispatch_trigger(11, category, item[4], 0, 0, false);
+                }
+                if (item[4] == 1) {
+                    int total = (short) (player_state[53] & 0xFFFF) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF0000;
+                    player_state[53] = player_state[53] | (short) total & 0xFFFF;
+                } else if (item[4] == 2) {
+                    int total = (short) ((player_state[53] & 0xFFFF0000) >> 16) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF;
+                    player_state[53] = player_state[53] | (short) total << 16 & 0xFFFF0000;
+                }
+                item[4] = -1;
+                GameShell.request_sound(10);
+                return true;
+            }
+        }
+        // The free-slot copy.
+        for (int slot = 0; slot < slots.length; ++slot) {
+            if (slots[slot][4] != -1) continue;
+            if ((item[3] & 2) != 0) {
+                World.unlink_entity(item);
+            }
+            for (int col = 0; col < slots[slot].length; ++col) {
+                slots[slot][col] = item[col];
+            }
+            slots[slot][2] = -1;
+            slots[slot][1] = -1;
+            slots[slot][0] = -1;
+            if (!dispatch_trigger(
+                    3, category, (short) ((item[2] & 0xFFFF0000) >> 16), 0, 0, false)) {
+                dispatch_trigger(11, category, item[4], 0, 0, false);
+            }
+            if (category == 2) {
+                if (item[4] == 1) {
+                    int total = (short) (player_state[53] & 0xFFFF) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF0000;
+                    player_state[53] = player_state[53] | (short) total & 0xFFFF;
+                } else if (item[4] == 2) {
+                    int total = (short) ((player_state[53] & 0xFFFF0000) >> 16) + item[6];
+                    player_state[53] = player_state[53] & 0xFFFF;
+                    player_state[53] = player_state[53] | (short) total << 16 & 0xFFFF0000;
+                }
+            }
+            // The unbound-quickslot re-bind for this (category, def).
+            for (int i = 0; i < 8; ++i) {
+                short slot_cat = (short) (player_state[31 + i] & 0xFFFF);
+                short slot_def = (short) ((player_state[31 + i] & 0xFFFF0000) >> 16);
+                if ((player_state[39] & 1 << i) == 0
+                        && slot_cat == category
+                        && slot_def == item[4]) {
+                    player_state[31 + i] = player_state[31 + i] & 0xFFFF;
+                    player_state[31 + i] = player_state[31 + i] | (short) slot << 16 & 0xFFFF0000;
+                    player_state[39] = player_state[39] | 1 << i;
+                }
+            }
+            item[4] = -1;
+            GameShell.request_sound(10);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@code c.i:(I)Z} — {@code pick_up_object}: route the world entity into its
+     * inventory category by its col-3 kind flag (0x40 -> 0, 0x80 -> 1,
+     * 0x100 -> 2, 0x2000 -> 3, 0x200 -> 5, 0x400 -> 4); on success set the
+     * entity's persistent per-level pickup bit (its col-2 HIGH master index) in
+     * the matching level bitmask — unless no level is loaded
+     * ({@code player_state[11] < 0}). A full inventory (or an un-flagged row)
+     * shows the localized 241 message box and returns false.
+     */
     public static boolean pick_up_object(int entity_index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.i:(I)Z");
+        if ((World.entities[entity_index][3] & 0x40) != 0
+                && add_inventory_item(0, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_t[player_state[11]] = level_bitmask_t[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x80) != 0
+                && add_inventory_item(1, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_m[player_state[11]] = level_bitmask_m[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x100) != 0
+                && add_inventory_item(2, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_o[player_state[11]] = level_bitmask_o[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x2000) != 0
+                && add_inventory_item(3, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_j[player_state[11]] = level_bitmask_j[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x200) != 0
+                && add_inventory_item(5, World.entities[entity_index])) {
+            short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+            if (player_state[11] < 0) return true;
+            level_bitmask_k[player_state[11]] = level_bitmask_k[player_state[11]] | 1 << bit;
+            return true;
+        }
+        if ((World.entities[entity_index][3] & 0x400) == 0
+                || !add_inventory_item(4, World.entities[entity_index])) {
+            show_message_box_localized(241, 230, 101, 106);
+            return false;
+        }
+        short bit = (short) ((World.entities[entity_index][2] & 0xFFFF0000) >> 16);
+        if (player_state[11] < 0) return true;
+        level_bitmask_p[player_state[11]] = level_bitmask_p[player_state[11]] | 1 << bit;
+        return true;
     }
 
     /** {@code c.a:(Z)V} — {@code give_transfer}: the sell/give commit. NOT YET RECOVERED. */
@@ -2803,11 +3490,87 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /**
      * {@code c.a:(Z)Z} — {@code take_or_buy_container_item}: the container/shop
-     * take-or-buy commit. NOT the same method as {@code c.a:(Z)V}
-     * {@code give_transfer} (finding G-17). NOT YET RECOVERED.
+     * TAKE-or-BUY commit — NOT the same method as {@code c.a:(Z)V}
+     * {@code give_transfer} (finding G-17). Walks the holder's
+     * {@code container_contents} chain at {@code resolve_container_slot_base +
+     * container_tab} to the {@code shop_row_B}-th row; a BUY debits the full
+     * entity value (× {@code spinner_value} for a stackable, whose col 6 is
+     * pre-stamped with the bought count) — a failed {@code add_gold} shows the
+     * 240 box and restores the stackable count; the intake runs
+     * {@code pick_up_object}, a bought-stack remainder re-stamps the shop row,
+     * an emptied row unlinks from the chain (decrementing the slot count, and
+     * an emptied area-less holder clears its col 8), and the list rebuilds via
+     * {@code GameShell.build_dialogue_menu(21)}. Returns {@code buy ||} the tab
+     * still holds items.
      */
     public static boolean take_or_buy_container_item(boolean buy) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)Z");
+        int base = World.resolve_container_slot_base(interaction_target_id, null)
+                + GameShell.container_tab;
+        short walk = (short) (container_contents[base] & 0xFFFF);
+        short prev = -1;
+        int row = 0;
+        short found = -1;
+        while (walk != -1) {
+            if (GameShell.shop_row_B == row) {
+                found = (short) (World.entities[walk][2] & 0xFFFF);
+                break;
+            }
+            ++row;
+            prev = walk;
+            walk = (short) (World.entities[walk][1] & 0xFFFF);
+        }
+        if (found >= 0) {
+            int saved_count = 0;
+            int saved_def = -1;
+            boolean stackable = (World.entities[found][3] & 0x100) != 0;
+            if (buy) {
+                int price = World.entity_value(World.entities[found]);
+                if (stackable) {
+                    price *= spinner_value;
+                    saved_count = World.entities[found][6];
+                    saved_def = World.entities[found][4];
+                    World.entities[found][6] = spinner_value;
+                }
+                if (!add_gold(-price)) {
+                    show_message_box_localized(240, 230, 101, 106);
+                    if (!stackable) {
+                        return true;
+                    }
+                    World.entities[found][6] = saved_count;
+                    return true;
+                }
+            }
+            if (pick_up_object(found)) {
+                if (buy && stackable) {
+                    saved_count -= spinner_value;
+                    if (saved_count > 0) {
+                        World.entities[found][4] = saved_def;
+                        World.entities[found][6] = saved_count;
+                    }
+                }
+                if (saved_count == 0) {
+                    short next = (short) (World.entities[walk][1] & 0xFFFF);
+                    if (prev == -1) {
+                        container_contents[base] = container_contents[base] & 0xFFFF0000;
+                        container_contents[base] = container_contents[base] | next & 0xFFFF;
+                    } else {
+                        World.entities[prev][1] = World.entities[prev][1] & 0xFFFF0000;
+                        World.entities[prev][1] = World.entities[prev][1] | next & 0xFFFF;
+                    }
+                    int count = (short) ((container_contents[base] & 0xFFFF0000) >> 16) - 1;
+                    container_contents[base] = container_contents[base] & 0xFFFF;
+                    container_contents[base] =
+                            container_contents[base] | (short) count << 16 & 0xFFFF0000;
+                    if (count == 0 && player_state[11] == -1) {
+                        World.entities[interaction_target_id][8] = 0;
+                    }
+                }
+                GameShell.build_dialogue_menu(21);
+            }
+        } else if (buy) {
+            add_gold(0);
+        }
+        return buy || (short) ((container_contents[base] & 0xFFFF0000) >> 16) > 0;
     }
 
     /** {@code c.d:(II)V} — {@code use_inventory_item}. NOT YET RECOVERED. */
@@ -2853,9 +3616,58 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.l:()V");
     }
 
-    /** {@code c.h:(I)V} — the lockpick/consume interact helper (behavioral name). NOT YET RECOVERED. */
-    public static void interact_target_h(int entity_index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.h:(I)V");
+    /**
+     * {@code c.h:(I)V} — {@code open_lockpick}: open the lockpick minigame on a
+     * door — count the inventory lockpicks (the category-2 stacks whose
+     * {@code def_r} col-6 is 20); none shows the 239 box; else latch the start
+     * count, the pattern length (door col-8 byte 3) and pattern bits (door
+     * col-9 HIGH | the door index high), reset the progress, raise the modal,
+     * and build the caption. (Nee the placeholder interact_target_h.)
+     */
+    public static void open_lockpick(int entity_index) {
+        lockpick_count = 0;
+        for (int slot = 0; slot < inventory[2].length; ++slot) {
+            int def = inventory[2][slot][4];
+            if (def >= 0 && def_r[def][6] == 20) {
+                lockpick_count += inventory[2][slot][6];
+            }
+        }
+        if (lockpick_count <= 0) {
+            show_message_box_localized(239, 230, 101, 106);
+            return;
+        }
+        lockpick_start_count = lockpick_count;
+        lockpick_pattern_len = (byte) (World.entities[entity_index][8] >> 24 & 0xFF);
+        lockpick_pattern = (short) ((World.entities[entity_index][9] & 0xFFFF0000) >> 16) & 0xFFFF
+                | (short) entity_index << 16 & 0xFFFF0000;
+        lockpick_progress = 0;
+        lockpick_open = true;
+        lockpick_caption = " x " + lockpick_count;
+    }
+
+    /**
+     * {@code c.c:()Z} — {@code lockpick_break_roll}: whether the current pick
+     * BREAKS on a wrong step — threshold {@code 100 - (short)(w[25] & 0xFFFF)};
+     * breaks when it is non-negative and {@code random_below(100)} is at most it.
+     */
+    public static boolean lockpick_break_roll() {
+        int threshold = 100 - (short) (player_state[25] & 0xFFFF);
+        return threshold >= 0 && GameShell.random_below(100) <= threshold;
+    }
+
+    /**
+     * {@code c.M:()V} — {@code commit_lockpick_use}: consume the used picks —
+     * {@code take_item} on the first category-2 def-class-20 stack.
+     */
+    public static void commit_lockpick_use() {
+        int used = lockpick_start_count - lockpick_count;
+        for (int slot = 0; slot < inventory[2].length; ++slot) {
+            int def = inventory[2][slot][4];
+            if (def >= 0 && def_r[def][6] == 20) {
+                take_item((short) def & 0xFFFF | 0x20000, used);
+                return;
+            }
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -3230,6 +4042,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.a:[Ljavax/microedition/lcdui/Font;} — the device font per slot. */
     public static javax.microedition.lcdui.Font[] fonts;
+
+    /** {@code c.a:Ljava/lang/Thread;} — {@code loop_thread}: the frame-loop thread (D6 in Rust). */
+    public static Thread loop_thread;
 
     /** {@code c.F:[I} — the color palette read from the {@code /c} pack. */
     public static int[] color_palette;
@@ -3838,8 +4653,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             paint_gameplay_hud(graphics);
             if (in_conversation) {
                 paint_conversation(graphics);
-            } else if (quick_menu_open) {
-                paint_quick_item_overlay(graphics);
+            } else if (lockpick_open) {
+                paint_lockpick_overlay(graphics);
             }
             if (in_message_box) {
                 paint_message_box(graphics);
@@ -3885,9 +4700,140 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
     }
 
-    /** {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — the quick-item overlay paint (behavioral name). NOT YET RECOVERED. */
-    public static void paint_quick_item_overlay(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(Graphics)V");
+    /**
+     * {@code c.b:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_lockpick_overlay} (nee the N-3 mislabel paint_quick_item_overlay):
+     * the first-ever open (progress bit 2:1 set, 2:128 clear) shows the hint
+     * conversation (name 174, line 463 by speaker 126, the world-talk path)
+     * instead and latches 2:128; else the full-screen palette-3 wash, the
+     * shackle caps (160) and body (161), the per-pin column (162 rails with
+     * the passed-164 overlay and the current-168 marker), the passed pins'
+     * tooth run (165 toward the pattern side), the pick tips (167) and shafts
+     * (166, the passed pin's shaft shifted to its side), the top cap (163),
+     * the pick-count chip (137 frame 6) with the " x N" caption in font 2, the
+     * status bars, and the bottom-right cap (136).
+     */
+    public static void paint_lockpick_overlay(Graphics graphics) {
+        if ((progress_mask_D[2] & 0x80) == 0 && (progress_mask_D[2] & 1) != 0) {
+            conversation_name_id = 174;
+            dialogue_from_world_e = true;
+            start_conversation(126, 463, null);
+            progress_mask_D[2] = progress_mask_D[2] | 0x80;
+            return;
+        }
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[3]);
+        graphics.fillRect(0, 0, screen_width, screen_height);
+        int cx = screen_width >> 1;
+        int pin_h = sprite_meta[1838] + 5;
+        int stack_h = pin_h * lockpick_pattern_len
+                + sprite_meta[1772]
+                + sprite_meta[1794]
+                + (sprite_meta[1805] >> 1);
+        int base_y = stack_h
+                + (screen_height - (stack_h + sprite_meta[1607] + sprite_meta[1387]) >> 1);
+        int cap_dx = sprite_meta[1760] / sprite_meta[1765];
+        draw_sprite_frame((screen_width >> 1) + 3 * cap_dx, base_y, 160, 0, graphics);
+        draw_sprite_frame((screen_width >> 1) - 4 * cap_dx, base_y, 160, 1, graphics);
+        graphics.setClip(10, 0, screen_width - 20, screen_width);
+        draw_sprite_frame(cx, base_y, 161, 0, graphics);
+        int y = base_y - sprite_meta[1772];
+        int pin = 0;
+        while (pin < lockpick_pattern_len) {
+            boolean right = (lockpick_pattern & 1 << pin) != 0;
+            int reach = lockpick_progress > pin
+                    ? ((screen_width - sprite_meta[1782] >> 1) - sprite_meta[1837] - 10) >> 1
+                    : (screen_width - sprite_meta[1782] >> 1) - sprite_meta[1837] - 10;
+            int rail = 0;
+            while (rail < pin_h) {
+                draw_sprite_frame(screen_width >> 1, y - rail, 162, 0, graphics);
+                if (lockpick_progress > pin) {
+                    draw_sprite_frame(screen_width >> 1, y - rail, 164, 0, graphics);
+                } else if (lockpick_progress == pin) {
+                    draw_sprite_frame(screen_width >> 1, y, 168, 0, graphics);
+                }
+                rail += sprite_meta[1805];
+            }
+            int tip = sprite_meta[1782] >> 1;
+            if (lockpick_progress > pin) {
+                for (int tooth = 0; tooth < reach; tooth += sprite_meta[1815]) {
+                    if (right) {
+                        draw_sprite_frame((screen_width >> 1) + tip, y, 165, 0, graphics);
+                    } else {
+                        draw_sprite_frame_transformed(
+                                (screen_width >> 1) - tip, y, 165, 0, 0, 2, graphics);
+                    }
+                    tip += sprite_meta[1815];
+                }
+            }
+            int shift_l = 0;
+            int shift_r = 0;
+            if (lockpick_progress > pin) {
+                if (right) {
+                    shift_r = tip - (sprite_meta[1782] >> 1);
+                } else {
+                    shift_l = tip - (sprite_meta[1782] >> 1);
+                }
+            }
+            draw_sprite_frame((screen_width >> 1) + tip - shift_l, y, 167, 0, graphics);
+            draw_sprite_frame_transformed(
+                    (screen_width >> 1) - tip + shift_r, y, 167, 0, 0, 2, graphics);
+            int shaft = tip + sprite_meta[1837];
+            int run = 0;
+            while (run < reach) {
+                if (lockpick_progress > pin) {
+                    if (right) {
+                        draw_sprite_frame_transformed(
+                                (screen_width >> 1) - run - (sprite_meta[1782] >> 1)
+                                        - sprite_meta[1837],
+                                y,
+                                166,
+                                0,
+                                0,
+                                2,
+                                graphics);
+                    } else {
+                        draw_sprite_frame(
+                                (screen_width >> 1) + run + (sprite_meta[1782] >> 1)
+                                        + sprite_meta[1837],
+                                y,
+                                166,
+                                0,
+                                graphics);
+                    }
+                }
+                draw_sprite_frame((screen_width >> 1) + shaft, y, 166, 0, graphics);
+                draw_sprite_frame_transformed(
+                        (screen_width >> 1) - shaft, y, 166, 0, 0, 2, graphics);
+                shaft += sprite_meta[1826];
+                run += sprite_meta[1826];
+            }
+            y -= pin_h;
+            ++pin;
+        }
+        draw_sprite_frame(screen_width >> 1, y - (sprite_meta[1805] >> 1), 163, 0, graphics);
+        graphics.setClip(0, 0, screen_width, screen_height);
+        short line_h = sprite_meta[1508];
+        short chip_h = line_h;
+        if (line_h < (byte) (font_metrics[2] >> 16 & 0xFF)) {
+            chip_h = (byte) (font_metrics[2] >> 16 & 0xFF);
+        }
+        int text_y = screen_height - sprite_meta[1607] - (chip_h >> 1) - 5;
+        int chip_x = screen_width
+                - fonts[2].stringWidth(lockpick_caption)
+                - (sprite_meta[1507] / sprite_meta[1512] >> 1)
+                - 5;
+        draw_sprite_frame(chip_x, text_y, 137, 6, graphics);
+        graphics.setColor(color_palette[5]);
+        graphics.setFont(fonts[2]);
+        graphics.drawString(
+                lockpick_caption,
+                chip_x + (sprite_meta[1507] / sprite_meta[1512] >> 1) + (byte) (font_metrics[2] & 0xFF),
+                text_y - (chip_h >> 1) + (byte) (font_metrics[2] >> 8 & 0xFF),
+                20);
+        paint_status_bars(graphics, 1);
+        draw_sprite_frame(
+                screen_width - (sprite_meta[1606] >> 1), screen_height, 136, 1, graphics);
     }
 
     /** {@code c.d:([ILjavax/microedition/lcdui/Graphics;)V} — {@code render_model}. NOT YET RECOVERED. */
@@ -5106,7 +6052,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         apply_stat_delta(potion[6], potion[3], true, false, npc_entities[i]);
                         npc_entities[i][17 + t4] = -1;
                         panicked = true;
-                        set_combat_target(combat_target);
+                        set_target_plate(combat_target);
                         spawn_heal_effect(
                                 npc_entities[i][4],
                                 npc_entities[i][5],
@@ -5402,8 +6348,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 interaction_target_id = -1;
                 pick_object_kind = -1;
                 pick_object_style = -1;
-                hint_flag_h = false;
-                info_overlay_open = false;
+                quickslot_use_open = false;
+                quickslot_assign_open = false;
                 sim_frozen = false;
                 for (row = 0; row < table_v.length; ++row) {
                     if ((byte) (table_v[row][6] >> 16 & 0xFF) != 0) {
@@ -5417,7 +6363,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 if (GameShell.hud_overlay_active) {
                     GameShell.menu_action(11);
                 }
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
             if (advance_model_anim(player_state, false) && move_intent_walk) {
                 if (GameShell.save_slot_openable(2) || GameShell.save_slot_openable(3)) {
@@ -5472,7 +6418,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                         : 10;
                 melee_lock_target = -1;
                 melee_in_progress = false;
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
         }
         if (!swinging && !sim_frozen) {
@@ -5556,11 +6502,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             int acquired;
             if (move_intent_action) {
                 acquire_action_target();
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
             if (!validate_combat_target(combat_target)) {
                 combat_target = -1;
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
             }
             has_combat_target = target_attackable(combat_target);
             if ((combat_target == -1 && !auto_target_suppressed
@@ -5570,7 +6516,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                     auto_target_suppressed = false;
                 }
                 combat_target = acquired;
-                set_combat_target(combat_target);
+                set_target_plate(combat_target);
                 has_combat_target = true;
             }
             if ((weapon_kind = weapon_class(equipped_weapon())) == 3
@@ -5582,7 +6528,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         } else {
             combat_target = -1;
             has_combat_target = false;
-            set_combat_target(combat_target);
+            set_target_plate(combat_target);
         }
         --attack_cooldown;
         if (player_state[45] == -1) {
@@ -6077,18 +7023,13 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 died = true;
             }
             target[13] = target[13] & 0xFFFFFFF7;
-            set_combat_target(combat_target);
+            set_target_plate(combat_target);
         }
         if (attacker != null && died && (attacker[3] & 0x10) != 0 && (target[3] & 0x20) != 0) {
             int[] target_def = entity_descriptor(target);
             apply_stat_delta(25, target_def[12], true, false, player_state);
         }
         return died;
-    }
-
-    /** {@code c.d:(I)V} — set the combat-target link (behavioral name). NOT YET RECOVERED. */
-    public static void set_combat_target(int target) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.d:(I)V");
     }
 
     /** {@code c.a:()Z} — the auto-target gate (behavioral name, low). NOT YET RECOVERED. */

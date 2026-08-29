@@ -66,7 +66,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     public static java.util.Vector info_lines;
 
     /** {@code HG.l:Z} — whether the HUD overlay is active. */
-    public static boolean hud_overlay_active;
+    public static boolean hud_overlay_active = true;
 
     /** {@code HG.v:I} — the menu flags word. */
     public static int menu_flags;
@@ -78,7 +78,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * {@code HG.G:I} — a 0..3 sub-slot index ({@code a.a()I} seeds it, {@code a.g()V}
      * cycles it modulo 4) consumed by menu state 21. Behavioral name, low confidence.
      */
-    public static int menu_slot_G;
+    public static int container_tab;
 
     // -----------------------------------------------------------------------
     // Localization — the `.lng` string-table system.
@@ -86,6 +86,42 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
 
     /** {@code HG.a:LHG;} — the MIDlet singleton (resource loading goes through it). */
     public static GameShell instance;
+
+    /**
+     * {@code HG.<init>:()V} — the MIDlet constructor: the singleton back-reference
+     * and (once) the canvas construction, the palette and device fonts, the font
+     * metrics, the display hookup, the frame-loop thread, the context register,
+     * and the boot menu state.
+     */
+    public GameShell() {
+        instance = this;
+        if (canvas == null) {
+            canvas = new GameCanvas(this);
+            GameCanvas.color_palette = load_palette();
+            GameCanvas.fonts = load_fonts();
+            build_font_metrics();
+            javax.microedition.lcdui.Display.getDisplay(this).setCurrent(canvas);
+            GameCanvas.loop_thread = new Thread(canvas);
+            GameCanvas.loop_thread.start();
+            load_context_register();
+            canvas.set_state(1);
+        }
+    }
+
+    /** {@code HG.a:()[I} — {@code load_palette}: the color palette from the {@code /c} pack. NOT YET RECOVERED. */
+    public static int[] load_palette() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[I");
+    }
+
+    /** {@code HG.a:()[Ljavax/microedition/lcdui/Font;} — {@code load_fonts}. NOT YET RECOVERED. */
+    public static javax.microedition.lcdui.Font[] load_fonts() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[LFont;");
+    }
+
+    /** {@code HG.d:()V} — {@code build_font_metrics}. NOT YET RECOVERED. */
+    public static void build_font_metrics() {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.d:()V");
+    }
 
     /**
      * {@code HG.d:[Ljava/lang/String;} — {@code LANGUAGE_TABLE_NAMES}: the five
@@ -475,7 +511,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     public static boolean audio_paused;
 
     /** {@code HG.x:I} — the deferred sound id (-1 none). */
-    public static int deferred_sound_id;
+    public static int deferred_sound_id = -1;
 
     /** {@code HG.a:J} (long) — when the audio pause started (wall clock ms). */
     public static long audio_pause_started_ms;
@@ -488,6 +524,15 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
 
     /** {@code HG.e:[B} — the game-context register the music gating reads. */
     public static byte[] context_register = new byte[7];
+
+    /** {@code HG.a:[C} — {@code TEXT_BREAK_CHARS}: the word-wrap break set. */
+    public static char[] TEXT_BREAK_CHARS = {'\n', ' ', ',', '?', '-', ':', ';', '/', '.', '!'};
+
+    /** {@code HG.a:Ljava/util/Random;} — {@code rng}: the one RNG (production seeds from wall time). */
+    public static java.util.Random rng = new java.util.Random();
+
+    /** {@code HG.g:I} — {@code color_table_count}: -1 until the palette loads. */
+    public static int color_table_count = -1;
 
     /** {@code HG.c:[Ljava/lang/String;} — {@code AUDIO_EXTENSIONS} by category. */
     public static String[] AUDIO_EXTENSIONS = {
@@ -1228,8 +1273,8 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.m:I} (int) — the stats screen's page 0..3. */
     public static int stats_page;
 
-    /** {@code HG.h:I} (int) — the settings screen's page 1..2 (behavioral name, low). */
-    public static int settings_page_h;
+    /** {@code HG.h:I} — {@code quest_tab}: the quest screen's tab (1 active, 2 completed; init 1). */
+    public static int quest_tab = 1;
 
     /** {@code HG.s:I} — field 1 of the FIRST menu row when it is an action override (-1 none). */
     public static int menu_row2_f1 = -1;
@@ -1700,9 +1745,110 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()Z");
     }
 
-    /** {@code HG.f:(I)I} — {@code build_dialogue_menu}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.f:(I)I} — {@code build_dialogue_menu} (menu 21, jadx m16f): the
+     * container/trade/loot list — the item chain head from the tile's spatial
+     * chain (skipping non-item categories) or the holder's {@code
+     * container_contents} slot ({@code resolve_container_slot_base +
+     * container_tab}); the trade/corpse/loot title; thirty fixed type-105 rows
+     * (descriptor name, sprite 21, the master index with the 0x8000 unusable
+     * bit); the empty-door 228 title; the first-item selection seed. Returns the
+     * item count.
+     */
     public static int build_dialogue_menu(int menu) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)I");
+        int head;
+        int count = 0;
+        int at = 4;
+        menu_flags |= 1;
+        short[] rows = menus[menu];
+        int flags = World.entities[GameCanvas.interaction_target_id][3];
+        if ((flags & 0x20) == 0 && (flags & 0x1000) == 0) {
+            int walk =
+                    World.entity_spatial_grid[
+                            (short) ((World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF0000) >> 16)][
+                            (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF)];
+            while (true) {
+                head = walk;
+                if (head < 0 || (World.entities[head][3] & 10176) > 0) {
+                    break;
+                }
+                walk = (short) (World.entities[head][1] & 0xFFFF);
+            }
+        } else {
+            head =
+                    (short)
+                            (GameCanvas.container_contents[
+                                            World.resolve_container_slot_base(
+                                                            GameCanvas.interaction_target_id, (int[]) null)
+                                                    + container_tab]
+                                    & 0xFFFF);
+        }
+        boolean trading =
+                (flags & 0x20) != 0
+                        && (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0;
+        boolean looting_corpse =
+                ((flags & 0x20) == 0
+                                || (World.entities[GameCanvas.interaction_target_id][13] & 2) == 0)
+                        ? false
+                        : true;
+        GameCanvas.screen_header_sprite = 126;
+        if (trading) {
+            screen_tabs_visible = true;
+            info_title = localized_text(232 + container_tab);
+            GameCanvas.screen_header_sprite = 113;
+        } else if (looting_corpse) {
+            screen_tabs_visible = false;
+            info_title = World.entity_display_name(World.entities[GameCanvas.interaction_target_id]);
+        } else {
+            screen_tabs_visible = false;
+            info_title = localized_text(221);
+        }
+        int last = 0;
+        for (int row = 0; row < 30; ++row) {
+            if (head >= 0) {
+                int[] descriptor = GameCanvas.entity_descriptor(World.entities[head]);
+                short ref = (short) head;
+                if (((World.entities[head][3] & 0x40) != 0 || (World.entities[head][3] & 0x80) != 0)
+                        && !GameCanvas.item_requirement_met(World.entities[head])) {
+                    ref = (short) (ref | Short.MIN_VALUE);
+                }
+                rows[at + 0] = (short) descriptor[0];
+                rows[at + 1] = 21;
+                rows[at + 2] = 105;
+                rows[at + 3] = ref;
+                int next = World.entities[head][1];
+                while (true) {
+                    head = (short) (next & 0xFFFF);
+                    if (head < 0 || (World.entities[head][3] & 10176) > 0) {
+                        break;
+                    }
+                    next = World.entities[head][1];
+                }
+                ++count;
+                last = row + 1;
+                if (menu_selected_index == -1) {
+                    menu_selected_index = row + 1;
+                }
+            } else {
+                rows[at + 0] = -1;
+                rows[at + 1] = -1;
+                rows[at + 2] = 4;
+                rows[at + 3] = -1;
+                if (menu_selected_index == row + 1) {
+                    menu_selected_index = -1;
+                }
+            }
+            at += 4;
+        }
+        menus[menu] = rows;
+        if (count == 0 && (World.entities[GameCanvas.interaction_target_id][3] & 0x1000) != 0) {
+            info_title = localized_text(228);
+            screen_tabs_visible = false;
+        }
+        if (menu_selected_index == -1) {
+            menu_selected_index = last;
+        }
+        return count;
     }
 
     /**
@@ -1965,7 +2111,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
                 if ((target_flags & 32) != 0 || (target_flags & 4096) != 0) {
                     int base =
                             World.resolve_container_slot_base(GameCanvas.interaction_target_id, null)
-                                    + menu_slot_G;
+                                    + container_tab;
                     head = (short) (GameCanvas.container_contents[base] & 0xFFFF);
                 } else {
                     short lo = (short) (World.entities[GameCanvas.interaction_target_id][0] & 0xFFFF);
@@ -2056,7 +2202,7 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
                 menu_flags = 0;
                 menu_selected_index = -1;
                 GameCanvas.build_quickslot_name();
-                GameCanvas.info_overlay_open = true;
+                GameCanvas.quickslot_assign_open = true;
                 return;
             }
             case 28: {
@@ -2461,19 +2607,85 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     }
 
     /**
-     * {@code HG.a:(I)V} — the in-game menu (14) content builder (behavioral
-     * name; jadx m18a). NOT YET RECOVERED.
+     * {@code HG.a:([SISS)V} — {@code set_menu_entry}: patch the two continue/load
+     * save rows at {@code offset} from the two save timestamps — both present:
+     * the NEWER slot's row (label 373 with {@code slot3_action} for slot 3,
+     * 374/{@code slot2_action} for slot 2) first, the other second; one present:
+     * that row then a type-4 filler; none: two fillers.
      */
-    public static void build_ingame_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(I)V");
+    public static void set_menu_entry(short[] rows, int offset, short slot2_action, short slot3_action) {
+        if (GameCanvas.save_time_slot3 >= 0 && GameCanvas.save_time_slot2 >= 0) {
+            if (GameCanvas.save_time_slot3 > GameCanvas.save_time_slot2) {
+                rows[offset + 0] = 373;
+                rows[offset + 1] = slot3_action;
+            } else {
+                rows[offset + 0] = 374;
+                rows[offset + 1] = slot2_action;
+            }
+            rows[offset + 2] = 101;
+            rows[offset + 3] = -1;
+            int second = offset + 4;
+            if (GameCanvas.save_time_slot3 > GameCanvas.save_time_slot2) {
+                rows[second + 0] = 374;
+                rows[second + 1] = slot2_action;
+            } else {
+                rows[second + 0] = 373;
+                rows[second + 1] = slot3_action;
+            }
+            rows[second + 2] = 101;
+            rows[second + 3] = -1;
+            return;
+        }
+        if (GameCanvas.save_time_slot2 >= 0) {
+            rows[offset + 0] = 374;
+            rows[offset + 1] = slot2_action;
+            rows[offset + 2] = 101;
+        } else if (GameCanvas.save_time_slot3 >= 0) {
+            rows[offset + 0] = 373;
+            rows[offset + 1] = slot3_action;
+            rows[offset + 2] = 101;
+        } else {
+            rows[offset + 0] = -1;
+            rows[offset + 1] = -1;
+            rows[offset + 2] = 4;
+        }
+        rows[offset + 3] = -1;
+        int second = offset + 4;
+        rows[second + 0] = -1;
+        rows[second + 1] = -1;
+        rows[second + 2] = 4;
+        rows[second + 3] = -1;
     }
 
     /**
-     * {@code HG.b:(I)V} — the save/load slot menu (1) content builder
-     * (behavioral name; jadx m19b). NOT YET RECOVERED.
+     * {@code HG.a:(I)V} — {@code build_ingame_menu} (jadx m18a): the menu-14
+     * content — the save-game row (247/37) gated on a live in-map player, then
+     * the continue/load pair at 16..23 with the in-game actions 36/38.
+     */
+    public static void build_ingame_menu(int menu_id) {
+        short[] rows = menus[menu_id];
+        if (GameCanvas.player_state[11] == -1 || (short) (GameCanvas.player_state[12] & 0xFFFF) <= 0) {
+            rows[12] = -1;
+            rows[13] = -1;
+            rows[14] = 4;
+            rows[15] = -1;
+        } else {
+            rows[12] = 247;
+            rows[13] = 37;
+            rows[14] = 101;
+            rows[15] = -1;
+        }
+        set_menu_entry(rows, 16, (short) 36, (short) 38);
+        menus[menu_id] = rows;
+    }
+
+    /**
+     * {@code HG.b:(I)V} — {@code build_save_slot_menu} (jadx m19b): the menu-1
+     * (boot main menu) content — the continue/load pair at 4..11 with the boot
+     * actions 30/39.
      */
     public static void build_save_slot_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)V");
+        set_menu_entry(menus[menu_id], 4, (short) 30, (short) 39);
     }
 
     /**
@@ -2481,7 +2693,69 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * (behavioral name). NOT YET RECOVERED.
      */
     public static void build_item_info_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.p:(I)V");
+        short[] rows = menus[menu_id];
+        info_title = World.entity_display_name(info_subject_item);
+        screen_tabs_visible = false;
+        rows[4] = 217;
+        rows[5] = 14;
+        rows[6] = 109;
+        rows[7] = 40;
+        if ((inventory_category == 0 && selected_item_ref == GameCanvas.player_state[42])
+                || (inventory_category == 1 && selected_item_ref == GameCanvas.player_state[41])
+                || (inventory_category == 3
+                        && (selected_item_ref == (short) (GameCanvas.player_state[43] & 0xFFFF)
+                                || selected_item_ref
+                                        == (short) ((GameCanvas.player_state[43] & 0xFFFF0000) >> 16)
+                                || selected_item_ref == GameCanvas.player_state[44]))
+                || (inventory_category == 4 && selected_item_ref == GameCanvas.player_state[45])) {
+            rows[4] = 222;
+        } else if (inventory_category != 2 && inventory_category != 5) {
+            rows[4] = 217;
+        } else if (inventory_category == 2 || inventory_category == 5) {
+            if (inventory_category == 5 || GameCanvas.def_r[info_subject_item[4]][3] == 0) {
+                rows[4] = -1;
+                rows[5] = -1;
+                rows[6] = 4;
+                rows[7] = -1;
+            } else {
+                rows[4] = 251;
+            }
+        }
+        if (inventory_category == 5 || inventory_category == 4 || GameCanvas.player_state[11] == 0) {
+            rows[12] = -1;
+            rows[13] = -1;
+            rows[14] = 4;
+            rows[15] = -1;
+        } else if ((menu_flags & 1) != 0) {
+            if ((World.entities[GameCanvas.interaction_target_id][3] & 0x20) == 0
+                    || (World.entities[GameCanvas.interaction_target_id][13] & 2) != 0) {
+                rows[12] = 223;
+            } else {
+                rows[12] = 248;
+            }
+            rows[13] = 22;
+            rows[14] = 109;
+            rows[15] = 44;
+        } else {
+            rows[12] = 226;
+            rows[13] = 13;
+            rows[14] = 109;
+            rows[15] = 44;
+        }
+        if (inventory_category == 1
+                || inventory_category == 5
+                || (menu_flags & 1) != 0
+                || (inventory_category == 2 && GameCanvas.def_r[info_subject_item[4]][3] == 0)) {
+            rows[16] = -1;
+            rows[17] = -1;
+            rows[18] = 4;
+            rows[19] = -1;
+            return;
+        }
+        rows[16] = 246;
+        rows[17] = 15;
+        rows[18] = 109;
+        rows[19] = 47;
     }
 
     /**
@@ -2489,7 +2763,17 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * (behavioral name). NOT YET RECOVERED.
      */
     public static void build_entity_info_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.n:(I)V");
+        short[] rows = menus[menu_id];
+        info_title = World.entity_display_name(info_subject_item);
+        screen_tabs_visible = false;
+        if ((World.entities[GameCanvas.interaction_target_id][3] & 0x20) == 0
+                || (World.entities[GameCanvas.interaction_target_id][13] & 2) != 0) {
+            rows[4] = 250;
+            rows[7] = 43;
+        } else {
+            rows[4] = 218;
+            rows[7] = 45;
+        }
     }
 
     /**
@@ -2497,7 +2781,8 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      * (behavioral name). NOT YET RECOVERED.
      */
     public static void build_quest_detail_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.o:(I)V");
+        info_title = localized_text(GameCanvas.quest_table[quest_detail_row][1]);
+        screen_tabs_visible = false;
     }
 
     /** {@code HG.b:()V} — {@code build_inventory_menu}. NOT YET RECOVERED. */
@@ -2505,14 +2790,254 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:()V");
     }
 
-    /** {@code HG.i:(I)V} — {@code build_stats_page}. NOT YET RECOVERED. */
-    public static void build_stats_page(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.i:(I)V");
+    /** {@code HG.b:(I)Ljava/lang/String;} — {@code format_signed_delta}: " (+N)" / " (N)". NOT YET RECOVERED. */
+    public static String format_signed_delta(int delta) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:(I)Ljava/lang/String;");
     }
 
-    /** {@code HG.k:(I)V} — {@code build_quest_menu}. NOT YET RECOVERED. */
+    /** {@code HG.a:(Ljava/lang/String;Ljava/lang/String;Z)V} — {@code append_info_lines}. NOT YET RECOVERED. */
+    public static void append_info_lines(String label, String value, boolean highlight) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:(SSZ)V");
+    }
+
+    /**
+     * {@code HG.i:(I)V} — {@code build_stats_page} (menu 23): rebuild the info
+     * line/value columns for the current stats page — 0: gold/XP/next-level (or
+     * max-level)/learning points; 1: HP/MP current/max with base-delta suffixes
+     * and the two split stats; 2: the four skill pairs with the equipped weapon's
+     * class routing {@code w[51]} into its skill, and the crit split; 3: the
+     * kills header and two counters.
+     */
+    public static void build_stats_page(int menu_id) {
+        info_value_cursor = -1;
+        screen_tabs_visible = true;
+        info_lines.removeAllElements();
+        info_values.removeAllElements();
+        info_title = localized_text(51 + stats_page);
+        GameCanvas.screen_header_sprite = 126;
+        switch (stats_page) {
+            case 0: {
+                append_info_lines(
+                        localized_text(58),
+                        new StringBuffer().append("").append(GameCanvas.player_state[18]).toString(),
+                        false);
+                append_info_lines(
+                        localized_text(51),
+                        new StringBuffer().append("").append(GameCanvas.player_state[17]).toString(),
+                        false);
+                int threshold = GameCanvas.level_xp_threshold(GameCanvas.player_state[18]);
+                if (threshold >= 0) {
+                    append_info_lines(
+                            localized_text(66),
+                            new StringBuffer().append("").append(threshold).toString(),
+                            false);
+                } else {
+                    append_info_lines(localized_text(63), "", false);
+                }
+                append_info_lines(
+                        localized_text(57),
+                        new StringBuffer().append("").append(GameCanvas.player_state[19]).toString(),
+                        false);
+                break;
+            }
+            case 1: {
+                append_info_lines(
+                        localized_text(55),
+                        new StringBuffer()
+                                .append((int) (short) (GameCanvas.player_state[12] & 0xFFFF))
+                                .append("/")
+                                .append((int) (short) ((GameCanvas.player_state[12] & 0xFFFF0000) >> 16))
+                                .append(format_signed_delta(
+                                        (short) ((GameCanvas.player_state[12] & 0xFFFF0000) >> 16)
+                                                - (short) (GameCanvas.player_state[54] & 0xFFFF)))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(61),
+                        new StringBuffer()
+                                .append((int) (short) (GameCanvas.player_state[13] & 0xFFFF))
+                                .append("/")
+                                .append((int) (short) ((GameCanvas.player_state[13] & 0xFFFF0000) >> 16))
+                                .append(format_signed_delta(
+                                        (short) ((GameCanvas.player_state[13] & 0xFFFF0000) >> 16)
+                                                - (short) ((GameCanvas.player_state[54] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(33),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[14] & 0xFFFF))
+                                .append(format_signed_delta(
+                                        (short) (GameCanvas.player_state[14] & 0xFFFF)
+                                                - (short) ((GameCanvas.player_state[14] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(34),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[15] & 0xFFFF))
+                                .append(format_signed_delta(
+                                        (short) (GameCanvas.player_state[15] & 0xFFFF)
+                                                - (short) ((GameCanvas.player_state[15] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                break;
+            }
+            case 2: {
+                int melee =
+                        (short) (GameCanvas.player_state[20] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[20] & 0xFFFF0000) >> 16);
+                int ranged =
+                        (short) (GameCanvas.player_state[21] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[21] & 0xFFFF0000) >> 16);
+                int sneak =
+                        (short) (GameCanvas.player_state[22] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[22] & 0xFFFF0000) >> 16);
+                int lockpick =
+                        (short) (GameCanvas.player_state[23] & 0xFFFF)
+                                - (short) ((GameCanvas.player_state[23] & 0xFFFF0000) >> 16);
+                switch (GameCanvas.weapon_class(GameCanvas.equipped_weapon())) {
+                    case 0: {
+                        melee += GameCanvas.player_state[51];
+                        break;
+                    }
+                    case 1: {
+                        ranged += GameCanvas.player_state[51];
+                        break;
+                    }
+                    case 2: {
+                        sneak += GameCanvas.player_state[51];
+                        break;
+                    }
+                    case 3: {
+                        lockpick += GameCanvas.player_state[51];
+                        break;
+                    }
+                }
+                append_info_lines(
+                        localized_text(67),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[20] & 0xFFFF))
+                                .append(format_signed_delta(melee))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(72),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[21] & 0xFFFF))
+                                .append(format_signed_delta(ranged))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(43),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[22] & 0xFFFF))
+                                .append(format_signed_delta(sneak))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(44),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[23] & 0xFFFF))
+                                .append(format_signed_delta(lockpick))
+                                .toString(),
+                        false);
+                append_info_lines(
+                        localized_text(46),
+                        new StringBuffer()
+                                .append("")
+                                .append((int) (short) (GameCanvas.player_state[25] & 0xFFFF))
+                                .append(format_signed_delta(
+                                        (short) (GameCanvas.player_state[25] & 0xFFFF)
+                                                - (short) ((GameCanvas.player_state[25] & 0xFFFF0000) >> 16)))
+                                .toString(),
+                        false);
+                break;
+            }
+            case 3: {
+                append_info_lines(localized_text(68), "", false);
+                append_info_lines(
+                        new StringBuffer().append("  ").append(localized_text(47)).toString(),
+                        new StringBuffer().append("").append(GameCanvas.player_state[27]).toString(),
+                        false);
+                append_info_lines(
+                        new StringBuffer().append("  ").append(localized_text(70)).toString(),
+                        new StringBuffer().append("").append(GameCanvas.player_state[28]).toString(),
+                        false);
+                break;
+            }
+        }
+    }
+
+    /**
+     * {@code HG.k:(I)V} — {@code build_quest_menu} (menu 25): title from the quest
+     * tab, header sprite 126, tabs visible; clear every quest's col-3 row cursor,
+     * (re)size the row table to the tab's quest count plus the three frame rows,
+     * then the type-6 header, the tab's main quests (col-0 high 1) then side
+     * quests (high 0) as type-109 rows stamping their 1-based list position back
+     * into col 3, and the two trailing 136 rows.
+     */
     public static void build_quest_menu(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.k:(I)V");
+        short[] rows = menus[menu_id];
+        info_title = localized_text(244 + (quest_tab - 1));
+        GameCanvas.screen_header_sprite = 126;
+        screen_tabs_visible = true;
+        int count = 3;
+        for (int i = 0; i < GameCanvas.quest_table.length; ++i) {
+            GameCanvas.quest_table[i][3] = -1;
+            if ((short) (GameCanvas.quest_table[i][0] & 0xFFFF) == quest_tab) {
+                ++count;
+            }
+        }
+        if (rows.length != count * 4) {
+            rows = new short[count * 4];
+        }
+        rows[0] = -1;
+        rows[1] = -1;
+        rows[2] = 6;
+        rows[3] = 1;
+        int at = 0 + 4;
+        int position = 1;
+        for (int i = 0; i < GameCanvas.quest_table.length; ++i) {
+            if ((short) (GameCanvas.quest_table[i][0] & 0xFFFF) == quest_tab
+                    && (short) ((GameCanvas.quest_table[i][0] & 0xFFFF0000) >> 16) == 1) {
+                rows[at + 0] = (short) GameCanvas.quest_table[i][1];
+                rows[at + 1] = 28;
+                rows[at + 2] = 109;
+                rows[at + 3] = 37;
+                at += 4;
+                GameCanvas.quest_table[i][3] = position;
+                ++position;
+            }
+        }
+        for (int i = 0; i < GameCanvas.quest_table.length; ++i) {
+            if ((short) (GameCanvas.quest_table[i][0] & 0xFFFF) == quest_tab
+                    && (short) ((GameCanvas.quest_table[i][0] & 0xFFFF0000) >> 16) == 0) {
+                rows[at + 0] = (short) GameCanvas.quest_table[i][1];
+                rows[at + 1] = 28;
+                rows[at + 2] = 109;
+                rows[at + 3] = 37;
+                at += 4;
+                GameCanvas.quest_table[i][3] = position;
+                ++position;
+            }
+        }
+        rows[at + 0] = 136;
+        rows[at + 1] = 11;
+        rows[at + 2] = 3;
+        rows[at + 3] = 1;
+        int tail = at + 4;
+        rows[tail + 0] = 136;
+        rows[tail + 1] = 6;
+        rows[tail + 2] = 2;
+        rows[tail + 3] = 0;
+        menus[menu_id] = rows;
     }
 
     /** {@code HG.f:(I)V} — {@code build_item_detail_page}. NOT YET RECOVERED. */
@@ -2699,8 +3224,25 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      */
     public static int paint_list_block(
             javax.microedition.lcdui.Graphics graphics, String[] lines, int y) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I");
+        byte line = (byte) ((GameCanvas.font_metrics[2] >> 16) & 0xFF);
+        int count = lines.length;
+        if (graphics != null) {
+            int pen_y = y;
+            int center = GameCanvas.screen_width >> 1;
+            graphics.setColor(GameCanvas.color_palette[26]);
+            graphics.setFont(GameCanvas.fonts[2]);
+            for (String str : lines) {
+                if (pen_y >= menu_layout_y && pen_y + line <= menu_layout_y + menu_layout_h) {
+                    graphics.drawString(
+                            str,
+                            center + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) ((GameCanvas.font_metrics[2] >> 8) & 0xFF),
+                            17);
+                }
+                pen_y += line;
+            }
+        }
+        return line * count;
     }
 
     /**
@@ -2713,8 +3255,39 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int y,
             int selection,
             int style) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I");
+        int x;
+        if (lines == null) {
+            return 0;
+        }
+        byte line = (byte) ((GameCanvas.font_metrics[2] >> 16) & 0xFF);
+        int block = line * lines.length;
+        if (graphics != null) {
+            int pen_y = y;
+            int left = menu_layout_x;
+            if (current_menu_id > 17) {
+                pen_y += 5;
+                x = left + 8;
+            } else {
+                x = left + 3;
+            }
+            if (selection <= 0) {
+                graphics.setColor(GameCanvas.color_palette[5]);
+            } else {
+                graphics.setColor(GameCanvas.color_palette[selection]);
+            }
+            graphics.setFont(GameCanvas.fonts[2]);
+            for (String str : lines) {
+                if (pen_y >= menu_layout_y && pen_y + line <= menu_layout_y + menu_layout_h) {
+                    graphics.drawString(
+                            str,
+                            x + (byte) (GameCanvas.font_metrics[2] & 0xFF),
+                            pen_y + (byte) ((GameCanvas.font_metrics[2] >> 8) & 0xFF),
+                            20);
+                }
+                pen_y += line;
+            }
+        }
+        return current_menu_id > 17 ? block + style + 5 : block + style;
     }
 
     /**
@@ -2727,8 +3300,34 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int y,
             boolean on,
             int index) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I");
+        byte line = (byte) ((GameCanvas.font_metrics[2] >> 16) & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            int icon = GameCanvas.sprite_meta[1717] / GameCanvas.sprite_meta[1721];
+            int icon_x = 5 + menu_layout_x;
+            int icon_dy = (height >> 1) - 1;
+            int indent = icon + 10 + 0;
+            if (on) {
+                graphics.setColor(GameCanvas.color_palette[10]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 2);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(
+                        1, menu_layout_x + indent, y, menu_layout_w - indent, line, 281);
+                GameCanvas.draw_text_line(label, 1, 2, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(GameCanvas.color_palette[5]);
+                GameCanvas.set_scroll_region_bounds(
+                        0, menu_layout_x + indent, y, menu_layout_w - indent, line, 281);
+                GameCanvas.draw_text_line(label, 0, 2, graphics);
+            }
+            if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h);
+                GameCanvas.draw_sprite_frame(
+                        icon_x, y + icon_dy, 156, menu_context_flags[index], graphics);
+            }
+        }
+        return height;
     }
 
     /**
@@ -2741,8 +3340,47 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
             int y,
             int index,
             boolean selected) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I");
+        byte line = (byte) ((GameCanvas.font_metrics[1] >> 16) & 0xFF);
+        int height = line + 5;
+        if (graphics != null && label != null) {
+            graphics.setClip(menu_layout_x, menu_layout_y + 1, menu_layout_w, menu_layout_h - 2);
+            int icon = GameCanvas.sprite_meta[1650] / GameCanvas.sprite_meta[1655];
+            int text_dy =
+                    (((line + 5) - GameCanvas.sprite_meta[1651] / GameCanvas.sprite_meta[1656]) >> 1)
+                            + 1;
+            graphics.setFont(GameCanvas.fonts[1]);
+            if (selected) {
+                graphics.setColor(GameCanvas.color_palette[10]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + text_dy, 150, index, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        1,
+                        menu_layout_x + 2 + icon + 5,
+                        y + 1,
+                        ((menu_layout_w - icon) - 5) - 6,
+                        line + 5,
+                        409);
+                GameCanvas.draw_text_line(label, 1, 1, graphics);
+                scroll_to_selected(y, height, menu_selected_index);
+            } else if (y > -height && y <= GameCanvas.screen_height) {
+                graphics.setColor(GameCanvas.color_palette[9]);
+                graphics.fillRect(menu_layout_x, y, menu_layout_w, line + 5);
+                graphics.setColor(GameCanvas.color_palette[5]);
+                graphics.drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5);
+                GameCanvas.draw_sprite_frame(menu_layout_x + 3, y + text_dy, 150, index, graphics);
+                GameCanvas.set_scroll_region_bounds(
+                        0,
+                        menu_layout_x + 2 + icon + 5,
+                        y + 1,
+                        ((menu_layout_w - icon) - 5) - 6,
+                        line + 5,
+                        281);
+                GameCanvas.draw_text_line(label, 0, 1, graphics);
+            }
+        }
+        return height;
     }
 
     /** {@code HG.b:(II)I} — {@code random_in_range} [lo, hi]. NOT YET RECOVERED. */
@@ -2958,8 +3596,122 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
      */
     public static String[] wrap_localized_text(
             int text_id, javax.microedition.lcdui.Font font, int width) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;");
+        String[] lines = null;
+        switch (text_id) {
+            case 1: {
+                char[] date = new String("11-01-2008").toCharArray();
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append("(c) 20")
+                                        .append(date[8])
+                                        .append(date[9])
+                                        .append(",\n")
+                                        .append(localized_text(473))
+                                        .append("\n")
+                                        .append(localized_text(13))
+                                        .append("\nv ")
+                                        .append(instance.getAppProperty("MIDlet-Version"))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+            case 2: {
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append(localized_text(303)).append(", ").append(localized_text(293)).append(":\n").append(localized_text(201)).append("\n\n")
+                                        .append(localized_text(300)).append(", ").append(localized_text(297)).append(":\n").append(localized_text(195)).append("\n\n")
+                                        .append(localized_text(302)).append(", ").append(localized_text(295)).append(":\n").append(localized_text(199)).append("\n\n")
+                                        .append(localized_text(304)).append(", ").append(localized_text(296)).append(":\n").append(localized_text(203)).append("\n\n")
+                                        .append(localized_text(306)).append(", ").append(localized_text(294)).append(":\n").append(localized_text(207)).append("\n\n")
+                                        .append(localized_text(299)).append(":\n").append(localized_text(193)).append("\n\n")
+                                        .append(localized_text(301)).append(":\n").append(localized_text(197)).append("\n\n")
+                                        .append(localized_text(305)).append(":\n").append(localized_text(205)).append("\n\n")
+                                        .append(localized_text(307)).append(":\n").append(localized_text(209)).append("\n\n")
+                                        .append(localized_text(309)).append(":\n").append(localized_text(213)).append("\n\n")
+                                        .append(localized_text(308)).append(":\n").append(localized_text(189)).append("\n\n")
+                                        .append(localized_text(310)).append(":\n").append(localized_text(191)).append("\n\n")
+                                        .append(localized_text(311)).append(":\n").append(localized_text(211))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+            case 3: {
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append(localized_text(303)).append(", ").append(localized_text(293)).append(":\n").append(localized_text(200)).append("\n\n")
+                                        .append(localized_text(300)).append(", ").append(localized_text(297)).append(":\n").append(localized_text(194)).append("\n\n")
+                                        .append(localized_text(302)).append(", ").append(localized_text(295)).append(":\n").append(localized_text(198)).append("\n\n")
+                                        .append(localized_text(304)).append(", ").append(localized_text(296)).append(":\n").append(localized_text(202)).append("\n\n")
+                                        .append(localized_text(306)).append(", ").append(localized_text(294)).append(":\n").append(localized_text(206)).append("\n\n")
+                                        .append(localized_text(309)).append(":\n").append(localized_text(212)).append("\n\n")
+                                        .append(localized_text(310)).append(":\n").append(localized_text(190)).append("\n\n")
+                                        .append(localized_text(311)).append(":\n").append(localized_text(210)).append("\n\n\n")
+                                        .append(localized_text(298)).append(":\n").append(localized_text(407))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+            case 4: {
+                if ((short) (GameCanvas.quest_table[quest_detail_row][0] & 0xFFFF) == 1) {
+                    lines =
+                            word_wrap(
+                                    localized_text(
+                                            GameCanvas.quest_table[quest_detail_row][1]
+                                                    + GameCanvas.quest_table[quest_detail_row][2]),
+                                    font,
+                                    width,
+                                    0);
+                }
+                break;
+            }
+            case 5: {
+                int first = GameCanvas.quest_table[quest_detail_row][1];
+                int last = first + GameCanvas.quest_table[quest_detail_row][2];
+                if ((short) (GameCanvas.quest_table[quest_detail_row][0] & 0xFFFF) == 1) {
+                    --last;
+                }
+                String text = "";
+                for (int at = last; at > first; --at) {
+                    text =
+                            ((short) (GameCanvas.quest_table[quest_detail_row][0] & 0xFFFF) == 1
+                                            || at != last)
+                                    ? new StringBuffer().append(text).append("\n").append(localized_text(at)).toString()
+                                    : new StringBuffer().append(text).append(localized_text(at)).toString();
+                    if (at > first + 1) {
+                        text = new StringBuffer().append(text).append("\n").toString();
+                    }
+                }
+                if (text.length() > 0) {
+                    lines = word_wrap(text, font, width, 0);
+                }
+                break;
+            }
+            case 6: {
+                lines =
+                        word_wrap(
+                                new StringBuffer()
+                                        .append(localized_text(299)).append(":\n").append(localized_text(192)).append("\n\n")
+                                        .append(localized_text(301)).append(":\n").append(localized_text(196)).append("\n\n")
+                                        .append(localized_text(305)).append(":\n").append(localized_text(204)).append("\n\n")
+                                        .append(localized_text(307)).append(":\n").append(localized_text(208)).append("\n\n")
+                                        .append(localized_text(308)).append(":\n").append(localized_text(188))
+                                        .toString(),
+                                font,
+                                width,
+                                0);
+                break;
+            }
+        }
+        return lines;
     }
 
     /**

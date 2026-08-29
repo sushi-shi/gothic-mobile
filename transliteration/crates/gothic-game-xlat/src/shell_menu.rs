@@ -222,6 +222,526 @@ fn inventory_def_field0(g: &Game, category: i32, idx: i32) -> i32 {
 /// (`reconcile_category2_stacks`, `c.t()`). Also seeds the default selection
 /// (`menu_selected_index`, `HG.j`). Reached only from `menu_layout` case 19 (which
 /// returns keep-selection = true). Shape `[i2s, ior, iadd, iinc]`.
+/// `HG.a:([SISS)V` — `set_menu_entry` (the ledger name): patch the two
+/// continue/load save rows at offset `i2` of a menu's row table from the two save
+/// timestamps (`c.d`/`c.a` = slot 3/slot 2): both present — the NEWER slot's row
+/// (label 373 with action `s3` for slot 3, 374/`s2` for slot 2) first, the other
+/// second; one present — that row then a type-4 filler; none — two fillers.
+fn set_menu_entry(g: &mut Game, m: usize, i2: usize, s2: i16, s3: i16) {
+    let d3 = g.canvas.save_time_slot3; // c.f265d
+    let a2 = g.canvas.save_time_slot2; // c.f266a
+    let row = &mut g.shell.menus[m];
+    if d3 >= 0 && a2 >= 0 {
+        if d3 > a2 {
+            row[i2] = 373;
+            row[i2 + 1] = s3;
+        } else {
+            row[i2] = 374;
+            row[i2 + 1] = s2;
+        }
+        row[i2 + 2] = 101;
+        row[i2 + 3] = -1;
+        let i3 = i2 + 4;
+        if d3 > a2 {
+            row[i3] = 374;
+            row[i3 + 1] = s2;
+        } else {
+            row[i3] = 373;
+            row[i3 + 1] = s3;
+        }
+        row[i3 + 2] = 101;
+        row[i3 + 3] = -1;
+        return;
+    }
+    if a2 >= 0 {
+        row[i2] = 374;
+        row[i2 + 1] = s2;
+        row[i2 + 2] = 101;
+    } else if d3 >= 0 {
+        row[i2] = 373;
+        row[i2 + 1] = s3;
+        row[i2 + 2] = 101;
+    } else {
+        row[i2] = -1;
+        row[i2 + 1] = -1;
+        row[i2 + 2] = 4;
+    }
+    row[i2 + 3] = -1;
+    let i4 = i2 + 4;
+    row[i4] = -1;
+    row[i4 + 1] = -1;
+    row[i4 + 2] = 4;
+    row[i4 + 3] = -1;
+}
+
+/// `HG.b:(I)V` (jadx `m19b`) — `build_save_slot_menu`: the menu-1 (boot main menu)
+/// content — the continue/load save pair at rows 4..11 with the boot actions 30/39.
+fn build_save_slot_menu(g: &mut Game, i2: usize) {
+    set_menu_entry(g, i2, 4, 30, 39); // a(f38a[i2], 4, 30, 39)
+}
+
+/// `HG.a:(I)V` (jadx `m18a`) — `build_ingame_menu`: the menu-14 (in-game menu)
+/// content — the save-game row (247/37) gated on a live in-map player, then the
+/// continue/load pair at 16..23 with the in-game actions 36/38.
+fn build_ingame_menu(g: &mut Game, i2: usize) {
+    let alive =
+        g.canvas.player_state[11] != -1 && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0;
+    {
+        let row = &mut g.shell.menus[i2];
+        if !alive {
+            row[12] = -1;
+            row[13] = -1;
+            row[14] = 4;
+            row[15] = -1;
+        } else {
+            row[12] = 247;
+            row[13] = 37;
+            row[14] = 101;
+            row[15] = -1;
+        }
+    }
+    set_menu_entry(g, i2, 16, 36, 38); // a(sArr, 16, 36, 38)
+}
+
+/// `HG.n:(I)V` — `build_entity_info_menu` (menu 22): the interaction menu — the
+/// title from the snapshotted subject row's display name, tabs off, and the
+/// row-4/7 action pair toggled by the interaction target: a non-creature or a
+/// dead creature offers 250/43 (loot/inspect), a live one 218/45 (talk).
+fn build_entity_info_menu(g: &mut Game, i2: usize) {
+    let subject = g.shell.info_subject_item.clone().unwrap_or_default();
+    g.shell.info_title = entity_display_name(g, &subject); // f26d = a.m50a(f32b)
+    g.shell.screen_tabs_visible = false; // f27d = false
+    let ai = g.canvas.interaction_target_id as usize;
+    let target = crate::world::entity_row(g, g.world.entities[ai]).clone();
+    let row = &mut g.shell.menus[i2];
+    if (target[3] & 32) == 0 || (target[13] & 2) != 0 {
+        row[4] = 250;
+        row[7] = 43;
+    } else {
+        row[4] = 218;
+        row[7] = 45;
+    }
+}
+
+/// `HG.p:(I)V` — `build_item_info_menu` (menu 20): the inventory-item action
+/// menu — the title from the subject row, tabs off; the first action row (4..7)
+/// is EQUIP (217/14/109/40), flipping to UNEQUIP (222) when the selected slot is
+/// the worn weapon/armor/rune/spell/ammo slot, staying 217 for the plain
+/// categories, or — a consumable/spell (category 2/5) — USE (251) gated on the
+/// def_r usability column (else the row blanks); the second row (12..15) blanks
+/// for spells/ammo or off-map, shows the shop-context 223/248+22 pair under the
+/// shop flag (v & 1), else DROP 226/13; the third row (16..19) blanks for
+/// armor/spells, the shop flag, or an unusable consumable, else 246/15.
+fn build_item_info_menu(g: &mut Game, i2: usize) {
+    let subject = g.shell.info_subject_item.clone().unwrap_or_default();
+    g.shell.info_title = entity_display_name(g, &subject); // f26d = a.m50a(f32b)
+    g.shell.screen_tabs_visible = false; // f27d = false
+    let f35a = g.shell.inventory_category;
+    let f36c = g.shell.selected_item_ref;
+    let w = &g.canvas.player_state;
+    let equipped = (f35a == 0 && f36c == w[42])
+        || (f35a == 1 && f36c == w[41])
+        || (f35a == 3
+            && (f36c == (w[43] & 0xFFFF) as i16 as i32
+                || f36c == ((w[43] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                || f36c == w[44]))
+        || (f35a == 4 && f36c == w[45]);
+    // if (f35a == 5 || c.r[f32b[4]][3] == 0) — the USE row blanks for a spell
+    // category (5) or an unusable consumable (def_r col 3 == 0).
+    let use_blanks = if f35a == 2 || f35a == 5 {
+        f35a == 5 || g.canvas.def_r[subject[4] as usize][3] == 0
+    } else {
+        false
+    };
+    let unusable2 = f35a == 2 && g.canvas.def_r[subject[4] as usize][3] == 0;
+    let v1 = (g.shell.menu_flags & 1) != 0;
+    let map0 = g.canvas.player_state[11] == 0;
+    let ai_target_dead = {
+        let ai = g.canvas.interaction_target_id;
+        if ai >= 0 {
+            let t = crate::world::entity_row(g, g.world.entities[ai as usize]);
+            (t[3] & 32) == 0 || (t[13] & 2) != 0
+        } else {
+            true
+        }
+    };
+    let row = &mut g.shell.menus[i2];
+    row[4] = 217;
+    row[5] = 14;
+    row[6] = 109;
+    row[7] = 40;
+    if equipped {
+        row[4] = 222;
+    } else if f35a != 2 && f35a != 5 {
+        row[4] = 217;
+    } else if f35a == 2 || f35a == 5 {
+        if use_blanks {
+            row[4] = -1;
+            row[5] = -1;
+            row[6] = 4;
+            row[7] = -1;
+        } else {
+            row[4] = 251;
+        }
+    }
+    if f35a == 5 || f35a == 4 || map0 {
+        row[12] = -1;
+        row[13] = -1;
+        row[14] = 4;
+        row[15] = -1;
+    } else if v1 {
+        if ai_target_dead {
+            row[12] = 223;
+        } else {
+            row[12] = 248;
+        }
+        row[13] = 22;
+        row[14] = 109;
+        row[15] = 44;
+    } else {
+        row[12] = 226;
+        row[13] = 13;
+        row[14] = 109;
+        row[15] = 44;
+    }
+    if f35a == 1 || f35a == 5 || v1 || unusable2 {
+        row[16] = -1;
+        row[17] = -1;
+        row[18] = 4;
+        row[19] = -1;
+        return;
+    }
+    row[16] = 246;
+    row[17] = 15;
+    row[18] = 109;
+    row[19] = 47;
+}
+
+/// `HG.i:(I)V` — `build_stats_page` (menu 23): rebuild the info line/value
+/// columns for the current stats page (`f28m`) — 0: gold/XP with the next level
+/// threshold (or the max-level line 63), learning points; 1: HP/MP current/max
+/// with the base-delta suffixes (against `w[54]`'s halves), the two `w[14]/w[15]`
+/// split stats; 2: the four melee/ranged skill pairs (`w[20..23]`), the equipped
+/// weapon's class routing `w[51]` into its skill's delta, and the `w[25]` split;
+/// 3: the kills header and the two `w[27]/w[28]` counters (indented).
+fn build_stats_page(g: &mut Game, _i2: usize) {
+    g.shell.info_value_cursor = -1; // f31b = -1
+    g.shell.screen_tabs_visible = true; // f27d = true
+    g.shell.info_lines.clear(); // f29a.removeAllElements()
+    g.shell.info_values.clear(); // f30b.removeAllElements()
+    let m = g.shell.stats_page;
+    let title = crate::shell_localization::localized_text(g, 51i32.wrapping_add(m));
+    g.shell.info_title = Some(title); // f26d = m9a(51 + m)
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+    match m {
+        0 => {
+            let l58 = crate::shell_localization::localized_text(g, 58);
+            let v = g.canvas.player_state[18].to_string();
+            append_info_lines(g, &l58, &v, false);
+            let l51 = crate::shell_localization::localized_text(g, 51);
+            let v = g.canvas.player_state[17].to_string();
+            append_info_lines(g, &l51, &v, false);
+            let i_f = crate::world::level_xp_threshold(g.canvas.player_state[18]); // c.f(w[18])
+            if i_f >= 0 {
+                let l66 = crate::shell_localization::localized_text(g, 66);
+                append_info_lines(g, &l66, &i_f.to_string(), false);
+            } else {
+                let l63 = crate::shell_localization::localized_text(g, 63);
+                append_info_lines(g, &l63, "", false);
+            }
+            let l57 = crate::shell_localization::localized_text(g, 57);
+            let v = g.canvas.player_state[19].to_string();
+            append_info_lines(g, &l57, &v, false);
+        }
+        1 => {
+            let w12 = g.canvas.player_state[12];
+            let w13 = g.canvas.player_state[13];
+            let w54 = g.canvas.player_state[54];
+            let hp = format!(
+                "{}/{}{}",
+                (w12 & 0xFFFF) as i16 as i32,
+                ((w12 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                format_signed_delta(
+                    ((w12 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                        - (w54 & 0xFFFF) as i16 as i32
+                )
+            );
+            let l55 = crate::shell_localization::localized_text(g, 55);
+            append_info_lines(g, &l55, &hp, false);
+            let mp = format!(
+                "{}/{}{}",
+                (w13 & 0xFFFF) as i16 as i32,
+                ((w13 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                format_signed_delta(
+                    ((w13 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                        - ((w54 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                )
+            );
+            let l61 = crate::shell_localization::localized_text(g, 61);
+            append_info_lines(g, &l61, &mp, false);
+            for (id, col) in [(33, 14), (34, 15)] {
+                let wv = g.canvas.player_state[col];
+                let line = format!(
+                    "{}{}",
+                    (wv & 0xFFFF) as i16 as i32,
+                    format_signed_delta(
+                        (wv & 0xFFFF) as i16 as i32
+                            - ((wv & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                    )
+                );
+                let label = crate::shell_localization::localized_text(g, id);
+                append_info_lines(g, &label, &line, false);
+            }
+        }
+        2 => {
+            let d = |v: i32| {
+                (v & 0xFFFF) as i16 as i32 - ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+            };
+            let mut i3 = d(g.canvas.player_state[20]);
+            let mut i4 = d(g.canvas.player_state[21]);
+            let mut i5 = d(g.canvas.player_state[22]);
+            let mut i6 = d(g.canvas.player_state[23]);
+            let wk = {
+                let eq = crate::npc::equipped_weapon(g); // c.a()
+                crate::npc::weapon_class(g, eq.as_deref()) // c.l(...)
+            };
+            match wk {
+                0 => i3 = i3.wrapping_add(g.canvas.player_state[51]),
+                1 => i4 = i4.wrapping_add(g.canvas.player_state[51]),
+                2 => i5 = i5.wrapping_add(g.canvas.player_state[51]),
+                3 => i6 = i6.wrapping_add(g.canvas.player_state[51]),
+                _ => {}
+            }
+            for (id, col, delta) in [(67, 20, i3), (72, 21, i4), (43, 22, i5), (44, 23, i6)] {
+                let base = (g.canvas.player_state[col] & 0xFFFF) as i16 as i32;
+                let line = format!("{}{}", base, format_signed_delta(delta));
+                let label = crate::shell_localization::localized_text(g, id);
+                append_info_lines(g, &label, &line, false);
+            }
+            let w25 = g.canvas.player_state[25];
+            let line = format!(
+                "{}{}",
+                (w25 & 0xFFFF) as i16 as i32,
+                format_signed_delta(
+                    (w25 & 0xFFFF) as i16 as i32
+                        - ((w25 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+                )
+            );
+            let l46 = crate::shell_localization::localized_text(g, 46);
+            append_info_lines(g, &l46, &line, false);
+        }
+        3 => {
+            let l68 = crate::shell_localization::localized_text(g, 68);
+            append_info_lines(g, &l68, "", false);
+            let l47 = format!("  {}", crate::shell_localization::localized_text(g, 47));
+            let v = g.canvas.player_state[27].to_string();
+            append_info_lines(g, &l47, &v, false);
+            let l70 = format!("  {}", crate::shell_localization::localized_text(g, 70));
+            let v = g.canvas.player_state[28].to_string();
+            append_info_lines(g, &l70, &v, false);
+        }
+        _ => {}
+    }
+}
+
+/// `HG.f:(I)I` — `build_dialogue_menu` (the ledger name; menu 21 — the
+/// container/trade/loot list, jadx m16f): resolve the item chain head — a plain
+/// tile target walks its spatial chain past non-item entities (the 0x27C0
+/// category mask), a creature/door holder reads its `c.Q` slot
+/// (`resolve_container_slot_base + container_tab`) — then title the screen (a
+/// live creature: the 232+tab trade tabs and header 113; a corpse: its display
+/// name; else the 221 loot title) and build the 30 fixed rows: each present item
+/// is a type-105 row (the descriptor's col-0 name id, sprite 21, the master
+/// index in field 3 with the 0x8000 unusable bit from item_requirement_met),
+/// the chain advanced past non-items; absent rows blank to type 4. An empty
+/// door shows the 228 title. The selection seeds to the first item (f41j) and
+/// falls back to the last filled row. Returns the item count (the caller pops
+/// it).
+pub(crate) fn build_dialogue_menu(g: &mut Game, i2: usize) -> i32 {
+    let mut i4 = 0i32;
+    let mut i5 = 4usize;
+    g.shell.menu_flags |= 1; // v |= 1
+    let ai = g.canvas.interaction_target_id as usize;
+    let i6 = crate::world::entity_row(g, g.world.entities[ai])[3];
+    let mut i3: i32;
+    if (i6 & 32) == 0 && (i6 & 4096) == 0 {
+        // The tile spatial chain, skipped past non-item categories.
+        let t0 = crate::world::entity_row(g, g.world.entities[ai])[0];
+        let tx = (t0 & 0xFFFF) as i16 as i32;
+        let ty = ((t0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let mut i7 = g.world.entity_spatial_grid[ty as usize][tx as usize];
+        loop {
+            i3 = i7;
+            if i3 < 0 || (crate::world::entity_row(g, g.world.entities[i3 as usize])[3] & 10176) > 0
+            {
+                break;
+            }
+            i7 = (crate::world::entity_row(g, g.world.entities[i3 as usize])[1] & 0xFFFF) as i16
+                as i32;
+        }
+    } else {
+        let base = crate::canvas::resolve_container_slot_base(g, ai as i32, None);
+        let slot = base.wrapping_add(g.shell.container_tab) as usize;
+        i3 = (g.canvas.container_contents[slot] & 0xFFFF) as i16 as i32;
+    }
+    let target13 = crate::world::entity_row(g, g.world.entities[ai])[13];
+    let z2 = (i6 & 32) != 0 && (target13 & 2) == 0;
+    let z3 = (i6 & 32) != 0 && (target13 & 2) != 0;
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+    if z2 {
+        g.shell.screen_tabs_visible = true;
+        let tab = g.shell.container_tab;
+        g.shell.info_title = Some(crate::shell_localization::localized_text(
+            g,
+            232i32.wrapping_add(tab),
+        ));
+        g.canvas.screen_header_sprite = 113;
+    } else if z3 {
+        g.shell.screen_tabs_visible = false;
+        let row = crate::world::entity_row(g, g.world.entities[ai]).clone();
+        g.shell.info_title = entity_display_name(g, &row);
+    } else {
+        g.shell.screen_tabs_visible = false;
+        g.shell.info_title = Some(crate::shell_localization::localized_text(g, 221));
+    }
+    let mut i8 = 0i32;
+    for i9 in 0..30i32 {
+        if i3 >= 0 {
+            let row = crate::world::entity_row(g, g.world.entities[i3 as usize]).clone();
+            let desc0 = crate::world::entity_descriptor(g, &row)
+                .expect("build_dialogue_menu: an item row has a descriptor (Java NPEs otherwise)")
+                [0];
+            let mut s2 = i3 as i16;
+            if ((row[3] & 64) != 0 || (row[3] & 128) != 0)
+                && !crate::canvas::item_requirement_met(g, &row)
+            {
+                s2 |= i16::MIN; // | Short.MIN_VALUE — the unusable bit
+            }
+            {
+                let rows = &mut g.shell.menus[i2];
+                rows[i5] = desc0 as i16;
+                rows[i5 + 1] = 21;
+                rows[i5 + 2] = 105;
+                rows[i5 + 3] = s2;
+            }
+            // Advance past the non-item chain entries.
+            let mut i10 = row[1];
+            loop {
+                i3 = (i10 & 0xFFFF) as i16 as i32;
+                if i3 < 0
+                    || (crate::world::entity_row(g, g.world.entities[i3 as usize])[3] & 10176) > 0
+                {
+                    break;
+                }
+                i10 = crate::world::entity_row(g, g.world.entities[i3 as usize])[1];
+            }
+            i4 += 1;
+            i8 = i9 + 1;
+            if g.shell.menu_selected_index == -1 {
+                g.shell.menu_selected_index = i9 + 1; // f41j = i9 + 1
+            }
+        } else {
+            let rows = &mut g.shell.menus[i2];
+            rows[i5] = -1;
+            rows[i5 + 1] = -1;
+            rows[i5 + 2] = 4;
+            rows[i5 + 3] = -1;
+            if g.shell.menu_selected_index == i9 + 1 {
+                g.shell.menu_selected_index = -1;
+            }
+        }
+        i5 += 4;
+    }
+    if i4 == 0 && (i6 & 4096) != 0 {
+        g.shell.info_title = Some(crate::shell_localization::localized_text(g, 228));
+        g.shell.screen_tabs_visible = false;
+    }
+    if g.shell.menu_selected_index == -1 {
+        g.shell.menu_selected_index = i8;
+    }
+    i4
+}
+
+/// `HG.k:(I)V` — `build_quest_menu` (menu 25): title the screen from the quest
+/// tab (`244 + (h - 1)`), set the header sprite 126 and the tabs visible, clear
+/// every quest's col-3 row cursor, count the tab's quests (col-0 low == the tab)
+/// and (re)size the row table to `(3 + count) * 4`, then build: a type-6 header
+/// row, the tab's MAIN quests (col-0 high == 1) then the side quests (high == 0)
+/// as label rows (the quest's col-1 text id, sprite 28, type 109, action 37 —
+/// each stamping its 1-based list position back into col 3), and the two trailing
+/// 136 rows (types 3 and 2).
+fn build_quest_menu(g: &mut Game, i2: usize) {
+    let h = g.shell.quest_tab;
+    g.shell.info_title = Some(crate::shell_localization::localized_text(
+        g,
+        244i32.wrapping_add(h.wrapping_sub(1)),
+    )); // f26d = m9a(244 + (h - 1))
+    g.canvas.screen_header_sprite = 126; // c.am = 126
+    g.shell.screen_tabs_visible = true; // f27d = true
+    let mut i3 = 3i32;
+    for i4 in 0..g.canvas.quest_table.len() {
+        g.canvas.quest_table[i4][3] = -1;
+        if (g.canvas.quest_table[i4][0] & 0xFFFF) as i16 as i32 == h {
+            i3 += 1;
+        }
+    }
+    let mut rows = std::mem::take(&mut g.shell.menus[i2]);
+    if rows.len() as i32 != i3.wrapping_mul(4) {
+        rows = vec![0i16; i3.wrapping_mul(4).max(0) as usize];
+    }
+    rows[0] = -1;
+    rows[1] = -1;
+    rows[2] = 6;
+    rows[3] = 1;
+    let mut i5 = 4usize;
+    let mut i6 = 1i32;
+    for i7 in 0..g.canvas.quest_table.len() {
+        if (g.canvas.quest_table[i7][0] & 0xFFFF) as i16 as i32 == h
+            && ((g.canvas.quest_table[i7][0] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 == 1
+        {
+            rows[i5] = g.canvas.quest_table[i7][1] as i16;
+            rows[i5 + 1] = 28;
+            rows[i5 + 2] = 109;
+            rows[i5 + 3] = 37;
+            i5 += 4;
+            g.canvas.quest_table[i7][3] = i6;
+            i6 += 1;
+        }
+    }
+    for i8 in 0..g.canvas.quest_table.len() {
+        if (g.canvas.quest_table[i8][0] & 0xFFFF) as i16 as i32 == h
+            && ((g.canvas.quest_table[i8][0] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 == 0
+        {
+            rows[i5] = g.canvas.quest_table[i8][1] as i16;
+            rows[i5 + 1] = 28;
+            rows[i5 + 2] = 109;
+            rows[i5 + 3] = 37;
+            i5 += 4;
+            g.canvas.quest_table[i8][3] = i6;
+            i6 += 1;
+        }
+    }
+    rows[i5] = 136;
+    rows[i5 + 1] = 11;
+    rows[i5 + 2] = 3;
+    rows[i5 + 3] = 1;
+    let i9 = i5 + 4;
+    rows[i9] = 136;
+    rows[i9 + 1] = 6;
+    rows[i9 + 2] = 2;
+    rows[i9 + 3] = 0;
+    g.shell.menus[i2] = rows; // f38a[i2] = sArr
+}
+
+/// `HG.o:(I)V` — `build_quest_detail_menu` (menu 26): title from the selected
+/// quest's col-1 text id; no tabs.
+fn build_quest_detail_menu(g: &mut Game, _i2: usize) {
+    let row = g.shell.quest_detail_row as usize; // C
+    let id = g.canvas.quest_table[row][1];
+    g.shell.info_title = Some(crate::shell_localization::localized_text(g, id));
+    g.shell.screen_tabs_visible = false; // f27d = false
+}
+
 pub fn build_inventory_menu(g: &mut Game) {
     g.shell.menu_flags |= 2; // v |= 2
     let category = g.shell.inventory_category; // int[][] iArr = c.a[a:I]
@@ -789,8 +1309,8 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
     }
     // switch (s2) — the per-menu-id content builder.
     match s2 {
-        1 => boundary!("menu_layout case 1: m19b menu-1 content builder"),
-        14 => boundary!("menu_layout case 14: m18a content builder"),
+        1 => build_save_slot_menu(g, s2 as usize), // b(s2) — the boot save rows
+        14 => build_ingame_menu(g, s2 as usize),   // a(s2) — the in-game save rows
         18 => {
             g.shell.menu_flags = 0; // v = 0
         }
@@ -800,19 +1320,23 @@ pub fn menu_layout(g: &mut Game, s2: i16) -> bool {
             build_inventory_menu(g); // b()
             z2 = true; // istore 4 (the boolean return) = 1
         }
-        20 => boundary!("menu_layout case 20: p content builder"),
-        21 => boundary!("menu_layout case 21: m16f content builder"),
-        22 => boundary!("menu_layout case 22: n content builder"),
+        20 => build_item_info_menu(g, s2 as usize), // p(s2)
+        21 => {
+            // m16f(s2) — the result is popped; keep-selection = true.
+            build_dialogue_menu(g, s2 as usize);
+            z2 = true;
+        }
+        22 => build_entity_info_menu(g, s2 as usize), // n(s2)
         23 => {
             g.shell.menu_flags |= 8; // v |= 8
-            boundary!("menu_layout case 23: i content builder")
+            build_stats_page(g, s2 as usize); // i(s2)
         }
         24 => build_item_detail_page(g, s2 as i32), // f((int) s2)
         25 => {
             g.shell.menu_flags |= 4; // v |= 4
-            boundary!("menu_layout case 25: k content builder")
+            build_quest_menu(g, s2 as usize); // k(s2)
         }
-        26 => boundary!("menu_layout case 26: o content builder"),
+        26 => build_quest_detail_menu(g, s2 as usize), // o(s2)
         _ => {} // 0 (main menu) and the rest: no per-id content builder.
     }
     reset_font_offsets(g); // j()
@@ -833,6 +1357,7 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
     let mut i_a = 0i32; // int iA = 0
     g.shell.menu_row_count = menu_row_count(g, i2); // f45p = j(i2)
     let f45p = g.shell.menu_row_count;
+    let mut list_i = 0usize; // the f44c list-content cursor (Java i3)
     let mut i4 = 0i32;
     while i4 < f45p {
         let row_type = g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(2)) as usize];
@@ -853,16 +1378,199 @@ pub fn measure_menu_height(g: &mut Game, i2: i32) -> i32 {
             108 => {
                 i_a = i_a.wrapping_add(crate::shell_paint::paint_detail_lines(g, None, 0));
             }
-            50 | 102 | 103 | 104 | 109 => {
-                boundary!(
-                    "measure_menu_height: a list/word-wrapped row reaches the text-metrics subsystem"
-                )
+            // 50: iA += a(null, f44c[i3++], 0) — the wrapped-line block.
+            50 => {
+                let lines: Vec<Option<String>> = g
+                    .shell
+                    .menu_list_content
+                    .as_ref()
+                    .and_then(|v| v.get(list_i))
+                    .cloned()
+                    .unwrap_or_default();
+                list_i += 1;
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_list_block(g, None, &lines, 0));
+            }
+            // 102: iA += a(null, null, 0, false, 0) — the context-toggle row height.
+            102 => {
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_radio_row(
+                    g, None, None, 0, false, 0,
+                ));
+            }
+            // 103/104: iA += a(null, f44c[i3++], 0, -1, (byte)(field3 & 255)).
+            103..=104 => {
+                let lines: Vec<Option<String>> = g
+                    .shell
+                    .menu_list_content
+                    .as_ref()
+                    .and_then(|v| v.get(list_i))
+                    .cloned()
+                    .unwrap_or_default();
+                list_i += 1;
+                let field3 =
+                    g.shell.menus[i2 as usize][(ishl(i4, 2).wrapping_add(3)) as usize] as i32;
+                let b2 = (field3 & 255) as i8 as i32;
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_scroll_list_block(
+                    g, None, &lines, 0, -1, b2,
+                ));
+            }
+            // 109: iA += a(null, null, 0, 0, false) — the icon-label row height.
+            109 => {
+                i_a = i_a.wrapping_add(crate::shell_paint::paint_shortcut_row(
+                    g, None, None, 0, 0, false,
+                ));
             }
             _ => {} // 106/107 items and 2..6 decorative rows: no measured height.
         }
         i4 = i4.wrapping_add(1);
     }
     i_a
+}
+
+/// `HG.a:(ILjavax/microedition/lcdui/Font;I)[Ljava/lang/String;` —
+/// `wrap_localized_text`: build one of the six canned multi-line texts and
+/// word-wrap it to `i3` pixels — 1: the About text ("(c) 2008" from the build
+/// date literal, the 473/13 lines, and "v " + the host MIDlet-Version — Java's
+/// null property appends the literal "null"); 2/3/6: the three keys/controls
+/// help variants (localized label:value chains); 4: the selected quest's
+/// description (`quest_table[C]` col-1 text + col-2 offset, only while its
+/// col-0 low == 1); 5: the quest objective walk — REVERSE from
+/// `col1 + col2 (- 1 when active)` down past `col1`, newest first, blank-line
+/// separated. Returns None where Java leaves null (an inactive case 4 / an
+/// empty case 5).
+fn wrap_localized_text(
+    g: &mut Game,
+    i2: i32,
+    font: gothic_me::Font,
+    i3: i32,
+) -> Option<Vec<String>> {
+    let mut lines: Option<Vec<String>> = None;
+    match i2 {
+        1 => {
+            // char[] of "11-01-2008": [8] = '0', [9] = '8'.
+            let date: Vec<char> = "11-01-2008".chars().collect();
+            let mut t = String::from("(c) 20");
+            t.push(date[8]);
+            t.push(date[9]);
+            t.push_str(",\n");
+            t.push_str(&crate::shell_localization::localized_text(g, 473));
+            t.push('\n');
+            t.push_str(&crate::shell_localization::localized_text(g, 13));
+            t.push_str("\nv ");
+            match &g.shell.midlet_version {
+                Some(v) => t.push_str(v),
+                None => t.push_str("null"), // Java appends the null literal
+            }
+            lines = Some(crate::shell_text::word_wrap(&t, font, i3, 0));
+        }
+        2 => {
+            let pairs: [(&[i32], i32); 13] = [
+                (&[303, 293], 201),
+                (&[300, 297], 195),
+                (&[302, 295], 199),
+                (&[304, 296], 203),
+                (&[306, 294], 207),
+                (&[299], 193),
+                (&[301], 197),
+                (&[305], 205),
+                (&[307], 209),
+                (&[309], 213),
+                (&[308], 189),
+                (&[310], 191),
+                (&[311], 211),
+            ];
+            lines = Some(canned_pairs(g, &pairs, "", font, i3));
+        }
+        3 => {
+            let pairs: [(&[i32], i32); 9] = [
+                (&[303, 293], 200),
+                (&[300, 297], 194),
+                (&[302, 295], 198),
+                (&[304, 296], 202),
+                (&[306, 294], 206),
+                (&[309], 212),
+                (&[310], 190),
+                (&[311], 210),
+                (&[298], 407),
+            ];
+            // The last pair joins with a TRIPLE newline in the original.
+            lines = Some(canned_pairs(g, &pairs, "\n", font, i3));
+        }
+        4 => {
+            let c = g.shell.quest_detail_row as usize;
+            if (g.canvas.quest_table[c][0] & 0xFFFF) as i16 as i32 == 1 {
+                let id = g.canvas.quest_table[c][1].wrapping_add(g.canvas.quest_table[c][2]);
+                let t = crate::shell_localization::localized_text(g, id);
+                lines = Some(crate::shell_text::word_wrap(&t, font, i3, 0));
+            }
+        }
+        5 => {
+            let c = g.shell.quest_detail_row as usize;
+            let i4 = g.canvas.quest_table[c][1];
+            let mut i5 = i4.wrapping_add(g.canvas.quest_table[c][2]);
+            let active = (g.canvas.quest_table[c][0] & 0xFFFF) as i16 as i32 == 1;
+            if active {
+                i5 -= 1;
+            }
+            let mut t = String::new();
+            let mut i6 = i5;
+            while i6 > i4 {
+                if active || i6 != i5 {
+                    t.push('\n');
+                }
+                t.push_str(&crate::shell_localization::localized_text(g, i6));
+                if i6 > i4.wrapping_add(1) {
+                    t.push('\n');
+                }
+                i6 -= 1;
+            }
+            if !t.is_empty() {
+                lines = Some(crate::shell_text::word_wrap(&t, font, i3, 0));
+            }
+        }
+        6 => {
+            let pairs: [(&[i32], i32); 5] = [
+                (&[299], 192),
+                (&[301], 196),
+                (&[305], 204),
+                (&[307], 208),
+                (&[308], 188),
+            ];
+            lines = Some(canned_pairs(g, &pairs, "", font, i3));
+        }
+        _ => {}
+    }
+    lines
+}
+
+/// The shared label(:value) chain builder behind `wrap_localized_text` cases
+/// 2/3/6: each pair is `label[, label2]:\nvalue`, pairs joined by a blank line
+/// (`extra` adds case 3's third newline before its final pair). A canonical/Rust
+/// factoring of the identical StringBuffer chains.
+fn canned_pairs(
+    g: &mut Game,
+    pairs: &[(&[i32], i32)],
+    extra: &str,
+    font: gothic_me::Font,
+    i3: i32,
+) -> Vec<String> {
+    let mut t = String::new();
+    for (i, (labels, value)) in pairs.iter().enumerate() {
+        if i > 0 {
+            t.push_str("\n\n");
+            if i == pairs.len() - 1 {
+                t.push_str(extra);
+            }
+        }
+        for (j, l) in labels.iter().enumerate() {
+            if j > 0 {
+                t.push_str(", ");
+            }
+            t.push_str(&crate::shell_localization::localized_text(g, *l));
+        }
+        t.push_str(":\n");
+        t.push_str(&crate::shell_localization::localized_text(g, *value));
+    }
+    crate::shell_text::word_wrap(&t, font, i3, 0)
 }
 
 /// `HG.a:(S)V` (jadx `m24a`) — `build_menu_strings`. Construct the current menu's
@@ -972,10 +1680,49 @@ pub fn build_menu_strings(g: &mut Game, s2: i16) {
         }
     }
 
-    // if (i2 > 0) { build f44c list content by word-wrapping to the font } — a
-    // text-metrics boundary, reached only for a menu with list rows.
+    // if (i2 > 0) { f44c = new String[i2][]; per 50/103 row word-wrap the label,
+    // per 104 row build the canned text (batch 6 — the text-metrics closure). }
     if i2 > 0 {
-        boundary!("build_menu_strings: list-content word-wrap (f44c via a(...,Font,...))")
+        // f44c = new String[i2][] — a null row (an inactive canned case) is the
+        // empty Vec under the no-null-arrays representation (A-1).
+        let mut content: Vec<Vec<Option<String>>> = vec![Vec::new(); i2.max(0) as usize];
+        let mut i6 = 0usize;
+        let mut s6: i16 = 0;
+        while (s6 as i32) < f45p {
+            let b = ishl(s6 as i32, 2);
+            let s7 = g.shell.menus[s2 as usize][(b.wrapping_add(2)) as usize];
+            if s7 == 103 || s7 == 50 {
+                let label = crate::shell_localization::localized_text_by_parts(g, s2, s6);
+                let font = g
+                    .canvas
+                    .fonts
+                    .get(2)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(gothic_me::Font::get_default_font());
+                let w = g.shell.menu_layout_w.wrapping_sub(6);
+                let lines = crate::shell_text::word_wrap(&label, font, w, 0);
+                content[i6] = lines.into_iter().map(Some).collect();
+                i6 += 1;
+            } else if s7 == 104 {
+                let arg1 = g.shell.menus[s2 as usize][(b.wrapping_add(1)) as usize] as i32;
+                let font = g
+                    .canvas
+                    .fonts
+                    .get(2)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(gothic_me::Font::get_default_font());
+                let w = g.shell.menu_layout_w.wrapping_sub(8).wrapping_sub(8);
+                let lines = wrap_localized_text(g, arg1, font, w);
+                content[i6] = lines
+                    .map(|v| v.into_iter().map(Some).collect())
+                    .unwrap_or_default();
+                i6 += 1;
+            }
+            s6 = (s6 as i32).wrapping_add(1) as i16;
+        }
+        g.shell.menu_list_content = Some(content);
     }
 
     // q = g((int) s2);
@@ -1232,7 +1979,7 @@ pub fn select_menu_row(g: &mut Game, clock: &dyn Clock) {
     }
     let i2 = g.shell.menu_selected_index.wrapping_mul(4); // int i2 = f41j * 4
     let s2 = g.shell.menus[cur as usize][(i2 + 1) as usize] as i32; // sArr[i2 + 1]
-                                                                    // short s3 = sArr[i2 + 3]; (read but only used by the boundary arms)
+    let s3 = g.shell.menus[cur as usize][(i2 + 3) as usize]; // sArr[i2 + 3] (the radio group)
     let kind = g.shell.menus[cur as usize][(i2 + 2) as usize] as i32; // sArr[i2 + 2]
     match kind {
         100 | 107 => {
@@ -1244,9 +1991,83 @@ pub fn select_menu_row(g: &mut Game, clock: &dyn Clock) {
             menu_action(g, s2, clock); // q(s2)
         }
         102 => {
-            boundary!("select_menu_row: settings-radio toggle (102) — context register + c(s2,1)")
+            // The settings-radio toggle (batch 6): find this row's ordinal among the
+            // 102 rows, clear every flag in its radio group, set this one, and map the
+            // row's field-1 to its context write (apply_context_choice, HG.c:(II)V).
+            let menu = g.shell.current_menu_id as usize;
+            let mut radio_ordinal = -1i32;
+            for row in 0..=g.shell.menu_selected_index {
+                let kind2 = g.shell.menus[menu][((row << 2) + 2) as usize];
+                if kind2 == 102 {
+                    radio_ordinal += 1;
+                }
+            }
+            let count = menu_row_count(g, cur); // HG.j(f40a)
+            let wanted_group = s3 as i32;
+            if wanted_group >= 0 {
+                let mut ordinal = 0usize;
+                for row in 0..count {
+                    let kind3 = g.shell.menus[menu][((row << 2) + 2) as usize];
+                    if kind3 == 102 {
+                        let other_group = g.shell.menus[menu][((row << 2) + 3) as usize];
+                        if other_group as i32 == wanted_group {
+                            g.shell
+                                .menu_context_flags
+                                .as_mut()
+                                .expect("the radio screen built its context flags")[ordinal] = 0;
+                        }
+                        ordinal += 1;
+                    }
+                }
+            }
+            g.shell
+                .menu_context_flags
+                .as_mut()
+                .expect("the radio screen built its context flags")[radio_ordinal as usize] = 1;
+            apply_context_choice(g, s2, 1); // c(s2, 1)
         }
         _ => {} // no case
+    }
+}
+
+/// `HG.c:(II)V` — `apply_context_choice` (batch 6): the tail of the
+/// settings-radio arm — map the activated radio row's field-1 to its context
+/// write (only when `value == 1`): rows 0/1/2 arm context slots 0/1/2, row 8
+/// arms slot 6, row 9 CLEARS slot 6; rows 3..7 and every other argument are
+/// no-ops. Distinct by descriptor from the many same-letter HG.c members (R10).
+pub(crate) fn apply_context_choice(g: &mut Game, row_arg: i32, value: i32) {
+    match row_arg {
+        0 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 0, 1);
+        }
+        1 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 1, 1);
+        }
+        2 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 2, 1);
+        }
+        8 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 6, 1);
+        }
+        9 => {
+            if value != 1 {
+                return;
+            }
+            crate::shell_sound::set_context(g, 6, 0);
+        }
+        _ => {}
     }
 }
 
@@ -1398,6 +2219,47 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             g.shell.screen_stack.push(g.shell.menu_selected_index); // f42a.push(f41j)
             set_menu_state(g, 24); // m27g(24)
         }
+        // case 40 — open the SAVE menu (15) directly (batch 6).
+        40 => set_menu_state(g, 15),
+        // case 21 — the container-row DETAIL open (batch 6): resolve the row's masked
+        // entity into info_subject_item, stamp shop_row_B, push the frame, screen 22.
+        21 => {
+            let subject = (g.shell.menus[g.shell.current_menu_id as usize]
+                [((g.shell.menu_selected_index * 4) + 3) as usize]
+                & 0x7FFF) as i32; // rows[j*4+3] & 32767
+            g.shell.info_subject_item =
+                Some(crate::world::entity_row(g, g.world.entities[subject as usize]).clone()); // HG.b = a.d[subject]
+            g.shell.shop_row_b = g.shell.menu_selected_index - 1; // HG.B = HG.j - 1
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            set_menu_state(g, 22);
+        }
+        // case 12 — the inventory-row DETAIL open (batch 6): resolve the row into
+        // selected_item_ref / info_subject_item, push the frame, screen 20.
+        12 => {
+            g.shell.selected_item_ref = (g.shell.menus[g.shell.current_menu_id as usize]
+                [((g.shell.menu_selected_index * 4) + 3) as usize]
+                & 0x7FFF) as i32; // HG.c = rows[j*4+3] & 32767
+            let cat = g.shell.inventory_category as usize;
+            let iref = g.shell.selected_item_ref as usize;
+            g.shell.info_subject_item = Some(g.canvas.inventory[cat][iref].clone()); // HG.b
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            set_menu_state(g, 20);
+        }
+        // case 28 — the quest-detail open (batch 6): find the quest_table row whose
+        // display index (col 3) is the selection, push the frame, screen 26.
+        28 => {
+            for quest in 0..g.canvas.quest_table.len() {
+                if g.canvas.quest_table[quest][3] == g.shell.menu_selected_index {
+                    g.shell.quest_detail_row = quest as i32; // HG.C
+                    break;
+                }
+            }
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            set_menu_state(g, 26);
+        }
         // case 13 — the soft EQUIP-key DROP: MATERIALIZE the selected item into the world at
         // the player over the ONE inventory owner. The stackable (`0x100`) branch opens the
         // quantity-spinner prompt ([`crate::canvas::show_quantity_box`], confirm arm 26); the
@@ -1430,13 +2292,13 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         // case 15 — the soft DROP-key: close the menu overlay (`hud_overlay_active`,
         // `menu_flags`, `menu_selected_index`), rebuild the ACTIVE-quickslot info text
         // ([`build_quickslot_name`], `c.f()`), and raise the info overlay
-        // (`info_overlay_open`, `c.r`). Mirrors case 11's close prefix.
+        // (`quickslot_assign_open`, `c.r`). Mirrors case 11's close prefix.
         15 => {
             g.shell.hud_overlay_active = false; // HG.l = false
             g.shell.menu_flags = 0; // HG.v = 0
             g.shell.menu_selected_index = -1; // HG.j = -1
             build_quickslot_name(g); // c.f()
-            g.canvas.info_overlay_open = true; // c.f137r = true
+            g.canvas.quickslot_assign_open = true; // c.f137r = true
         }
         // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): SELL / GIVE the selected
         // item to the interaction target `a.d[c.ai]` (set by the ported 3×3 probe
@@ -1513,19 +2375,134 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 menu_back(g); // HG.n()
             }
         }
+        // case 19 — the shop/container ROW ACTIVATION (batch 6): resolve the row
+        // list head (the holder's container slot for a container/creature
+        // (0x20|0x1000), else the tile's spatial chain skipping non-item
+        // categories (10176)), find the shop_row_b-th row's master index, then:
+        // a MERCHANT (0x20 live, col-13 bit 2 clear) opens the BUY box (the
+        // stackable quantity spinner confirm 24, else the plain 24-confirm
+        // message box); a LOOT chain picks the item up directly and rebuilds
+        // (status 0 -> close via 11; status 1 -> clear the head row's
+        // 0x80000/0x100000); otherwise the free TAKE commits via
+        // take_or_buy_container_item(false) (back on success, close-11 when
+        // the tab empties).
+        19 => {
+            let ai = g.canvas.interaction_target_id as usize; // c.ai
+            let target_flags = crate::world::entity_row(g, g.world.entities[ai])[3];
+            let mut head: i32;
+            if (target_flags & 32) != 0 || (target_flags & 4096) != 0 {
+                let base = crate::canvas::resolve_container_slot_base(
+                    g,
+                    g.canvas.interaction_target_id,
+                    None,
+                ) + g.shell.container_tab;
+                head = (g.canvas.container_contents[base as usize] & 0xFFFF) as i16 as i32;
+            } else {
+                let pos = crate::world::entity_row(g, g.world.entities[ai])[0];
+                let lo = (pos & 0xFFFF) as i16 as i32;
+                let hi = ((pos & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                head = g.world.entity_spatial_grid[hi as usize][lo as usize];
+                while head >= 0
+                    && (crate::world::entity_row(g, g.world.entities[head as usize])[3] & 10176)
+                        <= 0
+                {
+                    head = (crate::world::entity_row(g, g.world.entities[head as usize])[1]
+                        & 0xFFFF) as i16 as i32;
+                }
+            }
+            let first_head = head;
+            let mut row = 0i32;
+            let mut shop_item = -1i32;
+            while head != -1 {
+                if g.shell.shop_row_b == row {
+                    shop_item = (crate::world::entity_row(g, g.world.entities[head as usize])[2]
+                        & 0xFFFF) as i16 as i32;
+                    break;
+                }
+                row += 1;
+                head = (crate::world::entity_row(g, g.world.entities[head as usize])[1] & 0xFFFF)
+                    as i16 as i32;
+                while head >= 0
+                    && (crate::world::entity_row(g, g.world.entities[head as usize])[3] & 10176)
+                        <= 0
+                {
+                    head = (crate::world::entity_row(g, g.world.entities[head as usize])[1]
+                        & 0xFFFF) as i16 as i32;
+                }
+            }
+            let tflags = crate::world::entity_row(g, g.world.entities[ai])[3];
+            let t13 = crate::world::entity_row(g, g.world.entities[ai])[13];
+            if (tflags & 32) != 0 && (t13 & 2) == 0 {
+                // The merchant BUY box.
+                let mut body = format!(
+                    "{}
+{}: ",
+                    crate::shell_localization::localized_text(g, 219),
+                    crate::shell_localization::localized_text(g, 252)
+                );
+                let item =
+                    crate::world::entity_row(g, g.world.entities[shop_item as usize]).clone();
+                let name = entity_display_name(g, &item).unwrap_or_default(); // a null name would NPE in retail
+                let value = crate::world::entity_value(g, &item);
+                if (item[3] & 256) != 0 {
+                    body = format!(
+                        "{}@1@@
+{}: @x@@",
+                        body,
+                        crate::shell_localization::localized_text(g, 242)
+                    );
+                    crate::canvas::show_quantity_box(g, &body, &name, 24, 101, 1, item[6], value);
+                } else {
+                    body = format!("{}{}", body, value);
+                    crate::canvas::show_message_box(g, &body, &name, 24, 101);
+                }
+                if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                    menu_back(g); // HG.n()
+                }
+                return;
+            }
+            if (10176 & tflags) > 0 {
+                // The loot-chain direct pickup.
+                let _ = crate::canvas::pick_up_object(g, shop_item, clock);
+                let status = build_dialogue_menu(g, 21);
+                if status == 0 {
+                    menu_action(g, 11, clock);
+                    return;
+                }
+                if status == 1 {
+                    let erh = g.world.entities[first_head as usize];
+                    crate::world::entity_row_mut(g, erh)[3] &= !0x80000;
+                    crate::world::entity_row_mut(g, erh)[3] &= !0x100000;
+                }
+                if g.shell.current_menu_id != 19 && g.shell.current_menu_id != 21 {
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::probe_interaction(
+                        g,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                    menu_back(g); // HG.n()
+                }
+                return;
+            }
+            if crate::canvas::take_or_buy_container_item(g, false, clock) {
+                menu_back(g); // HG.n()
+                return;
+            }
+            menu_action(g, 11, clock);
+        }
         // case 23 — the SELL confirm (the merchant value/quantity box OK): transfer the
         // item and pay the player (`give_transfer(true)`, `c.a:(Z)V`).
         23 => crate::canvas::give_transfer(g, true), // c.a(true) — the (Z)V overload
         // case 24 — the BUY confirm (the shop value/quantity box OK). Retail calls
         // `c.a:(Z)Z` `take_or_buy_container_item(true)` — a DIFFERENT `c.a(boolean)`
         // overload than case 23's give_transfer (`c.a:(Z)V`); the CFR renders both as
-        // `c.a(true)` and this port had wired 24 to give_transfer (finding G-17). The
-        // buy commit reaches the unported container/shop subsystem (its opener, the
-        // case-19 shop arm, is the same boundary), so 24 is a loud boundary until that
-        // subsystem is ported — never a silent wrong-callee.
-        24 => boundary!(
-            "menu_action 24: the BUY confirm — c.a:(Z)Z take_or_buy_container_item(true) (G-17), unported container/shop subsystem"
-        ),
+        // `c.a(true)` and this port had wired 24 to give_transfer (finding G-17).
+        // Ported batch 6 — the G-17 regression test now asserts the buy debits gold
+        // instead of paying the player.
+        24 => {
+            let _ = crate::canvas::take_or_buy_container_item(g, true, clock); // c.a(true), (Z)Z
+        }
         // case 25 — the GIVE-into-list confirm (`give_transfer(false)`, `c.a(false)`).
         25 => crate::canvas::give_transfer(g, false), // c.a(false)
         // case 26 — the stackable-DROP quantity confirm: DROP `spinner_value` (`c.O`) units at
@@ -1561,6 +2538,148 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
             }
         }
+        // case 102 — the sibling travel-confirm OK (batch 6): no blocked script to
+        // resume — fire the leave triggers (10) and arm the dialog-resume map load
+        // (slot/r/ag with the resume flag), run by the load task.
+        102 => {
+            let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
+            let (m, x, y) = (
+                g.canvas.dialog_resume_slot,
+                g.canvas.dialog_resume_r,
+                g.canvas.dialog_resume_ag,
+            );
+            crate::level_load_task::configure_map_load(g, m, x, y, true);
+            g.canvas.load_task_active = true; // new Thread(c.a).start()
+        }
+        // case 9 — the language-radio accept over context 0 set (batch 6): arm
+        // context 1 and persist only when none of 1/2/5 is set, then canvas state 2.
+        9 => {
+            if crate::shell_sound::test_context(g, 0) {
+                crate::shell_sound::set_context(g, 1, 1); // a(1, 1)
+                crate::shell_serialization::persist_context_register(g); // c()
+            }
+            crate::canvas::set_state(g, 2, clock); // HG.a.a(2)
+        }
+        // case 10 — the language-radio accept arming context 0 (batch 6).
+        10 => {
+            crate::shell_sound::set_context(g, 0, 1); // a(0, 1)
+            crate::shell_serialization::persist_context_register(g);
+            crate::canvas::set_state(g, 2, clock);
+        }
+        // case 7 — the SETTINGS APPLY (batch 6): persist the context register, then
+        // the master-off / effects-only / in-game (combat vs region track) /
+        // menu-song restart ladder over test_context (b:(I)Z) and sound_state
+        // (b:(I)I) — the two same-letter b overloads the CFR conflates (R10).
+        7 => {
+            crate::shell_serialization::persist_context_register(g); // c()
+            if crate::shell_sound::test_context(g, 0) {
+                crate::shell_sound::stop_all_sounds(g); // o()
+            } else if crate::shell_sound::test_context(g, 2) {
+                if crate::shell_sound::sound_state(g, 0) != 0 {
+                    crate::shell_sound::stop_all_sounds(g);
+                }
+            } else if g.shell.game_in_progress {
+                if g.canvas.active_enemy_count > 0 {
+                    if crate::shell_sound::sound_state(g, 2) != 0 {
+                        crate::shell_sound::stop_all_sounds(g);
+                        crate::shell_sound::request_sound(g, 2, clock);
+                    }
+                } else if crate::shell_sound::sound_state(g, g.canvas.region_music_track) != 0 {
+                    crate::shell_sound::stop_all_sounds(g);
+                    let track = g.canvas.region_music_track;
+                    crate::shell_sound::request_sound(g, track, clock);
+                }
+            } else if crate::shell_sound::sound_state(g, 1) != 0
+                && crate::shell_sound::sound_state(g, 0) != 0
+            {
+                crate::shell_sound::stop_all_sounds(g);
+                crate::shell_sound::request_sound(g, 1, clock);
+            }
+            menu_back(g); // n()
+        }
+        // case 8 — the SETTINGS CANCEL (batch 6): reload the persisted context, back.
+        8 => {
+            crate::shell_serialization::load_context_register(g); // q()
+            menu_back(g);
+        }
+        // case 30 — CONTINUE (batch 6): the load-game twin of New Game — flags, the
+        // canvas load state 5, fresh core arrays + character, load_game(2), then the
+        // saved-spawn map load (w[11], w[0] low/high) via the load task.
+        30 => {
+            g.shell.game_in_progress = true; // HG.e = true
+            g.shell.hud_overlay_active = false; // HG.l = false
+            g.shell.menu_flags = 0; // HG.v = 0
+            g.shell.menu_selected_index = -1; // HG.j = -1
+            g.canvas.game_state = 5; // c.I = 5
+            crate::canvas::alloc_core_arrays(g); // c.z()
+            crate::canvas::init_new_game_player(g); // c.l()
+            let _ = crate::campaign_save::load_game(g, 2); // c.d(2)
+            let p0 = g.canvas.player_state[0];
+            crate::level_load_task::configure_map_load(
+                g,
+                g.canvas.player_state[11],
+                (p0 & 0xFFFF) as i16 as i32,
+                ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                false,
+            );
+            g.canvas.load_task_active = true; // new Thread(c.a).start()
+        }
+        // case 39 — the MAP-CHANGE continue (batch 6): the slot-3 twin of case 30.
+        39 => {
+            g.shell.game_in_progress = true;
+            g.shell.hud_overlay_active = false;
+            g.shell.menu_flags = 0;
+            g.shell.menu_selected_index = -1;
+            g.canvas.game_state = 5;
+            crate::canvas::alloc_core_arrays(g);
+            crate::canvas::init_new_game_player(g);
+            let _ = crate::campaign_save::load_game(g, 3); // c.d(3)
+            let p0 = g.canvas.player_state[0];
+            crate::level_load_task::configure_map_load(
+                g,
+                g.canvas.player_state[11],
+                (p0 & 0xFFFF) as i16 as i32,
+                ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                false,
+            );
+            g.canvas.load_task_active = true;
+        }
+        // case 3 — clear-to-HUD (batch 6): empty the screen stack, close the overlay.
+        3 => {
+            g.shell.screen_stack.clear(); // f42a.removeAllElements()
+            g.shell.hud_overlay_active = false;
+            g.shell.menu_flags = 0;
+            g.shell.menu_selected_index = -1;
+            crate::canvas::reset_key_release_state(g); // c.A()
+        }
+        // case 33 — the death/end-screen action (batch 6): dead exits to the main
+        // menu (34 — still the loud exit boundary); alive pushes the frame and opens
+        // the end screen 16 (no level) or the save menu 15.
+        33 => {
+            if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 <= 0 {
+                menu_action(g, 34, clock);
+                return;
+            }
+            g.shell.screen_stack.push(g.shell.current_menu_id as i32);
+            g.shell.screen_stack.push(g.shell.menu_selected_index);
+            if g.canvas.player_state[11] == -1 {
+                set_menu_state(g, 16);
+                return;
+            }
+            set_menu_state(g, 15);
+        }
+        // case 32 — SAVE (batch 6): save_game(2).
+        32 => {
+            let _ = crate::campaign_save::save_game(g, 2, clock); // c.a(2)
+        }
+        // cases 38/36/37 — the three confirm-box openers (batch 6): the localized
+        // 313/312/462 boxes wired to confirm arms 39/30/32.
+        38 => crate::canvas::show_message_box_localized(g, 313, 238, 39, 6),
+        36 => crate::canvas::show_message_box_localized(g, 312, 238, 30, 6),
+        37 => crate::canvas::show_message_box_localized(g, 462, 247, 32, 6),
+        // case 35 — the retail no-op arm (batch 6): an explicit empty body so it no
+        // longer falls into the loud wildcard (the arm EXISTS in the tableswitch).
+        35 => {}
         // case 6 — back one screen.
         6 => menu_back(g), // HG.n()
         // case 11 — close the menu overlay (clear + reset keys).
@@ -1833,22 +2952,17 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "boundary")]
-    fn menu_action_continue_is_still_a_boundary() {
-        // A non-New-Game arm (Continue / map-change 30) reaches the recorded boundary.
+    fn menu_action_exit_to_menu_is_still_a_boundary() {
+        // A still-unported arm (34, exit-to-main-menu: unload_world + canvas state 5 +
+        // the menu song) reaches the recorded boundary. (Continue 30 / map-change 39
+        // ported batch 6.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        menu_action(&mut g, 30, &gothic_jvm::VirtualClock::new(0));
+        menu_action(&mut g, 34, &gothic_jvm::VirtualClock::new(0));
     }
 
-    #[test]
-    #[should_panic(expected = "take_or_buy_container_item")]
-    fn menu_action_buy_confirm_is_a_loud_boundary_not_give_transfer() {
-        // G-17: retail case 24 calls c.a:(Z)Z take_or_buy_container_item(true), a
-        // DIFFERENT overload than case 23's give_transfer (c.a:(Z)V). Before the fix
-        // the port silently ran give_transfer here; the arm must be loud until the
-        // container/shop subsystem is ported.
-        let mut g = Game::default();
-        class_init_all(&mut g);
-        menu_action(&mut g, 24, &gothic_jvm::VirtualClock::new(0));
-    }
+    // The G-17 buy-confirm guard graduated from a should-panic boundary test to the
+    // behavioral round-trip `shop_buy_back_debits_gold_and_returns_the_weapon_over_the_
+    // one_owner` (tests/drop_trade.rs): arm 24 must DEBIT via take_or_buy_container_item
+    // (c.a:(Z)Z), never PAY via give_transfer (c.a:(Z)V).
 }

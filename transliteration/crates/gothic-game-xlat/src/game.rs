@@ -223,6 +223,21 @@ pub struct GameShell {
     pub screen_stack: Vec<i32>,
     /// `HG.m: I` — which stats page.
     pub stats_page: i32,
+    /// `HG.h: I` (jadx `f37h`, init 1) — `quest_tab`: the quest screen's status
+    /// tab (1 active, 2 completed). `build_quest_menu` titles and filters on it;
+    /// the menu-25 left/right handler cycles it.
+    pub quest_tab: i32,
+    /// `HG.G: I` — `container_tab`: the container/trade screen's slot tab
+    /// (0..3 into the holder's four `c.Q` slots); the menu-21 tab handler
+    /// cycles it modulo 4.
+    pub container_tab: i32,
+    /// `HG.B: I` — `shop_row_B` (Rust `shop_row_b`): the shop/container row
+    /// index handed to the take/buy action — the menu-21 row handlers stamp
+    /// `menu_selected_index - 1` before dispatching examine (27) / take (19).
+    pub shop_row_b: i32,
+    /// `HG.C: I` — `quest_detail_row`: the quest_table row the quest-detail
+    /// screen (menu 26) shows; set by the quest-list select.
+    pub quest_detail_row: i32,
     /// `HG.b: [I` — the item/entity record currently detailed.
     pub info_subject_item: Option<Vec<i32>>,
     /// `HG.a: I` (obf `a`, descriptor `I`, `<clinit>` 0) — the INVENTORY CATEGORY
@@ -340,6 +355,9 @@ pub struct GameShell {
     /// static; the host provides it (like `resources`). `None` models the property
     /// returning null (the default on many devices), which `boot_engine` handles.
     pub system_locale: Option<String>,
+    /// The host-supplied `MIDlet-Version` app property (the About text appends
+    /// it; Java's null appends the literal "null"). A host/test sets it.
+    pub midlet_version: Option<String>,
 }
 
 // ===========================================================================
@@ -707,7 +725,7 @@ pub struct GameCanvas {
     /// NOT filled by the placement decode; its builder (one of `build_level`'s
     /// `c.*` terrain/sim builders) is a recorded boundary this increment, so it is
     /// empty on the tested New-Game path (contributing zero rows). Distinct from
-    /// the `c.j: Z` input flag ([`quick_menu_open`](Self::quick_menu_open)).
+    /// the `c.j: Z` input flag ([`lockpick_open`](Self::lockpick_open)).
     /// (G-16: ONE static — after the build these rows are ALSO the live
     /// projectile records the sim ticks; the dormant split `projectiles` owner
     /// is deleted.)
@@ -892,24 +910,73 @@ pub struct GameCanvas {
     // --- input dispatch guard flags (process_input_actions / Y) ---
     // The `Y` controller nests these modal locks around the menu/world input arm.
     // All are `false` at `<clinit>`, so the top-level menu (hud_overlay_active) arm
-    // runs by default. Their sub-handlers (the quick-menu / info / map overlays)
-    // are unported this increment, so these are behavioral homes (NOT symbols.toml)
-    // recorded in PORT_PROGRESS.md (D26) until those screens land. Low confidence.
-    /// `c.j: Z` (jadx `f242j`) — a quick-item modal is open; `Y` routes input to
-    /// its handler (`B`) instead of the menu/world arm.
-    pub quick_menu_open: bool,
-    /// `c.r: Z` (jadx `f137r`) — an info/stats overlay is open (`Y` handler `y()`).
-    pub info_overlay_open: bool,
+    // runs by default. Identities resolved batch 6 (finding N-3): the "quick-item /
+    // info / map" behavioral labels were mislabels — c.j is the LOCKPICK modal and
+    // c.r/c.h are the quickslot ASSIGN/USE overlays.
+    /// `c.j: Z` (jadx `f242j`) — `lockpick_open`: the LOCKPICK minigame modal
+    /// (raised by [`crate::input::open_lockpick`], consumed by
+    /// [`crate::input::lockpick_input`]; the overlay PAINT is the one remaining
+    /// lockpick boundary).
+    pub lockpick_open: bool,
+    /// `c.k: I` (jadx `f240k`) — `lockpick_count`: the live pick count during
+    /// the minigame (a wrong step that breaks a pick decrements it).
+    pub lockpick_count: i32,
+    /// `c.J: I` (jadx `f241J`) — `lockpick_start_count`: the count latched at
+    /// open; `commit_lockpick_use` derives the used picks, and the door arm
+    /// reads it as the opened-at-all signal (STALE on a 0-pick open — retail;
+    /// nee the placeholder interact_result_j).
+    pub lockpick_start_count: i32,
+    /// `c.D: I` (jadx `f239D`) — `lockpick_pattern_len`: the pattern length
+    /// (the door's col-8 byte 3).
+    pub lockpick_pattern_len: i32,
+    /// `c.P: I` — `lockpick_progress`: the current pin index (a wrong step
+    /// resets it to 0).
+    pub lockpick_progress: i32,
+    /// `c.ap: I` — `lockpick_pattern`: LOW = the door's pattern bits (col-9
+    /// HIGH short), HIGH = the door's master index.
+    pub lockpick_pattern: i32,
+    /// `c.f: Ljava/lang/String;` (jadx `f243f`) — `lockpick_caption`: the
+    /// " x N" remaining-picks caption the overlay paints. `None` until built
+    /// (the Java null).
+    pub lockpick_caption: Option<String>,
+    /// `c.r: Z` (jadx `f137r`) — `quickslot_assign_open`: the quickslot ASSIGN
+    /// overlay (raised by `menu_action(15)`, consumed by
+    /// [`crate::input::quickslot_assign_input`], `c.y:()V`).
+    pub quickslot_assign_open: bool,
     /// `c.a: Ljava/lang/String;` (jadx `f145a`, init null) — the ACTIVE-QUICKSLOT info
     /// text: the display name (optional affix prefix + item name + affix suffix, or the
     /// localized `429` "empty" line) built by [`crate::shell_menu::build_quickslot_name`]
     /// (`c.f:()V`) when `menu_action(15)` opens the quickslot info overlay
-    /// (`info_overlay_open`). `None` until first built (the boundaried `c.i` info painter
+    /// (`quickslot_assign_open`). `None` until first built (the boundaried `c.i` info painter
     /// is its only reader). Distinct from the many other `c.a` homes — same obf letter,
     /// resolved by descriptor. New owner (inc-40-A).
     pub quickslot_info_text: Option<String>,
-    /// `c.h: Z` (jadx `f136h`) — a map/quest overlay is open (`Y` handler `ae`).
-    pub map_overlay_open: bool,
+    /// `c.h: Z` (jadx `f136h`) — `quickslot_use_open`: the quickslot USE overlay
+    /// (raised by the world `a(95)` arm, consumed by
+    /// [`crate::input::quickslot_use_input`], `c.ae:()V`).
+    pub quickslot_use_open: bool,
+    /// `c.e: [S` (jadx `f140e`) — `quickslot_slot_pos`: the eight (x,y)
+    /// quickslot cell positions [`crate::world::build_quickslot_layout`]
+    /// rebuilds (empty until the level build's `init_quickslot_layout`).
+    pub quickslot_slot_pos: Vec<i16>,
+    /// `c.S: I` (jadx `f138S`, `<clinit>` 4) — `quickslot_gap_x`: the
+    /// horizontal cell gap (min 4).
+    pub quickslot_gap_x: i32,
+    /// `c.x: I` (jadx `f139x`) — `quickslot_gap_y`: the vertical row gap (min 4).
+    pub quickslot_gap_y: i32,
+    /// `c.d: S` (jadx `f141d`) — `quickslot_caption_x`: the caption box left.
+    pub quickslot_caption_x: i16,
+    /// `c.b: S` (jadx `f142b`) — `quickslot_caption_y`: the caption box top.
+    pub quickslot_caption_y: i16,
+    /// `c.c: S` (jadx `f143c`) — `quickslot_caption_w`: the caption box width.
+    pub quickslot_caption_w: i16,
+    /// `c.a: S` (jadx `f144a`) — `quickslot_caption_h`: the caption box height.
+    pub quickslot_caption_h: i16,
+    /// `c.z: Z` (jadx `z`, `<clinit>` false) — `quickslot_digit_pick`: a digit
+    /// action (101..108) picked a quickslot directly in
+    /// [`crate::input::navigate_selection`]; the overlay handlers treat it as an
+    /// activation edge.
+    pub quickslot_digit_pick: bool,
     /// `c.A: Z` (jadx `f207A`) — the pause-key arming guard read by `Y`'s
     /// `is_action(90)` pause-toggle condition.
     pub pause_key_armed: bool,
@@ -1056,13 +1123,13 @@ pub struct GameCanvas {
     /// letter. Empty until a box is shown (never painted before then).
     pub message_box_body: Vec<String>,
     /// `c.h: Ljava/lang/String;` (jadx `f209h`, init "") — the header/title line.
-    /// Distinct from `c.h: Z` (`map_overlay_open`), same obf letter.
+    /// Distinct from `c.h: Z` (`quickslot_use_open`), same obf letter.
     pub message_box_header: String,
     /// `c.a: I` (jadx `f213a`, init 0) — the panel total height (px). Distinct from
     /// the other `c.a` homes, same obf letter.
     pub message_box_height: i32,
     /// `c.j: I` (jadx `f214j`, init 0) — the panel top y (vertically centred).
-    /// Distinct from `c.j: Z` (`quick_menu_open`), same obf letter.
+    /// Distinct from `c.j: Z` (`lockpick_open`), same obf letter.
     pub message_box_top: i32,
     /// `c.L: I` (init -1) — the LEFT soft-key `menu_action` id for the box (`106`
     /// = no action). Distinct from the method `c.L:()V` (`run_scripts`), same obf
@@ -1134,6 +1201,18 @@ pub struct GameCanvas {
 
     /// `c.i: Ljava/lang/String;` — interaction tooltip.
     pub tooltip_text: Option<String>,
+    /// `c.c: Ljava/lang/String;` (jadx `f146c`, init null) — `target_plate_text`:
+    /// the target plate's label; [`crate::world_paint`]'s `paint_target_plate`
+    /// early-returns while `None`.
+    pub target_plate_text: Option<String>,
+    /// `c.Z: I` — `target_plate_fill`: the HP-fraction fill width.
+    pub target_plate_fill: i32,
+    /// `c.p: I` (jadx `f147p`) — `target_plate_x`: the plate left.
+    pub target_plate_x: i32,
+    /// `c.aa: I` — `target_plate_w`: the plate width.
+    pub target_plate_w: i32,
+    /// `c.ao: I` — `target_plate_h`: the plate height.
+    pub target_plate_h: i32,
     /// `c.d: Ljava/lang/String;` — location banner text.
     pub location_banner: Option<String>,
     /// `c.e: I` — count of live hostiles (consulted by `b.run`).
@@ -1162,7 +1241,7 @@ pub struct GameCanvas {
     // are unresolved (they are read/written only by the byte-scripts + the paint /
     // conversation layer), so — per the D21/D24/D26 precedent — they get behavioral
     // homes here (low confidence, NOT symbols.toml) until a broader review pins them.
-    /// `c.h: I` — script global variable 0. Distinct from `c.h: Z` (map_overlay_open)
+    /// `c.h: I` — script global variable 0. Distinct from `c.h: Z` (quickslot_use_open)
     /// and the boot text `c.g`, same obf letter family.
     pub script_global_h: i32,
     /// `c.B: I` — script global variable 1. Distinct from `c.B: Z`.
@@ -1182,6 +1261,10 @@ pub struct GameCanvas {
     /// argument), reset to -1 at script end. Distinct from the D36 boolean `c.n`
     /// (force-flee, modeled as the constant false) and `c.n: [[I`, same obf letter.
     pub conversation_name_id: i32,
+    /// `c.e: Z` (jadx `f236e`) — `dialogue_from_world_e`: the current dialogue
+    /// line was opened from the WORLD talk interaction (not a script);
+    /// `conversation_advance` then resets the speaker name id and clears it.
+    pub dialogue_from_world_e: bool,
     /// `c.ah: I` — a script scratch the interpreter's operand-decode writes for the
     /// LP-training opcode 54 (`ah = pc - 1`, the restart address opcode 55 jumps to).
     /// Both 54 and 55 are recorded boundaries; the decode write is ported for
@@ -1227,7 +1310,7 @@ pub struct GameCanvas {
     /// `c.r`). `au` distinct from `c.au`(?)/methods.
     pub conversation_region_x: i32,
     pub conversation_region_y: i32,
-    /// `c.r: I` — the text region width. Distinct from `c.r: Z` (`info_overlay_open`)
+    /// `c.r: I` — the text region width. Distinct from `c.r: Z` (`quickslot_assign_open`)
     /// and `c.r: [[I` (`def_r`), same obf letter.
     pub conversation_region_w: i32,
     /// `c.z: I` — the text region (window) height. Distinct from `c.z: [I` (the

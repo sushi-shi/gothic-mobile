@@ -342,7 +342,7 @@ fn substitute_spinner_placeholder(line: &str, marker: &str, value: i32) -> Strin
 ///
 /// The guard (jadx-exact): `((HG.f39l && HG.f40a > 17) || !HG.f39l) && !f221q &&
 /// HG.v == 0` — draw the world unless a fullscreen menu (`hud_overlay_active` with
-/// a menu id ≤ 17), the quick-menu (`quick_menu_open`), or a HUD state flag
+/// a menu id ≤ 17), the quick-menu (`lockpick_open`), or a HUD state flag
 /// (`menu_flags`) is up. Numeric shape `[idiv×4, iadd…, iand, ior, i2s, iinc×2,
 /// ishr, i2s, imul, …]` (the cull divisions, the `(short)` link reads, the
 /// `(n3+1)*4096` depth thresholds).
@@ -510,7 +510,7 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
     }
     // The HUD tail (jadx-exact): `if (!HG.f39l) { if (ae==-1) o(g); e(g); c(g);
     // if (q) u(g) else if (j) b(g); if (t) l(g); }` then setClip. (`q` =
-    // in_conversation, `j` = quick_menu_open, `t` = in_message_box.)
+    // in_conversation, `j` = lockpick_open, `t` = in_message_box.)
     if !g.shell.hud_overlay_active {
         if g.canvas.combat_target == -1 {
             hud_target_marker(g, gfx); // c.o(graphics)
@@ -519,10 +519,8 @@ fn render_world(g: &mut Game, gfx: &mut Graphics) {
         paint_gameplay_hud(g, gfx); // c.c(graphics)
         if g.canvas.in_conversation {
             paint_conversation(g, gfx); // c.u(graphics)
-        } else if g.canvas.quick_menu_open {
-            // The quick-ITEM overlay (`c.b(graphics)`) — unported, dormant on the
-            // common in-world frame.
-            paint_boundary!("render_world tail: quick-item overlay c.b(graphics)");
+        } else if g.canvas.lockpick_open {
+            paint_lockpick_overlay(g, gfx); // c.b(graphics) (batch 6)
         }
         if g.canvas.in_message_box {
             paint_message_box(g, gfx); // c.l(graphics)
@@ -1222,7 +1220,7 @@ fn anim_advance(g: &mut Game, er: EntityRef) {
 /// HG.v == 0`. True when the world (not a fullscreen menu/overlay) should paint.
 fn world_render_guard(g: &Game) -> bool {
     ((g.shell.hud_overlay_active && g.shell.current_menu_id > 17) || !g.shell.hud_overlay_active)
-        && !g.canvas.quick_menu_open
+        && !g.canvas.lockpick_open
         && g.shell.menu_flags == 0
 }
 
@@ -1301,7 +1299,10 @@ fn hud_render(g: &mut Game, gfx: &mut Graphics) {
         ); // flip (D38)
     }
     // if (Q >= 0 && !r && !h) { the interaction action bar } — hud_action_id init -1.
-    if g.canvas.hud_action_id >= 0 && !g.canvas.info_overlay_open && !g.canvas.map_overlay_open {
+    if g.canvas.hud_action_id >= 0
+        && !g.canvas.quickslot_assign_open
+        && !g.canvas.quickslot_use_open
+    {
         paint_boundary!(
             "c.a(graphics) info-plate action bar (Q >= 0): the interaction icon (ax) + the \
              action-name text a(graphics, ax, HG.a(315+Q)) — the interaction-probe state is \
@@ -1388,14 +1389,12 @@ fn hud_target_reticle(g: &mut Game, _gfx: &mut Graphics) {
 fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
     paint_status_bars(g, gfx, 0); // c.b(graphics, 0)
                                   // if (f136h || f137r) i(graphics); else if (ae == -1) j(graphics);
-    if g.canvas.map_overlay_open || g.canvas.info_overlay_open {
-        paint_boundary!(
-            "c.i HUD (map/info overlay open): the quick-item ring / info readout — unported"
-        );
+    if g.canvas.quickslot_use_open || g.canvas.quickslot_assign_open {
+        paint_quickslot_bar(g, gfx); // c.i(graphics) (batch 6)
     } else if g.canvas.combat_target == -1 {
         hud_interaction_prompt(g, gfx); // c.j(graphics)
     }
-    hud_status_plate(g, gfx); // c.k(graphics)
+    paint_target_plate(g, gfx); // c.k(graphics)
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
     // a(f175b[1606] >> 1, l, 136, 2, graphics);  a(aC - (f175b[1606] >> 1), l, 136, 1, graphics);
     let cap_off = ishr(sprite_meta_at(g, 1606), 1); // f175b[1606] >> 1
@@ -1411,6 +1410,226 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
             1,
         );
     }
+}
+
+/// `c.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_lockpick_overlay`
+/// (batch 6; nee the N-3 mislabel paint_quick_item_overlay): the first-ever
+/// open (progress bit 2:1 set, 2:128 clear) shows the hint conversation (name
+/// 174, line 463 by speaker 126 — the world-talk path) and latches 2:128; else
+/// the full-screen wash, the shackle (160 caps + 161 body), the per-pin column
+/// (162 rails, the passed-164 overlay, the current-168 marker), the passed
+/// pins' tooth run (165 toward the pattern side), the pick tips (167) and
+/// shafts (166), the top cap (163), the pick-count chip (137 frame 6) with the
+/// " x N" caption in font 2, the status bars, and the bottom-right 136 cap.
+fn paint_lockpick_overlay(g: &mut Game, gfx: &mut Graphics) {
+    if (g.canvas.progress_mask_d[2] & 0x80) == 0 && (g.canvas.progress_mask_d[2] & 1) != 0 {
+        g.canvas.conversation_name_id = 174; // n = 174
+        g.canvas.dialogue_from_world_e = true; // e = true
+                                               // a(126, 463, null) — the null-slot world-talk open; the grace timer
+                                               // never arms on a null slot, so the clock argument is dead here (the
+                                               // paint path carries no clock — D9 reviewed).
+        crate::canvas::start_conversation(g, 126, 463, None, &gothic_jvm::VirtualClock::new(0));
+        g.canvas.progress_mask_d[2] |= 0x80;
+        return;
+    }
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_clip(0, 0, ac, l);
+    gfx.set_color(g.canvas.color_palette[3]);
+    gfx.fill_rect(0, 0, ac, l);
+    let cx = ishr(ac, 1);
+    let pin_h = sprite_meta_at(g, 1838) + 5;
+    let stack_h = pin_h * g.canvas.lockpick_pattern_len
+        + sprite_meta_at(g, 1772)
+        + sprite_meta_at(g, 1794)
+        + ishr(sprite_meta_at(g, 1805), 1);
+    let base_y = stack_h
+        + ishr(
+            l - (stack_h + sprite_meta_at(g, 1607) + sprite_meta_at(g, 1387)),
+            1,
+        );
+    let cap_dx = java_div(sprite_meta_at(g, 1760), sprite_meta_at(g, 1765)).unwrap();
+    draw_sprite_frame(g, gfx, ishr(ac, 1) + 3 * cap_dx, base_y, 160, 0);
+    draw_sprite_frame(g, gfx, ishr(ac, 1) - 4 * cap_dx, base_y, 160, 1);
+    gfx.set_clip(10, 0, ac - 20, ac);
+    draw_sprite_frame(g, gfx, cx, base_y, 161, 0);
+    let mut y = base_y - sprite_meta_at(g, 1772);
+    let mut pin = 0i32;
+    while pin < g.canvas.lockpick_pattern_len {
+        let right = (g.canvas.lockpick_pattern & 1i32.wrapping_shl(pin as u32)) != 0;
+        let reach = if g.canvas.lockpick_progress > pin {
+            ishr(
+                ishr(ac - sprite_meta_at(g, 1782), 1) - sprite_meta_at(g, 1837) - 10,
+                1,
+            )
+        } else {
+            ishr(ac - sprite_meta_at(g, 1782), 1) - sprite_meta_at(g, 1837) - 10
+        };
+        let mut rail = 0i32;
+        while rail < pin_h {
+            draw_sprite_frame(g, gfx, ishr(ac, 1), y - rail, 162, 0);
+            if g.canvas.lockpick_progress > pin {
+                draw_sprite_frame(g, gfx, ishr(ac, 1), y - rail, 164, 0);
+            } else if g.canvas.lockpick_progress == pin {
+                draw_sprite_frame(g, gfx, ishr(ac, 1), y, 168, 0);
+            }
+            rail += sprite_meta_at(g, 1805);
+        }
+        let mut tip = ishr(sprite_meta_at(g, 1782), 1);
+        if g.canvas.lockpick_progress > pin {
+            let mut tooth = 0i32;
+            while tooth < reach {
+                if right {
+                    draw_sprite_frame(g, gfx, ishr(ac, 1) + tip, y, 165, 0);
+                } else {
+                    draw_sprite_frame_t(g, gfx, ishr(ac, 1) - tip, y, 165, 0, 0, 2);
+                }
+                tip += sprite_meta_at(g, 1815);
+                tooth += sprite_meta_at(g, 1815);
+            }
+        }
+        let mut shift_l = 0i32;
+        let mut shift_r = 0i32;
+        if g.canvas.lockpick_progress > pin {
+            if right {
+                shift_r = tip - ishr(sprite_meta_at(g, 1782), 1);
+            } else {
+                shift_l = tip - ishr(sprite_meta_at(g, 1782), 1);
+            }
+        }
+        draw_sprite_frame(g, gfx, ishr(ac, 1) + tip - shift_l, y, 167, 0);
+        draw_sprite_frame_t(g, gfx, ishr(ac, 1) - tip + shift_r, y, 167, 0, 0, 2);
+        let mut shaft = tip + sprite_meta_at(g, 1837);
+        let mut run = 0i32;
+        while run < reach {
+            if g.canvas.lockpick_progress > pin {
+                if right {
+                    draw_sprite_frame_t(
+                        g,
+                        gfx,
+                        ishr(ac, 1)
+                            - run
+                            - ishr(sprite_meta_at(g, 1782), 1)
+                            - sprite_meta_at(g, 1837),
+                        y,
+                        166,
+                        0,
+                        0,
+                        2,
+                    );
+                } else {
+                    draw_sprite_frame(
+                        g,
+                        gfx,
+                        ishr(ac, 1)
+                            + run
+                            + ishr(sprite_meta_at(g, 1782), 1)
+                            + sprite_meta_at(g, 1837),
+                        y,
+                        166,
+                        0,
+                    );
+                }
+            }
+            draw_sprite_frame(g, gfx, ishr(ac, 1) + shaft, y, 166, 0);
+            draw_sprite_frame_t(g, gfx, ishr(ac, 1) - shaft, y, 166, 0, 0, 2);
+            shaft += sprite_meta_at(g, 1826);
+            run += sprite_meta_at(g, 1826);
+        }
+        y -= pin_h;
+        pin += 1;
+    }
+    draw_sprite_frame(
+        g,
+        gfx,
+        ishr(ac, 1),
+        y - ishr(sprite_meta_at(g, 1805), 1),
+        163,
+        0,
+    );
+    gfx.set_clip(0, 0, ac, l);
+    let line_h = g.canvas.sprite_meta[1508];
+    let mut chip_h = line_h as i32;
+    if (line_h as i32) < (((g.canvas.font_metrics[2] >> 16) & 0xFF) as i8 as i32) {
+        chip_h = ((g.canvas.font_metrics[2] >> 16) & 0xFF) as i8 as i32;
+    }
+    let text_y = l - sprite_meta_at(g, 1607) - ishr(chip_h, 1) - 5;
+    let caption = g.canvas.lockpick_caption.clone().unwrap_or_default(); // a null caption would NPE in retail
+    let font2 = g.canvas.fonts[2].expect("fonts[2] loaded"); // a[2]
+    let chip_x = ac
+        - font2.string_width(&caption)
+        - ishr(
+            java_div(sprite_meta_at(g, 1507), sprite_meta_at(g, 1512)).unwrap(),
+            1,
+        )
+        - 5;
+    draw_sprite_frame(g, gfx, chip_x, text_y, 137, 6);
+    gfx.set_color(g.canvas.color_palette[5]);
+    gfx.set_font(font2);
+    gfx.draw_string(
+        &caption,
+        chip_x
+            + ishr(
+                java_div(sprite_meta_at(g, 1507), sprite_meta_at(g, 1512)).unwrap(),
+                1,
+            )
+            + ((g.canvas.font_metrics[2] & 0xFF) as i8 as i32),
+        text_y - ishr(chip_h, 1) + (((g.canvas.font_metrics[2] >> 8) & 0xFF) as i8 as i32),
+        20,
+    );
+    paint_status_bars(g, gfx, 1); // b(graphics, 1)
+    draw_sprite_frame(g, gfx, ac - ishr(sprite_meta_at(g, 1606), 1), l, 136, 1);
+}
+
+/// `c.i:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_quickslot_bar`
+/// (batch 6): each of the eight cells draws sprite 150 frame 49 (empty /
+/// unbound / voided) or the bound item's descriptor col-2 icon frame; the
+/// active slot (`w[40]`) overdraws frame 59; then the caption box.
+fn paint_quickslot_bar(g: &mut Game, gfx: &mut Graphics) {
+    let active = g.canvas.player_state[40];
+    for slot in 0..8i32 {
+        let packed = g.canvas.player_state[(31 + slot) as usize];
+        let cat = (packed & 0xFFFF) as i16 as i32;
+        let idx = ((packed & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let px = g.canvas.quickslot_slot_pos[(slot << 1) as usize] as i32;
+        let py = g.canvas.quickslot_slot_pos[((slot << 1) + 1) as usize] as i32;
+        if cat == -1
+            || idx == -1
+            || (g.canvas.player_state[39] & 1i32.wrapping_shl(slot as u32)) == 0
+            || g.canvas.inventory[cat as usize][idx as usize][4] == -1
+        {
+            draw_sprite_frame(g, gfx, px, py, 150, 49);
+        } else {
+            let frame =
+                crate::world::entity_descriptor(g, &g.canvas.inventory[cat as usize][idx as usize])
+                    .expect("a bound quickslot item has a descriptor")[2];
+            draw_sprite_frame(g, gfx, px, py, 150, frame);
+        }
+    }
+    let ax = g.canvas.quickslot_slot_pos[(active << 1) as usize] as i32;
+    let ay = g.canvas.quickslot_slot_pos[((active << 1) + 1) as usize] as i32;
+    draw_sprite_frame(g, gfx, ax, ay, 150, 59);
+    paint_quickslot_caption(g, gfx); // r(graphics)
+}
+
+/// `c.r:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_quickslot_caption`
+/// (batch 6): the 22/23 palette double border, the 24 fill, the 25 text
+/// color, then the caption line into scroll region 5.
+fn paint_quickslot_caption(g: &mut Game, gfx: &mut Graphics) {
+    let (x, y, w, h) = (
+        g.canvas.quickslot_caption_x as i32,
+        g.canvas.quickslot_caption_y as i32,
+        g.canvas.quickslot_caption_w as i32,
+        g.canvas.quickslot_caption_h as i32,
+    );
+    gfx.set_color(g.canvas.color_palette[22]);
+    gfx.draw_rect(x - 1, y - 1, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[23]);
+    gfx.draw_rect(x - 2, y - 2, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[24]);
+    gfx.fill_rect(x, y, w, h);
+    gfx.set_color(g.canvas.color_palette[25]);
+    let caption = g.canvas.quickslot_info_text.clone().unwrap_or_default(); // a null caption would NPE in retail
+    crate::text::draw_text_line(g, gfx, &caption, 5, 1);
 }
 
 /// `c.j:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction PROMPT box (the
@@ -1438,14 +1657,34 @@ fn hud_interaction_prompt(g: &mut Game, _gfx: &mut Graphics) {
     }
 }
 
-/// `c.k:(Ljavax/microedition/lcdui/Graphics;)V` — the transient STATUS plate (a
-/// bevelled bar with a label `f146c` and a fill gauge, e.g. a channel/cast readout).
-/// `c.java` early-returns when no plate label is set (`f146c == null`, the common
-/// frame). The label (`f146c`) + its gauge extents (`aa`/`ao`/`Z`/`f147p`) are the
-/// unmodeled plate-timer state — collapsed to that dormant no-op (D28/D36 pattern);
-/// nothing ported sets the label, so the plate is inert.
-fn hud_status_plate(_g: &mut Game, _gfx: &mut Graphics) {
-    // f146c == null ⇒ return; the plate-timer state is unmodeled (dormant no-op).
+/// `c.k:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_target_plate` (batch 6;
+/// the earlier hud_status_plate guess described a channel/cast readout): the
+/// TARGET NAME + HP plate at the top of the screen — early-return while the
+/// label is `None`; the 14/15 double border, the 17 back fill, the 16 HP fill
+/// (`target_plate_fill` wide), and the 18-colored label into scroll region 4.
+fn paint_target_plate(g: &mut Game, gfx: &mut Graphics) {
+    if g.canvas.target_plate_text.is_none() {
+        return;
+    }
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_clip(0, 0, ac, l);
+    let (x, w, h) = (
+        g.canvas.target_plate_x,
+        g.canvas.target_plate_w,
+        g.canvas.target_plate_h,
+    );
+    gfx.set_color(g.canvas.color_palette[15]);
+    gfx.draw_rect(x - 1, 3, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[14]);
+    gfx.draw_rect(x - 2, 2, w + 2, h + 2);
+    gfx.set_color(g.canvas.color_palette[17]);
+    gfx.fill_rect(x, 4, w, h);
+    gfx.set_color(g.canvas.color_palette[16]);
+    let fill = g.canvas.target_plate_fill;
+    gfx.fill_rect(x, 4, fill, h);
+    gfx.set_color(g.canvas.color_palette[18]);
+    let label = g.canvas.target_plate_text.clone().unwrap_or_default();
+    crate::text::draw_text_line(g, gfx, &label, 4, 2);
 }
 
 /// `c.b:(Ljavax/microedition/lcdui/Graphics;I)V` — the health/mana bar FRAME. `i2`

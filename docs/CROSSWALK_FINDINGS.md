@@ -565,6 +565,79 @@ When recovering a body whose nodes will be one-sided, resolve every field
 reference against the ledger's (obf, descriptor) — not against a
 neighboring doc comment.
 
+## G-24 — `add_inventory_item`'s free-slot copy snapshotted the row before the unlink
+
+**Node discrepancy.** Retail `c.c:(I[I)Z` passes the world item row as a live
+`int[]` alias and, in the free-slot branch, calls the spatial-grid unlink
+(`a.b:([I)V`) *before* the column copy-loop — and the unlink mutates the row
+(clears the col-3 link bit `0x2`, sets col-1's low half to `0xFFFF`), so the
+inventory copy inherits the *cleared* link bit. The first Rust port took one
+snapshot clone at entry (the D27 `EntityRef` representation) and copied from
+it, so the inventory row kept the stale `0x2` — a persistent wrong flag on
+every picked-up item that had been placed in the world (i.e. nearly all of
+them). Col 1's divergence was masked (the copy tail resets cols 2/1/0 to -1);
+col 3's was not.
+
+**Fix.** The free-slot branch re-clones the live row after the unlink and
+copies from that; the other post-unlink reads (cols 2/4/6 for the trigger
+args, the potion counters, and the quickslot key) were verified untouched by
+the unlink and keep the entry snapshot.
+
+**Lesson.** *A Java `int[]` parameter is an alias, and every callee between a
+snapshot and a read is a potential writer through it.* When the D27
+`EntityRef`+clone representation replaces an alias parameter, the review must
+walk each interleaved call and re-derive, column by column, which reads may
+see mutations — the snapshot is only correct for columns no callee writes.
+Caught during the entry pairing for this body: pairing the copy-loop nodes
+forced the question of *which* row state the loop reads.
+
+## G-25 — script opcode 66 called the direction helper where retail collects the item
+
+**Node discrepancy.** The `c` class holds TWO `c(int, int[])` statics — `c.c:(I[I)Z`
+(`add_inventory_item`, the inventory intake) and `c.c:(I[I)V` (`marker_direction`,
+the normalized marker-direction write) — and CFR/jadx render both call sites as
+`c(i2, iArr)`. The canonical opcode-66 (GIVE ITEM) arm had recovered its collect
+path as `marker_direction(op1, given)`; the baseline bytecode at the arm
+(`c.g:([II)V` offset 3686) is `invokestatic c:(I[I)Z; pop` — retail runs the
+add_inventory_item intake and discards the result. The wrong callee would have
+computed a direction vector into a scratch array and never collected the item.
+
+**Fix.** The canonical arm calls `add_inventory_item(op1, given)`; the
+`marker_direction` stub keeps its (verified distinct) identity with its bytecode
+behavior documented; the Rust ports the arm (`resolve_instance` →
+`inventory_has_room` gate → the hidden-bit clear → the popped intake, else the
+227/230 box + `place_entity` at the player).
+
+**Lesson.** *G-17 was not a one-off: every same-letter overload pair the
+decompilers conflate is a standing hazard, and a "recovered" one-sided arm is
+still unverified until its `invokestatic` descriptors are read from the
+bytecode.* When a canonical call's target has a same-name sibling, resolving the
+descriptor at the call site (javap, not the decompile) is mandatory before the
+arm is trusted — especially for arms recorded as boundaries, whose calls no test
+exercises yet.
+
+## G-26 — a ghost second declaration of `c.h:Z`: `hint_flag_h` never existed
+
+**Node discrepancy.** The canonical GameCanvas carried BOTH `quickslot_use_open`
+(`c.h:Z`, the N-3-resolved quickslot USE overlay flag) and a `hint_flag_h`
+"death-cleared interaction-hint flag (behavioral name, low)" doc-tagged the
+SAME `c.h:Z` — but `javap -p` shows exactly one `public static boolean h`. The
+recovered death branch in `player_move_tick` wore the ghost name
+(`hint_flag_h = false`) where the bytecode clears the real flag — retail closes
+the quickslot USE overlay when the player dies. The phantom declaration also
+inflated the declaration-group's java inventory as a spurious `java_unpaired`
+row.
+
+**Fix.** The `hint_flag_h` declaration is deleted; the death branch clears
+`quickslot_use_open`; the group and every touching method re-locked.
+
+**Lesson.** *The G-23/G-25 rule extends to fields recovered at different
+times: when a NEW identity claims an (obf, descriptor), grep the canonical for
+an OLD behavioral declaration of the same pair before adding a second one.*
+Same-pair duplicates typecheck fine (distinct Java names) and the group
+validator sees only a harmless unpaired row — a positive duplicate check
+(`javap` count vs canonical count per (obf, descriptor)) is what caught this.
+
 ## N-1 — naming misalignments the declaration groups surfaced (recorded, locked as renames)
 
 The inventory-locked groups compare canonical-Java names (from
@@ -576,7 +649,50 @@ and surfaced five mismatches, each now a locked `rename` in its group:
 this comparison mechanically, because two names for one member is how R4
 splits (G-6) start.
 
+## N-2 — two behavioral placeholder names proven wrong by their consumers
+
+* `HG.h:I` was declared in the canonical as `settings_page_h` ("the settings
+  screen's page", low confidence). Its only writers/readers are
+  `build_quest_menu` (titles from `244 + (h - 1)`, filters `quest_table` col-0
+  low == h) and the menu-25 LEFT/RIGHT handler cycling it 1..2 — it is the
+  quest screen's ACTIVE/COMPLETED tab. Renamed `quest_tab` and given its
+  authoritative symbols.toml entry (it had none — the mislabel lived only in
+  the canonical).
+* `a.p:()V`/`a.b:()V` were doc-tagged "world path/nav builders" (behavioral,
+  low). Their bodies build the `c.Q` container stock (the merchant/chest
+  four-slot rolls and the chest-door tile sweeps) — named
+  `build_container_stock`/`build_door_stock` in batch 5/6.
+
+Lesson (extends G-23): a low-confidence behavioral name is a HYPOTHESIS —
+re-test it the moment a consumer is crosswalked, and promote or replace it in
+symbols.toml so the placeholder cannot ossify.
+
 ---
+
+## N-3 — the three modal-overlay labels were wrong: lockpick + the two quickslot overlays
+
+The routing flags and handlers had carried behavioral placeholder names from the
+increment that ported `process_input_actions`' modal chain: "quick-item menu"
+(`c.j:Z` / `c.B:()V`), "info/stats overlay" (`c.r:Z` / `c.y:()V`), and
+"map/quest overlay" (`c.h:Z` / `c.ae:()V`). Reading the handler bodies proved
+all three wrong:
+
+- `c.B()` walks a bit pattern with a pick counter, opens the door on
+  completion, and shows the out-of-picks box — the **LOCKPICK minigame** input
+  (its state is `interact_target_h`'s); `c.j` is `lockpick_open`.
+- `c.y()` binds `(inventory_category, selected_item_ref)` into the navigated
+  `w[31+slot]` and dedupes — the **quickslot ASSIGN** overlay
+  (`quickslot_assign_open`, raised by `menu_action(15)`).
+- `c.ae()` uses the active slot via `use_inventory_item(active category/index)`
+  — the **quickslot USE** overlay (`quickslot_use_open`, raised by the world
+  `a(95)` arm).
+
+All six renamed on both sides plus the painter (`paint_lockpick_overlay` nee
+paint_quick_item_overlay), `c.z:Z` `quickslot_digit_pick` declared, and the two
+quickslot handlers ported (the lockpick pair stays a boundary with its
+subsystem). The N-2 lesson again, from the flag side: *a modal flag's name is a
+hypothesis until its HANDLER body is read — the open-site alone (menu 15 "info",
+a(95) "map") suggested screens that do not exist.*
 
 ## Verified clean (crosswalked, no divergence — recorded so the review is durable)
 

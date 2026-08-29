@@ -436,7 +436,7 @@ fn conversation_interaction_speaker_boundary() -> ! {
 /// dialogue line; the choice list (`conversation_choices`) is empty for a narration
 /// line (the increment-29 headline). Shape (R8): the `by * len + 10` height tally +
 /// the `15 + [1695]` / `10 + [1695]` pads.
-pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: usize, clock: &dyn Clock) {
+pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: Option<usize>, clock: &dyn Clock) {
     set_font_slot(g, 10, -2, 0); // c.f(10, -2, 0)
     if g.canvas.conversation_name_id < 0 {
         if g.canvas.interaction_mode_b == 1 && g.canvas.interaction_target_id >= 0 {
@@ -468,15 +468,18 @@ pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: usize, clock: &dy
     }
     g.canvas.conversation_choice_index = 0; // az = 0
     g.canvas.in_conversation = true; // q = true
-    g.canvas.conversation_slot = Some(slot); // c = nArray
+    g.canvas.conversation_slot = slot; // c = nArray (None = the world-talk null)
     g.canvas.conversation_scroll_i = 0; // i = 0
     g.canvas.conversation_speaker = n; // an = n
-    g.canvas.active_scripts[slot][0] = 2; // c.c[0] = 2 (block the slot)
+    if let Some(slot) = slot {
+        g.canvas.active_scripts[slot][0] = 2; // c.c[0] = 2 (block the slot)
+    }
     content = content.wrapping_add(10i32.wrapping_add(m1695)); // G += 10 + b[1695]
     g.canvas.conversation_content_height = content;
     g.canvas.conversation_choice_mode = false; // B = false
-                                               // if (c != null && o) b = now + 500 else b = -1;  (the fire-press grace timer)
-    if g.canvas.script_gate_o {
+                                               // if (c != null && o) b = now + 500 else b = -1;  (the fire-press grace timer;
+                                               // a world-talk line - the null slot - never arms it)
+    if slot.is_some() && g.canvas.script_gate_o {
         g.canvas.conversation_advance_after = clock.current_time_millis().wrapping_add(500);
     } else {
         g.canvas.conversation_advance_after = -1;
@@ -496,6 +499,12 @@ pub fn conversation_advance(g: &mut Game) {
     g.canvas.in_conversation = false; // q = false
     g.canvas.conversation_choices.clear(); // a.removeAllElements()
     g.canvas.conversation_slot = None; // c = null
+                                       // if (e) n = -1; e = false; — the world-talk line resets the speaker name
+                                       // (the D36 dormant-false retired in batch 6: the talk interaction sets e).
+    if g.canvas.dialogue_from_world_e {
+        g.canvas.conversation_name_id = -1;
+    }
+    g.canvas.dialogue_from_world_e = false;
 }
 
 /// `c.f:(I)V` — `choice_append`. The trigger-script opcode-49 action: resolve the
@@ -944,6 +953,251 @@ pub(crate) fn player_stat(g: &Game, selector: i32, hi: bool) -> i32 {
     }
 }
 
+/// `c.c:(I[I)Z` — `add_inventory_item` (batch 6): move the world item row
+/// `iarr` into inventory category `i2`. Clears the row's 0x100000 flag; gold
+/// (category 2, def 0) routes through [`add_gold`]; a category-2 stackable
+/// merges into the matching def's count; otherwise the first free slot takes a
+/// full copy (cols 2/1/0 reset). Every success unlinks a placed row, fires
+/// trigger 3 (the master index) else trigger 11 (the def id), maintains the
+/// `w[53]` potion counters (defs 1/2), re-binds any unbound quickslot stored
+/// for this (category, def), voids the source (`col4 = -1`), and plays sound
+/// 10. A full inventory returns false untouched.
+#[allow(clippy::manual_memcpy)] // the Java-shaped per-column copy loop pairs node for node
+pub(crate) fn add_inventory_item(
+    g: &mut Game,
+    i2: i32,
+    er: crate::game::EntityRef,
+    clock: &dyn gothic_jvm::Clock,
+) -> bool {
+    use crate::world::{entity_row, entity_row_mut, unlink_entity};
+    entity_row_mut(g, er)[3] &= !0x100000;
+    let iarr = entity_row(g, er).clone();
+    let cat = i2 as usize;
+    if i2 == 2 && iarr[4] == 0 {
+        // Gold.
+        crate::canvas::add_gold(g, iarr[6]); // k(iArr[6])
+        if (iarr[3] & 2) != 0 {
+            unlink_entity(g, er); // a.m34b(iArr)
+        }
+        let hi2 = ((iarr[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if !dispatch_trigger(g, 3, i2, hi2, 0, 0, false, clock) {
+            let _ = dispatch_trigger(g, 11, i2, iarr[4], 0, 0, false, clock);
+        }
+        entity_row_mut(g, er)[4] = -1;
+        crate::shell_sound::request_sound(g, 10, clock); // HG.m(10)
+        return true;
+    }
+    if i2 == 2 {
+        // The stack merge on a matching def.
+        let len = g.canvas.inventory[cat].len();
+        for i3 in 0..len {
+            if g.canvas.inventory[cat][i3][4] == iarr[4] {
+                if iarr[6] > 0 {
+                    g.canvas.inventory[cat][i3][6] += iarr[6];
+                } else {
+                    g.canvas.inventory[cat][i3][6] += 1;
+                }
+                if (iarr[3] & 2) != 0 {
+                    unlink_entity(g, er);
+                }
+                let hi2 = ((iarr[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                if !dispatch_trigger(g, 3, i2, hi2, 0, 0, false, clock) {
+                    let _ = dispatch_trigger(g, 11, i2, iarr[4], 0, 0, false, clock);
+                }
+                if iarr[4] == 1 {
+                    let v = ((g.canvas.player_state[53] & 0xFFFF) as i16 as i32) + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
+                    g.canvas.player_state[53] |= (v as i16 as i32) & 0xFFFF;
+                } else if iarr[4] == 2 {
+                    let v = (((g.canvas.player_state[53] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                        as i32)
+                        + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF;
+                    g.canvas.player_state[53] |= ((v as i16 as i32) << 16) & (0xFFFF0000u32 as i32);
+                }
+                entity_row_mut(g, er)[4] = -1;
+                crate::shell_sound::request_sound(g, 10, clock);
+                return true;
+            }
+        }
+    }
+    // The free-slot copy.
+    let len = g.canvas.inventory[cat].len();
+    for i6 in 0..len {
+        if g.canvas.inventory[cat][i6][4] == -1 {
+            if (iarr[3] & 2) != 0 {
+                unlink_entity(g, er);
+            }
+            // G-24: the copy reads the LIVE row — the unlink above already
+            // cleared its col-3 link bit (0x2), and the inventory copy keeps
+            // that cleared state (a pre-unlink snapshot would not).
+            let live = entity_row(g, er).clone();
+            let cols = g.canvas.inventory[cat][i6].len();
+            for i7 in 0..cols {
+                g.canvas.inventory[cat][i6][i7] = live[i7];
+            }
+            g.canvas.inventory[cat][i6][2] = -1;
+            g.canvas.inventory[cat][i6][1] = -1;
+            g.canvas.inventory[cat][i6][0] = -1;
+            let hi2 = ((iarr[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+            if !dispatch_trigger(g, 3, i2, hi2, 0, 0, false, clock) {
+                let _ = dispatch_trigger(g, 11, i2, iarr[4], 0, 0, false, clock);
+            }
+            if i2 == 2 {
+                if iarr[4] == 1 {
+                    let v = ((g.canvas.player_state[53] & 0xFFFF) as i16 as i32) + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF0000u32 as i32;
+                    g.canvas.player_state[53] |= (v as i16 as i32) & 0xFFFF;
+                } else if iarr[4] == 2 {
+                    let v = (((g.canvas.player_state[53] & (0xFFFF0000u32 as i32)) >> 16) as i16
+                        as i32)
+                        + iarr[6];
+                    g.canvas.player_state[53] &= 0xFFFF;
+                    g.canvas.player_state[53] |= ((v as i16 as i32) << 16) & (0xFFFF0000u32 as i32);
+                }
+            }
+            // The unbound-quickslot re-bind for this (category, def).
+            for i10 in 0..8i32 {
+                let slot = g.canvas.player_state[(31 + i10) as usize];
+                let s2 = (slot & 0xFFFF) as i16 as i32;
+                let s3 = ((slot & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                if (g.canvas.player_state[39] & (1i32 << i10)) == 0 && s2 == i2 && s3 == iarr[4] {
+                    g.canvas.player_state[(31 + i10) as usize] &= 0xFFFF;
+                    g.canvas.player_state[(31 + i10) as usize] |=
+                        ((i6 as i16 as i32) << 16) & (0xFFFF0000u32 as i32);
+                    g.canvas.player_state[39] |= 1i32 << i10;
+                }
+            }
+            entity_row_mut(g, er)[4] = -1;
+            crate::shell_sound::request_sound(g, 10, clock);
+            return true;
+        }
+    }
+    false
+}
+
+/// `c.i:(I)Z` — `pick_up_object` (batch 6): route the world entity into its
+/// inventory category by its col-3 flag (0x40 -> 0, 0x80 -> 1, 0x100 -> 2,
+/// 0x2000 -> 3, 0x200 -> 5, 0x400 -> 4), and on success set its persistent
+/// per-level pickup bit in the matching level bitmask. A full inventory shows
+/// the 241 message box and returns false.
+pub(crate) fn pick_up_object(g: &mut Game, i2: i32, clock: &dyn gothic_jvm::Clock) -> bool {
+    use crate::world::entity_row;
+    let er = g.world.entities[i2 as usize];
+    if (entity_row(g, er)[3] & 0x40) != 0 && add_inventory_item(g, 0, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_t[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x80) != 0 && add_inventory_item(g, 1, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_m[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x100) != 0 && add_inventory_item(g, 2, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_o[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x2000) != 0 && add_inventory_item(g, 3, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_j[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x200) != 0 && add_inventory_item(g, 5, er, clock) {
+        let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        if g.canvas.player_state[11] < 0 {
+            return true;
+        }
+        let map = g.canvas.player_state[11] as usize;
+        g.canvas.level_bitmask_k[map] |= 1i32.wrapping_shl(bit as u32);
+        return true;
+    }
+    if (entity_row(g, er)[3] & 0x400) == 0 || !add_inventory_item(g, 4, er, clock) {
+        show_message_box_localized(g, 241, 230, 101, 106); // b(241, 230, 101, 106)
+        return false;
+    }
+    let bit = ((entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    if g.canvas.player_state[11] < 0 {
+        return true;
+    }
+    let map = g.canvas.player_state[11] as usize;
+    g.canvas.level_bitmask_p[map] |= 1i32.wrapping_shl(bit as u32);
+    true
+}
+
+/// `c.f:()V` — `build_quickslot_name` (batch 6): build the quickslot overlay
+/// text (`c.f145a` = `quickslot_info_text`). An unassigned quickslot
+/// (`w[39]` bit `w[40]` clear) shows the localized 429 line; otherwise the
+/// slot's packed (category, index) from `w[31 + slot]` picks
+/// `inventory[cat][idx]`, the affix prefix/suffix names come from the `def_g`
+/// rows the item's col-6/7 HIGH shorts key (category 0 only; `def_g` col-1
+/// picks prefix vs suffix, col-0 is the text id), and the base name is the
+/// category def table's col-0 text (0 def_e, 1 def_p, 2 def_r, 3 def_h,
+/// 4 def_u).
+pub fn build_quickslot_name(g: &mut Game) {
+    let i2 = g.canvas.player_state[40];
+    if (g.canvas.player_state[39] & 1i32.wrapping_shl(i2 as u32)) == 0 {
+        g.canvas.quickslot_info_text = Some(crate::shell_localization::localized_text(g, 429));
+        return;
+    }
+    let packed = g.canvas.player_state[(31i32.wrapping_add(i2)) as usize];
+    let s2 = (packed & 0xFFFF) as i16 as i32;
+    let s3 = ((packed & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    let mut i3 = -1i32;
+    let mut i4 = -1i32;
+    if s2 == 0 {
+        // The two affix slots (cols 6/7): def_g[hi][1] == 0 -> prefix, else suffix.
+        for i5 in 6..=7usize {
+            let v = g.canvas.inventory[s2 as usize][s3 as usize][i5];
+            if v > 0 {
+                let gi = ((v & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32 as usize;
+                if g.canvas.def_g[gi][1] == 0 {
+                    i3 = g.canvas.def_g[gi][0];
+                } else {
+                    i4 = g.canvas.def_g[gi][0];
+                }
+            }
+        }
+    }
+    let def4 = g.canvas.inventory[s2 as usize][s3 as usize][4] as usize;
+    let base_id = match s2 {
+        0 => g.canvas.def_e[def4][0],
+        1 => g.canvas.def_p[def4][0],
+        2 => g.canvas.def_r[def4][0],
+        3 => g.canvas.def_h[def4][0],
+        4 => g.canvas.def_u[def4][0],
+        _ => 0, // the Java would NPE on a null iArr2; unreachable categories
+    };
+    let mut t = String::new();
+    if i3 >= 0 {
+        t.push_str(&crate::shell_localization::localized_text(g, i3));
+        t.push(' ');
+    }
+    t.push_str(&crate::shell_localization::localized_text(g, base_id));
+    if i4 >= 0 {
+        t.push(' ');
+        t.push_str(&crate::shell_localization::localized_text(g, i4));
+    }
+    g.canvas.quickslot_info_text = Some(t);
+}
+
 /// `c.a:([[I)I` (jadx `a(int[][])`) — `free_instance_row`. The first row of a runtime
 /// instance table whose key col-4 is free (`< 0`), else `-1`. Under R4 the placement
 /// tables ARE the instance tables (the `+15` spare rows [`crate::world::read_placement_category`]
@@ -1336,6 +1590,107 @@ pub(crate) fn give_transfer(g: &mut Game, z2: bool) {
         add_gold(g, v); // c.k(v)
     }
     crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id); // HG.a(HG.a)
+}
+
+/// `c.a:(Z)Z` — `take_or_buy_container_item` (batch 6): the container/shop
+/// TAKE-or-BUY commit — NOT the `(Z)V` overload [`give_transfer`] (finding
+/// G-17). Walks the holder's `container_contents` chain at
+/// `resolve_container_slot_base + container_tab` to the `shop_row_b`-th row
+/// (predecessor tracked for the unlink), then:
+/// - BUY (`z2`): price = [`crate::world::entity_value`], × `spinner_value`
+///   for a stackable whose col 6 is pre-stamped with the bought count (col
+///   4/6 saved for the remainder restore); a failed [`add_gold`] shows the
+///   240 box, restores the stackable count, and returns `true`.
+/// - the intake: [`pick_up_object`]; on success a stackable BUY with a
+///   remainder re-stamps the shop row's def/count and stays linked, else the
+///   row is unlinked from the chain (head or predecessor), the slot count
+///   decrements, and an emptied area-less (`w[11] == -1`) holder clears its
+///   col 8; the list rebuilds via
+///   [`crate::shell_menu::build_dialogue_menu`]`(21)`.
+/// - a missing row (`s4 < 0`) on a BUY runs the no-op `add_gold(0)`.
+///
+/// Returns `z2 || the tab still holds items`. Reached by `menu_action(24)`
+/// (the BUY confirm) and twice by `menu_action(19)`.
+pub(crate) fn take_or_buy_container_item(
+    g: &mut Game,
+    z2: bool,
+    clock: &dyn gothic_jvm::Clock,
+) -> bool {
+    use crate::world::{entity_row, entity_row_mut};
+    let ia = (resolve_container_slot_base(g, g.canvas.interaction_target_id, None)
+        + g.shell.container_tab) as usize;
+    let mut s2 = (g.canvas.container_contents[ia] & 0xFFFF) as i16 as i32;
+    let mut s3 = -1i32;
+    let mut i2 = 0i32;
+    let mut s4 = -1i32;
+    while s2 != -1 {
+        if g.shell.shop_row_b == i2 {
+            s4 = (entity_row(g, g.world.entities[s2 as usize])[2] & 0xFFFF) as i16 as i32;
+            break;
+        }
+        i2 += 1;
+        s3 = s2;
+        s2 = (entity_row(g, g.world.entities[s2 as usize])[1] & 0xFFFF) as i16 as i32;
+    }
+    if s4 >= 0 {
+        let er4 = g.world.entities[s4 as usize];
+        let mut i3 = 0i32;
+        let mut i4 = -1i32;
+        let z3 = (entity_row(g, er4)[3] & 0x100) != 0;
+        if z2 {
+            let row = entity_row(g, er4).clone();
+            let mut price = crate::world::entity_value(g, &row);
+            if z3 {
+                price = price.wrapping_mul(g.canvas.spinner_value);
+                i3 = entity_row(g, er4)[6];
+                i4 = entity_row(g, er4)[4];
+                entity_row_mut(g, er4)[6] = g.canvas.spinner_value;
+            }
+            if !add_gold(g, price.wrapping_neg()) {
+                show_message_box_localized(g, 240, 230, 101, 106);
+                if !z3 {
+                    return true;
+                }
+                entity_row_mut(g, er4)[6] = i3;
+                return true;
+            }
+        }
+        if pick_up_object(g, s4, clock) {
+            if z2 && z3 {
+                i3 -= g.canvas.spinner_value;
+                if i3 > 0 {
+                    entity_row_mut(g, er4)[4] = i4;
+                    entity_row_mut(g, er4)[6] = i3;
+                }
+            }
+            if i3 == 0 {
+                // Unlink the taken row from the container chain.
+                let s5 = (entity_row(g, g.world.entities[s2 as usize])[1] & 0xFFFF) as i16 as i32;
+                if s3 == -1 {
+                    g.canvas.container_contents[ia] &= 0xFFFF0000u32 as i32;
+                    g.canvas.container_contents[ia] |= s5 & 0xFFFF;
+                } else {
+                    let er3 = g.world.entities[s3 as usize];
+                    entity_row_mut(g, er3)[1] &= 0xFFFF0000u32 as i32;
+                    entity_row_mut(g, er3)[1] |= s5 & 0xFFFF;
+                }
+                let i6 =
+                    ((ishr(g.canvas.container_contents[ia] & (0xFFFF0000u32 as i32), 16) as i16
+                        as i32)
+                        .wrapping_sub(1)) as i16 as i32;
+                g.canvas.container_contents[ia] &= 0xFFFF;
+                g.canvas.container_contents[ia] |= ishl(i6, 16) & (0xFFFF0000u32 as i32);
+                if i6 == 0 && g.canvas.player_state[11] == -1 {
+                    let erh = g.world.entities[g.canvas.interaction_target_id as usize];
+                    entity_row_mut(g, erh)[8] = 0;
+                }
+            }
+            let _ = crate::shell_menu::build_dialogue_menu(g, 21); // HG.f(21)
+        }
+    } else if z2 {
+        let _ = add_gold(g, 0); // k(0) — the retail no-op debit
+    }
+    z2 || (ishr(g.canvas.container_contents[ia] & (0xFFFF0000u32 as i32), 16) as i16 as i32) > 0
 }
 
 /// `c.a:(II)V` — `take_item`. Remove `amount` units of the packed item `n`
@@ -2113,7 +2468,7 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             }
             50 => {
                 // start (or advance to) a scrolling conversation line; block the slot.
-                start_conversation(g, n4, n5, slot, clock); // c.a(n4, n5, nArray)
+                start_conversation(g, n4, n5, Some(slot), clock); // c.a(n4, n5, nArray)
                 g.canvas.script_gate_o = false; // o = false
                 bl2 = true;
             }
@@ -2429,8 +2784,7 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 // category `n4` can accept it — a free slot, or (category 2) an existing
                 // stack — over the ONE inventory owner ([`inventory_has_room`],
                 // `c.b:(I[I)Z`, a pure read). No mutation. (The GIVE arm 66 that COMMITS
-                // the pickup stays a precise boundary — its collect path needs the
-                // unported marker-direction `c.c:(I[I)V`.)
+                // the pickup is ported below — batch 6, finding G-25.)
                 let er = crate::world::resolve_instance(n4, n5)
                     .expect("opcode 67 has-item: category 0..7 resolves");
                 let col4 = crate::world::entity_row(g, er)[4];
@@ -2462,9 +2816,6 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
             //   54/55 — LP (learning-point) TRAINING: the training-menu interaction
             //     (`c.a(an, 471/472, nArray)` menu open, `c.f(83)`, the `w`/`at`/`av`/
             //     `v`/`aq`/`ac`/`m`/`ah`/`an` training statics, the `c.k` gold path).
-            //   66 — GIVE-ITEM commit: the collected path needs the unported
-            //     marker-direction `c.c:(I[I)V`; the inventory-full path drops the
-            //     entity into the world (`a.a`, ported) after the `HG.a(227/230)` box.
             //   76 — the info-overlay close (`p = true`, the info-line clear,
             //     `HG.l = false`, `HG.v = 0`, `HG.j = -1`).
             // Each is named loudly at runtime so nothing is silently dropped.
@@ -2482,7 +2833,43 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 g.shell.menu_flags = 0; // HG.v = 0
                 g.shell.menu_selected_index = -1; // HG.j = -1
             }
-            52 | 54 | 55 | 66 => script_opcode_boundary(n3),
+            52 => {
+                // PARTY/CONTAINER MENU OPEN (batch 6): seed the container tab from the
+                // interaction target's first stocked Q slot and raise the menu-21 list
+                // — the same open shape as the case-7 shop arm.
+                g.shell.container_tab = crate::world::first_occupied_q_slot(g); // HG.G = a.a()
+                g.shell.info_lines.clear(); // HG.a.removeAllElements()
+                crate::shell_menu::set_menu_state(g, 21);
+                g.shell.hud_overlay_active = true; // HG.l = true
+            }
+            66 => {
+                // GIVE ITEM (batch 6): collect into inventory category `n4` when it has
+                // room (clear the row's HIDDEN bit 0x10000, then the add_inventory_item
+                // intake — retail calls `c.c:(I[I)Z` and POPS the result; the CFR/jadx
+                // `c(i2, iArr)` render collides with the direction helper `c.c:(I[I)V`,
+                // finding G-25); a full category shows the 227/230 box and drops the
+                // entity into the world at the player tile instead.
+                let er = crate::world::resolve_instance(n4, n5)
+                    .expect("opcode 66 give-item: category 0..7 resolves");
+                let col4 = crate::world::entity_row(g, er)[4];
+                if inventory_has_room(g, n4, col4) {
+                    crate::world::entity_row_mut(g, er)[3] &= 0xFFFEFFFFu32 as i32;
+                    let _ = add_inventory_item(g, n4, er, clock); // c.c:(I[I)Z, popped
+                } else {
+                    let body = crate::shell_localization::localized_text(g, 227);
+                    let header = crate::shell_localization::localized_text(g, 230);
+                    show_message_box(g, &body, &header, 101, 106);
+                    crate::world::entity_row_mut(g, er)[3] &= 0xFFFEFFFFu32 as i32;
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::place_entity(
+                        g,
+                        er,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                }
+            }
+            54 | 55 => script_opcode_boundary(n3),
             // Any OTHER opcode has no arm in the original dispatch tableswitch
             // (default -> the loop tail): retail consumes the byte and does nothing
             // (crosswalk finding G-5 — a panicking catch-all here conflated the
@@ -3428,17 +3815,47 @@ mod tests {
     }
 
     #[test]
+    fn interpreter_opcode_66_gives_the_item_into_the_one_inventory_owner() {
+        // Batch 6 (G-25): GIVE ITEM collects through add_inventory_item (`c.c:(I[I)Z`,
+        // result popped) — NOT the same-letter direction helper `c.c:(I[I)V` the
+        // decompilers conflate. An Item-category (5) instance row with room lands in
+        // inventory[5]: the row's HIDDEN bit (0x10000) clears, the intake copies the
+        // def id and voids the source (col 4 = -1).
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        let mut row = vec![0i32; 32];
+        row[3] = 0x200 | 0x10000; // the Item kind flag + HIDDEN (cleared by the arm)
+        row[4] = 9; // def id
+        g.canvas.placement_items = vec![row];
+        run_one_script(&mut g, &[66, 5, 0]); // give placement_items[0] into category 5
+        assert_eq!(
+            g.canvas.placement_items[0][3] & 0x10000,
+            0,
+            "the give did not clear the HIDDEN bit"
+        );
+        assert_eq!(
+            g.canvas.placement_items[0][4], -1,
+            "the intake did not void the source row"
+        );
+        assert!(
+            g.canvas.inventory[5].iter().any(|r| r[4] == 9),
+            "the given item did not land in the inventory owner"
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "boundary")]
     fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 66 (GIVE-ITEM commit) decodes its two operand bytes (increment 29)
-        // but stays a precise boundary — its collect path needs the unported
-        // marker-direction `c.c:(I[I)V` — so it reaches `script_opcode_boundary`,
-        // proving a still-unported opcode panics precisely rather than being silently
-        // dropped (R10). (Sound 73, has-item 67, and the quest-marker 75 landed in
-        // increment 41-A; the LP-training pair 54/55 remain boundaries.)
+        // Opcode 54 (LP-training menu build) decodes its operands but stays a
+        // precise boundary — the training subsystem is unported — so it reaches
+        // `script_opcode_boundary`, proving a still-unported opcode panics precisely
+        // rather than being silently dropped (R10). (Sound 73, has-item 67, and the
+        // quest-marker 75 landed in increment 41-A; the container open 52 and the
+        // give-item 66 landed in batch 6 — G-25; 54/55 are the last opcode
+        // boundaries.)
         let mut g = Game::default();
         class_init_all(&mut g);
-        run_one_script(&mut g, &[66, 0, 0]); // decode n4/n5 → catch-all boundary(66)
+        run_one_script(&mut g, &[54, 0, 0, 0, 0, 0, 0, 0]); // decode → boundary(54)
     }
 
     /// A creature row (category 6) with 32 columns, initialized alive and unlinked.

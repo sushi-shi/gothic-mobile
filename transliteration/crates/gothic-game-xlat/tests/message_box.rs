@@ -153,7 +153,7 @@ fn ingame_world(jar: &Path) -> Game {
     alloc_camera_tile_buffer(&mut g);
     g.canvas.game_state = 6;
     g.shell.hud_overlay_active = false; // the c.d HUD-tail overlay path
-    g.canvas.quick_menu_open = false;
+    g.canvas.lockpick_open = false;
     g.canvas.in_message_box = false;
     g
 }

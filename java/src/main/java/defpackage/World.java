@@ -21,7 +21,15 @@ import java.io.IOException;
 public final class World {
 
     /** {@code a.e:I} — the door-facing override the next map's spawn consumes. */
-    public static int door_facing;
+    public static int door_facing = -1;
+
+    /**
+     * {@code a.d:I} — {@code departed_level}: the area-less ({@code
+     * player_state[11] == -1}) fallback slot for the door-consumed bitmask
+     * ({@code door_mask_read}/{@code door_mask_write}); the level-build reset
+     * zeroes it (the historical "departed level" name is a likely misnomer).
+     */
+    public static int departed_level;
 
     /**
      * {@code a.s:I} — the map id currently loading (behavioral name mirrored
@@ -30,25 +38,25 @@ public final class World {
     public static int loading_map;
 
     /** {@code a.a:Z} — whether the level build must (re)allocate the render grid. */
-    public static boolean rebuild_tiles;
+    public static boolean rebuild_tiles = true;
 
     /** {@code a.F:I} — the tile grid height. */
-    public static int tile_grid_height;
+    public static int tile_grid_height = -1;
 
     /** {@code a.r:I} — the tile grid width. */
-    public static int tile_grid_width;
+    public static int tile_grid_width = -1;
 
     /** {@code a.N:I} — the packed level-origin id; its high short picks the music zone. */
-    public static int level_origin_id;
+    public static int level_origin_id = 0;
 
     /** {@code a.b:[[I} — the level tile map. */
-    public static int[][] tile_map;
+    public static int[][] tile_map = null;
 
     /** {@code a.i:I} — the tile cell width (pixels). */
-    public static int tile_cell_width;
+    public static int tile_cell_width = 16;
 
     /** {@code a.p:I} — the tile cell height (pixels). */
-    public static int tile_cell_height;
+    public static int tile_cell_height = 16;
 
     /** {@code a.b:I} — {@code map_category}: the map-category selector the placement parsers consume. */
     public static int map_category;
@@ -116,11 +124,11 @@ public final class World {
         LevelLoadTask.PROGRESS_PERCENT = 77;
         GameCanvas.build_particles();
         LevelLoadTask.PROGRESS_PERCENT = 79;
-        GameCanvas.build_projectiles();
+        GameCanvas.init_quickslot_layout();
         LevelLoadTask.PROGRESS_PERCENT = 81;
         GameCanvas.build_spells();
         LevelLoadTask.PROGRESS_PERCENT = 84;
-        GameCanvas.build_scripts();
+        GameCanvas.init_target_plate_layout();
         LevelLoadTask.PROGRESS_PERCENT = 86;
         GameCanvas.compute_conversation_region();
         LevelLoadTask.PROGRESS_PERCENT = 88;
@@ -160,7 +168,7 @@ public final class World {
     }
 
     /** {@code a.d:[[I} — the master entity table ({@code entities[i]} is entity i). */
-    public static int[][] entities;
+    public static int[][] entities = null;
 
     /** {@code a.a:([I)Ljava/lang/String;} — {@code entity_display_name}. NOT YET RECOVERED. */
     public static String entity_display_name(int[] entity) {
@@ -524,14 +532,50 @@ public final class World {
         return -2;
     }
 
-    /** {@code a.d:()V} — cycle the menu-21 sub-slot back (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code a.d:()V} — {@code cycle_menu_slot_back}: step the container tab
+     * ({@code GameShell.container_tab}) back modulo 4; an empty landed slot
+     * recurses to the previous stocked tab (via {@code first_occupied_q_slot})
+     * or resets to 0 when the holder has nothing (retail resets to 0, not 3).
+     * The menu-21 LEFT tab handler.
+     */
     public static void cycle_menu_slot_back() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.d:()V");
+        int base = resolve_container_slot_base(GameCanvas.interaction_target_id, null);
+        --GameShell.container_tab;
+        if (GameShell.container_tab < 0) {
+            GameShell.container_tab = 3;
+        }
+        if ((short) ((GameCanvas.container_contents[base + GameShell.container_tab] & 0xFFFF0000)
+                        >> 16)
+                <= 0) {
+            if (first_occupied_q_slot() >= 0) {
+                cycle_menu_slot_back();
+            } else {
+                GameShell.container_tab = 0;
+            }
+        }
     }
 
-    /** {@code a.g:()V} — cycle the menu-21 sub-slot forward (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code a.g:()V} — {@code cycle_menu_slot_forward}: the RIGHT twin of
+     * {@code cycle_menu_slot_back} — step forward modulo 4 with the same
+     * empty-slot recursion.
+     */
     public static void cycle_menu_slot_forward() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.g:()V");
+        int base = resolve_container_slot_base(GameCanvas.interaction_target_id, null);
+        ++GameShell.container_tab;
+        if (GameShell.container_tab >= 4) {
+            GameShell.container_tab = 0;
+        }
+        if ((short) ((GameCanvas.container_contents[base + GameShell.container_tab] & 0xFFFF0000)
+                        >> 16)
+                <= 0) {
+            if (first_occupied_q_slot() >= 0) {
+                cycle_menu_slot_forward();
+            } else {
+                GameShell.container_tab = 0;
+            }
+        }
     }
 
     /** {@code a.a:(III)Z} — {@code try_load_map}: the generated-map load attempt. NOT YET RECOVERED. */
@@ -571,6 +615,95 @@ public final class World {
 
     /** {@code a.d:[I} (1-D) — {@code scratch_d}: the blocking-neighbour center scratch. */
     public static int[] scratch_d = new int[2];
+
+    /** {@code a.t:[I} — {@code scratch_t}: a shared geometry scratch (D6 locals in Rust). */
+    public static int[] scratch_t = new int[2];
+
+    /** {@code a.v:[I} — {@code scratch_v}. */
+    public static int[] scratch_v = new int[4];
+
+    /** {@code a.u:[I} — {@code scratch_u}. */
+    public static int[] scratch_u = new int[2];
+
+    /** {@code a.q:[I} — {@code scratch_q}. */
+    public static int[] scratch_q = new int[2];
+
+    /** {@code a.k:[I} — {@code scratch_k}. */
+    public static int[] scratch_k = new int[4];
+
+    /** {@code a.a:[I} — {@code scratch_a}. */
+    public static int[] scratch_a = new int[4];
+
+    /** {@code a.f:[I} — {@code scratch_f}. */
+    public static int[] scratch_f = new int[4];
+
+    /** {@code a.g:[I} — {@code scratch_g}. */
+    public static int[] scratch_g = new int[2];
+
+    /** {@code a.l:[I} — {@code scratch_l}. */
+    public static int[] scratch_l = new int[4];
+
+    /** {@code a.n:[I} — {@code scratch_n}. */
+    public static int[] scratch_n = new int[2];
+
+    /** {@code a.r:[I} (1-D) — {@code scratch_r}. */
+    public static int[] scratch_r = new int[4];
+
+    /** {@code a.c:[I} (1-D) — {@code scratch_c}. */
+    public static int[] scratch_c = new int[2];
+
+    /** {@code a.c:[[[I} — {@code model_page_cache}: the six-class model page cache. */
+    private static int[][][] model_page_cache = new int[6][][];
+
+    /**
+     * {@code a.c:[[I} — {@code model_page_counts}: the per-class page counts whose
+     * double sum sizes the composed-model page arenas (the arena allocator).
+     */
+    public static int[][] model_page_counts = {
+        {0, 0},
+        {0, 0},
+        {11, 15, 8},
+        {0, 0},
+        {0, 0},
+        {0, 0},
+        {0, 2},
+        {0, 0},
+        {10, 9, 13},
+        {0, 0},
+        {1, 6, 5, 6},
+        {0, 0},
+        {0, 0},
+        {0, 5},
+    };
+
+    /**
+     * {@code a.a:[B} — {@code autotile_variants}: the 6-stride autotile table keyed
+     * by tile class — four variant bytes, the neighbor-map row (offset 4), and the
+     * corner flag (offset 5).
+     */
+    public static byte[] autotile_variants = {
+        -1, -1, -1, -1, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 23, 23,
+        24, 1, 1, 0, 9, 10, 11, 23, 2, 0, 2, 2, 2, 2, 3, 0, 2, 2, 2, 2, 3, 0, 17, 15, 16, 2, 0,
+        1, 12, 12, 12, 12, 0, 1, 4, 2, 3, 0, 0, 1, 1, 1, 1, 1, 0, 1, 33, 31, 32, 33, 0, 1, 6, 6,
+        6, 6, 0, 1
+    };
+
+    /**
+     * {@code a.c:[[B} — {@code autotile_neighbor_map}: per autotile class a row of
+     * 16 neighbor-mask pairs (variant offset, source column).
+     */
+    public static byte[][] autotile_neighbor_map = {
+        {0, 3, 0, 3, 0, 3, 1, 2, 0, 3, 0, 3, 3, 2, 5, 1, 0, 3, 0, 2, 0, 3, 0, 1, 2, 2, 6, 1, 2, 1, 0, 0},
+        {0, 3, 0, 3, 0, 3, 1, 2, 0, 3, 0, 3, 3, 2, 0, 0, 0, 3, 0, 2, 0, 3, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0},
+        {0, 3, 0, 1, 0, 3, 0, 1, 2, 1, 0, 0, 2, 1, 0, 0, 0, 3, 0, 1, 0, 3, 0, 1, 2, 1, 0, 0, 2, 1, 0, 0},
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+    };
+
+    /**
+     * {@code a.b:[B} — {@code autotile_corner_map}: the mask-15 corner-pick table
+     * ({@code autotile_corner_map[mask ^ 15]}).
+     */
+    public static byte[] autotile_corner_map = {0, 3, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0};
 
     /** {@code a.a:([I[I)V} — {@code entity_project}: project a row into {@code [x, y, z]}. NOT YET RECOVERED. */
     public static void entity_project(int[] entity, int[] out) {
@@ -2151,22 +2284,40 @@ public final class World {
         throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:([III)V");
     }
 
-    /** {@code a.b:()I} — {@code door_mask_read}: the current area's door-consumed mask. */
+    /**
+     * {@code a.b:()I} — {@code door_mask_read}: the current area's door-consumed
+     * bitmask — {@code level_bitmask_n[player_state[11]]} for a real area, else
+     * the area-less fallback slot {@code departed_level} ({@code a.d:I}).
+     */
     public static int door_mask_read() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.b:()I");
+        return GameCanvas.player_state[11] == -1
+                ? departed_level
+                : GameCanvas.level_bitmask_n[GameCanvas.player_state[11]];
     }
 
-    /** {@code a.a:(I)V} — {@code door_mask_write}. */
+    /** {@code a.a:(I)V} — {@code door_mask_write}: the write side of {@code door_mask_read}. */
     public static void door_mask_write(int mask) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(I)V");
+        if (GameCanvas.player_state[11] == -1) {
+            departed_level = mask;
+        } else {
+            GameCanvas.level_bitmask_n[GameCanvas.player_state[11]] = mask;
+        }
     }
 
     /**
-     * {@code a.a:()I} — the first index 0..3 whose {@code c.Q[base + i]} high
-     * short is positive, else -1 (behavioral name, low confidence; consumed by
-     * the script opcode 52 menu open).
+     * {@code a.a:()I} — {@code first_occupied_q_slot}: the first of the
+     * interaction target's four {@code container_contents} slots whose HIGH
+     * short (the stacked count) is positive, else -1. Consumed by the script
+     * opcode 52 menu open and by the case-7 shop open (a live creature's
+     * container list starts on its first stocked tab).
      */
     public static int first_occupied_q_slot() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:()I");
+        int base = resolve_container_slot_base(GameCanvas.interaction_target_id, null);
+        for (int i = 0; i < 4; ++i) {
+            if ((short) ((GameCanvas.container_contents[base + i] & 0xFFFF0000) >> 16) > 0) {
+                return i;
+            }
+        }
+        return -1;
     }
 }

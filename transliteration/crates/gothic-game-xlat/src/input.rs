@@ -29,20 +29,6 @@ use gothic_jvm::{ishr, Clock};
 
 use crate::game::Game;
 
-/// A control-flow arm that reaches an unported subsystem (the world sim, a
-/// dialogue/quick-menu/inventory screen, or the pause lifecycle). Panics with a
-/// precise message if the menu-input path ever routes into it — none do for the
-/// top-level menu (`hud_overlay_active`, `current_menu_id <= 17`).
-macro_rules! input_boundary {
-    ($name:literal) => {
-        unimplemented!(concat!(
-            "boundary: ",
-            $name,
-            " — unported input arm (a later increment)"
-        ))
-    };
-}
-
 /// `c.keyPressed:(I)V` — device key down. Reconcile the prior edges (`A(); P();`),
 /// map the Nokia code to a logical button `0..18`, and — outside the boot/intro/
 /// map-load states — stamp `key_down_state[button] = 20` (fresh press) and
@@ -262,9 +248,9 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
     if !g.canvas.paused {
         if !g.canvas.in_message_box {
             if !g.canvas.in_conversation {
-                if !g.canvas.quick_menu_open || g.canvas.scripted_input_lock {
-                    if !g.canvas.info_overlay_open || g.canvas.scripted_input_lock {
-                        if !g.canvas.map_overlay_open || g.canvas.scripted_input_lock {
+                if !g.canvas.lockpick_open || g.canvas.scripted_input_lock {
+                    if !g.canvas.quickslot_assign_open || g.canvas.scripted_input_lock {
+                        if !g.canvas.quickslot_use_open || g.canvas.scripted_input_lock {
                             if !g.shell.hud_overlay_active {
                                 // World / no-menu arm: the gameplay controller.
                                 if !is_action(g, 50) {
@@ -272,23 +258,26 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
                                         // switch (I) — only state 6 (the in-world
                                         // tick) has a case; the rest fall through.
                                         if g.canvas.game_state == 6 {
-                                            world_case6_input(g);
+                                            world_case6_input(g, clock);
                                         }
                                     }
                                 } else {
-                                    input_boundary!("Y a(50) world quick-menu open");
+                                    // a(50): open the in-game menu 14 (batch 6).
+                                    g.shell.info_lines.clear(); // removeAllElements()
+                                    crate::shell_menu::set_menu_state(g, 14);
+                                    g.shell.hud_overlay_active = true;
                                 }
                             } else {
                                 menu_input_arm(g, clock);
                             }
                         } else {
-                            input_boundary!("Y map/quest overlay handler (ae)");
+                            quickslot_use_input(g, clock); // ae() (batch 6)
                         }
                     } else {
-                        input_boundary!("Y info/stats overlay handler (y())");
+                        quickslot_assign_input(g, clock); // y() (batch 6)
                     }
                 } else {
-                    input_boundary!("Y quick-item menu handler (B)");
+                    lockpick_input(g, clock); // B() (batch 6)
                 }
             } else {
                 conversation_input(g, clock); // U()
@@ -348,13 +337,86 @@ fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
     if g.shell.current_menu_id == 19 {
         inventory_input_arm(g, clock);
     } else if g.shell.current_menu_id == 21 {
-        input_boundary!("Y menu 21 (container/shop) nav");
+        // The CONTAINER/SHOP screen (batch 6): examine/take rows + the tab cycle.
+        if crate::shell_sound::test_context(g, 6) {
+            if is_action(g, 112) && g.shell.menu_selected_index >= 0 {
+                let entry_kind = (g.shell.menus[g.shell.current_menu_id as usize]
+                    [((g.shell.menu_selected_index * 4) + 3) as usize]
+                    & 0x7FFF) as i32; // menus[21][j*4+3] & Short.MAX_VALUE
+                g.shell.info_subject_item = Some(
+                    crate::world::entity_row(g, g.world.entities[entry_kind as usize]).clone(),
+                ); // HG.b = a.d[entry]
+                g.shell.shop_row_b = g.shell.menu_selected_index - 1; // HG.B = HG.j - 1
+                crate::shell_menu::menu_action(g, 27, clock);
+            }
+            if is_action(g, 113) && g.shell.menu_selected_index >= 0 {
+                let entry_kind = (g.shell.menus[g.shell.current_menu_id as usize]
+                    [((g.shell.menu_selected_index * 4) + 3) as usize]
+                    & 0x7FFF) as i32;
+                g.shell.info_subject_item = Some(
+                    crate::world::entity_row(g, g.world.entities[entry_kind as usize]).clone(),
+                );
+                g.shell.shop_row_b = g.shell.menu_selected_index - 1;
+                crate::shell_menu::menu_action(g, 19, clock);
+            }
+        }
+        if g.shell.screen_tabs_visible {
+            if is_action(g, 61) {
+                crate::world::cycle_menu_slot_back(g); // a.d()
+                g.shell.menu_selected_index = -1;
+                crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id);
+            }
+            if is_action(g, 62) {
+                crate::world::cycle_menu_slot_forward(g); // a.g()
+                g.shell.menu_selected_index = -1;
+                crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id);
+            }
+        }
     } else if g.shell.current_menu_id == 24 {
-        input_boundary!("Y menu 24 nav");
+        // The detail/confirm screen (batch 6): the 112 soft action backs out one
+        // screen (twice when the pop lands on the value-box screen 20).
+        if crate::shell_sound::test_context(g, 6) && is_action(g, 112) {
+            crate::shell_menu::menu_action(g, 6, clock);
+            if g.shell.current_menu_id == 20 {
+                crate::shell_menu::menu_action(g, 6, clock);
+            }
+        }
     } else if g.shell.current_menu_id == 23 {
-        input_boundary!("Y menu 23 (settings paging f28m) nav");
+        // The stats-page cycle (batch 6): LEFT/RIGHT page 0..3, rebuilding.
+        if is_action(g, 61) {
+            g.shell.stats_page -= 1;
+            if g.shell.stats_page < 0 {
+                g.shell.stats_page = 3;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
+        if is_action(g, 62) {
+            g.shell.stats_page += 1;
+            if g.shell.stats_page >= 4 {
+                g.shell.stats_page = 0;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
     } else if g.shell.current_menu_id == 25 {
-        input_boundary!("Y menu 25 (settings paging f37h) nav");
+        // The quest-tab cycle (batch 6): LEFT/RIGHT tab 1..2, rebuilding.
+        if is_action(g, 61) {
+            g.shell.quest_tab -= 1;
+            if g.shell.quest_tab < 1 {
+                g.shell.quest_tab = 2;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
+        if is_action(g, 62) {
+            g.shell.quest_tab += 1;
+            if g.shell.quest_tab >= 3 {
+                g.shell.quest_tab = 1;
+            }
+            let id = g.shell.current_menu_id;
+            crate::shell_menu::build_menu_strings(g, id);
+        }
     }
     // Activation / back (soft keys + fire). HG.E / HG.s are the per-menu action
     // overrides (menu_row3_f1 / menu_row2_f1, init -1 -> the default select/back).
@@ -484,6 +546,307 @@ fn resolve_selected_item(g: &mut Game) {
     // HG.b
 }
 
+/// `c.h:(I)V` — `open_lockpick` (batch 6; nee the placeholder
+/// interact_target_h): open the lockpick minigame on the door `entity_index` —
+/// count the inventory lockpicks (the category-2 stacks whose `def_r` col-6 is
+/// 20); none shows the 239 box; else latch the start count, the pattern
+/// length/bits, reset the progress, raise the modal, and build the caption.
+pub(crate) fn open_lockpick(g: &mut Game, entity_index: i32) {
+    g.canvas.lockpick_count = 0;
+    for slot in 0..g.canvas.inventory[2].len() {
+        let def = g.canvas.inventory[2][slot][4];
+        if def >= 0 && g.canvas.def_r[def as usize][6] == 20 {
+            g.canvas.lockpick_count += g.canvas.inventory[2][slot][6];
+        }
+    }
+    if g.canvas.lockpick_count <= 0 {
+        crate::canvas::show_message_box_localized(g, 239, 230, 101, 106);
+        return;
+    }
+    g.canvas.lockpick_start_count = g.canvas.lockpick_count;
+    let row8 = crate::world::entity_row(g, g.world.entities[entity_index as usize])[8];
+    g.canvas.lockpick_pattern_len = ((row8 >> 24) & 0xFF) as i8 as i32;
+    let row9 = crate::world::entity_row(g, g.world.entities[entity_index as usize])[9];
+    g.canvas.lockpick_pattern = ((((row9 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32) & 0xFFFF)
+        | (((entity_index as i16 as i32) << 16) & (0xFFFF0000u32 as i32));
+    g.canvas.lockpick_progress = 0;
+    g.canvas.lockpick_open = true; // j = true
+    g.canvas.lockpick_caption = Some(format!(" x {}", g.canvas.lockpick_count));
+}
+
+/// `c.c:()Z` — `lockpick_break_roll` (batch 6): whether the current pick
+/// BREAKS on a wrong step — threshold `100 - (short)(w[25] & 0xFFFF)`; breaks
+/// when it is non-negative and `random_below(100)` is at most it.
+pub(crate) fn lockpick_break_roll(g: &mut Game) -> bool {
+    let threshold = 100 - ((g.canvas.player_state[25] & 0xFFFF) as i16 as i32);
+    threshold >= 0 && crate::shell_random::random_below(g, 100) <= threshold
+}
+
+/// `c.M:()V` — `commit_lockpick_use` (batch 6): consume the used picks —
+/// `take_item((def & 0xFFFF) | 0x20000, used)` on the first category-2
+/// def-class-20 stack.
+pub(crate) fn commit_lockpick_use(g: &mut Game) {
+    let used = g.canvas.lockpick_start_count - g.canvas.lockpick_count;
+    for slot in 0..g.canvas.inventory[2].len() {
+        let def = g.canvas.inventory[2][slot][4];
+        if def >= 0 && g.canvas.def_r[def as usize][6] == 20 {
+            crate::canvas::take_item(g, ((def as i16 as i32) & 0xFFFF) | 0x20000, used);
+            return;
+        }
+    }
+}
+
+/// `c.B:()V` — `lockpick_input` (batch 6; nee the N-3 mislabel
+/// quick_menu_input): the LOCKPICK minigame input — 61/62 walk the pattern
+/// bits (a wrong step resets the progress and may break a pick with sound 32),
+/// 85 closes with the pick commit; completing the pattern opens the door
+/// (trigger 12, the type-5 hide + occupancy re-register, the door-mask bit,
+/// the anim-dirty mark, sound 9, the commit, the re-probe); running out of
+/// picks shows the 239 box and closes.
+pub(crate) fn lockpick_input(g: &mut Game, clock: &dyn Clock) {
+    if is_action(g, 61) {
+        if (g.canvas.lockpick_pattern & 1i32.wrapping_shl(g.canvas.lockpick_progress as u32)) != 0 {
+            g.canvas.lockpick_progress = 0;
+            if lockpick_break_roll(g) {
+                g.canvas.lockpick_count -= 1;
+                crate::shell_sound::request_sound(g, 32, clock);
+                g.canvas.lockpick_caption = Some(format!(" x {}", g.canvas.lockpick_count));
+            }
+        } else {
+            g.canvas.lockpick_progress += 1;
+        }
+    } else if is_action(g, 62) {
+        if (g.canvas.lockpick_pattern & 1i32.wrapping_shl(g.canvas.lockpick_progress as u32)) == 0 {
+            g.canvas.lockpick_progress = 0;
+            if lockpick_break_roll(g) {
+                g.canvas.lockpick_count -= 1;
+                crate::shell_sound::request_sound(g, 32, clock);
+                g.canvas.lockpick_caption = Some(format!(" x {}", g.canvas.lockpick_count));
+            }
+        } else {
+            g.canvas.lockpick_progress += 1;
+        }
+    } else if is_action(g, 85) {
+        g.canvas.lockpick_open = false; // j = false
+        commit_lockpick_use(g); // M()
+    }
+    if g.canvas.lockpick_progress >= g.canvas.lockpick_pattern_len {
+        let door = ((g.canvas.lockpick_pattern & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let er = g.world.entities[door as usize];
+        let row8 = crate::world::entity_row(g, er)[8];
+        let bit = ((row8 >> 8) & 0xFF) as i8 as i32;
+        let kind = (row8 & 0xFF) as i8 as i32;
+        let hi2 =
+            ((crate::world::entity_row(g, er)[2] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+        let _ = crate::canvas::dispatch_trigger(g, 12, 7, hi2, kind, 0, false, clock);
+        if kind == 5 {
+            crate::world::entity_row_mut(g, er)[3] |= 0x8000;
+            crate::world::register_in_occupancy_grid(g, er, true);
+            g.canvas.world_flag_n = true;
+        }
+        let mask = crate::world::door_mask_read(g) | 1i32.wrapping_shl(bit as u32);
+        crate::world::door_mask_write(g, mask);
+        crate::world::mark_entity_anim_dirty(g, er, false);
+        crate::shell_sound::request_sound(g, 9, clock);
+        g.canvas.lockpick_open = false;
+        commit_lockpick_use(g);
+        let p0 = g.canvas.player_state[0];
+        crate::world::probe_interaction(
+            g,
+            (p0 & 0xFFFF) as i16 as i32,
+            ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+        );
+    }
+    if g.canvas.lockpick_count <= 0 {
+        crate::canvas::show_message_box_localized(g, 239, 230, 101, 106);
+        commit_lockpick_use(g);
+        g.canvas.lockpick_open = false;
+    }
+}
+
+/// `c.d:(I)I` — `navigate_selection` (batch 6): the 2x4 quickslot-grid
+/// navigation — 61/62 step within the row (the 0/4 column guards), 55/60 jump
+/// between the rows, and the digit actions 101..108 pick a slot directly,
+/// setting [`crate::game::GameCanvas::quickslot_digit_pick`] (cleared on
+/// entry). Shared by both quickslot overlay handlers.
+#[allow(clippy::manual_range_contains)] // the Java-shaped row guards pair node for node
+pub(crate) fn navigate_selection(g: &mut Game, mut slot: i32) -> i32 {
+    g.canvas.quickslot_digit_pick = false; // z = false
+    if is_action(g, 61) && ((slot < 4 && slot > 0) || slot > 4) {
+        slot -= 1;
+    }
+    if is_action(g, 62) && (slot < 3 || (slot >= 4 && slot < 7)) {
+        slot += 1;
+    }
+    if is_action(g, 55) && slot >= 4 {
+        slot -= 4;
+    }
+    if is_action(g, 60) && slot < 4 {
+        slot += 4;
+    }
+    if is_action(g, 101) {
+        slot = 0;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 102) {
+        slot = 1;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 103) {
+        slot = 2;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 104) {
+        slot = 3;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 105) {
+        slot = 4;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 106) {
+        slot = 5;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 107) {
+        slot = 6;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    if is_action(g, 108) {
+        slot = 7;
+        g.canvas.quickslot_digit_pick = true;
+    }
+    slot
+}
+
+/// `c.d:()I` — `active_quickslot_category` (batch 6): the active quickslot's
+/// (`w[40]`) bound inventory category — -1 when the `w[39]` bound bit is
+/// clear, else the LOW short of `w[31 + slot]`.
+pub(crate) fn active_quickslot_category(g: &Game) -> i32 {
+    let slot = g.canvas.player_state[40];
+    if (g.canvas.player_state[39] & 1i32.wrapping_shl(slot as u32)) == 0 {
+        return -1;
+    }
+    (g.canvas.player_state[(31 + slot) as usize] & 0xFFFF) as i16 as i32
+}
+
+/// `c.c:()I` — `active_quickslot_index` (batch 6): the HIGH-short twin of
+/// [`active_quickslot_category`].
+pub(crate) fn active_quickslot_index(g: &Game) -> i32 {
+    let slot = g.canvas.player_state[40];
+    if (g.canvas.player_state[39] & 1i32.wrapping_shl(slot as u32)) == 0 {
+        return -1;
+    }
+    ((g.canvas.player_state[(31 + slot) as usize] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32
+}
+
+/// `c.y:()V` — `quickslot_assign_input` (batch 6; nee the N-3 mislabel
+/// info_overlay_input): the quickslot ASSIGN overlay — navigate the grid, bind
+/// the selected inventory item on fire/digit-pick (deduping the binding from
+/// the other seven slots), close on 95/85/assigned with the 19/21 list rebuild
+/// else back, then refresh the active slot + caption.
+pub(crate) fn quickslot_assign_input(g: &mut Game, clock: &dyn Clock) {
+    let slot = navigate_selection(g, g.canvas.player_state[40]);
+    let mut assigned = false;
+    if is_action(g, 65) || g.canvas.quickslot_digit_pick {
+        let binding = ((g.shell.inventory_category as i16 as i32) & 0xFFFF)
+            | (((g.shell.selected_item_ref as i16 as i32) << 16) & (0xFFFF0000u32 as i32));
+        g.canvas.player_state[(31 + slot) as usize] = binding;
+        g.canvas.player_state[39] |= 1i32.wrapping_shl(slot as u32);
+        for other in 0..8i32 {
+            if other != slot && binding == g.canvas.player_state[(31 + other) as usize] {
+                g.canvas.player_state[(31 + other) as usize] = -1;
+                g.canvas.player_state[39] &= !(1i32.wrapping_shl(other as u32));
+            }
+        }
+        assigned = true;
+    }
+    if is_action(g, 95) || is_action(g, 85) || assigned {
+        g.canvas.quickslot_assign_open = false; // r = false
+        crate::canvas::reset_key_release_state(g); // A()
+        if g.shell.current_menu_id == 19 || g.shell.current_menu_id == 21 {
+            crate::shell_menu::build_menu_strings(g, g.shell.current_menu_id);
+        } else {
+            crate::shell_menu::menu_back(g); // HG.n()
+        }
+        g.shell.hud_overlay_active = true; // HG.l = true
+    }
+    g.canvas.player_state[40] = slot;
+    crate::canvas::build_quickslot_name(g); // f()
+    let _ = clock; // the Java handler reads no clock; kept for the modal-arm signature
+}
+
+/// `c.ae:()V` — `quickslot_use_input` (batch 6; nee the N-3 mislabel
+/// map_overlay_input): the quickslot USE overlay — 95/85 closes; fire (65)
+/// closes and USES the active slot BEFORE the nav; then the nav + caption
+/// refresh; a digit pick closes and uses the NEWLY navigated slot.
+pub(crate) fn quickslot_use_input(g: &mut Game, clock: &dyn Clock) {
+    let slot = g.canvas.player_state[40];
+    if is_action(g, 95) || is_action(g, 85) {
+        g.canvas.quickslot_use_open = false; // h = false
+        crate::canvas::reset_key_release_state(g);
+    }
+    if is_action(g, 65) {
+        g.canvas.quickslot_use_open = false;
+        let (cat, idx) = (active_quickslot_category(g), active_quickslot_index(g));
+        crate::canvas::use_inventory_item(g, cat, idx, clock); // d(d(), c())
+        crate::canvas::reset_key_release_state(g);
+    }
+    g.canvas.player_state[40] = navigate_selection(g, slot);
+    crate::canvas::build_quickslot_name(g); // f()
+    if g.canvas.quickslot_digit_pick {
+        g.canvas.quickslot_use_open = false;
+        let (cat, idx) = (active_quickslot_category(g), active_quickslot_index(g));
+        crate::canvas::use_inventory_item(g, cat, idx, clock);
+        crate::canvas::reset_key_release_state(g);
+    }
+}
+
+/// The shared movement-intent mapping + the a(95) overlay open — the bytecode
+/// duplicates this block in both the no-fire and fire arms of the case-6
+/// controller; the Rust shares one fn (a recorded structural split).
+fn move_intent_mapping(g: &mut Game) {
+    // The MOVEMENT-INTENT mapping: each action edge sets its intent flag(s).
+    if is_action(g, 35) {
+        g.canvas.move_intent_walk = true;
+    }
+    if is_action(g, 15) {
+        g.canvas.move_intent_up = true;
+    }
+    if is_action(g, 20) {
+        g.canvas.move_intent_down = true;
+    }
+    if is_action(g, 25) {
+        g.canvas.move_intent_left = true;
+    }
+    if is_action(g, 30) {
+        g.canvas.move_intent_right = true;
+    }
+    if is_action(g, 33) {
+        g.canvas.move_intent_left = true;
+        g.canvas.move_intent_up = true;
+    }
+    if is_action(g, 34) {
+        g.canvas.move_intent_left = true;
+        g.canvas.move_intent_down = true;
+    }
+    if is_action(g, 31) {
+        g.canvas.move_intent_right = true;
+        g.canvas.move_intent_up = true;
+    }
+    if is_action(g, 32) {
+        g.canvas.move_intent_right = true;
+        g.canvas.move_intent_down = true;
+    }
+    if is_action(g, 100) {
+        g.canvas.move_intent_action = true;
+    }
+    if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
+        g.canvas.quickslot_use_open = true;
+        crate::canvas::build_quickslot_name(g); // c.f() (batch 6)
+    }
+}
+
 /// The world case-6 arm of `process_input_actions` (`c.Y`, jadx lines
 /// 18397–18630): the in-game per-tick controller. **This increment ports the
 /// movement-intent mapping** — the `!a(65)` (no-fire) arm that folds the
@@ -494,62 +857,248 @@ fn resolve_selected_item(g: &mut Game) {
 /// the `f148b` interaction switch) arms reach the unported `c` sim / menu action
 /// dispatch and stay precise boundaries (D26); none are on the movement path
 /// (a movement key leaves `a(45)`/`a(65)` inactive).
-fn world_case6_input(g: &mut Game) {
+fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
     if is_action(g, 45) {
-        // Menu / inventory open (soft-menu key). Both sub-arms reach the unported
-        // level-load thread / menu-action dispatch.
+        // Menu / map open (soft-menu key), batch 6: the quest-marker teleport
+        // (trigger 10, the configured load task run synchronously — the D6
+        // thread collapse) or the in-game menu 18.
         if g.canvas.hud_action_id >= 0 {
-            input_boundary!("Y case6 a(45): resume level-load thread (Q teleport)");
+            let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
+            let (mx, sx, sy) = (
+                g.canvas.hud_action_id,
+                g.canvas.quest_marker_spawn_x,
+                g.canvas.quest_marker_spawn_y,
+            );
+            crate::level_load_task::configure_map_load(g, mx, sx, sy, false);
+            crate::level_load_task::run(g, clock); // new Thread(load_task).start()
         } else if (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
-            input_boundary!("Y case6 a(45): open in-game menu (m27g(18))");
+            g.shell.info_lines.clear(); // removeAllElements()
+            crate::shell_menu::set_menu_state(g, 18);
+            g.shell.hud_overlay_active = true;
         }
     } else if !is_action(g, 65) {
-        // The MOVEMENT-INTENT mapping: each action edge sets its intent flag(s).
-        if is_action(g, 35) {
-            g.canvas.move_intent_walk = true;
-        }
-        if is_action(g, 15) {
-            g.canvas.move_intent_up = true;
-        }
-        if is_action(g, 20) {
-            g.canvas.move_intent_down = true;
-        }
-        if is_action(g, 25) {
-            g.canvas.move_intent_left = true;
-        }
-        if is_action(g, 30) {
-            g.canvas.move_intent_right = true;
-        }
-        if is_action(g, 33) {
-            g.canvas.move_intent_left = true;
-            g.canvas.move_intent_up = true;
-        }
-        if is_action(g, 34) {
-            g.canvas.move_intent_left = true;
-            g.canvas.move_intent_down = true;
-        }
-        if is_action(g, 31) {
-            g.canvas.move_intent_right = true;
-            g.canvas.move_intent_up = true;
-        }
-        if is_action(g, 32) {
-            g.canvas.move_intent_right = true;
-            g.canvas.move_intent_down = true;
-        }
-        if is_action(g, 100) {
-            g.canvas.move_intent_action = true;
-        }
-        if is_action(g, 95) && (g.canvas.player_state[12] & 0xFFFF) as i16 as i32 > 0 {
-            g.canvas.map_overlay_open = true;
-            input_boundary!("Y case6 a(95): open map/quest overlay (c.f())");
-        }
+        move_intent_mapping(g);
     } else if g.canvas.hud_action_id >= 0 {
-        input_boundary!("Y case6 a(65) fire: resume level-load thread (Q teleport)");
+        // The a(65)-fire teleport twin of the a(45) arm (batch 6).
+        let _ = crate::canvas::dispatch_trigger(g, 10, 0, 0, 0, 0, true, clock);
+        let (mx, sx, sy) = (
+            g.canvas.hud_action_id,
+            g.canvas.quest_marker_spawn_x,
+            g.canvas.quest_marker_spawn_y,
+        );
+        crate::level_load_task::configure_map_load(g, mx, sx, sy, false);
+        crate::level_load_task::run(g, clock); // new Thread(load_task).start()
     } else {
-        // a(65) fire with no teleport pending: the use/interact arm — the `f148b`
-        // interaction switch (combat / pickup / dialogue / container) reaches deep
-        // `c` sim; then (unconditionally) the movement mapping repeats. All deep.
-        input_boundary!("Y case6 a(65) fire: use/interact (f148b switch) + move mapping");
+        // a(65) fire (batch 6): the interaction switch over the probe result
+        // (`f148b` = pick_object_kind), then the movement mapping repeats
+        // (the bytecode duplicates the block; the Rust shares move_intent_mapping).
+        if g.canvas.pick_object_kind >= 0 && g.canvas.combat_target == -1 {
+            match g.canvas.pick_object_kind {
+                0 => {
+                    // PICK UP, then re-probe under the player.
+                    let idx = g.canvas.interaction_target_id;
+                    let _ = crate::canvas::pick_up_object(g, idx, clock);
+                    g.canvas.pick_object_kind = -1;
+                    g.canvas.interaction_target_id = -1;
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::probe_interaction(
+                        g,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                }
+                1 => {
+                    // TALK: face the NPC toward the player, run its type-9
+                    // trigger, else open its stock line (the def-13 class picks
+                    // the line pool + speaker; the def-0 149 guard overrides).
+                    let ti = g.canvas.interaction_target_id as usize;
+                    let npc = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                        & (0xFFFF0000u32 as i32))
+                        >> 16) as i16 as i32;
+                    let p0 = g.canvas.player_state[0];
+                    let px = (p0 & 0xFFFF) as i16 as i32;
+                    let py = ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                    let n0 = g.canvas.npc_entities[npc as usize][0];
+                    let nx = (n0 & 0xFFFF) as i16 as i32;
+                    let ny = ((n0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+                    let face = if py > ny {
+                        2
+                    } else if py < ny {
+                        0
+                    } else if px < nx {
+                        3
+                    } else {
+                        1
+                    };
+                    g.canvas.npc_entities[npc as usize][27] &= 0xFFFF0000u32 as i32;
+                    g.canvas.npc_entities[npc as usize][27] |= face;
+                    if !crate::canvas::dispatch_trigger(g, 9, npc, 0, 0, 0, false, clock) {
+                        let target = crate::world::entity_row(g, g.world.entities[ti]).clone();
+                        let def_flags = crate::world::entity_descriptor(g, &target)
+                            .expect("talk: the target has a descriptor")[13];
+                        let mut line = 0i32;
+                        let mut speaker = 114i32;
+                        g.canvas.conversation_name_id = -1;
+                        if (def_flags & 8) != 0 {
+                            line = crate::shell_random::random_in_range(g, 114, 116);
+                            speaker = 125;
+                        } else if (def_flags & 4) != 0 {
+                            line = crate::shell_random::random_in_range(g, 111, 113);
+                            speaker = 114;
+                        } else if (def_flags & 2) != 0 {
+                            line = crate::shell_random::random_in_range(g, 108, 110);
+                            speaker = 116;
+                        } else if (def_flags & 1) != 0 {
+                            line = crate::shell_random::random_in_range(g, 104, 107);
+                            speaker = 116;
+                        }
+                        let npc_row = g.canvas.npc_entities[npc as usize].clone();
+                        if crate::world::entity_descriptor(g, &npc_row)
+                            .expect("talk: the npc has a descriptor")[0]
+                            == 149
+                        {
+                            speaker = 123;
+                        }
+                        g.canvas.dialogue_from_world_e = true; // e = true
+                        crate::canvas::start_conversation(g, speaker, line, None, clock);
+                    }
+                }
+                3..=6 => {
+                    // DOOR/LOCK: the key-item try, the lockpick minigame, or the
+                    // plain open — then re-probe.
+                    let ti = g.canvas.interaction_target_id as usize;
+                    let mut mask = crate::world::door_mask_read(g);
+                    let door8 = crate::world::entity_row(g, g.world.entities[ti])[8];
+                    let bit = ((door8 >> 8) & 0xFF) as i8 as i32;
+                    if (mask & (1i32 << bit)) == 0 {
+                        let key_item = ((door8 >> 16) & 0xFF) as i8 as i32;
+                        let mut pick_item = ((door8 >> 24) & 0xFF) as i8 as i32;
+                        if (mask & (1i32 << (bit + 1))) != 0 {
+                            if key_item > 0 {
+                                let inv_len = g.canvas.inventory[5].len();
+                                for i in 0..inv_len {
+                                    let slot_ref = g.canvas.inventory[5][i][4];
+                                    if slot_ref < 0
+                                        || g.canvas.def_c[slot_ref as usize][4] != key_item
+                                    {
+                                        continue;
+                                    }
+                                    mask |= 1i32 << bit;
+                                    let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])
+                                        [2]
+                                        & (0xFFFF0000u32 as i32))
+                                        >> 16) as i16
+                                        as i32;
+                                    let kind = (crate::world::entity_row(g, g.world.entities[ti])
+                                        [8]
+                                        & 0xFF) as i8
+                                        as i32;
+                                    let _ = crate::canvas::dispatch_trigger(
+                                        g, 12, 7, hi2, kind, 0, false, clock,
+                                    );
+                                    crate::world::mark_entity_anim_dirty(
+                                        g,
+                                        g.world.entities[ti],
+                                        false,
+                                    );
+                                    if kind == 5 {
+                                        crate::world::entity_row_mut(g, g.world.entities[ti])[3] |=
+                                            0x8000;
+                                        crate::world::register_in_occupancy_grid(
+                                            g,
+                                            g.world.entities[ti],
+                                            true,
+                                        );
+                                        g.canvas.world_flag_n = true;
+                                    }
+                                    crate::shell_sound::request_sound(g, 9, clock);
+                                    pick_item = 0;
+                                    crate::world::door_mask_write(g, mask);
+                                    break;
+                                }
+                                if (mask & (1i32 << bit)) == 0 {
+                                    crate::shell_sound::request_sound(g, 31, clock);
+                                    let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])
+                                        [2]
+                                        & (0xFFFF0000u32 as i32))
+                                        >> 16) as i16
+                                        as i32;
+                                    let _ = crate::canvas::dispatch_trigger(
+                                        g, 12, 7, hi2, 1, 0, false, clock,
+                                    );
+                                }
+                            }
+                            if pick_item > 0 {
+                                open_lockpick(g, g.canvas.interaction_target_id); // h(ai)
+                                if g.canvas.lockpick_start_count == 0 {
+                                    crate::shell_sound::request_sound(g, 31, clock);
+                                }
+                            }
+                        } else if key_item > 0 || pick_item > 0 {
+                            mask |= 1i32 << (bit + 1);
+                            let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                                & (0xFFFF0000u32 as i32))
+                                >> 16) as i16 as i32;
+                            let _ =
+                                crate::canvas::dispatch_trigger(g, 12, 7, hi2, 1, 0, false, clock);
+                            crate::shell_sound::request_sound(g, 31, clock);
+                        } else {
+                            mask |= 1i32 << bit;
+                            let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                                & (0xFFFF0000u32 as i32))
+                                >> 16) as i16 as i32;
+                            let kind = (crate::world::entity_row(g, g.world.entities[ti])[8] & 0xFF)
+                                as i8 as i32;
+                            let _ = crate::canvas::dispatch_trigger(
+                                g, 12, 7, hi2, kind, 0, false, clock,
+                            );
+                            crate::world::mark_entity_anim_dirty(g, g.world.entities[ti], false);
+                            if kind == 5 {
+                                crate::world::entity_row_mut(g, g.world.entities[ti])[3] |= 0x8000;
+                                crate::world::register_in_occupancy_grid(
+                                    g,
+                                    g.world.entities[ti],
+                                    true,
+                                );
+                                g.canvas.world_flag_n = true;
+                            }
+                            crate::shell_sound::request_sound(g, 9, clock);
+                        }
+                    }
+                    crate::world::door_mask_write(g, mask);
+                    let p0 = g.canvas.player_state[0];
+                    crate::world::probe_interaction(
+                        g,
+                        (p0 & 0xFFFF) as i16 as i32,
+                        ((p0 & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32,
+                    );
+                }
+                7 => {
+                    // SHOP/TRADE: the type-12/8 trigger override, else open the
+                    // menu-21 container list on the first stocked tab.
+                    let ti = g.canvas.interaction_target_id as usize;
+                    let hi2 = ((crate::world::entity_row(g, g.world.entities[ti])[2]
+                        & (0xFFFF0000u32 as i32))
+                        >> 16) as i16 as i32;
+                    if !crate::canvas::dispatch_trigger(g, 12, 7, hi2, 8, 0, false, clock) {
+                        let target = crate::world::entity_row(g, g.world.entities[ti]).clone();
+                        g.shell.container_tab = if (target[3] & 0x20) != 0 && (target[13] & 2) == 0
+                        {
+                            crate::world::first_occupied_q_slot(g)
+                        } else {
+                            0
+                        };
+                        g.shell.info_lines.clear();
+                        crate::shell_menu::set_menu_state(g, 21);
+                        g.shell.hud_overlay_active = true;
+                    }
+                }
+                _ => {}
+            }
+            crate::canvas::reset_key_release_state(g); // A()
+            clear_action_state(g); // the action-state fold
+        }
+        move_intent_mapping(g); // the repeated movement block
     }
 }
 
@@ -1056,6 +1605,90 @@ mod tests {
             g.canvas.in_message_box,
             "a no-action soft key must leave the box open"
         );
+    }
+
+    /// A synthetic locked door + two lockpicks: the ported minigame walks the
+    /// pattern to completion and opens the door over the one owners.
+    fn lockpick_world() -> Game {
+        use crate::game::{EntityRef, EntitySource};
+        let mut g = fresh();
+        crate::canvas::alloc_core_arrays(&mut g);
+        // Two lockpicks: def_r[3] col-6 = 20 (the lockpick def class).
+        g.canvas.def_r = vec![vec![0i32; 8]; 4];
+        g.canvas.def_r[3][6] = 20;
+        g.canvas.inventory[2][0][4] = 3;
+        g.canvas.inventory[2][0][3] = 0x100;
+        g.canvas.inventory[2][0][6] = 2;
+        // The locked door: kind 3, mask bit 2, pick difficulty 3 (col 8);
+        // pattern bits 0b101 (col 9 HIGH: pins 0/2 step RIGHT, pin 1 LEFT).
+        let mut door = vec![0i32; 32];
+        door[8] = (3 << 24) | (2 << 8) | 3;
+        door[9] = 0b101 << 16;
+        door[2] = 5 << 16; // the master id the trigger dispatch reads
+        g.canvas.placement_category_0 = vec![door];
+        g.world.entities.push(EntityRef {
+            src: EntitySource::Cat0,
+            row: 0,
+        });
+        // The world the completion tail touches: area 0's door mask + the probe.
+        g.canvas.player_state[11] = 0;
+        g.canvas.level_bitmask_n = vec![0];
+        g.canvas.player_state[0] = (2 & 0xFFFF) | (2 << 16);
+        g.world.dim0 = 5;
+        g.world.dim1 = 5;
+        g.world.entity_spatial_grid = vec![vec![-1; 5]; 5];
+        g.canvas.trigger_table = vec![vec![0i32; 7]]; // the c.t guard
+        g.canvas.player_state[25] = 200; // skill: threshold < 0 -> a pick never breaks
+        g
+    }
+
+    fn step(g: &mut Game, action: i32, clock: &gothic_jvm::VirtualClock) {
+        let row = action_row_index(g, action);
+        assert!(row >= 0, "action {action} unmapped");
+        g.canvas.action_state[row as usize] = 5;
+        lockpick_input(g, clock);
+        g.canvas.action_state[row as usize] = 0;
+    }
+
+    #[test]
+    fn lockpick_pattern_walk_opens_the_door_over_the_one_owners() {
+        let mut g = lockpick_world();
+        let clock = gothic_jvm::VirtualClock::new(0);
+        open_lockpick(&mut g, 0);
+        assert!(g.canvas.lockpick_open, "the modal did not open");
+        assert_eq!(g.canvas.lockpick_count, 2);
+        assert_eq!(g.canvas.lockpick_pattern_len, 3);
+        assert_eq!(g.canvas.lockpick_caption.as_deref(), Some(" x 2"));
+
+        // Pattern 0b101: pin 0 RIGHT (62), pin 1 LEFT (61), pin 2 RIGHT (62).
+        step(&mut g, 62, &clock);
+        assert_eq!(g.canvas.lockpick_progress, 1);
+        step(&mut g, 61, &clock);
+        assert_eq!(g.canvas.lockpick_progress, 2);
+        step(&mut g, 62, &clock); // completes: the door opens
+
+        assert!(!g.canvas.lockpick_open, "the modal did not close");
+        assert_ne!(
+            g.canvas.level_bitmask_n[0] & (1 << 2),
+            0,
+            "the door-consumed mask bit did not set"
+        );
+        assert_eq!(
+            g.canvas.inventory[2][0][6], 2,
+            "a clean open must not consume picks"
+        );
+    }
+
+    #[test]
+    fn lockpick_wrong_step_burns_a_pick_when_the_roll_breaks() {
+        let mut g = lockpick_world();
+        let clock = gothic_jvm::VirtualClock::new(0);
+        g.canvas.player_state[25] = 0; // threshold 100 -> the roll always breaks
+        open_lockpick(&mut g, 0);
+        step(&mut g, 61, &clock); // pin 0 wants RIGHT: wrong -> reset + break
+        assert_eq!(g.canvas.lockpick_progress, 0, "the wrong step must reset");
+        assert_eq!(g.canvas.lockpick_count, 1, "the broken pick must burn");
+        assert_eq!(g.canvas.lockpick_caption.as_deref(), Some(" x 1"));
     }
 
     #[test]

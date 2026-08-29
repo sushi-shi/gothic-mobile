@@ -369,6 +369,227 @@ pub fn paint_detail_lines(g: &mut Game, gfx: Option<&mut Graphics>, i2: i32) -> 
     b2.wrapping_mul(size).wrapping_add(5).wrapping_add(10)
 }
 
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;I)I` —
+/// `paint_list_block` (row type 50): draw (or measure) a wrapped-line block at
+/// running-y `i2`. Height = the font-2 line height x the line count; the draw
+/// half centers each visible line (`aC >> 1`, anchor 17) in palette color 26 with
+/// the font-2 pen offsets, band-clipped to the menu rectangle.
+pub fn paint_list_block(
+    g: &mut Game,
+    gfx: Option<&mut Graphics>,
+    lines: &[Option<String>],
+    i2: i32,
+) -> i32 {
+    let b2 = (ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32;
+    let len = lines.len() as i32;
+    if let Some(gfx) = gfx {
+        let mut i3 = i2;
+        let i4 = ishr(g.canvas.screen_width, 1); // aC >> 1
+        gfx.set_color(pal(g, 26));
+        if let Some(Some(font)) = g.canvas.fonts.get(2) {
+            gfx.set_font(*font);
+        }
+        let a_ = g.shell.menu_layout_y;
+        let f34f = g.shell.menu_layout_h;
+        let dx = (g.canvas.font_metrics[2] & 255) as i8 as i32;
+        let dy = (ishr(g.canvas.font_metrics[2], 8) & 255) as i8 as i32;
+        for line in lines {
+            if i3 >= a_ && i3.wrapping_add(b2) <= a_.wrapping_add(f34f) {
+                if let Some(line) = line {
+                    gfx.draw_string(line, i4.wrapping_add(dx), i3.wrapping_add(dy), 17);
+                }
+            }
+            i3 = i3.wrapping_add(b2);
+        }
+    }
+    b2.wrapping_mul(len)
+}
+
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;[Ljava/lang/String;III)I` —
+/// `paint_scroll_list_block` (row types 103/104): the left-aligned wrapped block.
+/// Height = the font-2 line height x the line count, plus the row's `i4` pad
+/// (+5 more on a menu id above 17, which also indents the draw). `i3` picks the
+/// palette color (<= 0 falls to 5).
+pub fn paint_scroll_list_block(
+    g: &mut Game,
+    gfx: Option<&mut Graphics>,
+    lines: &[Option<String>],
+    i2: i32,
+    i3: i32,
+    i4: i32,
+) -> i32 {
+    let b2 = (ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32;
+    let length = b2.wrapping_mul(lines.len() as i32);
+    if let Some(gfx) = gfx {
+        let mut i6 = i2;
+        let i7 = g.shell.menu_layout_x; // F
+        let i5;
+        if g.shell.current_menu_id > 17 {
+            i6 = i6.wrapping_add(5);
+            i5 = i7.wrapping_add(8);
+        } else {
+            i5 = i7.wrapping_add(3);
+        }
+        if i3 <= 0 {
+            gfx.set_color(pal(g, 5));
+        } else {
+            gfx.set_color(pal(g, i3));
+        }
+        if let Some(Some(font)) = g.canvas.fonts.get(2) {
+            gfx.set_font(*font);
+        }
+        let a_ = g.shell.menu_layout_y;
+        let f34f = g.shell.menu_layout_h;
+        let dx = (g.canvas.font_metrics[2] & 255) as i8 as i32;
+        let dy = (ishr(g.canvas.font_metrics[2], 8) & 255) as i8 as i32;
+        for line in lines {
+            if i6 >= a_ && i6.wrapping_add(b2) <= a_.wrapping_add(f34f) {
+                if let Some(line) = line {
+                    gfx.draw_string(line, i5.wrapping_add(dx), i6.wrapping_add(dy), 20);
+                }
+            }
+            i6 = i6.wrapping_add(b2);
+        }
+    }
+    if g.shell.current_menu_id > 17 {
+        length.wrapping_add(i4).wrapping_add(5)
+    } else {
+        length.wrapping_add(i4)
+    }
+}
+
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IZI)I` —
+/// `paint_radio_row` (row type 102): the settings/context row — the
+/// label in a scroll region indented past the toggle sprite, the highlight bar
+/// and auto-scroll when selected, and the sprite-156 toggle drawn from
+/// `menu_context_flags[i3]`.
+///
+/// Height = the font-2 line height + 5.
+pub fn paint_radio_row(
+    g: &mut Game,
+    gfx: Option<&mut Graphics>,
+    s: Option<&str>,
+    i2: i32,
+    z2: bool,
+    i3: i32,
+) -> i32 {
+    let b2 = (ishr(g.canvas.font_metrics[2], 16) & 255) as i8 as i32;
+    let i4 = b2.wrapping_add(5);
+    if let (Some(gfx), Some(str)) = (gfx, s) {
+        let i5 = sm(g, 1717, 1721); // f175b[1717] / f175b[1721]
+        let f = g.shell.menu_layout_x;
+        let n = g.shell.menu_layout_w;
+        let i6 = 5i32.wrapping_add(f);
+        let i7 = ishr(i4, 1).wrapping_sub(1);
+        let i8 = i5.wrapping_add(10);
+        if z2 {
+            gfx.set_color(pal(g, 10));
+            gfx.fill_rect(f, i2, n, b2.wrapping_add(2));
+            gfx.set_color(pal(g, 5));
+            crate::canvas::set_scroll_region_bounds(
+                g,
+                1,
+                f.wrapping_add(i8),
+                i2,
+                n.wrapping_sub(i8),
+                b2,
+                281,
+            );
+            crate::text::draw_text_line(g, gfx, str, 1, 2);
+            scroll_to_selected(g, i2, i4, g.shell.menu_selected_index);
+        } else if i2 > -i4 && i2 <= g.canvas.screen_height {
+            gfx.set_color(pal(g, 5));
+            crate::canvas::set_scroll_region_bounds(
+                g,
+                0,
+                f.wrapping_add(i8),
+                i2,
+                n.wrapping_sub(i8),
+                b2,
+                281,
+            );
+            crate::text::draw_text_line(g, gfx, str, 0, 2);
+        }
+        if i2 > -i4 && i2 <= g.canvas.screen_height {
+            let a_ = g.shell.menu_layout_y;
+            let f34f = g.shell.menu_layout_h;
+            gfx.set_clip(f, a_, n, f34f);
+            let frame = g
+                .shell
+                .menu_context_flags
+                .as_ref()
+                .and_then(|v| v.get(i3 as usize).copied())
+                .unwrap_or(0) as i32; // f47a[i3]
+            draw_sprite_frame(g, gfx, i6, i2.wrapping_add(i7), 156, frame);
+        }
+    }
+    i4
+}
+
+/// `HG.a:(Ljavax/microedition/lcdui/Graphics;Ljava/lang/String;IIZ)I` —
+/// `paint_shortcut_row` (row type 109, the quest rows): the boxed icon+label
+/// row — sprite-150 frame `i2` on the left, the label in a scroll region, the
+/// selected row filled with palette 10 and marker-scrolled, the idle row with 9.
+/// Height = the font-1 line height + 5.
+pub fn paint_shortcut_row(
+    g: &mut Game,
+    gfx: Option<&mut Graphics>,
+    s: Option<&str>,
+    i2: i32,
+    i3: i32,
+    z2: bool,
+) -> i32 {
+    let b2 = (ishr(g.canvas.font_metrics[1], 16) & 255) as i8 as i32;
+    let i4 = b2.wrapping_add(5);
+    if let (Some(gfx), Some(str)) = (gfx, s) {
+        let f = g.shell.menu_layout_x;
+        let n = g.shell.menu_layout_w;
+        let a_ = g.shell.menu_layout_y;
+        let f34f = g.shell.menu_layout_h;
+        gfx.set_clip(f, a_.wrapping_add(1), n, f34f.wrapping_sub(2));
+        let i5 = sm(g, 1650, 1655);
+        let i6 = ishr(b2.wrapping_add(5).wrapping_sub(sm(g, 1651, 1656)), 1).wrapping_add(1);
+        if let Some(Some(font)) = g.canvas.fonts.get(1) {
+            gfx.set_font(*font);
+        }
+        if z2 {
+            gfx.set_color(pal(g, 10));
+            gfx.fill_rect(f, i3, n, b2.wrapping_add(5));
+            gfx.set_color(pal(g, 5));
+            gfx.draw_rect(f, i3, n.wrapping_sub(1), b2.wrapping_add(5));
+            draw_sprite_frame(g, gfx, f.wrapping_add(3), i3.wrapping_add(i6), 150, i2);
+            crate::canvas::set_scroll_region_bounds(
+                g,
+                1,
+                f.wrapping_add(2).wrapping_add(i5).wrapping_add(5),
+                i3.wrapping_add(1),
+                n.wrapping_sub(i5).wrapping_sub(5).wrapping_sub(6),
+                b2.wrapping_add(5),
+                409,
+            );
+            crate::text::draw_text_line(g, gfx, str, 1, 1);
+            scroll_to_selected(g, i3, i4, g.shell.menu_selected_index);
+        } else if i3 > -i4 && i3 <= g.canvas.screen_height {
+            gfx.set_color(pal(g, 9));
+            gfx.fill_rect(f, i3, n, b2.wrapping_add(5));
+            gfx.set_color(pal(g, 5));
+            gfx.draw_rect(f, i3, n.wrapping_sub(1), b2.wrapping_add(5));
+            draw_sprite_frame(g, gfx, f.wrapping_add(3), i3.wrapping_add(i6), 150, i2);
+            crate::canvas::set_scroll_region_bounds(
+                g,
+                0,
+                f.wrapping_add(2).wrapping_add(i5).wrapping_add(5),
+                i3.wrapping_add(1),
+                n.wrapping_sub(i5).wrapping_sub(5).wrapping_sub(6),
+                b2.wrapping_add(5),
+                281,
+            );
+            crate::text::draw_text_line(g, gfx, str, 0, 1);
+        }
+    }
+    i4
+}
+
 /// `HG.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_menu_background`. Fill
 /// the screen (`color_palette[8]`), draw the layered frame rectangles, and blit
 /// the corner/title/divider sprites. The main-menu branch (`current_menu_id == 0`)
@@ -549,6 +770,11 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
     g.shell.paint_scroll_marker_row = -1; // D = -1
     let f45p = g.shell.menu_row_count;
     let mut i5 = 0i32;
+    // The three per-row cursors (Java i2/i3/z2): the list-content index, the
+    // 102-row context counter, and the seen-a-list-row flag the label arm reads.
+    let mut list_i = 0usize;
+    let mut ctx_i = 0i32;
+    let mut z2_seen_list = false;
     while i5 < f45p {
         let s2 = g.shell.menus[g.shell.current_menu_id as usize]
             [(ishl2(i5).wrapping_add(2)) as usize] as i32;
@@ -633,8 +859,51 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                         }
                     }
                 }
-                50 => paint_boundary!("paint_menu case 50: list content a(Graphics,String[],int)"),
-                103..=104 => paint_boundary!("paint_menu case 103/104: scrolled list content"),
+                50 => {
+                    // String[] strArr = f44c[i2++]; iA += a(graphics, strArr, iA);
+                    let lines: Vec<Option<String>> = g
+                        .shell
+                        .menu_list_content
+                        .as_ref()
+                        .and_then(|v| v.get(list_i))
+                        .cloned()
+                        .unwrap_or_default();
+                    list_i += 1;
+                    let h = paint_list_block(g, Some(gfx), &lines, i_a);
+                    i_a = i_a.wrapping_add(h);
+                }
+                103..=104 => {
+                    // strArr2 = f44c[i2++]; b2 = field3 & 255; measure, cull, draw
+                    // with the color from field3's high byte; the scroll marker
+                    // bookkeeping (f49n/D) fires above the selection.
+                    let lines: Vec<Option<String>> = g
+                        .shell
+                        .menu_list_content
+                        .as_ref()
+                        .and_then(|v| v.get(list_i))
+                        .cloned()
+                        .unwrap_or_default();
+                    list_i += 1;
+                    let field3 = g.shell.menus[g.shell.current_menu_id as usize]
+                        [(ishl2(i5).wrapping_add(3)) as usize]
+                        as i32;
+                    let b2 = (field3 & 255) as i8 as i32;
+                    let i_a3 = paint_scroll_list_block(g, None, &lines, i_a, -1, b2);
+                    let i11 = i_a.wrapping_add(i_a3);
+                    let i12 = g.shell.menu_layout_y.wrapping_add(g.shell.menu_layout_h);
+                    if i11 > g.shell.menu_layout_y && i_a < i12 {
+                        let color = (ishr(field3, 8) & 255) as i8 as i32;
+                        paint_scroll_list_block(g, Some(gfx), &lines, i_a, color, b2);
+                        z2_seen_list = true;
+                        if g.shell.paint_row_emitted
+                            && g.shell.paint_last_drawn_row < g.shell.menu_selected_index
+                        {
+                            g.shell.paint_can_scroll_up = true; // f49n = true
+                            g.shell.paint_scroll_marker_row = i5; // D = i5
+                        }
+                    }
+                    i_a = i_a.wrapping_add(i_a3);
+                }
                 105 => {
                     // The inventory/character item row: paint_item_row draws the
                     // icon + name + count directly (it culls off-window rows itself).
@@ -656,19 +925,47 @@ pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
                     // height. iA += a(graphics, iA).
                     i_a = i_a.wrapping_add(paint_detail_lines(g, Some(gfx), i_a));
                 }
-                109 => paint_boundary!("paint_menu case 109: value-slider row"),
-                102 => paint_boundary!("paint_menu case 102: context-toggle list row"),
-                _ => {
-                    // default (100/101): measure then draw the label row.
+                109 => {
+                    // iA += a(graphics, str, field3, iA, i5 == f41j) — the boxed
+                    // icon+label row (the quest list); the painter culls itself.
                     let z6 = i5 == g.shell.menu_selected_index;
-                    let i_a2 = paint_menu_item(g, None, Some(&str_owned), i_a, z6); // measure
+                    let field3 = g.shell.menus[g.shell.current_menu_id as usize]
+                        [(ishl2(i5).wrapping_add(3)) as usize]
+                        as i32;
+                    let h = paint_shortcut_row(g, Some(gfx), Some(&str_owned), field3, i_a, z6);
+                    i_a = i_a.wrapping_add(h);
+                }
+                _ => {
+                    // 102 and the default (100/101): measure then draw the label
+                    // row (the 102 variant threads the context counter), with the
+                    // shared scroll bookkeeping.
+                    let z6 = i5 == g.shell.menu_selected_index;
+                    let i_a2 = if s2 == 102 {
+                        paint_radio_row(g, None, Some(&str_owned), i_a, z6, ctx_i)
+                    } else {
+                        paint_menu_item(g, None, Some(&str_owned), i_a, z6)
+                    }; // measure
                     g.shell.paint_row_emitted = true; // f50g = true
                     let i9 = i_a.wrapping_add(i_a2);
                     let i10 = g.shell.menu_layout_y.wrapping_add(g.shell.menu_layout_h); // A + f34f
                     if (i9 > g.shell.menu_layout_y && i_a < i10) || z6 {
-                        paint_menu_item(g, Some(gfx), Some(&str_owned), i_a, z6); // draw
+                        if s2 == 102 {
+                            paint_radio_row(g, Some(gfx), Some(&str_owned), i_a, z6, ctx_i);
+                            ctx_i += 1;
+                        } else {
+                            paint_menu_item(g, Some(gfx), Some(&str_owned), i_a, z6);
+                            // draw
+                        }
+                        if z2_seen_list && i5 > g.shell.menu_selected_index {
+                            g.shell.paint_can_scroll_down = true; // f48i = true
+                            if g.shell.paint_first_hidden_row < 0 {
+                                g.shell.paint_first_hidden_row = i5; // f52o = i5
+                            }
+                        }
                         g.shell.paint_row_emitted = true;
                         g.shell.paint_last_drawn_row = i5; // f51d = i5
+                    } else if s2 == 102 {
+                        ctx_i += 1;
                     }
                     i_a = i_a.wrapping_add(i_a2);
                 }
