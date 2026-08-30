@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 331
+crosswalk_migrated_body_count = 332
 
 [policy]
 blanket_max_span = 48
@@ -193,9 +193,23 @@ java_ast_sha256 = "0af2b5ccbd3dbe60ea11b373020d7b09f05444a5b1fc9bf45077ee3218c0c
 classification = "adapted"
 reason = "The New-Game character stat reset (c.l, menu_action case 1's second half), reviewed store-for-store against the bytecode: fill player_state with -1, then the ~34 constant stat stores in bytecode order (position [4]/[5]=2048; the packed HP/stat words [12]=3276850, [13]/[14]=1310740, [15]=983055, [20..23]/[25]/[26]=327685, [54]=1310770; base speed [16]=1024; facing [30]=2; gold [46]=50; the zeroed counters; the -1 equipment slots [41..45]; level [18]=1; start map [11]=13; [39]=0) - including the duplicate player_state[27]=0 (the original's, kept) - then the three-nested inventory clear a[n][i][j] = -1. A faithful 1:1 transcription; confirming crosswalk."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 297
 rust_node_counts = [270]
-operation = [{ semantic = "fill the player record with -1, stamp every starting-character constant in bytecode order, and clear the six-category inventory", java_node_ranges = [[0, 296]], rust_node_ranges = [{ target = 0, start = 0, end = 269 }] }]
+operation = [
+  { semantic = "method body; the init loop sets every player_state slot to -1 (Java for -> Rust for-each over iter_mut)", java_node_ranges = [ [0, 19] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 19 } ], literal_note = "the Java for(i=0;..) init literal 0 has no node in the Rust for slot in w.iter_mut() for-each" },
+  { semantic = "player_state[4]=2048, [5]=2048, [12]=0x320032, [13]=0x140014, [16]=1024, [30]=2, [14]=0x140014", java_node_ranges = [ [20, 61] ], rust_node_ranges = [ { target = 0, start = 20, end = 61 } ] },
+  { semantic = "player_state[15]=983055, [27]=0, [28]=0, [27]=0, [17]=0, [19]=0, [20]=327685", java_node_ranges = [ [62, 103] ], rust_node_ranges = [ { target = 0, start = 62, end = 103 } ] },
+  { semantic = "player_state[21..24,25,26]=327685/0, [46]=50", java_node_ranges = [ [104, 145] ], rust_node_ranges = [ { target = 0, start = 104, end = 145 } ] },
+  { semantic = "player_state[40,47,48,49,50,51,53]=0", java_node_ranges = [ [146, 187] ], rust_node_ranges = [ { target = 0, start = 146, end = 187 } ] },
+  { semantic = "player_state[54]=1310770, [41..45]=-1", java_node_ranges = [ [188, 223] ], rust_node_ranges = [ { target = 0, start = 188, end = 228 } ] },
+  { semantic = "player_state[18]=1, [11]=13, [39]=0", java_node_ranges = [ [224, 241] ], rust_node_ranges = [ { target = 0, start = 229, end = 246 } ] },
+  { semantic = "clear inventory: outer/middle loops over categories and rows", java_node_ranges = [ [242, 269] ], rust_node_ranges = [ { target = 0, start = 247, end = 258 } ], literal_note = "the two Java for(=0;..) init literals have no node in the Rust for-each iter_mut loops" },
+  { semantic = "clear inventory: inner loop sets each slot to -1", java_node_ranges = [ [270, 296] ], rust_node_ranges = [ { target = 0, start = 259, end = 269 } ], literal_note = "the Java for(j=0;..) init literal 0 has no node in the Rust for-each" },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 1, end = 8 } ], reason = "the { let w = &mut g.canvas.player_state; .. } borrow-scope binding (BLOCK_EXPR + w LOCAL) that aliases player_state for the 38 writes; the Java writes player_state[..] directly with no such binding." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:init_new_game_player", ast_sha256 = "3dde8bc9e98fa46c1e5fb183545fbc7601ee3c70360029140ece371394756a60" },
 ]
