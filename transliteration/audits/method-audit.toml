@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 201
+crosswalk_migrated_body_count = 204
 
 [policy]
 blanket_max_span = 48
@@ -5619,9 +5619,16 @@ java_ast_sha256 = "64ddaf4748226fa9bcec3a51f9a970787d2134d0509f3b82936047ace2a17
 classification = "adapted"
 reason = "The menu-21 RIGHT tab cycle: container_tab (HG.G) ++ modulo 4, then the empty-slot recursion — an empty landed slot recurses toward the next stocked tab (first_occupied_q_slot >= 0 guarantees termination) or resets to 0 for an empty holder. The pre/post ++ folds to the Rust += 1; the Q high-half count read is the as-i16 cast pair; recursion is kept (not a loop rewrite)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 61
 rust_node_counts = [90]
-operation = [{ semantic = "step the tab forward mod 4 and recurse off an empty slot", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+operation = [
+  { semantic = "resolve the container slot base for the interaction target", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "step the container tab forward one slot", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 13, end = 18 }], literal_note = "Rust's compound `container_tab += 1` materializes the increment literal 1 that Java's PREFIX_INCREMENT (iinc) folds into the opcode." },
+  { semantic = "wrap the tab back to 0 once it reaches slot 4", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 19, end = 32 }] },
+  { semantic = "read the tab's container slot word (base+tab), hoisted into v", java_node_ranges = [[34, 40]], rust_node_ranges = [{ target = 0, start = 33, end = 48 }] },
+  { semantic = "if that slot's high-16 count is empty, recurse to the next occupied slot or reset to tab 0", java_node_ranges = [[25, 33], [41, 60]], rust_node_ranges = [{ target = 0, start = 49, end = 89 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:cycle_menu_slot_forward", ast_sha256 = "74b96baf2337d2c6f0508802f2897a19e6088a7c8c20ea38efa3ab837635fb0f" },
 ]
@@ -5636,9 +5643,16 @@ java_ast_sha256 = "355bc60ce9eddff671097c30532df2b1b4711489e4b68dddd633d10b805d2
 classification = "adapted"
 reason = "The LEFT twin of cycle_menu_slot_forward: container_tab -- with the 3 wrap and the same empty-slot recursion; the retail empty-holder reset goes to 0 (not 3), preserved on both sides."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 61
 rust_node_counts = [90]
-operation = [{ semantic = "step the tab back mod 4 and recurse off an empty slot", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+operation = [
+  { semantic = "resolve the container slot base for the interaction target", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "step the container tab back one slot", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 13, end = 18 }], literal_note = "Rust's compound `container_tab -= 1` materializes the decrement literal 1 that Java's PREFIX_DECREMENT (iinc) folds into the opcode." },
+  { semantic = "wrap the tab to the last slot (3) when it goes below 0", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 19, end = 32 }] },
+  { semantic = "read the tab's container slot word (base+tab), hoisted into v", java_node_ranges = [[34, 40]], rust_node_ranges = [{ target = 0, start = 33, end = 48 }] },
+  { semantic = "if that slot's high-16 count is empty, recurse to the next occupied slot or reset to tab 0", java_node_ranges = [[25, 33], [41, 60]], rust_node_ranges = [{ target = 0, start = 49, end = 89 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:cycle_menu_slot_back", ast_sha256 = "8b0cdb729c6e69d120f31010e70340fac4f417f50cd23469a8a7a554147b5972" },
 ]
@@ -9090,9 +9104,14 @@ java_ast_sha256 = "d504bd935a0b0b718b7258c633dbe0231351029d11f1373026173dc48edbf
 classification = "adapted"
 reason = "the entity_descriptor null deref becomes an expect that throws exactly where the Java NPEs (the 64/128 guard makes it unreachable, R8); the col stamps and the flagged loot roll are verbatim through the one Game owner (R4)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 58
 rust_node_counts = [70]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 69 }] }]
+operation = [
+  { semantic = "stamp the object's def id into col4 and clear its two slot refs col6/col7 to -1", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+  { semantic = "for a col3 & 64 or & 128 category, stamp col8 from the def's col10", java_node_ranges = [[19, 49]], rust_node_ranges = [{ target = 0, start = 22, end = 58 }] },
+  { semantic = "when flagged, roll the placement loot into the row", java_node_ranges = [[50, 57]], rust_node_ranges = [{ target = 0, start = 59, end = 69 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:apply_placement_category_def", ast_sha256 = "a5d4def529b31ef42ea4cbe41a77003d816bcbefcc3cc099423d3fcca9b31857" },
 ]
