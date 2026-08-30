@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 418
+crosswalk_migrated_body_count = 419
 
 [policy]
 blanket_max_span = 48
@@ -8103,9 +8103,56 @@ java_ast_sha256 = "adc7151ac3b6e7ad9f4951db57037ca1bc4d97d2d8bf0651fd6beba0293ba
 classification = "adapted"
 reason = "The LOCKPICK overlay paint (batch 6; nee the N-3 mislabel paint_quick_item_overlay), closing the last lockpick boundary. The first-ever open (progress bit 2:1 set, 2:128 clear) shows the hint conversation (name 174, line 463 by speaker 126, the world-talk null-slot path - the paint carries no clock, and the null slot never arms the grace timer, so the Rust passes a dead VirtualClock, D9 reviewed) and latches 2:128. Else: the full-screen palette-3 wash, the shackle 160 caps (the 1760/1765 metric offset) + 161 body, the narrowed clip, the per-pin column (162 rails stepped by 1805, the passed-164 overlay, the current-168 marker), the passed pins' 165 tooth run toward the pattern side (transform 2 mirrors the left side), the 167 pick tips with the passed pin's side shift, the 166 shafts (the passed pin's run counter-shifted), the 163 top cap, the pick-count chip (137 frame 6) with the ' x N' caption in font 2 (the stringWidth-anchored x, the font_metrics[2] byte offsets), paint_status_bars(1), and the bottom-right 136 cap. The while-form for loops mirror the Java counters; ishr/java_div carry the shift/div semantics; the Graphics handle is the injected framebuffer graphics (R9)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 766
 rust_node_counts = [1116]
-operation = [{ semantic = "the first-open hint route, then the wash, the shackle, the pin stack with the pick geometry, the count chip + caption, the bars, and the cap", java_node_ranges = [[0, 765]], rust_node_ranges = [{ target = 0, start = 0, end = 1115 }] }]
+operation = [
+  { semantic = "the lockpick pending-open guard: (progress_mask_D[2] & 0x80) == 0 && (progress_mask_D[2] & 1) != 0", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+  { semantic = "the pending-open branch: conversation_name_id=174, dialogue_from_world_e=true, start_conversation(126,463,null), progress_mask_D[2] |= 0x80, return", java_node_ranges = [[20, 45]], rust_node_ranges = [{ target = 0, start = 25, end = 60 }], literal_note = "the Rust threads the D9 VirtualClock::new(0) into start_conversation, so it carries one extra literal 0" },
+  { semantic = "the full-screen setClip + the palette-3 backdrop fill", java_node_ranges = [[46, 68]], rust_node_ranges = [{ target = 0, start = 61, end = 97 }], literal_note = "the Rust hoists screen_width/screen_height into the (ac, l) tuple locals used through the backdrop and the draws below" },
+  { semantic = "cx = screen_width >> 1", java_node_ranges = [[69, 74]], rust_node_ranges = [{ target = 0, start = 98, end = 104 }] },
+  { semantic = "pin_h = sprite_meta[1838] * 5", java_node_ranges = [[75, 82]], rust_node_ranges = [{ target = 0, start = 105, end = 113 }] },
+  { semantic = "stack_h = pin_h*lockpick_pattern_len + sprite_meta[1772] + sprite_meta[1794] + (sprite_meta[1805] >> 1)", java_node_ranges = [[83, 103]], rust_node_ranges = [{ target = 0, start = 114, end = 146 }] },
+  { semantic = "base_y = the stacked pin block's top y from stack_h and sprite_meta[1607]/[1387]", java_node_ranges = [[104, 123]], rust_node_ranges = [{ target = 0, start = 147, end = 174 }] },
+  { semantic = "cap_dx = sprite_meta[1760] / sprite_meta[1765]", java_node_ranges = [[124, 133]], rust_node_ranges = [{ target = 0, start = 175, end = 194 }] },
+  { semantic = "the two cap sprite-160 draws (orient 0 and 1)", java_node_ranges = [[134, 163]], rust_node_ranges = [{ target = 0, start = 195, end = 235 }], literal_note = "the Rust reuses the cx = screen_width>>1 local for the cap x, so the Java's inline screen_width >> 1 recomputes (two RIGHT_SHIFTs of amount 1) have no paired Rust node here" },
+  { semantic = "the full-screen setClip + the sprite-161 body backing draw", java_node_ranges = [[164, 181]], rust_node_ranges = [{ target = 0, start = 236, end = 259 }] },
+  { semantic = "y = base_y minus sprite_meta[1772]", java_node_ranges = [[182, 189]], rust_node_ranges = [{ target = 0, start = 260, end = 269 }] },
+  { semantic = "pin = 0; the WHILE pin < lockpick_pattern_len header", java_node_ranges = [[190, 199]], rust_node_ranges = [{ target = 0, start = 270, end = 280 }] },
+  { semantic = "right = ((lockpick_pattern >> pin) & 1) test", java_node_ranges = [[200, 210]], rust_node_ranges = [{ target = 0, start = 281, end = 295 }] },
+  { semantic = "reach then-arm: lockpick_progress[pin] > 0 ? the filled height (ishr) from sprite_meta[1782]/[1837]", java_node_ranges = [[211, 234]], rust_node_ranges = [{ target = 0, start = 296, end = 331 }] },
+  { semantic = "reach else-arm: the unfilled height (ishr) from sprite_meta[1782]/[1837]", java_node_ranges = [[235, 248]], rust_node_ranges = [{ target = 0, start = 332, end = 355 }] },
+  { semantic = "rail = 0; the WHILE rail < pin_h header", java_node_ranges = [[249, 259]], rust_node_ranges = [{ target = 0, start = 356, end = 364 }] },
+  { semantic = "the rail base draw (sprite 162)", java_node_ranges = [[260, 270]], rust_node_ranges = [{ target = 0, start = 365, end = 384 }] },
+  { semantic = "lockpick_progress[pin] gated draw (sprite 164)", java_node_ranges = [[271, 288]], rust_node_ranges = [{ target = 0, start = 385, end = 413 }] },
+  { semantic = "lockpick_progress[pin] gated draw (sprite 168); rail += sprite_meta[1805]", java_node_ranges = [[289, 310]], rust_node_ranges = [{ target = 0, start = 414, end = 448 }] },
+  { semantic = "tip = base_y + (sprite_meta[1782] >> 1)", java_node_ranges = [[311, 318]], rust_node_ranges = [{ target = 0, start = 449, end = 459 }] },
+  { semantic = "the lockpick_progress[pin] gate + the FOR tooth header + tooth += sprite_meta[1815]", java_node_ranges = [[319, 344]], rust_node_ranges = [{ target = 0, start = 460, end = 481 }], literal_note = "the Rust batches both tooth += sprite_meta[1815] advances to the loop-body end, so this first Java advance has no paired Rust 1815 here" },
+  { semantic = "the tooth draw (sprite 165)", java_node_ranges = [[345, 358]], rust_node_ranges = [{ target = 0, start = 482, end = 503 }] },
+  { semantic = "the tooth mirror draw (sprite 165, transform) + tooth += sprite_meta[1815]", java_node_ranges = [[359, 378]], rust_node_ranges = [{ target = 0, start = 504, end = 543 }], literal_note = "the Rust batches both tooth += sprite_meta[1815] advances here, so it carries the extra 1815 the first (gate) Java advance named above" },
+  { semantic = "shift_l / shift_r = the tip nub offsets", java_node_ranges = [[379, 386]], rust_node_ranges = [{ target = 0, start = 544, end = 547 }] },
+  { semantic = "the lockpick_progress[pin] gate + the right/left shift assignment from sprite_meta[1782]", java_node_ranges = [[387, 420]], rust_node_ranges = [{ target = 0, start = 548, end = 594 }] },
+  { semantic = "the tip nub draws (sprite 167, both orients)", java_node_ranges = [[421, 451]], rust_node_ranges = [{ target = 0, start = 595, end = 642 }] },
+  { semantic = "shaft = tip + sprite_meta[1837]", java_node_ranges = [[452, 459]], rust_node_ranges = [{ target = 0, start = 643, end = 652 }] },
+  { semantic = "run = 0; the WHILE run < reach shaft-fill header", java_node_ranges = [[460, 469]], rust_node_ranges = [{ target = 0, start = 653, end = 661 }] },
+  { semantic = "the shaft-fill first-draw right/left gate", java_node_ranges = [[470, 480]], rust_node_ranges = [{ target = 0, start = 662, end = 674 }] },
+  { semantic = "the shaft-fill draw (sprite 166, transform)", java_node_ranges = [[481, 507]], rust_node_ranges = [{ target = 0, start = 675, end = 716 }] },
+  { semantic = "the shaft-fill draw (sprite 166)", java_node_ranges = [[508, 531]], rust_node_ranges = [{ target = 0, start = 717, end = 754 }] },
+  { semantic = "the shaft-fill draw (sprite 166) + the mirror draw (sprite 166, transform)", java_node_ranges = [[532, 559]], rust_node_ranges = [{ target = 0, start = 755, end = 800 }] },
+  { semantic = "shaft += sprite_meta[1826]; run += sprite_meta[1826]; ++pin", java_node_ranges = [[560, 578]], rust_node_ranges = [{ target = 0, start = 801, end = 823 }], literal_note = "the ++pin loop increment is the explicit Rust + 1, one extra literal 1" },
+  { semantic = "the sprite-163 pin cap draw at sprite_meta[1805]", java_node_ranges = [[579, 595]], rust_node_ranges = [{ target = 0, start = 824, end = 851 }] },
+  { semantic = "the caption full-screen setClip", java_node_ranges = [[596, 602]], rust_node_ranges = [{ target = 0, start = 852, end = 860 }] },
+  { semantic = "line_h = sprite_meta[1508]", java_node_ranges = [[603, 608]], rust_node_ranges = [{ target = 0, start = 861, end = 867 }] },
+  { semantic = "chip_h then-arm: (font_metrics[2] >> 16) & 255 (the caption line height)", java_node_ranges = [[609, 626]], rust_node_ranges = [{ target = 0, start = 868, end = 905 }] },
+  { semantic = "chip_h else-arm: (font_metrics[2] >> 16) & 255", java_node_ranges = [[627, 640]], rust_node_ranges = [{ target = 0, start = 906, end = 916 }] },
+  { semantic = "text_y = the caption baseline from screen_height, sprite_meta[1607] and (chip_h >> 1)", java_node_ranges = [[641, 655]], rust_node_ranges = [{ target = 0, start = 917, end = 935 }] },
+  { semantic = "chip_x = ishr(screen_width - fonts[2].stringWidth(lockpick_caption) - java_div(sprite_meta[1507], sprite_meta[1512]), 1) - 5 (the centred chip x)", java_node_ranges = [[656, 680]], rust_node_ranges = [{ target = 0, start = 936, end = 984 }], literal_note = "the fonts[2] stringWidth receiver is the hoisted font2 local", blanket_reason = "one atomic centring expression nesting the ishr (>> 1) around the java_div (sprite_meta[1507]/[1512]) and the two subtractions, which cannot split into contiguous <=48 sub-ranges without breaking the nest; 49 Rust nodes, one over the cap", blanket_ok = true },
+  { semantic = "the sprite-137 caption chip backing draw", java_node_ranges = [[681, 688]], rust_node_ranges = [{ target = 0, start = 985, end = 997 }] },
+  { semantic = "setColor(color_palette[5]) + setFont(fonts[2])", java_node_ranges = [[689, 702]], rust_node_ranges = [{ target = 0, start = 998, end = 1011 }], literal_note = "the Rust binds font2 = fonts[2] as a local, so the Java fonts[2] index (2) in setFont has no paired Rust literal here" },
+  { semantic = "drawString(lockpick_caption) x = chip_x + ishr(java_div(sprite_meta[1507], sprite_meta[1512]), 1)", java_node_ranges = [[703, 719]], rust_node_ranges = [{ target = 0, start = 1012, end = 1041 }] },
+  { semantic = "the drawString y baseline: text_y + the (byte) font_metrics[2] ascent/descent bytes minus (chip_h >> 1), + 20", java_node_ranges = [[720, 745]], rust_node_ranges = [{ target = 0, start = 1042, end = 1083 }] },
+  { semantic = "paint_status_bars(graphics, 1) + the final sprite-1606 status draw at screen_width >> 1", java_node_ranges = [[746, 765]], rust_node_ranges = [{ target = 0, start = 1084, end = 1115 }], literal_note = "the final draw reuses the cx = screen_width>>1 local, so the Java inline screen_width >> 1 recompute (shift amount 1) has no paired Rust node here" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_lockpick_overlay", ast_sha256 = "cecb2d4ca5362d3996c592e579bc06582a4052dee120b9fc8b5f6c9ab7518e39" },
 ]
