@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 110
+crosswalk_migrated_body_count = 114
 
 [policy]
 blanket_max_span = 48
@@ -3279,9 +3279,20 @@ java_ast_sha256 = "8f2a85b93a2315e9d7ae219b71ced3514835d04f4210036641cd5ddf0b235
 classification = "adapted"
 reason = "Reviewed against the bytecode: player (0x10) reads w[14] low short; creature (0x20) def col 7; else 0. Verified the low-short i2s on the player arm only."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 46
 rust_node_counts = [52]
-operation = [{ semantic = "the flag-routed stat-1 read", java_node_ranges = [[0, 45]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "player-bit gate: (attacker[3] & 16) != 0 (0x10)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "player arm -> return (short)(player_state[col] & 0xFFFF), the low short", java_node_ranges = [[11, 20]], rust_node_ranges = [{ target = 0, start = 13, end = 25 }] },
+  { semantic = "creature-bit gate: (attacker[3] & 32) != 0 (0x20)", java_node_ranges = [[21, 30]], rust_node_ranges = [{ target = 0, start = 26, end = 35 }] },
+  { semantic = "creature arm -> return npc_defs[attacker[11]][defcol] (Java hoists `int def = attacker[11]`, Rust inlines row[11])", java_nodes = [31, 35, 36, 37, 38, 39, 40, 41, 42, 43], rust_node_ranges = [{ target = 0, start = 36, end = 50 }] },
+  { semantic = "neither bit -> return 0", java_node_ranges = [[44, 45]], rust_node_ranges = [{ target = 0, start = 51, end = 51 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java hoists `int def = attacker[11]` into a local before indexing npc_defs; Rust inlines row[11] as the index, so the bare declaration has no Rust counterpart", java_node_ranges = [[32, 34]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attacker_stat_f", ast_sha256 = "c4a2d00e3655bfdcae91f024465fc2e62c1863d1cb9d360170ee62cb3447fa44" },
 ]
@@ -3296,9 +3307,20 @@ java_ast_sha256 = "a20c43c1dc49db7db0879e1817d000d5c344ec339d880bfe27d1ff5287749
 classification = "adapted"
 reason = "Reviewed against the bytecode: player w[15] low short; creature def col 8; else 0."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 46
 rust_node_counts = [52]
-operation = [{ semantic = "the flag-routed stat-2 read", java_node_ranges = [[0, 45]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "player-bit gate: (attacker[3] & 16) != 0 (0x10)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "player arm -> return (short)(player_state[col] & 0xFFFF), the low short", java_node_ranges = [[11, 20]], rust_node_ranges = [{ target = 0, start = 13, end = 25 }] },
+  { semantic = "creature-bit gate: (attacker[3] & 32) != 0 (0x20)", java_node_ranges = [[21, 30]], rust_node_ranges = [{ target = 0, start = 26, end = 35 }] },
+  { semantic = "creature arm -> return npc_defs[attacker[11]][defcol] (Java hoists `int def = attacker[11]`, Rust inlines row[11])", java_nodes = [31, 35, 36, 37, 38, 39, 40, 41, 42, 43], rust_node_ranges = [{ target = 0, start = 36, end = 50 }] },
+  { semantic = "neither bit -> return 0", java_node_ranges = [[44, 45]], rust_node_ranges = [{ target = 0, start = 51, end = 51 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java hoists `int def = attacker[11]` into a local before indexing npc_defs; Rust inlines row[11] as the index, so the bare declaration has no Rust counterpart", java_node_ranges = [[32, 34]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attacker_stat_m", ast_sha256 = "e561e5c260b2bb117241fbbf307e31dbe38b8beee6dfe16007a4e0a52f822ed0" },
 ]
@@ -3313,9 +3335,18 @@ java_ast_sha256 = "c25cda6eb5ee1aa40117924b0aa15af730a9f03aba65528b6e35fc6536816
 classification = "adapted"
 reason = "Reviewed against the bytecode: player w[26] low short; the creature arm EXISTS and returns 0 (kept as an explicit arm on both sides); else 0."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 36
 rust_node_counts = [27]
-operation = [{ semantic = "the flag-routed stat-3 read", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "player-bit gate: (attacker[3] & 16) != 0 (0x10)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "player arm -> return (short)(player_state[26] & 0xFFFF), the low short", java_node_ranges = [[11, 20]], rust_node_ranges = [{ target = 0, start = 13, end = 25 }] },
+  { semantic = "neither bit -> return 0", java_node_ranges = [[34, 35]], rust_node_ranges = [{ target = 0, start = 26, end = 26 }] },
+]
+adaptation = [
+  { side = "java", reason = "the creature-bit (0x20) arm returns 0, byte-identical to the fall-through; Rust folds both into the single trailing 0, so the whole creature-arm gate+return (incl. its literals 3/32/0/0) has no Rust counterpart", java_node_ranges = [[21, 33]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attacker_stat_i", ast_sha256 = "398b65376328133011d13a954464d711c5565c78f1fb98a37b286d1e293934fa" },
 ]
@@ -3533,13 +3564,24 @@ java_ast_sha256 = "ea2a40d4ef5e59f71875cd04294c4d5f91a77280fce2dfccf8295921c1ebc
 classification = "adapted"
 reason = "The hit-value roll, crosswalked against the bytecode: the hit roll gates everything (0 on a miss); the base draws uniformly (HG.b random_in_range over the one shell RNG) between the min/max curves, the player swing adds the flat w[48..50] bonuses, the armour subtracts, and a player crit doubles the hit floored at 10 - the crit vibra (test_context(3) + DeviceControl.startVibra 50/500ms with the swallowed exception and its saved-alias local) is recovered one-sided as a host effect; the result floors at 1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 131
 rust_node_counts = [133]
 operation = [
-  { semantic = "the hit gate, the uniform draw, the player bonuses, the armour, the crit double, and the floors", java_node_ranges = [[0, 86], [119, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 132 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "hit gate: if !hit_roll(offense, stat2) return 0", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "lo = damage_min(stat1, wdamage, stat2)", java_node_ranges = [[11, 18]], rust_node_ranges = [{ target = 0, start = 15, end = 24 }] },
+  { semantic = "hi = damage_max(stat1, wdamage, stat2)", java_node_ranges = [[19, 26]], rust_node_ranges = [{ target = 0, start = 25, end = 34 }] },
+  { semantic = "hit = random_in_range(lo, hi) over the one shell RNG", java_node_ranges = [[27, 34]], rust_node_ranges = [{ target = 0, start = 35, end = 44 }] },
+  { semantic = "player swing: hit += player_state[48] + [49] + [50] (Rust chains wrapping_add over the w = &player_state borrow)", java_node_ranges = [[35, 56]], rust_node_ranges = [{ target = 0, start = 45, end = 74 }] },
+  { semantic = "hit -= armor (Rust wrapping_sub)", java_node_ranges = [[57, 60]], rust_node_ranges = [{ target = 0, start = 75, end = 82 }] },
+  { semantic = "crit gate: player_swing && crit_roll(stat3 + cbonus, stat1, stat2, offense)", java_node_ranges = [[61, 72]], rust_node_ranges = [{ target = 0, start = 83, end = 102 }] },
+  { semantic = "crit double floored at 10: if ((hit <<= 1) < 10) hit = 10; the <<= realizes via wrapping_shl", java_node_ranges = [[73, 86]], rust_node_ranges = [{ target = 0, start = 103, end = 120 }] },
+  { semantic = "final floor: if (hit < 1) hit = 1", java_node_ranges = [[119, 128]], rust_node_ranges = [{ target = 0, start = 121, end = 130 }] },
+  { semantic = "return hit", java_node_ranges = [[129, 130]], rust_node_ranges = [{ target = 0, start = 131, end = 132 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[87, 118]], reason = "the crit vibra (test_context(3) + DeviceControl.startVibra with the swallowed catch) - recovered; a host effect the Rust collapses (no vibra capability)." },
+  { side = "java", java_node_ranges = [[87, 118]], reason = "the crit vibra (test_context(3) + DeviceControl.startVibra with the swallowed catch, incl. its literals 3/50/500) - recovered; a host effect the Rust collapses (no vibra capability)." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attack_damage_value", ast_sha256 = "b7c648cb2521c41df646ac4fdfdbd997b64ae5cbe97395ad53247b9cf814952e" },
