@@ -6654,9 +6654,156 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.a:(I)V} — the on-death loot spawn (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(I)V} (jadx {@code m82a}) — {@code spawn_death_loot}: turn the dying
+     * creature {@code index} into a lootable corpse. Reserve the next
+     * {@code container_contents} slot (seed head -1, count 0; advance the
+     * {@code World.tally_c} cursor), then prepend the creature's carried gear onto
+     * that slot's item chain: its two weapon slots (cols 14/15, category-0 picks
+     * gated by the {@code def_e} affix flag / the pick's own 0x20000 flag / a coin
+     * flip), its third equip slot (col 16, category-1/{@code def_p}), its two
+     * equipped-item references (cols 17/18, whose low half selects the
+     * {@code placement_objects}/{@code placement_category_2}/{@code placement_items}
+     * table by type 2/3/5), a carried object (col 19, {@code placement_objects}), and
+     * its gold (col 28, a fresh {@code placement_objects} row whose col-4 tier follows
+     * the equipped weapon's class). Finally stamp the slot into the corpse's own col-17
+     * low half and the collected count into the slot's high half — the pointer
+     * {@code pick_object_at_tile} later reads to open the corpse.
+     */
     public static void spawn_death_loot(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(I)V");
+        // Locals 1 and 2 are set to 0 and never read (faithful to the bytecode's dead stores).
+        int unused1 = 0;
+        int unused2 = 0;
+        int slot = World.tally_c;
+        int count = 0;
+        container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+        container_contents[slot] = container_contents[slot] | 0xFFFF;
+        container_contents[slot] = container_contents[slot] & 0xFFFF;
+        container_contents[slot] = container_contents[slot] | 0;
+        World.tally_c = World.tally_c + 1;
+
+        int equip0 = npc_entities[index][14];
+        if (equip0 >= 0) {
+            if ((def_e[placement_category_0[equip0][4]][3] & 1) != 0
+                    || (placement_category_0[equip0][3] & 0x20000) != 0
+                    || GameShell.random_below(100) >= 50) {
+                short def0 = (short) (placement_category_0[equip0][2] & 0xFFFF);
+                short head = (short) (container_contents[slot] & 0xFFFF);
+                int[] linked = World.entities[def0];
+                linked[1] = linked[1] & 0xFFFF0000;
+                int[] linked2 = World.entities[def0];
+                linked2[1] = linked2[1] | head & 0xFFFF;
+                container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+                container_contents[slot] = container_contents[slot] | def0 & 0xFFFF;
+                ++count;
+            }
+        }
+
+        int equip1 = npc_entities[index][15];
+        if (equip1 >= 0) {
+            if ((def_e[placement_category_0[equip1][4]][3] & 1) != 0
+                    || (placement_category_0[equip1][3] & 0x20000) != 0
+                    || GameShell.random_below(100) >= 50) {
+                short def1 = (short) (placement_category_0[equip1][2] & 0xFFFF);
+                short head = (short) (container_contents[slot] & 0xFFFF);
+                int[] linked = World.entities[def1];
+                linked[1] = linked[1] & 0xFFFF0000;
+                int[] linked2 = World.entities[def1];
+                linked2[1] = linked2[1] | head & 0xFFFF;
+                container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+                container_contents[slot] = container_contents[slot] | def1 & 0xFFFF;
+                ++count;
+            }
+        }
+
+        int equip2 = npc_entities[index][16];
+        if (equip2 >= 0) {
+            if ((def_p[placement_category_1[equip2][4]][3] & 1) != 0
+                    || (placement_category_1[equip2][3] & 0x20000) != 0
+                    || GameShell.random_below(100) >= 50) {
+                short def2 = (short) (placement_category_1[equip2][2] & 0xFFFF);
+                short head = (short) (container_contents[slot] & 0xFFFF);
+                int[] linked = World.entities[def2];
+                linked[1] = linked[1] & 0xFFFF0000;
+                int[] linked2 = World.entities[def2];
+                linked2[1] = linked2[1] | head & 0xFFFF;
+                container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+                container_contents[slot] = container_contents[slot] | def2 & 0xFFFF;
+                ++count;
+            }
+        }
+
+        for (int j = 0; j < 2; ++j) {
+            short type = (short) (npc_entities[index][17 + j] & 0xFFFF);
+            short ref = (short) ((npc_entities[index][17 + j] & 0xFFFF0000) >> 16);
+            if (type < 0 || ref < 0) {
+                continue;
+            }
+            int def3 = -1;
+            if (type == 2) {
+                def3 = (short) (placement_objects[ref][2] & 0xFFFF);
+            } else if (type == 3) {
+                def3 = (short) (placement_category_2[ref][2] & 0xFFFF);
+            } else if (type == 5) {
+                def3 = (short) (placement_items[ref][2] & 0xFFFF);
+            }
+            if (def3 < 0) {
+                continue;
+            }
+            short head = (short) (container_contents[slot] & 0xFFFF);
+            int[] linked = World.entities[def3];
+            linked[1] = linked[1] & 0xFFFF0000;
+            int[] linked2 = World.entities[def3];
+            linked2[1] = linked2[1] | head & 0xFFFF;
+            container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+            container_contents[slot] = container_contents[slot] | (short) def3 & 0xFFFF;
+            ++count;
+        }
+
+        if (npc_entities[index][19] > 0) {
+            short def4 = (short) (placement_objects[npc_entities[index][19]][2] & 0xFFFF);
+            short head = (short) (container_contents[slot] & 0xFFFF);
+            int[] linked = World.entities[def4];
+            linked[1] = linked[1] & 0xFFFF0000;
+            int[] linked2 = World.entities[def4];
+            linked2[1] = linked2[1] | head & 0xFFFF;
+            container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+            container_contents[slot] = container_contents[slot] | def4 & 0xFFFF;
+            ++count;
+        }
+
+        if (npc_entities[index][28] > 0) {
+            int row = free_instance_row(placement_objects);
+            placement_objects[row][6] = npc_entities[index][28];
+            for (int k = 0; k < 2; ++k) {
+                if (npc_entities[index][14 + k] >= 0) {
+                    int cls = weapon_class(placement_category_0[npc_entities[index][14 + k]]);
+                    if (cls == 2) {
+                        placement_objects[row][4] = 1;
+                        break;
+                    } else if (cls == 3) {
+                        placement_objects[row][4] = 2;
+                        break;
+                    }
+                }
+            }
+            short def5 = (short) (placement_objects[row][2] & 0xFFFF);
+            short head = (short) (container_contents[slot] & 0xFFFF);
+            int[] linked = World.entities[def5];
+            linked[1] = linked[1] & 0xFFFF0000;
+            int[] linked2 = World.entities[def5];
+            linked2[1] = linked2[1] | head & 0xFFFF;
+            container_contents[slot] = container_contents[slot] & 0xFFFF0000;
+            container_contents[slot] = container_contents[slot] | def5 & 0xFFFF;
+            ++count;
+        }
+
+        int[] corpse = npc_entities[index];
+        corpse[17] = corpse[17] & 0xFFFF0000;
+        int[] corpse2 = npc_entities[index];
+        corpse2[17] = corpse2[17] | (short) slot & 0xFFFF;
+        container_contents[slot] = container_contents[slot] & 0xFFFF;
+        container_contents[slot] = container_contents[slot] | (short) count << 16 & 0xFFFF0000;
     }
 
     /**

@@ -1473,7 +1473,7 @@ named Java and crosswalking it against the bytecode catches it. G-21 (door) and 
 (creature) are the SAME opcode neighbourhood but genuinely different reads — do not
 generalize one branch's resolver onto the other.
 
-## G-161 — the upstream cause of the G-160 crash: `handle_entity_death`'s loot-spawn `c.a(n)` (m82a) is an unported collapse — OPEN
+## G-161 — the upstream cause of the G-160 crash: `handle_entity_death`'s loot-spawn `c.a(n)` (m82a) is an unported collapse — RESOLVED (2026-08-30)
 
 G-160 established the `pick_object_at_tile` col-17 read is faithful and the `c.Q[-1]`
 panic comes from an entity being INCONSISTENT: `col13 & 2` (has-contents / lootable) set
@@ -1496,3 +1496,50 @@ then the crash can recur on any lootable corpse. This is the top gameplay-reacha
 for the Java-recovery track. Regression coverage should assert that after
 `handle_entity_death` on a container-kind creature, `pick_object_at_tile` on its tile does
 not panic and returns the stocked corpse.
+
+**Resolved.** `c.a:(I)V` (jadx `m82a`) is recovered as the full faithful named Java
+`GameCanvas.spawn_death_loot` and ported into `world.rs::spawn_death_loot`, wired live in
+`handle_entity_death` where the collapse comment stood. The bytecode disassembles as:
+reserve the next `c.Q` (`container_contents`) slot `i3 = a.c` (seed head `-1` / count `0`
+via the four `Q[i3]` stores that net to `0x0000FFFF`; advance the `a.c`/`tally_c` cursor),
+prepend the creature's carried gear onto that slot's item chain (cols 14/15/16 category
+picks, cols 17/18 equipped refs, col 19 object, col 28 gold), then stamp the slot into
+the corpse's OWN col-17 low half (`q[n][17] |= i3 & 0xFFFF`) and the item count into the
+slot's high half (`Q[i3] |= (count << 16) & 0xFFFF0000`). The crash-fixing behaviour is
+the slot reservation + col-17 stamp: `pick_object_at_tile` now reads a valid slot and
+`Q[slot] hi` instead of `c.Q[-1]`. Regression: the hermetic
+`npc::tests::death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic` runs
+`handle_entity_death` on a dead creature and asserts col-17 references the reserved slot,
+that `pick_object_at_tile` does NOT panic, and that a stocked slot returns the corpse; the
+real-world `boss_death_arms_and_completes_the_campaign_ending` +
+`live_player_attacks_and_kills_an_npc_on_the_real_world` drive the same live path. The
+item-linking specifically is a documented collapse (G-162 below).
+
+## G-162 — `spawn_death_loot`'s item-linking depends on the collapsed D29 equipment materialization; live it is a no-op (count 0) — OPEN
+
+Faithfully porting m82a's item-linking (the cols 14/15/16/17/18/19/28 sections between
+the seed and the tail) into the LIVE path would relocate the G-160/G-161 crash to
+death-time. Those sections read the equipment-instance tables
+(`placement_category_0/1/2`, `placement_objects`, `placement_items`): col 14/15/16 index a
+row and dereference `def_e[row[4]]` / `def_p[row[4]]`; cols 17/18/19/28 dereference
+`World.entities[row[2] & 0xFFFF]`. In retail those rows are MATERIALIZED by the D29
+equipment roll `a.b(i3)` (`init_entities_after_load`'s collapsed tail), which sets each
+instance row's col-4 (the `def_*` link) and col-2 (the `entities` link) and repoints the
+creature's col 14-19 at the materialized instance. In the port that roll is collapsed, so
+the referenced rows are still FREE (`col-4 == -1`, `col-2 == -1`) and the creature's cols
+hold raw pre-materialization values — a state retail never presents to this method.
+Evidence: on real map 40, only the boss (npc 0) carries weapon refs (col14=8 → free
+`placement_category_0[8]`, col-4 = -1 → `def_e[-1]`); regular creatures have col 14/15 =
+-1 but `init_entities_after_load` leaves/reset col 16 = -1 too, so their equipment branches
+are skipped. A full live port therefore reads `def_e[-1]` on the boss's death (crashing
+the ending) and, for any equipped creature, at death-time.
+
+The port keeps the FULL faithful body in the canonical Java (`GameCanvas.spawn_death_loot`,
+the behavioural authority) and, in the Rust, ports the crash-fixing seed + col-17 tail
+while treating the item-linking as a one-sided collapse that EXTENDS the D29 equipment
+roll it depends on. `count` stays 0, so `pick_object_at_tile` reads a valid-but-empty
+container (`Q[slot] hi == 0`) and skips it — no `c.Q[-1]`, and no relocated crash. The
+crosswalk (`method-audit.toml`, `GameCanvas.a:(I)V`) records the linking as a Java-side
+adaptation (Java nodes 66-957) against the seed/tail operations. Closing G-162 requires
+porting the equipment materialization (`a.b(i3)`); once the instance tables are
+materialized, the linking sections can be un-collapsed and the corpse will open stocked.

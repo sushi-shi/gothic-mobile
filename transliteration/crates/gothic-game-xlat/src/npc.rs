@@ -318,12 +318,16 @@ fn update_entity_timers(g: &mut Game, i6: usize) {
 /// [`active_enemy_count`](crate::game::Canvas::active_enemy_count) (`c.f129e`, `--e`) — the
 /// count `init_entities_after_load` tallies. Then returns `true` so the AI skips the entity.
 ///
+/// The loot spawn (`c.a(n)` = `m82a`) is PORTED as [`crate::world::spawn_death_loot`]
+/// (G-161): it reserves the corpse's `container_contents` slot and assigns the corpse's
+/// own col-17 slot, so a later pick opens a valid (empty) container instead of hitting
+/// the `c.Q[-1]` panic. Its item-linking stays a collapse (G-162, extends the D29
+/// equipment roll) — the full faithful body is recovered in the canonical Java.
+///
 /// **Collapsed (extends D29/D32):** the death animation (`c.f(.,16)`/`c.a(.,false)`), the
-/// loot spawn (`c.a(n)` = `m82a`, the deep loot/quest sim), the death sounds
-/// (`HG.m`/`HG.k`), and the trigger-event fires (the zero-count `c.a(15,…)` and the
-/// per-entity `c.a(4,n,…)`) read the unmodeled loot/sound/trigger subsystems and produce
-/// no state any ported observable consumes; they are no-ops here. The loot RNG draws are
-/// skipped — a recorded consequence of the collapse (as in D29), unobserved by any test.
+/// death sounds (`HG.m`/`HG.k`), and the trigger-event fires (the zero-count `c.a(15,…)`
+/// and the per-entity `c.a(4,n,…)`) read the unmodeled sound/trigger subsystems and produce
+/// no state any ported observable consumes; they are no-ops here.
 /// R8: `1 << n` (`ishl`), the HP is the low signed short of col 12, `active_enemy_count`
 /// is a plain `int` counter.
 fn handle_entity_death(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) -> bool {
@@ -356,8 +360,13 @@ fn handle_entity_death(g: &mut Game, i2: usize, clock: &dyn gothic_jvm::Clock) -
         if map >= 0 {
             g.canvas.enemies_killed_mask[map as usize] |= 1i32.wrapping_shl(i2 as u32);
         }
-        // c.a(n) loot spawn (m82a) — still a recorded collapse (the loot/item tables
-        // are unmodeled); the DEATH SOUND collapse is RETIRED: HG.m(def[28]).
+        // c.a(n) loot spawn (m82a) — the `c.Q[-1]` CRASH is RETIRED (G-161): reserve the
+        // corpse's `container_contents` slot and assign its own col-17, so the 0x20 pick
+        // branch finds a valid slot instead of `c.Q[-1]`. The item-linking that fills the
+        // slot stays a collapse (G-162, extends the D29 equipment roll); the corpse opens
+        // empty until the equipment-instance tables are materialized.
+        crate::world::spawn_death_loot(g, i2);
+        // The DEATH SOUND collapse is RETIRED: HG.m(def[28]).
         let death_sound = g.canvas.npc_defs[g.canvas.npc_entities[i2][11] as usize][28];
         crate::shell_sound::request_sound(g, death_sound, clock); // HG.m(a[q[n][11]][28])
                                                                   // if (!c.j(n) && --e <= 0) { HG.k(); HG.m(ad); c.a(15, …, false); } — the
@@ -1989,6 +1998,11 @@ mod tests {
             })
             .collect();
         g.canvas.creature_aux = vec![Vec::new(); hps.len()]; // c.b rows (null = empty)
+                                                             // The container_contents table `build_container_stock`/`build_door_stock` build in
+                                                             // a real level — one free slot per creature so a death's loot spawn
+                                                             // (`spawn_death_loot`, G-161) can reserve its corpse slot from the tally_c cursor.
+        g.canvas.container_contents = vec![0i32; hps.len() + 4];
+        g.world.tally_c = 0;
         g
     }
 
@@ -2231,6 +2245,95 @@ mod tests {
         assert_eq!(
             g.canvas.npc_entities[0][22], -1,
             "the load's NPC-init step reset the waypoint"
+        );
+    }
+
+    #[test]
+    fn death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic() {
+        // G-161 regression: before the loot spawn (`c.a(n)` = m82a = spawn_death_loot) was
+        // ported, `handle_entity_death` marked a dead creature lootable (`col13 |= 2`) but
+        // left its OWN col 17 at -1, so `pick_object_at_tile`'s 0x20 creature-container
+        // branch read `container_contents[-1]` — the `c.Q[-1]` panic the user hit walking
+        // onto a corpse. The death path now reserves a real `container_contents` slot and
+        // stamps col 17 with it, so the pick reads a valid slot.
+        let mut g = Game::default();
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+
+        // A creature about to die: creature flag (0x20; no bit-2 model flag ⇒ the anim
+        // calls are no-ops), HP low short 0 (dead ⇒ the once-only death commit runs), a
+        // hostile def, NO carried gear (cols 14-19 = -1, col 28 = 0 ⇒ the collapsed
+        // loot-linking is a clean no-op), col 17 = -1 (the G-160 crash precondition), and
+        // the spatial-grid terminator.
+        let mut creature = vec![0i32; 32];
+        creature[3] = 0x20;
+        creature[11] = 0; // npc_defs[0]
+        creature[12] = 0; // HP low short = 0 ⇒ the death commit runs
+        creature[14..=19].fill(-1); // no carried gear
+        creature[28] = 0;
+        creature[17] = -1; // the crash precondition
+        creature[1] = -1; // spatial-grid list terminator
+        g.canvas.npc_entities = vec![creature];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+
+        let mut def = vec![0i32; 32];
+        def[27] = 6; // a hostile def ⇒ skip the non-`j` active_enemy_count/trigger-15 arm
+        def[28] = -1; // death sound id -1 ⇒ request_sound no-ops
+        g.canvas.npc_defs = vec![def];
+
+        // The player: HP low short 0 ⇒ dispatch_trigger no-ops; no map ⇒ skip the kill mask.
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[11] = -1;
+        g.canvas.player_state[12] = 0;
+
+        // The ONE container_contents table with a free slot at the tally_c cursor.
+        g.canvas.container_contents = vec![0i32; 4];
+        g.world.tally_c = 1; // the next free slot the death spawn will reserve
+
+        g.world.entity_spatial_grid[2][1] = 0; // the creature stands at (x=1, y=2)
+
+        let clock = gothic_jvm::VirtualClock::new(0);
+        let killed = handle_entity_death(&mut g, 0, &clock);
+        assert!(killed, "the dead-HP creature runs the death commit");
+        assert_ne!(
+            g.canvas.npc_entities[0][13] & 2,
+            0,
+            "the corpse is marked lootable (col13 & 2)"
+        );
+
+        // The crash fix: col 17 now references the reserved slot (1), NOT -1.
+        let slot = (g.canvas.npc_entities[0][17] & 0xFFFF) as i16 as i32;
+        assert_eq!(slot, 1, "col 17 references the reserved container slot");
+        assert!(
+            slot >= 0 && (slot as usize) < g.canvas.container_contents.len(),
+            "the reserved slot is a valid container_contents index"
+        );
+
+        // pick_object_at_tile over the corpse's tile does NOT panic (the c.Q[-1] is gone).
+        // The collapsed loot-linking left the slot empty (hi == 0), so the container is
+        // skipped and the single-entry list runs off the end ⇒ None.
+        assert!(
+            crate::world::pick_object_at_tile(&mut g, 1, 2).is_none(),
+            "an empty corpse container is skipped, not a c.Q[-1] panic"
+        );
+
+        // When the slot IS stocked (what the materialized loot-linking would do), the same
+        // col-17 pointer opens the corpse: the pick returns the creature's npc_defs row.
+        g.canvas.container_contents[slot as usize] &= 0xFFFF;
+        g.canvas.container_contents[slot as usize] |= 1 << 16; // slot hi = 1 item
+        let picked = crate::world::pick_object_at_tile(&mut g, 1, 2);
+        assert!(picked.is_some(), "a stocked corpse container is pickable");
+        assert_eq!(
+            g.canvas.pick_object_kind, 7,
+            "the corpse container pick kind"
+        );
+        assert_eq!(
+            g.canvas.interaction_target_id, 0,
+            "the pick targets the corpse entity"
         );
     }
 
@@ -3175,6 +3278,10 @@ mod tests {
             },
         ];
         g.canvas.tile_render = vec![0i32; (20 * 2) * (20 * 2) * 3];
+        // A container_contents table with a free slot so the target's death loot spawn
+        // (`spawn_death_loot`, G-161) can reserve its corpse slot from the tally_c cursor.
+        g.canvas.container_contents = vec![0i32; 4];
+        g.world.tally_c = 0;
         g
     }
 
