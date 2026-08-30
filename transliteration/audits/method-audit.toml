@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 273
+crosswalk_migrated_body_count = 274
 
 [policy]
 blanket_max_span = 48
@@ -125,9 +125,19 @@ java_ast_sha256 = "bb0a92aa126fb15d12069c1acf1591ea49b03ae503b4cceb5816ae5921025
 classification = "adapted"
 reason = "Peek the 8-byte save timestamp out of slots 3 then 2, reviewed against the bytecode: each slot gated by save_slot_exists(slot) (the Rust calls save_slot_openable / HG.c directly, inlining c.o's trivial forward), then a whole try/catch(Exception) — begin_load_buffer(slot); slotTime = load_in.readLong(); with the four shell stream handles nulled — and the catch swallowing and nulling the four handles too. Adaptations: A-2 the Rust reads the merged load_buffer (ByteSource) where Java reads load_in (DataInputStream over it), and the four inline handle nulls on BOTH the try-tail and the catch collapse into one clear_serialization_streams(g) call run unconditionally after each slot's read; A-3 the try/catch is a closure returning JavaResult<i64> with `if let Ok(v)` storing the timestamp (a NullPointer on a null load stream, or an EOF on a truncated record, is swallowed and leaves the previous timestamp, exactly as the caught Exception). The exception tables 7..36->39 and 63..92->93 each cover one slot's read."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 131
 rust_node_counts = [103]
-operation = [{ semantic = "for slots 3 and 2: when the slot store opens, read its 8-byte timestamp into save_time_slot3/save_time_slot2 inside a swallowing try/catch, nulling the four serialization handles either way", java_node_ranges = [[0, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 102 }] }]
+operation = [
+  { semantic = "slot 3: guard on save_slot_exists(3) (Rust save_slot_openable(g,3))", java_node_ranges = [[0,6]], rust_node_ranges = [{target=0,start=0,end=8}] },
+  { semantic = "slot 3: open the load buffer for slot 3 (Java try{begin_load_buffer(3)}; Rust the read closure wrapping begin_load_buffer(g,3))", java_node_ranges = [[7,13]], rust_node_ranges = [{target=0,start=9,end=23}] },
+  { semantic = "slot 3: read the 8-byte timestamp into save_time_slot3 (Java readLong(); Rust the read_long()?.ok_or chain + `if let Ok(v)` store)", java_node_ranges = [[14,20]], rust_node_ranges = [{target=0,start=24,end=46}] },
+  { semantic = "slot 3: reset the four serialization handles - the try-success tail and the swallowing catch both collapse to one clear_serialization_streams(g) (A-2/A-3)", java_node_ranges = [[21,65]], rust_node_ranges = [{target=0,start=47,end=51}] },
+  { semantic = "slot 2: guard on save_slot_exists(2) (Rust save_slot_openable(g,2))", java_node_ranges = [[66,71]], rust_node_ranges = [{target=0,start=52,end=59}] },
+  { semantic = "slot 2: open the load buffer for slot 2", java_node_ranges = [[72,78]], rust_node_ranges = [{target=0,start=60,end=74}] },
+  { semantic = "slot 2: read the 8-byte timestamp into save_time_slot2", java_node_ranges = [[79,85]], rust_node_ranges = [{target=0,start=75,end=97}] },
+  { semantic = "slot 2: reset the four serialization handles - both paths collapse to clear_serialization_streams(g) (A-2/A-3)", java_node_ranges = [[86,130]], rust_node_ranges = [{target=0,start=98,end=102}] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:load_save_times", ast_sha256 = "00284ae7bda2d32e5b44e407bce3e2563531b2fffe5854fedb9d65443dd92431" },
 ]
