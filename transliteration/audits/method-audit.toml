@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 334
+crosswalk_migrated_body_count = 335
 
 [policy]
 blanket_max_span = 48
@@ -11460,9 +11460,33 @@ java_ast_sha256 = "5183640015fa91eae6fc500da117394fa01b0c1aee24f2f493cd4bec35625
 classification = "adapted"
 reason = "the batch-9 port retires the cheat collapse: the nine long-constant matches and their effects run over the one Game owner (god_mode toggle, the HP-to-zero masked store, apply_stat_delta grants, the combat_target 10000-damage kill via apply_hp_damage, add_gold 1000) with the stat-24 code's faithful false return; the Nokia DeviceControl.startVibra buzz has no host surface - the test_context(3) settings gate is evaluated and the buzz + its printStackTrace catch are dropped (D35); R8 long compares are exact"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 410
 rust_node_counts = [303]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 409]], rust_node_ranges = [{ target = 0, start = 0, end = 302 }] }]
+operation = [
+  { semantic = "method body; cheat 2579220938 (GOD MODE): toggle god_mode; test_context(3); return true", java_node_ranges = [ [0, 11], [14, 17], [40, 41] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 6, end = 30 } ] },
+  { semantic = "cheat 2578033336 (HP TO ZERO): player_state[12] &= 0xFFFF0000; test_context(3); return true", java_node_ranges = [ [42, 57], [70, 73], [96, 97] ], rust_node_ranges = [ { target = 0, start = 31, end = 55 } ], literal_note = "A-4: Java player_state[12] = player_state[12] & -65536 names index 12 twice; Rust &= once (the Java | 0 no-op is a Java-only adaptation)" },
+  { semantic = "cheat 41284439224: apply_stat_delta(4, 5, ..); test_context(3); return true", java_node_ranges = [ [98, 111], [114, 117], [140, 141] ], rust_node_ranges = [ { target = 0, start = 56, end = 89 } ] },
+  { semantic = "cheat 659427265720: apply_stat_delta(5, 5, ..); test_context(3); return true", java_node_ranges = [ [142, 155], [158, 161], [184, 185] ], rust_node_ranges = [ { target = 0, start = 90, end = 123 } ] },
+  { semantic = "cheat 10555380766664: apply_stat_delta(2, 10, ..); test_context(3); return true", java_node_ranges = [ [186, 199], [202, 205], [228, 229] ], rust_node_ranges = [ { target = 0, start = 124, end = 157 } ] },
+  { semantic = "cheat 41297607096: apply_stat_delta(24, 10, ..); test_context(3); return FALSE (retail quirk: no accumulator reset)", java_node_ranges = [ [230, 243], [246, 249], [272, 273] ], rust_node_ranges = [ { target = 0, start = 158, end = 191 } ] },
+  { semantic = "cheat 41217071517: apply_stat_delta(3, 10, ..); test_context(3); return true", java_node_ranges = [ [274, 287], [290, 293], [316, 317] ], rust_node_ranges = [ { target = 0, start = 192, end = 225 } ] },
+  { semantic = "cheat 659437426872 (KILL TARGET): if combat_target>=0 apply_hp_damage(10000, npc_entities[combat_target], player)", java_node_ranges = [ [318, 337] ], rust_node_ranges = [ { target = 0, start = 226, end = 270 } ] },
+  { semantic = "kill-target tail: test_context(3); return true", java_node_ranges = [ [340, 343], [366, 367] ], rust_node_ranges = [ { target = 0, start = 271, end = 279 } ] },
+  { semantic = "cheat 41230911865 (1000 GOLD): if e != it return false; add_gold(1000); test_context(3); return true", java_node_ranges = [ [368, 379], [382, 385], [408, 409] ], rust_node_ranges = [ { target = 0, start = 280, end = 302 } ] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 1, end = 5 } ], reason = "e = g.canvas.cheat_code_accum hoisted once; the Java recomputes the cheat_code_accum global in every block's == compare (paired to this e reference)." },
+  { side = "java", java_node_ranges = [ [12, 13], [18, 39] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [58, 67], [68, 69], [74, 95] ], reason = "the Java player_state[12] | 0 no-op write (Rust drops it) plus the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [112, 113], [118, 139] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [156, 157], [162, 183] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [200, 201], [206, 227] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [244, 245], [250, 271] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [288, 289], [294, 315] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [338, 339], [344, 365] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [380, 381], [386, 407] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "0a7969df4c12e18c0ba39268b27bd85f0e53a52a37f71c9d4965bdca30243f4d" },
 ]
