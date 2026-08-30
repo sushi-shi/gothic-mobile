@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 206
+crosswalk_migrated_body_count = 208
 
 [policy]
 blanket_max_span = 48
@@ -8876,9 +8876,15 @@ java_ast_sha256 = "f491026e6e466044978c90d5b2fc41add3033c8bfeadc793ca740b858abef
 classification = "adapted"
 reason = "two faithful ports of the one retail method (R10 - the general store and the conversation-paint view store write the same cols 6..9); the i2s stores go through the one scroll_region_table owner (R4) with wrapping index arithmetic (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 49
 rust_node_counts = [75, 75]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 48]], rust_node_ranges = [{ target = 0, start = 0, end = 74 }, { target = 1, start = 0, end = 74 }] }]
+operation = [
+  { semantic = "store col 6 = (short)x at scroll_region_table[region*11 + 6] (wrapping index, i2s narrow)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }, { target = 1, start = 0, end = 23 }], literal_note = "the 11/6 index literals appear once per faithful-twin target (set_scroll_region and set_scroll_region_view are two ports of the one retail method, R10), so each Java literal pairs against two Rust copies." },
+  { semantic = "store col 7 = (short)y at scroll_region_table[region*11 + 7]", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 24, end = 40 }, { target = 1, start = 24, end = 40 }], literal_note = "the 11/7 index literals appear once per faithful-twin target (R10)." },
+  { semantic = "store col 8 = (short)w at scroll_region_table[region*11 + 8]", java_node_ranges = [[25, 36]], rust_node_ranges = [{ target = 0, start = 41, end = 57 }, { target = 1, start = 41, end = 57 }], literal_note = "the 11/8 index literals appear once per faithful-twin target (R10)." },
+  { semantic = "store col 9 = (short)h at scroll_region_table[region*11 + 9]", java_node_ranges = [[37, 48]], rust_node_ranges = [{ target = 0, start = 58, end = 74 }, { target = 1, start = 58, end = 74 }], literal_note = "the 11/9 index literals appear once per faithful-twin target (R10)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region", ast_sha256 = "33b7aef2b5b8b0f9dcf3c3fb7a20da0469864378adb9714664952ca27573084f" },
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region_view", ast_sha256 = "975466741f1df82c37dd29a25fabb6da2b2d0632480bcc8088a5541adbd540c9" },
@@ -8895,9 +8901,17 @@ java_ast_sha256 = "037fa3d34e76b7a6d50fe2cf4482d7b55b88fbd1d99954d4a69b2a79574ae
 classification = "adapted"
 reason = "the five i2s stores + the set_scroll_active(true) tail go through the one scroll_region_table owner (R4) with wrapping index arithmetic (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 66
 rust_node_counts = [102]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 65]], rust_node_ranges = [{ target = 0, start = 0, end = 101 }] }]
+operation = [
+  { semantic = "store col 0 = (short)x at scroll_region_table[region*11 + 0] (wrapping index, i2s narrow)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] },
+  { semantic = "store col 1 = (short)y at scroll_region_table[region*11 + 1]", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 26, end = 42 }] },
+  { semantic = "store col 2 = (short)w at scroll_region_table[region*11 + 2]", java_node_ranges = [[25, 36]], rust_node_ranges = [{ target = 0, start = 43, end = 59 }] },
+  { semantic = "store col 3 = (short)h at scroll_region_table[region*11 + 3]", java_node_ranges = [[37, 48]], rust_node_ranges = [{ target = 0, start = 60, end = 76 }] },
+  { semantic = "store col 4 = (short)flags at scroll_region_table[region*11 + 4]", java_node_ranges = [[49, 60]], rust_node_ranges = [{ target = 0, start = 77, end = 93 }] },
+  { semantic = "activate the region (set_scroll_active(region, true))", java_node_ranges = [[61, 65]], rust_node_ranges = [{ target = 0, start = 94, end = 101 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_region_bounds", ast_sha256 = "3b82a9caf2a06357b59fa96891380de6624f24be259a96ba9f33994d65fd2577" },
 ]
