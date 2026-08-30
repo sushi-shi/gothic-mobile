@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 130
+crosswalk_migrated_body_count = 133
 
 [policy]
 blanket_max_span = 48
@@ -1354,9 +1354,22 @@ java_ast_sha256 = "bdde21b9373f973c9e443172099c40a1cb8af65a78c9ae8050d445e0479cb
 classification = "adapted"
 reason = "Reviewed the unmapped -1 early false, the inline-assignment fresh test, and the held/auto-repeat arm with its intermediate booleans (kept in the canonical Java)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 72
 rust_node_counts = [74]
-operation = [{ semantic = "a fresh edge (5), or a held (10) row marked auto-repeat (row[1]==15)", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "fired = false (the result flag)", java_node_ranges = [[5, 8]], rust_node_ranges = [{ target = 0, start = 1, end = 2 }] },
+  { semantic = "index = action_row_index(action_id)", java_node_ranges = [[9, 14]], rust_node_ranges = [{ target = 0, start = 3, end = 10 }] },
+  { semantic = "the fresh-edge test: if (index >= 0 && !(fired = (action_state[index] == 5))) (Rust if i_b >= 0 { let z3 = state==5; z2 = z3; if !z3 {...} })", java_node_ranges = [[15, 30]], rust_node_ranges = [{ target = 0, start = 11, end = 38 }] },
+  { semantic = "bind the action's key-map row: byte[] map_row = action_key_map[index]", java_node_ranges = [[35, 41]], rust_node_ranges = [{ target = 0, start = 39, end = 49 }] },
+  { semantic = "the held test: held = (action_state[index] == 10); if (held) (Rust if action_state[i_b] == 10)", java_node_ranges = [[42, 53]], rust_node_ranges = [{ target = 0, start = 50, end = 62 }] },
+  { semantic = "auto-repeat: repeat = (map_row[1] == 15); fired = repeat (Rust z2 = b_arr[1] == 15)", java_node_ranges = [[58, 69]], rust_node_ranges = [{ target = 0, start = 63, end = 71 }] },
+  { semantic = "return fired", java_node_ranges = [[70, 71]], rust_node_ranges = [{ target = 0, start = 72, end = 73 }] },
+]
+adaptation = [
+  { side = "java", reason = "the C-style dead forward declarations `int index = 0`, `boolean held = false`, `boolean repeat = false` (each reassigned before use) have no Rust node: Rust binds i_b/z3/z2 at first use", java_node_ranges = [[1, 4], [31, 34], [54, 57]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:is_action", ast_sha256 = "e3626c90d02c91d8c6a5fb988393240accf3be8a730f33a86c397b6d6494da0e" },
 ]
@@ -2491,10 +2504,19 @@ java_ast_sha256 = "800ea82ca082e725f21321dc9cbca319ef687eb979efbdbeef1024240a914
 classification = "adapted"
 reason = "Reviewed against the bytecode: menu index out of range returns -1 up front; the scan strides the flat short[] by 4 comparing field 0 (the bytecode's +0 offset kept as wrapping_add(0) / offset+0 on both sides) and returns offset/4 on the first hit, else -1. The saload compare widens per R8."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 51
 rust_node_counts = [77]
 operation = [
-  { semantic = "find the first row whose field-0 equals the argument, else -1", java_node_ranges = [[0, 50]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the bounds guard: if (menu < 0 || menu >= menus.length) return -1", java_node_ranges = [[1, 13]], rust_node_ranges = [{ target = 0, start = 1, end = 20 }] },
+  { semantic = "bind the menu's row array (Java short[] rows = menus[menu])", java_node_ranges = [[14, 20]], rust_node_ranges = [{ target = 0, start = 21, end = 31 }] },
+  { semantic = "stride the flat rows by 4: Java for(offset=0; offset<rows.length; offset+=4) -> Rust let i4=0; while i4 < s_arr.len() { ...; i4 += 4 }", java_nodes = [21, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34], rust_node_ranges = [{ target = 0, start = 32, end = 43 }, { target = 0, start = 68, end = 74 }] },
+  { semantic = "match field 0: if (rows[offset + 0] == wanted) return offset / 4 (the /4 is java_div; the +0 offset kept on both sides)", java_node_ranges = [[35, 48]], rust_node_ranges = [{ target = 0, start = 44, end = 67 }] },
+  { semantic = "no match: return -1", java_node_ranges = [[49, 50]], rust_node_ranges = [{ target = 0, start = 75, end = 76 }] },
+]
+adaptation = [
+  { side = "java", reason = "the C-style loop counter declaration `int offset` has no Rust node (the offset local i4 is declared at the loop's Rust while-init)", java_node_ranges = [[22, 24]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:find_menu_row_by_arg0", ast_sha256 = "e7876552617d7a45fda5cb4732fce2d37f0f3d04520563505cf6208f8ce7e282" },
@@ -2680,10 +2702,18 @@ java_ast_sha256 = "a658d24f7b478e4da3cb2ab4eee661ca22e91eeb3655fddf369e39d57aeed
 classification = "adapted"
 reason = "Reviewed against the bytecode: an empty stack is a no-op; the pops come selection-first (the reverse of the push order), the selection is restored BEFORE set_menu_state rebuilds the menu (which may move it), and re-restored after only when the saved row's kind is selectable (>99 && <200, read from the REBUILT menu). The Integer boxing/intValue erases against the Rust Vec<i32> stack; pop().unwrap() cannot fire under the same emptiness guard."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 68
 rust_node_counts = [86]
 operation = [
-  { semantic = "pop the return frame, re-enter the saved menu, re-restore the selection when still selectable", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 85 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the empty-stack guard: Java if (!screen_stack.empty()) { body }; Rust if screen_stack.is_empty() { return } (inverted)", java_node_ranges = [[1, 7]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "pop the saved row: int saved_row = ((Integer)screen_stack.pop()).intValue() (Rust let i_int_value = pop().unwrap(); the Integer boxing/intValue erases against the Vec<i32> stack)", java_node_ranges = [[8, 18]], rust_node_ranges = [{ target = 0, start = 9, end = 15 }] },
+  { semantic = "pop the saved menu id: int saved_menu = ((Integer)screen_stack.pop()).intValue()", java_node_ranges = [[19, 29]], rust_node_ranges = [{ target = 0, start = 16, end = 22 }] },
+  { semantic = "restore the selection BEFORE the rebuild: menu_selected_index = saved_row", java_node_ranges = [[30, 33]], rust_node_ranges = [{ target = 0, start = 23, end = 29 }] },
+  { semantic = "re-enter the saved menu: set_menu_state(saved_menu) (may move the selection)", java_node_ranges = [[34, 37]], rust_node_ranges = [{ target = 0, start = 30, end = 36 }] },
+  { semantic = "the selectable-band guard on the REBUILT menu: Java if (menus[cur][saved_row*4+2] > 99 && ...< 200) -> Rust let cur; let ty = menus[cur][saved_row*4+2]; if ty <= 99 || ty >= 200 { return } (inverted De Morgan)", java_node_ranges = [[38, 63]], rust_node_ranges = [{ target = 0, start = 37, end = 78 }], literal_note = "Java re-reads menus[cur][saved_row*4+2] in BOTH band comparisons (two saved_row*4+2 index literals 4/2); the Rust hoists the cell into the single `ty` local, so only one 4/2 pair appears. The 99/200 band bounds pair exactly." },
+  { semantic = "re-restore the selection when still selectable: menu_selected_index = saved_row", java_node_ranges = [[64, 67]], rust_node_ranges = [{ target = 0, start = 79, end = 85 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:menu_back", ast_sha256 = "1c042350e7f510ae25aa56a5335f895b723d6b66f9ed4e3ab4e7ec8f2556637b" },
