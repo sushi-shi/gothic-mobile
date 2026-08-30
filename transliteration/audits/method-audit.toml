@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 332
+crosswalk_migrated_body_count = 333
 
 [policy]
 blanket_max_span = 48
@@ -7062,9 +7062,27 @@ java_ast_sha256 = "677eca2d92cb2b3a8447d9e5348b3d9bb5000ce843c563893b55910869888
 classification = "adapted"
 reason = "The LOCKPICK minigame input (batch 6; nee the N-3 mislabel quick_menu_input): 61/62 walk the ap pattern bits at the progress (61 correct on a CLEAR bit, 62 on a SET bit; a wrong step resets the progress and, on a break roll, burns a pick with sound 32 and the caption rebuild), 85 closes with the pick commit; reaching the pattern length opens the door (trigger 12 on the col-2 HIGH id, the type-5 hide + occupancy re-register + world_flag_n, door_mask_write(read | bit), the anim-dirty mark, sound 9, the close + commit + re-probe); a 0 count shows the 239 box, commits, and closes. The clock threads into the sound/trigger callees (D9); the (byte)/(short) narrows are the as-i8/as-i16 pairs; the 1 << progress is wrapping_shl. Gated by the two lockpick unit tests (the walk-to-open and the break-burn)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 279
 rust_node_counts = [415]
-operation = [{ semantic = "the two pattern-step arms with the break-roll burn, the 85 close, the completion door-open tail, and the out-of-picks abort", java_node_ranges = [[0, 278]], rust_node_ranges = [{ target = 0, start = 0, end = 414 }] }]
+operation = [
+  { semantic = "method body; is_action(61) and the correct-tap test (pattern & 1<<progress) != 0", java_node_ranges = [ [0, 16] ], rust_node_ranges = [ { target = 0, start = 0, end = 25 } ] },
+  { semantic = "61 correct tap: reset progress; on a break roll spend a pick, play sound 32, rebuild the caption", java_node_ranges = [ [17, 40] ], rust_node_ranges = [ { target = 0, start = 26, end = 63 } ], literal_note = "the Java --lockpick_count is a PREFIX_DECREMENT (no literal); the Rust -= 1 spells it with LITERAL 1" },
+  { semantic = "61 wrong tap: advance the progress cursor (++progress -> += 1)", java_node_ranges = [ [41, 44] ], rust_node_ranges = [ { target = 0, start = 64, end = 71 } ], literal_note = "Java ++lockpick_progress is a PREFIX_INCREMENT (no literal); Rust += 1 spells it" },
+  { semantic = "else if is_action(62) and the wrong-tap test (pattern & 1<<progress) == 0", java_node_ranges = [ [45, 60] ], rust_node_ranges = [ { target = 0, start = 72, end = 96 } ] },
+  { semantic = "62 matched: reset progress; on a break roll spend a pick, sound 32, rebuild caption", java_node_ranges = [ [61, 84] ], rust_node_ranges = [ { target = 0, start = 97, end = 134 } ], literal_note = "Java --lockpick_count (PREFIX_DECREMENT) vs Rust -= 1" },
+  { semantic = "62 else: advance the progress cursor", java_node_ranges = [ [85, 88] ], rust_node_ranges = [ { target = 0, start = 135, end = 142 } ], literal_note = "Java ++lockpick_progress vs Rust += 1" },
+  { semantic = "else if is_action(85) (back): close the overlay and commit the used picks", java_node_ranges = [ [89, 101] ], rust_node_ranges = [ { target = 0, start = 143, end = 161 } ] },
+  { semantic = "pattern complete? lockpick_progress >= lockpick_pattern_len", java_node_ranges = [ [102, 107] ], rust_node_ranges = [ { target = 0, start = 162, end = 172 } ] },
+  { semantic = "door = (short)((lockpick_pattern & 0xFFFF0000) >> 16) — the door index in the high half (signed >>16)", java_node_ranges = [ [108, 119] ], rust_node_ranges = [ { target = 0, start = 173, end = 190 } ] },
+  { semantic = "bit = (byte)(door[8] >> 8 & 0xFF); kind = (byte)(door[8] & 0xFF) (Rust hoists er, row8)", java_node_ranges = [ [120, 149] ], rust_node_ranges = [ { target = 0, start = 191, end = 233 } ], literal_note = "the door row's [8] col is read twice in Java (bit and kind); the Rust hoists it into row8, so one [8] index literal is Java-only (A-4-style read fold)" },
+  { semantic = "dispatch_trigger(12, 7, (short)((door[2] & 0xFFFF0000) >> 16), kind, 0, false)", java_node_ranges = [ [150, 171] ], rust_node_ranges = [ { target = 0, start = 234, end = 272 } ] },
+  { semantic = "if kind == 5: mark the door open (0x8000), register occupancy, raise the world-dirty flag", java_node_ranges = [ [172, 205] ], rust_node_ranges = [ { target = 0, start = 273, end = 303 } ], literal_note = "A-4: Java door[3] = door[3] | 0x8000 names index 3 twice; Rust |= once (32768 == 0x8000)" },
+  { semantic = "door_mask_write(door_mask_read() | 1 << bit)", java_node_ranges = [ [206, 216] ], rust_node_ranges = [ { target = 0, start = 304, end = 323 } ] },
+  { semantic = "mark_entity_anim_dirty(door); sound 9; close overlay + commit", java_node_ranges = [ [217, 236] ], rust_node_ranges = [ { target = 0, start = 324, end = 350 } ] },
+  { semantic = "probe_interaction((short)(player[0] & 0xFFFF), (short)((player[0] & 0xFFFF0000) >> 16)) (Rust hoists p0)", java_node_ranges = [ [237, 258] ], rust_node_ranges = [ { target = 0, start = 351, end = 386 } ], literal_note = "the player_state[0] word is read twice in Java; Rust hoists it into p0, so one [0] index literal is Java-only" },
+  { semantic = "out of picks: show the 239 message box, commit, close", java_node_ranges = [ [259, 278] ], rust_node_ranges = [ { target = 0, start = 387, end = 414 } ] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:lockpick_input", ast_sha256 = "c08b047bf2ef2ff3171447f0f0e5edc9a112c2b7dd531a08a8b97f9b333e472f" },
 ]
