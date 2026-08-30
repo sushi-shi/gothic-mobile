@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 431
-semantic_reviewed_body_count = 431
+reviewed_body_count = 432
+semantic_reviewed_body_count = 432
 semantic_reviewed_helper_count = 1
-total_field_count = 415
-semantic_reviewed_field_count = 335
+total_field_count = 416
+semantic_reviewed_field_count = 336
 reviewed_rust_only_count = 0
 
 # The per-node crosswalk migration floor (schema-2 burn-down). A body opts into
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 223
+crosswalk_migrated_body_count = 224
 
 [policy]
 blanket_max_span = 48
@@ -1714,9 +1714,9 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 233
+java_count = 234
 rust_count = 193
-java_inventory_sha256 = "4b6e2efdf82e1978ed1af6c5a5d01a38e92d4df15aae3357253a1bada8ccb78b"
+java_inventory_sha256 = "835c016441afd01ade1ddd056e8a4558b6a8b77ee4e2225ec57855abbad0d4d6"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
 reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line). The conversation_advance (c.H) recovery declares conversation_script_row (c.c:[I), the trigger-script row the open conversation runs: Java holds the row reference (int[] alias into active_scripts), the Rust holds its index (conversation_slot, Option<usize>) - a locked rename + type_override, moved out of rust_only."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table", conversation_script_row = "conversation_slot" }
@@ -1798,7 +1798,6 @@ rust_only = [
   "message_box_top",
   "models",
   "platform_request_url",
-  "probe_scan_priority",
 ]
 type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>", target_plate_text = "Option<String>", location_banner = "Option<String>", tooltip_text = "Option<String>", conversation_script_row = "Option<usize>", tile_buffer = "Option<gothic_me::Image>", splash_image = "Option<gothic_me::Image>", effect_particles = "Vec<Vec<i16>>", spell_targets = "Vec<Option<EntityRef>>" }
 type_map = [
@@ -9715,6 +9714,62 @@ adaptation = [
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:pick_object_at_tile", ast_sha256 = "878843dd67f4c6a3bf7a115e8f6856841e2ab32f5c5f6c4cd4748e0f6629dda4" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "(II)V"
+java_item = "probe_interaction(int,int)"
+original_code_sha256 = "702f575d009680246003b63c2e2fcefd66b3617664fa10867a77c1e9a3fa2357"
+java_ast_sha256 = "a914e49379354d687482e547bf122aa8d8bb1625777a780d780fe025e6043c69"
+classification = "adapted"
+reason = "Recovered from the bytecode and crosswalked node-for-node. Saves the current probe key (ai/b), resets ai/b/V/o = -1, then sweeps the 3x3 tile block around (x,y): each cell gets a facing-relative priority (2 dead ahead, 1 on the facing axis, else 0) and, if it ties-or-beats the best, is probed via pick_object_at_tile; a strictly higher priority resets the found/tie flags, a same-priority second hit is an ambiguous tie. On a tie it clears the key, steps one tile in the facing direction, and re-picks the whole list at the stepped tile. If the (ai,b) key is unchanged or no object is under it, it returns; otherwise it rebuilds the tooltip (an optional 'Nx ' count prefix for a 0x100 stack, then the object's localized name via HG.a) and re-latches marker font slot 6. Faithful representation (R4/R8): the Rust shadows the params mutable (the tie step mutates them), CSEs interaction_target_id into `ai` and entities[ai][3]/[6] into flags3/col6, renders the two `while` sweeps and the `if/else if/else` priority as the same, and builds the tooltip with format! where the retail uses StringBuffer.append (observably identical). Every -1 is syn's unary negation of literal 1 (literal_note); the switch case labels 0..3 have no syn match-arm node (Java-only adaptation)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 429
+rust_node_counts = [569]
+operation = [
+  { semantic = "the method body; the two sweep flags i2/i3 start false", java_node_ranges = [[0, 8]], rust_nodes = ["0:0"], rust_node_ranges = [{ target = 0, start = 7, end = 10 }] },
+  { semantic = "save the current probe target (saved_ai = interaction_target_id)", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 11, end = 15 }] },
+  { semantic = "save the current probe kind (saved_b = pick_object_kind)", java_node_ranges = [[13, 16]], rust_node_ranges = [{ target = 0, start = 16, end = 20 }] },
+  { semantic = "the picked-object accumulator obj starts null", java_node_ranges = [[17, 21]], rust_node_ranges = [{ target = 0, start = 21, end = 26 }] },
+  { semantic = "reset interaction_target_id = -1", java_node_ranges = [[22, 25]], rust_node_ranges = [{ target = 0, start = 27, end = 33 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "reset pick_object_kind = -1", java_node_ranges = [[26, 29]], rust_node_ranges = [{ target = 0, start = 34, end = 40 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "reset pick_object_style = -1", java_node_ranges = [[30, 33]], rust_node_ranges = [{ target = 0, start = 41, end = 47 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "reset probe_scan_priority = -1", java_node_ranges = [[34, 37]], rust_node_ranges = [{ target = 0, start = 48, end = 54 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "read the player's facing (player_state[30])", java_node_ranges = [[38, 43]], rust_node_ranges = [{ target = 0, start = 55, end = 61 }] },
+  { semantic = "the dx sweep column from -1 to <2", java_node_ranges = [[44, 53]], rust_node_ranges = [{ target = 0, start = 62, end = 70 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "the dy sweep row from -1 to <2", java_node_ranges = [[54, 63]], rust_node_ranges = [{ target = 0, start = 71, end = 79 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "declare the per-cell priority i8", java_node_ranges = [[64, 66]], rust_nodes = ["0:80"] },
+  { semantic = "priority 2 when the cell is dead ahead in the facing direction", java_node_ranges = [[67, 104]], rust_node_ranges = [{ target = 0, start = 81, end = 126 }] },
+  { semantic = "priority 1 when the cell is beside on the facing axis; else 0", java_node_ranges = [[105, 141]], rust_node_ranges = [{ target = 0, start = 127, end = 165 }] },
+  { semantic = "consider the cell only when it ties-or-beats the best priority, and probe the object there", java_node_ranges = [[142, 165]], rust_node_ranges = [{ target = 0, start = 166, end = 193 }] },
+  { semantic = "a strictly higher priority resets the found/tie flags", java_node_ranges = [[166, 179]], rust_node_ranges = [{ target = 0, start = 194, end = 210 }] },
+  { semantic = "a same-priority second object is an ambiguous tie; otherwise adopt this object and its priority as the pick", java_node_ranges = [[180, 204]], rust_node_ranges = [{ target = 0, start = 211, end = 247 }] },
+  { semantic = "advance the sweep row (dy)", java_node_ranges = [[205, 207]], rust_node_ranges = [{ target = 0, start = 248, end = 251 }], literal_note = "Java's postfix dy++ has no literal; syn's dy += 1 carries the literal 1" },
+  { semantic = "advance the sweep column (dx)", java_node_ranges = [[208, 210]], rust_node_ranges = [{ target = 0, start = 252, end = 255 }], literal_note = "Java's postfix dx++ has no literal; syn's dx += 1 carries the literal 1" },
+  { semantic = "an ambiguous tie clears the target/kind and switches on the facing to step one tile", java_node_ranges = [[211, 227]], rust_node_ranges = [{ target = 0, start = 256, end = 280 }], literal_note = "each -1 is syn's unary negation of literal 1" },
+  { semantic = "the facing step: 0 -> y--, 1 -> x++, 2 -> y++, 3 -> x--", java_node_ranges = [[228, 228], [230, 234], [236, 240], [242, 246], [248, 251]], rust_node_ranges = [{ target = 0, start = 281, end = 310 }], literal_note = "Java's in-place iinc (x++/y--) has no literal; syn's wrapping_add/sub(1) carries the literal 1, and the Rust match adds an exhaustive `_ => {}` arm" },
+  { semantic = "the stepped tile out of bounds clears the target and aborts the probe", java_node_ranges = [[252, 280]], rust_node_ranges = [{ target = 0, start = 311, end = 352 }], literal_note = "each -1 is syn's unary negation of literal 1" },
+  { semantic = "seed the tie re-scan cursor from the stepped tile's spatial-grid head", java_node_ranges = [[281, 289]], rust_node_ranges = [{ target = 0, start = 353, end = 367 }] },
+  { semantic = "walk the stepped tile's entity list, re-picking each object into obj", java_node_ranges = [[290, 316]], rust_node_ranges = [{ target = 0, start = 368, end = 412 }], literal_note = "the idx != -1 sentinel is syn's unary negation of literal 1" },
+  { semantic = "an unchanged (ai, b) probe key means nothing to do", java_node_ranges = [[317, 327]], rust_node_ranges = [{ target = 0, start = 413, end = 430 }] },
+  { semantic = "no object under the probe means nothing to do", java_node_ranges = [[328, 334]], rust_node_ranges = [{ target = 0, start = 431, end = 439 }] },
+  { semantic = "bind the target index (ai) and reset the tooltip to empty", java_node_ranges = [[335, 342]], rust_node_ranges = [{ target = 0, start = 440, end = 457 }] },
+  { semantic = "bind the target's flag word and gate the tooltip: not a door (0x1000) and not a marker (0x80000)", java_node_ranges = [[343, 366]], rust_node_ranges = [{ target = 0, start = 458, end = 486 }] },
+  { semantic = "a stackable object (0x100) whose stack count exceeds 1", java_node_ranges = [[367, 390]], rust_node_ranges = [{ target = 0, start = 487, end = 515 }] },
+  { semantic = "build the 'Nx ' count prefix (retail StringBuffer.append; the Rust format! macro)", java_node_ranges = [[391, 404]], rust_node_ranges = [{ target = 0, start = 516, end = 526 }] },
+  { semantic = "append the object's localized name to the tooltip (HG.a(obj[0]))", java_node_ranges = [[405, 422]], rust_node_ranges = [{ target = 0, start = 527, end = 559 }] },
+  { semantic = "re-latch the marker font slot 6 offset", java_node_ranges = [[423, 428]], rust_node_ranges = [{ target = 0, start = 560, end = 568 }], literal_note = "Java's -2 int literal is syn's unary negation of literal 2" },
+]
+adaptation = [
+  { side = "rust", reason = "`let mut n1 = n1; let mut n2 = n2;`: the Rust shadows the parameters as mutable (the tie step increments them); the Java parameters x/y are already mutable", rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { side = "java", reason = "the switch case-label constants (0, 1, 2, 3); syn emits each match arm as a body without its pattern literal, so the labels carry no Rust node", java_nodes = [229, 235, 241, 247] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:probe_interaction", ast_sha256 = "3125af94d11e7946fbe03a1524e3f11bb31503be2eab181da9e6fa7b1601c24c" },
 ]
 
 [[body]]

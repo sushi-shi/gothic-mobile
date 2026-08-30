@@ -2019,7 +2019,104 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.c:(II)V} — {@code probe_interaction} at a tile. */
     public static void probe_interaction(int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(II)V");
+        boolean i2 = false;
+        boolean i3 = false;
+        int saved_ai = interaction_target_id;
+        int saved_b = pick_object_kind;
+        int[] obj = null;
+        interaction_target_id = -1;
+        pick_object_kind = -1;
+        pick_object_style = -1;
+        probe_scan_priority = -1;
+        int facing = player_state[30];
+        int dx = -1;
+        while (dx < 2) {
+            int dy = -1;
+            while (dy < 2) {
+                int i8;
+                if (facing == 0 && dy < 0
+                        || facing == 2 && dy > 0
+                        || facing == 3 && dx < 0
+                        || facing == 1 && dx > 0) {
+                    i8 = 2;
+                } else if ((facing == 0 || facing == 2) && dy == 0
+                        || (facing == 3 || facing == 1) && dx == 0) {
+                    i8 = 1;
+                } else {
+                    i8 = 0;
+                }
+                if (i8 >= probe_scan_priority) {
+                    int[] cell = pick_object_at_tile(x + dx, y + dy);
+                    if (cell != null) {
+                        if (i8 > probe_scan_priority) {
+                            i2 = false;
+                            i3 = false;
+                        }
+                        if (i2 && i8 == probe_scan_priority) {
+                            i3 = true;
+                        } else {
+                            probe_scan_priority = i8;
+                            obj = cell;
+                            i2 = true;
+                        }
+                    }
+                }
+                dy++;
+            }
+            dx++;
+        }
+        if (i3) {
+            interaction_target_id = -1;
+            pick_object_kind = -1;
+            switch (player_state[30]) {
+                case 0:
+                    y--;
+                    break;
+                case 1:
+                    x++;
+                    break;
+                case 2:
+                    y++;
+                    break;
+                case 3:
+                    x--;
+                    break;
+            }
+            if (x < 0 || x >= World.tile_grid_width || y < 0 || y >= World.tile_grid_height) {
+                interaction_target_id = -1;
+                pick_object_kind = -1;
+                return;
+            }
+            int idx = World.entity_spatial_grid[y][x];
+            while (idx != -1) {
+                obj = pick_object_at_tile(x, y);
+                idx = (short) (World.entities[idx][1] & 0xFFFF);
+            }
+        }
+        if (saved_ai == interaction_target_id && saved_b == pick_object_kind) {
+            return;
+        }
+        if (interaction_target_id < 0) {
+            return;
+        }
+        int ai = interaction_target_id;
+        tooltip_text = "";
+        int flags3 = World.entities[ai][3];
+        if ((flags3 & 0x1000) == 0 && (flags3 & 0x80000) == 0) {
+            if ((flags3 & 0x100) != 0) {
+                int col6 = World.entities[ai][6];
+                if (col6 > 1) {
+                    tooltip_text =
+                            new StringBuffer().append(col6).append("x ").toString();
+                }
+            }
+            tooltip_text =
+                    new StringBuffer()
+                            .append(tooltip_text)
+                            .append(GameShell.localized_text(obj[0]))
+                            .toString();
+        }
+        set_font_slot(6, -2, 0);
     }
 
     /** {@code c.k:(I)Z} — {@code add_gold}: adjust {@code w[46]}, refusing a negative balance. */
@@ -2891,6 +2988,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.V:I} — {@code pick_object_style}: the picked object's outline style. */
     public static int pick_object_style = -1;
+
+    /** {@code c.o:I} — {@code probe_scan_priority}: the best facing-relative priority the interaction probe found this sweep. */
+    public static int probe_scan_priority;
 
     /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
     public static int[][] table_v;
