@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 217
+crosswalk_migrated_body_count = 218
 
 [policy]
 blanket_max_span = 48
@@ -944,9 +944,21 @@ java_ast_sha256 = "f9a7559a5f25f5bfc202ff7d1a265935379a4a288a14d279730182bb7ec33
 classification = "adapted"
 reason = "Reviewed the per-channel below test (ties <= / else <), the state filter (only 0/4 qualify, 2 always qualifies), the context-matched (bit 4) music-vs-music (bit 3) agreement rule, and the stop_sound_for(victim, requested) tail."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 192
 rust_node_counts = [201]
-operation = [{ semantic = "stop every playing/pending channel below the requested priority (ended channels always match), subject to the bits-3/4 music-context rule", java_node_ranges = [[0, 191]], rust_node_ranges = [{ target = 0, start = 0, end = 200 }] }]
+operation = [
+  { semantic = "channel = channel_for_sound(id); if channel>=0, read its priority (sound_bank col 3) (Rust-inverted early return)", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+  { semantic = "the requested sound flags; requested_music = (flags >> 3 & 1) == 1", java_node_ranges = [[21, 39]], rust_node_ranges = [{ target = 0, start = 25, end = 42 }] },
+  { semantic = "scan every channel", java_node_ranges = [[40, 50]], rust_node_ranges = [{ target = 0, start = 43, end = 51 }] },
+  { semantic = "below = this channel is lower priority (<= with ties-win, else <)", java_node_ranges = [[51, 79]], rust_node_ranges = [{ target = 0, start = 52, end = 81 }] },
+  { semantic = "a playing-but-not-opening channel is not below (Rust hoists sound_channel_state[i] into st)", java_node_ranges = [[80, 97]], rust_node_ranges = [{ target = 0, start = 82, end = 106 }] },
+  { semantic = "a stopping channel (state 2) counts as below", java_node_ranges = [[98, 109]], rust_node_ranges = [{ target = 0, start = 107, end = 116 }] },
+  { semantic = "skip channels that are not below", java_node_ranges = [[110, 114]], rust_node_ranges = [{ target = 0, start = 117, end = 122 }] },
+  { semantic = "the victim id + flags; victim_music = (victim_flags >> 3 & 1) == 1", java_node_ranges = [[115, 141]], rust_node_ranges = [{ target = 0, start = 123, end = 155 }] },
+  { semantic = "context_matched = (victim_flags >> 4 & 1) == 1; stop when music-vs-music matches or context is unmatched (Rust folds it into z5)", java_node_ranges = [[142, 181]], rust_node_ranges = [{ target = 0, start = 156, end = 187 }] },
+  { semantic = "if stopping, stop_sound_for(victim, id)", java_node_ranges = [[182, 191]], rust_node_ranges = [{ target = 0, start = 188, end = 200 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:stop_lower_priority_sounds", ast_sha256 = "da87329e3e2e28d9657fb62a890c4eedab1bbe4be5d0a4fb5c4fc45778759d83" },
 ]
