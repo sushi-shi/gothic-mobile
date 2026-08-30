@@ -6577,6 +6577,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.c:[Ljava/lang/String;} — the message box's word-wrapped body rows (behavioral name). */
     public static String[] message_box_body;
 
+    /** {@code c.j:I} — {@code message_box_top}: the modal box panel's top y. */
+    public static int message_box_top;
+
+    /** {@code c.a:I} — {@code message_box_height}: the modal box panel's height. */
+    public static int message_box_height;
+
     /** {@code c.T:I} — the body row carrying the {@code @1} price placeholder (-1 none). */
     public static int spinner_price_line = -1;
 
@@ -6673,9 +6679,50 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:(Graphics)V");
     }
 
-    /** {@code c.g:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_dialog_frame}. NOT YET RECOVERED. */
+    /**
+     * {@code c.g:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_dialog_frame}:
+     * the modal box panel. Paint the palette-6 backing, the palette-3 body + footer
+     * fills, the palette-8 header strip and the palette-5 bevel rects; the two 152
+     * corner sprites (identity + transform-2 mirror); when a numeric spinner is armed
+     * ({@code pause_key_armed}) the 149 up/down chevrons; and the 135 soft-key sprites
+     * for each live soft key ({@code != 106}). {@code i1 = sprite_meta[1486] + 5} is
+     * the footer band height and {@code i2 = (byte)((font_metrics[2] >> 16) & 255) + 3}
+     * the header band height.
+     */
     public static void paint_dialog_frame(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(Graphics)V");
+        int i1 = sprite_meta[1486] + 5;
+        int i2 = (byte) ((font_metrics[2] >> 16) & 255) + 3;
+        graphics.setColor(color_palette[6]);
+        graphics.fillRect(0, message_box_top, screen_width, message_box_height);
+        graphics.setColor(color_palette[3]);
+        graphics.fillRect(3, (message_box_top + i2) + 2, screen_width - 6,
+                (message_box_height - (i1 + i2)) - 2);
+        graphics.fillRect(3, ((message_box_top + message_box_height) + 2) - i1,
+                screen_width - 6, i1 - 5);
+        graphics.setColor(color_palette[8]);
+        graphics.fillRect(3, message_box_top + 3, screen_width - 6, i2 - 3);
+        graphics.setColor(color_palette[5]);
+        graphics.drawRect(1, message_box_top + 1, screen_width - 3, message_box_height - 3);
+        graphics.drawRect(1, message_box_top + i2, screen_width - 3,
+                message_box_height - (i1 + i2));
+        draw_sprite_frame(1, message_box_top + 1, 152, 0, graphics);
+        draw_sprite_frame_transformed(
+                screen_width - 1, message_box_top + 1, 152, 0, 0, 2, graphics);
+        if (pause_key_armed) {
+            int i3 = sprite_meta[1639] / sprite_meta[1644];
+            int cy = ((message_box_top + message_box_height) - i1) + 4;
+            draw_sprite_frame((screen_width >> 1) - i3, cy, 149, 0, graphics);
+            draw_sprite_frame(screen_width >> 1, cy, 149, 1, graphics);
+        }
+        int i4 = sprite_meta[1485] / sprite_meta[1490];
+        if (soft_key_left_action != 106) {
+            draw_sprite_frame(4 + (i4 >> 1),
+                    (message_box_top + message_box_height) - 3, 135, 0, graphics);
+        }
+        if (soft_key_right_action != 106) {
+            draw_sprite_frame((screen_width - 2) - (i4 >> 1),
+                    (message_box_top + message_box_height) - 3, 135, 1, graphics);
+        }
     }
 
     /** {@code c.a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_line}. NOT YET RECOVERED. */

@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 440
-semantic_reviewed_body_count = 440
+reviewed_body_count = 441
+semantic_reviewed_body_count = 441
 semantic_reviewed_helper_count = 1
-total_field_count = 418
-semantic_reviewed_field_count = 338
+total_field_count = 420
+semantic_reviewed_field_count = 340
 reviewed_rust_only_count = 0
 
 # The per-node crosswalk migration floor (schema-2 burn-down). A body opts into
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 368
+crosswalk_migrated_body_count = 369
 
 [policy]
 blanket_max_span = 48
@@ -2124,9 +2124,9 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 236
+java_count = 238
 rust_count = 193
-java_inventory_sha256 = "b06af54a3b37b7ea43dcbf3fa98fda95ae7d8f83345845a820441a138b1a2b36"
+java_inventory_sha256 = "3d6cf550e9da6228ccbd3481ee03a2ad926280ccc41e2a45cb1168a2fd1ac9cb"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
 reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line). The conversation_advance (c.H) recovery declares conversation_script_row (c.c:[I), the trigger-script row the open conversation runs: Java holds the row reference (int[] alias into active_scripts), the Rust holds its index (conversation_slot, Option<usize>) - a locked rename + type_override, moved out of rust_only."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table", conversation_script_row = "conversation_slot" }
@@ -2202,8 +2202,6 @@ rust_only = [
   "last_loaded_sprite",
   "load_task_active",
   "load_task_constructed",
-  "message_box_height",
-  "message_box_top",
   "models",
   "platform_request_url",
 ]
@@ -9294,6 +9292,44 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_conversation_reading", ast_sha256 = "38752835108915cc6641e44c4f8b1fc83011a87f5a293ca12d115d5381c44f21" },
+]
+
+# ===========================================================================
+# The modal-box panel — `paint_dialog_frame` (c.g:(Graphics)V).
+# ===========================================================================
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "g"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_dialog_frame(Graphics)"
+original_code_sha256 = "1be7e6d890267fd88d14caf1380f0ac5c3b04da3b6d4209339c696409c0b0cf3"
+java_ast_sha256 = "ab968eed380a3271870d474730499ed2d84908b5ebef285c339794c6d1d2a9ad"
+classification = "adapted"
+reason = "The modal-box panel, crosswalked against the bytecode: i1 = sprite_meta[1486] + 5 (footer band), i2 = (byte)((font_metrics[2] >> 16) & 255) + 3 (header band), then the palette-6 backing fill (0,j,aC,a), the palette-3 body + footer fills, the palette-8 header strip, the palette-5 bevel drawRects, the two 152 corner sprites (identity + the transform-2 mirror), the pause_key_armed numeric-spinner 149 up/down chevrons (gap = sprite_meta[1639]/sprite_meta[1644], cy = ((j + a) - i1) + 4), and the 135 soft-key sprites for each live soft key (soft_key_left/right_action != 106), each offset by i4 = sprite_meta[1485]/sprite_meta[1490] >> 1. Fields: j = message_box_top, a = message_box_height, aC = screen_width, F = color_palette, A:Z = pause_key_armed, L = soft_key_left_action, aB = soft_key_right_action. The Rust hoists top/h/w/i2(i1)/i3(i2) into locals and a `cy` local (the bytecode recomputes it inline for the second chevron; behaviorally identical); every >> realizes as ishr and every / as java_div. The Graphics handle is the injected framebuffer graphics (R9)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 283
+rust_node_counts = [394]
+operation = [
+  { semantic = "i1 = sprite_meta[1486] + 5 — the footer band height", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "i2 = (byte)((font_metrics[2] >> 16) & 255) + 3 — the header band height (>> realized as ishr)", java_node_ranges = [[9, 24]], rust_node_ranges = [{ target = 0, start = 15, end = 36 }] },
+  { semantic = "setColor(F[6]) + fillRect(0, message_box_top, aC, message_box_height) — the panel backing (rust hoists top/h/w locals)", java_node_ranges = [[25, 39]], rust_node_ranges = [{ target = 0, start = 37, end = 70 }] },
+  { semantic = "setColor(F[3]) + fillRect(3, (top + i2) + 2, aC - 6, (h - (i1 + i2)) - 2) — the body fill", java_node_ranges = [[40, 69]], rust_node_ranges = [{ target = 0, start = 71, end = 104 }] },
+  { semantic = "fillRect(3, ((top + h) + 2) - i1, aC - 6, i1 - 5) — the footer fill", java_node_ranges = [[70, 89]], rust_node_ranges = [{ target = 0, start = 105, end = 126 }] },
+  { semantic = "setColor(F[8]) + fillRect(3, top + 3, aC - 6, i2 - 3) — the header strip", java_node_ranges = [[90, 110]], rust_node_ranges = [{ target = 0, start = 127, end = 151 }] },
+  { semantic = "setColor(F[5]) + drawRect(1, top + 1, aC - 3, h - 3) — the outer bevel", java_node_ranges = [[111, 131]], rust_node_ranges = [{ target = 0, start = 152, end = 176 }] },
+  { semantic = "drawRect(1, top + i2, aC - 3, h - (i1 + i2)) — the inner bevel", java_node_ranges = [[132, 148]], rust_node_ranges = [{ target = 0, start = 177, end = 197 }] },
+  { semantic = "the identity 152 corner: draw_sprite_frame(1, top + 1, 152, 0, graphics)", java_node_ranges = [[149, 158]], rust_node_ranges = [{ target = 0, start = 198, end = 211 }] },
+  { semantic = "the transform-2 mirrored 152 corner: draw_sprite_frame_transformed(aC - 1, top + 1, 152, 0, 0, 2, graphics)", java_node_ranges = [[159, 172]], rust_node_ranges = [{ target = 0, start = 212, end = 230 }] },
+  { semantic = "the pause_key_armed spinner header: gap = sprite_meta[1639]/sprite_meta[1644] (java_div), cy = ((top + h) - i1) + 4", java_node_ranges = [[173, 198]], rust_node_ranges = [{ target = 0, start = 231, end = 268 }] },
+  { semantic = "the two 149 up/down chevrons: draw_sprite_frame((aC >> 1) - gap, cy, 149, 0) and draw_sprite_frame(aC >> 1, cy, 149, 1)", java_node_ranges = [[199, 221]], rust_node_ranges = [{ target = 0, start = 269, end = 305 }] },
+  { semantic = "i4 = sprite_meta[1485] / sprite_meta[1490] — the soft-key sprite half-width (java_div)", java_node_ranges = [[222, 231]], rust_node_ranges = [{ target = 0, start = 306, end = 326 }] },
+  { semantic = "the left soft-key: if (soft_key_left_action != 106) draw_sprite_frame(4 + (i4 >> 1), (top + h) - 3, 135, 0, graphics)", java_node_ranges = [[232, 255]], rust_node_ranges = [{ target = 0, start = 327, end = 358 }] },
+  { semantic = "the right soft-key: if (soft_key_right_action != 106) draw_sprite_frame((aC - 2) - (i4 >> 1), (top + h) - 3, 135, 1, graphics)", java_node_ranges = [[256, 282]], rust_node_ranges = [{ target = 0, start = 359, end = 393 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_dialog_frame", ast_sha256 = "47b60dc9806d7bcf84211f796bc9e467f6cee6940139c2e064de469d972641a9" },
 ]
 
 # ===========================================================================
