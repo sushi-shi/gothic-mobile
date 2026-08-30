@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 208
+crosswalk_migrated_body_count = 210
 
 [policy]
 blanket_max_span = 48
@@ -5876,9 +5876,16 @@ java_ast_sha256 = "3332e0c76c68a89a66b95bf406505071e1e883a6bff2f015a22f2e1d5c247
 classification = "adapted"
 reason = "The quickslot USE overlay handler (batch 6; nee the N-3 mislabel map_overlay_input): 95/85 closes; a(65) closes and USES the active slot BEFORE the nav (use_inventory_item(active_quickslot_category(), active_quickslot_index())); then w[40] = navigate_selection, build_quickslot_name, and the digit pick closes and uses the NEWLY navigated slot. The Rust tuple let binds the two getter results before the call (the Java evaluates them as nested arguments - same order, category first); the clock threads into use_inventory_item (D9)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 73
 rust_node_counts = [135]
-operation = [{ semantic = "the close arms, the pre-nav use, the nav + caption refresh, and the digit-pick use tail", java_node_ranges = [[0, 72]], rust_node_ranges = [{ target = 0, start = 0, end = 134 }] }]
+operation = [
+  { semantic = "slot = player_state[40] (the current quickslot selection)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "95/85 close: is_action(95) || is_action(85) closes the overlay and resets the key edges", java_node_ranges = [[7, 23]], rust_node_ranges = [{ target = 0, start = 8, end = 33 }] },
+  { semantic = "65 close+use: is_action(65) closes the overlay then USES the active slot BEFORE the nav (use_inventory_item(active_quickslot_category(), active_quickslot_index())) and resets the edges (Rust tuple-lets cat/idx to sequence the two getters)", java_node_ranges = [[24, 43]], rust_node_ranges = [{ target = 0, start = 34, end = 75 }] },
+  { semantic = "advance the selection: player_state[40] = navigate_selection(slot), then refresh the caption (build_quickslot_name)", java_node_ranges = [[44, 54]], rust_node_ranges = [{ target = 0, start = 76, end = 94 }] },
+  { semantic = "digit pick: a pending quickslot_digit_pick closes the overlay, USES the newly-navigated slot, and resets the edges", java_node_ranges = [[55, 72]], rust_node_ranges = [{ target = 0, start = 95, end = 134 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:quickslot_use_input", ast_sha256 = "701c9ca12141b0a9f8649906f37cf83e650c2b1b30df492d59aadedb18d23b54" },
 ]
@@ -6720,9 +6727,16 @@ java_ast_sha256 = "04be5ec26fb88a58df38b6e1b768e7a2b24d61bb659055d84fc22c2aa3dd4
 classification = "adapted"
 reason = "The col-8 frame step toward its high-half cap; the cap wraps when looping else reports false (batch 7)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 79
 rust_node_counts = [92]
-operation = [{ semantic = "the step and the wrap", java_node_ranges = [[0, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 91 }] }]
+operation = [
+  { semantic = "next = (short)(table_v[i][8] & 0xFFFF) + 1 (the frame low half plus one)", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "cap test: next >= the frame count in the high half ((table_v[i][8] & 0xFFFF0000) >> 16, arithmetic shift)", java_node_ranges = [[16, 33]], rust_node_ranges = [{ target = 0, start = 21, end = 47 }] },
+  { semantic = "not looping -> report false (no wrap)", java_node_ranges = [[34, 40]], rust_node_ranges = [{ target = 0, start = 48, end = 54 }] },
+  { semantic = "looping wrap: next = 0 and clear the frame low half (table_v[i][8] &= 0xFFFF0000)", java_node_ranges = [[41, 58]], rust_node_ranges = [{ target = 0, start = 55, end = 71 }], literal_note = "Java reads table_v[i][8] on both sides of `x = x & -65536` (two col-8 literals); Rust's `&=` names col 8 once. -65536 == 0xFFFF0000." },
+  { semantic = "commit the frame: table_v[i][8] |= ((short)next & 0xFFFF) (retail ORs into the low half without a preceding clear on the non-wrap path — faithfully preserved), return true", java_node_ranges = [[59, 78]], rust_node_ranges = [{ target = 0, start = 72, end = 91 }], literal_note = "Java reads table_v[i][8] on both sides of `x = x | (...)` (two col-8 literals); Rust's `|=` names col 8 once." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:advance_spell_frame", ast_sha256 = "57536afd1b30f17e4b01ef218cfec95a92eedabdce64406096ea59fb587240f2" },
 ]
