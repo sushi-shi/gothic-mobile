@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 416
+crosswalk_migrated_body_count = 417
 
 [policy]
 blanket_max_span = 48
@@ -10696,11 +10696,24 @@ java_ast_sha256 = "505391779b2d5b7e9930010aaf7b33c30f20f754835f5acf364a6ec62882b
 classification = "adapted"
 reason = "the tile bake, crosswalked whole: per cell the effective value + edge form, the autotile_variants row (col 4 the neighbor-map row, col 5 the corner flag), the packed low short (the variant byte | the page column << 8; form 15 with the flag consults autotile_corner_map[corner ^ 15]), the -1 high short, and the walk/block bits (terrain 0/1 blocked+sign, else walkable). The giant Java expression decomposes into the rust locals (value-identical, the same read order)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 170
 rust_node_counts = [272, 93, 133, 17]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 169]], rust_node_ranges = [{ target = 0, start = 0, end = 271 }] }]
+operation = [
+  { semantic = "the per-cell FOR x=0..gen_cells.length / y=0..gen_cells[0].length headers", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
+  { semantic = "value = cell_at(x, y) (the effective terrain value)", java_node_ranges = [[29, 35]], rust_node_ranges = [{ target = 0, start = 27, end = 40 }] },
+  { semantic = "form = edge_form(x, y) (the edge bitmask)", java_node_ranges = [[36, 42]], rust_node_ranges = [{ target = 0, start = 41, end = 54 }] },
+  { semantic = "lut_row = autotile_variants[value*6 + 4] (the neighbor-map row, col 4)", java_node_ranges = [[43, 52]], rust_node_ranges = [{ target = 0, start = 55, end = 67 }] },
+  { semantic = "the neighbor slot = autotile_neighbor_map[lut_row][(form << 1) + 1] (the Rust extracts this as the slot local, referenced in the low pack below)", java_node_ranges = [[74, 83]], rust_node_ranges = [{ target = 0, start = 68, end = 88 }] },
+  { semantic = "the page corner-flag gate: form != 15 || autotile_variants[value*6+5] == 0 ? 0 : ... (the true arm is 0)", java_node_ranges = [[87, 101]], rust_node_ranges = [{ target = 0, start = 89, end = 110 }] },
+  { semantic = "the page else arm: autotile_neighbor_map[lut_row][form << 1] with autotile_corner_map[corner_form(x,y) ^ 15]", java_node_ranges = [[102, 116]], rust_node_ranges = [{ target = 0, start = 111, end = 152 }] },
+  { semantic = "the packed low short: (short)(autotile_variants[value*6 + slot] | (page << 8)) & 0xFFFF (the Rust references the slot/page locals here)", java_nodes = [61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 84, 85, 86, 117, 118], rust_node_ranges = [{ target = 0, start = 153, end = 182 }] },
+  { semantic = "gen_tiles[y][x] = low | ((-1 << 16) & 0xFFFF0000) (the packed word: low short | the -1 high short)", java_nodes = [53, 54, 55, 56, 57, 58, 59, 60, 119, 120, 121, 122, 123, 124], rust_node_ranges = [{ target = 0, start = 183, end = 207 }] },
+  { semantic = "the blocked/sign arm: value == 0 || value == 1 -> gen_tiles[y][x] &= -32769 (clear 0x8000), |= Integer.MIN_VALUE (block + sign bit)", java_node_ranges = [[125, 151]], rust_node_ranges = [{ target = 0, start = 208, end = 244 }], literal_note = "the Java clear-mask -32769 (= ~0x8000) is spelled as the Rust & !0x8000 (0x8000), and Integer.MIN_VALUE is the Rust i32::MIN path (not a literal)" },
+  { semantic = "the walkable arm: else -> gen_tiles[y][x] |= 0x8000 (32768), &= Integer.MAX_VALUE", java_node_ranges = [[152, 169]], rust_node_ranges = [{ target = 0, start = 245, end = 271 }], literal_note = "Integer.MAX_VALUE is the Rust i32::MAX path (not a literal)" },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 92 }, { target = 2, start = 0, end = 132 }, { target = 3, start = 0, end = 16 }], reason = "the a.<clinit> literal consts (the F185D pattern) - their java homes are the <clinit> initializers." },
+  { side = "rust", reason = "the a.<clinit> literal consts AUTOTILE_VARIANTS/NEIGHBOR_MAP/CORNER_MAP (the F185D pattern) - their java homes are the <clinit> initializers.", rust_node_ranges = [{ target = 1, start = 0, end = 92 }, { target = 2, start = 0, end = 132 }, { target = 3, start = 0, end = 16 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:bake_tiles", ast_sha256 = "847005bf99082f9dd7cf787fd85b55e3712450065432e433de4b29349c50f6ae" },
