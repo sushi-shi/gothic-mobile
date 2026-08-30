@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 198
+crosswalk_migrated_body_count = 199
 
 [policy]
 blanket_max_span = 48
@@ -4282,10 +4282,17 @@ java_ast_sha256 = "506b1aeb341966f8be1d4e4c81bc7e20d48a35f58d3bd756c423aed09f1f6
 classification = "adapted"
 reason = "The per-map placement driver, crosswalked against the bytecode: the ten placement sections in the retail order - creatures, objects, items, categories 0 and 1, exits, category 2, markers, triggers, blobs. The Rust threads IOException as Result ?."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 44
 rust_node_counts = [88]
 operation = [
-  { semantic = "the ten ordered placement-section reads (Rust: Result ? threading)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 87 }] },
+  { semantic = "read the creature, object, and item placement sections in order", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+  { semantic = "read placement categories 0 and 1", java_node_ranges = [[13, 22]], rust_node_ranges = [{ target = 0, start = 25, end = 42 }] },
+  { semantic = "read the exits section then placement category 2", java_node_ranges = [[23, 31]], rust_node_ranges = [{ target = 0, start = 43, end = 59 }] },
+  { semantic = "read the marker, trigger, and blob placement sections in order", java_node_ranges = [[32, 43]], rust_node_ranges = [{ target = 0, start = 60, end = 83 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 84, end = 87 }], reason = "the JavaResult Ok(()) success wrapper: read_placement_tables threads IOException as io::Result in Rust; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_tables", ast_sha256 = "fc14e12a1d30208eaafb5f446dca067ae41f5ef30255ecf9f3c93f5ad1900712" },
