@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 277
+crosswalk_migrated_body_count = 278
 
 [policy]
 blanket_max_span = 48
@@ -4336,20 +4336,42 @@ java_ast_sha256 = "085e6a31097b94068355fd3b50ccd1ace14a49d7ba09a952ebabf306a220a
 classification = "adapted"
 reason = "The swing-commit decision, crosswalked against the bytecode - and the batch-5 retirement of the m78a armed boundary: col20 HIGH takes the target id; each worn slot (col14 main hand clearing col13 & 0x2000, then col15 off hand setting it) rearms col29 = weapon_range(placement_category_0[slot]) and commits when the caller's scratch distance fits the squared range; the ranged classes (weapon_class 2/3) also demand has_clear_shot(q[n], a.d[target]) - the a.b:([I[I)Z wire the CFR rendered ambiguously (the bytecode invokes a.b at offsets 132/294, and c.b(n, c.a(i[n5])) at 183/345 is c.b:(I[I)V weapon_anim_select over c.a:([I)[I entity_descriptor, NOT acquire_target/item_requirement_met - the G-21 descriptor discipline) - plus ammo (col28 > 0) and !bl, spending one ammo; unarmed restores col29 = def[29] and returns 5, else -1. One-sided: the Java dist local reads the c.v/c.y scratch globals where the Rust threads the caller's value as the l parameter (D6); the two weapon_anim_select commits are the cosmetic attack-pose pick over the unmodeled c.a:[[B/c.a:[[[[B sprite-anim tables (the D25/D28/D29 family); the hoisted CFR-style declarations bind at first use in Rust."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 384
 rust_node_counts = [467]
 operation = [
-  { semantic = "the col20 HIGH target-id write", java_node_ranges = [[0, 0], [13, 52]], rust_node_ranges = [{ target = 0, start = 0, end = 35 }] },
-  { semantic = "the main-hand slot arm (col14): col29 rearm, range gate, ranged clear-shot/ammo/!bl gate, commit clears 0x2000 and returns the class", java_node_ranges = [[60, 174], [184, 202]], rust_node_ranges = [{ target = 0, start = 36, end = 220 }] },
-  { semantic = "the off-hand slot arm (col15): the mirror, commit sets 0x2000", java_node_ranges = [[203, 317], [327, 345]], rust_node_ranges = [{ target = 0, start = 221, end = 404 }] },
-  { semantic = "the unarmed restore (col29 = def[29]) and weapon-type 5", java_node_ranges = [[346, 381]], rust_node_ranges = [{ target = 0, start = 405, end = 464 }] },
-  { semantic = "the -1 no-swing fall-through", java_node_ranges = [[382, 383]], rust_node_ranges = [{ target = 0, start = 465, end = 466 }] },
+  { semantic = "npc_entities[index][20] = (col20 & 0xFFFF) | (((short)target) << 16) - stamp the target id into col-20 HIGH", java_node_ranges = [[0,0],[13,52]], rust_node_ranges = [{target=0,start=0,end=35}], literal_note = "the decompiled Java aliases (armed/armed2 = npc_entities[index]) read col 20 twice per `col20 = col20 & ..`/`col20 = col20 | ..`; the Rust `&=`/`|=` compound assigns carry the index once (A-4 read-modify-write fold)" },
+  { semantic = "main hand: if (npc_entities[index][14] >= 0) - a worn main-hand weapon", java_node_ranges = [[60,69]], rust_node_ranges = [{target=0,start=36,end=48}] },
+  { semantic = "main hand: slot = npc_entities[index][14]", java_node_ranges = [[70,77]], rust_node_ranges = [{target=0,start=49,end=60}] },
+  { semantic = "main hand: npc_entities[index][29] = reach = weapon_range(placement_category_0[slot]) - rearm col-29", java_node_ranges = [[78,91]], rust_node_ranges = [{target=0,start=61,end=93}] },
+  { semantic = "main hand: if (dist <= (long)(reach*reach)) - the squared range gate", java_node_ranges = [[92,102]], rust_node_ranges = [{target=0,start=94,end=105}] },
+  { semantic = "main hand: commit = true; kind = weapon_class(placement_category_0[slot])", java_node_ranges = [[103,114]], rust_node_ranges = [{target=0,start=106,end=119}] },
+  { semantic = "main hand: if (kind == 2 || kind == 3) - the ranged classes demand a clear shot + ammo", java_node_ranges = [[115,124]], rust_node_ranges = [{target=0,start=120,end=130}] },
+  { semantic = "main hand ranged gate term 1: !has_clear_shot(npc_entities[index], World.entities[target])", java_node_ranges = [[125,139]], rust_node_ranges = [{target=0,start=131,end=170}] },
+  { semantic = "main hand ranged gate terms 2/3: npc_entities[index][28] <= 0 || bl (out of ammo or blocked)", java_node_ranges = [[140,147]], rust_node_ranges = [{target=0,start=171,end=183}] },
+  { semantic = "main hand: the failed ranged gate sets commit = false", java_node_ranges = [[148,152]], rust_node_ranges = [{target=0,start=184,end=188}] },
+  { semantic = "main hand: spend one ammo - npc_entities[index][28] -= 1", java_node_ranges = [[153,170]], rust_node_ranges = [{target=0,start=189,end=201}], literal_note = "the Java `ammo[28] = ammo[28] - 1` reads col 28 twice; the Rust `col28 -= 1` compound assign carries the index once (A-4)" },
+  { semantic = "main hand commit: clear col-13 & 0x2000 and return the weapon class", java_node_ranges = [[171,174],[184,202]], rust_node_ranges = [{target=0,start=202,end=220}], literal_note = "Java folds `~0x2000` to the constant 0xFFFFDFFF (4294959103); the Rust spells `col13 &= !0x2000` (0x2000 = 8192 under a UNARY `!`, which the literal scanner does not fold); the compound assign also carries the index 13 once vs Java's read+write pair (A-4)" },
+  { semantic = "off hand: if (npc_entities[index][15] >= 0) - a worn off-hand weapon", java_node_ranges = [[203,212]], rust_node_ranges = [{target=0,start=221,end=233}] },
+  { semantic = "off hand: slot = npc_entities[index][15]", java_node_ranges = [[213,220]], rust_node_ranges = [{target=0,start=234,end=245}] },
+  { semantic = "off hand: npc_entities[index][29] = reach = weapon_range(placement_category_0[slot])", java_node_ranges = [[221,234]], rust_node_ranges = [{target=0,start=246,end=278}] },
+  { semantic = "off hand: if (dist <= (long)(reach*reach))", java_node_ranges = [[235,245]], rust_node_ranges = [{target=0,start=279,end=290}] },
+  { semantic = "off hand: commit = true; kind = weapon_class(placement_category_0[slot])", java_node_ranges = [[246,257]], rust_node_ranges = [{target=0,start=291,end=304}] },
+  { semantic = "off hand: if (kind == 2 || kind == 3)", java_node_ranges = [[258,267]], rust_node_ranges = [{target=0,start=305,end=315}] },
+  { semantic = "off hand ranged gate term 1: !has_clear_shot(...)", java_node_ranges = [[268,282]], rust_node_ranges = [{target=0,start=316,end=355}] },
+  { semantic = "off hand ranged gate terms 2/3: npc_entities[index][28] <= 0 || bl", java_node_ranges = [[283,290]], rust_node_ranges = [{target=0,start=356,end=368}] },
+  { semantic = "off hand: the failed ranged gate sets commit = false", java_node_ranges = [[291,295]], rust_node_ranges = [{target=0,start=369,end=373}] },
+  { semantic = "off hand: spend one ammo - npc_entities[index][28] -= 1", java_node_ranges = [[296,313]], rust_node_ranges = [{target=0,start=374,end=386}], literal_note = "the Java `ammo2[28] = ammo2[28] - 1` reads col 28 twice; the Rust `col28 -= 1` compound assign carries the index once (A-4)" },
+  { semantic = "off hand commit: set col-13 | 0x2000 and return the weapon class", java_node_ranges = [[314,317],[327,345]], rust_node_ranges = [{target=0,start=387,end=404}], literal_note = "the Java `hand2[13] = hand2[13] | 8192` reads col 13 twice; the Rust `col13 |= 0x2000` compound assign carries the index once (A-4); the mask 8192 matches on both sides" },
+  { semantic = "unarmed: if (npc_entities[index][14] == -1 && npc_entities[index][15] == -1)", java_node_ranges = [[346,363]], rust_node_ranges = [{target=0,start=405,end=431}] },
+  { semantic = "unarmed: npc_entities[index][29] = npc_defs[npc_entities[index][11]][29] (restore the innate reach) and return 5", java_node_ranges = [[364,381]], rust_node_ranges = [{target=0,start=432,end=464}] },
+  { semantic = "the -1 no-swing fall-through", java_node_ranges = [[382,383]], rust_node_ranges = [{target=0,start=465,end=466}] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[1, 12]], reason = "the CFR-style hoisted declarations (kind/commit/reach/slot) - the Rust binds each at first use." },
-  { side = "java", java_node_ranges = [[53, 59]], reason = "long dist = dist_sq(dist_scratch_v, dist_scratch_y) - the caller-set scratch globals; the Rust threads the value as the l parameter (D6)." },
-  { side = "java", java_node_ranges = [[175, 183]], reason = "weapon_anim_select(index, entity_descriptor(placement_category_0[slot])) - the cosmetic attack-pose pick over the unmodeled c.a:[[B sprite-anim state map; recorded collapse (D25/D28/D29 family)." },
-  { side = "java", java_node_ranges = [[318, 326]], reason = "the off-hand weapon_anim_select - the same recorded collapse." },
+  { side = "java", java_node_ranges = [[1,12]], reason = "the CFR-style hoisted declarations (kind/commit/reach/slot) - the Rust binds each at first use." },
+  { side = "java", java_node_ranges = [[53,59]], reason = "long dist = dist_sq(dist_scratch_v, dist_scratch_y) - the caller-set scratch globals; the Rust threads the value as the l parameter (D6)." },
+  { side = "java", java_node_ranges = [[175,183]], reason = "weapon_anim_select(index, entity_descriptor(placement_category_0[slot])) - the cosmetic attack-pose pick over the unmodeled c.a:[[B sprite-anim state map; recorded collapse (D25/D28/D29 family)." },
+  { side = "java", java_node_ranges = [[318,326]], reason = "the off-hand weapon_anim_select - the same recorded collapse." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:attack_decision", ast_sha256 = "93f081ee7f790a4cca8550a3220b56ae83080c57e95fee95d0062c1769be63e0" },
