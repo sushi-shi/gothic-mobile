@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 330
+crosswalk_migrated_body_count = 331
 
 [policy]
 blanket_max_span = 48
@@ -5044,10 +5044,28 @@ java_ast_sha256 = "7e68f3d5d625fe52767261469bd78b3c413ed29c63cfb18dc8b472ad1ca53
 classification = "adapted"
 reason = "The map-directory walk, crosswalked against the bytecode: the map-category selector (4/15 -> 1, 6/17 -> 2, 7/18 -> 3, 12/48 -> 4, with the 5/16 and 3/24 redundant zero re-stores kept), the seven placement-tally resets, the directory header (a discarded reserved short + the map count) with the ONCE per-level bitmask allocation (eight c arrays sized by the map count, gated on level_bitmask_n null/empty), then the section-by-section skip to the target map whose tile table (read_int_table with the origin stamp) and placement body (read_placement_tables) are decoded; a map past the directory returns null/None. Rust: Result ? threading; the null grid is Option."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 236
 rust_node_counts = [291]
 operation = [
-  { semantic = "the whole walk: the category selector, the tally resets, the directory + once-only bitmask alloc, the skip loop and the target decode", java_node_ranges = [[0, 235]], rust_node_ranges = [{ target = 0, start = 0, end = 290 }] },
+  { semantic = "initialise the map category selector to 0", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 6 }] },
+  { semantic = "maps 4/15 select category 1", java_node_ranges = [[5, 18]], rust_node_ranges = [{ target = 0, start = 7, end = 23 }] },
+  { semantic = "maps 5/16 select category 0", java_node_ranges = [[19, 32]], rust_node_ranges = [{ target = 0, start = 24, end = 40 }] },
+  { semantic = "maps 6/17 select category 2", java_node_ranges = [[33, 46]], rust_node_ranges = [{ target = 0, start = 41, end = 57 }] },
+  { semantic = "maps 7/18 select category 3", java_node_ranges = [[47, 60]], rust_node_ranges = [{ target = 0, start = 58, end = 74 }] },
+  { semantic = "maps 12/48 select category 4", java_node_ranges = [[61, 74]], rust_node_ranges = [{ target = 0, start = 75, end = 91 }] },
+  { semantic = "maps 3/24 select category 0", java_node_ranges = [[75, 88]], rust_node_ranges = [{ target = 0, start = 92, end = 108 }] },
+  { semantic = "reset the seven placement tallies", java_node_ranges = [[89, 116]], rust_node_ranges = [{ target = 0, start = 109, end = 150 }] },
+  { semantic = "read and discard the reserved short, then read the map count", java_node_ranges = [[117, 126]], rust_node_ranges = [{ target = 0, start = 151, end = 161 }] },
+  { semantic = "allocate the per-map bitmasks only the first time (Java null / Rust is_empty)", java_node_ranges = [[127, 133]], rust_node_ranges = [{ target = 0, start = 162, end = 168 }] },
+  { semantic = "allocate the first four bitmask arrays (n, o, enemies_killed, k) as map_count zero ints", java_node_ranges = [[134, 161]], rust_node_ranges = [{ target = 0, start = 169, end = 203 }], literal_note = "vec![0i32; len] realizes `new int[map_count]`; the Rust `len = map_count.max(0)` adds the clamp literal 0 (a negative short is a NegativeArraySizeException in Java, an empty table here) and the row count lives inside the MACRO token." },
+  { semantic = "allocate the last four bitmask arrays (t, m, j, p)", java_node_ranges = [[162, 189]], rust_node_ranges = [{ target = 0, start = 204, end = 231 }] },
+  { semantic = "loop over each map section", java_node_ranges = [[190, 201]], rust_node_ranges = [{ target = 0, start = 232, end = 237 }] },
+  { semantic = "read the section length prefix", java_node_ranges = [[202, 207]], rust_node_ranges = [{ target = 0, start = 238, end = 244 }] },
+  { semantic = "the requested section n is the one to decode", java_node_ranges = [[208, 213]], rust_node_ranges = [{ target = 0, start = 245, end = 251 }] },
+  { semantic = "decode the tile table (with origin stamp) and the placement body, returning the grid", java_node_ranges = [[214, 228]], rust_node_ranges = [{ target = 0, start = 252, end = 278 }] },
+  { semantic = "skip a non-matching section by its length", java_node_ranges = [[229, 233]], rust_node_ranges = [{ target = 0, start = 279, end = 285 }] },
+  { semantic = "no section matched: return null / None", java_node_ranges = [[234, 235]], rust_node_ranges = [{ target = 0, start = 286, end = 290 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_map_section", ast_sha256 = "51c405fa615f4c471eb23606b42c43cb5217728789a3a327f210c05876911ebd" },
