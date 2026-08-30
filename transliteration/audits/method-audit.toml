@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 232
+crosswalk_migrated_body_count = 233
 
 [policy]
 blanket_max_span = 48
@@ -8488,9 +8488,15 @@ reason = "the row aliases resolve through the one Game owner as EntityRef + enti
 semantic_status = "crosswalked"
 java_node_count = 77
 rust_node_counts = [135, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 76]], rust_node_ranges = [{ target = 0, start = 0, end = 134 }] }]
-adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+crosswalk = "per-node"
+operation = [
+  { semantic = "tx = (short)(col 0 & 0xFFFF) — the tile x; Rust hoists pos = col0 and binds lo", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "ty = (short)((col 0 & 0xFFFF0000) >> 16) — the tile y", java_node_ranges = [[12, 25]], rust_node_ranges = [{ target = 0, start = 21, end = 34 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1, 0xFFFF0000); the signed >>16 is realized as Rust `>>`, and Rust reads the hoisted `pos` local (so the second col-0 index literal is absent here)." },
+  { semantic = "old_head = entity_spatial_grid[ty][tx] (the current cell chain head)", java_node_ranges = [[26, 33]], rust_node_ranges = [{ target = 0, start = 35, end = 55 }] },
+  { semantic = "mark the entity linked (col 3 |= 2)", java_node_ranges = [[34, 39]], rust_node_ranges = [{ target = 0, start = 56, end = 71 }] },
+  { semantic = "chain the entity to the old head: col 1 low := (short)old_head, keeping the high half", java_node_ranges = [[40, 55]], rust_node_ranges = [{ target = 0, start = 72, end = 95 }], literal_note = "the high-word mask -65536 is the MASK_HI const (paired in the ty op); Rust reuses the resolved `row`, so its index-1 and mask nodes carry no distinct literal here." },
+  { semantic = "make this entity the cell's new chain head: entity_spatial_grid[ty][tx] = (short)(col 2 & 0xFFFF)", java_node_ranges = [[56, 70]], rust_node_ranges = [{ target = 0, start = 96, end = 126 }] },
+  { semantic = "stamp the occupancy grid", java_node_ranges = [[71, 76]], rust_node_ranges = [{ target = 0, start = 127, end = 134 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:link_entity", ast_sha256 = "1f1b820a84caea93e32d6ac020519a2cf9e9b39bba948dd1ed5606606b6c9ae3" },
