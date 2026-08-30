@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 186
+crosswalk_migrated_body_count = 191
 
 [policy]
 blanket_max_span = 48
@@ -2022,9 +2022,12 @@ java_ast_sha256 = "41efeb55a16cac9734c66df592bd94e00750f729e20b16d0a984a54bd75b6
 classification = "adapted"
 reason = "Reviewed the identity forward (i5=0, transform=0) into the transform entry; the Rust forwards straight to the shared draw with the same zeros."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 11
 rust_node_counts = [20]
-operation = [{ semantic = "the 5-arg identity forward", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] }]
+operation = [
+  { semantic = "forward to the private multi-arg sprite blit with the identity transform (i5=0, transform=0)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }], literal_note = "Rust calls the 10-arg `draw_sprite` directly, inlining the Java `draw_sprite_frame_transformed` 7->9-arg forward: it passes the identity transform's i8=0, i9=0 explicitly, so it carries two more `0` literals than Java's single delegating call (whose i5=0 and transform=0 are the paired pair)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite_frame", ast_sha256 = "b09b324794e7d9e2f8a7691749e057e73c17bafc11d1c6afa5ec962da5f496e6" },
 ]
@@ -2039,9 +2042,12 @@ java_ast_sha256 = "dfd481f953ae3ea6cc79c1c6ae0105b6d8af00ff6e990f3f5838bfb5a2f56
 classification = "adapted"
 reason = "Reviewed the two camera subtractions (world -> screen) and the forward; the Rust subtracts the same camera_x/camera_y owners and forwards with i8=i9=0 (the Java path via the 6-int entry)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 23
 rust_node_counts = [32]
-operation = [{ semantic = "translate world coordinates by the camera and forward", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+operation = [
+  { semantic = "translate the world pixel coords by the camera (x-camera_x, y-camera_y) and forward to the sprite blit carrying the caller's scale slot, frame and transform", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }], literal_note = "Rust calls the 10-arg `draw_sprite` directly, inlining the Java `draw_sprite_frame_transformed` 7->9-arg forward: it supplies i8=0, i9=0 explicitly (two `0` literals with no counterpart in Java's single delegating call, which passes no numeric literals)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:draw_sprite_frame_world", ast_sha256 = "80b5256b8031ee1a7daf733b36b482392b3265d82307f2f5a5b45bd09bc0e886" },
 ]
@@ -4159,10 +4165,12 @@ java_ast_sha256 = "7274324e810a528f2a4af48607bb992e1f0486b826c721c2d0647ef1719ca
 classification = "adapted"
 reason = "The A* parent decode, crosswalked against the bytecode: S[+2] bits 0-6 and 7-13 re-narrowed as shorts and repacked lo|hi<<16; the root's (127,127) yields the 0x7F007F terminator both back-traces spin on."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 48
 rust_node_counts = [51, 3]
 operation = [
-  { semantic = "the read + the two-field decode + the packed return (MASK_HI bound)", java_node_ranges = [[0, 47]], rust_node_ranges = [{ target = 0, start = 0, end = 50 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the packed parent word v from tile_render at the node's slot: the row-base stride y*tile_grid_width*6 + x*3, plus the +2 parent-field offset", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }], literal_note = "Rust extracts the row-base index arithmetic into the shared `s_node_base(row, col, dim0)` helper, so its stride literals (the `*2*3`=*6 and column `*3`) live in that helper, not here; only Java's trailing `+ 2` slot offset stays inline and pairs 1:1." },
+  { semantic = "unpack px=v&127 and py=(v>>7)&127 and repack them as the parent tile word: (short)px & 0xFFFF in the low half, ((short)py << 16) & 0xFFFF0000 in the high half", java_node_ranges = [[20, 47]], rust_node_ranges = [{ target = 0, start = 18, end = 50 }, { target = 1, start = 0, end = 2 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:node_parent", ast_sha256 = "994c9db9f53c71d85969d4bdb391d4571b0dd3291bd5b9b3df26d6f9987c9518" },
@@ -9249,9 +9257,13 @@ java_ast_sha256 = "37ce666fe5cb80fec9cac691b5d3e0a86fdc233db1e90de23f97a48bda90c
 classification = "adapted"
 reason = "the batch-9 port retires the render-camera collapse: the two fixed-point centres (w[4|5] * a.i >> 12 minus the half screen, both axes on tile_w exactly as retail) write the live camera_x/camera_y owner (R4) and one update_camera (c.k) step runs; wrapping mul/sub (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 38
 rust_node_counts = [60]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 37]], rust_node_ranges = [{ target = 0, start = 0, end = 59 }] }]
+operation = [
+  { semantic = "camera_x = player tile-x scaled to pixels (player_state[4]*tile_cell_width >> 12) minus half the screen width (screen_width >> 1)", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] },
+  { semantic = "camera_y = player tile-y scaled to pixels (player_state[5]*tile_cell_width >> 12) minus half the screen height, then commit the clamped camera via update_camera", java_node_ranges = [[18, 37]], rust_node_ranges = [{ target = 0, start = 28, end = 59 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:center_camera", ast_sha256 = "431e735c75496c779a921587f0dcf534b576cd0904aca350a9e09772cf841426" },
 ]
@@ -9267,9 +9279,13 @@ java_ast_sha256 = "a47bd44fcc8839218ec5da66da27b90868a01d6e152c51bbabed7c75a76ba
 classification = "adapted"
 reason = "the bounds guards fold the Java implicit array-length checks into explicit len() tests with the same acceptance; the 0x8000 walkable bit and the 255 void-byte test are verbatim over the one tile_map owner (R4)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 47
 rust_node_counts = [80]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 79 }] }]
+operation = [
+  { semantic = "reject out-of-bounds tile coordinates and bind the tile map once: Java's leading `x>=0 && y>=0 && y<World.tile_map.length && x<World.tile_map[y].length`, with the negative-coordinate pair De Morgan'd into an early `false` return and World.tile_map bound to the local `b` (CSE of the Java re-reads)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 45 }] },
+  { semantic = "the walkability predicate on the tile word: the `& 0x8000` walkable flag is set (`!= 0`) and the `& 0xFF` height byte is not the 255 blocked-sentinel (`!= 255`)", java_node_ranges = [[25, 46]], rust_node_ranges = [{ target = 0, start = 46, end = 79 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:tile_walkable", ast_sha256 = "e4a2878f68650c36e24b975852866b2134d0c16526f40fcb9720f0d987ded3dc" },
 ]
