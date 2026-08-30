@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 359
+crosswalk_migrated_body_count = 360
 
 [policy]
 blanket_max_span = 48
@@ -9783,9 +9783,33 @@ java_ast_sha256 = "e05e208607be6d19dbdec68e72442c042738c41bca9c25ab2d2472c9ce457
 classification = "adapted"
 reason = "the template preload, crosswalked whole: the d resource open (a missing pack NPEs into the catch -> false; the rust returns false on the missing resource - the same observable), read_pack_header, the two directory shorts, the >= 53 section loop (read_int_table false, read_placement_tables, the exits snapshot, unload_world, the 15*i/n loading bar, the want-count break), the < 53 skip, and the catch-with-partial-state (the rust let _ = the Result). The close/gc are host no-ops (D7)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 176
 rust_node_counts = [176]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 175]], rust_node_ranges = [{ target = 0, start = 0, end = 175 }] }]
+operation = [
+  { semantic = "the method block and the done/loaded locals", java_node_ranges = [[0, 0], [5, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 4 }] },
+  { semantic = "open the 'd' template pack; Rust matches the resource (None returns false where Java's new DataInputStream(null) NPEs into the Throwable catch and returns done=false)", java_node_ranges = [[17, 28]], rust_node_ranges = [{ target = 0, start = 5, end = 24 }], literal_note = "the \"d\" string and the false return are non-numeric; the match/None arm is the Rust realization of Java's implicit NPE-on-missing-resource" },
+  { semantic = "the guarded reading body: Java's nested try/try becomes a Rust closure returning Result (the error model)", java_node_ranges = [[13, 16]], rust_node_ranges = [{ target = 0, start = 25, end = 32 }] },
+  { semantic = "read_pack_header(dis)", java_node_ranges = [[29, 32]], rust_node_ranges = [{ target = 0, start = 33, end = 41 }] },
+  { semantic = "the discarded leading directory short", java_node_ranges = [[33, 36]], rust_node_ranges = [{ target = 0, start = 42, end = 45 }] },
+  { semantic = "sections = dis.readShort()", java_node_ranges = [[37, 42]], rust_node_ranges = [{ target = 0, start = 46, end = 52 }] },
+  { semantic = "the section loop header (for i in 0..sections)", java_node_ranges = [[43, 54]], rust_node_ranges = [{ target = 0, start = 53, end = 58 }] },
+  { semantic = "size = dis.readShort()", java_node_ranges = [[55, 60]], rust_node_ranges = [{ target = 0, start = 59, end = 65 }] },
+  { semantic = "the >= 53 real-section gate", java_node_ranges = [[61, 66]], rust_node_ranges = [{ target = 0, start = 66, end = 71 }] },
+  { semantic = "template_grids[loaded] = read_int_table(dis, false)", java_node_ranges = [[67, 75]], rust_node_ranges = [{ target = 0, start = 72, end = 94 }] },
+  { semantic = "read_placement_tables(dis)", java_node_ranges = [[76, 79]], rust_node_ranges = [{ target = 0, start = 95, end = 103 }] },
+  { semantic = "template_exits[loaded] = GameCanvas.placement_exits (Rust clones)", java_node_ranges = [[80, 86]], rust_node_ranges = [{ target = 0, start = 104, end = 121 }] },
+  { semantic = "unload_world()", java_node_ranges = [[87, 89]], rust_node_ranges = [{ target = 0, start = 122, end = 126 }] },
+  { semantic = "++loaded and the loading-bar percent 15*loaded/want (+0)", java_node_ranges = [[90, 103]], rust_node_ranges = [{ target = 0, start = 127, end = 145 }], literal_note = "Java's ++loaded (PREFIX_INCREMENT, no literal) is Rust's i3 += 1 (literal 1); Java keeps a trailing + 0 (literal 0) the Rust drops; the DIVIDE is gothic_jvm::java_div and the .unwrap() unwraps the div Result (host adapter)" },
+  { semantic = "the loaded==want completion gate: set done, break", java_node_ranges = [[104, 114]], rust_node_ranges = [{ target = 0, start = 146, end = 157 }] },
+  { semantic = "else: skip the section payload (dis.skip(size))", java_node_ranges = [[115, 120]], rust_node_ranges = [{ target = 0, start = 158, end = 166 }] },
+  { semantic = "return done", java_node_ranges = [[156, 157]], rust_node_ranges = [{ target = 0, start = 174, end = 175 }] },
+]
+adaptation = [
+  { side = "java", reason = "the DataInputStream dis = null; declaration: the Rust binds dis at creation (ByteSource::new), so the null-until-assigned decl has no Rust node", java_node_ranges = [[1, 4]] },
+  { side = "java", reason = "the exception scaffolding the Rust error model replaces: the normal-path try{dis.close();}catch, the catch(Exception e){printStackTrace; try{close}catch; System.gc();}, and the catch(Throwable t){try{close}catch; throw t;} rethrow -- close/gc are host no-ops (D7) and the caught/rethrown errors propagate through the Rust ? into r, discarded by let _ = r", java_node_ranges = [[121, 155], [158, 175]] },
+  { side = "rust", reason = "the closure error model: the Ok(()) success return and the let _ = r that discards the collected Result (Java swallows the Exception and returns done; a fatal Throwable is not modeled)", rust_node_ranges = [{ target = 0, start = 167, end = 173 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:map_exists", ast_sha256 = "958c174b9865bdf1383b9566db9fd315e6f8107cdffa5cf9b719236fdd2ab243" },
 ]
