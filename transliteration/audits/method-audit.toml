@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 219
+crosswalk_migrated_body_count = 220
 
 [policy]
 blanket_max_span = 48
@@ -4629,8 +4629,25 @@ reason = "The 7-column def_r reader, crosswalked against the bytecode: the packe
 semantic_status = "crosswalked"
 java_node_count = 160
 rust_node_counts = [160, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 159]], rust_node_ranges = [{ target = 0, start = 0, end = 159 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read, allocate def_r as n rows of 7 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 7]; n.max(0) as usize] realizes `new int[n][7]`; the col count 7 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 44, end = 65 }] },
+  { semantic = "read col 5", java_node_ranges = [[57, 67]], rust_node_ranges = [{ target = 0, start = 66, end = 76 }] },
+  { semantic = "read col 3", java_node_ranges = [[68, 78]], rust_node_ranges = [{ target = 0, start = 77, end = 87 }] },
+  { semantic = "read col 6", java_node_ranges = [[79, 89]], rust_node_ranges = [{ target = 0, start = 88, end = 98 }] },
+  { semantic = "read col 4", java_node_ranges = [[90, 100]], rust_node_ranges = [{ target = 0, start = 99, end = 109 }] },
+  { semantic = "bind the row and clear col 1's high 16 bits (& -65536)", java_node_ranges = [[101, 118]], rust_node_ranges = [{ target = 0, start = 35, end = 43 }, { target = 0, start = 110, end = 116 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1); Rust's compound `row[1] &= MASK_HI` reads and writes the cell once where Java's `row[1] = row[1] & -65536` names the index 1 twice." },
+  { semantic = "merge col 1's low 16 bits from the next short (& 65535)", java_node_ranges = [[127, 140]], rust_node_ranges = [{ target = 0, start = 117, end = 130 }], literal_note = "Rust's compound `row[1] |= (readShort & 0xFFFF)` reads and writes the cell once where Java's `row2[1] = row2[1] | (readShort & 65535)` names the index 1 twice." },
+  { semantic = "read col 2", java_node_ranges = [[141, 152]], rust_node_ranges = [{ target = 0, start = 131, end = 141 }] },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[153, 159]], rust_node_ranges = [{ target = 0, start = 142, end = 155 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[119, 126]], reason = "the redundant `int[] row2 = def_r[i]` rebind (identical to the row alias); Rust reuses the single `row` local, so it has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 156, end = 159 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_r", ast_sha256 = "b420e5df353a2a766a7148d466d897feadc980559f9c6306f628372d595f9725" },
