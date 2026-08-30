@@ -1,0 +1,44 @@
+# Ratchet allowlist for the index-safety scanner (tools/index-safety).
+#
+# Each [[allow]] silences ONE signed-index site the scanner flagged, recording
+# WHY it is not a live landmine. Two legitimate reasons:
+#
+#   - "guarded":  a dominating guard the scanner's LOCAL scope analysis could
+#     not see (a bound established in a different function, a reassignment/clamp,
+#     an invariant enforced at the call site).
+#   - "faithful": a faithful collapse-landmine tracked in a D##/G## finding —
+#     the read is byte-faithful to the original and an UPSTREAM invariant keeps
+#     the cell off the -1 sentinel here, so it is accepted, not fixed.
+#
+# Keyed by file + line + expr (whitespace-insensitive). The tool reports only
+# UN-silenced sites and their count, so this list drives a burn-down. When code
+# moves, an entry goes stale (the tool prints it) and the site must be re-triaged
+# — a moved landmine must not stay silent by accident.
+#
+# The genuine live crash class is deliberately LEFT OUT of this list: the
+# `def_e/def_p/def_r/def_c/def_h/def_u[row[4] as usize]` weapon/creature-def
+# family (the D29 equipment-roll collapse leaves `row[4] == -1`) and the
+# `container_contents[(row[17] & 0xFFFF) as i16 as usize]` corpse-slot family
+# (G-43/G-160/G-162) stay reported until their upstream sentinel is fixed.
+
+# --- guarded: a nearby guard the local scanner missed -----------------------
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 494
+expr = "def_r[slot4 as usize]"
+reason = "guarded: slot4 = info_subject_item[4]; info_subject_item is a resolved category-2 inventory slot (resolve_selected_item ran), so its def id is a real >=0 class id, never the -1 sentinel. USE(110) path, def_r col-3 gate."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 527
+expr = "def_r[slot4 as usize]"
+reason = "guarded: slot4 = info_subject_item[4] on the DROP(114) path, same resolved-slot invariant as the USE(110) site above; the def id is a real class id."
+
+# --- faithful: an upstream invariant keeps the cell off the -1 sentinel ------
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2221
+expr = "menus[g.shell.current_menu_id as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; it is never a def/row sentinel. Faithful to the original menus[HG.<screen>] lookup."
