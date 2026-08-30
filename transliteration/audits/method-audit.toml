@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 234
+crosswalk_migrated_body_count = 235
 
 [policy]
 blanket_max_span = 48
@@ -8579,7 +8579,19 @@ reason = "the eight flag-selected def tables resolve through the one Game owner 
 semantic_status = "crosswalked"
 java_node_count = 129
 rust_node_counts = [208]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 128]], rust_node_ranges = [{ target = 0, start = 0, end = 207 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "flags = the entity's def-flag word (col 3)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "def flag 0x20: return npc_defs[col 11]", java_node_ranges = [[7, 21]], rust_node_ranges = [{ target = 0, start = 6, end = 30 }] },
+  { semantic = "def flag 0x40: return def_e[col 4]", java_node_ranges = [[22, 36]], rust_node_ranges = [{ target = 0, start = 31, end = 55 }] },
+  { semantic = "def flag 0x80: return def_p[col 4]", java_node_ranges = [[37, 51]], rust_node_ranges = [{ target = 0, start = 56, end = 80 }] },
+  { semantic = "def flag 0x100: return def_r[col 4]", java_node_ranges = [[52, 66]], rust_node_ranges = [{ target = 0, start = 81, end = 105 }] },
+  { semantic = "def flag 0x200: return def_c[col 4]", java_node_ranges = [[67, 81]], rust_node_ranges = [{ target = 0, start = 106, end = 130 }] },
+  { semantic = "def flag 0x1000: return def_w[col 4]", java_node_ranges = [[82, 96]], rust_node_ranges = [{ target = 0, start = 131, end = 155 }] },
+  { semantic = "def flag 0x2000: return def_h[col 4]", java_node_ranges = [[97, 111]], rust_node_ranges = [{ target = 0, start = 156, end = 180 }] },
+  { semantic = "def flag 0x400: return def_u[col 4]", java_node_ranges = [[112, 126]], rust_node_ranges = [{ target = 0, start = 181, end = 205 }] },
+  { semantic = "no def flag set: return null / None", java_node_ranges = [[127, 128]], rust_node_ranges = [{ target = 0, start = 206, end = 207 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:entity_descriptor", ast_sha256 = "982ef87e9f4dac9e830a286b63f551904948fd19d2cd048f323443e26e1e09be" },
 ]
