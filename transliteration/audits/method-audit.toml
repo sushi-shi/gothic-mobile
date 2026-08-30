@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 448
-semantic_reviewed_body_count = 448
+reviewed_body_count = 449
+semantic_reviewed_body_count = 449
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 410
+crosswalk_migrated_body_count = 411
 
 [policy]
 blanket_max_span = 48
@@ -2787,6 +2787,36 @@ rust_node_counts = [8]
 operation = [{ semantic = "close the /i stream, swallowing the failure; the finally always nulls the handle", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:close_sprite_index", ast_sha256 = "842f8e4eea74e6aa9a30b96fde74ef8e47584f2b2e5d3f052cd75826909a131d" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "u"
+java_descriptor = "()V"
+java_item = "reopen_sprite_index()"
+original_code_sha256 = "56c4b928be465f5035ad7ed3668b9b88dc12bbd3cd5a1419251ce69dea4cb115"
+java_ast_sha256 = "cd38912b9dec3ecd03754cd4d9b68562ab2819f9b32b940683638b853c75fcdf"
+classification = "adapted"
+reason = "Reposition the /i sprite index at its first record. The bytecode has two arms: when a stream is already open and markSupported(), reset() it and re-skip the [bufferSize][count][count ids] header in place; otherwise close+null and re-open the /i resource, skipping the same header, with a catch that closes+nulls a partial open. The Rust reopen_sprite_index COLLAPSES the mark/reset fast path — it always re-opens /i into a fresh in-memory ByteSource and re-skips the header — because both Java arms leave the cursor at the same records-start byte (the only observable). The Rust also replaces the try/catch exception model with per-read Result guards: each read_short() whose is_err() arm nulls sprite_index_stream and returns. sprite_index_stream = the c.a:LDataInputStream; handle; the /i resource is read via GameShell.instance (HG.a:LHG;)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 137
+rust_node_counts = [104]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "reset the handle, then (re)open the /i sprite resource; a missing resource leaves the index closed and returns (Rust: the `match get(\"/i\")` None arm nulls the stream and returns; the unconditional Java `a = null` before the open pairs with that reset)", java_node_ranges = [[59, 81]], rust_node_ranges = [{ target = 0, start = 1, end = 22 }] },
+  { semantic = "wrap the /i payload in a byte reader (Java: `a = new DataInputStream(in)` inside the try, storing straight into the field; Rust: `let mut stream = ByteSource::new(bytes)` into a local, deferring the field store to the success terminus)", java_node_ranges = [[82, 89]], rust_node_ranges = [{ target = 0, start = 23, end = 28 }] },
+  { semantic = "read and discard the leading buffer-size short (Rust folds the exception path into an `is_err()` guard that nulls the handle and returns)", java_node_ranges = [[90, 93]], rust_node_ranges = [{ target = 0, start = 29, end = 42 }] },
+  { semantic = "read the record count short (Rust: `match read_short() { Ok(c) => c as i32, Err(_) => { null; return } }`)", java_node_ranges = [[94, 99]], rust_node_ranges = [{ target = 0, start = 43, end = 63 }] },
+  { semantic = "skip the count directory-id shorts (the for/while reading `count` shorts and discarding them)", java_node_ranges = [[100, 115]], rust_node_ranges = [{ target = 0, start = 64, end = 93 }], literal_note = "the loop's `0` initializer pairs on both sides; the Rust `i.wrapping_add(1)` spells the `1` that the Java `++i` (PREFIX_INCREMENT) increments by implicitly." },
+  { semantic = "commit the re-opened stream: the Java success path returns with `sprite_index_stream` already holding the new DataInputStream; the Rust stores `Some(stream)` into the field here", java_node_ranges = [[116, 116]], rust_node_ranges = [{ target = 0, start = 94, end = 103 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 58]], reason = "The mark/reset fast path: `if (sprite_index_stream != null) { try { if (markSupported()) { reset(); readShort(); count = readShort(); skip count shorts; return; } close(); null; } catch (Exception) {} }`. The Rust collapses this arm entirely — it unconditionally re-opens the /i resource into a fresh ByteSource rather than resetting an already-open stream. Both Java arms leave the /i cursor at the same records-start byte (the only observable), so the reset-in-place fast path has no Rust node. Documented one-sided collapse." },
+  { side = "java", java_node_ranges = [[117, 136]], reason = "The re-open catch: `catch (Exception) { try { sprite_index_stream.close(); } catch (Exception) {} sprite_index_stream = null; }`. The Rust models read failures inline — each read_short() returns a Result whose is_err() arm nulls sprite_index_stream and returns (ops 3-5) — so this single catch that closes+nulls a partially-open stream has no dedicated Rust block; its effect (drop the handle on any read failure) is realized by the per-read guards. Documented one-sided exception-model adaptation." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:reopen_sprite_index", ast_sha256 = "33805b2aa24249b0cae96fae3bdee921a595e5c11b1588faecf99462c95ecb14" },
 ]
 
 # ===========================================================================

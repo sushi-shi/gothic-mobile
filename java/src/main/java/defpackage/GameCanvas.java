@@ -6164,9 +6164,54 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.u:()V} — reopen the {@code /i} index at the records start (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.u:()V} — reposition the {@code /i} sprite index at the first
+     * record (behavioral name). When a stream is already open and supports
+     * {@code mark}, {@code reset} it and re-skip the
+     * {@code [bufferSize][count][count ids]} directory header in place;
+     * otherwise close it and re-open the {@code /i} resource, skipping the same
+     * header. On any I/O failure the handle is closed and nulled so the next
+     * consumer re-opens from scratch.
+     */
     public static void reopen_sprite_index() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:()V");
+        if (sprite_index_stream != null) {
+            try {
+                if (sprite_index_stream.markSupported()) {
+                    sprite_index_stream.reset();
+                    sprite_index_stream.readShort();
+                    int count = sprite_index_stream.readShort();
+                    for (int i = 0; i < count; ++i) {
+                        sprite_index_stream.readShort();
+                    }
+                    return;
+                }
+                sprite_index_stream.close();
+                sprite_index_stream = null;
+            } catch (Exception exception) {
+                // Fall through to the re-open path below.
+            }
+        }
+        sprite_index_stream = null;
+        java.io.InputStream in = GameShell.instance.getClass().getResourceAsStream("/i");
+        if (in == null) {
+            return;
+        }
+        try {
+            sprite_index_stream = new DataInputStream(in);
+            sprite_index_stream.readShort();
+            int count = sprite_index_stream.readShort();
+            for (int i = 0; i < count; ++i) {
+                sprite_index_stream.readShort();
+            }
+            return;
+        } catch (Exception exception) {
+            try {
+                sprite_index_stream.close();
+            } catch (Exception exception2) {
+                // Ignore a secondary failure while discarding the stream.
+            }
+            sprite_index_stream = null;
+        }
     }
 
     /** {@code c.c:(II)Z} — {@code load_sprite_frame}. NOT YET RECOVERED. */
