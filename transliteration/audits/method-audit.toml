@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 425
+crosswalk_migrated_body_count = 426
 
 [policy]
 blanket_max_span = 48
@@ -11287,9 +11287,42 @@ java_ast_sha256 = "656536f43211b0f766adebd4f68da81e60a6472e26ffdf8415fb7d68ced1d
 classification = "adapted"
 reason = "the generation driver, crosswalked whole: save_game(3) (the G-28-class c.m133e resolve; the rust threads the clock, D9), the null-w guard (the empty-Vec model), the kind fold (2 -> 0) into gen_terrain_kind, the return-tile capture, unload_world, the 32x32 dims, the tile-page pick (winter 7 for kind 2 with level_origin 458759, else 0+3 with 196608 - run before AND re-run after the alloc, verbatim), the tile_w/h quotients, ensure_templates_and_alloc (false propagates), the carve/bake/border/town/stitch/spawn/reopen pipeline, the world commit (dims, w[11] = -1, tile_map = gen_tiles - the rust clone renders the aliasing handoff before a() nulls f74e - reset_world_nav_caches, the c.S/f123b/placement allocs sized by the capacity counters + 15, the four clears), stock_exits, build_border_triggers, and the shared build_level(spawn) tail. The System.currentTimeMillis timing probes are result-discarded host no-ops (D7-class, kept as the canonical statements). Gated by generated_wilderness_map_builds_end_to_end."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 448
 rust_node_counts = [517]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 447]], rust_node_ranges = [{ target = 0, start = 0, end = 516 }] }]
+operation = [
+  { semantic = "save_game(3): the autosave (Java's currentTimeMillis probes are Java-only)", java_node_ranges = [[0, 0], [3, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 4, end = 12 }] },
+  { semantic = "if player_state == null: return false", java_node_ranges = [[12, 19]], rust_node_ranges = [{ target = 0, start = 13, end = 20 }] },
+  { semantic = "PROGRESS_PERCENT = 0", java_node_ranges = [[20, 25]], rust_node_ranges = [{ target = 0, start = 21, end = 27 }] },
+  { semantic = "int folded = kind; if folded == 2 folded = 0; gen_terrain_kind = folded (Rust hoists the folded holder `let mut i2 = i2in` ahead of save_game)", java_node_ranges = [[26, 43]], rust_node_ranges = [{ target = 0, start = 1, end = 3 }, { target = 0, start = 28, end = 44 }], literal_note = "the Rust folded holder `let mut i2 = i2in` is hoisted to the top (ahead of save_game); Java declares `int folded = kind` here." },
+  { semantic = "back_x = (short)(player_state[0] & 0xFFFF); back_y = (short)((player_state[0] & 0xFFFF0000) >> 16)", java_node_ranges = [[44, 71]], rust_node_ranges = [{ target = 0, start = 45, end = 78 }] },
+  { semantic = "unload_world(); gen_w = 32; gen_h = 32", java_node_ranges = [[72, 81]], rust_node_ranges = [{ target = 0, start = 79, end = 95 }] },
+  { semantic = "the tile-page pick: if kind==2 {load(7); level_origin=458759} else {load(0); load(3); level_origin=196608}", java_node_ranges = [[82, 112]], rust_node_ranges = [{ target = 0, start = 96, end = 133 }] },
+  { semantic = "tile_cell_width numerator: sprite_meta[(short)(level_origin & 0xFFFF) * 11 + 0] / ...", java_node_ranges = [[113, 128]], rust_node_ranges = [{ target = 0, start = 134, end = 170 }], literal_note = "the Java `* 11 + 0` offset has literal 0; Rust indexes sprite_meta[page*11] with no +0." },
+  { semantic = "tile_cell_width denominator: ... / sprite_meta[(short)(level_origin & 0xFFFF) * 11 + 5]", java_node_ranges = [[129, 142]], rust_node_ranges = [{ target = 0, start = 171, end = 184 }], literal_note = "Java recomputes (short)(level_origin & 0xFFFF) inline per sprite_meta access; Rust hoists it into `page`, so the extra 0xFFFF has no counterpart." },
+  { semantic = "tile_cell_height = sprite_meta[...*11+1] / sprite_meta[...*11+6]", java_node_ranges = [[143, 171]], rust_node_ranges = [{ target = 0, start = 185, end = 225 }], literal_note = "Java recomputes (short)(level_origin & 0xFFFF) inline per sprite_meta access; Rust hoists it into `page`, so the extra 0xFFFF has no counterpart." },
+  { semantic = "if !ensure_templates_and_alloc(gen_w, gen_h): return false", java_node_ranges = [[172, 182]], rust_node_ranges = [{ target = 0, start = 226, end = 248 }] },
+  { semantic = "PROGRESS_PERCENT = 15 (stored twice in retail)", java_node_ranges = [[183, 191]], rust_node_ranges = [{ target = 0, start = 249, end = 255 }], literal_note = "Java stores PROGRESS_PERCENT = 15 twice; Rust keeps one, so the extra Java 15 has no counterpart." },
+  { semantic = "the retail re-pick of the tile page after the alloc: if kind==2 {...} else {...}", java_node_ranges = [[196, 225]], rust_node_ranges = [{ target = 0, start = 256, end = 293 }] },
+  { semantic = "carve_terrain(entry, folded, variant)", java_node_ranges = [[226, 231]], rust_node_ranges = [{ target = 0, start = 294, end = 304 }] },
+  { semantic = "bake_tiles()", java_node_ranges = [[236, 238]], rust_node_ranges = [{ target = 0, start = 305, end = 309 }] },
+  { semantic = "PROGRESS_PERCENT = 20 (stored twice in retail)", java_node_ranges = [[239, 248]], rust_node_ranges = [{ target = 0, start = 310, end = 315 }], literal_note = "Java stores PROGRESS_PERCENT = 20 twice; Rust keeps one, so the extra Java 20 has no counterpart." },
+  { semantic = "stamp_border()", java_node_ranges = [[249, 251]], rust_node_ranges = [{ target = 0, start = 316, end = 320 }] },
+  { semantic = "stamp_town(folded); stitch_templates()", java_node_ranges = [[256, 262]], rust_node_ranges = [{ target = 0, start = 321, end = 332 }] },
+  { semantic = "pick_spawn(entry)", java_node_ranges = [[267, 270]], rust_node_ranges = [{ target = 0, start = 333, end = 339 }] },
+  { semantic = "reopen_spawn_tiles()", java_node_ranges = [[275, 277]], rust_node_ranges = [{ target = 0, start = 340, end = 344 }] },
+  { semantic = "tile_grid_width = gen_w; tile_grid_height = gen_h; player_state[11] = -1; tile_map = gen_tiles; reset_world_nav_caches()", java_node_ranges = [[282, 304]], rust_node_ranges = [{ target = 0, start = 345, end = 386 }] },
+  { semantic = "tile_render = new int[gen_h*2 * gen_w*2 * 3]; creature_aux = new int[npc_entities.length][]", java_node_ranges = [[305, 329]], rust_node_ranges = [{ target = 0, start = 387, end = 400 }], literal_note = "the array dimensions live inside the Rust vec! macro token (one opaque node), so the Java dimension literals have no separately-counted Rust literal (benign dimension/zero-init)." },
+  { semantic = "placement_category_0 = new int[gen_cap_cat0+15][9]; placement_category_1 = new int[gen_cap_cat1+15][9]", java_node_ranges = [[330, 349]], rust_node_ranges = [{ target = 0, start = 401, end = 414 }], literal_note = "the array dimensions live inside the Rust vec! macro token (one opaque node), so the Java dimension literals have no separately-counted Rust literal (benign dimension/zero-init)." },
+  { semantic = "placement_objects = new int[gen_cap_objects+15][7]; placement_items = new int[0][0]; placement_markers = new int[0][0]", java_node_ranges = [[350, 375]], rust_node_ranges = [{ target = 0, start = 415, end = 437 }], literal_note = "the [cap+15][7] dims live in the Rust vec! macro token; the empty int[0][0] becomes Vec::new(); neither has separately-counted Rust literals (benign)." },
+  { semantic = "placement_category_2 = new int[gen_cap_cat2+15][8]; clear_placement_table x4; stock_exits()", java_node_ranges = [[376, 411]], rust_node_ranges = [{ target = 0, start = 438, end = 481 }], literal_note = "the array dimensions live inside the Rust vec! macro token (one opaque node), so the Java dimension literals have no separately-counted Rust literal (benign dimension/zero-init)." },
+  { semantic = "build_border_triggers(back_x, back_y); PROGRESS_PERCENT = 25; build_level(gen_spawn_x, gen_spawn_y)", java_node_ranges = [[416, 430]], rust_node_ranges = [{ target = 0, start = 482, end = 515 }] },
+  { semantic = "return true", java_node_ranges = [[435, 436]], rust_node_ranges = [{ target = 0, start = 516, end = 516 }] },
+]
+adaptation = [
+  { side = "java", reason = "the try/catch scaffold: the TRY node and its body block plus the catch(Exception e){e.printStackTrace(); return false} arm; the Rust returns bool directly with no exception boundary.", java_node_ranges = [[1, 2], [437, 447]] },
+  { side = "java", reason = "the nine System.currentTimeMillis() timing probes (their return values are discarded); pure no-op instrumentation with no Rust counterpart.", java_node_ranges = [[8, 11], [192, 195], [232, 235], [252, 255], [263, 266], [271, 274], [278, 281], [412, 415], [431, 434]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:try_load_map", ast_sha256 = "adab436552ca8c57f7d052c6989601299c2c2c529f0daf27d018df47ff2f22aa" },
 ]
