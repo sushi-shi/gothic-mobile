@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 133
+crosswalk_migrated_body_count = 136
 
 [policy]
 blanket_max_span = 48
@@ -2485,10 +2485,19 @@ java_ast_sha256 = "5086807b3d6594a960bca4619797b7102e12ecffa7dbd1de10735ebdbe28d
 classification = "adapted"
 reason = "Reviewed against the bytecode: rows 0/1/2 read context slots 0/1/2, rows 7/8 read slots 5/6, row 9 reads slot 6 INVERTED (ifeq vs ifne), everything else leaves the byte 0. The Java's per-case if-ladders writing b=1 collapse into the Rust match yielding a bool and one i8::from - every case's slot and polarity verified against the tableswitch (3..6 share the default target: no case)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 104
 rust_node_counts = [48]
 operation = [
-  { semantic = "map the radio-row argument to its context slot's on/off byte (row 9 inverted)", java_node_ranges = [[0, 103]], rust_node_ranges = [{ target = 0, start = 0, end = 47 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "byte on = 0 default + switch(row_arg)/match head + the no-case default (Rust `_ => false` wildcard)", java_node_ranges = [[1, 7]], rust_node_ranges = [{ target = 0, start = 1, end = 4 }], rust_nodes = ["0:42"], literal_note = "The `byte on = 0` default and the Rust `_ => false` wildcard arm carry the same all-off default; the 0 is a Java-only initializer (Rust yields the bool)." },
+  { semantic = "case 0 -> context slot 0: if (!test_context(0)) break; on = 1 -> Rust arm `0 => test_context(g, 0)`", java_node_ranges = [[8, 23]], rust_node_ranges = [{ target = 0, start = 5, end = 10 }], literal_note = "The case label 0 and the on=1 write are Java-only (the match pattern is not a LITERAL node and the arm yields a bool); the test_context slot arg 0 pairs." },
+  { semantic = "case 1 -> context slot 1", java_node_ranges = [[24, 39]], rust_node_ranges = [{ target = 0, start = 11, end = 16 }], literal_note = "Case label 1 and on=1 are Java-only; the test_context slot arg 1 pairs." },
+  { semantic = "case 2 -> context slot 2", java_node_ranges = [[40, 55]], rust_node_ranges = [{ target = 0, start = 17, end = 22 }], literal_note = "Case label 2 and on=1 are Java-only; the test_context slot arg 2 pairs." },
+  { semantic = "case 7 -> context slot 5", java_node_ranges = [[56, 71]], rust_node_ranges = [{ target = 0, start = 23, end = 28 }], literal_note = "Case label 7 and on=1 are Java-only; the test_context slot arg 5 pairs." },
+  { semantic = "case 8 -> context slot 6", java_node_ranges = [[72, 87]], rust_node_ranges = [{ target = 0, start = 29, end = 34 }], literal_note = "Case label 8 and on=1 are Java-only; the test_context slot arg 6 pairs." },
+  { semantic = "case 9 -> context slot 6 INVERTED (Java `if (test_context(6)) break; on = 1` — breaks when set; Rust arm `9 => !test_context(g, 6)`)", java_node_ranges = [[88, 101]], rust_node_ranges = [{ target = 0, start = 35, end = 41 }], literal_note = "Case label 9 and on=1 are Java-only; the test_context slot arg 6 pairs; the polarity is inverted (no LOGICAL_COMPLEMENT in this Java case, a leading ! in the Rust arm)." },
+  { semantic = "return the byte: return on (Rust i8::from(on))", java_node_ranges = [[102, 103]], rust_node_ranges = [{ target = 0, start = 43, end = 47 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:context_byte_for_row", ast_sha256 = "b3bf88d13cbc2ca7e8312422ea866e0ecfd4a1c6dc6a0da779940525cf7adbe1" },
@@ -5631,9 +5640,20 @@ java_ast_sha256 = "7c063d9bc5e2938a576ce657904babb3621564940daa267018cbb36bad9ec
 classification = "adapted"
 reason = "Consume the used picks (batch 6): used = lockpick_start_count - lockpick_count; the first inventory[2] def-class-20 stack takes take_item((def & 0xFFFF) | 0x20000, used) - the category-2 pack in the high half; a 0 used-count take is the retail no-op."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 58
 rust_node_counts = [74]
-operation = [{ semantic = "the used-pick count and the first-stack take", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "used = lockpick_start_count - lockpick_count", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 10 }] },
+  { semantic = "loop the category-2 pack slots (Java for(slot=0; slot<inventory[2].length; ++slot) -> Rust for slot in 0..inventory[2].len())", java_nodes = [7, 11, 14, 15, 16, 17, 21], rust_node_ranges = [{ target = 0, start = 11, end = 21 }] },
+  { semantic = "def = inventory[2][slot][4]", java_node_ranges = [[22, 31]], rust_node_ranges = [{ target = 0, start = 22, end = 33 }] },
+  { semantic = "the class-20 lockpick gate: if (def >= 0 && def_r[def][6] == 20)", java_node_ranges = [[32, 44]], rust_node_ranges = [{ target = 0, start = 34, end = 52 }] },
+  { semantic = "take the category-2 pack in the high half: take_item((short)(def & 0xFFFF) | 0x20000, used); return", java_node_ranges = [[45, 57]], rust_node_ranges = [{ target = 0, start = 53, end = 73 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to a range iterator: Java's `int slot = 0; slot < inventory[2].length; ++slot` counter/increment (incl. init 0 and the .length read) has no Rust counterpart under `for slot in 0..inventory[2].len()`", java_node_ranges = [[8, 10], [12, 13], [18, 20]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:commit_lockpick_use", ast_sha256 = "7a945177636f4bb55bdbedfd855fdb90378e6c757b547892255355b02874b7af" },
 ]
@@ -8625,9 +8645,23 @@ java_ast_sha256 = "578da78018b766d8610a6eedc9d88dc9b62d0377a0e00faa932a87f9df681
 classification = "adapted"
 reason = "the try/catch-swallow becomes a closure returning Result whose error is dropped (the same any-failure-to-null observable, A-1: the null return is the empty Vec); the color_table_count static (HG.g) threads the count; the resource path is the normalized '/c' the resources map keys (retail getResourceAsStream('c') resolves against the default package to the same /c entry) and the DataInputStream double-wrap collapses into the one ByteSource cursor - the open_resource_stream call is inlined as a direct map read (a reviewed modeling fold; the missing-resource NPE lands in the same swallow)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 59
 rust_node_counts = [83]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 58]], rust_node_ranges = [{ target = 0, start = 0, end = 82 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "int[] colors = null (Rust let mut colors: Vec<i32> = Vec::new(); the null return is the empty Vec, A-1)", java_node_ranges = [[1, 5]], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "the try/catch-swallow (Java try{...}catch(Exception){}; Rust a closure returning Result whose error is dropped into _swallow with an Ok(()) tail — the same any-failure-to-null observable)", java_node_ranges = [[6, 7], [52, 56]], rust_node_ranges = [{ target = 0, start = 7, end = 14 }, { target = 0, start = 77, end = 80 }] },
+  { semantic = "open the palette resource (Java DataInputStream dis = new DataInputStream(open_resource_stream(\"c\")); Rust the '/c' resources-map read inlined, missing-resource NPE returning into the swallow, the DataInputStream double-wrap collapsed to one ByteSource)", java_node_ranges = [[8, 19]], rust_node_ranges = [{ target = 0, start = 15, end = 38 }] },
+  { semantic = "read the color count (Java color_table_count = dis.readInt() writes the HG.g static — used only within this body; Rust binds a local count, the field being a vestigial -1-initialized mirror)", java_node_ranges = [[20, 25]], rust_node_ranges = [{ target = 0, start = 39, end = 43 }] },
+  { semantic = "allocate the color table: colors = new int[color_table_count] (Rust vec![0i32; count.max(0) as usize])", java_node_ranges = [[26, 31]], rust_node_ranges = [{ target = 0, start = 44, end = 48 }] },
+  { semantic = "the fill loop: Java for(i=0; i<color_table_count; i++) -> Rust let i2=0; while i2<count { ...; i2 += 1 }", java_nodes = [32, 36, 39, 43], rust_node_ranges = [{ target = 0, start = 49, end = 57 }, { target = 0, start = 70, end = 76 }], literal_note = "Java's for-init 0 pairs to i2=0; the extra Rust 1 is the i2 = i2.wrapping_add(1) increment (Java's i++ carries no literal)." },
+  { semantic = "fill each entry: colors[i] = dis.readInt() (Rust colors[i2] = din.read_int()?)", java_node_ranges = [[44, 51]], rust_node_ranges = [{ target = 0, start = 58, end = 69 }] },
+  { semantic = "return the colors (Rust the tail expression after the swallow closure)", java_node_ranges = [[57, 58]], rust_node_ranges = [{ target = 0, start = 81, end = 82 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to a while counter: Java's `int i = 0; i < color_table_count; i++` counter/increment (incl. init 0) has no Rust counterpart under the explicit i2 while loop's separate parts", java_node_ranges = [[33, 35], [37, 38], [40, 42]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:load_palette", ast_sha256 = "600062b6f6291544423b0dd8533b7331fb70b08ae88e708e9b4c43fc348acd6d" },
 ]
