@@ -184,6 +184,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.au:I} — the conversation region's top y. */
     public static int conversation_region_y;
 
+    /** {@code c.aj:I} — {@code conversation_region_x}: the dialogue text-window left x. */
+    public static int conversation_region_x;
+
     /** {@code c.i:I} (int) — the choice-list scroll offset (&lt;= 0). */
     public static int conversation_scroll_i;
 
@@ -2561,7 +2564,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.r:()V} — {@code compute_conversation_region} (see crosswalk G-7). */
     public static void compute_conversation_region() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:()V");
+        conversation_region_x = sprite_meta[1617] / sprite_meta[1622] >> 1;
+        conversation_region_y = sprite_meta[1618] / sprite_meta[1623];
+        conversation_region_w = screen_width - (2 * conversation_region_x + 8 + 8);
+        conversation_region_h =
+                screen_height
+                        - (sprite_meta[1607] + sprite_meta[1387] + 2 * conversation_region_y + 5 + 4);
+        conversation_region_x = conversation_region_x + 8;
+        conversation_region_y = conversation_region_y + 5;
+        conversation_name_id = -1;
     }
 
     /**
