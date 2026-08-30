@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 426
+crosswalk_migrated_body_count = 427
 
 [policy]
 blanket_max_span = 48
@@ -2632,9 +2632,45 @@ java_ast_sha256 = "1f584a6d197dc2663c7d7fa3be8885bae3f77e7e3934c9a1575d03c0ab8cc
 classification = "adapted"
 reason = "Reviewed the layer switch (default returns), the animated-page column (meta-4 == 5 selects a.b — the dormant behavioral A_F56B), the page check POSITION (before any coordinate math; an out-of-range page index or short row is retail's AIOOBE panic, a null slot returns — the still-absent-row return is the RECORDED COMPENSATION for the unported map-load marking, see the fn doc), the camera placement, the (byte)/(nibble) cell extracts, the negative-cell skip, the atlas src math (rem, then div-rem), and every orientation arm's offset/manip/swap in the shared blit — including the DRAWING default for nibbles 8..15 (finding G-14's tile twin, reachable from real map data, fixed and regression-tested). The Rust splits the inline switch into fn:blit_tile_oriented, shared byte-for-byte with the cache painter; fn:sm is the widened sprite_meta accessor."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 536
 rust_node_counts = [237, 297, 18, 1, 3]
-operation = [{ semantic = "select the layer page, camera-place the cell, and blit its 4-bit orientation through the shared oriented tile blit", java_node_ranges = [[0, 535]], rust_node_ranges = [{ target = 0, start = 0, end = 236 }, { target = 1, start = 0, end = 296 }, { target = 2, start = 0, end = 17 }, { target = 3, start = 0, end = 0 }, { target = 4, start = 0, end = 2 }] }]
+operation = [
+  { semantic = "select the layer page: case 0 -> level_origin_id & 0xFFFF; case 1 -> (level_origin_id & 0xFFFF0000) >> 16; default returns", java_node_ranges = [[0, 40]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }], literal_note = "the high mask 0xFFFF0000 is the lifted MASK_HI const in Rust." },
+  { semantic = "page_col = 0; if sprite_meta[page_sprite*11+4] == 5, page_col = animated_page_column_b (Rust n4 = A_F56B)", java_node_ranges = [[41, 61]], rust_node_ranges = [{ target = 0, start = 32, end = 49 }], literal_note = "the * 11 stride is in the sm() fn; animated_page_column_b is the A_F56B const, so the Java-only 11 has no sm-call counterpart." },
+  { semantic = "if sprite_frames[page_sprite][page_col] == null: return", java_node_ranges = [[62, 72]], rust_node_ranges = [{ target = 0, start = 50, end = 76 }] },
+  { semantic = "dest_x = col*tile_cell_width - camera_x; dest_y = row*tile_cell_height - camera_y (Rust hoists tw/th)", java_node_ranges = [[73, 90]], rust_node_ranges = [{ target = 0, start = 77, end = 108 }] },
+  { semantic = "cell = (byte)(tile_map[row][col] >> (layer<<4) & 0xFF)", java_node_ranges = [[91, 109]], rust_node_ranges = [{ target = 0, start = 109, end = 140 }] },
+  { semantic = "orient = (byte)(tile_map[row][col] >> 8+(layer<<4) & 0xF)", java_node_ranges = [[110, 130]], rust_node_ranges = [{ target = 0, start = 141, end = 160 }] },
+  { semantic = "if cell >= 0 (Rust: if by < 0 return, the inverted early-out)", java_node_ranges = [[131, 136]], rust_node_ranges = [{ target = 0, start = 161, end = 167 }] },
+  { semantic = "atlas_cols = sprite_meta[page_sprite*11+5]", java_node_ranges = [[137, 146]], rust_node_ranges = [{ target = 0, start = 168, end = 176 }], literal_note = "the sprite_meta stride `* 11` lives in the Rust sm() accessor fn; Java inlines page_sprite*11+k, so the extra 11 has no counterpart at the sm call." },
+  { semantic = "atlas_rows = sprite_meta[page_sprite*11+6]", java_node_ranges = [[147, 156]], rust_node_ranges = [{ target = 0, start = 177, end = 185 }], literal_note = "the sprite_meta stride `* 11` lives in the Rust sm() accessor fn; Java inlines page_sprite*11+k, so the extra 11 has no counterpart at the sm call." },
+  { semantic = "src_x = cell % atlas_cols * tile_cell_width", java_node_ranges = [[157, 165]], rust_node_ranges = [{ target = 0, start = 186, end = 197 }] },
+  { semantic = "src_y = cell / atlas_cols % atlas_rows * tile_cell_height", java_node_ranges = [[166, 176]], rust_node_ranges = [{ target = 0, start = 198, end = 215 }] },
+  { semantic = "img_w = page.getWidth(); img_h = page.getHeight()", java_node_ranges = [[243, 262]], rust_node_ranges = [{ target = 1, start = 0, end = 8 }] },
+  { semantic = "switch (orient) -> Rust let (off_x,off_y,clip_w,clip_h,xform) = match orient", java_node_ranges = [[273, 275]], rust_node_ranges = [{ target = 1, start = 29, end = 30 }] },
+  { semantic = "orient 0 (identity): off_u=-src_x, off_v=-src_y, manip 0", java_node_ranges = [[276, 289]], rust_node_ranges = [{ target = 1, start = 31, end = 49 }], shape_note = "the DirectGraphics manip code 0 (identity) maps to TileXform::Flip{false,false}; off_u=-u / off_v=-v are src_x.neg / src_y.neg." },
+  { semantic = "orient 1 (manip 8372 = FLIP_H|ROTATE_180, vertical mirror): off_u=-src_x, off_v=-(img_h-src_y-th)", java_node_ranges = [[451, 473]], rust_node_ranges = [{ target = 1, start = 50, end = 67 }], shape_note = "manip 8372 maps to TileXform::Flip{flip_h:false,flip_v:true}; off_v=-(img_h-v-th) is span_y().neg." },
+  { semantic = "orient 2 (manip 8192 = FLIP_H): off_u=-(img_w-src_x-tw), off_v=-src_y", java_node_ranges = [[388, 410]], rust_node_ranges = [{ target = 1, start = 68, end = 85 }], shape_note = "manip 8192 maps to TileXform::Flip{flip_h:true,flip_v:false}; off_u=-(img_w-u-tw) is span_x().neg." },
+  { semantic = "orient 3 (manip 180 = ROTATE_180): off_u=-(img_w-src_x-tw), off_v=-(img_h-src_y-th)", java_node_ranges = [[325, 352]], rust_node_ranges = [{ target = 1, start = 86, end = 104 }], shape_note = "manip 180 maps to TileXform::Flip{flip_h:true,flip_v:true}; both offsets are span_x().neg / span_y().neg." },
+  { semantic = "orient 4 (manip 16474 = transpose): off_u=-src_y, off_v=-src_x, clip swaps to th x tw", java_node_ranges = [[474, 503]], rust_node_ranges = [{ target = 1, start = 105, end = 121 }], shape_note = "manip 16474 maps to TileXform::Transpose{rev_u:false,rev_v:false}; the tw/th swap becomes the th,tw clip; off_u=-v / off_v=-u are src_y.neg / src_x.neg." },
+  { semantic = "orient 5 (manip 270 = ROTATE_270): off_u=-(img_h-src_y-th), off_v=-src_x, clip th x tw", java_node_ranges = [[290, 324]], rust_node_ranges = [{ target = 1, start = 122, end = 139 }], shape_note = "manip 270 maps to TileXform::Transpose{rev_u:true,rev_v:false}; off_u=-(img_h-v-th) is span_y().neg, off_v=-u is src_x.neg." },
+  { semantic = "orient 6 (manip 90 = ROTATE_90): off_u=-src_y, off_v=-(img_w-src_x-tw), clip th x tw", java_node_ranges = [[353, 387]], rust_node_ranges = [{ target = 1, start = 140, end = 157 }], shape_note = "manip 90 maps to TileXform::Transpose{rev_u:false,rev_v:true}; off_v=-(img_w-u-tw) is span_x().neg." },
+  { semantic = "orient 7 (manip 16654 = FLIP_V|ROTATE_270): off_u=-(img_h-src_y-th), off_v=-(img_w-src_x-tw), clip th x tw", java_node_ranges = [[411, 450]], rust_node_ranges = [{ target = 1, start = 158, end = 176 }], shape_note = "manip 16654 maps to TileXform::Transpose{rev_u:true,rev_v:true}; both offsets are span_y().neg / span_x().neg." },
+  { semantic = "clip_x/clip_y/clip_w/clip_h = graphics.getClip*() (saved for restore)", java_node_ranges = [[199, 222]], rust_node_ranges = [{ target = 1, start = 190, end = 203 }] },
+  { semantic = "clipRect(dest_x, dest_y, tw, th) — the tile-sized clip", java_node_ranges = [[504, 511]], rust_node_ranges = [{ target = 1, start = 204, end = 214 }] },
+  { semantic = "direct.drawImage(page, dest_x+off_u, dest_y+off_v, TOP|LEFT, manip): one oriented blit, realized as px/py offsets + the TileXform draw dispatch", java_node_ranges = [[512, 527]], rust_node_ranges = [{ target = 1, start = 215, end = 285 }], shape_note = "the manip code selects the draw method: Flip{h,v} -> draw_image / draw_image_flipped, Transpose{u,v} -> draw_image_transposed; TOP|LEFT is the TOP_LEFT anchor const.", blanket_reason = "a single atomic oriented blit (one DirectGraphics.drawImage) realized as the Rust px=dx+off_x / py=dy+off_y offset plus the TileXform match dispatching draw_image / draw_image_flipped / draw_image_transposed.", blanket_ok = true },
+  { semantic = "graphics.setClip(clip_x, clip_y, clip_w, clip_h): restore the saved clip", java_node_ranges = [[528, 535]], rust_node_ranges = [{ target = 1, start = 286, end = 296 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the Rust seam call blit_tile_oriented(gfx, page, n5, n6, n7, n8, tw, th, by2); the orientation blit body is target 1.", rust_node_ranges = [{ target = 0, start = 216, end = 236 }], category = "representation-adapter" },
+  { side = "rust", reason = "the span_x/span_y closures factor the per-case (img_w - src_x - tw) / (img_h - src_y - th) span the Java computes inline in each flipped/rotated case.", rust_node_ranges = [{ target = 1, start = 9, end = 28 }], category = "representation-adapter" },
+  { side = "rust", reason = "the Rust `_` match arm for orient 8..15: the Java tableswitch has no default and falls through with off_u/off_v/manip still 0, which this arm reproduces (offsets 0, identity blit) — reachable from real map data.", rust_node_ranges = [{ target = 1, start = 177, end = 189 }], category = "representation-adapter" },
+  { side = "rust", reason = "the sm() accessor fn (sprite_meta[s*11+k]) factored from the Java inline page_sprite*11+k reads.", rust_node_ranges = [{ target = 2, start = 0, end = 17 }], category = "representation-adapter" },
+  { side = "rust", reason = "the const:A_F56B (animated_page_column_b) referenced by the layer-page-column select.", rust_node_ranges = [{ target = 3, start = 0, end = 0 }], category = "representation-adapter" },
+  { side = "rust", reason = "the module const:MASK_HI (0xFFFF0000) lifting the layer-1 high-word mask.", rust_node_ranges = [{ target = 4, start = 0, end = 2 }], category = "representation-adapter" },
+  { side = "java", reason = "the DirectGraphics cast (direct) and the u/v/dx/dy/tw/th param-alias locals plus the manip/off_u/off_v = 0 inits (overwritten by the switch); the Rust match consumes the src_x/src_y/dx/dy/tw/th parameters directly and produces the offsets, so these Java setup locals have no Rust node.", java_node_ranges = [[177, 198], [223, 242], [263, 272]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:render_tile", ast_sha256 = "5d809f11fd93b7c6da2380688fb5ed3514aa76a388d7d899353accfc8a528a97" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:blit_tile_oriented", ast_sha256 = "8c4413473640afbba414c16818b9598dc162e84828e5c43563ac61e7147b2025" },
