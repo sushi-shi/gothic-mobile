@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 119
+crosswalk_migrated_body_count = 122
 
 [policy]
 blanket_max_span = 48
@@ -7661,9 +7661,20 @@ java_ast_sha256 = "0f415b86974687217a07d7708639ff62e255ef999c2fe085257cb9c904d60
 classification = "adapted"
 reason = "two faithful ports of the one Java method (the world AI copy and the npc movement copy, R10); the dominant-axis comparisons and the four returns are verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 31
 rust_node_counts = [34, 33]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 33 }, { target = 1, start = 0, end = 32 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "dominant-axis gate: iabs(dx) >= iabs(dy)", java_node_ranges = [[1, 9]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "x-dominant: if dx < 0 return 3 (west)", java_node_ranges = [[10, 18]], rust_node_ranges = [{ target = 0, start = 13, end = 20 }] },
+  { semantic = "else return 1 (east)", java_node_ranges = [[19, 20]], rust_node_ranges = [{ target = 0, start = 21, end = 23 }] },
+  { semantic = "y-dominant: if dy < 0 return 0 (north)", java_node_ranges = [[21, 28]], rust_node_ranges = [{ target = 0, start = 24, end = 30 }] },
+  { semantic = "else return 2 (south)", java_node_ranges = [[29, 30]], rust_node_ranges = [{ target = 0, start = 31, end = 33 }] },
+]
+adaptation = [
+  { side = "rust", reason = "A-6 twin: the npc-movement copy direction_from_delta is a byte-identical second port of the one Java method (R10); target 0 is paired node-for-node above, target 1 is a Rust-only representation adaptation (pairing it too would double the literal multiset)", rust_node_ranges = [{ target = 1, start = 0, end = 32 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:facing", ast_sha256 = "2bdd1cd0a0672c2d4bc25658932807054a51524b9f5d1fa326003dd8d5ca8417" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:direction_from_delta", ast_sha256 = "96d583f4f7c1c5e43001fa3a37d3413c3b4e63ba152ecb6c95c30adb302a5bb6" },
@@ -8230,9 +8241,24 @@ java_ast_sha256 = "71909f3cde057249daefa901f4b2c82d7e2c4ccda1c63f3f97ec9f77352f3
 classification = "adapted"
 reason = "the length>2 forward to the 3-D companion (c.t) is kept so the retail mutual recursion survives structurally (no live vector exceeds length 2); the long square-sum, the int-narrow overflow test, the >> 8 pre-scale and wrapping_shl(4) re-scale, and the msqrt call are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 82
 rust_node_counts = [96]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 81]], rust_node_ranges = [{ target = 0, start = 0, end = 95 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "length > 2 -> forward to the 3-D companion vec_magnitude_3d (retail mutual recursion)", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 15 }] },
+  { semantic = "jx = (long)v[0]", java_node_ranges = [[12, 17]], rust_node_ranges = [{ target = 0, start = 16, end = 22 }] },
+  { semantic = "jy = (long)v[1]", java_node_ranges = [[18, 23]], rust_node_ranges = [{ target = 0, start = 23, end = 29 }] },
+  { semantic = "sum = jx*jx + jy*jy (long square-sum)", java_node_ranges = [[24, 33]], rust_node_ranges = [{ target = 0, start = 30, end = 41 }] },
+  { semantic = "i = (int)sum (the narrowing)", java_node_ranges = [[34, 39]], rust_node_ranges = [{ target = 0, start = 42, end = 46 }] },
+  { semantic = "scaled = false", java_node_ranges = [[40, 43]], rust_node_ranges = [{ target = 0, start = 47, end = 48 }] },
+  { semantic = "overflow test: if (sum != i)", java_node_ranges = [[44, 48]], rust_node_ranges = [{ target = 0, start = 49, end = 56 }] },
+  { semantic = "i = (int)((sum + 128) >> 8): the pre-scale, >> realizes the RIGHT_SHIFT", java_node_ranges = [[49, 61]], rust_node_ranges = [{ target = 0, start = 57, end = 70 }] },
+  { semantic = "scaled = true", java_node_ranges = [[62, 65]], rust_node_ranges = [{ target = 0, start = 71, end = 74 }] },
+  { semantic = "root = msqrt(i)", java_node_ranges = [[66, 71]], rust_node_ranges = [{ target = 0, start = 75, end = 82 }] },
+  { semantic = "if (scaled) root <<= 4: the re-scale, <<= realizes via wrapping_shl(4)", java_node_ranges = [[72, 79]], rust_node_ranges = [{ target = 0, start = 83, end = 93 }] },
+  { semantic = "return root", java_node_ranges = [[80, 81]], rust_node_ranges = [{ target = 0, start = 94, end = 95 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:vec_magnitude", ast_sha256 = "61a74808f1db6ac4c6d067a03093a6000fa3cb42fa78283bb89cad31079aec48" },
 ]
@@ -8248,9 +8274,25 @@ java_ast_sha256 = "89afe99b0229458081787a63150270310eb8c1c1d55148c3257335a3bbb07
 classification = "adapted"
 reason = "the length<=2 forward back to c.r keeps the retail mutual recursion; the three-square long sum, the >> 10 pre-scale and wrapping_shl(5) re-scale are verbatim (R8). G-33: the ledger's old entity_tile_y name was a consumerless speculation - renamed on the pair evidence"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 92
 rust_node_counts = [109]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 91]], rust_node_ranges = [{ target = 0, start = 0, end = 108 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "length <= 2 -> forward back to the 2-D companion vec_magnitude (retail mutual recursion)", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 15 }] },
+  { semantic = "jx = (long)v[0]", java_node_ranges = [[12, 17]], rust_node_ranges = [{ target = 0, start = 16, end = 22 }] },
+  { semantic = "jy = (long)v[1]", java_node_ranges = [[18, 23]], rust_node_ranges = [{ target = 0, start = 23, end = 29 }] },
+  { semantic = "jz = (long)v[2]", java_node_ranges = [[24, 29]], rust_node_ranges = [{ target = 0, start = 30, end = 36 }] },
+  { semantic = "sum = jx*jx + jy*jy + jz*jz (three-square long sum)", java_node_ranges = [[30, 43]], rust_node_ranges = [{ target = 0, start = 37, end = 54 }] },
+  { semantic = "i = (int)sum (the narrowing)", java_node_ranges = [[44, 49]], rust_node_ranges = [{ target = 0, start = 55, end = 59 }] },
+  { semantic = "scaled = false", java_node_ranges = [[50, 53]], rust_node_ranges = [{ target = 0, start = 60, end = 61 }] },
+  { semantic = "overflow test: if (sum != i)", java_node_ranges = [[54, 58]], rust_node_ranges = [{ target = 0, start = 62, end = 69 }] },
+  { semantic = "i = (int)((sum + 512) >> 10): the pre-scale, >> realizes the RIGHT_SHIFT", java_node_ranges = [[59, 71]], rust_node_ranges = [{ target = 0, start = 70, end = 83 }] },
+  { semantic = "scaled = true", java_node_ranges = [[72, 75]], rust_node_ranges = [{ target = 0, start = 84, end = 87 }] },
+  { semantic = "root = msqrt(i)", java_node_ranges = [[76, 81]], rust_node_ranges = [{ target = 0, start = 88, end = 95 }] },
+  { semantic = "if (scaled) root <<= 5: the re-scale, <<= realizes via wrapping_shl(5)", java_node_ranges = [[82, 89]], rust_node_ranges = [{ target = 0, start = 96, end = 106 }] },
+  { semantic = "return root", java_node_ranges = [[90, 91]], rust_node_ranges = [{ target = 0, start = 107, end = 108 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:vec_magnitude_3d", ast_sha256 = "f4e5c0683dac60af2f6cf75fd845f6934f94a6593f5e053329e7018b77e2ba44" },
 ]
