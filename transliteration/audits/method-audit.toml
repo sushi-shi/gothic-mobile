@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 338
+crosswalk_migrated_body_count = 339
 
 [policy]
 blanket_max_span = 48
@@ -10169,9 +10169,26 @@ java_ast_sha256 = "85f9e66556ea79eddfba50613c1e109afa3d659c7c7ca06340c763d79fd71
 classification = "adapted"
 reason = "the a.d rows and the spatial grid resolve through the one Game owner (R4); the bbox is computed only on the mask-passing branch where retail computes it before the mask test - the skipped calls write only the a.a scratch residue no caller reads (a reviewed reorder, D6/D28) and the scratch is still mirrored in scratch_f60a on the used branch; the chain-splice masked writes and short narrows are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 242
 rust_node_counts = [310, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 241]], rust_node_ranges = [{ target = 0, start = 0, end = 309 }] }]
+operation = [
+  { semantic = "mask 0 matches nothing (return -1)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "the accumulator head starts empty (-1)", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 10, end = 12 }] },
+  { semantic = "the tile-space search window from the box's >>12 corners, padded by 6", java_node_ranges = [[13, 56]], rust_node_ranges = [{ target = 0, start = 13, end = 52 }] },
+  { semantic = "clamp the window's low corner to 0", java_node_ranges = [[57, 76]], rust_node_ranges = [{ target = 0, start = 53, end = 72 }] },
+  { semantic = "clamp the window's high corner to the grid dims (tile_grid_width/height -> dim0/dim1)", java_node_ranges = [[77, 96]], rust_node_ranges = [{ target = 0, start = 73, end = 104 }] },
+  { semantic = "iterate the window tiles (row then column)", java_node_ranges = [[97, 120]], rust_node_ranges = [{ target = 0, start = 105, end = 124 }] },
+  { semantic = "walk the tile's entity linked list until the -1 terminator", java_node_ranges = [[121, 134]], rust_node_ranges = [{ target = 0, start = 125, end = 152 }] },
+  { semantic = "read the entity row and test the type mask (mask & col3)", java_node_ranges = [[142, 153]], rust_node_ranges = [{ target = 0, start = 153, end = 183 }] },
+  { semantic = "a type-mismatch entity is skipped: advance the cursor via col1's low-half link", java_node_ranges = [[154, 167]], rust_node_ranges = [{ target = 0, start = 184, end = 199 }], literal_note = "`(entities[cursor][1] & 0xFFFF) as i16 as i32` yields -1 for a 0xFFFF terminator link (loop exit); Java re-reads entities[cursor][1] where Rust uses the cloned row." },
+  { semantic = "compute the entity's bbox (Java into scratch_a unconditionally; Rust lazily in the matched branch, since it is only consumed there)", java_node_ranges = [[135, 141]], rust_node_ranges = [{ target = 0, start = 200, end = 215 }] },
+  { semantic = "test the box intersection against the entity's bbox", java_node_ranges = [[168, 174]], rust_node_ranges = [{ target = 0, start = 216, end = 225 }] },
+  { semantic = "a hit is prepended to the result list: col1's high half gets the old head (via entity_row_mut)", java_node_ranges = [[175, 208]], rust_node_ranges = [{ target = 0, start = 226, end = 259 }], literal_note = "Java's `entities[cursor][1] = entities[cursor][1] & C / | C` (full array access) names col 1 twice each; Rust's compound `r[1] &=`/`|=` (via entity_row_mut) names it once; the LEFT_SHIFT is the bare Rust shift and the -65536 high mask is the one-sided MASK_HI adaptation." },
+  { semantic = "the new head is this entity; advance the cursor via col1's low-half link", java_node_ranges = [[209, 225]], rust_node_ranges = [{ target = 0, start = 260, end = 283 }] },
+  { semantic = "a non-intersecting matched entity is skipped: advance the cursor via col1's low-half link", java_node_ranges = [[226, 239]], rust_node_ranges = [{ target = 0, start = 284, end = 299 }] },
+  { semantic = "return the head of the collected list; the Rust while-loops carry the tx/ty cursor steps", java_node_ranges = [[240, 241]], rust_node_ranges = [{ target = 0, start = 300, end = 309 }], literal_note = "the Rust `i9 += 1` / `i8 += 1` cursor increments are the Java for-loop tx++/ty++ (folded into the loop headers), so their literal 1s have no paired Java literal here." },
+]
 adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
 ]
