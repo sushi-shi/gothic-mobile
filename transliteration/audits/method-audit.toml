@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 215
+crosswalk_migrated_body_count = 217
 
 [policy]
 blanket_max_span = 48
@@ -3102,10 +3102,17 @@ java_ast_sha256 = "f31627ff55aaecd78b10d9e323a2012c0176f07f60724fc9d4a316ecc60d2
 classification = "adapted"
 reason = "Reviewed against the bytecode: the row height is the font-2 packed line height + 5; a null graphics or label is the pure measure path; the selected row fills the palette-10 bar at height line+2 (NOT line+5 - the bar is deliberately shorter than the row), sets region 1 (flag 284), draws the label, and nudges the scroll; an unselected row culls to (-height, screen_height] and uses region 0. The Rust guards the fonts[2] set_font behind the Option get (the model's null-safe font table)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 133
 rust_node_counts = [188]
 operation = [
-  { semantic = "measure or draw one label row with the selected/unselected region split", java_node_ranges = [[0, 132]], rust_node_ranges = [{ target = 0, start = 0, end = 187 }] },
+  { semantic = "line = (byte)((font_metrics[2] >> 16) & 255); height = line + 5", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "if graphics and label present: setFont(fonts[2]) (Rust combines the two null checks + hoists menu_layout_x/w as f/n)", java_node_ranges = [[21, 38]], rust_node_ranges = [{ target = 0, start = 24, end = 60 }] },
+  { semantic = "selected row: fill the highlight bar (color_palette[10], menu_layout_w x line+2)", java_node_ranges = [[39, 60]], rust_node_ranges = [{ target = 0, start = 61, end = 86 }] },
+  { semantic = "selected: set the scrolled text region (color 5, region 1, 284)", java_node_ranges = [[61, 78]], rust_node_ranges = [{ target = 0, start = 87, end = 110 }] },
+  { semantic = "selected: draw the label scrolled and scroll it into view", java_node_ranges = [[79, 92]], rust_node_ranges = [{ target = 0, start = 111, end = 134 }] },
+  { semantic = "if the row is on screen (y in [-height, screen_height]): setColor 5", java_node_ranges = [[93, 112]], rust_node_ranges = [{ target = 0, start = 135, end = 159 }] },
+  { semantic = "draw the label in the static region 0 (284); return height", java_node_ranges = [[113, 132]], rust_node_ranges = [{ target = 0, start = 160, end = 187 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu_item", ast_sha256 = "3e87a747a20a57fe8406ef5d6f5e69d553d3802b4b3a169c6d4138dc4bbe47ad" },
@@ -5371,10 +5378,17 @@ java_ast_sha256 = "1780405bbac549cdfea78cd49b99e374168c75029dbad0360458e3914be90
 classification = "adapted"
 reason = "The type-50 wrapped-line block painter (batch 6, the text-metrics closure), crosswalked against the bytecode: the font-2 line height (font_metrics[2] byte 2), the centered draw (aC >> 1, anchor 17, palette 26, the byte-0/1 pen offsets) band-clipped to the menu rectangle, and the height = line x count on both the measure (null graphics) and draw paths. The Rust takes the lines as Option-of-String slices (the A-1 no-null representation)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 113
 rust_node_counts = [169]
 operation = [
-  { semantic = "the line height, the centered visible-band draw loop, and the measured height", java_node_ranges = [[0, 112]], rust_node_ranges = [{ target = 0, start = 0, end = 168 }] },
+  { semantic = "line = (byte)((font_metrics[2] >> 16) & 255); count = lines.length", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+  { semantic = "if graphics present: pen_y=y; center=screen_width>>1; setColor(color_palette[26])", java_node_ranges = [[21, 45]], rust_node_ranges = [{ target = 0, start = 25, end = 51 }] },
+  { semantic = "setFont(fonts[2]) (Rust guards the font slot with Some)", java_node_ranges = [[46, 53]], rust_node_ranges = [{ target = 0, start = 52, end = 68 }] },
+  { semantic = "for each line, the visibility guard (Rust hoists menu_layout_y/h as a_/f34f)", java_node_ranges = [[54, 72]], rust_node_ranges = [{ target = 0, start = 69, end = 78 }, { target = 0, start = 111, end = 132 }] },
+  { semantic = "drawString x arg: center + (byte)(font_metrics[2] & 255) (Rust hoists it as dx)", java_node_ranges = [[73, 89]], rust_node_ranges = [{ target = 0, start = 79, end = 92 }, { target = 0, start = 133, end = 149 }] },
+  { semantic = "drawString y arg: pen_y + (byte)((font_metrics[2] >> 8) & 255), color 17 (Rust hoists it as dy)", java_node_ranges = [[90, 104]], rust_node_ranges = [{ target = 0, start = 93, end = 110 }, { target = 0, start = 150, end = 155 }] },
+  { semantic = "pen_y += line; return line * count (the measured block height)", java_node_ranges = [[105, 112]], rust_node_ranges = [{ target = 0, start = 156, end = 168 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_list_block", ast_sha256 = "6790e1986afc7b111c61ff900a91089fe141ec9915e6bd80c6c0e32dab749356" },
