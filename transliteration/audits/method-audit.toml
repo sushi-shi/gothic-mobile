@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 218
+crosswalk_migrated_body_count = 219
 
 [policy]
 blanket_max_span = 48
@@ -6733,9 +6733,13 @@ java_ast_sha256 = "0900287c79e77450c91093ae4a4ef188319d69301fdfc50c92d2fc33133e5
 classification = "adapted"
 reason = "The kind-14 ring spawner (batch 7): the shared seed (dwell 20) then the immediate step_ring_effect height resolve."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 117
 rust_node_counts = [24]
-operation = [{ semantic = "the row seed and the immediate ring step", java_node_ranges = [[0, 116]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] }]
+operation = [
+  { semantic = "seed the kind-14 ring row (dwell 20) — the 0x10000 clear, cols 4..12, place_entity(x>>12, y>>12), and the effect_cursor ++/%8 wrap — realized wholesale by seed_effect_row(g, x, y, 0, 0, 20, 14, ref)", java_node_ranges = [[0, 103], [110, 116]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }], blanket_ok = true, blanket_reason = "the whole inline row-seed and the cursor wrap are factored into the one seed_effect_row call; the caller has no finer Rust node to pair each column write against", shape_note = "seed_effect_row realizes table_o[w][3] &= !0x10000, cols 4..12, place_entity(g, ref, x >> 12, y >> 12) and effect_cursor = (effect_cursor + 1) % 8 (its RIGHT_SHIFT and REMAINDER, and the column/dwell/kind literals), and returns the seeded row w; the Java `++effect_cursor %= 8` runs after step_ring in the source but seed_effect_row advances the cursor before returning w, so step_ring sees the same row (benign reorder)" },
+  { semantic = "the immediate ring step (step_ring_effect resolves the first-frame height on the seeded row)", java_node_ranges = [[104, 109]], rust_node_ranges = [{ target = 0, start = 17, end = 23 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_ring_effect", ast_sha256 = "b2d63185e420238011819b59ef3de3fa4fb83543cafaff1b366f4d40bb612d88" },
 ]
