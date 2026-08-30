@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 278
+crosswalk_migrated_body_count = 279
 
 [policy]
 blanket_max_span = 48
@@ -6333,9 +6333,29 @@ java_ast_sha256 = "80e39a6c39f4d4ed4467794f4ced2624bada60945d6e51d4aeffefd847c8c
 classification = "adapted"
 reason = "The quickslot ASSIGN overlay handler (batch 6; nee the N-3 mislabel info_overlay_input): navigate_selection over w[40]; a(65) or the digit pick packs (inventory_category, selected_item_ref) into w[31+slot] with the w[39] bound bit and clears any OTHER slot holding the same binding; 95/85/assigned closes (quickslot_assign_open false, reset_key_release_state, the 19/21 rebuild else menu_back, hud_overlay_active true); w[40] takes the navigated slot; build_quickslot_name refreshes the caption. The (short) casts in the binding pack are the as-i16 pairs; the trailing let _ = clock documents the clock-free Java handler behind the modal-arm signature (a visible one-sided Rust statement)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 167
 rust_node_counts = [233]
-operation = [{ semantic = "the nav, the bind + dedupe, the close-with-rebuild tail, and the slot/caption refresh", java_node_ranges = [[0, 166]], rust_node_ranges = [{ target = 0, start = 0, end = 229 }] }]
+operation = [
+  { semantic = "int slot = navigate_selection(player_state[40]) - the navigated quickslot index", java_node_ranges = [[0,8]], rust_node_ranges = [{target=0,start=0,end=12}] },
+  { semantic = "boolean assigned = false", java_node_ranges = [[9,12]], rust_node_ranges = [{target=0,start=13,end=14}] },
+  { semantic = "if (is_action(65) || quickslot_digit_pick) - the assign trigger", java_node_ranges = [[13,20]], rust_node_ranges = [{target=0,start=15,end=27}] },
+  { semantic = "binding = ((short)inventory_category & 0xFFFF) | ((short)selected_item_ref << 16 & 0xFFFF0000) - pack the category/ref into the slot record", java_node_ranges = [[21,38]], rust_node_ranges = [{target=0,start=28,end=59}] },
+  { semantic = "player_state[31 + slot] = binding - store the binding record", java_node_ranges = [[39,46]], rust_node_ranges = [{target=0,start=60,end=74}] },
+  { semantic = "player_state[39] |= (1 << slot) - mark the slot occupied bit", java_node_ranges = [[47,58]], rust_node_ranges = [{target=0,start=75,end=87}], literal_note = "the Java `player_state[39] = player_state[39] | (1 << slot)` reads col 39 twice; the Rust `col39 |= (1i32).wrapping_shl(..)` compound assign carries the index once (A-4)" },
+  { semantic = "for (other = 0; other < 8; ++other) - dedupe scan over the eight slots (Rust `for other in 0..8`)", java_node_ranges = [[59,70]], rust_node_ranges = [{target=0,start=88,end=92}] },
+  { semantic = "if (other != slot && binding == player_state[31 + other]) - a different slot already holds this binding", java_node_ranges = [[71,83]], rust_node_ranges = [{target=0,start=93,end=114}] },
+  { semantic = "player_state[31 + other] = -1 - clear the duplicate binding", java_node_ranges = [[84,92]], rust_node_ranges = [{target=0,start=115,end=130}] },
+  { semantic = "player_state[39] &= ~(1 << other) - clear the duplicate's occupied bit", java_node_ranges = [[93,106]], rust_node_ranges = [{target=0,start=131,end=145}], literal_note = "the Java `player_state[39] = player_state[39] & ~(1 << other)` reads col 39 twice; the Rust `col39 &= !(1i32).wrapping_shl(..)` compound assign carries the index once (A-4)" },
+  { semantic = "assigned = true", java_node_ranges = [[107,110]], rust_node_ranges = [{target=0,start=146,end=149}] },
+  { semantic = "if (is_action(95) || is_action(85) || assigned) - close the assign overlay", java_node_ranges = [[111,122]], rust_node_ranges = [{target=0,start=150,end=167}] },
+  { semantic = "quickslot_assign_open = false", java_node_ranges = [[123,126]], rust_node_ranges = [{target=0,start=168,end=173}] },
+  { semantic = "reset_key_release_state()", java_node_ranges = [[127,129]], rust_node_ranges = [{target=0,start=174,end=178}] },
+  { semantic = "if (current_menu_id == 19 || == 21) build_menu_strings(current_menu_id) else menu_back() - rebuild the underlying menu or pop", java_node_ranges = [[130,152]], rust_node_ranges = [{target=0,start=179,end=209}] },
+  { semantic = "hud_overlay_active = true", java_node_ranges = [[153,157]], rust_node_ranges = [{target=0,start=210,end=215}] },
+  { semantic = "player_state[40] = slot - remember the last navigated slot", java_node_ranges = [[158,163]], rust_node_ranges = [{target=0,start=216,end=224}] },
+  { semantic = "build_quickslot_name() - refresh the slot caption", java_node_ranges = [[164,166]], rust_node_ranges = [{target=0,start=225,end=229}] },
+]
 adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 0, start = 230, end = 232 }], reason = "the `let _ = clock` signature statement - the Java handler reads no clock; the Rust keeps the uniform modal-arm signature and discards it visibly." },
 ]
