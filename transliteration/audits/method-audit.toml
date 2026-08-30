@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 197
+crosswalk_migrated_body_count = 198
 
 [policy]
 blanket_max_span = 48
@@ -7436,9 +7436,15 @@ java_ast_sha256 = "54e901be27b00a1667e90a4954d0129ed3f78cb64cd006c14b7570e276354
 classification = "adapted"
 reason = "jadx m40e: i3 random i2 seeds - the y draw (HG.e over the row count) precedes the x draw, the retail order kept. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [60]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 59 }] }]
+operation = [
+  { semantic = "loop count times", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "draw the random row index r1 = random_below(gen_cells.length) (hoisted into h then y)", java_node_ranges = [[17, 22]], rust_node_ranges = [{ target = 0, start = 7, end = 14 }, { target = 0, start = 25, end = 32 }] },
+  { semantic = "draw the random column index r2 = random_below(gen_cells[0].length) (hoisted into w then x)", java_node_ranges = [[23, 29]], rust_node_ranges = [{ target = 0, start = 15, end = 24 }, { target = 0, start = 33, end = 40 }] },
+  { semantic = "store the cast seed value into gen_cells[r1][r2]", java_node_ranges = [[12, 16], [30, 32]], rust_node_ranges = [{ target = 0, start = 6, end = 6 }, { target = 0, start = 41, end = 59 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:seed_random_cells", ast_sha256 = "8699d9ebcc870ca300edaedda05a94a00bbe21ddc41f92509f4b9c6a5c70aae9" },
 ]
