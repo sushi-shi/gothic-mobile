@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 219
+crosswalk_migrated_body_count = 220
 
 [policy]
 blanket_max_span = 48
@@ -6697,9 +6697,14 @@ java_ast_sha256 = "a07cc7dc36b6bcaf585d26815acd61cbf4bc1afb58bf19bf70f6f55372e71
 classification = "adapted"
 reason = "The kind-11 rising spawner (batch 7): the height resolve (8192, or a MODEL ref's Mascot anchor - the loud boundary! arm) then the shared seed with col-8 = 512."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 153
 rust_node_counts = [89]
-operation = [{ semantic = "the height resolve and the row seed", java_node_ranges = [[0, 152]], rust_node_ranges = [{ target = 0, start = 0, end = 88 }] }]
+operation = [
+  { semantic = "h defaults to 8192, overridden only for a MODEL ref (ref != -1 && entities[ref][3] & 4 != 0)", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 35 }, { target = 0, start = 67, end = 72 }], literal_note = "Java's single `int h = 8192` default becomes two else-arm 8192 literals in Rust's nested if-expr (ref != -1, then flag-4), so the extra 8192 has no Java counterpart; the -1/3/4/0 guard literals pair." },
+  { semantic = "the model-anchor height override: h = -((mascot_frame_anchor(entities[ref], true)[1] << 12) / tile_cell_width) — the loud boundary for the unmodeled Mascot walk (java_div; Rust folds the negation onto the dividend, equivalent for truncating idiv)", java_node_ranges = [[23, 42]], rust_node_ranges = [{ target = 0, start = 36, end = 66 }] },
+  { semantic = "seed the kind-11 rising row (col-8 = 512, dwell 20) — the 0x10000 clear, cols 4..12, place_entity(x>>12, y>>12), and the effect_cursor ++/%8 wrap — realized wholesale by seed_effect_row(g, x, y, h, 512, 20, 11, ref)", java_node_ranges = [[43, 152]], rust_node_ranges = [{ target = 0, start = 73, end = 88 }], blanket_ok = true, blanket_reason = "the whole inline row-seed and the cursor wrap are factored into the one seed_effect_row call; the caller has no finer Rust node to pair each column write against", shape_note = "seed_effect_row realizes table_o[w][3] &= !0x10000, cols 4..12 (with col-8 = the 512 arg), place_entity(g, ref, x >> 12, y >> 12) and effect_cursor = (effect_cursor + 1) % 8 (its RIGHT_SHIFT and REMAINDER and the column/dwell/kind literals), not on the single call node" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_rising_effect", ast_sha256 = "2bf7732ba5baf41baed9b42a22eb4e5a13f60fdcd6824690bcf0e2183a30ad5c" },
 ]
