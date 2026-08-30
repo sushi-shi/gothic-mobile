@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 197
+crosswalk_migrated_body_count = 198
 
 [policy]
 blanket_max_span = 48
@@ -2690,17 +2690,26 @@ java_ast_sha256 = "cd6670af025edffd5cd7e67a61352124be14d3845ead411813af55083e7eb
 classification = "adapted"
 reason = "Reviewed against the bytecode's tableswitch (100..109): 100/107 push (menu, selection) and enter the submenu, 101/105/106/109 dispatch menu_action, 102 is the settings-radio body (PORTED batch 6: the ordinal of the activated 102 row counted through the selection with <=, the group-wide flag clear over menu_context_flags, this row's flag set, and apply_context_choice(field1, 1)), and 103/104/108 share the default's fall-to-return. The Java guard scopes the body inside if (j >= 0 && j < total); the Rust inverts it into an early return - the same branch table. The screen stack holds Java Integer boxes; the Rust Vec<i32> erases the boxing (the reviewed representation). The Rust menu_action call threads the Clock capability - the Java reads the ambient clock inside the callee. The group read (rows[base+3]) is live on both sides now; the Option-wrapped menu_context_flags expects are the A-1 rendering of the Java null-until-built array (the radio screen's builder always allocates it before a 102 row can be selected)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 237
 rust_node_counts = [320]
 operation = [
-  { semantic = "the selection-in-range guard (Rust-inverted early return)", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 42 }] },
-  { semantic = "the row-base offset and the field-1/group/kind reads (the group read joins live with the 102 port)", java_node_ranges = [[20, 56]], rust_node_ranges = [{ target = 0, start = 43, end = 107 }] },
+  { semantic = "the selection-in-range guard (Rust-inverted early return); total = menus[id].length / 4 via java_div", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 42 }] },
+  { semantic = "the row-base offset (j*4) and the field-1 read (rows[base+1])", java_node_ranges = [[20, 40]], rust_node_ranges = [{ target = 0, start = 43, end = 69 }] },
+  { semantic = "the group (rows[base+3]) and kind (rows[base+2]) reads", java_node_ranges = [[41, 56]], rust_node_ranges = [{ target = 0, start = 70, end = 107 }] },
   { semantic = "the kind dispatch", java_node_ranges = [[57, 59]], rust_node_ranges = [{ target = 0, start = 108, end = 110 }] },
-  { semantic = "the submenu arm (100/107): push the return frame, enter the target", java_node_ranges = [[60, 83]], rust_node_ranges = [{ target = 0, start = 111, end = 139 }] },
-  { semantic = "the action arm (101/105/106/109): dispatch menu_action", java_node_ranges = [[84, 97]], rust_node_ranges = [{ target = 0, start = 140, end = 150 }] },
-  { semantic = "the settings-radio arm (102, batch 6): the 102-row ordinal, the radio-group flag clear, the flag set, apply_context_choice", java_node_ranges = [[98, 236]], rust_node_ranges = [{ target = 0, start = 151, end = 317 }] },
+  { semantic = "the submenu arm (100/107): push the return frame, enter the target (field1)", java_node_ranges = [[64, 83]], rust_node_ranges = [{ target = 0, start = 111, end = 139 }] },
+  { semantic = "the action arm (101/105/106/109): dispatch menu_action(field1)", java_node_ranges = [[92, 97]], rust_node_ranges = [{ target = 0, start = 140, end = 150 }] },
+  { semantic = "the settings-radio arm (102): count the activated row's radio ordinal - the for header + kind2 read", java_node_ranges = [[100, 134]], rust_node_ranges = [{ target = 0, start = 151, end = 188 }] },
+  { semantic = "the settings-radio arm (102): a 102 row bumps radio_ordinal", java_node_ranges = [[135, 143]], rust_node_ranges = [{ target = 0, start = 189, end = 199 }], literal_note = "Java `++radio_ordinal` (prefix increment) has no literal; Rust spells it `radio_ordinal += 1` (extra literal 1)." },
+  { semantic = "the settings-radio arm (102): count = count_menu_rows(id); wanted_group = group", java_node_ranges = [[144, 153]], rust_node_ranges = [{ target = 0, start = 200, end = 212 }] },
+  { semantic = "the settings-radio arm (102): the wanted_group>=0 guard, ordinal=0, and the group-clear loop header", java_node_ranges = [[154, 175]], rust_node_ranges = [{ target = 0, start = 213, end = 226 }] },
+  { semantic = "the settings-radio arm (102): the group-clear loop kind3 read + the 102 guard", java_node_ranges = [[176, 198]], rust_node_ranges = [{ target = 0, start = 227, end = 250 }] },
+  { semantic = "the settings-radio arm (102): clear every same-group member's flag (menu_context_flags[ordinal]=0)", java_node_ranges = [[199, 225]], rust_node_ranges = [{ target = 0, start = 251, end = 295 }], literal_note = "Java `++ordinal` (prefix increment) has no literal; Rust spells it `ordinal += 1` (extra literal 1)." },
+  { semantic = "the settings-radio arm (102): set this row's flag and apply_context_choice(field1, 1)", java_node_ranges = [[226, 236]], rust_node_ranges = [{ target = 0, start = 296, end = 317 }] },
 ]
 adaptation = [
+  { side = "java", java_node_ranges = [[60, 63], [84, 91], [98, 99]], reason = "the switch case labels (CASE + INT_LITERAL) for 100/107, 101/105/106/109, and 102: the Rust match-arm patterns carry no syn literal node." },
   { side = "rust", rust_node_ranges = [{ target = 0, start = 318, end = 319 }], reason = "the explicit empty wildcard arm rendering the tableswitch's fall-to-return cases (103/104/108/default) - Java needs no nodes for cases that fall to the shared return." },
 ]
 rust = [
