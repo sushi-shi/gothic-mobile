@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 435
-semantic_reviewed_body_count = 435
+reviewed_body_count = 436
+semantic_reviewed_body_count = 436
 semantic_reviewed_helper_count = 1
 total_field_count = 416
 semantic_reviewed_field_count = 336
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 360
+crosswalk_migrated_body_count = 361
 
 [policy]
 blanket_max_span = 48
@@ -11320,6 +11320,59 @@ rust_node_counts = [141]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 126]], rust_node_ranges = [{ target = 0, start = 0, end = 140 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_placement_loot", ast_sha256 = "76a0ff64392df6375338389999c76f5b29ec9aec43b9afe0daee897a7166df41" },
+]
+
+[[body]]
+java_class = "World"
+java_raw_class = "a"
+java_method = "a"
+java_descriptor = "(IIZI)Z"
+java_item = "roll_worn_item(int,int,boolean,int)"
+original_code_sha256 = "851e9a6be7fd23c2e4f287e6735067641bf73edcb9a9c2ea4e38e4c27d2a63ae"
+java_ast_sha256 = "08ecf141978d719e2d2fd84dfc8352a1f9e4f978634607522286c858e3ec4fbd"
+classification = "adapted"
+reason = "The worn-weapon roll, crosswalked per-node against the bytecode: count the wieldable def_e rows of class i1 (col 15), draw HG.b(1, count), then stamp the count-th free placement_category_0 instance row (col 4 = the def_e index, cols 6/7 = -1, col 8 = the weapon's col-10) and roll its runes when z2. The Java INLINES the per-row eligibility if-chain into BOTH loops; the Rust factors it into the single worn_item_eligible helper (target 1) called from each loop, so loop 1's inline chain crosswalks node-for-node onto the helper (the int `eligible` accumulator + `? 1 : 0` ternaries become the helper's bool returns; the two `else if ((short)(def_e[i][10]&0xFFFF)==N)` gates fold into `match lo`; the per-branch recomputes of lo/req/def_id are hoisted into locals), while loop 2's identical inline chain is an honest java-only adaptation (Rust reuses the one helper — its second call site is the only target-0 node). The Rust also reuses `count` as `running` via a fresh local, borrows the instance row once, and does a std::mem::take/put-back dance to call roll_placement_loot while g is borrowed."
+semantic_status = "crosswalked"
+java_node_count = 393
+rust_node_counts = [203, 99]
+crosswalk = "per-node"
+operation = [
+  { semantic = "the negative-class guard: `if (weaponClass < 0) return false`", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 8 }] },
+  { semantic = "the eligible-candidate counter init `int count = 0`", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 9, end = 10 }] },
+  { semantic = "loop 1 header over def_e (Java `for i < def_e.length`; Rust iterates 0..def_e.len())", java_node_ranges = [[13, 26]], rust_node_ranges = [{ target = 0, start = 11, end = 19 }] },
+  { semantic = "the bit-1 ineligibility gate: Java `if ((def_e[i][3] & 1) != 0) eligible = 0` becomes the helper's `if (def_e[idx][3] & 1) != 0 { return false }` (worn_item_eligible fn block bound here)", java_node_ranges = [[31, 44]], rust_node_ranges = [{ target = 1, start = 0, end = 18 }] },
+  { semantic = "the hoisted col-10 low short `lo = (short)(def_e[i][10] & 0xFFFF)` — the Java gate selector, computed once as the helper's `lo` local", java_node_ranges = [[52, 62]], rust_node_ranges = [{ target = 1, start = 19, end = 35 }] },
+  { semantic = "the hoisted required level `req = (short)((def_e[i][10] & 0xFFFF0000) >> 16)` — the helper's `req` local", java_node_ranges = [[81, 94]], rust_node_ranges = [{ target = 1, start = 36, end = 58 }] },
+  { semantic = "the hoisted creature def id `npc_entities[who][11]` — the helper's `def_id` local", java_node_ranges = [[74, 79]], rust_node_ranges = [{ target = 1, start = 59, end = 70 }] },
+  { semantic = "the gate dispatch: the Java `else if ((short)(def_e[i][10]&0xFFFF)==0)` / `==1` gate chain folds into the Rust `match lo`, its `_ => false` arm being the no-gate-matched (ineligible) fall-through", java_node_ranges = [[49, 51], [63, 63], [97, 99], [111, 111]], rust_node_ranges = [{ target = 1, start = 71, end = 73 }, { target = 1, start = 98, end = 98 }], literal_note = "the Java gate comparison literals 0 and 1 are the Rust match arm patterns (`0 =>`, `1 =>`), which syn does not emit as body nodes; the implicit else is `_ => false`" },
+  { semantic = "match arm 0: the col-10-lo==0 kind is wieldable when the creature's def col 7 meets req (Java `eligible = npc_defs[def_id][7] >= req ? 1 : 0`)", java_node_ranges = [[64, 73], [80, 80], [95, 96]], rust_node_ranges = [{ target = 1, start = 74, end = 85 }], literal_note = "the Java `? 1 : 0` ternary that drives the int accumulator is the Rust arm's bare bool `npc_defs[def_id][7] >= req`; the ternary's 1/0 literals have no Rust node; the col-7 index 7 matches" },
+  { semantic = "match arm 1: the col-10-lo==1 kind is wieldable when the creature's def col 8 meets req (Java `eligible = npc_defs[def_id][8] >= req ? 1 : 0`)", java_node_ranges = [[112, 121], [128, 128], [143, 144]], rust_node_ranges = [{ target = 1, start = 86, end = 97 }], literal_note = "the Java `? 1 : 0` ternary is the Rust arm's bare bool `npc_defs[def_id][8] >= req`; the ternary's 1/0 literals have no Rust node; the col-8 index 8 matches" },
+  { semantic = "loop 1 count: Java `if (def_e[i][15] == weaponClass && eligible != 0) ++count` becomes `if def_e[idx][15] == i1 && worn_item_eligible(g,i0,idx) { count = count.wrapping_add(1) }`", java_node_ranges = [[145, 162]], rust_node_ranges = [{ target = 0, start = 20, end = 50 }], literal_note = "the Java `eligible != 0` int-accumulator test is realized by the `worn_item_eligible(g, i0, idx)` bool call (its literal 0 has no Rust node); the Java `++count` prefix increment carries the implicit 1 the Rust spells `count.wrapping_add(1)`; the col-15 class literal 15 matches" },
+  { semantic = "the no-candidate guard: `if (count <= 0) return false`", java_node_ranges = [[163, 170]], rust_node_ranges = [{ target = 0, start = 51, end = 58 }] },
+  { semantic = "draw the winner index `pick = HG.b(1, count)` (random_in_range threads the one shell RNG owner g)", java_node_ranges = [[171, 178]], rust_node_ranges = [{ target = 0, start = 59, end = 67 }] },
+  { semantic = "reset the running match counter to 1 (Java reuses `count`; Rust introduces a fresh `running` local)", java_node_ranges = [[179, 182]], rust_node_ranges = [{ target = 0, start = 68, end = 69 }] },
+  { semantic = "loop 2 header over def_e", java_node_ranges = [[183, 196]], rust_node_ranges = [{ target = 0, start = 70, end = 78 }] },
+  { semantic = "loop 2 match test: Java `if (def_e[i][15] == weaponClass && eligible != 0)` becomes `if def_e[idx][15] == i1 && worn_item_eligible(g,i0,idx)` — the SECOND call site of the factored helper", java_node_ranges = [[315, 328]], rust_node_ranges = [{ target = 0, start = 79, end = 101 }], literal_note = "the Java `eligible != 0` int-accumulator test is realized by the `worn_item_eligible(g, i0, idx)` bool call (its literal 0 has no Rust node); the col-15 class literal 15 matches" },
+  { semantic = "the pick match: act only when the running counter equals the drawn pick (Java `count == pick`, Rust `running == target`)", java_node_ranges = [[329, 335]], rust_node_ranges = [{ target = 0, start = 102, end = 109 }] },
+  { semantic = "stamp col 4 = the def_e index (Rust borrows placement_category_0[i3] once as `row` and writes `row[4] = idx as i32`)", java_node_ranges = [[336, 344]], rust_node_ranges = [{ target = 0, start = 120, end = 139 }] },
+  { semantic = "stamp col 6 = -1", java_node_ranges = [[345, 353]], rust_node_ranges = [{ target = 0, start = 140, end = 146 }] },
+  { semantic = "stamp col 7 = -1", java_node_ranges = [[354, 362]], rust_node_ranges = [{ target = 0, start = 147, end = 153 }] },
+  { semantic = "stamp col 8 = the weapon's col-10 (Rust hoists def_e[idx][10] into `d10` before the row borrow)", java_node_ranges = [[363, 376]], rust_node_ranges = [{ target = 0, start = 110, end = 119 }, { target = 0, start = 154, end = 160 }] },
+  { semantic = "roll the socketed runes when rollRunes/z2: `roll_placement_loot(placement_category_0[slot])`", java_node_ranges = [[377, 387]], rust_node_ranges = [{ target = 0, start = 161, end = 194 }], shape_note = "the Rust cannot pass `&mut g.canvas.placement_category_0[i3]` to roll_placement_loot(g, ...) while g is borrowed, so it std::mem::take's the row out, calls with the owned row, and writes it back — a borrow-checker dance with no Java counterpart; the Java passes placement_category_0[slot] directly" },
+  { semantic = "advance the running match counter `++count`", java_node_ranges = [[388, 390]], rust_node_ranges = [{ target = 0, start = 195, end = 201 }], literal_note = "the Java `++count` prefix increment carries the implicit 1 the Rust spells `running.wrapping_add(1)`" },
+  { semantic = "return true (an eligible weapon existed); the Rust tail expression stands in for the Java `return true`", java_node_ranges = [[391, 392]], rust_node_ranges = [{ target = 0, start = 202, end = 202 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[27, 30]], reason = "the Java's `int eligible` accumulator (declared per loop iteration) has no Rust node; worn_item_eligible returns a bool directly, its `_ => false` arm and early-return being the ineligible cases" },
+  { side = "java", java_node_ranges = [[45, 48]], reason = "the bit-1 branch's `eligible = 0` assignment; the Rust helper `return false`s instead of writing the int accumulator" },
+  { side = "java", java_node_ranges = [[100, 110]], reason = "loop 1's SECOND recompute of `(short)(def_e[i][10] & 0xFFFF)` for the `==1` gate; the Rust hoists it once into the helper's `lo` local" },
+  { side = "java", java_node_ranges = [[122, 127]], reason = "loop 1 arm 1's recompute of `npc_entities[who][11]`; the Rust hoists it once into the helper's `def_id` local" },
+  { side = "java", java_node_ranges = [[129, 142]], reason = "loop 1 arm 1's recompute of `(short)((def_e[i][10] & 0xFFFF0000) >> 16)`; the Rust hoists it once into the helper's `req` local" },
+  { side = "java", java_node_ranges = [[197, 314]], reason = "loop 2's inlined copy of the per-row eligibility chain (int eligible=0 + the bit-1 gate + the two level gates), byte-identical to loop 1's; the Rust factored it into the single worn_item_eligible helper (crosswalked from loop 1) and calls it again from loop 2's condition, so this duplicated inline block has no fresh Rust node" },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:roll_worn_item", ast_sha256 = "d5c2af370ab82d9906ccef6f845a26f23be36e3df40da2ee890b8eee1ebc1fc7" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:worn_item_eligible", ast_sha256 = "9ac3f5f082a9802421898c6dae5a4fa440608242735a0edcc78bbda5ffd88b13" },
 ]
 
 [[body]]
