@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 125
+crosswalk_migrated_body_count = 127
 
 [policy]
 blanket_max_span = 48
@@ -9078,11 +9078,20 @@ java_ast_sha256 = "66c58c8b5ad3bb634344f0da0f95faf7c79182d407f61f34b52813008d799
 classification = "adapted"
 reason = "the off-model guard, the masked col-8 low write, and the three dependent resets (state, anim time, stream index) in retail order (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 52
 rust_node_counts = [52, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 51]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "off-model guard: (entity[3] & 4) == 0 -> return", java_node_ranges = [[1, 12]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "clear col-8 low half: entity[8] &= 0xFFFF0000 (the MASK_HI const, rust target 1, = Java's -65536)", java_nodes = [13, 14, 15, 16, 17, 18, 22], rust_nodes = ["0:13", "0:14", "0:15", "0:16", "0:17", "0:18", "0:19", "1:0", "1:1", "1:2"] },
+  { semantic = "set col-8 low half: entity[8] |= ((short)value & 0xFFFF)", java_nodes = [23, 24, 25, 26, 27, 28, 32, 33, 34, 35, 36], rust_node_ranges = [{ target = 0, start = 20, end = 33 }] },
+  { semantic = "reset the model state: set_model_state(entity, 0)", java_node_ranges = [[37, 41]], rust_node_ranges = [{ target = 0, start = 34, end = 39 }] },
+  { semantic = "reset the anim time: set_model_anim_time(entity, 0)", java_node_ranges = [[42, 46]], rust_node_ranges = [{ target = 0, start = 40, end = 45 }] },
+  { semantic = "reset the stream index: set_model_stream_index(entity, 0)", java_node_ranges = [[47, 51]], rust_node_ranges = [{ target = 0, start = 46, end = 51 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", reason = "compound-assign fold: Java's full-form `entity[8] = entity[8] & mask` / `= entity[8] | ...` re-reads entity[8] as the &/| left operand (incl. its repeated column literal 8); Rust's `&=`/`|=` reads the cell once, so these re-reads have no Rust counterpart", java_node_ranges = [[19, 21], [29, 31]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_ie", ast_sha256 = "f62e260079e0c3f3fd3d8abc7fced519fe9070b95a64538002a8aefba76ab151" },
@@ -9531,9 +9540,20 @@ java_ast_sha256 = "9c612013bbe5ad6c369dbf0fca584fc9106969f9eda62f7b06c00bc295a88
 classification = "adapted"
 reason = "the off-model / already-on-part gate and the reset-then-set order are verbatim; the second target is the EntityRef handle wrapper the Game-threaded callers use (R4 - one row resolve, then the same row fn)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 34
 rust_node_counts = [41, 13]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 33]], rust_node_ranges = [{ target = 0, start = 0, end = 40 }, { target = 1, start = 0, end = 12 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "off-model or already-on-part gate: (entity[3] & 4) == 0 || p_field(entity) == part", java_node_ranges = [[1, 16]], rust_node_ranges = [{ target = 0, start = 1, end = 19 }] },
+  { semantic = "gated -> return", java_node_ranges = [[17, 18]], rust_node_ranges = [{ target = 0, start = 20, end = 21 }] },
+  { semantic = "reset the anim time: set_model_anim_time(entity, 0)", java_node_ranges = [[19, 23]], rust_node_ranges = [{ target = 0, start = 22, end = 27 }] },
+  { semantic = "reset the stream index: set_model_stream_index(entity, 0)", java_node_ranges = [[24, 28]], rust_node_ranges = [{ target = 0, start = 28, end = 33 }] },
+  { semantic = "set the part: set_model_part(entity, part)", java_node_ranges = [[29, 33]], rust_node_ranges = [{ target = 0, start = 34, end = 40 }] },
+]
+adaptation = [
+  { side = "rust", reason = "R4 EntityRef handle wrapper: target 1 (set_anim_entity) resolves the row via entity_row_mut(g, er) and forwards to the target-0 row fn; the Game-threaded callers use it. No Java counterpart (one row resolve then the same row fn)", rust_node_ranges = [{ target = 1, start = 0, end = 12 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_anim", ast_sha256 = "59be865ae09a29dc00d6b6341a844143f905b167fca605950825e98b6c2a90ff" },
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_anim_entity", ast_sha256 = "c3937963d7026321a9ab45200c1943b7d49f06e8f075a4286030cc609d5b4737" },
