@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 450
-semantic_reviewed_body_count = 450
+reviewed_body_count = 451
+semantic_reviewed_body_count = 451
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 412
+crosswalk_migrated_body_count = 413
 
 [policy]
 blanket_max_span = 48
@@ -4962,6 +4962,38 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:compute_and_apply_damage", ast_sha256 = "932f85cf91bf4c65c99c9f40a268a88fdabc6444113fdfd0bb7a94d9eee9208a" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_stat_rows", ast_sha256 = "c5f9baabce769009311d1e814a9c0b464bc3aebdd0f696da9eaf1b3c263e8427" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_effect_sum", ast_sha256 = "8cae317e3cac0aaf2aec6e0b6f95c10377e636cc4fdfbfd85ae35cab9109ef6d" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "m"
+java_descriptor = "(I)Z"
+java_item = "apply_melee_attack(int)"
+original_code_sha256 = "263d23d698391163604500b2224201c332966b59aba5e33b38d902c2e71cf367"
+java_ast_sha256 = "f6ca43182174095517c4a3099e3140eb3beb371f81fa5ddc22145332e462051c"
+classification = "adapted"
+reason = "The per-tick melee/contact application, crosswalked against the bytecode: guard on the attacking flag (if ((q[n][13] & 16) == 0) return false), then the attack-anim step gate c.a(q[n], true) (advance_model_anim, c.a:([IZ)Z). While still animating the Java returns true; when the anim ended it lands the hit — resolve the weapon slot (off-hand col15 when col13 & 8192, else main-hand col14) to a placement_category_0 (c.i) row, run c.a(q[n], a.d[(short)(col20 & 65535)], weapon) = compute_and_apply_damage (c.a:([I[I[I)I), store its cooldown in col21, clear the attacking flag (col13 &= -17), and return false. FINDING/D35: the Rust COLLAPSES the c.a([IZ)Z anim gate to `true` (the sprite-animation table c.b is unmodeled — the hit lands the tick after the attack is armed), so the advance_model_anim call + the still-animating `return true` branch have NO Rust node and the Rust always lands the hit. npc_entities = q; placement_category_0 = i; World.entities = a.d; the Rust fuses the Java `int[] weapon = null` + `if (slot>=0) weapon = i[slot]` into `let weapon = if slot>=0 {Some(..)} else {None}`, and hoists the attacker/target_ref/cooldown into locals."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 118
+rust_node_counts = [156]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "guard: if ((npc_entities[index][13] & 0x10) == 0) return false — no-op unless the attacking flag is armed", java_node_ranges = [[1, 15]], rust_node_ranges = [{ target = 0, start = 1, end = 18 }] },
+  { semantic = "select the weapon slot: off-hand col15 when (col13 & 0x2000), else main-hand col14 (Java's dead `int slot = 0` initializer is elided by the Rust `let slot = if/else`)", java_node_ranges = [[30, 63]], rust_node_ranges = [{ target = 0, start = 19, end = 55 }], literal_note = "the extra Java `0` is the dead `int slot = 0;` initializer that both if/else arms overwrite; the Rust `let slot = if ... else ...` binds directly with no initializer literal." },
+  { semantic = "resolve the weapon row: null unless slot >= 0, in which case placement_category_0[slot] (Rust fuses the Java `int[] weapon = null` decl and the `if (slot>=0)` assignment into `let weapon = if slot>=0 {Some(..)} else {None}`)", java_node_ranges = [[25, 29], [64, 75]], rust_node_ranges = [{ target = 0, start = 56, end = 79 }] },
+  { semantic = "the target link: short target = (short)(npc_entities[index][20] & 65535)", java_node_ranges = [[76, 88]], rust_node_ranges = [{ target = 0, start = 80, end = 96 }] },
+  { semantic = "compute and apply the hit: npc_entities[index][21] = compute_and_apply_damage(q[n], World.entities[target], weapon) (Rust hoists attacker.clone(), target_ref, and the cooldown into locals)", java_node_ranges = [[89, 105]], rust_node_ranges = [{ target = 0, start = 97, end = 142 }] },
+  { semantic = "clear the attacking flag: npc_entities[index][13] &= -17 (clears bit 4, 0x10)", java_node_ranges = [[106, 113]], rust_node_ranges = [{ target = 0, start = 143, end = 154 }], literal_note = "Java `&= -17` carries the pre-complemented mask (-17 == ~0x10); the Rust spells it `&= !0x10`, so the Rust literal is the un-complemented 0x10 (16) under a UNARY `!`. Same bit-4 clear." },
+  { semantic = "the hit-landed return: false", java_node_ranges = [[114, 115]], rust_node_ranges = [{ target = 0, start = 155, end = 155 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[16, 24]], reason = "The attack-anim gate collapsed in the Rust (D35): `if (advance_model_anim(q[n], true))` — the c.a:([IZ)Z sprite-anim step and the `if` that wraps the hit block. The Rust assumes the step returns true (the hit lands immediately) because the sprite-animation table c.b is unmodeled, so the call and the gate have no Rust node and the hit block runs unconditionally. Documented one-sided collapse." },
+  { side = "java", java_node_ranges = [[116, 117]], reason = "The still-animating branch `return true` (reached when advance_model_anim reports the attack anim has NOT ended). Collapsed with the D35 anim gate above: the Rust never returns true (it always lands the hit and returns false), so this return has no Rust node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_melee_attack", ast_sha256 = "a3f90713de7b837ab892f2366633d2323ba8a9cc2c1e5a7088d83acae2745189" },
 ]
 [[body]]
 java_class = "GameCanvas"

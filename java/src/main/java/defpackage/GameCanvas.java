@@ -7642,9 +7642,42 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I[I)V");
     }
 
-    /** {@code c.m:(I)Z} — {@code apply_melee_attack}. NOT YET RECOVERED. */
+    /**
+     * {@code c.m:(I)Z} — {@code apply_melee_attack}: the per-tick melee/contact
+     * application for creature {@code index}. A no-op returning {@code false}
+     * unless the creature holds the attacking flag ({@code col13 & 0x10}, armed
+     * by {@code attack_decision}). While the attack animation is still running
+     * ({@link #advance_model_anim} returns {@code true} this tick) the hit lands:
+     * resolve the weapon slot (off-hand {@code col15} when {@code col13 & 0x2000}
+     * is set, else main-hand {@code col14}) to a {@code placement_category_0} row,
+     * run {@link #compute_and_apply_damage} against the linked target
+     * ({@code World.entities[col20 low short]}), store its cooldown in
+     * {@code col21}, clear the attacking flag, and return {@code false}. Returns
+     * {@code true} only when the animation has NOT ended (the caller keeps
+     * stepping it).
+     */
     public static boolean apply_melee_attack(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:(I)Z");
+        if ((npc_entities[index][13] & 16) == 0) {
+            return false;
+        }
+        if (advance_model_anim(npc_entities[index], true)) {
+            int[] weapon = null;
+            int slot = 0;
+            if ((npc_entities[index][13] & 8192) == 0) {
+                slot = npc_entities[index][14];
+            } else {
+                slot = npc_entities[index][15];
+            }
+            if (slot >= 0) {
+                weapon = placement_category_0[slot];
+            }
+            short target = (short) (npc_entities[index][20] & 65535);
+            npc_entities[index][21] =
+                compute_and_apply_damage(npc_entities[index], World.entities[target], weapon);
+            npc_entities[index][13] &= -17;
+            return false;
+        }
+        return true;
     }
 
     /**
