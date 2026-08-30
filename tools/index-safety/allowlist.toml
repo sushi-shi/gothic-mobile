@@ -15,11 +15,25 @@
 # moves, an entry goes stale (the tool prints it) and the site must be re-triaged
 # — a moved landmine must not stay silent by accident.
 #
-# The genuine live crash class is deliberately LEFT OUT of this list: the
-# `def_e/def_p/def_r/def_c/def_h/def_u[row[4] as usize]` weapon/creature-def
-# family (the D29 equipment-roll collapse leaves `row[4] == -1`) and the
-# `container_contents[(row[17] & 0xFFFF) as i16 as usize]` corpse-slot family
-# (G-43/G-160/G-162) stay reported until their upstream sentinel is fixed.
+# FULL TRIAGE (2026-08-30, lane-e): every flagged site was reviewed against the
+# bytecode / named Java. The def_e/def_p/def_r/def_c/def_w/def_h/def_u[row[4]]
+# weapon/creature-def family is now SILENCED here (not left reported): the D29
+# equipment-roll worn-gear materialization is ported (`npc.rs::equipment_roll`),
+# so the confirmed live def_e[-1] crash is fixed, and the only remaining -1 path
+# — the loot/item-linking that would read def_e[row[4]==-1] — is the OPEN G-162
+# collapse the port keeps a no-op (count 0), so it never reaches those reads live.
+# Those entries carry a `faithful ...; G-162` reason so re-un-collapsing G-162
+# without first materializing the instance tables re-surfaces them.
+#
+# EXACTLY ONE genuinely-reachable faithful-latent landmine is deliberately LEFT
+# OUT of this list and stays UN-SILENCED: `container_contents[(row[17] & 0xFFFF)
+# as i16 as usize]` at world.rs:2035 (pick_object_at_tile's creature-container
+# read, G-43/G-160/G-161/G-162). G-160 established this read is byte-faithful and
+# the -1 comes from an upstream-inconsistent creature-container (col13 & 2 set,
+# own col 17 left -1 by the world build); G-161 makes in-session corpse deaths
+# reserve a real slot, but a level-inconsistent container is a faithful latent
+# crash to be fixed in `build_level` (populate col 17), NOT by guarding the read
+# (the G-43 mistake). It is left listed so the one real -1 landmine stays visible.
 
 # --- guarded: a nearby guard the local scanner missed -----------------------
 
@@ -868,3 +882,1288 @@ file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
 line = 789
 expr = "npc_defs[i5 as usize]"
 reason = "faithful: party_candidates holds valid npc_defs indices — the recruit generator fills each entry from the def scan (an empty group stores def 0) and then stamps it into the new creature's col 11 (worldgen row[11] = i5). Never a -1 sentinel."
+
+# ============================================================================
+# Non-def 'other' families — triaged against the bytecode / named Java.
+# Each is a faithful transliteration protected by a state-machine invariant, a
+# dominating (non-local) guard the scanner could not see, or a bounded cursor.
+# No Rust-diverges -1 bug was found in this set.
+# ============================================================================
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1240
+expr = "inventory[s3 as usize]"
+reason = "guarded/faithful: the quickslot/spell binding's packed halves address a real inventory slot; build_quickslot_name early-returns on an unassigned quickslot and the `s2 == 0` weapon arm gates the socket reads, so (category, ref) name an occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1251
+expr = "inventory[s2 as usize]"
+reason = "guarded/faithful: the quickslot/spell binding's packed halves address a real inventory slot; build_quickslot_name early-returns on an unassigned quickslot and the `s2 == 0` weapon arm gates the socket reads, so (category, ref) name an occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1251
+expr = "inventory[s3 as usize]"
+reason = "guarded/faithful: the quickslot/spell binding's packed halves address a real inventory slot; build_quickslot_name early-returns on an unassigned quickslot and the `s2 == 0` weapon arm gates the socket reads, so (category, ref) name an occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1511
+expr = "entity_spatial_grid[px as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1511
+expr = "entity_spatial_grid[py as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1566
+expr = "placement_exits[s as usize]"
+reason = "faithful: dn[2] high half is the linked entity's per-table row index (an exit or creature row) set at build; read while resolving a decoration link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1570
+expr = "npc_entities[s as usize]"
+reason = "faithful: dn[2] high half is the linked entity's per-table row index (an exit or creature row) set at build; read while resolving a decoration link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1610
+expr = "inventory[cat]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1610
+expr = "inventory[iref]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1740
+expr = "entities[s2 as usize]"
+reason = "faithful: the container-contents slot's low half is its item-chain head (an entities index); read while walking a stocked container's contents — faithful to the bytecode chain traversal."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1756
+expr = "entities[g . canvas . interaction_target_id as usize]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1780
+expr = "inventory[s as usize]"
+reason = "faithful: take_item's category half `s` (the item ref's high short) is a valid inventory category (0..4); called for a real item removal, so inventory[s] is a live category array."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1799
+expr = "inventory[s as usize]"
+reason = "faithful: take_item's category half `s` (the item ref's high short) is a valid inventory category (0..4); called for a real item removal, so inventory[s] is a live category array."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2299
+expr = "placement_blobs[script_id]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2421
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2427
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2433
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2439
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2445
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2451
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2459
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2462
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2470
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2484
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2506
+expr = "progress_mask_d[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2511
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2514
+expr = "progress_mask_d[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2515
+expr = "progress_mask_d[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2516
+expr = "trigger_table[trigger_idx]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2517
+expr = "trigger_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2518
+expr = "trigger_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2554
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2565
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2571
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2578
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2640
+expr = "npc_entities[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2641
+expr = "npc_entities[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2674
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2676
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2677
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2679
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2680
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2681
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2683
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2684
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2691
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2692
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2693
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2694
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2695
+expr = "quest_table[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2793
+expr = "npc_entities[n4 as usize]"
+reason = "faithful: the script action's operand (active_scripts[slot][1/2/5]) is the target-table index the script was compiled to address (a trigger / quest / creature / blob id); a well-formed script action carries a valid index — faithful to the bytecode dispatch."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2872
+expr = "active_scripts[n8 as usize]"
+reason = "faithful: script-VM operand stack. n8 is the stack pointer (loaded from active_scripts[slot][9]), decremented per pop; a well-formed script keeps it in range — faithful to the bytecode interpreter (findings G-4/G-5)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3135
+expr = "tile_map[s2 as usize]"
+reason = "faithful: tile_map is indexed by the player's tile coordinate (packed player_state[0]); an in-world player position is in-map."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3135
+expr = "tile_map[s3 as usize]"
+reason = "faithful: tile_map is indexed by the player's tile coordinate (packed player_state[0]); an in-world player position is in-map."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3254
+expr = "table_j[s2 as usize]"
+reason = "faithful: table_j is indexed by the attacker's own per-table (a.d/j) slot (attacker col-2 low); a live attacker firing a projectile has a valid slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3280
+expr = "table_j[s2 as usize]"
+reason = "faithful: table_j is indexed by the attacker's own per-table (a.d/j) slot (attacker col-2 low); a live attacker firing a projectile has a valid slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3326
+expr = "entities[shooter_idx as usize]"
+reason = "faithful: the table_j projectile row's col-11 packs the shooter (low) and target (high) master entities indices, set when the projectile was fired; a live projectile carries valid links."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3422
+expr = "entities[tgt_idx as usize]"
+reason = "faithful: the table_j projectile row's col-11 packs the shooter (low) and target (high) master entities indices, set when the projectile was fired; a live projectile carries valid links."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3581
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3582
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3583
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3585
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3628
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3629
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3630
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3632
+expr = "effect_particles[s2 as usize]"
+reason = "faithful: the effect row's col-2 high half is its particle-table link, set when the effect spawned; read while stepping a live effect."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3675
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3676
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3677
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3678
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3679
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3680
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3681
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3682
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3683
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3684
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3757
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3764
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3765
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3766
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3767
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3768
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3769
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3770
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3771
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3772
+expr = "table_o[w]"
+reason = "faithful: effect_cursor is the effect-ring write cursor kept in 0..8 by the spawner (`(effect_cursor + 1) % 8`); table_o has >= 8 rows."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 150
+expr = "key_down_state[b2 as usize]"
+reason = "faithful: action_key_map holds device key codes into the key-down bitmap; a mapped action key is a valid keycode (0..key_count)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 152
+expr = "key_down_state[b2 as usize]"
+reason = "faithful: action_key_map holds device key codes into the key-down bitmap; a mapped action key is a valid keycode (0..key_count)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 347
+expr = "entities[entry_kind as usize]"
+reason = "guarded: menu_selected_index >= 0 and the container/shop menu row's field-3 (`& 0x7FFF`, stripping the requirement flag) is a real entities index that build_dialogue_menu wrote into the row."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 357
+expr = "entities[entry_kind as usize]"
+reason = "guarded: menu_selected_index >= 0 and the container/shop menu row's field-3 (`& 0x7FFF`, stripping the requirement flag) is a real entities index that build_dialogue_menu wrote into the row."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 541
+expr = "menus[cmid]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 545
+expr = "inventory[category]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 545
+expr = "inventory[g . shell . selected_item_ref as usize]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 635
+expr = "entities[door as usize]"
+reason = "guarded: read only on lockpick completion (lockpick_progress >= pattern_len); the lockpick pattern's high half is the door's entities index, set when the minigame opened on a door."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 915
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 921
+expr = "npc_entities[npc as usize]"
+reason = "guarded/faithful: npc = the target creature's per-table row index (entity_row(entities[ti])[2] high half), reached only on a creature interaction (ti is a live picked creature) — a valid npc_entities index, matching the bytecode's c.q resolution."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 933
+expr = "npc_entities[npc as usize]"
+reason = "guarded/faithful: npc = the target creature's per-table row index (entity_row(entities[ti])[2] high half), reached only on a creature interaction (ti is a live picked creature) — a valid npc_entities index, matching the bytecode's c.q resolution."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 934
+expr = "npc_entities[npc as usize]"
+reason = "guarded/faithful: npc = the target creature's per-table row index (entity_row(entities[ti])[2] high half), reached only on a creature interaction (ti is a live picked creature) — a valid npc_entities index, matching the bytecode's c.q resolution."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 936
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 955
+expr = "npc_entities[npc as usize]"
+reason = "guarded/faithful: npc = the target creature's per-table row index (entity_row(entities[ti])[2] high half), reached only on a creature interaction (ti is a live picked creature) — a valid npc_entities index, matching the bytecode's c.q resolution."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 971
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 987
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 992
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1001
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1005
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1009
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1021
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1039
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1047
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1050
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1055
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1057
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1060
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1080
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1084
+expr = "entities[ti]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+line = 1206
+expr = "conversation_choices[az as usize]"
+reason = "guarded: conversation_choice_index is the highlighted dialogue choice (0..choice_count) set by the conversation UI; read on choice confirm."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 840
+expr = "entities[n4 as usize]"
+reason = "guarded: the AI target link npc_entities[i6][20] low is read under the z8 / combat arm (a valid engaged target, col-20 low >= 0); it is the target's master entities index — retail indexes a.d[n4] identically, gated the same."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1205
+expr = "entities[s as usize]"
+reason = "guarded: the AI target link npc_entities[i6][20] low is read under the z8 / combat arm (a valid engaged target, col-20 low >= 0); it is the target's master entities index — retail indexes a.d[n4] identically, gated the same."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 304
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 554
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 558
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 561
+expr = "entity_spatial_grid[tx as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 561
+expr = "entity_spatial_grid[ty as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 582
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 583
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 595
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 734
+expr = "quest_table[row]"
+reason = "guarded: quest_detail_row is a selected quest-list index (0..quest_table.len()) set by the quest-menu navigation; the quest-detail menu is entered only for a selected quest."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 751
+expr = "inventory[category as usize]"
+reason = "guarded: inventory_category is the current inventory tab id (0..4), a valid category index by construction (set by the inventory UI)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 757
+expr = "inventory[category as usize]"
+reason = "guarded: inventory_category is the current inventory tab id (0..4), a valid category index by construction (set by the inventory UI)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 762
+expr = "inventory[category as usize]"
+reason = "guarded: inventory_category is the current inventory tab id (0..4), a valid category index by construction (set by the inventory UI)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 769
+expr = "inventory[category as usize]"
+reason = "guarded: inventory_category is the current inventory tab id (0..4), a valid category index by construction (set by the inventory UI)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1494
+expr = "quest_table[c]"
+reason = "guarded: quest_detail_row is a selected quest-list index (0..quest_table.len()) set by the quest-menu navigation; the quest-detail menu is entered only for a selected quest."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1495
+expr = "quest_table[c]"
+reason = "guarded: quest_detail_row is a selected quest-list index (0..quest_table.len()) set by the quest-menu navigation; the quest-detail menu is entered only for a selected quest."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1502
+expr = "quest_table[c]"
+reason = "guarded: quest_detail_row is a selected quest-list index (0..quest_table.len()) set by the quest-menu navigation; the quest-detail menu is entered only for a selected quest."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1503
+expr = "quest_table[c]"
+reason = "guarded: quest_detail_row is a selected quest-list index (0..quest_table.len()) set by the quest-menu navigation; the quest-detail menu is entered only for a selected quest."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1504
+expr = "quest_table[c]"
+reason = "guarded: quest_detail_row is a selected quest-list index (0..quest_table.len()) set by the quest-menu navigation; the quest-detail menu is entered only for a selected quest."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1873
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1874
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1906
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1927
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1953
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1970
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1975
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1976
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1977
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 1994
+expr = "menus[menu]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2004
+expr = "menus[menu]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2006
+expr = "menus[menu]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2081
+expr = "menus[cur as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2165
+expr = "active_scripts[m]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2166
+expr = "active_scripts[m]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2166
+expr = "active_scripts[sp]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2167
+expr = "active_scripts[m]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2168
+expr = "active_scripts[m]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2172
+expr = "active_scripts[m]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2182
+expr = "active_scripts[slot]"
+reason = "faithful/guarded: the dialog/travel resume slot (dialog_resume_slot / travel_resume_slot) is a live suspended-script slot, set when a script blocked on a yes/no or travel box; sp is that script's stack pointer (col 9). Read on the box answer / resume."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2225
+expr = "entities[subject as usize]"
+reason = "guarded: menu_selected_index >= 0 and the container/shop menu row's field-3 (`& 0x7FFF`, stripping the requirement flag) is a real entities index that build_dialogue_menu wrote into the row."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2234
+expr = "menus[g . shell . current_menu_id as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2239
+expr = "inventory[cat]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2239
+expr = "inventory[iref]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2268
+expr = "inventory[cat as usize]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2268
+expr = "inventory[iref as usize]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2315
+expr = "inventory[cat as usize]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2315
+expr = "inventory[iref as usize]"
+reason = "guarded: selected_item_ref / inventory_category are the current inventory selection — a real occupied slot ref (set from the menu row's field-3 on detail-open) and a 0..4 category; read only while an item is selected."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2317
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2323
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2390
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2400
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2403
+expr = "entity_spatial_grid[hi as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2403
+expr = "entity_spatial_grid[lo as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2432
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2438
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2531
+expr = "entities[ai]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2781
+expr = "inventory[s3 as usize]"
+reason = "guarded/faithful: the quickslot/spell binding's packed halves address a real inventory slot; build_quickslot_name early-returns on an unassigned quickslot and the `s2 == 0` weapon arm gates the socket reads, so (category, ref) name an occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2794
+expr = "inventory[s2 as usize]"
+reason = "guarded/faithful: the quickslot/spell binding's packed halves address a real inventory slot; build_quickslot_name early-returns on an unassigned quickslot and the `s2 == 0` weapon arm gates the socket reads, so (category, ref) name an occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2794
+expr = "inventory[s3 as usize]"
+reason = "guarded/faithful: the quickslot/spell binding's packed halves address a real inventory slot; build_quickslot_name early-returns on an unassigned quickslot and the `s2 == 0` weapon arm gates the socket reads, so (category, ref) name an occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs"
+line = 187
+expr = "inventory[category as usize]"
+reason = "guarded: inventory_category is the current inventory tab id (0..4), a valid category index by construction (set by the inventory UI)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs"
+line = 706
+expr = "menus[g . shell . current_menu_id as usize]"
+reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; never a def/row sentinel (same class as the existing shell_menu:2221 allow)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs"
+line = 217
+expr = "sound_players[resolved as usize]"
+reason = "faithful: sound_channels[i2][2] is assigned i2 (line 212), so `resolved` is that same valid channel index; the re-read mirrors the bytecode (G-10)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 792
+expr = "enemies_killed_mask[map as usize]"
+reason = "faithful (matches named Java World.java:3115 and the bytecode — no guard): map = player_state[11] is the current fixed-map id (>= 0) when read_placement_creatures runs; the wilderness (map == -1) uses worldgen, not this stream reader, and an empty stream never reaches the read."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 805
+expr = "enemies_killed_mask[map as usize]"
+reason = "faithful (matches named Java World.java:3115 and the bytecode — no guard): map = player_state[11] is the current fixed-map id (>= 0) when read_placement_creatures runs; the wilderness (map == -1) uses worldgen, not this stream reader, and an empty stream never reaches the read."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1605
+expr = "entity_spatial_grid[hj]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1605
+expr = "entity_spatial_grid[li]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1612
+expr = "entity_spatial_grid[hj]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1612
+expr = "entity_spatial_grid[li]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1757
+expr = "entity_spatial_grid[s2 as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1757
+expr = "entity_spatial_grid[s3 as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1769
+expr = "entity_spatial_grid[s2 as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1769
+expr = "entity_spatial_grid[s3 as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 3197
+expr = "npc_entities[b2 as usize]"
+reason = "faithful: b2 = (byte)(occupancy-cell >> 16), the cell's occupant creature index; the as-i8 narrow matches the bytecode's i2b and retail indexes c.q[b2] identically (an occupant index >= 128 would misencode in the 8-bit occupancy byte in retail too)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 3679
+expr = "creature_aux[n3]"
+reason = "guarded: col-24 is the patrol-waypoint index, valid in the patrol/waypoint context (creature_aux built by the m80g pathfinder); read under the patrol flag (col13 & 64)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 3808
+expr = "creature_aux[g . canvas . npc_entities [i2] [24] as usize]"
+reason = "guarded: col-24 is the patrol-waypoint index, valid in the patrol/waypoint context (creature_aux built by the m80g pathfinder); read under the patrol flag (col13 & 64)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5153
+expr = "entity_spatial_grid[tx as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5153
+expr = "entity_spatial_grid[ty as usize]"
+reason = "faithful: the spatial grid is indexed by an in-world tile coordinate (a packed entity/player position's low/high short); a valid in-world placement is in-grid. Positions are game state, not -1 sentinels — faithful to the bytecode's grid index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5253
+expr = "entities[s9 as usize]"
+reason = "faithful: placement_objects col-2 low is the master entities link set by build_entity_table; the row `ia` is guarded >= 0 (free_instance_row)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 1431
+expr = "entities[g . canvas . interaction_target_id as usize]"
+reason = "guarded/faithful (interaction_target_id invariant): the index is interaction_target_id (aka ai/ti), >= 0 whenever these read. pick_object_at_tile/probe_interaction set it together with pick_object_kind; the world interaction dispatch runs only under `pick_object_kind >= 0`, and build_dialogue_menu / build_entity_info_menu / menu_action run only for a live picked target. Retail relies on the same invariant (findings G-41/42)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 268
+expr = "AUTOTILE_NEIGHBOR_MAP[lut_row]"
+reason = "faithful: a static autotile LUT (AUTOTILE_NEIGHBOR_MAP) indexed by another static LUT's value (AUTOTILE_VARIANTS); the constant tables keep the index in range (deterministic worldgen)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 476
+expr = "AUTOTILE_NEIGHBOR_MAP[lut_row as usize]"
+reason = "faithful: a static autotile LUT (AUTOTILE_NEIGHBOR_MAP) indexed by another static LUT's value (AUTOTILE_VARIANTS); the constant tables keep the index in range (deterministic worldgen)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 478
+expr = "AUTOTILE_NEIGHBOR_MAP[lut_row as usize]"
+reason = "faithful: a static autotile LUT (AUTOTILE_NEIGHBOR_MAP) indexed by another static LUT's value (AUTOTILE_VARIANTS); the constant tables keep the index in range (deterministic worldgen)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 663
+expr = "gen_exit_rows[m]"
+reason = "faithful: a worldgen cursor (gen_exit_count / gen_scatter_cursor) into a table sized to that cursor's maximum (npc_entities is allocated to gen_scatter_cursor at worldgen); the generator keeps it in bounds."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 665
+expr = "gen_exit_rows[m]"
+reason = "faithful: a worldgen cursor (gen_exit_count / gen_scatter_cursor) into a table sized to that cursor's maximum (npc_entities is allocated to gen_scatter_cursor at worldgen); the generator keeps it in bounds."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 670
+expr = "gen_exit_rows[m]"
+reason = "faithful: a worldgen cursor (gen_exit_count / gen_scatter_cursor) into a table sized to that cursor's maximum (npc_entities is allocated to gen_scatter_cursor at worldgen); the generator keeps it in bounds."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 739
+expr = "gen_tiles[px as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 739
+expr = "gen_tiles[py as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 746
+expr = "gen_tiles[px as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 746
+expr = "gen_tiles[py as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 757
+expr = "gen_tiles[px as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 757
+expr = "gen_tiles[py as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 787
+expr = "gen_pick_scratch[g . world . gen_scatter_cursor as usize]"
+reason = "faithful: a worldgen cursor (gen_exit_count / gen_scatter_cursor) into a table sized to that cursor's maximum (npc_entities is allocated to gen_scatter_cursor at worldgen); the generator keeps it in bounds."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 791
+expr = "npc_entities[i6]"
+reason = "faithful: a worldgen cursor (gen_exit_count / gen_scatter_cursor) into a table sized to that cursor's maximum (npc_entities is allocated to gen_scatter_cursor at worldgen); the generator keeps it in bounds."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 817
+expr = "npc_entities[i6]"
+reason = "faithful: a worldgen cursor (gen_exit_count / gen_scatter_cursor) into a table sized to that cursor's maximum (npc_entities is allocated to gen_scatter_cursor at worldgen); the generator keeps it in bounds."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 891
+expr = "gen_tiles[px as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 891
+expr = "gen_tiles[py as usize]"
+reason = "faithful: worldgen tile coordinates are bounded by the generation window; read during procedural placement over gen_tiles."
