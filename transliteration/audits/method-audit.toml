@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 448
-semantic_reviewed_body_count = 448
+reviewed_body_count = 453
+semantic_reviewed_body_count = 453
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 422
+crosswalk_migrated_body_count = 427
 
 [policy]
 blanket_max_span = 48
@@ -524,6 +524,41 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "749d9a1528949582b12e022210a12af511872be409c63803e17d1096fae65a28" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "f"
+java_descriptor = "(II)V"
+java_item = "teleport_player(int,int)"
+original_code_sha256 = "82b264aae106d1eb6dccd604669a4ee564f484719810bdab7a0b5c806fb06a81"
+java_ast_sha256 = "6fa3b142b1e443abe7c1a338c64a0a281c8ba2ce40b6143abe1a0f064947d710"
+classification = "adapted"
+reason = "The player teleport/spawn, crosswalked against the bytecode: w[4]/w[5] = (tile << 12) + 2048 (the tile-centre pixel position), the door-facing override (if (a.e >= 0) { w[30] = a.e; a.e = -1; }, a.e = World.door_facing), the four combat/target resets (ae/C/d = -1, m = true), then the composed-character model rebuild — set_model (c.d), set_model_frame (c.e), set_model_state (c.i), the three channel loops (c.h/c.b, c.j/c.d, c.a/c.a) and set_anim (c.f) — and finally a.a(w, i2, i3) = place_entity. The Rust ports set_model (c.d) and set_ie (c.e = set_model_frame) and place_entity; it COLLAPSES the rest of the model-init block (set_model_state + the three channel loops + set_anim) as the still-open D28 composed-character boundary (the equipment rolls c.i/h/j/m93a and the walk-anim m95f read the unmodeled model tables). The Rust also binds an EntityRef{src:Player,row:0} handle once (Rust-only) that both set_model and place_entity take, where the Java passes the `w` array directly. player_state = w; combat_target = ae; melee_lock_target = C; attack_cooldown = d; auto_target_suppressed = m; door_facing = a.e. Shape [ishl, iadd, ishl, iadd]."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 145
+rust_node_counts = [118]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "w[4] = (spawn_x << 12) + 2048 — the tile-centre X pixel position (Rust realizes the shift as wrapping_shl and the add as wrapping_add)", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "w[5] = (spawn_y << 12) + 2048 — the tile-centre Y pixel position", java_node_ranges = [[12, 22]], rust_node_ranges = [{ target = 0, start = 15, end = 28 }] },
+  { semantic = "the door-facing override: if (door_facing >= 0) { w[30] = door_facing; door_facing = -1; }", java_node_ranges = [[23, 41]], rust_node_ranges = [{ target = 0, start = 29, end = 54 }] },
+  { semantic = "combat_target = -1 (ae)", java_node_ranges = [[42, 45]], rust_node_ranges = [{ target = 0, start = 55, end = 61 }] },
+  { semantic = "melee_lock_target = -1 (C)", java_node_ranges = [[46, 49]], rust_node_ranges = [{ target = 0, start = 62, end = 68 }] },
+  { semantic = "attack_cooldown = -1 (d)", java_node_ranges = [[50, 53]], rust_node_ranges = [{ target = 0, start = 69, end = 75 }] },
+  { semantic = "auto_target_suppressed = true (m)", java_node_ranges = [[54, 57]], rust_node_ranges = [{ target = 0, start = 76, end = 81 }] },
+  { semantic = "bind the hero to model slot 0: set_model(w, 0) / crate::model::set_model(g, player, 0)", java_node_ranges = [[58, 62]], rust_node_ranges = [{ target = 0, start = 90, end = 97 }] },
+  { semantic = "reset the model frame: set_model_frame(w, 0) (c.e) / set_ie(&mut w, 0)", java_node_ranges = [[63, 67]], rust_node_ranges = [{ target = 0, start = 98, end = 106 }] },
+  { semantic = "place the player at the spawn tile: a.a(w, i2, i3) = place_entity(g, player, spawn_x, spawn_y)", java_node_ranges = [[138, 144]], rust_node_ranges = [{ target = 0, start = 107, end = 117 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 82, end = 89 }], reason = "The Rust binds `let player = EntityRef { src: EntitySource::Player, row: 0 }` once — the port's handle for the player entity that both set_model and place_entity take. The Java passes the raw `w` (player_state) array directly to each callee, so this shared-handle construction has no Java node." },
+  { side = "java", java_node_ranges = [[68, 137]], reason = "The composed-character model-init tail collapsed in the Rust (still-open D28): set_model_state (c.i, w, 0), then the three animation-channel fill loops `for (i; i < c.h/c.j/c.a(w); i++) c.b/c.d/c.a(w, i, 0)`, then set_anim (c.f, w, 0). The Rust ports set_model (c.d) and set_model_frame (c.e) but collapses set_model_state, the channel loops, and the walk-anim because they read the unmodeled model tables (the equipment rolls c.i/h/j/m93a and the walk-anim m95f). Documented one-sided collapse." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:teleport_player", ast_sha256 = "7c7526980d3405f36d70a3057f9d9b42f9bb064ae11e137d704cfc5b31d1fcb2" },
 ]
 
 [[body]]
@@ -2907,6 +2942,36 @@ operation = [{ semantic = "close the /i stream, swallowing the failure; the fina
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:close_sprite_index", ast_sha256 = "842f8e4eea74e6aa9a30b96fde74ef8e47584f2b2e5d3f052cd75826909a131d" },
 ]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "u"
+java_descriptor = "()V"
+java_item = "reopen_sprite_index()"
+original_code_sha256 = "56c4b928be465f5035ad7ed3668b9b88dc12bbd3cd5a1419251ce69dea4cb115"
+java_ast_sha256 = "cd38912b9dec3ecd03754cd4d9b68562ab2819f9b32b940683638b853c75fcdf"
+classification = "adapted"
+reason = "Reposition the /i sprite index at its first record. The bytecode has two arms: when a stream is already open and markSupported(), reset() it and re-skip the [bufferSize][count][count ids] header in place; otherwise close+null and re-open the /i resource, skipping the same header, with a catch that closes+nulls a partial open. The Rust reopen_sprite_index COLLAPSES the mark/reset fast path — it always re-opens /i into a fresh in-memory ByteSource and re-skips the header — because both Java arms leave the cursor at the same records-start byte (the only observable). The Rust also replaces the try/catch exception model with per-read Result guards: each read_short() whose is_err() arm nulls sprite_index_stream and returns. sprite_index_stream = the c.a:LDataInputStream; handle; the /i resource is read via GameShell.instance (HG.a:LHG;)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 137
+rust_node_counts = [104]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "reset the handle, then (re)open the /i sprite resource; a missing resource leaves the index closed and returns (Rust: the `match get(\"/i\")` None arm nulls the stream and returns; the unconditional Java `a = null` before the open pairs with that reset)", java_node_ranges = [[59, 81]], rust_node_ranges = [{ target = 0, start = 1, end = 22 }] },
+  { semantic = "wrap the /i payload in a byte reader (Java: `a = new DataInputStream(in)` inside the try, storing straight into the field; Rust: `let mut stream = ByteSource::new(bytes)` into a local, deferring the field store to the success terminus)", java_node_ranges = [[82, 89]], rust_node_ranges = [{ target = 0, start = 23, end = 28 }] },
+  { semantic = "read and discard the leading buffer-size short (Rust folds the exception path into an `is_err()` guard that nulls the handle and returns)", java_node_ranges = [[90, 93]], rust_node_ranges = [{ target = 0, start = 29, end = 42 }] },
+  { semantic = "read the record count short (Rust: `match read_short() { Ok(c) => c as i32, Err(_) => { null; return } }`)", java_node_ranges = [[94, 99]], rust_node_ranges = [{ target = 0, start = 43, end = 63 }] },
+  { semantic = "skip the count directory-id shorts (the for/while reading `count` shorts and discarding them)", java_node_ranges = [[100, 115]], rust_node_ranges = [{ target = 0, start = 64, end = 93 }], literal_note = "the loop's `0` initializer pairs on both sides; the Rust `i.wrapping_add(1)` spells the `1` that the Java `++i` (PREFIX_INCREMENT) increments by implicitly." },
+  { semantic = "commit the re-opened stream: the Java success path returns with `sprite_index_stream` already holding the new DataInputStream; the Rust stores `Some(stream)` into the field here", java_node_ranges = [[116, 116]], rust_node_ranges = [{ target = 0, start = 94, end = 103 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 58]], reason = "The mark/reset fast path: `if (sprite_index_stream != null) { try { if (markSupported()) { reset(); readShort(); count = readShort(); skip count shorts; return; } close(); null; } catch (Exception) {} }`. The Rust collapses this arm entirely — it unconditionally re-opens the /i resource into a fresh ByteSource rather than resetting an already-open stream. Both Java arms leave the /i cursor at the same records-start byte (the only observable), so the reset-in-place fast path has no Rust node. Documented one-sided collapse." },
+  { side = "java", java_node_ranges = [[117, 136]], reason = "The re-open catch: `catch (Exception) { try { sprite_index_stream.close(); } catch (Exception) {} sprite_index_stream = null; }`. The Rust models read failures inline — each read_short() returns a Result whose is_err() arm nulls sprite_index_stream and returns (ops 3-5) — so this single catch that closes+nulls a partially-open stream has no dedicated Rust block; its effect (drop the handle on any read failure) is realized by the per-read guards. Documented one-sided exception-model adaptation." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:reopen_sprite_index", ast_sha256 = "33805b2aa24249b0cae96fae3bdee921a595e5c11b1588faecf99462c95ecb14" },
+]
 
 # ===========================================================================
 # The depth-sorted world render - class `c` (GameCanvas).
@@ -4351,6 +4416,46 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reset_key_release_state", ast_sha256 = "3269dd3c12576a77de5a12d9402a673082f78c26d566256cf353da4861750e72" },
 ]
 
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "()Z"
+java_item = "load_master_data()"
+original_code_sha256 = "0da68d75d5f25bfba43ec2d2ab4eb6bef14dac77f90136ee0863e2d93cf1bd99"
+java_ast_sha256 = "99930f116ba122ae10e8c4b74ab5656e5ffe5d41515c1c3f34249a6fb8f35f69"
+classification = "adapted"
+reason = "The /a master-data pack load, crosswalked against the bytecode: three [count][count values] blocks — sprite_meta (c.b:[S, new short[readShort()]), menus (HG.a:[[S, new short[readShort()][] with per-row new short[readShort()]), and magnitude_lut (c.B:[I, new int[readShort()] with a short->int store) — read through a DataInputStream over HG.a.getClass().getResourceAsStream(\"/a\"), with a catch(Exception) that sets the failure flag and returns it. The Rust models the try body as a `(|| { .. Ok(()) })()` closure returning Result and the catch as `if result.is_err() { z2 = true }`; the array sizes go through new_array_len (the NegativeArraySizeException the `new T[readShort()]` context throws), and DataInputStream becomes ByteSource over the read /a bytes (a missing resource is the first-read NullPointer). COLLAPSED (one-sided, byte-cursor model / D7): both System.gc calls (no-ops), the `DataInputStream in = null` handle scaffolding, the success-path `in.close(); in = null`, and the whole finally `if (in != null) { try { in.close(); } catch {} }`. sprite_meta = c.b:[S; menus = HG.a:[[S; magnitude_lut = c.B:[I. Shape [iinc x4]."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 188
+rust_node_counts = [180]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "the failure flag: boolean failed = false / let mut z2 = false", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 1, end = 2 }] },
+  { semantic = "run the load as a fallible unit: the Java `try` body; the Rust a closure returning Result<(), JavaError>", java_node_ranges = [[13, 14]], rust_node_ranges = [{ target = 0, start = 3, end = 10 }] },
+  { semantic = "open the /a master-data pack: in = new DataInputStream(getResourceAsStream(\"/a\")); the Rust reads the resource bytes into a ByteSource, a missing /a returning Err(NullPointer) (the same first-read failure)", java_node_ranges = [[15, 26]], rust_node_ranges = [{ target = 0, start = 11, end = 34 }] },
+  { semantic = "sprite_meta = new short[readShort()] (the Rust reads the count into n1 via new_array_len — the NegativeArraySizeException guard — and allocates vec![0i16; n1])", java_node_ranges = [[27, 34]], rust_node_ranges = [{ target = 0, start = 35, end = 50 }] },
+  { semantic = "fill sprite_meta: for (i; i < sprite_meta.length; ++i) sprite_meta[i] = readShort()", java_node_ranges = [[35, 55]], rust_node_ranges = [{ target = 0, start = 51, end = 68 }] },
+  { semantic = "menus = new short[readShort()][] (the outer count into n2, vec![Vec::new(); n2])", java_node_ranges = [[56, 65]], rust_node_ranges = [{ target = 0, start = 69, end = 84 }] },
+  { semantic = "per menu row i: allocate its short[] from readShort() (Rust reads the length into m and allocates the `row` local)", java_node_ranges = [[66, 90]], rust_node_ranges = [{ target = 0, start = 85, end = 102 }] },
+  { semantic = "fill the menu row: for (j; j < menus[i].length; ++j) menus[i][j] = readShort() (Rust fills the `row` local then stores it into menus[i3])", java_node_ranges = [[91, 117]], rust_node_ranges = [{ target = 0, start = 103, end = 128 }] },
+  { semantic = "magnitude_lut = new int[readShort()] (count into n3, vec![0i32; n3])", java_node_ranges = [[118, 125]], rust_node_ranges = [{ target = 0, start = 129, end = 144 }] },
+  { semantic = "fill magnitude_lut: for (i; i < magnitude_lut.length; ++i) magnitude_lut[i] = readShort() (the short->int store is the Rust `as i32`)", java_node_ranges = [[126, 146]], rust_node_ranges = [{ target = 0, start = 145, end = 164 }] },
+  { semantic = "on any failure mark it: catch (Exception) { failed = true; } / if result.is_err() { z2 = true; }", java_node_ranges = [[155, 163]], rust_node_ranges = [{ target = 0, start = 169, end = 177 }] },
+  { semantic = "return the failure flag: return failed / z2", java_node_ranges = [[186, 187]], rust_node_ranges = [{ target = 0, start = 178, end = 179 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 8]], reason = "The opening scaffolding collapsed in the Rust: System.gc() (D7 no-op, no Rust node) and `DataInputStream in = null` (the byte-cursor model has no stream handle to declare)." },
+  { side = "java", java_node_ranges = [[147, 154]], reason = "The success-path `in.close(); in = null` — nothing to release in the byte-cursor model, so no Rust node." },
+  { side = "java", java_node_ranges = [[164, 181]], reason = "The finally `if (in != null) { try { in.close(); } catch (Exception) {} }` cleanup — collapsed with the close scaffolding above (byte-cursor model)." },
+  { side = "java", java_node_ranges = [[182, 185]], reason = "The trailing System.gc() (D7 no-op, no Rust node)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 165, end = 168 }], reason = "The closure's `Ok(())` success terminus — the Java try body simply falls through to the catch/finally, so there is no Java node for the explicit success value." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:load_master_data", ast_sha256 = "d23e250dfc65d3165bf2932f0c2d85bd16591cc53b6bcce391fef6f25fe1713f" },
+]
+
 # ===========================================================================
 # The player simulation - class `c` (GameCanvas).
 # ===========================================================================
@@ -5038,6 +5143,38 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:compute_and_apply_damage", ast_sha256 = "932f85cf91bf4c65c99c9f40a268a88fdabc6444113fdfd0bb7a94d9eee9208a" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_stat_rows", ast_sha256 = "c5f9baabce769009311d1e814a9c0b464bc3aebdd0f696da9eaf1b3c263e8427" },
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_effect_sum", ast_sha256 = "8cae317e3cac0aaf2aec6e0b6f95c10377e636cc4fdfbfd85ae35cab9109ef6d" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "m"
+java_descriptor = "(I)Z"
+java_item = "apply_melee_attack(int)"
+original_code_sha256 = "263d23d698391163604500b2224201c332966b59aba5e33b38d902c2e71cf367"
+java_ast_sha256 = "f6ca43182174095517c4a3099e3140eb3beb371f81fa5ddc22145332e462051c"
+classification = "adapted"
+reason = "The per-tick melee/contact application, crosswalked against the bytecode: guard on the attacking flag (if ((q[n][13] & 16) == 0) return false), then the attack-anim step gate c.a(q[n], true) (advance_model_anim, c.a:([IZ)Z). While still animating the Java returns true; when the anim ended it lands the hit — resolve the weapon slot (off-hand col15 when col13 & 8192, else main-hand col14) to a placement_category_0 (c.i) row, run c.a(q[n], a.d[(short)(col20 & 65535)], weapon) = compute_and_apply_damage (c.a:([I[I[I)I), store its cooldown in col21, clear the attacking flag (col13 &= -17), and return false. FINDING/D35: the Rust COLLAPSES the c.a([IZ)Z anim gate to `true` (the sprite-animation table c.b is unmodeled — the hit lands the tick after the attack is armed), so the advance_model_anim call + the still-animating `return true` branch have NO Rust node and the Rust always lands the hit. npc_entities = q; placement_category_0 = i; World.entities = a.d; the Rust fuses the Java `int[] weapon = null` + `if (slot>=0) weapon = i[slot]` into `let weapon = if slot>=0 {Some(..)} else {None}`, and hoists the attacker/target_ref/cooldown into locals."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 118
+rust_node_counts = [156]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "guard: if ((npc_entities[index][13] & 0x10) == 0) return false — no-op unless the attacking flag is armed", java_node_ranges = [[1, 15]], rust_node_ranges = [{ target = 0, start = 1, end = 18 }] },
+  { semantic = "select the weapon slot: off-hand col15 when (col13 & 0x2000), else main-hand col14 (Java's dead `int slot = 0` initializer is elided by the Rust `let slot = if/else`)", java_node_ranges = [[30, 63]], rust_node_ranges = [{ target = 0, start = 19, end = 55 }], literal_note = "the extra Java `0` is the dead `int slot = 0;` initializer that both if/else arms overwrite; the Rust `let slot = if ... else ...` binds directly with no initializer literal." },
+  { semantic = "resolve the weapon row: null unless slot >= 0, in which case placement_category_0[slot] (Rust fuses the Java `int[] weapon = null` decl and the `if (slot>=0)` assignment into `let weapon = if slot>=0 {Some(..)} else {None}`)", java_node_ranges = [[25, 29], [64, 75]], rust_node_ranges = [{ target = 0, start = 56, end = 79 }] },
+  { semantic = "the target link: short target = (short)(npc_entities[index][20] & 65535)", java_node_ranges = [[76, 88]], rust_node_ranges = [{ target = 0, start = 80, end = 96 }] },
+  { semantic = "compute and apply the hit: npc_entities[index][21] = compute_and_apply_damage(q[n], World.entities[target], weapon) (Rust hoists attacker.clone(), target_ref, and the cooldown into locals)", java_node_ranges = [[89, 105]], rust_node_ranges = [{ target = 0, start = 97, end = 142 }] },
+  { semantic = "clear the attacking flag: npc_entities[index][13] &= -17 (clears bit 4, 0x10)", java_node_ranges = [[106, 113]], rust_node_ranges = [{ target = 0, start = 143, end = 154 }], literal_note = "Java `&= -17` carries the pre-complemented mask (-17 == ~0x10); the Rust spells it `&= !0x10`, so the Rust literal is the un-complemented 0x10 (16) under a UNARY `!`. Same bit-4 clear." },
+  { semantic = "the hit-landed return: false", java_node_ranges = [[114, 115]], rust_node_ranges = [{ target = 0, start = 155, end = 155 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[16, 24]], reason = "The attack-anim gate collapsed in the Rust (D35): `if (advance_model_anim(q[n], true))` — the c.a:([IZ)Z sprite-anim step and the `if` that wraps the hit block. The Rust assumes the step returns true (the hit lands immediately) because the sprite-animation table c.b is unmodeled, so the call and the gate have no Rust node and the hit block runs unconditionally. Documented one-sided collapse." },
+  { side = "java", java_node_ranges = [[116, 117]], reason = "The still-animating branch `return true` (reached when advance_model_anim reports the attack anim has NOT ended). Collapsed with the D35 anim gate above: the Rust never returns true (it always lands the hit and returns false), so this return has no Rust node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_melee_attack", ast_sha256 = "a3f90713de7b837ab892f2366633d2323ba8a9cc2c1e5a7088d83acae2745189" },
 ]
 [[body]]
 java_class = "GameCanvas"
@@ -13073,6 +13210,33 @@ rust_node_counts = [61]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 60 }] }]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:apply_equip_effect", ast_sha256 = "9bc330b390743d7fc706caa8ed8dd907b7fb1eedd47305738a77c185f0fb8df4" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIZ)Z"
+java_item = "can_equip(int,int,boolean)"
+original_code_sha256 = "2f5ac646ffe153625fe15c6f97c002ec1c6ec87d7b087f7fdf9b18beae451a12"
+java_ast_sha256 = "09cdec3fc66527ac1d6cf3078eb8c501139d01db01e1bfbf4f1d581ba42ef851"
+classification = "adapted"
+reason = "The equip requirement query, crosswalked against the bytecode: kind = (short)(a[i2][i3][8] & 65535), req = (short)((a[i2][i3][8] & -65536) >> 16) — the slot's col-8 packed KIND/VALUE. If kind == 0: pass when player_stat(4, false) >= req (a:(IZ)I), else (when show) raise the requirement box show_message_box(HG.a(80), HG.a(230), 101, 106) and return false. Otherwise pass when kind != 1 || player_stat(5, false) >= req, else (when show) raise HG.a(79) and return false. inventory = a[[[I; player_stat = c.a:(IZ)I; localized_text = HG.a:(I)String; show_message_box = c.a:(String,String,II)V. The Rust hoists the doubly-read a[i2][i3][8] into a `packed` local (CSE) and spells each `if (show) { box } return false` as an early `if !z2 { return false }` + box + return false. Fresh-authored (no prior stub). Shape [i2s, iand, i2s, ishr]."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 104
+rust_node_counts = [154]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "kind = (short)(inventory[category][slot][8] & 65535) — the col-8 low short (Rust binds the col-8 read once into the `packed` local, shared with req)", java_node_ranges = [[1, 15]], rust_node_ranges = [{ target = 0, start = 1, end = 27 }] },
+  { semantic = "req = (short)((inventory[category][slot][8] & -65536) >> 16) — the col-8 high short (the >> 16 realizes as ishr)", java_node_ranges = [[16, 33]], rust_node_ranges = [{ target = 0, start = 28, end = 43 }], literal_note = "the Java re-indexes inventory[category][slot][8] for the req half (carrying the [8] index literal a second time), while the Rust reuses the `packed` local bound once in the kind operation — the extra Java `8` is that CSE re-read; the masks pair (Java -65536 and Rust 0xFFFF_0000u32 are the same 0xFFFF0000 word) and the 16 matches." },
+  { semantic = "kind == 0 branch, requirement met: if (kind == 0) { if (player_stat(4, false) >= req) return true; ... }", java_node_ranges = [[34, 50]], rust_node_ranges = [{ target = 0, start = 44, end = 63 }] },
+  { semantic = "kind == 0 branch, requirement failed: when showing, raise the strength (line 80) requirement box, then return false (Java `if (show) { box } return false`; Rust `if !z2 { return false } box; return false`)", java_node_ranges = [[51, 69]], rust_node_ranges = [{ target = 0, start = 64, end = 99 }] },
+  { semantic = "kind != 0 branch, requirement met: if (kind != 1 || player_stat(5, false) >= req) return true", java_node_ranges = [[70, 84]], rust_node_ranges = [{ target = 0, start = 100, end = 118 }] },
+  { semantic = "kind == 1 branch, requirement failed: when showing, raise the dexterity (line 79) requirement box, then return false", java_node_ranges = [[85, 103]], rust_node_ranges = [{ target = 0, start = 119, end = 153 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:can_equip", ast_sha256 = "52a2521704906111af08253ae654a4a7c2a91573bfbe5f286f9db458a17c82ed" },
 ]
 
 [[body]]

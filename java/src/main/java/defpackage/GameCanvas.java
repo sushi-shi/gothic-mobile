@@ -2134,6 +2134,41 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.a:(IIZ)Z} — {@code can_equip}: whether the player meets the equip
+     * requirement of the item at slot {@code slot} of inventory {@code category}
+     * (only categories 0/1 reach here). The slot's col-8 low short is the
+     * required attribute KIND ({@code 0} → attribute 4, {@code 1} → attribute 5,
+     * any other → no requirement), its high short the required VALUE, compared
+     * against {@link #player_stat} over the one {@code player_state} owner. On
+     * failure, when {@code show}, raise the requirement message box (line 80 for
+     * attribute 4, 79 for attribute 5); the silent form is the post-equip
+     * re-validation check. Distinct by return descriptor from the same-shaped
+     * {@link #apply_equip_effect} ({@code c.a:(IIZ)V}).
+     */
+    public static boolean can_equip(int category, int slot, boolean show) {
+        short kind = (short) (inventory[category][slot][8] & 65535);
+        short req = (short) ((inventory[category][slot][8] & -65536) >> 16);
+        if (kind == 0) {
+            if (player_stat(4, false) >= req) {
+                return true;
+            }
+            if (show) {
+                show_message_box(
+                    GameShell.localized_text(80), GameShell.localized_text(230), 101, 106);
+            }
+            return false;
+        }
+        if (kind != 1 || player_stat(5, false) >= req) {
+            return true;
+        }
+        if (show) {
+            show_message_box(
+                GameShell.localized_text(79), GameShell.localized_text(230), 101, 106);
+        }
+        return false;
+    }
+
+    /**
      * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
      * {@code index}'s def class byte (col 27) is one of the story-hostile types
      * 6..9 (a negative def index is never hostile).
@@ -2838,9 +2873,40 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.f:(II)V} — {@code teleport_player} to the spawn tile. */
+    /**
+     * {@code c.f:(II)V} — {@code teleport_player} to the spawn tile
+     * {@code (spawn_x, spawn_y)}. Set the player's pixel position
+     * {@code w[4]/w[5]} to the tile centre {@code (tile << 12) + 2048}, consume
+     * the pending door-facing override, reset the combat/target locks, rebuild
+     * the composed-character model (bind the hero model, reset its frame/state,
+     * clear all three animation channels, and reset the walk anim), then
+     * {@link World#place_entity} the player at the spawn tile.
+     */
     public static void teleport_player(int spawn_x, int spawn_y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)V");
+        player_state[4] = (spawn_x << 12) + 2048;
+        player_state[5] = (spawn_y << 12) + 2048;
+        if (World.door_facing >= 0) {
+            player_state[30] = World.door_facing;
+            World.door_facing = -1;
+        }
+        combat_target = -1;
+        melee_lock_target = -1;
+        attack_cooldown = -1;
+        auto_target_suppressed = true;
+        set_model(player_state, 0);
+        set_model_frame(player_state, 0);
+        set_model_state(player_state, 0);
+        for (int i = 0; i < model_channel_a_count(player_state); ++i) {
+            set_model_channel_a(player_state, i, 0);
+        }
+        for (int i = 0; i < model_channel_b_count(player_state); ++i) {
+            set_model_channel_b(player_state, i, 0);
+        }
+        for (int i = 0; i < model_channel_c_count(player_state); ++i) {
+            set_model_channel_c(player_state, i, 0);
+        }
+        set_anim(player_state, 0);
+        World.place_entity(player_state, spawn_x, spawn_y);
     }
 
     /** {@code c.e:()V} — {@code init_entities_after_load}: the NPC/AI init pass. */
@@ -6164,9 +6230,54 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.u:()V} — reopen the {@code /i} index at the records start (behavioral name). NOT YET RECOVERED. */
+    /**
+     * {@code c.u:()V} — reposition the {@code /i} sprite index at the first
+     * record (behavioral name). When a stream is already open and supports
+     * {@code mark}, {@code reset} it and re-skip the
+     * {@code [bufferSize][count][count ids]} directory header in place;
+     * otherwise close it and re-open the {@code /i} resource, skipping the same
+     * header. On any I/O failure the handle is closed and nulled so the next
+     * consumer re-opens from scratch.
+     */
     public static void reopen_sprite_index() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:()V");
+        if (sprite_index_stream != null) {
+            try {
+                if (sprite_index_stream.markSupported()) {
+                    sprite_index_stream.reset();
+                    sprite_index_stream.readShort();
+                    int count = sprite_index_stream.readShort();
+                    for (int i = 0; i < count; ++i) {
+                        sprite_index_stream.readShort();
+                    }
+                    return;
+                }
+                sprite_index_stream.close();
+                sprite_index_stream = null;
+            } catch (Exception exception) {
+                // Fall through to the re-open path below.
+            }
+        }
+        sprite_index_stream = null;
+        java.io.InputStream in = GameShell.instance.getClass().getResourceAsStream("/i");
+        if (in == null) {
+            return;
+        }
+        try {
+            sprite_index_stream = new DataInputStream(in);
+            sprite_index_stream.readShort();
+            int count = sprite_index_stream.readShort();
+            for (int i = 0; i < count; ++i) {
+                sprite_index_stream.readShort();
+            }
+            return;
+        } catch (Exception exception) {
+            try {
+                sprite_index_stream.close();
+            } catch (Exception exception2) {
+                // Ignore a secondary failure while discarding the stream.
+            }
+            sprite_index_stream = null;
+        }
     }
 
     /** {@code c.c:(II)Z} — {@code load_sprite_frame}. NOT YET RECOVERED. */
@@ -7566,9 +7677,42 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:(I[I)V");
     }
 
-    /** {@code c.m:(I)Z} — {@code apply_melee_attack}. NOT YET RECOVERED. */
+    /**
+     * {@code c.m:(I)Z} — {@code apply_melee_attack}: the per-tick melee/contact
+     * application for creature {@code index}. A no-op returning {@code false}
+     * unless the creature holds the attacking flag ({@code col13 & 0x10}, armed
+     * by {@code attack_decision}). While the attack animation is still running
+     * ({@link #advance_model_anim} returns {@code true} this tick) the hit lands:
+     * resolve the weapon slot (off-hand {@code col15} when {@code col13 & 0x2000}
+     * is set, else main-hand {@code col14}) to a {@code placement_category_0} row,
+     * run {@link #compute_and_apply_damage} against the linked target
+     * ({@code World.entities[col20 low short]}), store its cooldown in
+     * {@code col21}, clear the attacking flag, and return {@code false}. Returns
+     * {@code true} only when the animation has NOT ended (the caller keeps
+     * stepping it).
+     */
     public static boolean apply_melee_attack(int index) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.m:(I)Z");
+        if ((npc_entities[index][13] & 16) == 0) {
+            return false;
+        }
+        if (advance_model_anim(npc_entities[index], true)) {
+            int[] weapon = null;
+            int slot = 0;
+            if ((npc_entities[index][13] & 8192) == 0) {
+                slot = npc_entities[index][14];
+            } else {
+                slot = npc_entities[index][15];
+            }
+            if (slot >= 0) {
+                weapon = placement_category_0[slot];
+            }
+            short target = (short) (npc_entities[index][20] & 65535);
+            npc_entities[index][21] =
+                compute_and_apply_damage(npc_entities[index], World.entities[target], weapon);
+            npc_entities[index][13] &= -17;
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -11402,9 +11546,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 && (World.tile_map[y][x] & 255) != 255;
     }
 
-    /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:()Z} — {@code load_master_data}: load the {@code /a} master-data
+     * pack — the sprite-metadata shorts ({@link #sprite_meta}), the menu-layout
+     * table ({@link GameShell#menus}), then the magnitude lookup table
+     * ({@link #magnitude_lut}). Each table is a {@code [count][count values]}
+     * block. Returns {@code true} on failure: every exception is swallowed and
+     * the tables keep whatever was read so far (a missing {@code /a} resource
+     * makes the first {@code readShort} fail immediately).
+     */
     public static boolean load_master_data() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()Z");
+        System.gc();
+        DataInputStream in = null;
+        boolean failed = false;
+        try {
+            in = new DataInputStream(
+                    GameShell.instance.getClass().getResourceAsStream("/a"));
+            sprite_meta = new short[in.readShort()];
+            for (int i = 0; i < sprite_meta.length; ++i) {
+                sprite_meta[i] = in.readShort();
+            }
+            GameShell.menus = new short[in.readShort()][];
+            for (int i = 0; i < GameShell.menus.length; ++i) {
+                GameShell.menus[i] = new short[in.readShort()];
+                for (int j = 0; j < GameShell.menus[i].length; ++j) {
+                    GameShell.menus[i][j] = in.readShort();
+                }
+            }
+            magnitude_lut = new int[in.readShort()];
+            for (int i = 0; i < magnitude_lut.length; ++i) {
+                magnitude_lut[i] = in.readShort();
+            }
+            in.close();
+            in = null;
+        } catch (Exception exception) {
+            failed = true;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        System.gc();
+        return failed;
     }
 
     /**
