@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 207
+crosswalk_migrated_body_count = 210
 
 [policy]
 blanket_max_span = 48
@@ -6257,9 +6257,18 @@ java_ast_sha256 = "cbc9a5addee4ddef88e81696c021f257b44f40bf9bf755112df222c562c08
 classification = "adapted"
 reason = "The effect-arena init (the batch-7 completion of the batch-5 partial): the eight 13-col rows (all -1, col 3 = 0 - the doubled col-0 store kept), the 8x60 effect_particles table, and the cursor reset - the D28 f127b/f250w collapse note retired."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 71
 rust_node_counts = [35]
-operation = [{ semantic = "the row alloc/-1 fill with the col-0/3 restores, the particle-table alloc, and the cursor reset", java_node_ranges = [[0, 70]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] }]
+operation = [
+  { semantic = "allocate table_o as 8 rows of 13 cells all initialized to -1 (the double-loop fill lowered into the vec! initializer) and store it", java_node_ranges = [[0, 7], [15, 50]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }, { target = 0, start = 15, end = 21 }], literal_note = "vec![vec![-1i32; 13]; 8] realizes the `new int[8][13]` allocation and the double-loop -1 fill in one expression; the dims 8/13, the fill -1, and the lowered loop counters/bounds (the two init 0s) live inside the MACRO token, which syn surfaces as a single node." },
+  { semantic = "set each row's slot 3 to 0 (the active-effect marker)", java_node_ranges = [[59, 66]], rust_node_ranges = [{ target = 0, start = 4, end = 14 }] },
+  { semantic = "allocate effect_particles as 8 rows of 60 zero-filled shorts", java_node_ranges = [[8, 14]], rust_node_ranges = [{ target = 0, start = 22, end = 28 }], literal_note = "vec![vec![0i16; 60]; 8] realizes `new short[8][60]` (default-zero); the dims 8/60 live inside the MACRO token." },
+  { semantic = "reset the effect ring cursor to 0", java_node_ranges = [[67, 70]], rust_node_ranges = [{ target = 0, start = 29, end = 34 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[51, 58]], reason = "the redundant table_o[row][0] = -1 re-store (the cell is already -1 from the fill); Rust folds it into the vec! initializer, so it has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_o", ast_sha256 = "e321000f561aeb75fb63b08610a0498149ef7db2fc726ce3b95cb79a19cc5e17" },
 ]
@@ -6275,9 +6284,17 @@ java_ast_sha256 = "aec9d907b817231e070d809db9e451b1975803cd4b1b70142ef032a8e7dd2
 classification = "adapted"
 reason = "The level-build particle table alloc (c.n), one of build_level's terrain builders: table_j = new int[1 + npc_entities.length][15]; every cell -1 (the inner fill), then col 3 = 0x10000 (the skip flag build_entity_table reads). The col 0/4/5 = -1 re-stores after the fill are redundant (already -1) but kept in the canonical faithful to the bytecode; the Rust folds them into the vec![-1; 15] init and writes only row[3] (one operation absorbs the count difference)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 79
 rust_node_counts = [30]
-operation = [{ semantic = "allocate the 1+npc rows x 15, seed every cell -1, and stamp the col-3 spatial-grid skip flag 0x10000", java_node_ranges = [[0, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+operation = [
+  { semantic = "compute the row count as npc_entities.length + 1", java_node_ranges = [[6, 9]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "allocate table_j (n rows x 15) all initialized to -1 (the fill loop lowered into the vec! initializer) and store it", java_node_ranges = [[0, 5], [10, 10], [11, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 11 }, { target = 0, start = 23, end = 29 }], literal_note = "vec![vec![-1i32; 15]; n] realizes `new int[n][15]` and the double-loop -1 fill; the dim 15, the fill -1, and the lowered loop counters (two init 0s) live inside the MACRO token." },
+  { semantic = "stamp col 3 = 0x10000 (the spatial-grid skip flag build_entity_table reads)", java_node_ranges = [[71, 78]], rust_node_ranges = [{ target = 0, start = 12, end = 22 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[47, 70]], reason = "the redundant col-0/4/5 = -1 re-stores after the fill (each cell is already -1); Rust folds them into the vec! initializer, so they have no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_j", ast_sha256 = "0d54e0ac8b74b4a12a9f72b3843eb71412614ef968ab2596c0e143f6ed155750" },
 ]
@@ -10299,9 +10316,12 @@ java_ast_sha256 = "df9826dd3a15f57e25078045bd66e3c43426cf620cf673d1548746b4d2898
 classification = "adapted"
 reason = "the ten parallel 8-slot table allocations consolidate into the one models arena (eight None slots) under the Model-struct consolidation (R4); every per-slot array the Java allocs is a struct field filled at load"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 84
 rust_node_counts = [15]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 83]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
+operation = [
+  { semantic = "allocate the 8 model slots: the ten parallel per-slot Java arrays collapse into one models Vec of 8 empty (None) slots", java_node_ranges = [[0, 83]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }], blanket_ok = true, blanket_reason = "the ten parallel per-slot Java arrays (model_part_streams, model_page_images, model_region_tables, model_part_attach, model_image_bytes, model_frame_meta, model_int_matrices, model_channel_bounds, model_blob_table, mascot_anchor_table), each `new T[8]`, are one reviewed representation (R4): a single Rust models: Vec<Option<Model>> of 8 slots, each per-slot array becoming a Model struct field filled at load; there is no smaller shared step.", shape_note = "the ten Java `new T[8]` allocations each carry the slot-count literal 8; Rust realizes all ten as one `(0..8).map(|_| None).collect()`, whose `0..8` range names the same 8 slots." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:alloc_model_slots", ast_sha256 = "70f531b97e91e806e53574031d9240a801b70814177b109083fb6eb6e337bbf1" },
 ]
