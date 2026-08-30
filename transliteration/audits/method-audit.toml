@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 216
+crosswalk_migrated_body_count = 217
 
 [policy]
 blanket_max_span = 48
@@ -3912,14 +3912,27 @@ java_ast_sha256 = "31a70234f4cb14a06b68912192f21427d7c6b7aa9e0f7c17090e6859b4efb
 classification = "adapted"
 reason = "The HP apply, crosswalked against the bytecode: the player arm (0x10) decrements the packed low-short HP only outside god mode; the creature arm always decrements, clears its col-13 bit 8, and refreshes the combat-target link (the c.d(ae) call recovered one-sided - the target-link subsystem is the D41 collapse); each arm raises died on the alive-to-dead crossing; a PLAYER kill of a CREATURE credits stat 25 with the target def col 12 - the D42 collapse RETIRED this slice (entity_descriptor and apply_stat_delta are ported), so kills now grant XP exactly as retail. Two dead flag locals one-sided."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 213
 rust_node_counts = [261]
 operation = [
-  { semantic = "the two damage arms (the player arm now honoring the live god_mode guard, batch 9), the death crossings, and the retired XP grant", java_node_ranges = [[0, 10], [19, 163], [168, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 180 }, { target = 0, start = 193, end = 260 }] },
-  { semantic = "the target-plate refresh after a creature hit (batch 6): set_target_plate(combat_target) - c.d(ae), nee the collapse's death-hit-sound guess", java_node_ranges = [[164, 167]], rust_node_ranges = [{ target = 0, start = 181, end = 192 }] },
+  { semantic = "the result locals: died = false (Rust also hoists god = god_mode and the target's col-3 flags to target_flags, and takes the mutable target row)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }], literal_note = "Rust hoists target[3] to target_flags (literal 3) once here; Java re-reads target[3] inline in each arm/XP guard, so this col-3 read has no Java counterpart (paired against those re-reads)." },
+  { semantic = "player arm: the target is the player (col-3 flag 0x10 set)", java_node_ranges = [[19, 29]], rust_node_ranges = [{ target = 0, start = 18, end = 36 }], literal_note = "Java re-reads target[3] (literal 3); Rust uses the hoisted target_flags, so the col-3 index has no Rust counterpart (the flag 16 == 0x10 and the 0 pair)." },
+  { semantic = "before = after = the player's current HP (target[12] low short, sign-extended)", java_node_ranges = [[30, 42]], rust_node_ranges = [{ target = 0, start = 37, end = 51 }] },
+  { semantic = "outside god mode, decrement the player's HP by the damage and write it into the low short (Java writes target[12] inside the !god_mode guard; Rust decrements n3 in the guard then writes target[12] unconditionally — a no-op when god since n3 == n2)", java_node_ranges = [[43, 74]], rust_node_ranges = [{ target = 0, start = 52, end = 90 }], literal_note = "Java's two `target[12] = target[12] & …` / `| …` statements read col 12 four times; Rust's single `target[12] = (target[12] & …) | …` reads it twice, so the two extra col-12 index literals have no Rust counterpart (the masks -65536 == 0xFFFF0000 and 65535 == 0xFFFF pair)." },
+  { semantic = "the player's alive-to-dead crossing raises died (before > 0 && after <= 0)", java_node_ranges = [[75, 88]], rust_node_ranges = [{ target = 0, start = 91, end = 105 }] },
+  { semantic = "creature arm: the target is a creature (col-3 flag 0x20 set)", java_node_ranges = [[89, 98]], rust_node_ranges = [{ target = 0, start = 106, end = 114 }], literal_note = "Java re-reads target[3] (literal 3); Rust uses the hoisted target_flags, so the col-3 index has no Rust counterpart (the flag 32 == 0x20 and the 0 pair)." },
+  { semantic = "before = after = the creature's current HP (target[12] low short)", java_node_ranges = [[99, 112]], rust_node_ranges = [{ target = 0, start = 115, end = 126 }] },
+  { semantic = "the creature always takes the hit: decrement the HP and write it back (no god-mode guard)", java_node_ranges = [[113, 139]], rust_node_ranges = [{ target = 0, start = 127, end = 158 }], literal_note = "Java's two `target[12]` write statements read col 12 four times; Rust's single write reads it twice, so the two extra col-12 index literals have no Rust counterpart (the -65536/65535 masks pair)." },
+  { semantic = "the creature's alive-to-dead crossing raises died (before > 0 && after <= 0)", java_node_ranges = [[140, 153]], rust_node_ranges = [{ target = 0, start = 159, end = 173 }] },
+  { semantic = "clear the creature's col-13 bit 8 (target[13] &= -9)", java_node_ranges = [[154, 163]], rust_node_ranges = [{ target = 0, start = 174, end = 180 }], literal_note = "Java's `target[13] = target[13] & -9` reads col 13 twice and spells the mask as the folded -9; Rust's `target[13] &= !8` reads col 13 once and spells the same mask as `!8` (== -9), which the literal tooth reads as 8." },
+  { semantic = "the target-plate refresh after the hit: set_target_plate(combat_target) (c.d(ae))", java_node_ranges = [[164, 167]], rust_node_ranges = [{ target = 0, start = 181, end = 192 }] },
+  { semantic = "the XP grant guard: a live attacker (0x10) killed (died) a creature (target 0x20)", java_node_ranges = [[168, 192]], rust_node_ranges = [{ target = 0, start = 193, end = 213 }], literal_note = "Java re-reads target[3] (literal 3) in the guard; Rust uses the hoisted target_flags, so that col-3 index has no Rust counterpart (attacker[3], the flags 16 == 0x10 / 32 == 0x20 and the 0s pair)." },
+  { semantic = "credit the kill: apply_stat_delta(25, entity_descriptor(target)[12], true, false, player_state) — the XP reward", java_node_ranges = [[193, 211]], rust_node_ranges = [{ target = 0, start = 214, end = 259 }] },
+  { semantic = "return died", java_node_ranges = [[212, 212]], rust_node_ranges = [{ target = 0, start = 260, end = 260 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[11, 18]], reason = "two dead flag locals - never read; the Rust has no counterpart." },
+  { side = "java", java_node_ranges = [[11, 18]], reason = "two dead flag locals (unused/unused2 = false) - never read; the Rust has no counterpart." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:apply_hp_damage", ast_sha256 = "bf28bff0e474761669df35ef9d210c395bc83c4f716f889036de0fc20dbfe2f2" },
