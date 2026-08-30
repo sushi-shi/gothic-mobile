@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 121
+crosswalk_migrated_body_count = 124
 
 [policy]
 blanket_max_span = 48
@@ -567,9 +567,19 @@ java_ast_sha256 = "e7e73ae0204b2739a1b9cd5d9385dcb5860d477ed00ec00c76e91f43f178c
 classification = "adapted"
 reason = "Reviewed the category-2 merge test against the entity row's column 4, the first-free-slot (column 4 == -1) acceptance for any category, the continue ordering, and the false default. Call-shape adaptation: Java receives the whole resolved entity row and reads only its column 4; the Rust helper receives that column pre-extracted by its two callers (opcodes 66/67), byte-equivalent on every path. Verified clean — no divergence."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 54
 rust_node_counts = [42]
-operation = [{ semantic = "report room: a category-2 merge with an existing stack of the same id, or the first free slot in any category", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "iterate the category's inventory rows (Java int[][] rows = inventory[category]; C-style `for i < rows.length` -> Rust `for row in inventory[category].iter()`)", java_nodes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 21], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "category-2 merge: if (category == 2 && rows[i][4] == entity[4]) return true", java_node_ranges = [[22, 39]], rust_node_ranges = [{ target = 0, start = 13, end = 28 }], literal_note = "Java reads entity[4] inline while the Rust receives that column pre-extracted as item_id (call-shape adaptation, opcodes 66/67), so entity[4]'s second index literal 4 has no Rust counterpart; the row[4] index 4 pairs." },
+  { semantic = "first free slot: if (rows[i][4] != -1) continue; return true", java_node_ranges = [[40, 51]], rust_node_ranges = [{ target = 0, start = 29, end = 40 }] },
+  { semantic = "no room: return false", java_node_ranges = [[52, 53]], rust_nodes = ["0:41"] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to an iterator: Java's `int i = 0; i < rows.length; ++i` counter/bound/increment (incl. init literal 0 and the .length read) has no Rust counterpart under `for row in ...iter()`", java_node_ranges = [[10, 15], [18, 20]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:inventory_has_room", ast_sha256 = "0007bbdc2529fd5c67b2ffeafadcabbbc97f0fed77433394c4f6f3d0575fdf88" },
 ]
@@ -6292,9 +6302,15 @@ java_ast_sha256 = "cbaca32ee801185aafeb21db4996213b79f64680841d258d54ff9314e8390
 classification = "adapted"
 reason = "The target's entity_point + the depth key + 1, else the stored burst point (batch 7). The Rust returns the pair (the D6 out-array as a value)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 45
 rust_node_counts = [57]
-operation = [{ semantic = "the two-source point resolve", java_node_ranges = [[0, 44]], rust_node_ranges = [{ target = 0, start = 0, end = 56 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the target-set branch (Java if target != null; Rust match target Some(t))", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "the live target's point: entity_point(target, out) fills out[0], out[1] = entity_depth_key(target) + 1 (Rust resolves entity_row(t) -> entity_point p, d = depth + 1, and returns [p[0], d])", java_node_ranges = [[7, 23]], rust_node_ranges = [{ target = 0, start = 7, end = 37 }], literal_note = "The Java out[0]/out[1] index-writes become the returned [p[0], d] pair positions (the D6 out-array->value representation); the out-index literals and p[0]'s index reflect the array-position vs index-write reshape, not a constant change. The +1 depth bias pairs." },
+  { semantic = "else the stored burst point: out[0] = table_v[i][9], out[1] = table_v[i][10]", java_node_ranges = [[24, 44]], rust_node_ranges = [{ target = 0, start = 38, end = 56 }], literal_note = "The Java out[0]/out[1] index-writes (literals 0/1) become the None arm's returned-array positions; the column indices 9/10 pair exactly." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:resolve_spell_point", ast_sha256 = "5e21ec884ff41805c33e796f44eecc978a91d3bbfaa2db2b4d23b18d72ff4dd3" },
 ]
@@ -6346,9 +6362,18 @@ java_ast_sha256 = "63f0dbbfc515571ebd40c2b959f477cf0788e1ce24373e8590dfbdf9c9178
 classification = "adapted"
 reason = "The directed visuals' per-step direction refresh (448/452/458); the Rust discards the scratch result (the D6 write-only refresh) (batch 7)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 61
 rust_node_counts = [45]
-operation = [{ semantic = "the name gate and the direction refresh", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 44 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "resolve the spell def opcode: Java int[] row = def_u[(byte)(slot_row[6] & 255)]; row[0]; Rust def = (table_v[i][6] & 0xFF) as i8, name = def_u[def][0] (the row-alias-vs-index representation; 0xFF == 255)", java_node_ranges = [[1, 14]], rust_node_ranges = [{ target = 0, start = 1, end = 17 }] },
+  { semantic = "read the def row's opcode row[0] -> name", java_nodes = [31, 32, 33], rust_node_ranges = [{ target = 0, start = 18, end = 29 }] },
+  { semantic = "switch the opcode: case 448/452/458 refresh the direction (Rust match name { 448|452|458 => let _ = spell_direction(g, i), _ => {} }, discarding the scratch result — the D6 write-only refresh)", java_nodes = [29, 30], java_node_ranges = [[34, 60]], rust_node_ranges = [{ target = 0, start = 30, end = 44 }], literal_note = "The switch case labels 448/452/458 are the Rust match arm patterns; syn does not emit match patterns as LITERAL nodes, so they carry no Rust literal." },
+]
+adaptation = [
+  { side = "java", reason = "the `short slot = (short)((slot_row[2] & -65536) >> 16)` is pre-extracted by the Java caller and passed to spell_direction(slot, scratch); the Rust passes the row index and resolves the slot (and the scratch) inside spell_direction(g, i) — a call-shape adaptation, so the slot computation has no node in this caller body", java_node_ranges = [[15, 28]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spell_travel_visual", ast_sha256 = "df969cee70f4f0082eb6d390236f1da443cad4ae9f0be695e613ed461233c307" },
 ]
