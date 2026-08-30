@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 101
+crosswalk_migrated_body_count = 107
 
 [policy]
 blanket_max_span = 48
@@ -8790,11 +8790,13 @@ java_ast_sha256 = "0ae8a10b1d9a80ba1979ff253fa1a9e929f9593247cb3ea54a038271c0aa8
 classification = "adapted"
 reason = "the col-8 high read with the off-model gate; ishr + as-i16 (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 26
 rust_node_counts = [30, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
-adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "off-model gate: (entity[3] & 4) == 0 -> return -1", java_node_ranges = [[1, 13]], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "return (short)((entity[col] & 0xFFFF0000) >> 16): the column's high half; >> realizes the RIGHT_SHIFT, the mask is the MASK_HI const (rust target 1, = Java's -65536)", java_node_ranges = [[14, 25]], rust_nodes = ["0:15", "0:16", "0:17", "0:18", "0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "0:25", "0:26", "0:27", "0:28", "0:29", "1:0", "1:1", "1:2"] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:model_is", ast_sha256 = "5451bac9a32eff818a32246c4e785df7c21cf5a2f4dc9a91ef6e4df92d925cbe" },
@@ -8812,11 +8814,13 @@ java_ast_sha256 = "ba729eddba6745c9c908dfcffb95f1566b6bccfca7606ee6052452361b636
 classification = "adapted"
 reason = "the col-6 high read with the off-model gate; ishr + as-i16 (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 26
 rust_node_counts = [30, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
-adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "off-model gate: (entity[3] & 4) == 0 -> return -1", java_node_ranges = [[1, 13]], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "return (short)((entity[col] & 0xFFFF0000) >> 16): the column's high half; >> realizes the RIGHT_SHIFT, the mask is the MASK_HI const (rust target 1, = Java's -65536)", java_node_ranges = [[14, 25]], rust_nodes = ["0:15", "0:16", "0:17", "0:18", "0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "0:25", "0:26", "0:27", "0:28", "0:29", "1:0", "1:1", "1:2"] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:model_g", ast_sha256 = "c0017d120848bdd1e72c13c3cf998e6582740d378ac95831d2528d9896a319eb" },
@@ -8834,11 +8838,16 @@ java_ast_sha256 = "5ee30898e38e53d2e1b0a09c935e48eee1df7ca61fa4f543b1ae995a5cd39
 classification = "adapted"
 reason = "the two-step masked col-6 high write folds into masked stores with identical bits; the short narrow is as-i16 (R8); no off-model guard, exactly as retail"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 27
 rust_node_counts = [25, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "clear the column's high half: entity[6] &= 0xFFFF", java_nodes = [1, 2, 3, 4, 5, 6, 10], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "set the high half: entity[6] |= (((short)value << 16) & 0xFFFF0000); << realizes the LEFT_SHIFT, mask is MASK_HI (rust target 1, = Java's -65536)", java_nodes = [11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26], rust_nodes = ["0:7", "0:8", "0:9", "0:10", "0:11", "0:12", "0:13", "0:14", "0:15", "0:16", "0:17", "0:18", "0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "1:0", "1:1", "1:2"] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", reason = "compound-assign fold: Java's full-form `entity[6] = entity[6] & 0xFFFF` / `= entity[6] | ...` re-reads entity[6] as the &/| left operand (incl. its repeated column literal 6); Rust's `&=`/`|=` reads the cell once, so these re-reads have no Rust counterpart", java_node_ranges = [[7, 9], [17, 19]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_g1", ast_sha256 = "7192a85750095fd2047dd6cfd994adc7be5e948e251f88e6b0b391660c33ac91" },
@@ -8856,11 +8865,16 @@ java_ast_sha256 = "d248332012d7e459b7cda272a413dec4d1921641ea951a90fb2e83f3f0745
 classification = "adapted"
 reason = "the two-step masked col-6 low write with the as-i16 narrow (R8); no off-model guard, exactly as retail"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [22, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "clear the target column's low half: entity[col] &= 0xFFFF0000 (the MASK_HI const, rust target 1, = Java's -65536)", java_nodes = [1, 2, 3, 4, 5, 6, 10], rust_nodes = ["0:1", "0:2", "0:3", "0:4", "0:5", "0:6", "0:7", "1:0", "1:1", "1:2"] },
+  { semantic = "set the low half from (short)value: entity[col] |= ((short)value & 0xFFFF)", java_nodes = [11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24], rust_node_ranges = [{ target = 0, start = 8, end = 21 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", reason = "compound-assign fold: Java's full-form `entity[col] = entity[col] & mask` / `= entity[col] | ...` re-reads entity[col] as the &/| left operand (incl. its repeated column literal); Rust's `&=`/`|=` reads the cell once, so these re-reads have no Rust counterpart", java_node_ranges = [[7, 9], [17, 19]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_ip", ast_sha256 = "1b9180f9c8732c12903f9ac0768378741c0e2272c0ccd279982746becabcc016" },
@@ -8878,11 +8892,16 @@ java_ast_sha256 = "afee8a7f80047881793228213afd9dfc8babb3059f48078d085d081f4b74c
 classification = "adapted"
 reason = "the two-step masked col-7 low write with the as-i16 narrow (R8); no off-model guard, exactly as retail"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [22, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "clear the target column's low half: entity[col] &= 0xFFFF0000 (the MASK_HI const, rust target 1, = Java's -65536)", java_nodes = [1, 2, 3, 4, 5, 6, 10], rust_nodes = ["0:1", "0:2", "0:3", "0:4", "0:5", "0:6", "0:7", "1:0", "1:1", "1:2"] },
+  { semantic = "set the low half from (short)value: entity[col] |= ((short)value & 0xFFFF)", java_nodes = [11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24], rust_node_ranges = [{ target = 0, start = 8, end = 21 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", reason = "compound-assign fold: Java's full-form `entity[col] = entity[col] & mask` / `= entity[col] | ...` re-reads entity[col] as the &/| left operand (incl. its repeated column literal); Rust's `&=`/`|=` reads the cell once, so these re-reads have no Rust counterpart", java_node_ranges = [[7, 9], [17, 19]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_iu", ast_sha256 = "0009898cd2337fae4ba283b30accf65fb8a999240dd76d498fda2f9b1beb99d5" },
@@ -8922,11 +8941,17 @@ java_ast_sha256 = "4210553a3657fe23209715cbf77364eaf98c66bdd5a308c159af2f61bd939
 classification = "adapted"
 reason = "the off-model guard and the masked col-8 high write with the as-i16 narrow (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 39
 rust_node_counts = [37, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 38]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "off-model guard: (entity[3] & 4) == 0 -> return (void)", java_node_ranges = [[1, 12]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "clear col-8 high half: entity[8] &= 0xFFFF", java_nodes = [13, 14, 15, 16, 17, 18, 22], rust_node_ranges = [{ target = 0, start = 13, end = 18 }] },
+  { semantic = "set col-8 high half: entity[8] |= (((short)value << 16) & 0xFFFF0000); << realizes the LEFT_SHIFT, mask is MASK_HI (rust target 1, = Java's -65536)", java_nodes = [23, 24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38], rust_nodes = ["0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "0:25", "0:26", "0:27", "0:28", "0:29", "0:30", "0:31", "0:32", "0:33", "0:34", "0:35", "0:36", "1:0", "1:1", "1:2"] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", reason = "compound-assign fold: Java's full-form `entity[8] = entity[8] & 0xFFFF` / `= entity[8] | ...` re-reads entity[8] as the &/| left operand (incl. its repeated column literal 8); Rust's `&=`/`|=` reads the cell once, so these re-reads have no Rust counterpart", java_node_ranges = [[19, 21], [29, 31]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_is", ast_sha256 = "ba4bdb2c2cf3152629860cb8830e2741837c79f08b89c2b744b3ba3d041002ca" },
