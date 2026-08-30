@@ -1798,9 +1798,248 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIZZ)I");
     }
 
-    /** {@code c.a:(IIZZ[I)V} — {@code apply_stat_delta} over the player record. */
+    /**
+     * {@code c.a:(IIZZ[I)V} — {@code apply_stat_delta}: apply a signed {@code amount}
+     * to entity {@code w}'s stat {@code selector}. Two flag-setting arms pick the
+     * target column and packing: the creature arm ({@code w[3] & 0x20}) handles only
+     * stat 0; the player arm ({@code w[3] & 0x10}) maps every stat id to its packed
+     * {@code int[]} column, low/high short, and cap/floor rules. The shared apply body
+     * then updates the column: {@code add} adds to the current value (else sets it),
+     * the low/high flags pick the packed short (else the whole int), the cap flag caps
+     * at the companion max ({@code capCol}), the floor flag floors at 1, and the
+     * companion flag also writes the companion column. God mode ({@link #god_mode})
+     * makes the player's stat-0 apply a no-op. Pure arithmetic (no deep calls).
+     * Reached by the movement tick's periodic HP regen and the combat/level-up
+     * appliers.
+     */
     public static void apply_stat_delta(int selector, int amount, boolean add, boolean silent, int[] w) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZZ[I)V");
+        int col = -1;
+        int capCol = -1;
+        boolean capHigh = false;
+        boolean doCap = true;
+        boolean writeLow = false;
+        boolean writeHigh = false;
+        boolean writeCompanion = false;
+        boolean floorOne = false;
+        boolean currentVsMax = false;
+        if ((w[3] & 0x20) != 0 && selector == 0) {
+            col = 12;
+            writeLow = true;
+            capCol = 12;
+            capHigh = true;
+        }
+        if ((w[3] & 0x10) != 0) {
+            switch (selector) {
+                case 0:
+                    if (god_mode) {
+                        return;
+                    }
+                    col = 12;
+                    writeLow = true;
+                    capCol = 12;
+                    capHigh = true;
+                    break;
+                case 1:
+                    col = 13;
+                    writeLow = true;
+                    capCol = 13;
+                    capHigh = true;
+                    break;
+                case 2:
+                    col = 12;
+                    if (!silent) {
+                        capCol = 54;
+                        capHigh = false;
+                        doCap = false;
+                        writeLow = true;
+                        writeHigh = true;
+                        writeCompanion = true;
+                    } else {
+                        capCol = 12;
+                        capHigh = true;
+                        writeLow = true;
+                        writeCompanion = true;
+                        floorOne = true;
+                    }
+                    break;
+                case 3:
+                    col = 13;
+                    if (!silent) {
+                        capCol = 54;
+                        capHigh = true;
+                        doCap = false;
+                        writeLow = true;
+                        writeHigh = true;
+                        writeCompanion = true;
+                    } else {
+                        capCol = 13;
+                        capHigh = true;
+                        writeLow = true;
+                        writeCompanion = true;
+                        floorOne = true;
+                    }
+                    break;
+                case 4:
+                    col = 14;
+                    currentVsMax = true;
+                    break;
+                case 5:
+                    col = 15;
+                    currentVsMax = true;
+                    break;
+                case 22:
+                    col = 16;
+                    break;
+                case 24:
+                    col = 19;
+                    break;
+                case 6:
+                    col = 47;
+                    break;
+                case 23:
+                    col = 48;
+                    break;
+                case 7:
+                    col = 49;
+                    break;
+                case 8:
+                    col = 50;
+                    break;
+                case 9:
+                    col = 26;
+                    currentVsMax = true;
+                    break;
+                case 16:
+                    col = 51;
+                    break;
+                case 12:
+                    col = 20;
+                    currentVsMax = true;
+                    break;
+                case 13:
+                    col = 21;
+                    currentVsMax = true;
+                    break;
+                case 14:
+                    col = 22;
+                    currentVsMax = true;
+                    break;
+                case 15:
+                    col = 23;
+                    currentVsMax = true;
+                    break;
+                case 18:
+                    col = 24;
+                    currentVsMax = true;
+                    break;
+                case 17:
+                    col = 25;
+                    currentVsMax = true;
+                    break;
+                case 10:
+                    col = 27;
+                    break;
+                case 11:
+                    col = 28;
+                    break;
+                case 19:
+                    col = 29;
+                    break;
+                case 20:
+                    col = 25;
+                    currentVsMax = true;
+                    break;
+                case 21:
+                    col = 46;
+                    break;
+                case 25:
+                    col = 17;
+                    break;
+            }
+        }
+        if (currentVsMax) {
+            if (silent) {
+                writeLow = true;
+                writeHigh = false;
+            } else {
+                writeLow = true;
+                writeHigh = true;
+            }
+        }
+        if (col < 0) {
+            return;
+        }
+        int cap = -1;
+        if (capCol != -1) {
+            if (!capHigh) {
+                cap = (short) (w[capCol] & 0xFFFF);
+            } else {
+                cap = (short) ((w[capCol] & 0xFFFF0000) >> 16);
+            }
+            if (writeCompanion) {
+                cap = add ? cap + amount : amount;
+                if (!capHigh) {
+                    w[capCol] = w[capCol] & 0xFFFF0000;
+                    w[capCol] = w[capCol] | (short) cap & 0xFFFF;
+                } else {
+                    w[capCol] = w[capCol] & 0xFFFF;
+                    w[capCol] = w[capCol] | (short) cap << 16 & 0xFFFF0000;
+                }
+            }
+        }
+        if (add) {
+            if (writeLow) {
+                int value = (short) (w[col] & 0xFFFF) + amount;
+                if (value > cap && cap >= 0 && doCap) {
+                    value = cap;
+                }
+                if (value <= 0 && floorOne) {
+                    value = 1;
+                }
+                w[col] = w[col] & 0xFFFF0000;
+                w[col] = w[col] | (short) value & 0xFFFF;
+            }
+            if (writeHigh) {
+                int value = (short) ((w[col] & 0xFFFF0000) >> 16) + amount;
+                if (value > cap && cap >= 0 && doCap) {
+                    value = cap;
+                }
+                if (value <= 0 && floorOne) {
+                    value = 1;
+                }
+                w[col] = w[col] & 0xFFFF;
+                w[col] = w[col] | (short) value << 16 & 0xFFFF0000;
+            }
+            if (!writeHigh && !writeLow) {
+                int value = w[col] + amount;
+                if (value > cap && cap >= 0 && doCap) {
+                    value = cap;
+                }
+                if (value <= 0 && floorOne) {
+                    value = 1;
+                }
+                w[col] = value;
+            }
+        } else {
+            int value = amount;
+            if (value > cap && cap >= 0 && doCap) {
+                value = cap;
+            }
+            if (value <= 0 && floorOne) {
+                value = 1;
+            }
+            if (writeLow) {
+                w[col] = w[col] & 0xFFFF0000;
+                w[col] = w[col] | (short) value & 0xFFFF;
+            }
+            if (writeHigh) {
+                w[col] = w[col] & 0xFFFF;
+                w[col] = w[col] | (short) value << 16 & 0xFFFF0000;
+            }
+            if (!writeHigh && !writeLow) {
+                w[col] = value;
+            }
+        }
     }
 
     /**
@@ -1814,6 +2053,84 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         int[] def = def_r[slot[4]];
         apply_stat_delta(def[6], def[3], true, false, player_state);
         GameShell.request_sound(33);
+    }
+
+    /**
+     * {@code c.c:([IZ)V} — {@code apply_item_stat_effect}: apply ({@code apply}) or
+     * remove the worn item {@code slot}'s stat contributions over the player record
+     * ({@link #player_state}). The flat armour bonus (def cols 11..13 into
+     * {@code w[27..29]}, when flag {@code 0x80}) is applied directly; the item's
+     * socketed-rune (slot cols 6/7 resolved through {@link #def_g}) plus inherent (def
+     * cols 5..9) effects are gathered into the seven-entry effect scratch (the
+     * {@code c.h:[I} static, cleared to -1 before use — it carries no cross-call state,
+     * so it is modelled call-local), each packed as {@code stat | magnitude << 16} and
+     * applied through {@link #apply_stat_delta} with the magnitude negated on removal.
+     */
+    public static void apply_item_stat_effect(int[] slot, boolean apply) {
+        int[] def = entity_descriptor(slot);
+        if ((slot[3] & 128) != 0) {
+            if (apply) {
+                player_state[27] = player_state[27] + def[11];
+                player_state[28] = player_state[28] + def[12];
+                player_state[29] = player_state[29] + def[13];
+            } else {
+                player_state[27] = player_state[27] - def[11];
+                player_state[28] = player_state[28] - def[12];
+                player_state[29] = player_state[29] - def[13];
+            }
+        }
+        int[] scratch = new int[7];
+        for (int i = 0; i < scratch.length; ++i) {
+            scratch[i] = -1;
+        }
+        if ((slot[3] & 64) != 0 || (slot[3] & 128) != 0 || (slot[3] & 8192) != 0) {
+            for (int i = 0; i < 2; ++i) {
+                if (slot[6 + i] != -1) {
+                    int rune = (short) ((slot[6 + i] & 0xFFFF0000) >> 16);
+                    scratch[i] =
+                            (short) def_g[rune][3] & 0xFFFF
+                                    | (short) (slot[6 + i] & 0xFFFF) << 16 & 0xFFFF0000;
+                }
+            }
+            for (int i = 0; i < 5; ++i) {
+                if (def[5 + i] != -1) {
+                    scratch[2 + i] = def[5 + i];
+                }
+            }
+        }
+        for (int i = 0; i < scratch.length; ++i) {
+            if (scratch[i] == -1) {
+                continue;
+            }
+            int stat = (short) (scratch[i] & 0xFFFF);
+            int magnitude = (short) ((scratch[i] & 0xFFFF0000) >> 16);
+            if (!apply) {
+                magnitude = magnitude * -1;
+            }
+            apply_stat_delta(stat, magnitude, true, true, player_state);
+        }
+    }
+
+    /**
+     * {@code c.a:(IIZ)V} — {@code apply_equip_effect}: apply ({@code apply}) or remove
+     * the stat effect of the item worn in inventory {@code category}/{@code ref}. A
+     * {@code -1} category or ref, or a slot already vacated ({@code col 4 == -1}), does
+     * nothing; otherwise the item row is applied through
+     * {@link #apply_item_stat_effect}. Distinct from the same-shaped requirement query
+     * {@code can_equip} ({@code c.a:(IIZ)Z}), which the bytecode keeps apart by return
+     * descriptor.
+     */
+    public static void apply_equip_effect(int category, int ref, boolean apply) {
+        if (category == -1) {
+            return;
+        }
+        if (ref == -1) {
+            return;
+        }
+        if (inventory[category][ref][4] == -1) {
+            return;
+        }
+        apply_item_stat_effect(inventory[category][ref], apply);
     }
 
     /**
@@ -7198,8 +7515,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                             >> 11;
             for (int i = 0; i < creature_aux[index].length; ++i) {
                 int wy;
-                int wx = creature_aux[index][i] & 0xFFFF;
-                for (int j = wy = (int) ((creature_aux[index][i] & 0xFFFF0000) >> 16);
+                int wx = (short) (creature_aux[index][i] & 0xFFFF);
+                for (int j = wy = (short) ((creature_aux[index][i] & 0xFFFF0000) >> 16);
                         j <= wy + fh;
                         ++j) {
                     for (int k = wx; k <= wx + fw; ++k) {
