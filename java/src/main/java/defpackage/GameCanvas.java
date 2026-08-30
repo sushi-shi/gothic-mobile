@@ -187,6 +187,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.aj:I} — {@code conversation_region_x}: the dialogue text-window left x. */
     public static int conversation_region_x;
 
+    /** {@code c.b:[Ljava/lang/String;} — {@code conversation_text}: the current
+     * dialogue line, word-wrapped into rows for scroll region 9. */
+    public static String[] conversation_text;
+
     /** {@code c.i:I} (int) — the choice-list scroll offset (&lt;= 0). */
     public static int conversation_scroll_i;
 
@@ -6302,6 +6306,28 @@ public final class GameCanvas extends FullCanvas implements Runnable {
             graphics.setColor(0x8080FF);
             graphics.fillRect((i3 + 2) + i2, ((i4 + 2) + 32) - i5, 5, i5);
         }
+    }
+
+    /**
+     * {@code c.t:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_conversation_reading}: paint the current dialogue line. Set scroll region
+     * 9's content rect to the dialogue window, draw the word-wrapped
+     * {@code conversation_text} there (font 2), then the "more text" continuation
+     * chevron (sprite 154, identity + its transform-2 mirror) below the block at
+     * {@code y = conversation_region_y + font_height*rows + 10 + font_offset_table[29]}.
+     */
+    public static void paint_conversation_reading(Graphics graphics) {
+        set_scroll_region(9, conversation_region_x, conversation_region_y,
+                conversation_region_w, conversation_region_h);
+        draw_text_lines(conversation_text, 9, 2, graphics);
+        int i1 = conversation_region_y
+                + (byte) ((font_metrics[2] >> 16) & 255) * conversation_text.length
+                + 10
+                + font_offset_table[29];
+        graphics.setClip(conversation_region_x, conversation_region_y,
+                conversation_region_w, conversation_region_h - 1);
+        draw_sprite_frame(screen_width >> 1, i1, 154, 0, graphics);
+        draw_sprite_frame_transformed(screen_width >> 1, i1, 154, 0, 0, 2, graphics);
     }
 
     /**
