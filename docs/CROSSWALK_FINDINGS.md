@@ -1472,3 +1472,27 @@ datum is bad, can pass tests while diverging from retail; only recovering the fa
 named Java and crosswalking it against the bytecode catches it. G-21 (door) and G-160
 (creature) are the SAME opcode neighbourhood but genuinely different reads — do not
 generalize one branch's resolver onto the other.
+
+## G-161 — the upstream cause of the G-160 crash: `handle_entity_death`'s loot-spawn `c.a(n)` (m82a) is an unported collapse — OPEN
+
+G-160 established the `pick_object_at_tile` col-17 read is faithful and the `c.Q[-1]`
+panic comes from an entity being INCONSISTENT: `col13 & 2` (has-contents / lootable) set
+while its own col 17 is left `-1`. This finding pins the exact producer.
+
+`handle_entity_death` (`npc.rs`, the `!c(i6)` dead-path in `update_npcs`) on a creature's
+death does — faithfully — `q[n][13] |= 2` (mark the corpse lootable/passive, npc.rs:343)
+and latch the kill bit, and then calls **`c.a(n)` (jadx `m82a`) — the loot spawn — which
+is a RECORDED COLLAPSE (npc.rs:359-360, "the loot/item tables are unmodeled")**. In
+retail, `c.a(n)` is what stocks the corpse's container: it assigns the dead creature's
+own col 17 to a freshly-built `c.Q` slot (and fills it from the loot tables). Because the
+port sets the `col13 & 2` lootable flag but SKIPS `c.a(n)`, the corpse reaches
+`pick_object_at_tile`'s `0x20` creature-container branch with `col17 == -1` and an empty
+`c.Q` → the faithful `c.Q[-1]` panic the user hit walking onto a dead creature.
+
+**The fix is to recover + port `c.a(n)`/m82a** (a pending body — reverse its bytecode,
+recover the named Java, transliterate the loot-table stock into `container_contents` +
+the corpse's col-17 slot), NOT to guard the read (that repeats the G-43 mistake). Until
+then the crash can recur on any lootable corpse. This is the top gameplay-reachable item
+for the Java-recovery track. Regression coverage should assert that after
+`handle_entity_death` on a container-kind creature, `pick_object_at_tile` on its tile does
+not panic and returns the stocked corpse.
