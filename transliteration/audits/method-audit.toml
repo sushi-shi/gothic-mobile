@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 226
+crosswalk_migrated_body_count = 227
 
 [policy]
 blanket_max_span = 48
@@ -4559,8 +4559,27 @@ reason = "The trigger-section parser, crosswalked against the bytecode: the 7-co
 semantic_status = "crosswalked"
 java_node_count = 236
 rust_node_counts = [300]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the alloc + the per-type argument decode + the script id", java_node_ranges = [[0, 235]], rust_node_ranges = [{ target = 0, start = 0, end = 299 }] },
+  { semantic = "read the trigger count byte", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "allocate the trigger table as count rows of 7 ints", java_node_ranges = [[7, 14]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }], literal_note = "vec![vec![0i32; 7]; count.max(0) as usize] realizes `new int[count][7]`; the col count 7 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the count triggers", java_node_ranges = [[15, 25]], rust_node_ranges = [{ target = 0, start = 15, end = 21 }] },
+  { semantic = "read col 0 (the trigger type)", java_node_ranges = [[26, 37]], rust_node_ranges = [{ target = 0, start = 22, end = 38 }] },
+  { semantic = "arm the trigger (col 1 = 1)", java_node_ranges = [[38, 46]], rust_node_ranges = [{ target = 0, start = 39, end = 49 }] },
+  { semantic = "switch on the trigger type (col 0)", java_node_ranges = [[47, 54]], rust_node_ranges = [{ target = 0, start = 50, end = 59 }] },
+  { semantic = "types 8/13/18 (four bytes): read cols 2 and 3", java_node_ranges = [[55, 83]], rust_node_ranges = [{ target = 0, start = 112, end = 145 }], literal_note = "the Java case labels 8/13/18 select this arm; syn emits no literal node for the Rust match pattern `8 | 13 | 18`, so those discriminants have no Rust node here. The col indices 2/3 match." },
+  { semantic = "types 8/13/18: read cols 4 and 5, then break", java_node_ranges = [[84, 106]], rust_node_ranges = [{ target = 0, start = 146, end = 177 }] },
+  { semantic = "types 3/11 (byte + short): read col 2 byte and col 3 short", java_node_ranges = [[107, 134]], rust_node_ranges = [{ target = 0, start = 60, end = 93 }], literal_note = "the Java case labels 3/11 select this arm; syn emits no literal node for the Rust match pattern `3 | 11`. The col indices 2/3 match (the extra Java `3` is the case label, not the col index)." },
+  { semantic = "type 12 (byte + short + byte): read col 2 byte and col 3 short", java_node_ranges = [[135, 159]], rust_node_ranges = [{ target = 0, start = 178, end = 211 }], literal_note = "the Java case label 12 selects this arm; syn emits no literal node for the Rust match pattern `12`. The col indices 2/3 match." },
+  { semantic = "type 12: read col 4 byte, then break", java_node_ranges = [[160, 171]], rust_node_ranges = [{ target = 0, start = 212, end = 227 }] },
+  { semantic = "types 4/9 (short): read col 2 short", java_node_ranges = [[172, 188]], rust_node_ranges = [{ target = 0, start = 94, end = 111 }], literal_note = "the Java case labels 4/9 select this arm; syn emits no literal node for the Rust match pattern `4 | 9` (the extra Java `4` is a case label). The col index 2 matches." },
+  { semantic = "type 14 (short + two bytes): read col 2 short and col 3 byte", java_node_ranges = [[189, 213]], rust_node_ranges = [{ target = 0, start = 228, end = 261 }], literal_note = "the Java case label 14 selects this arm; syn emits no literal node for the Rust match pattern `14`. The col indices 2/3 match." },
+  { semantic = "type 14: read col 4 byte", java_node_ranges = [[214, 224]], rust_node_ranges = [{ target = 0, start = 262, end = 277 }] },
+  { semantic = "read col 6 (the script id)", java_node_ranges = [[225, 235]], rust_node_ranges = [{ target = 0, start = 280, end = 295 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 278, end = 279 }], reason = "the explicit exhaustive `_ => {}` arm: Java's switch has no default label (unknown trigger types read no arguments and fall through); Rust's match must be exhaustive." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 296, end = 299 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_triggers", ast_sha256 = "f1807940413517f5af6e14cd4102d2973948a105b94763262dd6e61f0c7c0762" },
