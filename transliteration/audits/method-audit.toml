@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 194
+crosswalk_migrated_body_count = 196
 
 [policy]
 blanket_max_span = 48
@@ -5410,11 +5410,17 @@ java_ast_sha256 = "192324df377d5de759d22a58c236b36180f16c6429968caba6d684f1d07f1
 classification = "adapted"
 reason = "The menu-21 container/trade/loot list builder (the last content builder; batch 6), RE-CROSSWALKED FINE-GRAINED (G-41). The earlier single blanket operation let an eager `q[ai][13]` read slip through: z2/z3 read col 13 (the creature corpse-flag) but the bytecode SHORT-CIRCUITS it behind `(flags & 32) != 0`, and a CONTAINER row is only 11 columns — so opening a chest PANICKED. Now every statement is paired: the setup + `v |= 1`; the item-chain head (a tile target walks its spatial chain past the 0x27C0 mask, a creature/door reads container_contents[resolve_container_slot_base + container_tab]); z2/z3 with the guarded col-13 read; the trade (232+tab, tabs on, header 113) / corpse (display name) / loot (221) titling; the thirty rows (present = a type-105 row with the descriptor col-0 name, sprite 21, and the master index carrying the 0x8000 unusable bit; the chain advanced past non-items; count++/last/seed) vs blank type-4 rows; the shared at += 4; the empty-door 228 title; the last-filled selection fallback; return count. The Java's `menus[i2] = rows` self-assign (rows IS menus[i2]) has no port counterpart."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 539
 rust_node_counts = [721]
 operation = [
   { semantic = "setup: count = 0, the row-write cursor at = 4, menu_flags |= 1, the target's flags (col 3), and the item-chain head", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] },
-  { semantic = "the item-chain head: a tile target (flags & 32 == 0 && flags & 4096 == 0) walks its spatial chain past non-item categories (the 10176 mask); else a creature/door reads container_contents[resolve_container_slot_base + container_tab]", java_node_ranges = [[33, 146]], rust_node_ranges = [{ target = 0, start = 35, end = 210 }] },
+  { semantic = "item-chain head, tile-target branch dispatch: (flags & 32) == 0 && (flags & 4096) == 0", java_node_ranges = [[33, 47]], rust_node_ranges = [{ target = 0, start = 35, end = 50 }] },
+  { semantic = "the tile target's packed grid word, unpacked into low (& 0xFFFF) and high (>> 16) 16-bit tile coordinates", java_node_ranges = [[56, 82]], rust_node_ranges = [{ target = 0, start = 51, end = 92 }], literal_note = "Java re-reads the packed column-0 word for each coordinate (two `0` column indices); Rust reads it once into the t0 temp (one `0`), so one 0 is Java-only. -65536/0xFFFF0000 and 65535/0xFFFF are the same masks by value." },
+  { semantic = "load the spatial-grid chain head at entity_spatial_grid[tileHigh][tileLow]", java_node_ranges = [[48, 55]], rust_node_ranges = [{ target = 0, start = 93, end = 107 }] },
+  { semantic = "walk the spatial chain: head = walk, break when head < 0 or the entity's category (col 3 & 10176) is clear", java_node_ranges = [[83, 109]], rust_node_ranges = [{ target = 0, start = 108, end = 143 }] },
+  { semantic = "advance walk to the next chain link (col 1, low 16 bits)", java_node_ranges = [[110, 123]], rust_node_ranges = [{ target = 0, start = 144, end = 169 }] },
+  { semantic = "the creature/door else branch: head = container_contents[resolve_container_slot_base(target) + container_tab] & 0xFFFF", java_node_ranges = [[124, 146]], rust_node_ranges = [{ target = 0, start = 170, end = 210 }] },
   { semantic = "z2 (trading) = (flags & 32) != 0 && (q[ai][13] & 2) == 0 — THE FIX: col 13 read ONLY inside the (flags & 32) short-circuit, so a container never touches it", java_node_ranges = [[147, 168]], rust_node_ranges = [{ target = 0, start = 211, end = 238 }] },
   { semantic = "z3 (looting_corpse) = (flags & 32) != 0 && (q[ai][13] & 2) != 0 — THE FIX: Java's De-Morgan ternary vs the port's guarded `&&`, both short-circuit col 13", java_node_ranges = [[169, 194]], rust_node_ranges = [{ target = 0, start = 239, end = 266 }] },
   { semantic = "screen_header_sprite = 126", java_node_ranges = [[195, 199]], rust_node_ranges = [{ target = 0, start = 267, end = 272 }] },
@@ -5422,11 +5428,17 @@ operation = [
   { semantic = "z3 title branch: tabs off, info_title = entity_display_name(target) (the port clones the target row for the call)", java_node_ranges = [[221, 239]], rust_node_ranges = [{ target = 0, start = 311, end = 348 }] },
   { semantic = "else title branch: tabs off, info_title = localized(221)", java_node_ranges = [[240, 250]], rust_node_ranges = [{ target = 0, start = 349, end = 369 }] },
   { semantic = "last = 0; the thirty-row for-loop header (row 0..30)", java_node_ranges = [[251, 266]], rust_node_ranges = [{ target = 0, start = 370, end = 376 }] },
-  { semantic = "present item (head >= 0): the descriptor, the ref with the 0x8000 unusable bit from item_requirement_met on a weapon/off-hand, and the four type-105 row columns (name, sprite 21, type 105, ref)", java_node_ranges = [[267, 371]], rust_node_ranges = [{ target = 0, start = 377, end = 502 }] },
-  { semantic = "advance the item chain past non-items (the 10176 mask); count++, last = row + 1, and seed menu_selected_index to the first item", java_node_ranges = [[372, 442]], rust_node_ranges = [{ target = 0, start = 503, end = 598 }] },
-  { semantic = "absent row (head < 0): the four blank type-4 columns (-1, -1, 4, -1) and the selection-reset when this blank was the seeded row", java_node_ranges = [[443, 487]], rust_node_ranges = [{ target = 0, start = 599, end = 664 }] },
+  { semantic = "present item (head >= 0): read the entity row and its descriptor, ref = (short)head", java_node_ranges = [[267, 289]], rust_node_ranges = [{ target = 0, start = 377, end = 416 }], literal_note = "Rust binds desc0 = entity_descriptor(&row)[0] here, hoisting the column-0 index; Java takes descriptor[0] later at the row write, so the extra Rust 0 is that hoisted index." },
+  { semantic = "the 0x8000 unusable bit: a weapon/off-hand (col 3 & 64 or & 128) failing item_requirement_met ORs Short.MIN_VALUE into ref", java_node_ranges = [[290, 335]], rust_node_ranges = [{ target = 0, start = 417, end = 453 }] },
+  { semantic = "write the first two type-105 row columns: name = descriptor[0], sprite = 21", java_node_ranges = [[336, 355]], rust_node_ranges = [{ target = 0, start = 454, end = 483 }], literal_note = "Java's `rows[at+0]` (+0 offset) and its descriptor[0] index are two 0s Rust does not carry: it writes the bare `rows[i5]` and consumed the descriptor index in desc0." },
+  { semantic = "write the last two type-105 row columns: type = 105, ref (with the unusable bit)", java_node_ranges = [[356, 371]], rust_node_ranges = [{ target = 0, start = 484, end = 502 }] },
+  { semantic = "advance the item chain: seed next = col 1, loop head = (short)(next & 0xFFFF)", java_node_ranges = [[372, 393]], rust_node_ranges = [{ target = 0, start = 503, end = 521 }] },
+  { semantic = "break when head < 0 or the category (col 3 & 10176) is clear, else reload next = col 1", java_node_ranges = [[394, 421]], rust_node_ranges = [{ target = 0, start = 522, end = 569 }] },
+  { semantic = "count++, last = row + 1, and seed menu_selected_index to the first item when still -1", java_node_ranges = [[422, 442]], rust_node_ranges = [{ target = 0, start = 570, end = 598 }], literal_note = "Java's `++count` (prefix increment, no literal operand) becomes Rust `i4 += 1` (explicit 1), so one 1 is Rust-only." },
+  { semantic = "absent row (head < 0): the four blank columns (-1, -1, 4, -1)", java_node_ranges = [[443, 475]], rust_node_ranges = [{ target = 0, start = 599, end = 646 }], literal_note = "Java's `rows[at+0]` carries an explicit +0 offset; Rust writes the bare `rows[i5]`, so the leading 0 is Java-only." },
+  { semantic = "reset menu_selected_index to -1 when this blank was the seeded row", java_node_ranges = [[476, 487]], rust_node_ranges = [{ target = 0, start = 647, end = 664 }] },
   { semantic = "the shared row-cursor advance at += 4", java_node_ranges = [[488, 491]], rust_node_ranges = [{ target = 0, start = 665, end = 668 }] },
-  { semantic = "the empty-door title: if count == 0 && (target flags & 4096), info_title = localized(228) and tabs off", java_node_ranges = [[498, 526]], rust_node_ranges = [{ target = 0, start = 669, end = 702 }] },
+  { semantic = "the empty-door title: if count == 0 && (target flags & 4096), info_title = localized(228) and tabs off", java_node_ranges = [[498, 526]], rust_node_ranges = [{ target = 0, start = 669, end = 702 }], literal_note = "Java re-reads entities[target][3] (the col-3 index literal 3) for the & 4096 door-flag test; Rust reuses the flags cached in the i6 temp, so the 3 is Java-only." },
   { semantic = "the last-filled selection fallback (if still unseeded, menu_selected_index = last); return count", java_node_ranges = [[527, 538]], rust_node_ranges = [{ target = 0, start = 703, end = 720 }] },
 ]
 adaptation = [
@@ -5728,9 +5740,20 @@ java_ast_sha256 = "83ca197110fb26569d23412a51dc72a17e6949096bdde6a3cd416fef40557
 classification = "adapted"
 reason = "The settings-radio tail (batch 6): map the activated radio row's field-1 to its context write, gated on value == 1 in every live arm - rows 0/1/2 arm context slots 0/1/2, row 8 arms slot 6, row 9 CLEARS slot 6; rows 3..7 and other arguments are no-ops. The Java break-vs-return arms fold to the Rust early-return + match fall-through (the same reachable writes); the explicit empty wildcard renders the absent default. Descriptor-disambiguated from persist_context_register (HG.c:()V) and the other same-letter HG.c members (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 83
 rust_node_counts = [86]
-operation = [{ semantic = "the five gated context writes over the one register owner", java_node_ranges = [[0, 82]], rust_node_ranges = [{ target = 0, start = 0, end = 85 }] }]
+operation = [
+  { semantic = "dispatch on the row_arg selector: the switch head and the five case labels (0/1/2/8/9) that pick the Rust match arms", java_nodes = [0, 1, 2, 3, 4, 5, 20, 21, 36, 37, 52, 53, 68, 69], rust_node_ranges = [{ target = 0, start = 0, end = 3 }], literal_note = "the five case-label constants 0/1/2/8/9 select the Rust match arms as patterns; syn emits an arm pattern as a Pat, not a LITERAL body node, so these dispatch constants are Java-only here." },
+  { semantic = "arm 0: unless value!=1 bails, persist context register 0 = 1", java_node_ranges = [[6, 19]], rust_node_ranges = [{ target = 0, start = 4, end = 19 }] },
+  { semantic = "arm 1: unless value!=1 bails, persist context register 1 = 1", java_node_ranges = [[22, 35]], rust_node_ranges = [{ target = 0, start = 20, end = 35 }] },
+  { semantic = "arm 2: unless value!=1 bails, persist context register 2 = 1", java_node_ranges = [[38, 51]], rust_node_ranges = [{ target = 0, start = 36, end = 51 }] },
+  { semantic = "arm 8: unless value!=1 bails, persist context register 6 = 1", java_node_ranges = [[54, 67]], rust_node_ranges = [{ target = 0, start = 52, end = 67 }] },
+  { semantic = "arm 9: unless value!=1 bails, persist context register 6 = 0", java_node_ranges = [[70, 82]], rust_node_ranges = [{ target = 0, start = 68, end = 83 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 84, end = 85 }], reason = "the explicit `_ => {}` exhaustiveness default; the retail tableswitch has no default case, so Java needs no node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:apply_context_choice", ast_sha256 = "8a941c8e7c840ac3eecfc3ca8a4f0136058a05b73272436776264711ae2468e1" },
 ]
