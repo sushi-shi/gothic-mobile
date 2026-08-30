@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 336
+crosswalk_migrated_body_count = 345
 
 [policy]
 blanket_max_span = 48
@@ -206,9 +206,23 @@ java_ast_sha256 = "0af2b5ccbd3dbe60ea11b373020d7b09f05444a5b1fc9bf45077ee3218c0c
 classification = "adapted"
 reason = "The New-Game character stat reset (c.l, menu_action case 1's second half), reviewed store-for-store against the bytecode: fill player_state with -1, then the ~34 constant stat stores in bytecode order (position [4]/[5]=2048; the packed HP/stat words [12]=3276850, [13]/[14]=1310740, [15]=983055, [20..23]/[25]/[26]=327685, [54]=1310770; base speed [16]=1024; facing [30]=2; gold [46]=50; the zeroed counters; the -1 equipment slots [41..45]; level [18]=1; start map [11]=13; [39]=0) - including the duplicate player_state[27]=0 (the original's, kept) - then the three-nested inventory clear a[n][i][j] = -1. A faithful 1:1 transcription; confirming crosswalk."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 297
 rust_node_counts = [270]
-operation = [{ semantic = "fill the player record with -1, stamp every starting-character constant in bytecode order, and clear the six-category inventory", java_node_ranges = [[0, 296]], rust_node_ranges = [{ target = 0, start = 0, end = 269 }] }]
+operation = [
+  { semantic = "method body; the init loop sets every player_state slot to -1 (Java for -> Rust for-each over iter_mut)", java_node_ranges = [ [0, 19] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 19 } ], literal_note = "the Java for(i=0;..) init literal 0 has no node in the Rust for slot in w.iter_mut() for-each" },
+  { semantic = "player_state[4]=2048, [5]=2048, [12]=0x320032, [13]=0x140014, [16]=1024, [30]=2, [14]=0x140014", java_node_ranges = [ [20, 61] ], rust_node_ranges = [ { target = 0, start = 20, end = 61 } ] },
+  { semantic = "player_state[15]=983055, [27]=0, [28]=0, [27]=0, [17]=0, [19]=0, [20]=327685", java_node_ranges = [ [62, 103] ], rust_node_ranges = [ { target = 0, start = 62, end = 103 } ] },
+  { semantic = "player_state[21..24,25,26]=327685/0, [46]=50", java_node_ranges = [ [104, 145] ], rust_node_ranges = [ { target = 0, start = 104, end = 145 } ] },
+  { semantic = "player_state[40,47,48,49,50,51,53]=0", java_node_ranges = [ [146, 187] ], rust_node_ranges = [ { target = 0, start = 146, end = 187 } ] },
+  { semantic = "player_state[54]=1310770, [41..45]=-1", java_node_ranges = [ [188, 223] ], rust_node_ranges = [ { target = 0, start = 188, end = 228 } ] },
+  { semantic = "player_state[18]=1, [11]=13, [39]=0", java_node_ranges = [ [224, 241] ], rust_node_ranges = [ { target = 0, start = 229, end = 246 } ] },
+  { semantic = "clear inventory: outer/middle loops over categories and rows", java_node_ranges = [ [242, 269] ], rust_node_ranges = [ { target = 0, start = 247, end = 258 } ], literal_note = "the two Java for(=0;..) init literals have no node in the Rust for-each iter_mut loops" },
+  { semantic = "clear inventory: inner loop sets each slot to -1", java_node_ranges = [ [270, 296] ], rust_node_ranges = [ { target = 0, start = 259, end = 269 } ], literal_note = "the Java for(j=0;..) init literal 0 has no node in the Rust for-each" },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 1, end = 8 } ], reason = "the { let w = &mut g.canvas.player_state; .. } borrow-scope binding (BLOCK_EXPR + w LOCAL) that aliases player_state for the 38 writes; the Java writes player_state[..] directly with no such binding." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:init_new_game_player", ast_sha256 = "3dde8bc9e98fa46c1e5fb183545fbc7601ee3c70360029140ece371394756a60" },
 ]
@@ -6511,10 +6525,33 @@ java_ast_sha256 = "3e68ff22700b1417f7833885782f7470c98c7e6e8188d1e5699373fd3eed3
 classification = "adapted"
 reason = "The quickslot overlay text builder (batch 6), crosswalked against the bytecode: an unassigned slot (w[39] bit w[40] clear) shows the localized 429 line; otherwise the slot's packed (category, index) from w[31 + slot] names inventory[cat][idx], the category-0 affix prefix/suffix names come from def_g rows keyed by the item's col-6/7 HIGH shorts (col-1 picks prefix vs suffix, col-0 the text id), and the base name is the category def table's col-0 text (0 def_e, 1 def_p, 2 def_r, 3 def_h, 4 def_u; the unreachable-category null falls to 0 in Rust where Java would NPE). The result lands in the one quickslot_info_text owner (Option-String)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 286
 rust_node_counts = [314]
 operation = [
-  { semantic = "the unassigned gate, the slot decode, the affix scan, the def-table pick, and the three-part name build", java_node_ranges = [[0, 285]], rust_node_ranges = [{ target = 0, start = 0, end = 313 }] },
+  { semantic = "method body; slot = player_state[40] (the active quickslot)", java_node_ranges = [ [0, 6] ], rust_node_ranges = [ { target = 0, start = 0, end = 7 } ] },
+  { semantic = "unbound guard: if (player_state[39] & 1<<slot)==0 -> localized_text(429) placeholder, return", java_node_ranges = [ [7, 28] ], rust_node_ranges = [ { target = 0, start = 8, end = 40 } ] },
+  { semantic = "cat = (short)(player_state[31+slot] & 0xFFFF) — the item category", java_node_ranges = [ [29, 41] ], rust_node_ranges = [ { target = 0, start = 54, end = 63 } ], literal_note = "the player_state[31+slot] word (index 31) is the hoisted packed local; its 31 literal lives in that def" },
+  { semantic = "idx = (short)((player_state[31+slot] & 0xFFFF0000) >> 16) — the inventory row (signed >>16)", java_node_ranges = [ [42, 57] ], rust_node_ranges = [ { target = 0, start = 64, end = 79 } ], literal_note = "the player_state[31+slot] word (index 31) is the hoisted packed local" },
+  { semantic = "prefix = -1", java_node_ranges = [ [72, 75] ], rust_node_ranges = [ { target = 0, start = 80, end = 82 } ] },
+  { semantic = "suffix = -1", java_node_ranges = [ [76, 79] ], rust_node_ranges = [ { target = 0, start = 83, end = 85 } ] },
+  { semantic = "category 0 (weapons): scan the two affix cols 6..7 (Java switch case 0 -> Rust if s2==0 + for i5 in 6..=7)", java_node_ranges = [ [83, 85], [90, 101] ], rust_node_ranges = [ { target = 0, start = 86, end = 96 } ] },
+  { semantic = "affix present? items[idx][affix] > 0 (Rust hoists v)", java_node_ranges = [ [102, 110] ], rust_node_ranges = [ { target = 0, start = 97, end = 119 } ] },
+  { semantic = "gi = (short)((items[idx][affix] & 0xFFFF0000) >> 16); is def_g[gi][1] == 0 a prefix?", java_node_ranges = [ [111, 132] ], rust_node_ranges = [ { target = 0, start = 120, end = 150 } ] },
+  { semantic = "prefix = def_g[gi][0]", java_node_ranges = [ [133, 153] ], rust_node_ranges = [ { target = 0, start = 151, end = 163 } ], shape_note = "the affix hi index (short)((items[idx][affix]&0xFFFF0000)>>16) is the hoisted gi local (its RIGHT_SHIFT + 0xFFFF0000/16 realized in op 9); this arm references gi" },
+  { semantic = "else suffix = def_g[gi][0]; break", java_node_ranges = [ [154, 175] ], rust_node_ranges = [ { target = 0, start = 164, end = 177 } ], shape_note = "the affix hi index is the hoisted gi local (see op 9); the Java break has no Rust node (for-loop tail)" },
+  { semantic = "category dispatch (I): switch case0/1 select def_e/def_p; Rust folds def4 = items[idx][4] and match arms 0/1 = def_X[def4][0]", java_node_ranges = [ [80, 82], [86, 89], [176, 183], [252, 260] ], rust_node_ranges = [ { target = 0, start = 178, end = 196 }, { target = 0, start = 197, end = 218 } ], literal_note = "the case-1 label (1) is a match-arm pattern drop (Java-only); the Java single defs index [0] read is replicated per Rust arm (0 Rust-only); def4 = items[idx][4] carries the 4" },
+  { semantic = "category dispatch (II): switch case2/3/4 select def_r/def_h/def_u; Rust match arms 2/3/4 + the _ default 0", java_node_ranges = [ [184, 207] ], rust_node_ranges = [ { target = 0, start = 219, end = 246 } ], literal_note = "the case-2/3/4 labels (2,3,4) are match-arm pattern drops (Java-only); the [0] index is replicated per arm and the _ default adds a 0 (Rust-only 0s)" },
+  { semantic = "quickslot_info_text = empty string -> t = String::new()", java_node_ranges = [ [208, 211] ], rust_node_ranges = [ { target = 0, start = 247, end = 250 } ] },
+  { semantic = "if prefix >= 0: prepend localized_text(prefix) + a space", java_node_ranges = [ [212, 236] ], rust_node_ranges = [ { target = 0, start = 251, end = 271 } ], literal_note = "the Java append of the space String literal is uncounted; the Rust t.push of a space char is value 32 (Rust-only)" },
+  { semantic = "append the base item name localized_text(defs[items[idx][4]][0]) (value from the def4/match)", java_node_ranges = [ [237, 251] ], rust_node_ranges = [ { target = 0, start = 272, end = 282 } ] },
+  { semantic = "if suffix >= 0: append a space + localized_text(suffix)", java_node_ranges = [ [261, 285] ], rust_node_ranges = [ { target = 0, start = 283, end = 303 } ], literal_note = "the Java append of the space String vs the Rust t.push of a space char (32, Rust-only)" },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 41, end = 53 } ], reason = "packed = player_state[(31 + slot) as usize] hoisted once; the Java recomputes player_state[31+slot] inline in both cat and idx (index 31 lives here)." },
+  { side = "java", java_node_ranges = [ [58, 65] ], reason = "the int[][] items = inventory[cat] alias binding; the Rust indexes g.canvas.inventory[s2][s3][..] directly with no alias local." },
+  { side = "java", java_node_ranges = [ [66, 71] ], reason = "the int[][] defs = null declaration; the Rust has no defs table pointer — the switch per-case def_X selection is folded into the base_id match arms." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 304, end = 313 } ], reason = "the final g.canvas.quickslot_info_text = Some(t) commit of the locally-built String; the Java writes the quickslot_info_text global incrementally at each StringBuffer step instead of committing once." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:build_quickslot_name", ast_sha256 = "1432142cd0b6f333c7c6fcab2d97dd514942748038efb35f89a61d29e23cdf1d" },
@@ -6723,9 +6760,52 @@ java_ast_sha256 = "08b173628223648e48a464817efc6f9c55c7d14d4fc34bdd3f964f901782a
 classification = "adapted"
 reason = "The inventory intake (batch 6): the 0x100000 clear, the gold route (category 2 def 0 -> add_gold), the category-2 stack merge, and the free-slot copy with the cols 2/1/0 reset, each success firing trigger 3 (master index) else 11 (def id), maintaining the player_state[53] potion counters (defs 1/2), re-binding unbound quickslots, voiding the source col 4 and playing sound 10. The Java int[] alias parameter becomes an EntityRef + an entry snapshot clone (D27): the aliasing was reviewed column by column - unlink_entity mutates only cols 3 (the 0x2 link bit) and 1 (the low next-link), and every post-unlink Java read (cols 2/4/6, the trigger args, the quickslot key) is of an untouched column, EXCEPT the free-slot copy loop, which reads the LIVE row after the unlink - the Rust re-clones there so the inventory copy inherits the cleared link bit (G-24; a pre-unlink snapshot kept the stale 0x2). The trigger returns discard via let _; the clock threads through (D9); the slots binding is inlined per-access (the Java iArr2 local aliases the c.a[category] table - the Rust borrows through the owner each access, same table, R4)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 682
 rust_node_counts = [906]
-operation = [{ semantic = "the flag clear, the gold / stack-merge / free-slot intake routes with their shared trigger + potion-counter + quickslot-re-bind + void + sound tails", java_node_ranges = [[0, 681]], rust_node_ranges = [{ target = 0, start = 0, end = 905 }] }]
+operation = [
+  { semantic = "method body; item[3] &= ~0x100000 — clear the world-placed flag", java_node_ranges = [ [0, 0], [9, 19] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 1, end = 12 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 3; ~0x100000 == !0x100000 == 1048576)" },
+  { semantic = "slots = inventory[category] (Java alias) / cat = category as usize (Rust index)", java_node_ranges = [ [1, 8] ], rust_node_ranges = [ { target = 0, start = 22, end = 26 } ] },
+  { semantic = "gold route gate: category == 2 && item[4] == 0", java_node_ranges = [ [20, 31] ], rust_node_ranges = [ { target = 0, start = 27, end = 39 } ] },
+  { semantic = "gold: add_gold(item[6])", java_node_ranges = [ [32, 37] ], rust_node_ranges = [ { target = 0, start = 40, end = 48 } ] },
+  { semantic = "gold: if (item[3] & 2) unlink_entity(item)", java_node_ranges = [ [38, 53] ], rust_node_ranges = [ { target = 0, start = 49, end = 66 } ] },
+  { semantic = "gold: if !dispatch_trigger(3, cat, (short)((item[2]&0xFFFF0000)>>16), 0,0,false) (Rust hoists hi2, signed >>16)", java_node_ranges = [ [54, 74] ], rust_node_ranges = [ { target = 0, start = 67, end = 101 } ] },
+  { semantic = "gold: else dispatch_trigger(11, cat, item[4], 0,0,false)", java_node_ranges = [ [75, 86] ], rust_node_ranges = [ { target = 0, start = 102, end = 120 } ] },
+  { semantic = "gold: item[4] = -1; request_sound(10); return true", java_node_ranges = [ [87, 99] ], rust_node_ranges = [ { target = 0, start = 121, end = 142 } ] },
+  { semantic = "stack route gate: category == 2; scan the slots (Rust hoists len)", java_node_ranges = [ [100, 118] ], rust_node_ranges = [ { target = 0, start = 143, end = 163 } ] },
+  { semantic = "stack: match slot on def (Java slots[slot][4]!=item[4] continue -> Rust ==)", java_node_ranges = [ [119, 130] ], rust_node_ranges = [ { target = 0, start = 164, end = 182 } ] },
+  { semantic = "stack: slots[slot][6] += item[6] (or += 1 when item[6] <= 0)", java_node_ranges = [ [131, 169] ], rust_node_ranges = [ { target = 0, start = 183, end = 223 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 6)" },
+  { semantic = "stack: if (item[3] & 2) unlink_entity(item)", java_node_ranges = [ [170, 185] ], rust_node_ranges = [ { target = 0, start = 224, end = 241 } ] },
+  { semantic = "stack: if !dispatch_trigger(3, cat, hi2, ..) (signed >>16 hoisted)", java_node_ranges = [ [186, 206] ], rust_node_ranges = [ { target = 0, start = 242, end = 277 } ] },
+  { semantic = "stack: else dispatch_trigger(11, cat, item[4], ..)", java_node_ranges = [ [207, 218] ], rust_node_ranges = [ { target = 0, start = 278, end = 295 } ] },
+  { semantic = "stack potion (def 1, bolts): total = (short)(player[53]&0xFFFF) + item[6]", java_node_ranges = [ [219, 241] ], rust_node_ranges = [ { target = 0, start = 296, end = 323 } ] },
+  { semantic = "stack potion (def 1): player[53] low = total", java_node_ranges = [ [242, 265] ], rust_node_ranges = [ { target = 0, start = 324, end = 349 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 53)" },
+  { semantic = "stack potion (def 2, arrows): total = (short)((player[53]&0xFFFF0000)>>16) + item[6] (signed >>16)", java_node_ranges = [ [266, 291] ], rust_node_ranges = [ { target = 0, start = 350, end = 383 } ] },
+  { semantic = "stack potion (def 2): player[53] high = total << 16", java_node_ranges = [ [292, 317] ], rust_node_ranges = [ { target = 0, start = 384, end = 413 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 53)" },
+  { semantic = "stack: item[4] = -1; request_sound(10); return true", java_node_ranges = [ [318, 330] ], rust_node_ranges = [ { target = 0, start = 414, end = 435 } ] },
+  { semantic = "free-slot scan: for slot (Rust hoists len)", java_node_ranges = [ [331, 343] ], rust_node_ranges = [ { target = 0, start = 436, end = 450 } ] },
+  { semantic = "free-slot: match empty slot (Java slots[slot][4]!=-1 continue -> Rust ==)", java_node_ranges = [ [344, 353] ], rust_node_ranges = [ { target = 0, start = 451, end = 467 } ] },
+  { semantic = "free-slot: if (item[3] & 2) unlink_entity(item)", java_node_ranges = [ [354, 369] ], rust_node_ranges = [ { target = 0, start = 468, end = 485 } ] },
+  { semantic = "free-slot: for col slots[slot][col] = item[col] (Rust clones live, hoists cols)", java_node_ranges = [ [370, 394] ], rust_node_ranges = [ { target = 0, start = 486, end = 531 } ] },
+  { semantic = "free-slot: slots[slot][2]/[1]/[0] = -1 — reset the world-link columns", java_node_ranges = [ [395, 418] ], rust_node_ranges = [ { target = 0, start = 532, end = 576 } ] },
+  { semantic = "free-slot: if !dispatch_trigger(3, cat, hi2, ..) (signed >>16 hoisted)", java_node_ranges = [ [419, 439] ], rust_node_ranges = [ { target = 0, start = 577, end = 612 } ] },
+  { semantic = "free-slot: else dispatch_trigger(11, cat, item[4], ..)", java_node_ranges = [ [440, 451] ], rust_node_ranges = [ { target = 0, start = 613, end = 630 } ] },
+  { semantic = "free-slot potion gate: if (category == 2)", java_node_ranges = [ [452, 457] ], rust_node_ranges = [ { target = 0, start = 631, end = 636 } ] },
+  { semantic = "free-slot potion (def 1): total = (short)(player[53]&0xFFFF) + item[6]", java_node_ranges = [ [458, 480] ], rust_node_ranges = [ { target = 0, start = 637, end = 664 } ] },
+  { semantic = "free-slot potion (def 1): player[53] low = total", java_node_ranges = [ [481, 504] ], rust_node_ranges = [ { target = 0, start = 665, end = 690 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 53)" },
+  { semantic = "free-slot potion (def 2): total = (short)((player[53]&0xFFFF0000)>>16) + item[6] (signed >>16)", java_node_ranges = [ [505, 530] ], rust_node_ranges = [ { target = 0, start = 691, end = 724 } ] },
+  { semantic = "free-slot potion (def 2): player[53] high = total << 16", java_node_ranges = [ [531, 556] ], rust_node_ranges = [ { target = 0, start = 725, end = 754 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 53)" },
+  { semantic = "free-slot quickslot rebind: for i in 0..8", java_node_ranges = [ [557, 568] ], rust_node_ranges = [ { target = 0, start = 755, end = 759 } ] },
+  { semantic = "quickslot decode: slot_cat=(short)(player[31+i]&0xFFFF); slot_def=(short)((player[31+i]&0xFFFF0000)>>16) (Rust hoists the 31+i word)", java_node_ranges = [ [569, 597] ], rust_node_ranges = [ { target = 0, start = 760, end = 798 } ], literal_note = "the player_state[31+i] word (index 31) is read twice in Java and hoisted once into the Rust slot local (one 31 is Java-only)" },
+  { semantic = "quickslot gate: unbound && slot_cat==category && slot_def==item[4] (1<<i via wrapping_shl)", java_node_ranges = [ [598, 619] ], rust_node_ranges = [ { target = 0, start = 799, end = 828 } ] },
+  { semantic = "quickslot bind: player[31+i] low cleared, high = slot << 16", java_node_ranges = [ [620, 654] ], rust_node_ranges = [ { target = 0, start = 829, end = 871 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 31)" },
+  { semantic = "quickslot bind: player[39] |= 1 << i (mark bound)", java_node_ranges = [ [655, 666] ], rust_node_ranges = [ { target = 0, start = 872, end = 882 } ], literal_note = "A-4 read-modify-write: the Java `x = x & ..`/`| ..` names the column index twice per statement; the Rust compound assign carries it once (index 39)" },
+  { semantic = "free-slot: item[4] = -1; request_sound(10); return true", java_node_ranges = [ [667, 679] ], rust_node_ranges = [ { target = 0, start = 883, end = 904 } ] },
+  { semantic = "no slot: return false", java_node_ranges = [ [680, 681] ], rust_node_ranges = [ { target = 0, start = 905, end = 905 } ] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 13, end = 21 } ], reason = "iarr = entity_row(g, er).clone() — the read-only snapshot of the item row (Java's item param) taken after the col-3 flag clear; the Java reads the item param in place." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:add_inventory_item", ast_sha256 = "15212a9ceeb509b5e58fa0fe3a20dd34c3d737b6c5b74f27c50d46ab2dfdb1ce" },
 ]
@@ -7188,9 +7268,27 @@ java_ast_sha256 = "677eca2d92cb2b3a8447d9e5348b3d9bb5000ce843c563893b55910869888
 classification = "adapted"
 reason = "The LOCKPICK minigame input (batch 6; nee the N-3 mislabel quick_menu_input): 61/62 walk the ap pattern bits at the progress (61 correct on a CLEAR bit, 62 on a SET bit; a wrong step resets the progress and, on a break roll, burns a pick with sound 32 and the caption rebuild), 85 closes with the pick commit; reaching the pattern length opens the door (trigger 12 on the col-2 HIGH id, the type-5 hide + occupancy re-register + world_flag_n, door_mask_write(read | bit), the anim-dirty mark, sound 9, the close + commit + re-probe); a 0 count shows the 239 box, commits, and closes. The clock threads into the sound/trigger callees (D9); the (byte)/(short) narrows are the as-i8/as-i16 pairs; the 1 << progress is wrapping_shl. Gated by the two lockpick unit tests (the walk-to-open and the break-burn)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 279
 rust_node_counts = [415]
-operation = [{ semantic = "the two pattern-step arms with the break-roll burn, the 85 close, the completion door-open tail, and the out-of-picks abort", java_node_ranges = [[0, 278]], rust_node_ranges = [{ target = 0, start = 0, end = 414 }] }]
+operation = [
+  { semantic = "method body; is_action(61) and the correct-tap test (pattern & 1<<progress) != 0", java_node_ranges = [ [0, 16] ], rust_node_ranges = [ { target = 0, start = 0, end = 25 } ] },
+  { semantic = "61 correct tap: reset progress; on a break roll spend a pick, play sound 32, rebuild the caption", java_node_ranges = [ [17, 40] ], rust_node_ranges = [ { target = 0, start = 26, end = 63 } ], literal_note = "the Java --lockpick_count is a PREFIX_DECREMENT (no literal); the Rust -= 1 spells it with LITERAL 1" },
+  { semantic = "61 wrong tap: advance the progress cursor (++progress -> += 1)", java_node_ranges = [ [41, 44] ], rust_node_ranges = [ { target = 0, start = 64, end = 71 } ], literal_note = "Java ++lockpick_progress is a PREFIX_INCREMENT (no literal); Rust += 1 spells it" },
+  { semantic = "else if is_action(62) and the wrong-tap test (pattern & 1<<progress) == 0", java_node_ranges = [ [45, 60] ], rust_node_ranges = [ { target = 0, start = 72, end = 96 } ] },
+  { semantic = "62 matched: reset progress; on a break roll spend a pick, sound 32, rebuild caption", java_node_ranges = [ [61, 84] ], rust_node_ranges = [ { target = 0, start = 97, end = 134 } ], literal_note = "Java --lockpick_count (PREFIX_DECREMENT) vs Rust -= 1" },
+  { semantic = "62 else: advance the progress cursor", java_node_ranges = [ [85, 88] ], rust_node_ranges = [ { target = 0, start = 135, end = 142 } ], literal_note = "Java ++lockpick_progress vs Rust += 1" },
+  { semantic = "else if is_action(85) (back): close the overlay and commit the used picks", java_node_ranges = [ [89, 101] ], rust_node_ranges = [ { target = 0, start = 143, end = 161 } ] },
+  { semantic = "pattern complete? lockpick_progress >= lockpick_pattern_len", java_node_ranges = [ [102, 107] ], rust_node_ranges = [ { target = 0, start = 162, end = 172 } ] },
+  { semantic = "door = (short)((lockpick_pattern & 0xFFFF0000) >> 16) — the door index in the high half (signed >>16)", java_node_ranges = [ [108, 119] ], rust_node_ranges = [ { target = 0, start = 173, end = 190 } ] },
+  { semantic = "bit = (byte)(door[8] >> 8 & 0xFF); kind = (byte)(door[8] & 0xFF) (Rust hoists er, row8)", java_node_ranges = [ [120, 149] ], rust_node_ranges = [ { target = 0, start = 191, end = 233 } ], literal_note = "the door row's [8] col is read twice in Java (bit and kind); the Rust hoists it into row8, so one [8] index literal is Java-only (A-4-style read fold)" },
+  { semantic = "dispatch_trigger(12, 7, (short)((door[2] & 0xFFFF0000) >> 16), kind, 0, false)", java_node_ranges = [ [150, 171] ], rust_node_ranges = [ { target = 0, start = 234, end = 272 } ] },
+  { semantic = "if kind == 5: mark the door open (0x8000), register occupancy, raise the world-dirty flag", java_node_ranges = [ [172, 205] ], rust_node_ranges = [ { target = 0, start = 273, end = 303 } ], literal_note = "A-4: Java door[3] = door[3] | 0x8000 names index 3 twice; Rust |= once (32768 == 0x8000)" },
+  { semantic = "door_mask_write(door_mask_read() | 1 << bit)", java_node_ranges = [ [206, 216] ], rust_node_ranges = [ { target = 0, start = 304, end = 323 } ] },
+  { semantic = "mark_entity_anim_dirty(door); sound 9; close overlay + commit", java_node_ranges = [ [217, 236] ], rust_node_ranges = [ { target = 0, start = 324, end = 350 } ] },
+  { semantic = "probe_interaction((short)(player[0] & 0xFFFF), (short)((player[0] & 0xFFFF0000) >> 16)) (Rust hoists p0)", java_node_ranges = [ [237, 258] ], rust_node_ranges = [ { target = 0, start = 351, end = 386 } ], literal_note = "the player_state[0] word is read twice in Java; Rust hoists it into p0, so one [0] index literal is Java-only" },
+  { semantic = "out of picks: show the 239 message box, commit, close", java_node_ranges = [ [259, 278] ], rust_node_ranges = [ { target = 0, start = 387, end = 414 } ] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:lockpick_input", ast_sha256 = "c08b047bf2ef2ff3171447f0f0e5edc9a112c2b7dd531a08a8b97f9b333e472f" },
 ]
@@ -8045,9 +8143,40 @@ java_ast_sha256 = "81dbc7e34fb30b5250eb215b75db7626c0539bcec238c729877ef02842160
 classification = "adapted"
 reason = "The cast entry (batch 7): the mid-cast CANCEL, the free-slot arm - the mana gate, the class/radius target resolve into spell_targets (the Option<EntityRef> rendering of the f245m row aliases, D27: PLAYER / the Npc ref / None with the facing-offset burst point), the col-6 masked pack writes kept store for store, the silent-cast sound (the clock threads, D9), the frame meter, the caster position, the sim freeze with the key resets. Gated by spell_machine_casts_and_applies_a_self_heal."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 437
 rust_node_counts = [586]
-operation = [{ semantic = "the cancel, the gate, the target resolve, the pack, and the freeze", java_node_ranges = [[0, 436]], rust_node_ranges = [{ target = 0, start = 0, end = 585 }] }]
+operation = [
+  { semantic = "mid-cast CANCEL: if sim_frozen -> unfreeze, reset key-release, clear action state, return", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "slot = find_free_spell_slot()", java_node_ranges = [[16, 20]], rust_node_ranges = [{ target = 0, start = 24, end = 29 }] },
+  { semantic = "no free slot guard: Java wraps the body in `if (slot >= 0)`; Rust inverts to `if slot < 0 { return }`", java_node_ranges = [[21, 26]], rust_node_ranges = [{ target = 0, start = 30, end = 36 }] },
+  { semantic = "def = inventory[4][spell][4] — the spell's def id", java_node_ranges = [[27, 36]], rust_node_ranges = [{ target = 0, start = 37, end = 50 }] },
+  { semantic = "row = def_u[def]", java_node_ranges = [[37, 43]], rust_node_ranges = [{ target = 0, start = 51, end = 61 }] },
+  { semantic = "max_mana = (short)((player_state[13] & 0xFFFF0000) >> 16) — the mana cap, arithmetic (signed) >> 16 (Rust hoists it)", java_node_ranges = [[52, 62]], rust_node_ranges = [{ target = 0, start = 62, end = 81 }] },
+  { semantic = "mana gate: if row[4] * max_mana / 100 > (short)(player_state[13] & 0xFFFF) return (integer DIVIDE by 100)", java_node_ranges = [[44, 51], [63, 73]], rust_node_ranges = [{ target = 0, start = 82, end = 110 }] },
+  { semantic = "row6-high test: if (short)((row[6] & 0xFFFF0000) >> 16) <= 0 (signed >> 16 — a non-projectile spell)", java_node_ranges = [[74, 89]], rust_node_ranges = [{ target = 0, start = 116, end = 136 }] },
+  { semantic = "row6-low test: if (short)(row[6] & 0xFFFF) != 0 (a targeted spell)", java_node_ranges = [[90, 102]], rust_node_ranges = [{ target = 0, start = 137, end = 151 }] },
+  { semantic = "if combat_target < 0 — no locked target, aim by facing", java_node_ranges = [[103, 108]], rust_node_ranges = [{ target = 0, start = 152, end = 159 }] },
+  { semantic = "clear the slot target and reach = row[7] * 4096 / 10 (integer DIVIDE by 10)", java_node_ranges = [[109, 124]], rust_node_ranges = [{ target = 0, start = 160, end = 181 }] },
+  { semantic = "facing 0 (up): table_v[slot][9]=player[4], [10]=player[5]-reach", java_node_ranges = [[125, 155]], rust_node_ranges = [{ target = 0, start = 182, end = 225 }], literal_note = "the case-0 label is a Rust match-arm pattern literal that syn emits inconsistently (0 appears Java-only)" },
+  { semantic = "facing 1 (right): table_v[slot][9]=player[4]+reach, [10]=player[5]", java_node_ranges = [[156, 181]], rust_node_ranges = [{ target = 0, start = 226, end = 262 }], literal_note = "the case-1 label is a match-arm pattern literal (1 appears Java-only)" },
+  { semantic = "facing 2 (down): table_v[slot][9]=player[4], [10]=player[5]+reach", java_node_ranges = [[182, 207]], rust_node_ranges = [{ target = 0, start = 263, end = 299 }], literal_note = "the case-2 label is a match-arm pattern literal (2 appears Java-only)" },
+  { semantic = "facing 3 (left): table_v[slot][9]=player[4]-reach, [10]=player[5]; plus the Rust `_ => {}` exhaustiveness arm", java_node_ranges = [[208, 233]], rust_node_ranges = [{ target = 0, start = 300, end = 338 }], literal_note = "the case-3 label is a match-arm pattern literal (3 appears Java-only); the Rust `_ => {}` default arm has no Java node (switch has no default)" },
+  { semantic = "locked target present: spell_targets[slot] = npc_entities[combat_target] (Rust Some(EntityRef::Npc))", java_node_ranges = [[234, 242]], rust_node_ranges = [{ target = 0, start = 339, end = 363 }] },
+  { semantic = "self spell (row6-low == 0): spell_targets[slot] = player_state (Rust Some(PLAYER))", java_node_ranges = [[243, 249]], rust_node_ranges = [{ target = 0, start = 364, end = 378 }] },
+  { semantic = "projectile spell (row6-high > 0): spell_targets[slot] = null", java_node_ranges = [[250, 256]], rust_node_ranges = [{ target = 0, start = 379, end = 390 }] },
+  { semantic = "col6 byte0 = def: col6 &= -256; col6 |= (byte)def & 0xFF", java_node_ranges = [[257, 288]], rust_node_ranges = [{ target = 0, start = 391, end = 421 }], literal_note = "A-4 read-modify-write: the Java `v[6] = v[6] & ..`/`| ..` name index 6 twice per write; the Rust `&=`/`|=` carry it once (255 == 0xFF)" },
+  { semantic = "col6 byte1 = 1 (charge): col6 &= -65281; col6 |= 0x100", java_node_ranges = [[289, 316]], rust_node_ranges = [{ target = 0, start = 422, end = 444 }], literal_note = "A-4: index 6 named twice per Java write, once per Rust compound assign" },
+  { semantic = "col6 byte2 = 0 (phase): col6 &= -16711681; col6 |= 0", java_node_ranges = [[317, 344]], rust_node_ranges = [{ target = 0, start = 445, end = 467 }], literal_note = "A-4: index 6 named twice per Java write, once per Rust compound assign" },
+  { semantic = "col6 byte3 = 2 (timer): col6 &= 0xFFFFFF; col6 |= 0x2000000", java_node_ranges = [[345, 372]], rust_node_ranges = [{ target = 0, start = 468, end = 489 }], literal_note = "A-4: index 6 named twice per Java write, once per Rust compound assign" },
+  { semantic = "silent-cast sound: if row[5] == -1 && !sim_frozen request_sound(row[9])", java_node_ranges = [[373, 390]], rust_node_ranges = [{ target = 0, start = 490, end = 515 }] },
+  { semantic = "table_v[slot][7] = 0; [8] = 655360 — the frame meter", java_node_ranges = [[391, 406]], rust_node_ranges = [{ target = 0, start = 516, end = 537 }] },
+  { semantic = "table_v[slot][4] = player[4]; [5] = player[5] — the caster position", java_node_ranges = [[407, 426]], rust_node_ranges = [{ target = 0, start = 538, end = 569 }] },
+  { semantic = "commit: sim_frozen = true; reset key-release; clear action state", java_node_ranges = [[427, 436]], rust_node_ranges = [{ target = 0, start = 570, end = 585 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 111, end = 115 }], reason = "`si = slot as usize` — the usize index the Java uses the `int slot` directly for; a representation cast hoisted once and referenced at each table_v[si] write." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:cast_spell", ast_sha256 = "4be31d5cfcc2b768842c8bc8069ccf82e310a1b39ac7b669a305f78f3b1ce277" },
 ]
@@ -8703,15 +8832,40 @@ reason = "The projectile launch, crosswalked against the bytecode: the shooter-o
 semantic_status = "crosswalked"
 java_node_count = 425
 rust_node_counts = [490, 15]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the slot resolve and the tile/position/origin/id/damage row writes", java_node_ranges = [[0, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 148 }] },
-  { semantic = "the flight-tick math: the axis-overflow clamp to 10 or 10*msqrt(dist2)/(range+1)+1", java_node_ranges = [[131, 188]], rust_node_ranges = [{ target = 0, start = 149, end = 226 }] },
-  { semantic = "the arc/kind/effects writes and the spent clear", java_node_ranges = [[189, 283]], rust_node_ranges = [{ target = 0, start = 227, end = 346 }] },
-  { semantic = "the grid link (a.a over the TableJ ref)", java_node_ranges = [[284, 290]], rust_node_ranges = [{ target = 0, start = 347, end = 361 }] },
-  { semantic = "the player ammo tail: the equipped weapon's class picks the w[53] half to decrement", java_node_ranges = [[291, 424]], rust_node_ranges = [{ target = 0, start = 362, end = 489 }] },
+  { semantic = "method body; slot = (short)(attacker[2] & 0xFFFF) — the shooter's table_j row", java_node_ranges = [ [0, 11] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 1, end = 12 } ] },
+  { semantic = "table_j[slot][0] = attacker[0]", java_node_ranges = [ [12, 21] ], rust_node_ranges = [ { target = 0, start = 30, end = 38 } ] },
+  { semantic = "table_j[slot][4] = attacker[4] (x)", java_node_ranges = [ [22, 31] ], rust_node_ranges = [ { target = 0, start = 39, end = 47 } ] },
+  { semantic = "table_j[slot][5] = attacker[5] (y)", java_node_ranges = [ [32, 41] ], rust_node_ranges = [ { target = 0, start = 48, end = 56 } ] },
+  { semantic = "table_j[slot][6] = attacker[4]", java_node_ranges = [ [42, 51] ], rust_node_ranges = [ { target = 0, start = 57, end = 65 } ] },
+  { semantic = "table_j[slot][7] = attacker[5]", java_node_ranges = [ [52, 61] ], rust_node_ranges = [ { target = 0, start = 66, end = 74 } ] },
+  { semantic = "table_j[slot][9] = attacker[4]", java_node_ranges = [ [62, 71] ], rust_node_ranges = [ { target = 0, start = 75, end = 83 } ] },
+  { semantic = "table_j[slot][10] = attacker[5]", java_node_ranges = [ [72, 81] ], rust_node_ranges = [ { target = 0, start = 84, end = 92 } ] },
+  { semantic = "table_j[slot][11] = shooter id (low) | target id (high) — packed via <<16", java_node_ranges = [ [82, 113] ], rust_node_ranges = [ { target = 0, start = 93, end = 131 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][12] = damage << 16 (high half; the Java `0 |` is dropped)", java_node_ranges = [ [114, 130] ], rust_node_ranges = [ { target = 0, start = 132, end = 148 } ], literal_note = "the Java `0 | ..` no-op zero is dropped and the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "dx = attacker[4] - target[4]", java_node_ranges = [ [131, 140] ], rust_node_ranges = [ { target = 0, start = 149, end = 158 } ] },
+  { semantic = "dy = attacker[5] - target[5]", java_node_ranges = [ [141, 150] ], rust_node_ranges = [ { target = 0, start = 159, end = 168 } ] },
+  { semantic = "ticks overflow guard: dx/dy out of [-32768,32767] (Java 4-compare -> Rust range-contains)", java_node_ranges = [ [151, 169] ], rust_node_ranges = [ { target = 0, start = 169, end = 192 } ] },
+  { semantic = "ticks value: 10 or 10*msqrt(dx*dx+dy*dy)/(range+1)+1 (integer DIVIDE via java_div)", java_node_ranges = [ [170, 188] ], rust_node_ranges = [ { target = 0, start = 193, end = 226 } ] },
+  { semantic = "table_j[slot][13] = ticks packed low|high via <<16", java_node_ranges = [ [189, 210] ], rust_node_ranges = [ { target = 0, start = 253, end = 281 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][8] = projectile_kinds[kind*7+5] packed low|high (Rust hoists w5)", java_node_ranges = [ [211, 244] ], rust_node_ranges = [ { target = 0, start = 227, end = 239 }, { target = 0, start = 282, end = 310 } ], literal_note = "the second projectile_kinds[kind*7+5] read (literals 7,5) folds into the hoisted w5; and the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][14] = kind (low) | effects (high) via <<16", java_node_ranges = [ [245, 266] ], rust_node_ranges = [ { target = 0, start = 311, end = 339 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][3] &= 0xFFFEFFFF — clear the 0x10000 dormant bit (go live)", java_node_ranges = [ [274, 283] ], rust_node_ranges = [ { target = 0, start = 340, end = 346 } ], literal_note = "A-4: Java live[3] = live[3] & .. reads index 3 twice; the Java 0xFFFEFFFF mask (-65537) is the Rust !0x10000 (65536 under UNARY !, not literal-folded)" },
+  { semantic = "link_entity(table_j[slot]) — enter the spatial grid", java_node_ranges = [ [284, 290] ], rust_node_ranges = [ { target = 0, start = 347, end = 361 } ] },
+  { semantic = "if (attacker[3] & 0x10) != 0 — the player-shooter ammo debit", java_node_ranges = [ [291, 300] ], rust_node_ranges = [ { target = 0, start = 362, end = 372 } ] },
+  { semantic = "cls = weapon_class(equipped_weapon())", java_node_ranges = [ [301, 308] ], rust_node_ranges = [ { target = 0, start = 373, end = 387 } ] },
+  { semantic = "class 2 (crossbow): bolts = (short)(player_state[53] & 0xFFFF) - 1", java_node_ranges = [ [309, 328] ], rust_node_ranges = [ { target = 0, start = 388, end = 410 } ] },
+  { semantic = "class 2: player_state[53] low = bolts; return", java_node_ranges = [ [329, 364] ], rust_node_ranges = [ { target = 0, start = 411, end = 435 } ], literal_note = "A-4 read-modify-write: the Java pool[53] = pool[53] & .. names index 53 twice per write; the Rust compound assign carries it once; the pool/pool2 aliases and the Java return have no Rust node (mutual exclusion); the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "class 3 (bow): arrows = (short)((player_state[53] & 0xFFFF0000) >> 16) - 1 (signed >>16)", java_node_ranges = [ [365, 387] ], rust_node_ranges = [ { target = 0, start = 436, end = 462 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "class 3: player_state[53] high = arrows << 16", java_node_ranges = [ [388, 424] ], rust_node_ranges = [ { target = 0, start = 463, end = 489 } ], literal_note = "A-4 read-modify-write: the Java pool[53] = pool[53] & .. names index 53 twice per write; the Rust compound assign carries it once; the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
 ]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 14 }], reason = "the PROJECTILE_KINDS const (the c.W:[I literal, the F185D pattern) - its java home is the <clinit> initializer (a java-side adaptation there)." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 13, end = 16 } ], reason = "hi = 0xFFFF0000u32 as i32 hoisted once and reused as the packed-word high mask in every table_j/player_state write; the Java spells -65536 inline at each." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 17, end = 29 } ], reason = "the first { let j = &mut g.canvas.table_j[slot]; .. } borrow-scope binding for the cols 0..12 writes; the Java indexes table_j[slot][..] directly." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 240, end = 252 } ], reason = "the second { let j = &mut g.canvas.table_j[slot]; .. } borrow-scope binding for the cols 13/8/14/3 writes." },
+  { side = "java", java_node_ranges = [ [267, 273] ], reason = "the int[] live = table_j[slot] alias binding for the col-3 write; the Rust uses its j alias (a rust-side borrow adaptation)." },
+  { side = "rust", rust_node_ranges = [ { target = 1, start = 0, end = 14 } ], reason = "the PROJECTILE_KINDS const array (target 1) — the Rust representation of the Java projectile_kinds static data table; the launch_projectile body only references it (kind*7+5), so the const declaration has no Java body node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:launch_projectile", ast_sha256 = "bf3abc9f4e8d2423926e01136bbf3fe64b35a0825c50ca8ce6b743d4981da59f" },
@@ -10227,9 +10381,43 @@ java_ast_sha256 = "97a61f2a922146a1e9e31d9722956e35849fa1c0257e7c914f22f9c59e3d4
 classification = "adapted"
 reason = "the tableswitch becomes a match over the one player_state owner (R4); the selectors 2/3 collapse their two identical Java branches into one arm (a reviewed same-value fold, recorded in the canonical doc); the low/high short reads are iand/ishr + i2s narrows (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 341
 rust_node_counts = [231]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 340]], rust_node_ranges = [{ target = 0, start = 0, end = 230 }] }]
+operation = [
+  { semantic = "method body; the selector switch/match", java_node_ranges = [ [0, 3] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 43, end = 45 } ] },
+  { semantic = "case 0: return (short)(player_state[12] & 0xFFFF) -> low(12)", java_node_ranges = [ [4, 14] ], rust_node_ranges = [ { target = 0, start = 46, end = 49 } ], literal_note = "the case-0 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the 0xFFFF mask lives in the hoisted low closure" },
+  { semantic = "case 1: return (short)(player_state[13] & 0xFFFF) -> low(13)", java_node_ranges = [ [15, 25] ], rust_node_ranges = [ { target = 0, start = 50, end = 53 } ], literal_note = "the case-1 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the 0xFFFF mask lives in the hoisted low closure" },
+  { semantic = "case 2: hi ? low(54) : low(54) (identical branches) -> Rust low(54)", java_node_ranges = [ [26, 46] ], rust_node_ranges = [ { target = 0, start = 54, end = 57 } ], literal_note = "the case-2 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the Rust drops the redundant ternary (both branches equal) and the 0xFFFF mask lives in the hoisted low closure" },
+  { semantic = "case 3: hi ? high(54) : high(54) (identical) -> Rust high(54)", java_node_ranges = [ [47, 73] ], rust_node_ranges = [ { target = 0, start = 58, end = 61 } ], shape_note = "the case-3 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the Rust drops the redundant ternary; the (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the shift, 0xFFFF0000/16 live there)" },
+  { semantic = "case 4: hi ? high(14) : low(14)", java_node_ranges = [ [74, 97] ], rust_node_ranges = [ { target = 0, start = 62, end = 77 } ], shape_note = "the case-4 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 5: hi ? high(15) : low(15)", java_node_ranges = [ [98, 121] ], rust_node_ranges = [ { target = 0, start = 78, end = 93 } ], shape_note = "the case-5 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 6: return player_state[47]", java_node_ranges = [ [122, 127] ], rust_node_ranges = [ { target = 0, start = 102, end = 105 } ], literal_note = "the case-6 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 7: return player_state[49]", java_node_ranges = [ [128, 133] ], rust_node_ranges = [ { target = 0, start = 110, end = 113 } ], literal_note = "the case-7 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 8: return player_state[50]", java_node_ranges = [ [134, 139] ], rust_node_ranges = [ { target = 0, start = 114, end = 117 } ], literal_note = "the case-8 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 9: return (short)(player_state[26] & 0xFFFF) -> low(26)", java_node_ranges = [ [140, 150] ], rust_node_ranges = [ { target = 0, start = 118, end = 121 } ], literal_note = "the case-9 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the 0xFFFF mask lives in the hoisted low closure" },
+  { semantic = "case 10: return player_state[27]", java_node_ranges = [ [151, 156] ], rust_node_ranges = [ { target = 0, start = 210, end = 213 } ], literal_note = "the case-10 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 11: return player_state[28]", java_node_ranges = [ [157, 162] ], rust_node_ranges = [ { target = 0, start = 214, end = 217 } ], literal_note = "the case-11 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 12: hi ? high(20) : low(20)", java_node_ranges = [ [163, 186] ], rust_node_ranges = [ { target = 0, start = 126, end = 141 } ], shape_note = "the case-12 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 13: hi ? high(21) : low(21)", java_node_ranges = [ [187, 210] ], rust_node_ranges = [ { target = 0, start = 142, end = 157 } ], shape_note = "the case-13 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 14: hi ? high(22) : low(22)", java_node_ranges = [ [211, 234] ], rust_node_ranges = [ { target = 0, start = 158, end = 173 } ], shape_note = "the case-14 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 15: hi ? high(23) : low(23)", java_node_ranges = [ [235, 258] ], rust_node_ranges = [ { target = 0, start = 174, end = 189 } ], shape_note = "the case-15 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 16: return player_state[51]", java_node_ranges = [ [259, 264] ], rust_node_ranges = [ { target = 0, start = 122, end = 125 } ], literal_note = "the case-16 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 17: hi ? high(25) : low(25)", java_node_ranges = [ [265, 288] ], rust_node_ranges = [ { target = 0, start = 194, end = 209 } ], shape_note = "the case-17 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the high branch (short)((player_state[i]&0xFFFF0000)>>16) is the hoisted high closure (ishr realizes the RIGHT_SHIFT; the 0xFFFF0000/16 and the low 0xFFFF masks live in the hoisted closures)" },
+  { semantic = "case 18: return (short)(player_state[24] & 0xFFFF) -> low(24)", java_node_ranges = [ [289, 299] ], rust_node_ranges = [ { target = 0, start = 190, end = 193 } ], literal_note = "the case-18 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only); the 0xFFFF mask lives in the hoisted low closure" },
+  { semantic = "case 19: return player_state[29]", java_node_ranges = [ [300, 305] ], rust_node_ranges = [ { target = 0, start = 218, end = 221 } ], literal_note = "the case-19 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 20 / default: return 0", java_node_ranges = [ [306, 310] ], rust_node_ranges = [ { target = 0, start = 230, end = 230 } ], literal_note = "the case-20 and default labels are match-arm pattern literals (Java-only); the Rust _ => 0 arm" },
+  { semantic = "case 21: return player_state[46]", java_node_ranges = [ [311, 316] ], rust_node_ranges = [ { target = 0, start = 222, end = 225 } ], literal_note = "the case-21 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 22: return player_state[16]", java_node_ranges = [ [317, 322] ], rust_node_ranges = [ { target = 0, start = 94, end = 97 } ], literal_note = "the case-22 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 23: return player_state[48]", java_node_ranges = [ [323, 328] ], rust_node_ranges = [ { target = 0, start = 106, end = 109 } ], literal_note = "the case-23 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 24: return player_state[19]", java_node_ranges = [ [329, 334] ], rust_node_ranges = [ { target = 0, start = 98, end = 101 } ], literal_note = "the case-24 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+  { semantic = "case 25: return player_state[17]", java_node_ranges = [ [335, 340] ], rust_node_ranges = [ { target = 0, start = 226, end = 229 } ], literal_note = "the case-25 label is a Rust match-arm pattern literal that syn emits inconsistently (Java-only)" },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 1, end = 6 } ], reason = "w = &g.canvas.player_state — the shared borrow the two stat closures and the direct w[i] arms read; the Java names player_state at each case." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 7, end = 27 } ], reason = "the high = |i| ishr(w[i] & 0xFFFF0000, 16) as i16 as i32 closure, defined once; every case that reads a packed HIGH short calls high(i) (its RIGHT_SHIFT via ishr and its 0xFFFF0000/16 literals live here)." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 28, end = 42 } ], reason = "the low = |i| (w[i] & 0xFFFF) as i16 as i32 closure, defined once; every case that reads a packed LOW short calls low(i) (its 0xFFFF mask lives here)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:player_stat", ast_sha256 = "672bf8809899c671e4b5e1727eaefa5606066bc8f4c6c3a96b9e26adae716025" },
 ]
@@ -10703,11 +10891,32 @@ java_item = "alloc_master_slot(int)"
 original_code_sha256 = "7c6e52119c130d323c6773143e7076cb5d64f51bd7a04eb956139eef4f240413"
 java_ast_sha256 = "21d7ca30432a6fd8460083e5b2fe48beb894936c81d9c8e451b19dbbdf2384d1"
 classification = "adapted"
-reason = "the eight partition bases sum the ONE owning tables' lengths through the Game owner (R4) with wrapping adds (R8); the master-table scan reads col 4 via entity_row over the same rows the Java a.d aliases"
+reason = "The master-table free-row allocator, crosswalked per-node against the bytecode: an eight-way flag chain (0x20/0x1000/0x40/0x80/0x100/0x200/0x2000/0x400) computes a partition base as `1 + sum of the owning tables' lengths` (npc_entities, placement_exits, placement_category_0/1/2, placement_objects, placement_items in that cumulative order) through the ONE Game owner (R4) with wrapping adds (R8), then scans World.entities from base for the first row whose col-4 id is free, returning its index or -1. One-sided (rust): the port hoists the seven owning-table lengths into locals q/x/i/cn/l/d/y (and World.entities.length into `len`) read once up front, where the decompiled Java recomputes `table.length` inline in each branch; each Java inline `.length` is paired to its hoisted-local reference inside its branch's op."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 226
 rust_node_counts = [265]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 225]], rust_node_ranges = [{ target = 0, start = 0, end = 264 }] }]
+operation = [
+  { semantic = "the method body; declare the partition-base accumulator (base / n2)", java_node_ranges = [[0,3]], rust_node_ranges = [{target=0,start=0,end=0},{target=0,start=57,end=57}] },
+  { semantic = "if (flags & 0x20) != 0: base = 1 (the reserved head partition)", java_node_ranges = [[4,16]], rust_node_ranges = [{target=0,start=58,end=66}] },
+  { semantic = "else if (flags & 0x1000) != 0: base = 1 + npc_entities.length", java_node_ranges = [[17,32]], rust_node_ranges = [{target=0,start=67,end=78}] },
+  { semantic = "else if (flags & 0x40) != 0: base = 1 + npc_entities.length + placement_exits.length", java_node_ranges = [[33,51]], rust_node_ranges = [{target=0,start=79,end=93}] },
+  { semantic = "else if (flags & 0x80) != 0: base += placement_category_0.length", java_node_ranges = [[52,73]], rust_node_ranges = [{target=0,start=94,end=111}] },
+  { semantic = "else if (flags & 0x100) != 0: base += placement_category_1.length", java_node_ranges = [[74,98]], rust_node_ranges = [{target=0,start=112,end=132}] },
+  { semantic = "else if (flags & 0x200) != 0: base += placement_objects.length", java_node_ranges = [[99,126]], rust_node_ranges = [{target=0,start=133,end=156}] },
+  { semantic = "else if (flags & 0x2000) != 0: base += placement_items.length", java_node_ranges = [[127,157]], rust_node_ranges = [{target=0,start=157,end=183}] },
+  { semantic = "else if (flags & 0x400) != 0: base += placement_category_2.length", java_node_ranges = [[158,191]], rust_node_ranges = [{target=0,start=184,end=213}] },
+  { semantic = "else: base = 1 (unrecognized flag falls back to the reserved head)", java_node_ranges = [[192,196]], rust_node_ranges = [{target=0,start=214,end=216}] },
+  { semantic = "start the free-row scan index at base", java_node_ranges = [[198,201]], rust_node_ranges = [{target=0,start=225,end=227}] },
+  { semantic = "loop while i < World.entities.length (Java for -> Rust while over the hoisted len)", java_node_ranges = [[197,197],[202,206],[210,210]], rust_node_ranges = [{target=0,start=228,end=234}] },
+  { semantic = "advance the scan index (Java i++ -> Rust j += 1)", java_node_ranges = [[207,209]], rust_node_ranges = [{target=0,start=255,end=258}], literal_note = "Java `i++` is a POSTFIX_INCREMENT that folds no literal; the Rust `j += 1` spells the increment with LITERAL 1" },
+  { semantic = "free-row test: Java `if (entities[i][4] < 0) return i` <-> Rust inverts to `if entity_row(g,j)[4] >= 0 { j += 1; continue } return j`", java_node_ranges = [[211,223]], rust_node_ranges = [{target=0,start=235,end=254},{target=0,start=259,end=262}] },
+  { semantic = "no free row found: return -1", java_node_ranges = [[224,225]], rust_node_ranges = [{target=0,start=263,end=264}] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{target=0,start=1,end=56}], reason = "the seven owning-table-length hoists (q=npc_entities, x=placement_exits, i=placement_category_0, cn=placement_category_1, l=placement_objects, d=placement_items, y=placement_category_2), each `table.len() as i32` read once through the single Game owner (R4); the decompiled Java recomputes `table.length` inline within every flag branch, and those inline reads are paired to these locals' references inside each branch's op." },
+  { side = "rust", rust_node_ranges = [{target=0,start=217,end=224}], reason = "the `let len = World.entities.len() as i32` scan-bound hoist; the Java for-condition recomputes `World.entities.length` inline (its MEMBER_SELECT chain is paired to the `len` reference inside the loop-header op)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_master_slot", ast_sha256 = "000d44ede9c3d20872d055f19d935e91d35e937171673ab76118761122961446" },
 ]
@@ -11493,9 +11702,33 @@ java_ast_sha256 = "5183640015fa91eae6fc500da117394fa01b0c1aee24f2f493cd4bec35625
 classification = "adapted"
 reason = "the batch-9 port retires the cheat collapse: the nine long-constant matches and their effects run over the one Game owner (god_mode toggle, the HP-to-zero masked store, apply_stat_delta grants, the combat_target 10000-damage kill via apply_hp_damage, add_gold 1000) with the stat-24 code's faithful false return; the Nokia DeviceControl.startVibra buzz has no host surface - the test_context(3) settings gate is evaluated and the buzz + its printStackTrace catch are dropped (D35); R8 long compares are exact"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 410
 rust_node_counts = [303]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 409]], rust_node_ranges = [{ target = 0, start = 0, end = 302 }] }]
+operation = [
+  { semantic = "method body; cheat 2579220938 (GOD MODE): toggle god_mode; test_context(3); return true", java_node_ranges = [ [0, 11], [14, 17], [40, 41] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 6, end = 30 } ] },
+  { semantic = "cheat 2578033336 (HP TO ZERO): player_state[12] &= 0xFFFF0000; test_context(3); return true", java_node_ranges = [ [42, 57], [70, 73], [96, 97] ], rust_node_ranges = [ { target = 0, start = 31, end = 55 } ], literal_note = "A-4: Java player_state[12] = player_state[12] & -65536 names index 12 twice; Rust &= once (the Java | 0 no-op is a Java-only adaptation)" },
+  { semantic = "cheat 41284439224: apply_stat_delta(4, 5, ..); test_context(3); return true", java_node_ranges = [ [98, 111], [114, 117], [140, 141] ], rust_node_ranges = [ { target = 0, start = 56, end = 89 } ] },
+  { semantic = "cheat 659427265720: apply_stat_delta(5, 5, ..); test_context(3); return true", java_node_ranges = [ [142, 155], [158, 161], [184, 185] ], rust_node_ranges = [ { target = 0, start = 90, end = 123 } ] },
+  { semantic = "cheat 10555380766664: apply_stat_delta(2, 10, ..); test_context(3); return true", java_node_ranges = [ [186, 199], [202, 205], [228, 229] ], rust_node_ranges = [ { target = 0, start = 124, end = 157 } ] },
+  { semantic = "cheat 41297607096: apply_stat_delta(24, 10, ..); test_context(3); return FALSE (retail quirk: no accumulator reset)", java_node_ranges = [ [230, 243], [246, 249], [272, 273] ], rust_node_ranges = [ { target = 0, start = 158, end = 191 } ] },
+  { semantic = "cheat 41217071517: apply_stat_delta(3, 10, ..); test_context(3); return true", java_node_ranges = [ [274, 287], [290, 293], [316, 317] ], rust_node_ranges = [ { target = 0, start = 192, end = 225 } ] },
+  { semantic = "cheat 659437426872 (KILL TARGET): if combat_target>=0 apply_hp_damage(10000, npc_entities[combat_target], player)", java_node_ranges = [ [318, 337] ], rust_node_ranges = [ { target = 0, start = 226, end = 270 } ] },
+  { semantic = "kill-target tail: test_context(3); return true", java_node_ranges = [ [340, 343], [366, 367] ], rust_node_ranges = [ { target = 0, start = 271, end = 279 } ] },
+  { semantic = "cheat 41230911865 (1000 GOLD): if e != it return false; add_gold(1000); test_context(3); return true", java_node_ranges = [ [368, 379], [382, 385], [408, 409] ], rust_node_ranges = [ { target = 0, start = 280, end = 302 } ] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 1, end = 5 } ], reason = "e = g.canvas.cheat_code_accum hoisted once; the Java recomputes the cheat_code_accum global in every block's == compare (paired to this e reference)." },
+  { side = "java", java_node_ranges = [ [12, 13], [18, 39] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [58, 67], [68, 69], [74, 95] ], reason = "the Java player_state[12] | 0 no-op write (Rust drops it) plus the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [112, 113], [118, 139] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [156, 157], [162, 183] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [200, 201], [206, 227] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [244, 245], [250, 271] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [288, 289], [294, 315] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [338, 339], [344, 365] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+  { side = "java", java_node_ranges = [ [380, 381], [386, 407] ], reason = "the dropped Nokia DeviceControl.startVibra(50, 500L) buzz gated by the ported test_context(3) call (D35 device boundary): the Java if(test_context(3)) wrapper + the try/catch + startVibra + printStackTrace have no Rust node (the Rust calls test_context and discards its result)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:check_cheat_code", ast_sha256 = "0a7969df4c12e18c0ba39268b27bd85f0e53a52a37f71c9d4965bdca30243f4d" },
 ]
