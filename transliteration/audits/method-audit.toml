@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 368
+crosswalk_migrated_body_count = 370
 
 [policy]
 blanket_max_span = 48
@@ -7686,9 +7686,23 @@ java_ast_sha256 = "6f162c4b3680d2b85962f0732235ad5f172118b2f498f538555ff073810ab
 classification = "adapted"
 reason = "The overworld location-banner plate layout (nee the particle-FX collapse guess; the body is build_info_plate_layout). Reviewed against the bytecode: localized_text(315) into location_banner (c.d); the two default sprite frames 155/152 gate the three sprite_meta reads (1705/1672/1673) - unloaded, the metrics stay 0 (the dead locals i1/i5 and the initial i8=0 store are omitted from the canonical); the max of the two plate half-widths (bytecode i0<=i2 select, canonical/Rust the > ternary); the (byte) font-2 glyph height ((font_metrics[2] >> 16) & 255, i2b, R8); the width branch comparing fonts[2].stringWidth(banner) against screen_width - ((4 + wider) << 1) (the compare-time value of the not-yet-reassigned i6, which the Rust inlines as (4 + s5)); the wide arm (x=4, y=4+cap_h, hud_top_margin = glyph_h + (cap_h << 1) + 8) and narrow arm (x=4+wider, y=4, glyph_h = max(glyph_h, cap_h), hud_top_margin = glyph_h + 8); then w = screen_width - (x << 1), set_scroll_region_bounds(11, x, y, w, glyph_h, 156), set_font_slot(11, -2, 0). The sprite-metric reads expect the 155/152 frames resident."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 168
 rust_node_counts = [233]
-operation = [{ semantic = "resolve the banner, read the plate metrics behind the two default loads, choose the wide/narrow layout, stamp hud_top_margin, and arm region-11 scroll + font slot 11", java_node_ranges = [[0, 167]], rust_node_ranges = [{ target = 0, start = 0, end = 232 }] }]
+operation = [
+  { semantic = "the plate-left/plate-right/cap-height locals (all 0)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 6 }] },
+  { semantic = "location_banner = localized_text(315) (Rust binds a banner local then publishes Some(banner.clone()))", java_node_ranges = [[13, 19]], rust_node_ranges = [{ target = 0, start = 7, end = 24 }] },
+  { semantic = "if both HUD plate sprites load, read the left/right plate widths and cap height from sprite_meta", java_node_ranges = [[20, 47]], rust_node_ranges = [{ target = 0, start = 25, end = 72 }] },
+  { semantic = "wider = max(plate_left, plate_right)", java_node_ranges = [[48, 56]], rust_node_ranges = [{ target = 0, start = 73, end = 86 }] },
+  { semantic = "glyph_h = (byte)((font_metrics[2] >> 16) & 255)", java_node_ranges = [[57, 70]], rust_node_ranges = [{ target = 0, start = 87, end = 105 }] },
+  { semantic = "the x/y result locals", java_node_ranges = [[71, 76]], rust_node_ranges = [{ target = 0, start = 115, end = 115 }] },
+  { semantic = "the banner-too-wide test (fonts[2].stringWidth(banner) >= screen_width - ((4+wider)<<1)); Rust hoists fonts[2] into font2 with a populated-check", java_node_ranges = [[77, 94]], rust_node_ranges = [{ target = 0, start = 106, end = 114 }, { target = 0, start = 116, end = 136 }] },
+  { semantic = "banner fits: x=4, y=4+cap_h, hud_top_margin = glyph_h + (cap_h<<1) + 8", java_node_ranges = [[95, 116]], rust_node_ranges = [{ target = 0, start = 137, end = 163 }] },
+  { semantic = "banner wraps: x=4+wider, y=4, cap glyph_h to at least cap_h, hud_top_margin = glyph_h + 8", java_node_ranges = [[117, 143]], rust_node_ranges = [{ target = 0, start = 164, end = 197 }] },
+  { semantic = "w = screen_width - (x << 1)", java_node_ranges = [[144, 152]], rust_node_ranges = [{ target = 0, start = 198, end = 208 }] },
+  { semantic = "set_scroll_region_bounds(11, x, y, w, glyph_h, 156)", java_node_ranges = [[153, 161]], rust_node_ranges = [{ target = 0, start = 209, end = 223 }] },
+  { semantic = "set_font_slot(11, -2, 0)", java_node_ranges = [[162, 167]], rust_node_ranges = [{ target = 0, start = 224, end = 232 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_particles", ast_sha256 = "5faf8c35908c10f7e09fa7b50d9a0325859e6cc9f092b8a7bb9410fb7a6cf27c" },
 ]
@@ -9499,9 +9513,20 @@ java_ast_sha256 = "908fa78af54c4c884ed688bc32073e1035b66a4b8f2eb526f752e2ec7dd59
 classification = "adapted"
 reason = "jadx m44b: the four type-8 edge travel triggers over the L/I strips and the single kind-41 return blob carrying the campaign tile; the rust vec! rows render the element-wise stores. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 142
 rust_node_counts = [56]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 141]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] }]
+operation = [
+  { semantic = "the method block and the 4x7 border-trigger table allocation", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 11, end = 13 }], literal_note = "the Rust vec![vec![0i32;7];4] macro carries the 4x7 dims as opaque tokens" },
+  { semantic = "triggers[0]: the north border trigger row {8,1,0,gen_w-1,0,1,0}", java_node_ranges = [[9, 25]], rust_node_ranges = [{ target = 0, start = 14, end = 20 }], literal_note = "the Rust builds this row with a vec! macro whose element tokens (including l=gen_w-1 / i=gen_h-relative offsets) are opaque to syn, so the Java element literals have no paired Rust literal nodes" },
+  { semantic = "triggers[1]: {8,1,0,gen_w-1,gen_h-2,gen_h-1,0}", java_node_ranges = [[26, 46]], rust_node_ranges = [{ target = 0, start = 21, end = 27 }], literal_note = "the Rust builds this row with a vec! macro whose element tokens (including l=gen_w-1 / i=gen_h-relative offsets) are opaque to syn, so the Java element literals have no paired Rust literal nodes" },
+  { semantic = "triggers[2]: {8,1,0,1,0,gen_h-1,0}", java_node_ranges = [[47, 63]], rust_node_ranges = [{ target = 0, start = 28, end = 34 }], literal_note = "the Rust builds this row with a vec! macro whose element tokens (including l=gen_w-1 / i=gen_h-relative offsets) are opaque to syn, so the Java element literals have no paired Rust literal nodes" },
+  { semantic = "triggers[3]: {8,1,gen_w-2,gen_w-1,0,gen_h-1,0}", java_node_ranges = [[64, 84]], rust_node_ranges = [{ target = 0, start = 35, end = 41 }], literal_note = "the Rust builds this row with a vec! macro whose element tokens (including l=gen_w-1 / i=gen_h-relative offsets) are opaque to syn, so the Java element literals have no paired Rust literal nodes" },
+  { semantic = "placement_blobs: the single back-marker blob {41,0,0,(byte)back_x,(byte)back_y}", java_node_ranges = [[85, 141]], rust_node_ranges = [{ target = 0, start = 49, end = 55 }], literal_note = "the Rust vec![vec![41,0,0,back_x as i8,back_y as i8]] macro collapses the new byte[1][5] alloc and the five element writes into one opaque literal", blanket_ok = true, blanket_reason = "the whole placement_blobs (alloc plus five element writes) is one indivisible Rust vec! macro node; a genuinely large atomic step" },
+]
+adaptation = [
+  { side = "rust", reason = "two Rust representation adapters: l = gen_w and i = gen_h hoisted once (Java re-reads the statics inline in each row), and the local trigger table t published to g.canvas.trigger_table at the end (Java writes GameCanvas.triggers in place)", rust_node_ranges = [{ target = 0, start = 1, end = 10 }, { target = 0, start = 42, end = 48 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:build_border_triggers", ast_sha256 = "47dc45634b17ceaedbcc8617707337839db8824ff14405686fc36bf8f033ca61" },
 ]
