@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 235
+crosswalk_migrated_body_count = 236
 
 [policy]
 blanket_max_span = 48
@@ -6425,7 +6425,17 @@ reason = "Refresh the TARGET plate from NPC row npc (batch 6; the collapse comme
 semantic_status = "crosswalked"
 java_node_count = 95
 rust_node_counts = [165]
-operation = [{ semantic = "the -1 clear, the name resolve, and the clamped HP-fraction fill", java_node_ranges = [[0, 94]], rust_node_ranges = [{ target = 0, start = 0, end = 164 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "npc == -1 clears the plate label and returns", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 15 }] },
+  { semantic = "the label = the NPC def's col-0 display name (localized_text over the shell owner)", java_node_ranges = [[12, 26]], rust_node_ranges = [{ target = 0, start = 16, end = 54 }] },
+  { semantic = "hp = (short)(col 12 & 0xFFFF) — current HP low half", java_node_ranges = [[27, 39]], rust_node_ranges = [{ target = 0, start = 55, end = 73 }] },
+  { semantic = "max_hp = (short)((col 12 & 0xFFFF0000) >> 16) — max HP high half", java_node_ranges = [[40, 55]], rust_node_ranges = [{ target = 0, start = 74, end = 98 }] },
+  { semantic = "fill = plate_w * hp / max_hp (imul then idiv, realized as java_div(w*hp, max_hp))", java_node_ranges = [[56, 69]], rust_node_ranges = [{ target = 0, start = 99, end = 122 }] },
+  { semantic = "a zero max fills the whole bar (fill = plate_w)", java_node_ranges = [[70, 74]], rust_node_ranges = [{ target = 0, start = 123, end = 133 }] },
+  { semantic = "clamp a negative fill to 0", java_node_ranges = [[75, 84]], rust_node_ranges = [{ target = 0, start = 134, end = 147 }] },
+  { semantic = "clamp an over-wide fill to 0", java_node_ranges = [[85, 94]], rust_node_ranges = [{ target = 0, start = 148, end = 164 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:set_target_plate", ast_sha256 = "b52c36044784ec7b4cc307b66849cdc585c0d6ab9521dce50d2a2e57948f650a" },
 ]
