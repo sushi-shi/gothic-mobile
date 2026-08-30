@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 414
+crosswalk_migrated_body_count = 415
 
 [policy]
 blanket_max_span = 48
@@ -10937,11 +10937,31 @@ java_ast_sha256 = "2e8b7a5168653730d755315ab5bb6d8d574290d06118c446bb3a8331c179c
 classification = "adapted"
 reason = "the preload-once + alloc, crosswalked whole: the count double-sum, the null-check preload (the failure nulls both tables and returns false), the per-family shape-uniformity verify (any null or mismatched template fails), then the grid/swap/tiles/scratch allocs and the edge-seed/counter resets to the centre defaults. Full-range; the empty-Vec null model (A-1)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 330
 rust_node_counts = [334, 61]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 329]], rust_node_ranges = [{ target = 0, start = 0, end = 333 }] }]
+operation = [
+  { semantic = "the total counter total = 0 (the Rust drops the System.gc host no-op)", java_nodes = [0, 5, 6, 7, 8], rust_node_ranges = [{ target = 0, start = 0, end = 2 }] },
+  { semantic = "the count double-sum FOR family/column: total += template_counts[family][column]", java_node_ranges = [[9, 44]], rust_node_ranges = [{ target = 0, start = 3, end = 18 }], literal_note = "the Rust iterates the template_counts rows via .iter(), so the Java for-loop init literals (family=0, column=0) have no paired Rust literal" },
+  { semantic = "template_grids==null || template_exits==null -> template_grids/exits = new int[total][][] (the None-filled Vec null model)", java_node_ranges = [[45, 70]], rust_node_ranges = [{ target = 0, start = 19, end = 45 }], literal_note = "the new int[total][][] allocations are Rust vec![None; total] macros (the empty-Vec/None null model, A-1), so no array-dimension literals surface" },
+  { semantic = "!map_exists(total) -> null both tables and return false (the failed preload)", java_node_ranges = [[71, 87]], rust_node_ranges = [{ target = 0, start = 46, end = 73 }] },
+  { semantic = "base = 0 (the per-family template cursor)", java_node_ranges = [[88, 91]], rust_node_ranges = [{ target = 0, start = 74, end = 75 }] },
+  { semantic = "the shape-verify FOR family/column headers", java_node_ranges = [[92, 119]], rust_node_ranges = [{ target = 0, start = 76, end = 85 }], literal_note = "the Rust iterates the template_counts rows via .iter(), so the Java for-loop init literals (family=0, column=0) have no paired Rust literal" },
+  { semantic = "the count!=0 guard + template_grids[base]==null -> return false (the Rust binds head via a match on the Option row)", java_node_ranges = [[120, 139]], rust_node_ranges = [{ target = 0, start = 86, end = 109 }] },
+  { semantic = "tw = template_grids[base][0].length; th = template_grids[base].length", java_node_ranges = [[140, 155]], rust_node_ranges = [{ target = 0, start = 110, end = 119 }] },
+  { semantic = "the per-template FOR i: template_grids[base+i]==null -> return false", java_node_ranges = [[156, 183]], rust_node_ranges = [{ target = 0, start = 120, end = 144 }] },
+  { semantic = "the shape-uniformity check: template_grids[base+i][0].length != tw || .length != th -> return false", java_node_ranges = [[184, 208]], rust_node_ranges = [{ target = 0, start = 145, end = 165 }] },
+  { semantic = "base += template_counts[family][column]", java_node_ranges = [[209, 216]], rust_node_ranges = [{ target = 0, start = 166, end = 171 }] },
+  { semantic = "the gen grid/swap/tiles/pick-scratch allocs: new byte[h][w], new byte[h][w], new int[h][w], new int[w*h]", java_node_ranges = [[217, 245]], rust_node_ranges = [{ target = 0, start = 172, end = 199 }], literal_note = "the array dimensions live inside the Rust vec! macros (vec![vec![0i8;w];h], vec![0i32;w*h]), so they do not surface as paired LITERAL nodes" },
+  { semantic = "the centre edge seeds: gen_cross_x=w>>1, gen_cross_y=h>>1, gen_north_x=w>>1, gen_north_y=0 (>> via ishr)", java_node_ranges = [[246, 267]], rust_node_ranges = [{ target = 0, start = 200, end = 238 }] },
+  { semantic = "the edge seeds: gen_east_x=w-1, gen_east_y=h>>1, gen_south_x=w>>1", java_node_ranges = [[268, 285]], rust_node_ranges = [{ target = 0, start = 239, end = 269 }] },
+  { semantic = "the edge seeds: gen_south_y=h-1, gen_west_x=0, gen_west_y=h>>1", java_node_ranges = [[286, 301]], rust_node_ranges = [{ target = 0, start = 270, end = 295 }] },
+  { semantic = "gen_exit_count=0, gen_exit_rows = new int[100][11], gen_cap_cat0/cat1/objects/cat2 = 0", java_node_ranges = [[302, 327]], rust_node_ranges = [{ target = 0, start = 296, end = 332 }], literal_note = "the [100][11] exit-row dimensions live inside the Rust vec![vec![0;11];100] macro, so they do not surface as paired LITERAL nodes" },
+  { semantic = "return true", java_node_ranges = [[328, 329]], rust_node_ranges = [{ target = 0, start = 333, end = 333 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 60 }], reason = "the a.<clinit> literal consts (the F185D pattern) - their java homes are the <clinit> initializers." },
+  { side = "java", reason = "the System.gc() call (a D7-class host no-op the Rust drops)", java_node_ranges = [[1, 4]] },
+  { side = "rust", reason = "the a.<clinit> literal const TEMPLATE_COUNTS (the F185D pattern) - its java home is the <clinit> initializer", rust_node_ranges = [{ target = 1, start = 0, end = 60 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:ensure_templates_and_alloc", ast_sha256 = "0985fc84978d85be2b9292ca408abe4aae26fe55cb84a194af5072fefd89af07" },
