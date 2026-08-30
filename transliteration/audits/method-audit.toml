@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 255
+crosswalk_migrated_body_count = 256
 
 [policy]
 blanket_max_span = 48
@@ -877,9 +877,41 @@ java_ast_sha256 = "43eec3c55ca29b1078a2903c7c7f35622f731e959e640a91d85480991ad15
 classification = "adapted"
 reason = "Reviewed the incumbent scan over PLAYING channels, the ties >= / else > win test, stop_lower_priority_sounds, the three-pass ready loop (allocate when the index is -1; dealloc-mode accepts state 200 or 300, else 300 only; a non-ready pass stops everything), the retry-counter reset, the guarded prefetch (whose catch RETURNS — modeled: the state model cannot throw), the before/after rewinds, setLoopCount(1)+start with the state-0 store inside the same guard, and the in-game expiry from bank col 7 (else getDuration()/1000, dead on the shipped bank). Player calls are recorded host operations (R9)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 347
 rust_node_counts = [430]
-operation = [{ semantic = "priority-arbitrated start: beat the playing incumbents, stop the lower priorities, ready the player in at most three passes, rewind per flags, start, arm the in-game expiry", java_node_ranges = [[0, 346]], rust_node_ranges = [{ target = 0, start = 0, end = 429 }] }]
+operation = [
+  { semantic = "player = null; channel = channel_for_sound(id); incumbent = Integer.MIN_VALUE", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "the channel >= 0 guard (Rust inverts it to an early `if channel < 0 { return }`)", java_node_ranges = [[16, 21]], rust_node_ranges = [{ target = 0, start = 17, end = 23 }] },
+  { semantic = "the incumbent scan: for each channel, take the max priority sound_bank[i][3] among the idle (state == 0) channels (the bank column read stays behind Java's state != 0 short-circuit)", java_node_ranges = [[22, 60]], rust_node_ranges = [{ target = 0, start = 24, end = 65 }] },
+  { semantic = "wins: the requested channel's priority sound_bank[channel][3] beats the incumbent (>= when ties win, else >)", java_node_ranges = [[61, 64], [71, 101]], rust_node_ranges = [{ target = 0, start = 66, end = 93 }], literal_note = "Java's wins is an int set by a `? 1 : 0` ternary (twice) and initialized to 0; the Rust folds it into the boolean z2, so the two 1s and the init/ternary 0s have no Rust LITERAL — only the bank column 3 pairs." },
+  { semantic = "if the sound does not win, stop (Java: if wins != 0 run the body; the Rust inverts to `if !z2 { return }`)", java_node_ranges = [[102, 107]], rust_node_ranges = [{ target = 0, start = 94, end = 99 }], literal_note = "Java tests the int wins != 0; the Rust tests the boolean !z2, so the 0 comparand has no Rust node." },
+  { semantic = "stop_lower_priority_sounds(id); player_index = sound_channels[channel][2]; ready = false", java_node_ranges = [[111, 126]], rust_node_ranges = [{ target = 0, start = 100, end = 120 }] },
+  { semantic = "the ready loop head: while !ready && audio_ready_retry < 3", java_node_ranges = [[127, 135]], rust_node_ranges = [{ target = 0, start = 121, end = 132 }] },
+  { semantic = "if player_index < 0 allocate_audio_player(channel) and re-read player_index = sound_channels[channel][2]", java_node_ranges = [[136, 153]], rust_node_ranges = [{ target = 0, start = 133, end = 159 }] },
+  { semantic = "if player_index >= 0 && sound_players[player_index] != null: player = sound_players[player_index] (the player array read stays behind the index short-circuit)", java_node_ranges = [[154, 173]], rust_node_ranges = [{ target = 0, start = 160, end = 195 }] },
+  { semantic = "ready = dealloc_mode ? (getState==200 || getState==300) : getState==300", java_node_ranges = [[174, 200]], rust_node_ranges = [{ target = 0, start = 196, end = 229 }], literal_note = "the Rust get_state(p).unwrap_or(0) supplies a 0 default for a None player state; Java's player.getState() returns the int directly, so the extra 0 is Rust-only." },
+  { semantic = "if !ready: stop_all_sounds(); ++audio_ready_retry", java_node_ranges = [[201, 211]], rust_node_ranges = [{ target = 0, start = 230, end = 250 }], literal_note = "the ++audio_ready_retry is Rust audio_ready_retry.wrapping_add(1); the +1 literal has no node in Java's PREFIX_INCREMENT." },
+  { semantic = "audio_ready_retry = 0 (reset the retry counter after the loop)", java_node_ranges = [[212, 215]], rust_node_ranges = [{ target = 0, start = 251, end = 256 }] },
+  { semantic = "if ready proceed (the Rust inverts to `if !z3 { return }`)", java_node_ranges = [[216, 219]], rust_node_ranges = [{ target = 0, start = 257, end = 262 }] },
+  { semantic = "state = player.getState(); if state != 300 && state != 0 player.prefetch()", java_node_ranges = [[222, 241]], rust_node_ranges = [{ target = 0, start = 271, end = 299 }], literal_note = "the Rust get_state(p).unwrap_or(0) supplies a 0 default; Java's player.getState() returns the int directly, so the extra 0 is Rust-only." },
+  { semantic = "if rewind_before_start: player.setMediaTime(0)", java_node_ranges = [[250, 258]], rust_node_ranges = [{ target = 0, start = 300, end = 314 }] },
+  { semantic = "player.setLoopCount(1); player.start(); sound_channel_state[channel] = 0", java_node_ranges = [[266, 280]], rust_node_ranges = [{ target = 0, start = 315, end = 342 }] },
+  { semantic = "if rewind_after_start: player.setMediaTime(0)", java_node_ranges = [[288, 296]], rust_node_ranges = [{ target = 0, start = 343, end = 357 }] },
+  { semantic = "in_game: state = sound_bank[channel][7]; the Rust reads the host clock once into now (Java calls currentTimeMillis in each branch; A-4 CSE)", java_node_ranges = [[302, 313]], rust_node_ranges = [{ target = 0, start = 358, end = 376 }] },
+  { semantic = "if state > 0: sound_expiry_ms[channel] = currentTimeMillis + state (an absolute-ms expiry)", java_node_ranges = [[314, 331]], rust_node_ranges = [{ target = 0, start = 377, end = 399 }] },
+  { semantic = "else: sound_expiry_ms[channel] = currentTimeMillis + getDuration()/1000 (dead on the shipped bank)", java_node_ranges = [[333, 346]], rust_node_ranges = [{ target = 0, start = 400, end = 429 }], literal_note = "the Rust get_duration(p).unwrap_or(-1) supplies a -1 default for a None duration; Java's player.getDuration() returns the long directly, so the extra -1 is Rust-only; the getDuration()/1000 DIVIDE is wrapping_div." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[65, 70]], reason = "the redundant inner `if (channel >= 0)` around the wins computation — always true inside the outer channel >= 0 guard; the Rust computes the channel priority unconditionally, so the re-check has no Rust node." },
+  { side = "java", java_node_ranges = [[108, 110]], reason = "the `int state;` declaration reused for the getState scratch and the bank-col-7 expiry; the Rust declares fresh locals (st, i8) at each use site, so the single reused Java declaration has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 263, end = 270 }], reason = "the `let p = match player { Some(p) => p, _ => return }` unwrap of the Option<PlayerId> before the start sequence — Java's player is already a non-null Player reference inside the ready arm, so the unwrap is Rust-only." },
+  { side = "java", java_node_ranges = [[220, 221], [242, 247]], reason = "the try { getState/prefetch } catch (Exception) { return } — the exception boundary and its early return erase against the non-throwing media model (R9); the state model cannot throw." },
+  { side = "java", java_node_ranges = [[248, 249], [259, 263]], reason = "the try { rewind-before setMediaTime } catch (Exception) {} — the swallowing exception boundary erases against the non-throwing media model (R9)." },
+  { side = "java", java_node_ranges = [[264, 265], [281, 285]], reason = "the try { setLoopCount/start/state=0 } catch (Exception) {} — the swallowing exception boundary erases against the non-throwing media model (R9)." },
+  { side = "java", java_node_ranges = [[286, 287], [297, 301]], reason = "the try { rewind-after setMediaTime } catch (Exception) {} — the swallowing exception boundary erases against the non-throwing media model (R9)." },
+  { side = "java", java_nodes = [332], reason = "the `return` after the state > 0 expiry — Java uses if-then-return + fall-through where the Rust uses an if/else, so the explicit return has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:start_sound", ast_sha256 = "8f90c14115ffe9202292504dcd30b9e4853070c1158724c2cd27fb59389f27e9" },
 ]
