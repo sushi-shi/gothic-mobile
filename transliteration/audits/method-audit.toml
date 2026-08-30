@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 130
+crosswalk_migrated_body_count = 131
 
 [policy]
 blanket_max_span = 48
@@ -8327,9 +8327,20 @@ java_ast_sha256 = "dc5d3d803551c2c757db20a37e17c66f1ef8e11403397243bb301b6009113
 classification = "adapted"
 reason = "the generic-length Java loops become the fixed [i32; 2] pair - the only live vectors are length 2 (the same evidence that keeps the 3-D magnitude unreached); the out array becomes a value return (D6); java_div by the guarded non-zero magnitude and the << 8 scale are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 59
 rust_node_counts = [46]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 58]], rust_node_ranges = [{ target = 0, start = 0, end = 45 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "mag = vec_magnitude(v)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 9 }] },
+  { semantic = "non-zero magnitude guard: if (mag != 0)", java_node_ranges = [[7, 11]], rust_node_ranges = [{ target = 0, start = 10, end = 14 }] },
+  { semantic = "scale each component: out[i] = (v[i] << 8) / mag (DIVIDE realizes via java_div, << via wrapping_shl); Rust unrolls the fixed 2-vector's first element", java_nodes = [12, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38], rust_nodes = ["0:15", "0:16", "0:17", "0:18", "0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "0:26", "0:27", "0:28"] },
+  { semantic = "the zero-magnitude fallback: out[i] = 0 (Rust the else-branch [0, ..] first element)", java_nodes = [52, 53, 54, 55, 56, 57, 58], rust_node_ranges = [{ target = 0, start = 41, end = 44 }] },
+]
+adaptation = [
+  { side = "java", reason = "loops unrolled / return erased: Java's two `for (i=0; i<v.length; ++i)` counters (nodes 13-24 and 40-51, v.length is the fixed 2) and the mid-method `return` (39) are replaced by Rust's if-else returning [i32; 2] arrays, so they have no Rust counterpart", java_node_ranges = [[13, 24], [39, 51]] },
+  { side = "rust", reason = "loops unrolled: Rust emits the fixed [i32; 2] pairs, so the divide-branch first-element index (0, node 25), the whole unrolled second divide element java_div(v[1]<<8, r) (nodes 29-40, incl. its index 1 and second << 8), and the zero-branch second element (node 45) re-run Java's single loop bodies and have no distinct Java node", rust_nodes = ["0:25", "0:45"], rust_node_ranges = [{ target = 0, start = 29, end = 40 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:normalize_vec", ast_sha256 = "cddf02acf2c91ee55abfe9a6d679ed34a7a0d3b3bca622c5c0dca4c6169ee5e2" },
 ]
