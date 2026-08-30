@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 204
+crosswalk_migrated_body_count = 205
 
 [policy]
 blanket_max_span = 48
@@ -7942,9 +7942,20 @@ java_ast_sha256 = "fde359596a1ec4186521b85197382a0f74911e8d46eeb27246c604e6a79cd
 classification = "adapted"
 reason = "the c.R scratch fill: the weapon's base def stats plus the two affix rows (cols 6/7, each low-short magnitude applied to the def_g row named by the high short), returning the combined stat array the enchant walk reads. The rust fills a fresh Vec where retail reuses the shared c.R scratch (D6 - no caller reads a previous call's residue); the loop shapes and narrows are verbatim."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 109
 rust_node_counts = [111]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 108]], rust_node_ranges = [{ target = 0, start = 0, end = 110 }] }]
+operation = [
+  { semantic = "reset the 7-slot scratch to -1 (Java loops over weapon_stat_scratch.length; Rust `vec![-1i32; 7]`)", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }], literal_note = "Java's fill loop spells the init 0 and the -1 fill value; Rust's `vec![-1i32; 7]` carries them (and the length 7) inside the macro token, not as syn LITERAL nodes." },
+  { semantic = "iterate the weapon's two affix slots (cols 6, 7)", java_node_ranges = [[20, 31]], rust_node_ranges = [{ target = 0, start = 4, end = 8 }] },
+  { semantic = "skip an empty affix slot (weapon[6+i] != -1 guard)", java_node_ranges = [[32, 41]], rust_node_ranges = [{ target = 0, start = 9, end = 20 }] },
+  { semantic = "gi = the def_g row index (the affix's high short: (weapon[6+i] & 0xFFFF0000) >> 16, sign-extended)", java_node_ranges = [[54, 66]], rust_node_ranges = [{ target = 0, start = 21, end = 41 }] },
+  { semantic = "stat_id = the def_g row's col-3 (the stat id, low short & 0xFFFF)", java_nodes = [48, 49, 50, 51, 52, 53, 67, 68], rust_node_ranges = [{ target = 0, start = 42, end = 60 }] },
+  { semantic = "mag = the affix's low short shifted into the high 16 bits (((weapon[6+i] & 0xFFFF) << 16) & 0xFFFF0000)", java_node_ranges = [[69, 82]], rust_node_ranges = [{ target = 0, start = 61, end = 83 }] },
+  { semantic = "store scratch[i] = stat_id | mag (the packed stat)", java_nodes = [42, 43, 44, 45, 46, 47], rust_node_ranges = [{ target = 0, start = 84, end = 94 }] },
+  { semantic = "copy the descriptor's five extra stats into scratch[2..7] (Java `for i<5: scratch[2+i] = descriptor[5+i]`; Rust `r[2..7].copy_from_slice(&descriptor[5..10])`)", java_node_ranges = [[83, 106]], rust_node_ranges = [{ target = 0, start = 95, end = 108 }], literal_note = "the loop init 0 and bound 5 are replaced by the slice range ends 7 (=2+5) and 10 (=5+5); the base offsets 2 and 5 pair." },
+  { semantic = "return the filled scratch array", java_node_ranges = [[107, 108]], rust_node_ranges = [{ target = 0, start = 109, end = 110 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_stat_rows", ast_sha256 = "c5f9baabce769009311d1e814a9c0b464bc3aebdd0f696da9eaf1b3c263e8427" },
 ]
