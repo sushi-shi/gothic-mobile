@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 245
+crosswalk_migrated_body_count = 246
 
 [policy]
 blanket_max_span = 48
@@ -5330,10 +5330,27 @@ java_ast_sha256 = "0aecae6228126242275c4a22c68d5c3c71fbef2208a804feb3385ae4f977a
 classification = "adapted"
 reason = "The HG class initializer, crosswalked against the bytecode (76 stores; the explicit 0/false/null stores are Java defaults and carry canonical/Rust nodes only where non-default): the TEXT_BREAK_CHARS word-wrap set, the one RNG (production seeds from wall time; runs seed deterministically, R3), color_table_count/rms_status, the five language-table constants and their derived wanted/strings arrays, the language mode/code strings, the audio extension/MIME tables, sound_channel_count 0 and deferred_sound_id -1, the byte[7] context register, hud_overlay_active true, current_menu_id -1, the row2/row3 decorative-cursor sextet and info_value_cursor at -1. The Rust owner is fn:class_init_hg over the collapsed shell singleton; the canvas/instance handle nulls are the R4 singleton collapse (no Rust nodes)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 80
 rust_node_counts = [204]
 operation = [
-  { semantic = "the whole initializer set: the text/RNG/locale/audio constants, the sentinels (quest_tab = 1 included, batch 6), and the register/flag seeds", java_node_ranges = [[0, 79]], rust_node_ranges = [{ target = 0, start = 0, end = 203 }] },
+  { semantic = "the TEXT_BREAK_CHARS word-wrap set, bound through `let s = &mut g.shell`", java_node_ranges = [[30, 41]], rust_node_ranges = [{ target = 0, start = 0, end = 11 }], literal_note = "text_break_chars is a Rust vec![...] MACRO — syn collapses its ten char literals into the one macro node, so they carry no per-element Rust LITERAL node (the byte-identical '\\n'/' '/','/'?'/'-'/':'/';'/'/'/'.'/'!' set is inside the macro token stream)." },
+  { semantic = "the five language-table constants: LANGUAGE_TABLE_NAMES, LOAD_POLICY {1,2,2,2,2}, the derived wanted[names.length] and strings[names.length] arrays", java_node_ranges = [[1, 21]], rust_node_ranges = [{ target = 0, start = 12, end = 45 }], literal_note = "load_policy is a Rust vec![1,2,2,2,2] MACRO (its {1,2,2,2,2} live in the macro token stream, no per-element LITERAL node); the Rust language_strings maps 0..names.len() so its range-start 0 has no Java counterpart (Java sizes the array by names.length directly)." },
+  { semantic = "the locale scalars: language_mode = 0, default_language_code = \"\", language_code_map = null, current_language_code = \"\"", java_node_ranges = [[22, 25]], rust_node_ranges = [{ target = 0, start = 46, end = 70 }] },
+  { semantic = "color_table_count = -1", java_nodes = [26], rust_node_ranges = [{ target = 0, start = 76, end = 81 }] },
+  { semantic = "context_register = new byte[7]", java_node_ranges = [[27, 29]], rust_node_ranges = [{ target = 0, start = 133, end = 138 }], literal_note = "context_register is a Rust vec![0i8; 7] MACRO — the length 7 and 0-fill live inside the one macro node, so Java's new byte[7] length literal has no paired Rust LITERAL node." },
+  { semantic = "rng = new java.util.Random() (the one RNG behind random_*)", java_node_ranges = [[42, 45]], rust_node_ranges = [{ target = 0, start = 197, end = 203 }] },
+  { semantic = "deferred_sound_id = -1", java_nodes = [46], rust_node_ranges = [{ target = 0, start = 127, end = 132 }] },
+  { semantic = "the audio extension and MIME tables (AUDIO_EXTENSIONS, AUDIO_MIME_TYPES)", java_node_ranges = [[47, 64]], rust_node_ranges = [{ target = 0, start = 82, end = 121 }] },
+  { semantic = "hud_overlay_active = true", java_nodes = [0], rust_node_ranges = [{ target = 0, start = 139, end = 143 }] },
+  { semantic = "current_menu_id = -1 and quest_tab = 1 (batch 6)", java_node_ranges = [[65, 66]], rust_node_ranges = [{ target = 0, start = 144, end = 154 }] },
+  { semantic = "the row2/row3 decorative-cursor sextet (menu_row2_f0/f1/f3, menu_row3_f0/f1/f3) and info_value_cursor, all -1", java_node_ranges = [[67, 73]], rust_node_ranges = [{ target = 0, start = 155, end = 196 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[74, 77]], reason = "screen_stack = new java.util.Stack() — the Rust screen back-stack is a Vec<i32> that starts empty by struct Default (the Integer boxing and the eager Stack allocation both erase); no Rust <clinit> node." },
+  { side = "java", java_node_ranges = [[78, 79]], reason = "paint_first_hidden_row = -1 and paint_scroll_marker_row = -1 — paint_menu resets both to -1 at the top of every pass (shell_paint.rs:862-863) before any reader, so the struct Default 0 is shadowed and the redundant <clinit> seed carries no Rust node (D24 paint-cursor policy)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 71, end = 75 }], reason = "rms_status = 0 — the Rust writes the RMS status explicitly; javac omits the store as an int default, so it has no Java <clinit> node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 122, end = 126 }], reason = "sound_channel_count = 0 — the Rust writes the channel count explicitly; javac omits the store as an int default, so it has no Java <clinit> node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_hg", ast_sha256 = "83ed0bf196dbe4d40f63b6e3bafa92c19b00279cd6e2b0c4d9b63245a5eff026" },
