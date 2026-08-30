@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 335
+crosswalk_migrated_body_count = 336
 
 [policy]
 blanket_max_span = 48
@@ -8649,15 +8649,40 @@ reason = "The projectile launch, crosswalked against the bytecode: the shooter-o
 semantic_status = "crosswalked"
 java_node_count = 425
 rust_node_counts = [490, 15]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the slot resolve and the tile/position/origin/id/damage row writes", java_node_ranges = [[0, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 148 }] },
-  { semantic = "the flight-tick math: the axis-overflow clamp to 10 or 10*msqrt(dist2)/(range+1)+1", java_node_ranges = [[131, 188]], rust_node_ranges = [{ target = 0, start = 149, end = 226 }] },
-  { semantic = "the arc/kind/effects writes and the spent clear", java_node_ranges = [[189, 283]], rust_node_ranges = [{ target = 0, start = 227, end = 346 }] },
-  { semantic = "the grid link (a.a over the TableJ ref)", java_node_ranges = [[284, 290]], rust_node_ranges = [{ target = 0, start = 347, end = 361 }] },
-  { semantic = "the player ammo tail: the equipped weapon's class picks the w[53] half to decrement", java_node_ranges = [[291, 424]], rust_node_ranges = [{ target = 0, start = 362, end = 489 }] },
+  { semantic = "method body; slot = (short)(attacker[2] & 0xFFFF) — the shooter's table_j row", java_node_ranges = [ [0, 11] ], rust_node_ranges = [ { target = 0, start = 0, end = 0 }, { target = 0, start = 1, end = 12 } ] },
+  { semantic = "table_j[slot][0] = attacker[0]", java_node_ranges = [ [12, 21] ], rust_node_ranges = [ { target = 0, start = 30, end = 38 } ] },
+  { semantic = "table_j[slot][4] = attacker[4] (x)", java_node_ranges = [ [22, 31] ], rust_node_ranges = [ { target = 0, start = 39, end = 47 } ] },
+  { semantic = "table_j[slot][5] = attacker[5] (y)", java_node_ranges = [ [32, 41] ], rust_node_ranges = [ { target = 0, start = 48, end = 56 } ] },
+  { semantic = "table_j[slot][6] = attacker[4]", java_node_ranges = [ [42, 51] ], rust_node_ranges = [ { target = 0, start = 57, end = 65 } ] },
+  { semantic = "table_j[slot][7] = attacker[5]", java_node_ranges = [ [52, 61] ], rust_node_ranges = [ { target = 0, start = 66, end = 74 } ] },
+  { semantic = "table_j[slot][9] = attacker[4]", java_node_ranges = [ [62, 71] ], rust_node_ranges = [ { target = 0, start = 75, end = 83 } ] },
+  { semantic = "table_j[slot][10] = attacker[5]", java_node_ranges = [ [72, 81] ], rust_node_ranges = [ { target = 0, start = 84, end = 92 } ] },
+  { semantic = "table_j[slot][11] = shooter id (low) | target id (high) — packed via <<16", java_node_ranges = [ [82, 113] ], rust_node_ranges = [ { target = 0, start = 93, end = 131 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][12] = damage << 16 (high half; the Java `0 |` is dropped)", java_node_ranges = [ [114, 130] ], rust_node_ranges = [ { target = 0, start = 132, end = 148 } ], literal_note = "the Java `0 | ..` no-op zero is dropped and the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "dx = attacker[4] - target[4]", java_node_ranges = [ [131, 140] ], rust_node_ranges = [ { target = 0, start = 149, end = 158 } ] },
+  { semantic = "dy = attacker[5] - target[5]", java_node_ranges = [ [141, 150] ], rust_node_ranges = [ { target = 0, start = 159, end = 168 } ] },
+  { semantic = "ticks overflow guard: dx/dy out of [-32768,32767] (Java 4-compare -> Rust range-contains)", java_node_ranges = [ [151, 169] ], rust_node_ranges = [ { target = 0, start = 169, end = 192 } ] },
+  { semantic = "ticks value: 10 or 10*msqrt(dx*dx+dy*dy)/(range+1)+1 (integer DIVIDE via java_div)", java_node_ranges = [ [170, 188] ], rust_node_ranges = [ { target = 0, start = 193, end = 226 } ] },
+  { semantic = "table_j[slot][13] = ticks packed low|high via <<16", java_node_ranges = [ [189, 210] ], rust_node_ranges = [ { target = 0, start = 253, end = 281 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][8] = projectile_kinds[kind*7+5] packed low|high (Rust hoists w5)", java_node_ranges = [ [211, 244] ], rust_node_ranges = [ { target = 0, start = 227, end = 239 }, { target = 0, start = 282, end = 310 } ], literal_note = "the second projectile_kinds[kind*7+5] read (literals 7,5) folds into the hoisted w5; and the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][14] = kind (low) | effects (high) via <<16", java_node_ranges = [ [245, 266] ], rust_node_ranges = [ { target = 0, start = 311, end = 339 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "table_j[slot][3] &= 0xFFFEFFFF — clear the 0x10000 dormant bit (go live)", java_node_ranges = [ [274, 283] ], rust_node_ranges = [ { target = 0, start = 340, end = 346 } ], literal_note = "A-4: Java live[3] = live[3] & .. reads index 3 twice; the Java 0xFFFEFFFF mask (-65537) is the Rust !0x10000 (65536 under UNARY !, not literal-folded)" },
+  { semantic = "link_entity(table_j[slot]) — enter the spatial grid", java_node_ranges = [ [284, 290] ], rust_node_ranges = [ { target = 0, start = 347, end = 361 } ] },
+  { semantic = "if (attacker[3] & 0x10) != 0 — the player-shooter ammo debit", java_node_ranges = [ [291, 300] ], rust_node_ranges = [ { target = 0, start = 362, end = 372 } ] },
+  { semantic = "cls = weapon_class(equipped_weapon())", java_node_ranges = [ [301, 308] ], rust_node_ranges = [ { target = 0, start = 373, end = 387 } ] },
+  { semantic = "class 2 (crossbow): bolts = (short)(player_state[53] & 0xFFFF) - 1", java_node_ranges = [ [309, 328] ], rust_node_ranges = [ { target = 0, start = 388, end = 410 } ] },
+  { semantic = "class 2: player_state[53] low = bolts; return", java_node_ranges = [ [329, 364] ], rust_node_ranges = [ { target = 0, start = 411, end = 435 } ], literal_note = "A-4 read-modify-write: the Java pool[53] = pool[53] & .. names index 53 twice per write; the Rust compound assign carries it once; the pool/pool2 aliases and the Java return have no Rust node (mutual exclusion); the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "class 3 (bow): arrows = (short)((player_state[53] & 0xFFFF0000) >> 16) - 1 (signed >>16)", java_node_ranges = [ [365, 387] ], rust_node_ranges = [ { target = 0, start = 436, end = 462 } ], literal_note = "the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
+  { semantic = "class 3: player_state[53] high = arrows << 16", java_node_ranges = [ [388, 424] ], rust_node_ranges = [ { target = 0, start = 463, end = 489 } ], literal_note = "A-4 read-modify-write: the Java pool[53] = pool[53] & .. names index 53 twice per write; the Rust compound assign carries it once; the 0xFFFF0000 packed-word mask is the hoisted hi const (rust adaptation); the Java spells it inline as -65536" },
 ]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 14 }], reason = "the PROJECTILE_KINDS const (the c.W:[I literal, the F185D pattern) - its java home is the <clinit> initializer (a java-side adaptation there)." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 13, end = 16 } ], reason = "hi = 0xFFFF0000u32 as i32 hoisted once and reused as the packed-word high mask in every table_j/player_state write; the Java spells -65536 inline at each." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 17, end = 29 } ], reason = "the first { let j = &mut g.canvas.table_j[slot]; .. } borrow-scope binding for the cols 0..12 writes; the Java indexes table_j[slot][..] directly." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 240, end = 252 } ], reason = "the second { let j = &mut g.canvas.table_j[slot]; .. } borrow-scope binding for the cols 13/8/14/3 writes." },
+  { side = "java", java_node_ranges = [ [267, 273] ], reason = "the int[] live = table_j[slot] alias binding for the col-3 write; the Rust uses its j alias (a rust-side borrow adaptation)." },
+  { side = "rust", rust_node_ranges = [ { target = 1, start = 0, end = 14 } ], reason = "the PROJECTILE_KINDS const array (target 1) — the Rust representation of the Java projectile_kinds static data table; the launch_projectile body only references it (kind*7+5), so the const declaration has no Java body node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:launch_projectile", ast_sha256 = "bf3abc9f4e8d2423926e01136bbf3fe64b35a0825c50ca8ce6b743d4981da59f" },
