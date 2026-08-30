@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 115
+crosswalk_migrated_body_count = 118
 
 [policy]
 blanket_max_span = 48
@@ -4632,10 +4632,14 @@ java_ast_sha256 = "b7467141160416817bb3058c47bf44cfb11b1578acb1a246b586a31abe6b8
 classification = "adapted"
 reason = "The b class initializer: the single PROGRESS_PERCENT = 0 store. The Rust folds b's <clinit> AND its instance constructor into the one fn:class_init_b over the collapsed singleton (D6 family) - both entries claim the fn whole; the <init> entry carries the instance fields."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 1
 rust_node_counts = [40]
 operation = [
-  { semantic = "PROGRESS_PERCENT = 0 (the shared fold: the fn also realizes the instance ctor)", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] },
+  { semantic = "PROGRESS_PERCENT = 0 — the b class-init's single static store (Rust class_init_b binds the g.level_load_task singleton and seeds progress_percent = 0)", java_nodes = [0], rust_node_ranges = [{ target = 0, start = 0, end = 10 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the folded b instance-constructor seeds (deferred_op/map_id/spawn_x/spawn_y = -1, use_saved_spawn = false) — class_init_b is claimed whole by both b entries (D6 singleton); these instance fields have no node in the static <clinit>, they are crosswalked by the b.<init> body", rust_node_ranges = [{ target = 0, start = 11, end = 39 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_b", ast_sha256 = "c6b5a0a3b4f0dceaacfd181833f0586242fe5810c2c2a4a405cfd90fa19e29d4" },
@@ -4652,10 +4656,17 @@ java_ast_sha256 = "b2934df926f803aeacd790c70f386198e64dece220c0780c4b3319225fd13
 classification = "adapted"
 reason = "The b instance constructor: super() plus the instance field seeds - deferred_op/map_id/spawn_x/spawn_y = -1, use_saved_spawn = false, and the load_lock Object. The Rust models the one-shot instance as the collapsed singleton g.level_load_task (D6): the -1 seeds live in the shared fn:class_init_b (claimed whole by both b entries); the lock Object erases against the single-threaded model (the D6 thread collapse - the ordering facts the lock guarded are preserved by the explicit deferred-op state machine)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 8
 rust_node_counts = [40]
 operation = [
-  { semantic = "the -1/false instance seeds + the erased lock (the shared fold)", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] },
+  { semantic = "super() -> the shared class_init_b entry (binds the g.level_load_task singleton)", java_nodes = [0], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "the four -1 instance seeds: deferred_op / map_id / spawn_x / spawn_y = -1", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 11, end = 34 }] },
+  { semantic = "use_saved_spawn = false", java_nodes = [5], rust_node_ranges = [{ target = 0, start = 35, end = 39 }] },
+]
+adaptation = [
+  { side = "java", reason = "the load_lock = new Object() erases (D6 thread collapse): the single-threaded model needs no lock; the ordering it guarded is preserved by the explicit deferred-op state machine", java_node_ranges = [[6, 7]] },
+  { side = "rust", reason = "the folded <clinit> progress_percent = 0 store — class_init_b also realizes b's <clinit> (D6 singleton); the static seed has no node in the Java instance constructor and is crosswalked by the b.<clinit> body", rust_node_ranges = [{ target = 0, start = 6, end = 10 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_b", ast_sha256 = "c6b5a0a3b4f0dceaacfd181833f0586242fe5810c2c2a4a405cfd90fa19e29d4" },
@@ -4693,10 +4704,14 @@ java_ast_sha256 = "8299980da63f2411b6764254971d08af668d2d28ff4bf0fb488452d038293
 classification = "adapted"
 reason = "The d instance constructor: the bare Thread super() call and nothing else. The Rust's D6 thread collapse models the ticker as the explicit command queue driven by the host tick - no distinct constructor nodes exist; the shared fn:class_init_d (claimed whole by both d entries) is the singleton's one initialization site."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 1
 rust_node_counts = [32]
 operation = [
-  { semantic = "the Thread super() (erased by the D6 collapse; the shared fold)", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] },
+  { semantic = "the Thread super() -> the shared class_init_d entry (the D6 thread collapse's one initialization site)", java_nodes = [0], rust_nodes = ["0:0"] },
+]
+adaptation = [
+  { side = "rust", reason = "class_init_d's field seeds (thread_running/queue_aborted/idle = false, tick_count = 0) are the folded <clinit> stores, claimed node-for-node by the d.<clinit> crosswalk; the bare-super() instance constructor has no Java node for them (the D6 thread collapse models the ticker as an explicit host-tick queue)", rust_node_ranges = [{ target = 0, start = 1, end = 31 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/class_init.rs", item = "fn:class_init_d", ast_sha256 = "938ac5c485025b3594640fa1594cd9240dcd913b34d75e67d3dfc87e80a62f13" },
