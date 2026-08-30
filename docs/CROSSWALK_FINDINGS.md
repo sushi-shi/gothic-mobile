@@ -1363,3 +1363,44 @@ in `zsort_link`), not an arithmetic substitution — a corpus check found **zero
 ops where the Rust side substitutes `*`/`/` for a Java shift (which would break
 signed `>>`). These resolve on migration via the accessor pairing or a
 `shape_note`.
+
+## G-42 — activating a shop/container row panicked: the SAME NPC-only col-13 read, hoisted into a `let`, in `menu_action` — RESOLVED (2026-08-30)
+
+The chest fix (G-41) removed the eager `q[ai][13]` read from `build_dialogue_menu`,
+but the identical hoist survived in **two more sites** inside `menu_action`
+(`shell_menu.rs`):
+
+- **case 19** (shop/container ROW ACTIVATION, line ~2428) — the crash the user hit
+  in-game: `index out of bounds: the len is 11 but the index is 13`.
+- **case 22** (SELL / GIVE, line ~2318) — the same latent bug, one merchant
+  interaction away.
+
+Both carried the decompiler's hoist:
+
+```rust
+let tflags = entity_row(g, …)[3];
+let t13 = entity_row(g, …)[13];        // eager — panics on an 11-col container row
+if (tflags & 32) != 0 && (t13 & 2) == 0 { … }
+```
+
+Java's `&&` short-circuits and the bytecode loads `a.d[c.ai][13]` only AFTER the
+`(flags & 32) != 0` ifeq, so a container/loot row (11 columns, flag bit 32 clear)
+never reads col 13. Fixed by inlining the read back into the short-circuit — the
+same shape `build_dialogue_menu` already uses at line 582:
+
+```rust
+let tflags = entity_row(g, …)[3];
+if (tflags & 32) != 0 && (entity_row(g, …)[13] & 2) == 0 { … }
+```
+
+**Why the G-41 corpus audit reported CLEAN yet missed this (the real lesson):** that
+audit scanned for `arr[LITERAL]` reads *inside* a guard expression, but here the
+read is hoisted one line up into a `let t13 = …[13];` binding — the guard then
+reads the local `t13`, so a guard-expression scan sees no `[13]`. And `menu_action`
+is one of the coarse, not-yet-per-node-crosswalked bodies, so the schema-2 coverage
+tooth — which checks *every* node, `let`-hoisted array reads included, against the
+bytecode — had not run on it. The durable fix is the ongoing drive: complete the
+per-node crosswalk of `menu_action` (and every remaining coarse body) so a
+`let`-hoisted NPC-only read against a container row cannot pass unflagged. A
+guard-expression grep is not a substitute for per-node coverage. Regression test:
+`menu_action_on_a_container_never_indexes_the_npc_only_col_13`.

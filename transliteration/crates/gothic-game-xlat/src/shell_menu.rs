@@ -2315,8 +2315,13 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             let item = g.canvas.inventory[cat as usize][iref as usize].clone(); // c.a[HG.a][HG.c]
             let ai = g.canvas.interaction_target_id as usize; // c.ai
             let tflags = crate::world::entity_row(g, g.world.entities[ai])[3]; // a.d[c.ai][3]
-            let t13 = crate::world::entity_row(g, g.world.entities[ai])[13]; // a.d[c.ai][13]
-            if (tflags & 0x20) != 0 && (t13 & 2) == 0 {
+            // guard (G-42): Java's `&&` short-circuits — the bytecode loads a.d[c.ai][13]
+            // only AFTER `(flags & 0x20) != 0` succeeds, so an 11-column container/loot row
+            // (flag bit 0x20 clear) never reads col 13. The decompiler hoisted the read out
+            // of the branch; inline it into the short-circuit (same fix as line 582).
+            if (tflags & 0x20) != 0
+                && (crate::world::entity_row(g, g.world.entities[ai])[13] & 2) == 0
+            {
                 // Branch A — SELL to a merchant.
                 let l249 = crate::shell_localization::localized_text(g, 249);
                 let l252 = crate::shell_localization::localized_text(g, 252);
@@ -2425,8 +2430,13 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
                 }
             }
             let tflags = crate::world::entity_row(g, g.world.entities[ai])[3];
-            let t13 = crate::world::entity_row(g, g.world.entities[ai])[13];
-            if (tflags & 32) != 0 && (t13 & 2) == 0 {
+            // guard (G-42): Java's `&&` short-circuits — the bytecode loads a.d[c.ai][13]
+            // only AFTER `(flags & 32) != 0` succeeds, so an 11-column container/loot row
+            // (flag bit 32 clear) never reads col 13. The decompiler hoisted the read out of
+            // the branch; inline it into the short-circuit (same fix as line 582).
+            if (tflags & 32) != 0
+                && (crate::world::entity_row(g, g.world.entities[ai])[13] & 2) == 0
+            {
                 // The merchant BUY box.
                 let mut body = format!(
                     "{}
@@ -2912,6 +2922,49 @@ mod tests {
         assert!(
             !g.shell.screen_tabs_visible,
             "a container is not the trade screen"
+        );
+    }
+
+    #[test]
+    fn menu_action_on_a_container_never_indexes_the_npc_only_col_13() {
+        // G-42 regression: menu_action's case 22 (SELL/GIVE) and case 19 (shop/container ROW
+        // ACTIVATION) read the creature-only col 13 (`a.d[c.ai][13] & 2`) ONLY under the
+        // `(flags & 32) != 0` guard — Java's `&&` short-circuits, and the bytecode loads col
+        // 13 AFTER that ifeq. A CONTAINER/loot row is 11 columns and has no col 13; the port
+        // hoisted the read OUT of the short-circuit and PANICKED activating a shop row on a
+        // chest (shell_menu.rs:2428, "len is 11 but the index is 13"). Same class as the
+        // build_dialogue_menu G-41 fix above. This drives case 19 on an 11-column container:
+        // the `(flags & 32)` guard must short-circuit so col 13 is never touched.
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let clock = gothic_jvm::VirtualClock::new(0);
+
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        seed_layout_inputs(&mut g);
+        seed_main_table(&mut g, &[(219, "Buy"), (252, "Price"), (228, "Empty")]);
+
+        // The chest: an 11-column placement row with the container bit (4096) set and the
+        // creature bit (32) CLEAR — exactly the shape that used to panic on col 13.
+        let mut chest = vec![0i32; 11];
+        chest[3] = 4096;
+        g.canvas.placement_objects = vec![chest];
+        g.canvas.placement_exits = vec![vec![0i32; 11]];
+        g.world.entities = vec![crate::game::EntityRef {
+            src: crate::game::EntitySource::Object,
+            row: 0,
+        }];
+        g.canvas.interaction_target_id = 0;
+        g.shell.container_tab = 0;
+        g.shell.shop_row_b = 0;
+        // An EMPTY container: the head slot is -1, so no shop row resolves.
+        g.canvas.container_contents = vec![-1i32; 8];
+        g.shell.menus = vec![vec![0i16; 4 + 30 * 4]];
+
+        // Before the fix, line 2428 read q[ai][13] eagerly and panicked (len 11, index 13).
+        let outcome = catch_unwind(AssertUnwindSafe(|| menu_action(&mut g, 19, &clock)));
+        assert!(
+            outcome.is_ok(),
+            "menu_action on an 11-column container must not eagerly index the creature-only col 13"
         );
     }
 
