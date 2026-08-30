@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 221
+crosswalk_migrated_body_count = 222
 
 [policy]
 blanket_max_span = 48
@@ -8192,7 +8192,19 @@ reason = "the static point scratch a.u becomes locals via the value-returning en
 semantic_status = "crosswalked"
 java_node_count = 81
 rust_node_counts = [77]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 80]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "enter the body and bind the entity's packed column slice", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 8 }], literal_note = "host resolution: Rust binds `row = entity_row(g, er)` from the (Game, EntityRef) handle; Java's static addresses the `int[] entity` parameter directly, so it has no binding node." },
+  { semantic = "test the movable flag: (entity[3] & 0x8) == 0", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 9, end = 17 }] },
+  { semantic = "fixed rows: return the stored packed tile position (col 0)", java_node_ranges = [[11, 15]], rust_node_ranges = [{ target = 0, start = 18, end = 23 }] },
+  { semantic = "movable rows: project the reference point via entity_point", java_node_ranges = [[16, 20]], rust_node_ranges = [{ target = 0, start = 24, end = 29 }], literal_note = "D6 out-param->return: Java's void entity_point writes the static scratch_u passed as the second argument; Rust's entity_point(row) returns [i32;2] into the local p." },
+  { semantic = "axis-0 negative-tile floor: if u0 < 0, subtract one cell (4096) so the >>12 truncation floors toward -inf", java_node_ranges = [[21, 38]], rust_node_ranges = [{ target = 0, start = 40, end = 52 }], literal_note = "D6: scratch_u[0] is lifted to the scalar local u0, so its three array-index `0` literals have no Rust counterpart; the surviving `< 0` guard and `- 4096` cell width match." },
+  { semantic = "axis-1 negative-tile floor: if u1 < 0, subtract one cell (4096)", java_node_ranges = [[39, 56]], rust_node_ranges = [{ target = 0, start = 53, end = 65 }], literal_note = "D6: scratch_u[1] is lifted to the scalar local u1, so its three array-index `1` literals have no Rust counterpart; the surviving `< 0` guard and `- 4096` cell width match." },
+  { semantic = "pack the two >>12 tile coordinates into col-0's lo|hi word and return", java_node_ranges = [[57, 80]], rust_node_ranges = [{ target = 0, start = 66, end = 76 }], shape_note = "each argument carries the signed `>> 12` tile shift (realized as Rust `>>`); pack_lo_hi(lo, hi) realizes the `(short)a & 0xFFFF | ((short)b << 16) & 0xFFFF0000` packing, so the LEFT_SHIFT (<<16), the masks 65535/-65536, and the erased array-index literals live inside the helper." },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 30, end = 39 }], reason = "D6 representation lift: entity_point's returned [i32;2] has its two components hoisted into the mutable scalars u0/u1 that the negative-axis floor then adjusts in place; Java re-reads scratch_u[0]/scratch_u[1] from the static array directly, so it has no lift node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:combat_position", ast_sha256 = "6be839f292865f62049f32adb9cdfad1ec8e12463c1fbc08fbedd1502fe2b6b4" },
 ]
