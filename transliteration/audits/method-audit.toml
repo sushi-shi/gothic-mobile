@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 122
+crosswalk_migrated_body_count = 125
 
 [policy]
 blanket_max_span = 48
@@ -9443,9 +9443,19 @@ java_ast_sha256 = "55103002b72d0c0ea61f78d094c16b043a45c0301fa732bfd52fffa68c6c5
 classification = "adapted"
 reason = "the row resolves through the one Game owner as EntityRef (R4, the detach/replace dance for the borrow); the always-true disjunction and the UNCHECKED value are retail quirks kept verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 32
 rust_node_counts = [56]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "unloaded-slot guard: if model_slot_index(entity) == -1 return", java_node_ranges = [[1, 9]], rust_node_ranges = [{ target = 0, start = 9, end = 21 }] },
+  { semantic = "count = model_channel_a_count(entity) (Rust ih = model_h(g, row))", java_node_ranges = [[10, 15]], rust_node_ranges = [{ target = 0, start = 22, end = 29 }] },
+  { semantic = "range gate: channel >= 0 || channel < count", java_node_ranges = [[16, 24]], rust_node_ranges = [{ target = 0, start = 30, end = 40 }] },
+  { semantic = "model_channel_set(entity, channel, value) - the unchecked write", java_node_ranges = [[25, 31]], rust_nodes = ["0:41", "0:42", "0:43", "0:44", "0:52", "0:53", "0:54", "0:55"] },
+]
+adaptation = [
+  { side = "rust", reason = "R4 EntityRef: Java uses the int[] `entity` parameter directly; Rust resolves the row via `row = entity_row(g, er)` for the reads (nodes 1-8) and `entity_row_mut(g, er)` for the write (nodes 45-51) - the detach/replace borrow dance, no Java counterpart", rust_node_ranges = [{ target = 0, start = 1, end = 8 }, { target = 0, start = 45, end = 51 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:chan_a_set", ast_sha256 = "d325b102ecbadf289a57e278af5d869090655ed5b5b936805fa8a6fa7bede6ed" },
 ]
@@ -9461,9 +9471,21 @@ java_ast_sha256 = "6c4e358d8c5bf6449aaf0a0a61f4db604f807e611ebf99302bfc2da3fa713
 classification = "adapted"
 reason = "the row resolves through the one Game owner as EntityRef (R4); the fully-bounded channel/value gates and the a_count offset are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 55
 rust_node_counts = [91]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 54]], rust_node_ranges = [{ target = 0, start = 0, end = 90 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "unloaded-slot guard: if model_slot_index(entity) == -1 return", java_node_ranges = [[1, 9]], rust_node_ranges = [{ target = 0, start = 9, end = 21 }] },
+  { semantic = "count = model_channel_b_count(entity) (Rust ij = model_j(g, row))", java_node_ranges = [[10, 15]], rust_node_ranges = [{ target = 0, start = 22, end = 29 }] },
+  { semantic = "channel range guard: if channel < 0 || channel >= count return", java_node_ranges = [[16, 26]], rust_node_ranges = [{ target = 0, start = 30, end = 42 }] },
+  { semantic = "bound = model_channel_b_bound(entity, channel)", java_node_ranges = [[27, 33]], rust_node_ranges = [{ target = 0, start = 43, end = 52 }] },
+  { semantic = "value bound guard: if value < 0 || value >= bound return", java_node_ranges = [[34, 44]], rust_node_ranges = [{ target = 0, start = 53, end = 65 }] },
+  { semantic = "model_channel_set(entity, channel + model_channel_a_count(entity), value); Rust hoists off = i2.wrapping_add(model_h(..))", java_node_ranges = [[45, 54]], rust_nodes = ["0:66", "0:67", "0:68", "0:69", "0:70", "0:71", "0:72", "0:73", "0:74", "0:75", "0:76", "0:77", "0:78", "0:79", "0:87", "0:88", "0:89", "0:90"] },
+]
+adaptation = [
+  { side = "rust", reason = "R4 EntityRef: Java uses the int[] `entity` parameter directly; Rust resolves `row = entity_row(g, er)` for the reads (nodes 1-8) and `entity_row_mut(g, er)` for the write (nodes 80-86) - the detach/replace borrow dance, no Java counterpart", rust_node_ranges = [{ target = 0, start = 1, end = 8 }, { target = 0, start = 80, end = 86 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:chan_b_set", ast_sha256 = "34d62fda51915d25c53e66ba871c8b6618cdfc4df1396cab88d0f039e417aae0" },
 ]
@@ -9479,9 +9501,21 @@ java_ast_sha256 = "dd87cb115a1cad3a14402444d19c10dc9628afdc8c249d24f5ed75a976e3b
 classification = "adapted"
 reason = "the row resolves through the one Game owner as EntityRef (R4); the fully-bounded gates and the a_count + b_count offset are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 59
 rust_node_counts = [99]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 58]], rust_node_ranges = [{ target = 0, start = 0, end = 98 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "unloaded-slot guard: if model_slot_index(entity) == -1 return", java_node_ranges = [[1, 9]], rust_node_ranges = [{ target = 0, start = 9, end = 21 }] },
+  { semantic = "count = model_channel_c_count(entity) (Rust model_m93a)", java_node_ranges = [[10, 15]], rust_node_ranges = [{ target = 0, start = 22, end = 29 }] },
+  { semantic = "channel range guard: if channel < 0 || channel >= count return", java_node_ranges = [[16, 26]], rust_node_ranges = [{ target = 0, start = 30, end = 42 }] },
+  { semantic = "bound = model_channel_c_bound(entity, channel) (Rust model_m94a)", java_node_ranges = [[27, 33]], rust_node_ranges = [{ target = 0, start = 43, end = 52 }] },
+  { semantic = "value bound guard: if value < 0 || value >= bound return", java_node_ranges = [[34, 44]], rust_node_ranges = [{ target = 0, start = 53, end = 65 }] },
+  { semantic = "model_channel_set(entity, channel + a_count(entity) + b_count(entity), value); Rust hoists off = i2.wrapping_add(model_h).wrapping_add(model_j)", java_node_ranges = [[45, 58]], rust_nodes = ["0:66", "0:67", "0:68", "0:69", "0:70", "0:71", "0:72", "0:73", "0:74", "0:75", "0:76", "0:77", "0:78", "0:79", "0:80", "0:81", "0:82", "0:83", "0:84", "0:85", "0:86", "0:87", "0:95", "0:96", "0:97", "0:98"] },
+]
+adaptation = [
+  { side = "rust", reason = "R4 EntityRef: Java uses the int[] `entity` parameter directly; Rust resolves `row = entity_row(g, er)` for the reads (nodes 1-8) and `entity_row_mut(g, er)` for the write (nodes 88-94) - the detach/replace borrow dance, no Java counterpart", rust_node_ranges = [{ target = 0, start = 1, end = 8 }, { target = 0, start = 88, end = 94 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:chan_c_set", ast_sha256 = "62c1c46ff7ac977fceab2e0c34516c40a8c7f4dcfc25157e88993d7a1f2ba966" },
 ]
