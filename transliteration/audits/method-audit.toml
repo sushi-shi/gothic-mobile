@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 430
-semantic_reviewed_body_count = 430
+reviewed_body_count = 431
+semantic_reviewed_body_count = 431
 semantic_reviewed_helper_count = 1
 total_field_count = 415
 semantic_reviewed_field_count = 335
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 222
+crosswalk_migrated_body_count = 223
 
 [policy]
 blanket_max_span = 48
@@ -9654,6 +9654,67 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:compute_conversation_region", ast_sha256 = "a4e10bdf8de7c620131bc3635a4e050326266e522c038c6c484c479a7f057805" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II)[I"
+java_item = "pick_object_at_tile(int,int)"
+original_code_sha256 = "2156bf292e797d0aedd077d227bea4f762deba319738729818743ab8b1d6d2aa"
+java_ast_sha256 = "a36337ac1f8f5345a0af561d46d538386f95b9f3fd71844f266d59327b2debb7"
+classification = "adapted"
+reason = "Recovered from the bytecode and crosswalked node-for-node. The scan walks the entity spatial-grid list at the tile (`a.a[y][x]`), skips culled `0x100000` rows, and dispatches on the first pickable region flag: `0x80000` (descriptor row, kind 7), `0x100/0x40/0x80/0x2000/0x400/0x200` (def_r/e/p/h/u/c, kind 0), the `0x20` creature branch (a hostile non-passive non-hidden creature -> npc_defs, kind 1; else a stocked container -> npc_defs, kind 7), and the `0x1000` door branch (type-8 chest, type-4/5 lock/key). It stamps interaction_target_id/pick_object_kind/pick_object_style and returns the DEF row. Faithful representation (R4/R8): the Rust CSEs `a.d[idx]` into `row` (a clone, read-only) and `row[3]` into `flags`, hoists the creature def type / door byte-fields / slot counts into locals, renders `while(true)` as `loop`, the switch as a `match` (arm patterns are not syn nodes -> the case-label literals are a Java-only adaptation), and lifts the 0xFFFF0000 col-high mask to the named const MASK_HI (literal_note on each op that carries it). G-160: the creature-container (`0x20`) branch reads the entity's OWN col 17 (`a.d[idx][17] & 0xFFFF`) directly, NOT resolve_container_slot_base -- the resolver is only the chest-DOOR type-8 pick (G-21); the earlier G-43 change diverged and is reverted (docs/CROSSWALK_FINDINGS.md). The type-8 door's null-item resolver arg is the faithful latent crash the method already carries."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 703
+rust_node_counts = [978, 3]
+operation = [
+  { semantic = "reject an out-of-bounds tile (x<0 || x>=World.tile_grid_width || y<0 || y>=World.tile_grid_height) -> null", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 30 }] },
+  { semantic = "seed the scan cursor from the entity spatial-grid head at (y, x)", java_node_ranges = [[23, 31]], rust_node_ranges = [{ target = 0, start = 31, end = 45 }] },
+  { semantic = "the walk-the-list scan loop", java_nodes = [32, 35], rust_nodes = ["0:46", "0:47"] },
+  { semantic = "list exhausted (idx == -1) -> null", java_node_ranges = [[36, 43]], rust_node_ranges = [{ target = 0, start = 48, end = 57 }], literal_note = "Java's -1 int literal is syn's unary negation of literal 1" },
+  { semantic = "bind the entity row (CSE of World.entities[idx]; the Rust clones the read-only def row)", java_node_ranges = [[44, 51]], rust_node_ranges = [{ target = 0, start = 58, end = 73 }] },
+  { semantic = "bind the flag word row[3]", java_node_ranges = [[52, 57]], rust_node_ranges = [{ target = 0, start = 74, end = 78 }] },
+  { semantic = "skip culled rows (0x100000): advance to the next list entry", java_node_ranges = [[58, 78]], rust_node_ranges = [{ target = 0, start = 79, end = 101 }] },
+  { semantic = "a region marker (0x80000): stamp target/kind 7/style 1 and return the descriptor row", java_node_ranges = [[79, 103]], rust_node_ranges = [{ target = 0, start = 102, end = 138 }] },
+  { semantic = "an object region (0x100): kind 0/style 3, return def_r[row[4]]", java_node_ranges = [[104, 130]], rust_node_ranges = [{ target = 0, start = 139, end = 181 }] },
+  { semantic = "an exit-class region (0x40): kind 0/style 3, return def_e[row[4]]", java_node_ranges = [[131, 157]], rust_node_ranges = [{ target = 0, start = 182, end = 224 }] },
+  { semantic = "a def_p region (0x80): kind 0/style 3, return def_p[row[4]]", java_node_ranges = [[158, 184]], rust_node_ranges = [{ target = 0, start = 225, end = 267 }] },
+  { semantic = "a def_h region (0x2000): kind 0/style 3, return def_h[row[4]]", java_node_ranges = [[185, 211]], rust_node_ranges = [{ target = 0, start = 268, end = 310 }] },
+  { semantic = "a marker region (0x400): kind 0/style 3, return def_u[row[4]]", java_node_ranges = [[212, 238]], rust_node_ranges = [{ target = 0, start = 311, end = 353 }] },
+  { semantic = "a def_c region (0x200): kind 0/style 3, return def_c[row[4]]", java_node_ranges = [[239, 265]], rust_node_ranges = [{ target = 0, start = 354, end = 396 }] },
+  { semantic = "the creature gate (0x20)", java_node_ranges = [[266, 274]], rust_node_ranges = [{ target = 0, start = 397, end = 404 }] },
+  { semantic = "creature hostile-pick guard: a story-hostile def type ((row[2] & 0xFFFF0000) >> 16) that is not passive (row[13] & 2 == 0) and not hidden (row[3] & 0x10000 == 0); binds the shared MASK_HI const (0xFFFF0000)", java_node_ranges = [[275, 307]], rust_node_ranges = [{ target = 0, start = 405, end = 448 }, { target = 1, start = 0, end = 2 }], literal_note = "the 0xFFFF0000 col-high mask is syn's named const MASK_HI (a path, not a literal)" },
+  { semantic = "hostile pick: target/kind 1/style 2, return the creature's npc_defs row", java_node_ranges = [[308, 326]], rust_node_ranges = [{ target = 0, start = 449, end = 484 }] },
+  { semantic = "creature-container gate (row[13] & 2) reading the creature's OWN col 17 (G-160) for the c.Q hi count", java_node_ranges = [[327, 362]], rust_node_ranges = [{ target = 0, start = 485, end = 527 }], literal_note = "the 0xFFFF0000 col-high mask is syn's named const MASK_HI (a path, not a literal)" },
+  { semantic = "a stocked creature-container: target/kind 7/style 1, return the creature's npc_defs row", java_node_ranges = [[363, 386]], rust_node_ranges = [{ target = 0, start = 528, end = 568 }] },
+  { semantic = "the creature picked nothing: advance to the next list entry", java_node_ranges = [[387, 398]], rust_node_ranges = [{ target = 0, start = 569, end = 583 }] },
+  { semantic = "the door gate (0x1000): extract the door TYPE (low byte of col 8) and dispatch on it", java_node_ranges = [[399, 421]], rust_node_ranges = [{ target = 0, start = 584, end = 606 }] },
+  { semantic = "type-8 chest door: resolve the container slot base (G-21, a.a:(I[I)I with a null item)", java_node_ranges = [[422, 422], [424, 432]], rust_node_ranges = [{ target = 0, start = 607, end = 618 }] },
+  { semantic = "type-8: read the c.Q hi count for that slot", java_node_ranges = [[433, 446]], rust_node_ranges = [{ target = 0, start = 619, end = 639 }], literal_note = "the 0xFFFF0000 col-high mask is syn's named const MASK_HI (a path, not a literal)" },
+  { semantic = "type-8 empty slot -> next list entry", java_node_ranges = [[447, 464]], rust_node_ranges = [{ target = 0, start = 640, end = 660 }] },
+  { semantic = "type-8 stocked -> kind 7/style 1, target the door and return def_w[row[4]]", java_node_ranges = [[465, 482]], rust_node_ranges = [{ target = 0, start = 661, end = 695 }] },
+  { semantic = "type-4/5 lock door: the door mask bit index ((col8 >> 8) & 0xFF) and the area door mask (a.b())", java_node_ranges = [[483, 483], [485, 485], [487, 506]], rust_node_ranges = [{ target = 0, start = 696, end = 718 }] },
+  { semantic = "the door's own bit is set: a type-4 opens (kind 7/style 1); a type-5 with the bit set advances to the next entry", java_node_ranges = [[507, 543]], rust_node_ranges = [{ target = 0, start = 719, end = 764 }] },
+  { semantic = "the (bit+1) key bit is set: read the required key id (col8 byte 2) and the passage flag (col8 byte 3)", java_node_ranges = [[544, 582]], rust_node_ranges = [{ target = 0, start = 765, end = 809 }] },
+  { semantic = "default a keyed door to kind 6/style 0", java_node_ranges = [[583, 590]], rust_node_ranges = [{ target = 0, start = 810, end = 821 }] },
+  { semantic = "a passage door (col8 byte 3 > 0): kind 4/style 6", java_node_ranges = [[591, 604]], rust_node_ranges = [{ target = 0, start = 822, end = 839 }] },
+  { semantic = "a keyed door (col8 byte 2 > 0): scan inventory category 5 for the matching def_c key", java_node_ranges = [[605, 633]], rust_node_ranges = [{ target = 0, start = 840, end = 871 }] },
+  { semantic = "the required key is in the pack -> kind 5/style 5 and stop scanning; otherwise advance the pack index", java_node_ranges = [[634, 659]], rust_node_ranges = [{ target = 0, start = 872, end = 909 }], literal_note = "Java's postfix i10++ has no literal; syn's i10 += 1 carries the literal 1" },
+  { semantic = "neither door bit set -> a plain lock: kind 3/style 4", java_node_ranges = [[660, 668]], rust_node_ranges = [{ target = 0, start = 910, end = 923 }] },
+  { semantic = "the lock/door pick commits: target the door and return its def_w row", java_node_ranges = [[669, 678]], rust_node_ranges = [{ target = 0, start = 924, end = 946 }] },
+  { semantic = "an unhandled door type advances to the next list entry (switch default / match _ arm)", java_node_ranges = [[679, 691]], rust_node_ranges = [{ target = 0, start = 947, end = 963 }] },
+  { semantic = "no region flag matched: advance to the next list entry (the loop tail)", java_node_ranges = [[692, 702]], rust_node_ranges = [{ target = 0, start = 964, end = 977 }] },
+]
+adaptation = [
+  { side = "java", reason = "the `while (true)` scan-loop condition (a parenthesized boolean-true) has no counterpart in the Rust `loop {}`", java_nodes = [33, 34] },
+  { side = "java", reason = "the switch case-label constants (8, 4, 5); syn emits each match arm as a BLOCK_EXPR body without its pattern literal, so the labels carry no Rust node", java_nodes = [423, 484, 486] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:pick_object_at_tile", ast_sha256 = "878843dd67f4c6a3bf7a115e8f6856841e2ab32f5c5f6c4cd4748e0f6629dda4" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
 [[body]]
