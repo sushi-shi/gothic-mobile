@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 377
+crosswalk_migrated_body_count = 378
 
 [policy]
 blanket_max_span = 48
@@ -2616,9 +2616,25 @@ java_ast_sha256 = "07aed9f70d3b0804c6ad48d39912cd2c1f3e09a0551294a947648d55e6981
 classification = "adapted"
 reason = "The tile-cache scroll update (c.E), player-reachable as the world scrolls, reviewed against the bytecode: save the old cache origin, recompute cache_col_origin = camera_x / tile_cell_width and cache_row_origin = camera_y / tile_cell_height by FLOOR division (Java idiv truncates toward zero, the `< 0` decrement floors - the Rust java_div + wrapping_sub(1), R8), then either the full-redraw branch (cache_dirty_full: render the whole cache once via render_tiles_to_buffer(origin..origin+cols/rows) and clear the flag) or the incremental refresh: the column pass advances the old origin by cache_cols until it reaches the new one and repaints the exposed strip (both directions), sets old = new, then the symmetric row pass by cache_rows (which returns without re-storing, matching the bytecode's branch returns). The Rust's wrapping_add/wrapping_sub (R8) inflate its node count over the Java operators; render_tiles_to_buffer (c.c:(IIII)V) is the paint callee (its own pending body). tile_cell_width/height carry the world-group rename to tile_w/tile_h. Confirming crosswalk."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 197
 rust_node_counts = [314]
-operation = [{ semantic = "recompute the cache tile origin from the camera by floor division, then full-redraw or incrementally repaint the newly-exposed columns and rows", java_node_ranges = [[0, 196]], rust_node_ranges = [{ target = 0, start = 0, end = 313 }] }]
+operation = [
+  { semantic = "save the old cache origin (oldCol = cache_col_origin, oldRow = cache_row_origin)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 21, end = 30 }] },
+  { semantic = "the new column origin: camera_x / tile_width, floored for negatives, published to cache_col_origin", java_node_ranges = [[9, 27]], rust_node_ranges = [{ target = 0, start = 31, end = 56 }, { target = 0, start = 83, end = 89 }] },
+  { semantic = "the new row origin: camera_y / tile_height, floored for negatives, published to cache_row_origin", java_node_ranges = [[28, 46]], rust_node_ranges = [{ target = 0, start = 57, end = 82 }, { target = 0, start = 90, end = 96 }] },
+  { semantic = "full redraw: repaint the whole cache, clear the dirty flag, and return", java_node_ranges = [[47, 66]], rust_node_ranges = [{ target = 0, start = 97, end = 128 }] },
+  { semantic = "column scroll: the origin-changed guard and the right-scroll direction test", java_node_ranges = [[67, 78]], rust_node_ranges = [{ target = 0, start = 129, end = 142 }] },
+  { semantic = "column right-scroll: advance oldCol by cache_cols and repaint each exposed column", java_node_ranges = [[79, 105]], rust_node_ranges = [{ target = 0, start = 143, end = 182 }] },
+  { semantic = "column left-scroll: retreat oldCol by cache_cols and repaint each exposed column", java_node_ranges = [[106, 129]], rust_node_ranges = [{ target = 0, start = 183, end = 218 }] },
+  { semantic = "latch oldCol to the new origin", java_node_ranges = [[130, 133]], rust_node_ranges = [{ target = 0, start = 219, end = 223 }] },
+  { semantic = "row scroll: the origin-changed guard and the down-scroll direction test", java_node_ranges = [[134, 145]], rust_node_ranges = [{ target = 0, start = 224, end = 237 }] },
+  { semantic = "row down-scroll: advance oldRow by cache_rows and repaint each exposed row", java_node_ranges = [[146, 172]], rust_node_ranges = [{ target = 0, start = 238, end = 277 }] },
+  { semantic = "row up-scroll: retreat oldRow by cache_rows and repaint each exposed row", java_node_ranges = [[173, 196]], rust_node_ranges = [{ target = 0, start = 278, end = 313 }] },
+]
+adaptation = [
+  { side = "rust", reason = "tw = tile_w, th = tile_h, cols = cache_cols, rows = cache_rows hoisted into locals; Java reads World.tile_cell_width/height and cache_cols/cache_rows inline", rust_node_ranges = [{ target = 0, start = 1, end = 20 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:scroll_tile_cache", ast_sha256 = "0f50dea26808d92c0cfa634715dcce8afbe47b014ed1bc2e9c4a553bfc49a057" },
 ]
