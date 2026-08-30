@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 334
+crosswalk_migrated_body_count = 335
 
 [policy]
 blanket_max_span = 48
@@ -6225,10 +6225,50 @@ java_ast_sha256 = "0c05a28760ff8040603a9266bfeb74a47f6776c0541ad939fc3c51d43780b
 classification = "adapted"
 reason = "The menu-25 quest-list builder, crosswalked against the bytecode: the tab title (244 + (quest_tab - 1)), header sprite 126, tabs on; every quest's col-3 row cursor cleared while counting the tab's quests (col-0 low == the tab), the row table (re)sized to (3 + count) * 4; then the type-6 header row, the tab's MAIN quests (col-0 high == 1) before the side quests (high == 0) as type-109 rows (the quest's col-1 text id, sprite 28, action 37) each stamping its 1-based list position into col 3, and the two trailing 136 rows (types 3 and 2). The Rust mem::takes the menus row for the resize (the same one owner)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 405
 rust_node_counts = [465]
 operation = [
-  { semantic = "the title/header/tabs, the cursor clear + count, the resize, and the header/main/side/trailer row builds", java_node_ranges = [[0, 404]], rust_node_ranges = [{ target = 0, start = 0, end = 464 }] },
+  { semantic = "bind the working row buffer from the one menu owner (Rust mem::take moves menus[i2] out for the exclusive-borrow rebuild; written back at the tail)", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 85, end = 96 }] },
+  { semantic = "info_title = localized_text(244 + (quest_tab - 1)) (Rust wraps the result in Some and passes g to the shell helper)", java_node_ranges = [[8, 18]], rust_node_ranges = [{ target = 0, start = 6, end = 24 }] },
+  { semantic = "GameCanvas.screen_header_sprite = 126", java_node_ranges = [[19, 23]], rust_node_ranges = [{ target = 0, start = 25, end = 30 }] },
+  { semantic = "screen_tabs_visible = true", java_node_ranges = [[24, 27]], rust_node_ranges = [{ target = 0, start = 31, end = 36 }] },
+  { semantic = "int count = 3 (the three trailing frame rows)", java_node_ranges = [[28, 31]], rust_node_ranges = [{ target = 0, start = 37, end = 38 }] },
+  { semantic = "first quest_table pass: the for header i in 0..quest_table.length", java_node_ranges = [[32, 41]], rust_node_ranges = [{ target = 0, start = 39, end = 46 }] },
+  { semantic = "first pass body: quest_table[i][3] = -1 (clear every quest's row cursor)", java_node_ranges = [[45, 54]], rust_node_ranges = [{ target = 0, start = 47, end = 59 }] },
+  { semantic = "first pass guard: if (short)(quest_table[i][0] & 0xFFFF) == quest_tab then ++count", literal_note = "Java's ++count PREFIX_INCREMENT carries no literal; the Rust realizes it as i3 += 1, whose 1 has no Java node. 0xFFFF == 65535 by value.", java_node_ranges = [[55, 73]], rust_node_ranges = [{ target = 0, start = 60, end = 84 }] },
+  { semantic = "the resize guard: rows.length != count * 4", java_node_ranges = [[74, 81]], rust_node_ranges = [{ target = 0, start = 97, end = 107 }] },
+  { semantic = "the resize body: rows = new short[count * 4]", literal_note = "the count*4 size expression lives inside the Rust vec![0i16; i3.wrapping_mul(4).max(0) as usize] MACRO node, so this second count*4's literal 4 has no separate Rust LITERAL.", java_node_ranges = [[82, 90]], rust_node_ranges = [{ target = 0, start = 108, end = 113 }] },
+  { semantic = "rows[0] = -1", java_node_ranges = [[91, 96]], rust_node_ranges = [{ target = 0, start = 114, end = 120 }] },
+  { semantic = "rows[1] = -1", java_node_ranges = [[97, 102]], rust_node_ranges = [{ target = 0, start = 121, end = 127 }] },
+  { semantic = "rows[2] = 6 (the type-6 header row)", java_node_ranges = [[103, 108]], rust_node_ranges = [{ target = 0, start = 128, end = 133 }] },
+  { semantic = "rows[3] = 1", java_node_ranges = [[109, 114]], rust_node_ranges = [{ target = 0, start = 134, end = 139 }] },
+  { semantic = "int at = 0 + 4 (the row write cursor past the header row)", literal_note = "Java writes 0 + 4; the Rust folds it to the value 4usize, so the constant-folded `0 +` (and its literal 0) has no Rust node. Value-identical.", java_node_ranges = [[115, 120]], rust_node_ranges = [{ target = 0, start = 140, end = 141 }] },
+  { semantic = "int position = 1 (the 1-based list position)", java_node_ranges = [[121, 124]], rust_node_ranges = [{ target = 0, start = 142, end = 143 }] },
+  { semantic = "second (main-quest) pass: the for header i in 0..quest_table.length", java_node_ranges = [[125, 134]], rust_node_ranges = [{ target = 0, start = 144, end = 151 }] },
+  { semantic = "main-quest guard: (short)(quest_table[i][0] & 0xFFFF) == quest_tab && (short)((quest_table[i][0] & 0xFFFF0000) >> 16) == 1 (the col-0 high half selects main quests; the >>16 is realized as a signed i32 shift)", java_node_ranges = [[138, 170]], rust_node_ranges = [{ target = 0, start = 152, end = 197 }] },
+  { semantic = "main-quest row[0]: rows[at + 0] = (short) quest_table[i][1] (the quest's text id)", literal_note = "Java indexes rows[at + 0]; the Rust indexes rows[i5] (no + 0), so the `+ 0`'s literal 0 has no Rust node. The quest_table col index 1 matches.", java_node_ranges = [[171, 186]], rust_node_ranges = [{ target = 0, start = 198, end = 215 }] },
+  { semantic = "main-quest row cells: rows[at+1] = 28 (sprite), rows[at+2] = 109 (type), rows[at+3] = 37 (action)", java_node_ranges = [[187, 210]], rust_node_ranges = [{ target = 0, start = 216, end = 242 }] },
+  { semantic = "main-quest cursor advance: at += 4", java_node_ranges = [[211, 214]], rust_node_ranges = [{ target = 0, start = 243, end = 246 }] },
+  { semantic = "main-quest position stamp: quest_table[i][3] = position", java_node_ranges = [[215, 223]], rust_node_ranges = [{ target = 0, start = 247, end = 258 }] },
+  { semantic = "main-quest ++position", literal_note = "Java's ++position PREFIX_INCREMENT carries no literal; the Rust realizes it as i6 += 1, whose 1 has no Java node.", java_node_ranges = [[224, 226]], rust_node_ranges = [{ target = 0, start = 259, end = 262 }] },
+  { semantic = "third (side-quest) pass: the for header i in 0..quest_table.length", java_node_ranges = [[227, 236]], rust_node_ranges = [{ target = 0, start = 263, end = 270 }] },
+  { semantic = "side-quest guard: (short)(quest_table[i][0] & 0xFFFF) == quest_tab && (short)((quest_table[i][0] & 0xFFFF0000) >> 16) == 0 (the col-0 high half selects side quests; the >>16 is realized as a signed i32 shift)", java_node_ranges = [[240, 272]], rust_node_ranges = [{ target = 0, start = 271, end = 316 }] },
+  { semantic = "side-quest row[0]: rows[at + 0] = (short) quest_table[i][1]", literal_note = "Java indexes rows[at + 0]; the Rust indexes rows[i5] (no + 0), so the `+ 0`'s literal 0 has no Rust node. The quest_table col index 1 matches.", java_node_ranges = [[273, 288]], rust_node_ranges = [{ target = 0, start = 317, end = 334 }] },
+  { semantic = "side-quest row cells: rows[at+1] = 28, rows[at+2] = 109, rows[at+3] = 37", java_node_ranges = [[289, 312]], rust_node_ranges = [{ target = 0, start = 335, end = 361 }] },
+  { semantic = "side-quest cursor advance: at += 4", java_node_ranges = [[313, 316]], rust_node_ranges = [{ target = 0, start = 362, end = 365 }] },
+  { semantic = "side-quest position stamp: quest_table[i][3] = position", java_node_ranges = [[317, 325]], rust_node_ranges = [{ target = 0, start = 366, end = 377 }] },
+  { semantic = "side-quest ++position", literal_note = "Java's ++position PREFIX_INCREMENT carries no literal; the Rust realizes it as i6 += 1, whose 1 has no Java node.", java_node_ranges = [[326, 328]], rust_node_ranges = [{ target = 0, start = 378, end = 381 }] },
+  { semantic = "first trailer row: rows[at + 0] = 136", literal_note = "Java indexes rows[at + 0]; the Rust indexes rows[i5] (no + 0), so the `+ 0`'s literal 0 has no Rust node.", java_node_ranges = [[329, 336]], rust_node_ranges = [{ target = 0, start = 382, end = 388 }] },
+  { semantic = "first trailer row cells: rows[at+1] = 11, rows[at+2] = 3 (type 3), rows[at+3] = 1", java_node_ranges = [[337, 360]], rust_node_ranges = [{ target = 0, start = 389, end = 415 }] },
+  { semantic = "int tail = at + 4 (the second trailer row base)", java_node_ranges = [[361, 366]], rust_node_ranges = [{ target = 0, start = 416, end = 420 }] },
+  { semantic = "second trailer row: rows[tail + 0] = 136", literal_note = "Java indexes rows[tail + 0]; the Rust indexes rows[i9] (no + 0), so the `+ 0`'s literal 0 has no Rust node.", java_node_ranges = [[367, 374]], rust_node_ranges = [{ target = 0, start = 421, end = 427 }] },
+  { semantic = "second trailer row cells: rows[tail+1] = 6, rows[tail+2] = 2 (type 2), rows[tail+3] = 0", java_node_ranges = [[375, 398]], rust_node_ranges = [{ target = 0, start = 428, end = 454 }] },
+  { semantic = "write the built row buffer back into the menu owner: menus[menu_id] = rows", java_node_ranges = [[399, 404]], rust_node_ranges = [{ target = 0, start = 455, end = 464 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[42, 44], [135, 137], [237, 239]], reason = "the three `for` loops' ++i update steps — the Rust `for iN in 0..quest_table.len()` range iterators supply each increment implicitly, so the Java for-update nodes have no Rust counterpart." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 5 }], reason = "`let h = g.shell.quest_tab` hoists the quest_tab read into the CSE local h; every Java `quest_tab` comparand (the == quest_tab tests in all three passes and the title's quest_tab-1) pairs inline with the Rust `h` use, so only this hoist declaration is Rust-only." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_quest_menu", ast_sha256 = "143e05f194018305196266d7afe166e783c252c030ee1b5ef67460c9b249ba39" },
