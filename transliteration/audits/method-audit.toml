@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 127
+crosswalk_migrated_body_count = 130
 
 [policy]
 blanket_max_span = 48
@@ -987,9 +987,21 @@ java_ast_sha256 = "e20ad2d6c43f1e6273f3ee8e86efc637878d126fbacdcc427b20d647902fe
 classification = "adapted"
 reason = "Reviewed the once-only pause-clock store, the state 0/4 filter, the resume-id store sharing the assignment expression, the stop, and the state-3 store."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 67
 rust_node_counts = [87]
-operation = [{ semantic = "record the pause start once, stop every playing/pending channel remembering its id, mark them paused", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 86 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "record the pause start once: if (!audio_paused) { audio_pause_started_ms = currentTimeMillis(); audio_paused = true; }", java_node_ranges = [[1, 15]], rust_node_ranges = [{ target = 0, start = 1, end = 21 }] },
+  { semantic = "loop every sound channel (Java C-style for -> Rust range 0..sound_channel_count)", java_nodes = [16, 20, 23, 27], rust_node_ranges = [{ target = 0, start = 22, end = 31 }] },
+  { semantic = "the state 0/4 filter (Java reads sound_channel_state[i] twice: != 0 && != 4 continue; Rust hoists let st and tests st == 0 || st == 4)", java_node_ranges = [[31, 44]], rust_node_ranges = [{ target = 0, start = 32, end = 49 }] },
+  { semantic = "remember the channel's logical id: sound_resume_id[i] = id = sound_channels[i][0]", java_node_ranges = [[45, 56]], rust_node_ranges = [{ target = 0, start = 50, end = 70 }] },
+  { semantic = "stop the channel's sound: stop_sound(id)", java_node_ranges = [[57, 60]], rust_node_ranges = [{ target = 0, start = 71, end = 77 }] },
+  { semantic = "mark the channel paused: sound_channel_state[i] = 3", java_node_ranges = [[61, 66]], rust_node_ranges = [{ target = 0, start = 78, end = 86 }] },
+]
+adaptation = [
+  { side = "java", reason = "the index-loop counter (int i=0; ++i, the i<count compare) and the C-style `int id` forward declaration have no Rust node: the loop is a range iterator and Rust declares i3 at its assignment", java_node_ranges = [[17, 19], [21, 22], [24, 26], [28, 30]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:pause_all_sounds", ast_sha256 = "a77beb9059aea70be8f6b3c890a95f8c531aac5ff930fb24a23138b9cfbf9a0e" },
 ]
@@ -1004,9 +1016,22 @@ java_ast_sha256 = "ea772476798bea075ad631d843181887ad0384ba609ce7694e9378c37e131
 classification = "adapted"
 reason = "Reviewed the flag clear, the state-3 filter, the in-game elapsed-gap computation with the expiry>0 gate, and the request tail."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 69
 rust_node_counts = [89]
-operation = [{ semantic = "for each paused channel shift its armed expiry by the elapsed pause (in game) and re-request it", java_node_ranges = [[0, 68]], rust_node_ranges = [{ target = 0, start = 0, end = 88 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "clear the pause flag: audio_paused = false", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "loop every sound channel (Java C-style for -> Rust range 0..sound_channel_count)", java_nodes = [5, 9, 12, 16], rust_node_ranges = [{ target = 0, start = 7, end = 16 }] },
+  { semantic = "the state-3 filter (Java if (state != 3) continue; Rust if state == 3 { body })", java_node_ranges = [[17, 24]], rust_node_ranges = [{ target = 0, start = 17, end = 27 }] },
+  { semantic = "id = sound_resume_id[i]", java_node_ranges = [[25, 30]], rust_node_ranges = [{ target = 0, start = 28, end = 35 }] },
+  { semantic = "in-game elapsed gap: if (in_game) { long now = currentTimeMillis(); long gap = now - audio_pause_started_ms; } (Rust hoists now into gap = current_time_millis().wrapping_sub(pause_started))", java_node_ranges = [[31, 46]], rust_node_ranges = [{ target = 0, start = 36, end = 50 }] },
+  { semantic = "shift the armed expiry by the elapsed pause: if (sound_expiry_ms[i] > 0L) sound_expiry_ms[i] = sound_expiry_ms[i] + gap", java_node_ranges = [[47, 64]], rust_node_ranges = [{ target = 0, start = 51, end = 79 }] },
+  { semantic = "re-request the resumed sound: request_sound(id)", java_node_ranges = [[65, 68]], rust_node_ranges = [{ target = 0, start = 80, end = 88 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to a range iterator: Java's `int i = 0; i < sound_channel_count; ++i` counter/bound/increment (incl. init literal 0) has no Rust counterpart under `for i2 in 0..count`", java_node_ranges = [[6, 8], [10, 11], [13, 15]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:resume_all_sounds", ast_sha256 = "451a079445712bd794ca0f34eb122af9286dc4177103197c79b0097c16695d20" },
 ]
@@ -1038,9 +1063,23 @@ java_ast_sha256 = "5e60a15edb360b4889a70d28d49ed4a1ccb421c3cfb263a708e31bea9165c
 classification = "adapted"
 reason = "Reviewed both scans and the -1 default; the allocation scan takes precedence."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 67
 rust_node_counts = [71]
-operation = [{ semantic = "the channel allocated to the id, else the bank row with that logical id, else -1", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 70 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "found = -1", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 6, end = 8 }] },
+  { semantic = "the allocation scan: for i in 0..sound_channel_count (Java C-style -> Rust range over the hoisted count u)", java_nodes = [5, 9, 12, 16], rust_node_ranges = [{ target = 0, start = 9, end = 14 }] },
+  { semantic = "the allocation match: Java if (sound_channels[i][0] != id) continue -> Rust if sound_channels[i4][0] == id { found = i; break }", java_node_ranges = [[17, 31]], rust_node_ranges = [{ target = 0, start = 15, end = 36 }] },
+  { semantic = "if not found in the allocation table (found == -1)", java_node_ranges = [[32, 37]], rust_node_ranges = [{ target = 0, start = 37, end = 43 }] },
+  { semantic = "the bank scan: for i in 0..sound_channel_count", java_nodes = [38, 42, 45, 49], rust_node_ranges = [{ target = 0, start = 44, end = 49 }] },
+  { semantic = "the bank match: Java if (sound_bank[i][0] != id) continue -> Rust if bank(g,i5)[0] == id { found = i; break }", java_node_ranges = [[50, 64]], rust_node_ranges = [{ target = 0, start = 50, end = 68 }] },
+  { semantic = "return found", java_node_ranges = [[65, 66]], rust_node_ranges = [{ target = 0, start = 69, end = 70 }] },
+]
+adaptation = [
+  { side = "rust", reason = "sound_channel_count is hoisted once into local `u` (Java re-reads the static in each of the two loop bounds)", rust_node_ranges = [{ target = 0, start = 1, end = 5 }] },
+  { side = "java", reason = "both index-loops lowered to range iterators: the two `int i=0; ++i` counters and their `i<count` compares have no Rust node under `for iN in 0..u`", java_node_ranges = [[6, 8], [10, 11], [13, 15], [39, 41], [43, 44], [46, 48]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:channel_for_sound", ast_sha256 = "c76b23a49e1025b5218ff3ace2735d709d4c969d37596cb477c6cdba0f7b49f5" },
 ]
