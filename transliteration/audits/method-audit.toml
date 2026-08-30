@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 341
+crosswalk_migrated_body_count = 342
 
 [policy]
 blanket_max_span = 48
@@ -8913,9 +8913,21 @@ java_ast_sha256 = "ee7bd78bdf7f87f0625d148b60a1f4965dfe551e5ae8d3bf36aa2be14cbd6
 classification = "adapted"
 reason = "the clamped (i5|1)-shaped neighbourhood count - the odd shape scans the full box, the even the plus; out-of-range probes fold to the border cell. Full-range 1:1; the rust w/h hoists render the inline length reads."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 161
 rust_node_counts = [196]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 160]], rust_node_ranges = [{ target = 0, start = 0, end = 195 }] }]
+operation = [
+  { semantic = "the search box's top edge y-(shape>>1)-1; `cells`/`h`/`w` cache gen_cells and its dims", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 32 }], literal_note = "the cells/h/w hoists of gen_cells and its dims add a [0] index literal; the shape>>1 is realized by ishr (arithmetic shift, not a divide)." },
+  { semantic = "the search box's right edge x+(shape>>1)+1", java_node_ranges = [[12, 22]], rust_node_ranges = [{ target = 0, start = 33, end = 44 }] },
+  { semantic = "the search box's bottom edge y+(shape>>1)+1", java_node_ranges = [[23, 33]], rust_node_ranges = [{ target = 0, start = 45, end = 56 }] },
+  { semantic = "zero the count and seed the column cursor px = x-(shape>>1)-1", java_node_ranges = [[34, 49]], rust_node_ranges = [{ target = 0, start = 57, end = 70 }] },
+  { semantic = "the column/row loops over the search box", java_node_ranges = [[50, 68]], rust_node_ranges = [{ target = 0, start = 71, end = 87 }] },
+  { semantic = "this cell (cx,cy); a plus-shape (shape&1) or an on-axis cell qualifies", java_node_ranges = [[69, 93]], rust_node_ranges = [{ target = 0, start = 88, end = 114 }] },
+  { semantic = "clamp cx to the grid width [0, w)", java_node_ranges = [[94, 121]], rust_node_ranges = [{ target = 0, start = 115, end = 138 }], literal_note = "Java reads gen_cells[0].length twice (index 0) for the width; Rust uses the hoisted `w`." },
+  { semantic = "clamp cy to the grid height [0, h)", java_node_ranges = [[122, 145]], rust_node_ranges = [{ target = 0, start = 139, end = 162 }] },
+  { semantic = "count this cell when it matches the target value", java_node_ranges = [[146, 158]], rust_node_ranges = [{ target = 0, start = 163, end = 185 }], literal_note = "Java's ++count is a prefix increment; Rust's i9 += 1 carries the literal 1." },
+  { semantic = "return the neighbour count; the Rust while-loops carry the px/py cursor steps", java_node_ranges = [[159, 160]], rust_node_ranges = [{ target = 0, start = 186, end = 195 }], literal_note = "the Rust i11 += 1 / i10 += 1 cursor increments are the Java for-loop ++py/++px (folded into the loop headers), so their literal 1s have no paired Java literal." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:count_neighbors", ast_sha256 = "211446bb06a88c35ebf4174112337d0a279eb7b9d366626cb5842cb94bc822fa" },
 ]
