@@ -1069,7 +1069,7 @@ fn combat_roll(g: &mut Game, row: &mut [i32], i2: i32, i3: i32, i4: i32, i5: usi
 /// `player_state[18]` floored at 5; the def-flag bit picks the pool index `i4`
 /// (0/1/2 for the `def_e`/`def_p`/`def_h`-linked categories). A `HG.b(0, 100)`
 /// roll chooses one slot, the other, or both (chaining the residual budget).
-fn roll_placement_loot(g: &mut Game, row: &mut [i32]) {
+pub(crate) fn roll_placement_loot(g: &mut Game, row: &mut [i32]) {
     let seed = g.canvas.player_state[18];
     let budget = if seed < 5 { 5 } else { seed };
     let pool = if (row[3] & 64) != 0 {
@@ -6222,6 +6222,8 @@ mod tests {
         let mut npc = vec![0i32; 32];
         npc[4] = 1 << 12; // fixed-point x -> tile 1
         npc[5] = 2 << 12; // fixed-point y -> tile 2
+        npc[14] = -1; // unarmed: no main-hand weapon (c.e's armed-weapon read skips)
+        npc[15] = -1; // unarmed: no off-hand weapon
         g.canvas.npc_entities = vec![npc];
         // A backing 30-col creature-def row (col 11 = 0) so the finish_build_level NPC
         // init (`c.e`) resolves `npc_defs[col11][29]` and the descriptor, as a real build

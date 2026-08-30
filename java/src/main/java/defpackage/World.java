@@ -3537,6 +3537,83 @@ public final class World {
     }
 
     /**
+     * {@code a.a:(IIZI)Z} — {@code roll_worn_item}: roll creature {@code who} a random
+     * eligible {@code def_e} weapon of class {@code weaponClass} (col 15) into the free
+     * {@code placement_category_0} instance row {@code slot}. First counts the wieldable
+     * candidates (col-3 bit 1 clear, and — for the two level-gated kinds, {@code def_e}
+     * col-10 low short 0/1 — the creature's def col 7/8 meets the weapon's required level
+     * = the col-10 high short); if any exist, picks the {@code HG.b(1, count)}-th and
+     * stamps the instance row (col 4 = the def_e index, cols 6/7 = -1, col 8 = the
+     * weapon's col 10), rolling the socketed runes ({@link #roll_placement_loot}) when
+     * {@code rollRunes}. Returns whether any eligible weapon existed. Run by the equipment
+     * roll {@code a.b(i)} for each empty weapon hand whose def carries a random-weapon
+     * spec (col 23/24).
+     */
+    public static boolean roll_worn_item(int who, int weaponClass, boolean rollRunes, int slot) {
+        if (weaponClass < 0) {
+            return false;
+        }
+        int count = 0;
+        for (int i = 0; i < GameCanvas.def_e.length; ++i) {
+            int eligible = 0;
+            if ((GameCanvas.def_e[i][3] & 1) != 0) {
+                eligible = 0;
+            } else if ((short) (GameCanvas.def_e[i][10] & 0xFFFF) == 0) {
+                eligible =
+                        GameCanvas.npc_defs[GameCanvas.npc_entities[who][11]][7]
+                                        >= (short) ((GameCanvas.def_e[i][10] & 0xFFFF0000) >> 16)
+                                ? 1
+                                : 0;
+            } else if ((short) (GameCanvas.def_e[i][10] & 0xFFFF) == 1) {
+                eligible =
+                        GameCanvas.npc_defs[GameCanvas.npc_entities[who][11]][8]
+                                        >= (short) ((GameCanvas.def_e[i][10] & 0xFFFF0000) >> 16)
+                                ? 1
+                                : 0;
+            }
+            if (GameCanvas.def_e[i][15] == weaponClass && eligible != 0) {
+                ++count;
+            }
+        }
+        if (count <= 0) {
+            return false;
+        }
+        int pick = GameShell.random_in_range(1, count);
+        count = 1;
+        for (int i = 0; i < GameCanvas.def_e.length; ++i) {
+            int eligible = 0;
+            if ((GameCanvas.def_e[i][3] & 1) != 0) {
+                eligible = 0;
+            } else if ((short) (GameCanvas.def_e[i][10] & 0xFFFF) == 0) {
+                eligible =
+                        GameCanvas.npc_defs[GameCanvas.npc_entities[who][11]][7]
+                                        >= (short) ((GameCanvas.def_e[i][10] & 0xFFFF0000) >> 16)
+                                ? 1
+                                : 0;
+            } else if ((short) (GameCanvas.def_e[i][10] & 0xFFFF) == 1) {
+                eligible =
+                        GameCanvas.npc_defs[GameCanvas.npc_entities[who][11]][8]
+                                        >= (short) ((GameCanvas.def_e[i][10] & 0xFFFF0000) >> 16)
+                                ? 1
+                                : 0;
+            }
+            if (GameCanvas.def_e[i][15] == weaponClass && eligible != 0) {
+                if (count == pick) {
+                    GameCanvas.placement_category_0[slot][4] = i;
+                    GameCanvas.placement_category_0[slot][6] = -1;
+                    GameCanvas.placement_category_0[slot][7] = -1;
+                    GameCanvas.placement_category_0[slot][8] = GameCanvas.def_e[i][10];
+                    if (rollRunes) {
+                        roll_placement_loot(GameCanvas.placement_category_0[slot]);
+                    }
+                }
+                ++count;
+            }
+        }
+        return true;
+    }
+
+    /**
      * {@code a.o:()V} — {@code build_entity_table}: assemble the master entity
      * table {@code entities} — the player record first (col 2 = 0, link cleared,
      * flags 0x10|4|8 rebuilt), then every placement/level table's rows aliased in
