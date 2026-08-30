@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 411
+crosswalk_migrated_body_count = 412
 
 [policy]
 blanket_max_span = 48
@@ -10785,9 +10785,26 @@ java_ast_sha256 = "8704940aff291603de9652d84ac8a872a6b76fafbca056b10f1f8fdafb353
 classification = "adapted"
 reason = "the party spawn, crosswalked whole: the empty-defs early-out (q = new int[0][0] -> the empty Vec, A-1), the per-kind scatter sizing (writing the sizes back), the q alloc, and the per-creature row fill (the def pick over the candidate count, the packed tile -> the <<12+2048 pixel pair, the HP pair from def col 6, the -1 sentinels, the creature_init (m84c) loot roll - hoisted past the row borrow, same order) + the four capacity bumps and tally_c. The z2 crossing flag is accepted-and-unused exactly as retail (the _z2 underscore)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 325
 rust_node_counts = [435]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 324]], rust_node_ranges = [{ target = 0, start = 0, end = 434 }] }]
+operation = [
+  { semantic = "party_kind_count==0 -> gen_scatter=new int[0][2], return; else the hoisted hi=0xFFFF0000 mask local + gen_scatter_cursor=0", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }], literal_note = "the empty gen_scatter array is a Rust Vec::new() (the [0][2] dims do not surface as literals) and the Rust hoists the high-short mask into the hi=0xFFFF0000 local here, used in place of the inline -65536 in the row-5/row-12 packs below" },
+  { semantic = "the scatter-count FOR: party_group_sizes[kind] = scatter_walkable(party_group_sizes[kind]); gen_scatter_cursor += party_group_sizes[kind]", java_node_ranges = [[22, 49]], rust_node_ranges = [{ target = 0, start = 27, end = 68 }] },
+  { semantic = "gen_pick_scratch = new int[gen_scatter_cursor][32]; gen_scatter_cursor = 0", java_node_ranges = [[50, 61]], rust_node_ranges = [{ target = 0, start = 69, end = 86 }], literal_note = "the 32 second dimension lives inside the Rust vec![vec![0;32]; d] macro text, so it does not surface as a paired LITERAL node" },
+  { semantic = "the per-kind and per-creature FOR headers + def = party_candidates[kind][random_below(party_candidate_counts[kind])]", java_node_ranges = [[62, 100]], rust_node_ranges = [{ target = 0, start = 87, end = 122 }] },
+  { semantic = "slot = gen_scatter_cursor; tile = gen_pick_scratch[gen_scatter_cursor++]", java_node_ranges = [[101, 111]], rust_node_ranges = [{ target = 0, start = 123, end = 162 }], literal_note = "the postfix ++ on gen_scatter_cursor is spelled as an explicit +1 (wrapping_add) on the Rust side" },
+  { semantic = "the hoisted hp=def_table[def][6] local; row = the creature slot row", java_node_ranges = [[112, 119]], rust_node_ranges = [{ target = 0, start = 163, end = 185 }], literal_note = "the Rust hoists def_table[def][6] into the hp local (its 6 appears here; the Java reads def[6] inline twice in the row-12 pack below)" },
+  { semantic = "row[0]=tile, row[1]=-1, row[2]=-1, row[3]=0", java_node_ranges = [[120, 143]], rust_node_ranges = [{ target = 0, start = 186, end = 212 }] },
+  { semantic = "row[4] = 2048 + ((short)(tile & 0xFFFF) << 12) (the tile lo-short x)", java_node_ranges = [[144, 159]], rust_node_ranges = [{ target = 0, start = 213, end = 232 }] },
+  { semantic = "row[5] = 2048 + ((short)((tile & -65536) >> 16) << 12) (the tile hi-short y)", java_node_ranges = [[160, 178]], rust_node_ranges = [{ target = 0, start = 233, end = 256 }], literal_note = "the -65536 high-short mask is the hoisted hi local on the Rust side (a path, not an inline literal)" },
+  { semantic = "row[6..10]=0, row[11]=def", java_node_ranges = [[179, 214]], rust_node_ranges = [{ target = 0, start = 257, end = 294 }] },
+  { semantic = "row[12] = (short)(def_table[def][6] & 0xFFFF) | ((short)(def_table[def][6] >> 16) << 16 & -65536) (the packed def col-6)", java_node_ranges = [[215, 242]], rust_node_ranges = [{ target = 0, start = 295, end = 322 }], literal_note = "the def_table[def][6] reads are the hoisted hp local and the -65536 high-short mask is the hoisted hi local on the Rust side (paths, not inline literals)" },
+  { semantic = "row[13]=0, row[14]=-1, row[15]=-1, row[17]=-1, row[18]=-1", java_node_ranges = [[243, 272]], rust_node_ranges = [{ target = 0, start = 323, end = 357 }] },
+  { semantic = "row[20]=-1, row[21]=-1, row[22]=-1, row[24]=-1", java_node_ranges = [[273, 296]], rust_node_ranges = [{ target = 0, start = 358, end = 384 }] },
+  { semantic = "row[19] = creature_init(slot)", java_node_ranges = [[297, 305]], rust_node_ranges = [{ target = 0, start = 385, end = 402 }] },
+  { semantic = "gen_cap_cat0+=2, gen_cap_cat1+=2, gen_cap_objects+=4, gen_cap_cat2+=2, ++tally_c", java_node_ranges = [[306, 324]], rust_node_ranges = [{ target = 0, start = 403, end = 434 }], literal_note = "the ++tally_c postfix increment is spelled as an explicit +1 on the Rust side" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:spawn_wilderness_creatures", ast_sha256 = "1eb284f92828d3fe7aa674fec8ce91af5e67cc172ec6cccb018c957a2ac1f62f" },
 ]
