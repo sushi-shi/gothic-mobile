@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 413
+crosswalk_migrated_body_count = 414
 
 [policy]
 blanket_max_span = 48
@@ -5409,10 +5409,17 @@ java_ast_sha256 = "57c8507ee8ef450e04518e30de5b9e6727a546e4e8bc09c55eed7ff7f6520
 classification = "adapted"
 reason = "The A* parent pack, crosswalked against the bytecode: (px & 0x7F) | (py & 0x7F) << 7 into S[+2] bits 0-13 (&= 0xFFFFC000; |= packed & 0x3FFF). The Rust FOLDS this body into the tail of fn:write_node (its only caller) - this entry claims that shared tail from the helper's side; the (127,127) pack of the root's (-1,-1) parent decodes to the 0x7F007F back-trace terminator."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 66
 rust_node_counts = [223, 3]
 operation = [
-  { semantic = "the pack + the b2 masked store (the fold: the Rust nodes are fn:write_node's tail; MASK_HI listed for the shared fn)", java_node_ranges = [[0, 65]], rust_node_ranges = [{ target = 0, start = 183, end = 222 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "the S[+2] parent slot index c1 = base + 2 -> the Rust b2 = b0 + 2 (the +2 word offset onto the shared row base)", java_node_ranges = [[28, 33]], rust_node_ranges = [{ target = 0, start = 183, end = 187 }] },
+  { semantic = "clear bits 0-13: tile_render[c1] &= -16384 (0xFFFFC000) -> tile_render[b2] &= -16384", java_node_ranges = [[34, 45]], rust_node_ranges = [{ target = 0, start = 188, end = 197 }] },
+  { semantic = "pack + store bits 0-13: packed = (px&127) | ((py&127)<<7); tile_render[c2] |= packed & 16383 (0x3FFF) -> the Rust computes packed inline in tile_render[b2] |= ((px&127)|((py&127)<<7)) & 16383", java_nodes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65], rust_node_ranges = [{ target = 0, start = 198, end = 222 }] },
+]
+adaptation = [
+  { side = "java", reason = "the method block, the row-base local base = y*tile_grid_width*2*3 + x*3 (the Rust's b0, computed in write_node's main body and reused here as b0 in b0+2, so it lies outside this folded [183,222] restriction), and the redundant c2 = base+2 index recompute (the Rust reuses b2)", java_node_ranges = [[0, 0], [14, 27], [46, 51]] },
+  { side = "rust", reason = "the shared const:MASK_HI (0xFFFF0000) is in this body's target list for the write_node fold but the parent bit-pack uses the inline -16384/16383 masks, not MASK_HI, so its 3 const nodes have no Java counterpart here", rust_node_ranges = [{ target = 1, start = 0, end = 2 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:write_node", ast_sha256 = "577cec166c8a4a24b53a1dc64ccf657f4a59118733caf5fae948f329c16fd602", selection_reason = "the a.a:(IIII)V parent pack is FOLDED into its only caller fn:write_node - this entry claims just the inlined b2 tail (nodes 183-222); the write_node entry claims the full fn", semantic_nodes = [183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222] },
