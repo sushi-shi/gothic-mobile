@@ -19,21 +19,25 @@
 # bytecode / named Java. The def_e/def_p/def_r/def_c/def_w/def_h/def_u[row[4]]
 # weapon/creature-def family is now SILENCED here (not left reported): the D29
 # equipment-roll worn-gear materialization is ported (`npc.rs::equipment_roll`),
-# so the confirmed live def_e[-1] crash is fixed, and the only remaining -1 path
-# — the loot/item-linking that would read def_e[row[4]==-1] — is the OPEN G-162
-# collapse the port keeps a no-op (count 0), so it never reaches those reads live.
-# Those entries carry a `faithful ...; G-162` reason so re-un-collapsing G-162
-# without first materializing the instance tables re-surfaces them.
+# so the confirmed live def_e[-1] crash is fixed.
 #
-# EXACTLY ONE genuinely-reachable faithful-latent landmine is deliberately LEFT
-# OUT of this list and stays UN-SILENCED: `container_contents[(row[17] & 0xFFFF)
-# as i16 as usize]` at world.rs:2035 (pick_object_at_tile's creature-container
-# read, G-43/G-160/G-161/G-162). G-160 established this read is byte-faithful and
-# the -1 comes from an upstream-inconsistent creature-container (col13 & 2 set,
-# own col 17 left -1 by the world build); G-161 makes in-session corpse deaths
-# reserve a real slot, but a level-inconsistent container is a faithful latent
-# crash to be fixed in `build_level` (populate col 17), NOT by guarding the read
-# (the G-43 mistake). It is left listed so the one real -1 landmine stays visible.
+# G-162 CLOSED (round 5): spawn_death_loot's col 14/15/16 worn-gear item-linking is
+# now ported (world.rs), so a dead creature's corpse links its materialized cat0/cat1
+# gear into container_contents. The former ONE deliberately-un-silenced landmine —
+# `container_contents[(row[17] & 0xFFFF) as i16 as usize]` at world.rs:2035
+# (pick_object_at_tile's creature-container read, G-43/G-160/G-161/G-162) — is NOW
+# SILENCED, not by guarding it (the G-43 mistake), but because the -1 is provably
+# unreachable: the read fires only under `row[13] & 2` (passive), and col13 bit 2 is
+# set EXCLUSIVELY by handle_entity_death (npc.rs:506 = GameCanvas.java:7389), which
+# calls spawn_death_loot to stamp col17 to the reserved slot. The world build/load
+# never sets bit 2 (the entity seed sets col13 = 0 and only ORs non-2 bits), so
+# `row[13] & 2` implies col17 >= 0. The feared "level-inconsistent container" (a
+# col13&2 row with col17 = -1 from the build) cannot occur. All flagged spawn_death_loot
+# sites (the container-slot writes + the col 14/15/16 def_e/def_p/entities reads) are
+# silenced with `faithful (G-162 ...)` reasons; re-collapsing G-162 re-surfaces them.
+#
+# There is now NO deliberately-un-silenced landmine — the index-safety scan is 0
+# un-silenced. Re-opening G-162 (or altering the col13-bit-2 invariant) must re-triage.
 
 # --- guarded: a nearby guard the local scanner missed -----------------------
 
@@ -787,45 +791,158 @@ line = 5208
 expr = "npc_defs[d]"
 reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
 
+# spawn_death_loot (world.rs, c.a:(I)V) — the seed/tail container-slot writes and the
+# G-162-ported col 14/15/16 worn-gear item-linking. `slot = g.world.tally_c` is the
+# G-161 corpse-slot reservation (regression-tested:
+# death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic); container_contents
+# is sized to the placement tally and tally_c walks 0..len, never -1.
 [[allow]]
 file = "transliteration/crates/gothic-game-xlat/src/world.rs"
-line = 5307
+line = 5315
 expr = "container_contents[slot as usize]"
-reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
 
 [[allow]]
 file = "transliteration/crates/gothic-game-xlat/src/world.rs"
-line = 5308
+line = 5316
 expr = "container_contents[slot as usize]"
-reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
 
 [[allow]]
 file = "transliteration/crates/gothic-game-xlat/src/world.rs"
-line = 5309
+line = 5317
 expr = "container_contents[slot as usize]"
-reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
-
-[[allow]]
-file = "transliteration/crates/gothic-game-xlat/src/world.rs"
-line = 5310
-expr = "container_contents[slot as usize]"
-reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
 
 [[allow]]
 file = "transliteration/crates/gothic-game-xlat/src/world.rs"
 line = 5318
 expr = "container_contents[slot as usize]"
-reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+# col 14 — the first weapon hand (category-0 pick, def_e affix gate).
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5327
+expr = "def_e[g . canvas . placement_category_0 [equip0 as usize] [4] as usize]"
+reason = "faithful (G-162 closure): equip0 = npc_entities[index][14] is >= 0 (guarded) only when D29 equipment_roll (npc.rs) materialized a live placement_category_0 instance whose col 4 is a real def_e id; a voided slot is left -1 and skipped by the guard. col 4 is never the -1 sentinel here. Do NOT guard (the G-43 mistake)."
 
 [[allow]]
 file = "transliteration/crates/gothic-game-xlat/src/world.rs"
-line = 5319
+line = 5332
 expr = "container_contents[slot as usize]"
-reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
 
 [[allow]]
 file = "transliteration/crates/gothic-game-xlat/src/world.rs"
-line = 5614
+line = 5333
+expr = "entities[def0 as usize]"
+reason = "faithful (G-162 closure): def0 = (short)(placement_category_0[equip0][2] & 0xFFFF) is the instance row's running index into a.d (World.entities), stamped by build_entity_table for EVERY cat0 row (col 2 = pack_lo_hi(run, row)); apply_placement_category_def preserves col 2. A valid >= 1 index, never the -1 sentinel."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5336
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5337
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+# col 15 — the second weapon hand (category-0 pick, def_e affix gate).
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5345
+expr = "def_e[g . canvas . placement_category_0 [equip1 as usize] [4] as usize]"
+reason = "faithful (G-162 closure): equip1 = npc_entities[index][15] is >= 0 (guarded) only when D29 equipment_roll materialized a live placement_category_0 instance whose col 4 is a real def_e id; a voided slot is -1 and skipped. Never the -1 sentinel here. Do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5350
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5351
+expr = "entities[def1 as usize]"
+reason = "faithful (G-162 closure): def1 = (short)(placement_category_0[equip1][2] & 0xFFFF) is the instance row's running index into a.d (World.entities), stamped by build_entity_table for every cat0 row; apply_placement_category_def preserves col 2. A valid >= 1 index, never -1."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5354
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5355
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+# col 16 — the secondary/armor slot (category-1 pick, def_p affix gate).
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5363
+expr = "def_p[g . canvas . placement_category_1 [equip2 as usize] [4] as usize]"
+reason = "faithful (G-162 closure): equip2 = npc_entities[index][16] is >= 0 (guarded) only when D29 equipment_roll materialized a live placement_category_1 instance whose col 4 is a real def_p id; a voided slot is -1 and skipped. Never the -1 sentinel here. Do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5368
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5369
+expr = "entities[def2 as usize]"
+reason = "faithful (G-162 closure): def2 = (short)(placement_category_1[equip2][2] & 0xFFFF) is the instance row's running index into a.d (World.entities), stamped by build_entity_table for every cat1 row; apply_placement_category_def preserves col 2. A valid >= 1 index, never -1."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5372
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5373
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+# spawn_death_loot tail — stamp the corpse col-17 slot pointer + the item count.
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5388
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5389
+expr = "container_contents[slot as usize]"
+reason = "faithful (G-162): spawn_death_loot corpse-slot write; slot = g.world.tally_c is the G-161 reservation and container_contents is sized to the placement tally (tally_c walks 0..len, never -1)."
+
+# G-162 CLOSURE — pick_object_at_tile's creature-container read. Formerly the ONE
+# deliberately-un-silenced landmine (G-43/G-160/G-161/G-162). Now silenced: the read is
+# reached only under `row[13] & 2 != 0`, and col13 bit 2 is set EXCLUSIVELY by
+# handle_entity_death (npc.rs:506 = java GameCanvas.java:7389 `mark[13] | 2`) — never by
+# the world build/load (spawn_wilderness_creatures/read_placement seed col13 = 0 and only
+# OR non-2 bits) — and that same death commit calls spawn_death_loot, whose tail stamps
+# col17 = the reserved slot (a valid container_contents index). So `row[13] & 2` implies
+# col17 >= 0 here: the -1 is unreachable. Faithful to the bytecode — do NOT guard (G-43).
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2035
+expr = "container_contents[i4 as usize]"
+reason = "faithful (G-162 closure): the creature-container pick reads col17 only under row[13] & 2 (passive), a bit set exclusively by handle_entity_death, which calls spawn_death_loot to stamp col17 to the reserved slot; the world build never sets bit 2, so col17 is never the -1 sentinel here. Do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5684
 expr = "npc_defs[g . world . party_candidates [i9 as usize] [i18 as usize] as usize]"
 reason = "faithful: party_candidates holds valid npc_defs indices — the recruit generator fills each entry from the def scan (an empty group stores def 0) and then stamps it into the new creature's col 11 (worldgen row[11] = i5). Never a -1 sentinel."
 

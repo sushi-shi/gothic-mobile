@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 447
-semantic_reviewed_body_count = 447
+reviewed_body_count = 448
+semantic_reviewed_body_count = 448
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 409
+crosswalk_migrated_body_count = 410
 
 [policy]
 blanket_max_span = 48
@@ -5056,24 +5056,80 @@ java_item = "spawn_death_loot(int)"
 original_code_sha256 = "b01bc7e866c0de4e1fd41d882441c520bad4c89eb6f31a1e224a87cb733133eb"
 java_ast_sha256 = "e836538b2ff3b8b798d7ba210eb54fdbed60db11b4239ea57a7213b490b5fad9"
 classification = "adapted"
-reason = "The on-death loot spawn (jadx m82a), crosswalked against the bytecode - G-161: it turns the dying creature into a lootable corpse. The recovered Java is the FULL faithful body; the Rust ports the crash-fixing slice - reserve the next container_contents slot (seed head -1 / count 0 via the four-store net; advance the tally_c cursor) and stamp the slot into the corpse's OWN col-17 low half plus the item count into the slot's high half - so pick_object_at_tile reads a valid slot instead of c.Q[-1]. The item-linking that fills the slot (cols 14/15/16 category picks over def_e/def_p, cols 17/18 equipped refs, col 19 object, col 28 gold) reads the equipment-instance tables that the collapsed D29 equipment roll (a.b(i3)) MATERIALIZES; in the port those rows are un-materialized (col-4/col-2 links still -1), so linking them would relocate the crash to death-time (G-162). It stays a one-sided java collapse; count stays 0, so the pick reads a valid-but-empty container and skips it. The two dead-store scratches (bytecode locals 1/2, set 0 and never read) are faithful."
+reason = "The on-death loot spawn (jadx m82a), crosswalked against the bytecode - G-161/G-162: it turns the dying creature into a lootable corpse. Seed the reserved container_contents slot (head -1 / count 0 via the four-store net; advance the tally_c cursor); then the col 14/15/16 worn-gear sections (G-162 closure) prepend the creature's carried gear - the two weapon hands (cols 14/15, placement_category_0 instances gated by the def_e affix flag / the instance's own 0x20000 generate flag / a 50% HG.e(100) coin flip, the || short-circuit preserving the RNG draw count) and the secondary/armor slot (col 16, placement_category_1 / def_p) - onto the slot's chain (a.d[def][1] = old head; Q[slot] low = def; ++count), reading the equipment-instance tables the now-ported D29 equipment roll (a.b(i3), npc.rs equipment_roll) MATERIALIZES. Finally stamp the reserved slot into the corpse's OWN col-17 low half plus the item count into the slot's high half - the pointer pick_object_at_tile reads. STILL a one-sided java collapse (G-162 boundary): cols 17/18 (equipped refs, type 2/3/5), col 19 (carried object) and col 28 (gold) link over the un-modeled c.y/c.l/c.d instance tables. The two dead-store scratches (bytecode locals 1/2, set 0 and never read) are faithful."
 semantic_status = "crosswalked"
 crosswalk = "per-node"
 java_node_count = 1022
-rust_node_counts = [132, 3]
+rust_node_counts = [651, 3]
 operation = [
   { semantic = "the locals: two dead-store scratches, the reserved slot cursor (World.tally_c), the item count", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 11 }] },
   { semantic = "seed the reserved container slot to head -1, count 0 (the retail four-store nets to 0x0000FFFF)", java_node_ranges = [[18, 57]], rust_node_ranges = [{ target = 0, start = 12, end = 56 }], literal_note = "Rust spells the high-half mask as the named const MASK_HI (== -65536 == 0xFFFF0000); the two low-half stores' 0xFFFF pair the Java 65535 by value, and the final |0 pairs 0." },
   { semantic = "advance the tally_c slot cursor (World.tally_c + 1)", java_node_ranges = [[58, 65]], rust_node_ranges = [{ target = 0, start = 57, end = 67 }] },
-  { semantic = "stamp the reserved slot into the corpse's OWN col-17 low half (the pointer pick_object_at_tile reads)", java_node_ranges = [[958, 995]], rust_node_ranges = [{ target = 0, start = 68, end = 98 }, { target = 1, start = 0, end = 2 }], literal_note = "Java binds corpse/corpse2 = npc_entities[index] and reads corpse[17] on both sides of each store (repeated col-17 literals); Rust names col 17 once per compound-assign. MASK_HI (0xFFFF0000 == -65536) is the shared world.rs const, bound here; the low-half mask 0xFFFF pairs 65535." },
-  { semantic = "stamp the item count into the reserved slot's high half ((short)count << 16)", java_node_ranges = [[996, 1021]], rust_node_ranges = [{ target = 0, start = 99, end = 131 }], literal_note = "the & 0xFFFF pairs 65535; the << 16 is realized as .wrapping_shl(16); MASK_HI == -65536. count is 0 here - the item-linking that would raise it is the collapse below." },
+
+  { semantic = "col 14: bind equip0 = npc_entities[index][14] and enter its link when >= 0", java_node_ranges = [[66, 79]], rust_node_ranges = [{ target = 0, start = 68, end = 83 }] },
+  { semantic = "col 14 affix gate: the def_e affix flag (def_e[cat0[equip0][4]][3] & 1) OR the instance's own 0x20000 generate flag (cat0[equip0][3] & 0x20000)", java_node_ranges = [[80, 107]], rust_node_ranges = [{ target = 0, start = 84, end = 127 }] },
+  { semantic = "col 14 affix gate tail: else a 50% coin flip (HG.e(100) >= 50); the || short-circuits, drawing the RNG only when both flags are clear", java_node_ranges = [[108, 114]], rust_node_ranges = [{ target = 0, start = 128, end = 136 }] },
+  { semantic = "col 14: read def0 = (short) cat0[equip0][2] (the a.d id) and head = (short) Q[slot] (the old list head)", java_node_ranges = [[115, 138]], rust_node_ranges = [{ target = 0, start = 137, end = 168 }] },
+  { semantic = "col 14: link the item's own next pointer to the old head (a.d[def0][1] low = (short)head)", java_node_ranges = [[139, 176]], rust_node_ranges = [{ target = 0, start = 169, end = 207 }], literal_note = "Java re-reads World.entities[def0] into linked/linked2 (two array-access chains) to stamp col-1; Rust binds the resolved reference once (er = entities[def0]) and reuses it across the two entity_row_mut writes (aliasing preserved, R4). The high-half mask -65536 is the named const MASK_HI; 0xFFFF pairs the Java 65535; the two col-1 index literals (1) match." },
+  { semantic = "col 14: splice the item to the front of the slot's list (Q[slot] low = (short)def0) and ++count", java_node_ranges = [[177, 201]], rust_node_ranges = [{ target = 0, start = 208, end = 240 }], literal_note = "the high-half mask -65536 is the named const MASK_HI; 0xFFFF pairs the Java 65535; the Java `++count` (PREFIX_INCREMENT, no literal) pairs the Rust `count += 1` (its LITERAL 1)." },
+
+  { semantic = "col 15: bind equip1 = npc_entities[index][15] and enter its link when >= 0", java_node_ranges = [[202, 215]], rust_node_ranges = [{ target = 0, start = 241, end = 256 }] },
+  { semantic = "col 15 affix gate: the def_e affix flag OR the instance's own 0x20000 generate flag", java_node_ranges = [[216, 243]], rust_node_ranges = [{ target = 0, start = 257, end = 300 }] },
+  { semantic = "col 15 affix gate tail: else a 50% coin flip (HG.e(100) >= 50), || short-circuiting the RNG draw", java_node_ranges = [[244, 250]], rust_node_ranges = [{ target = 0, start = 301, end = 309 }] },
+  { semantic = "col 15: read def1 = (short) cat0[equip1][2] and head = (short) Q[slot]", java_node_ranges = [[251, 274]], rust_node_ranges = [{ target = 0, start = 310, end = 341 }] },
+  { semantic = "col 15: link the item's own next pointer to the old head (a.d[def1][1] low = (short)head)", java_node_ranges = [[275, 312]], rust_node_ranges = [{ target = 0, start = 342, end = 380 }], literal_note = "Java re-reads World.entities[def1] into linked/linked2; Rust binds er = entities[def1] once and reuses it (R4). MASK_HI == -65536; 0xFFFF pairs 65535; the col-1 index literals (1) match." },
+  { semantic = "col 15: splice the item to the front (Q[slot] low = (short)def1) and ++count", java_node_ranges = [[313, 337]], rust_node_ranges = [{ target = 0, start = 381, end = 413 }], literal_note = "MASK_HI == -65536; 0xFFFF pairs 65535; Java `++count` pairs Rust `count += 1` (LITERAL 1)." },
+
+  { semantic = "col 16: bind equip2 = npc_entities[index][16] and enter its link when >= 0", java_node_ranges = [[338, 351]], rust_node_ranges = [{ target = 0, start = 414, end = 429 }] },
+  { semantic = "col 16 affix gate: the def_p affix flag (def_p[cat1[equip2][4]][3] & 1) OR the instance's own 0x20000 generate flag", java_node_ranges = [[352, 379]], rust_node_ranges = [{ target = 0, start = 430, end = 473 }] },
+  { semantic = "col 16 affix gate tail: else a 50% coin flip (HG.e(100) >= 50), || short-circuiting the RNG draw", java_node_ranges = [[380, 386]], rust_node_ranges = [{ target = 0, start = 474, end = 482 }] },
+  { semantic = "col 16: read def2 = (short) cat1[equip2][2] and head = (short) Q[slot]", java_node_ranges = [[387, 410]], rust_node_ranges = [{ target = 0, start = 483, end = 514 }] },
+  { semantic = "col 16: link the item's own next pointer to the old head (a.d[def2][1] low = (short)head)", java_node_ranges = [[411, 448]], rust_node_ranges = [{ target = 0, start = 515, end = 553 }], literal_note = "Java re-reads World.entities[def2] into linked/linked2; Rust binds er = entities[def2] once and reuses it (R4). MASK_HI == -65536; 0xFFFF pairs 65535; the col-1 index literals (1) match." },
+  { semantic = "col 16: splice the item to the front (Q[slot] low = (short)def2) and ++count", java_node_ranges = [[449, 473]], rust_node_ranges = [{ target = 0, start = 554, end = 586 }], literal_note = "MASK_HI == -65536; 0xFFFF pairs 65535; Java `++count` pairs Rust `count += 1` (LITERAL 1)." },
+
+  { semantic = "stamp the reserved slot into the corpse's OWN col-17 low half (the pointer pick_object_at_tile reads)", java_node_ranges = [[958, 995]], rust_node_ranges = [{ target = 0, start = 587, end = 617 }, { target = 1, start = 0, end = 2 }], literal_note = "Java binds corpse/corpse2 = npc_entities[index] and reads corpse[17] on both sides of each store (repeated col-17 literals); Rust names col 17 once per compound-assign. MASK_HI (0xFFFF0000 == -65536) is the shared world.rs const, bound here; the low-half mask 0xFFFF pairs 65535." },
+  { semantic = "stamp the item count into the reserved slot's high half ((short)count << 16)", java_node_ranges = [[996, 1021]], rust_node_ranges = [{ target = 0, start = 618, end = 650 }], literal_note = "the & 0xFFFF pairs 65535; the << 16 is realized as .wrapping_shl(16); MASK_HI == -65536. count now reflects the col 14/15/16 links above." },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[66, 957]], reason = "the item-linking sections (cols 14/15/16 category-0/1 picks gated by the def_e/def_p affix flag / the pick's 0x20000 flag / a 50% coin flip; cols 17/18 equipped refs selecting placement_objects/placement_category_2/placement_items by type 2/3/5; col 19 carried object; col 28 gold) prepend item defs onto the slot's chain over the equipment-instance tables the collapsed D29 equipment roll (a.b(i3)) materializes. In the port those rows are un-materialized (col-4/col-2 links -1), so the linking is a recorded collapse with no Rust nodes; count stays 0 and the corpse opens empty (G-162)." },
+  { side = "java", java_node_ranges = [[474, 957]], reason = "the STILL-collapsed loot sections (G-162 boundary): cols 17/18 (the two equipped-item references, type 2/3/5 selecting placement_objects/placement_category_2/placement_items), col 19 (a carried object) and col 28 (gold, a fresh placement_objects row) prepend item defs onto the slot's chain over the c.y/c.l/c.d instance tables, which are ALLOCATED but not materialized on the New-Game path - no creature carries those refs there, so the sections are documented no-ops with no Rust nodes (their loot never reaches this corpse). Cols 14/15/16 that used to sit here are now ported (the operations above)." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:spawn_death_loot", ast_sha256 = "b4efb8eb0b4182599dd71724b0ccfba1e8ac8492100e83c2ed172ab6ac35c131" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:spawn_death_loot", ast_sha256 = "daaf2a7e61f1cc822b86db3365d4d65d0b4b9e43ea23e8b04d8a72c8a5e647ba" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "V"
+java_descriptor = "()V"
+java_item = "build_vertical_runs()"
+original_code_sha256 = "f5482c9052762859ce4cb9e8ba61e53e2319a4ab9f4ca78ec2cbcdbae8b07147"
+java_ast_sha256 = "b9130191c8730e1ac3e19e7f518102fe1dee5ee1742bbfec7b9663f4b53d2e74"
+classification = "adapted"
+reason = "The tile vertical-run / occlusion builder (c.V:()V), crosswalked against the bytecode: three passes over the level tile grid a.b (World.tile_map). Pass 1 clears each cell's top marker bit (& Integer.MAX_VALUE) and its 12-14 run bits (& -28673). Pass 2 walks each column upward (window 7) accumulating the length of the unobstructed run of matching floor tiles into bits 12-14 (the near cell) and bits 28-30 (the far cell, top-bit-tagged). Pass 3 caps every still-untagged cell at the max run (0x70000000) and clears the top marker bit. Pure a.b bit-manipulation. The Rust HOISTS the loop-invariant `cols`/`rows` (a.b[0].length / a.b.length, re-read each iteration in the bytecode) and a single `b = &mut tile_map` borrow reused across the three passes, and realizes the inner column scan as a `while` (the Java for-loop's ++i8 relocated to the body tail) — the structural transforms are marked shape_note; the arithmetic stores (the masks and the (i8&7)<<{12,28} / >>28 shifts) are verified per-node. Integer.MAX_VALUE/MIN_VALUE pair i32::MAX/MIN (non-literals). The pass-1 trailing `| 0` is a faithful identity dropped in Rust."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 360
+rust_node_counts = [360]
+operation = [
+  { semantic = "pass 1 setup + the column/row loops: Rust hoists cols/rows (a.b[0].length / a.b.length) and the b = &mut tile_map borrow the three passes reuse", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 32 }], shape_note = "the Rust cols/rows/b hoists have no Java node (Java re-reads a.b lengths / a.b inline each iteration); the loop bounds pair the inline length reads — a representation the tool cannot derive node-for-node." },
+  { semantic = "pass 1: clear the top marker bit (a.b[i3][i2] &= Integer.MAX_VALUE)", java_node_ranges = [[31, 47]], rust_node_ranges = [{ target = 0, start = 33, end = 43 }] },
+  { semantic = "pass 1: clear the 12-14 run bits (a.b[i3][i2] &= -28673); the trailing | 0 is a faithful identity", java_node_ranges = [[48, 65]], rust_node_ranges = [{ target = 0, start = 44, end = 54 }], literal_note = "the Java `| 0` identity (INT_LITERAL 0) is dropped in Rust (the & -28673 nets the same); -28673 matches by value." },
+  { semantic = "pass 2 column/row loops + i7 = -1 (the last-tagged offset)", java_node_ranges = [[66, 99]], rust_node_ranges = [{ target = 0, start = 55, end = 70 }], shape_note = "Rust reuses the hoisted cols/rows (the Java [0] length index is folded into cols); the loop scaffolding is not derivable node-for-node." },
+  { semantic = "pass 2 inner column scan header (window 7, i6 - i8 >= 0) + up = i6 - i8; the Java for-loop is a Rust while with ++i8 relocated to the body tail", java_node_ranges = [[100, 117]], rust_node_ranges = [{ target = 0, start = 71, end = 100 }, { target = 0, start = 229, end = 232 }], shape_note = "for -> while: the Java for-header's ++i8 update pairs the Rust `i8 += 1` at the loop-body tail (nodes 229-232); Rust also binds `up = (i6 - i8) as usize` once — a representation the tool cannot derive." },
+  { semantic = "pass 2 gate: an untagged cell (a.b[up][i5] & MIN == 0) whose far-run tag ((a.b[up][i5] >> 28) & 7) equals the current distance i8", java_node_ranges = [[118, 150]], rust_node_ranges = [{ target = 0, start = 101, end = 132 }] },
+  { semantic = "pass 2 first tag (i7 == -1): stamp the near cell's 12-14 run bits = (i8 & 7) << 12", java_node_ranges = [[151, 180]], rust_node_ranges = [{ target = 0, start = 133, end = 171 }] },
+  { semantic = "pass 2 later tag (else): stamp the far cell (i6 - i7)'s 28-30 run bits = (i8 & 7) << 28", java_node_ranges = [[181, 207]], rust_node_ranges = [{ target = 0, start = 172, end = 212 }] },
+  { semantic = "pass 2: set the far cell's top marker bit (|= MIN) and advance i7 = i8", java_node_ranges = [[208, 232]], rust_node_ranges = [{ target = 0, start = 213, end = 228 }] },
+  { semantic = "pass 2 tail, no tag seen (i7 == -1): cap the near cell's 12-14 bits at 28672", java_node_ranges = [[233, 257]], rust_node_ranges = [{ target = 0, start = 233, end = 264 }] },
+  { semantic = "pass 2 tail, else: cap the far cell's 28-30 bits at 1879048192 (0x70000000)", java_node_ranges = [[258, 279]], rust_node_ranges = [{ target = 0, start = 265, end = 298 }] },
+  { semantic = "pass 3 column/row loops", java_node_ranges = [[280, 309]], rust_node_ranges = [{ target = 0, start = 299, end = 310 }], shape_note = "Rust reuses the hoisted cols/rows (the Java [0] length index is folded into cols); the loop scaffolding is not derivable node-for-node." },
+  { semantic = "pass 3: cap every still-untagged cell (& MIN == 0) at the max far run (& -1879048193 | 1879048192)", java_node_ranges = [[310, 342]], rust_node_ranges = [{ target = 0, start = 311, end = 348 }] },
+  { semantic = "pass 3: clear the top marker bit (a.b[i11][i10] &= Integer.MAX_VALUE)", java_node_ranges = [[343, 359]], rust_node_ranges = [{ target = 0, start = 349, end = 359 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_vertical_runs", ast_sha256 = "c429b9c290e0e87e476da72f4a67d6a2b4262b7be7a1315f79e615fe93858792" },
 ]
 
 [[body]]

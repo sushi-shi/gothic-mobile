@@ -5283,35 +5283,105 @@ pub fn build_container_stock(g: &mut Game) {
 /// col-17 low half and the item count into the slot's high half — the pointer
 /// [`pick_object_at_tile`] later reads to open the corpse.
 ///
-/// **Collapsed (extends D29, finding G-162):** the six item-linking sections the full
-/// bytecode runs between the seed and the tail — cols 14/15/16 (the two weapon + one
-/// armor picks, gated by the `def_e`/`def_p` affix flag / the pick's own 0x20000 flag /
-/// a 50% coin flip), cols 17/18 (the two equipped-item references, table-selected by
-/// type 2/3/5), col 19 (a carried object), and col 28 (gold) — each prepend an item
-/// def onto the slot's chain. They read the equipment-instance tables
-/// (`placement_category_0/1/2`, `placement_objects`, `placement_items`) that the D29
-/// equipment roll (`a.b(i3)`, `init_entities_after_load`'s collapsed tail) MATERIALIZES;
-/// in the port those rows are never materialized, so their col-4/col-2 links are still
-/// `-1` (free) and dereferencing them (`def_e[-1]` / `entities[-1]`) would relocate the
-/// crash to death-time (the map-40 boss carries such raw refs). Until the equipment roll
-/// is ported, these sections are no-ops here: `count` stays 0, so the pick reads a
-/// valid-but-empty container (`Q[slot] hi == 0`) and skips it — no `c.Q[-1]`. The full
-/// faithful body is recovered in the canonical Java (`GameCanvas.spawn_death_loot`). The
-/// loot RNG draws (`HG.e(100)`) are skipped — a recorded consequence of the collapse.
+/// **Cols 14/15/16 PORTED (G-162 closure):** the three worn-gear sections between
+/// the seed and the tail — the two weapon hands (col 14/15, `placement_category_0`
+/// instances gated by the `def_e` affix flag / the instance's own 0x20000 generate
+/// flag / a 50% coin flip) and the secondary/armor slot (col 16, `placement_category_1`
+/// / `def_p`) — each prepend their materialized `a.d` (`entities`) def onto the slot's
+/// chain and bump `count`. They read the equipment-instance rows the D29 equipment roll
+/// ([`crate::npc::equipment_roll`], now ported) MATERIALIZES: `npc_entities[index][14/15/16]`
+/// is either a live `placement_category_0/1` instance row (col-2 = a valid `entities`
+/// index stamped by [`build_entity_table`], col-4 = a valid `def_e`/`def_p` id) or `-1`
+/// (voided, skipped by the `>= 0` guard). The `||` short-circuit preserves the RNG draw
+/// count exactly (`HG.e(100)` is drawn only when both flags are clear).
+///
+/// **Still collapsed (G-162 boundary, extends D29):** cols 17/18 (the two equipped-item
+/// references, table-selected by type 2/3/5), col 19 (a carried object) and col 28 (gold)
+/// prepend defs read from the `c.y`/`c.l`/`c.d` instance tables (`placement_category_2`,
+/// `placement_objects`, `placement_items`) that are ALLOCATED but never materialized on
+/// the New-Game path — no creature carries those refs there, so the sections are documented
+/// no-ops here (their loot never reaches this corpse). The full faithful body is recovered
+/// in the canonical Java (`GameCanvas.spawn_death_loot`).
+// The col 14/15/16 `if equipN >= 0 { if (affix gate) {` pairs keep the retail TWO nested
+// ifs verbatim (the outer `>= 0` guard and the inner affix/coin gate are distinct branches
+// in the bytecode); collapsing them to one `&&` would fuse two crosswalked operations.
+#[allow(clippy::collapsible_if)]
 pub(crate) fn spawn_death_loot(g: &mut Game, index: usize) {
     // Locals 1 and 2 are set to 0 and never read (faithful to the bytecode's dead stores).
     let _unused1 = 0i32;
     let _unused2 = 0i32;
     let slot = g.world.tally_c;
-    let count = 0i32;
+    let mut count = 0i32;
     g.canvas.container_contents[slot as usize] &= MASK_HI;
     g.canvas.container_contents[slot as usize] |= 0xFFFF;
     g.canvas.container_contents[slot as usize] &= 0xFFFF;
     g.canvas.container_contents[slot as usize] |= 0;
     g.world.tally_c = g.world.tally_c.wrapping_add(1);
 
-    // COLLAPSED (G-162): the cols 14/15/16/17/18/19/28 item-linking loop over the
-    // un-materialized equipment-instance tables (D29). `count` stays 0.
+    // col 14 — the first weapon hand (category-0 instance, def_e affix gate). The
+    // pick links when the def's affix flag (`def_e[cat0[e][4]][3] & 1`), the
+    // instance's own generate flag (`cat0[e][3] & 0x20000`), or a 50% coin flip
+    // (`HG.e(100) >= 50`) holds; the `||` short-circuit preserves the RNG draw count.
+    let equip0 = g.canvas.npc_entities[index][14];
+    if equip0 >= 0 {
+        if (g.canvas.def_e[g.canvas.placement_category_0[equip0 as usize][4] as usize][3] & 1) != 0
+            || (g.canvas.placement_category_0[equip0 as usize][3] & 0x20000) != 0
+            || crate::shell_random::random_below(g, 100) >= 50
+        {
+            let def0 = (g.canvas.placement_category_0[equip0 as usize][2] & 0xFFFF) as i16; // (short) def id in a.d
+            let head = (g.canvas.container_contents[slot as usize] & 0xFFFF) as i16; // (short) old list head
+            let er = g.world.entities[def0 as usize]; // a.d[def0]
+            entity_row_mut(g, er)[1] &= MASK_HI; // a.d[def0][1] &= 0xFFFF0000
+            entity_row_mut(g, er)[1] |= (head as i32) & 0xFFFF; // a.d[def0][1] |= (short)head & 0xFFFF (next = old head)
+            g.canvas.container_contents[slot as usize] &= MASK_HI; // Q[slot] &= 0xFFFF0000
+            g.canvas.container_contents[slot as usize] |= (def0 as i32) & 0xFFFF; // Q[slot] |= (short)def0 & 0xFFFF (head = new)
+            count += 1;
+        }
+    }
+
+    // col 15 — the second weapon hand (category-0 instance, identical to col 14).
+    let equip1 = g.canvas.npc_entities[index][15];
+    if equip1 >= 0 {
+        if (g.canvas.def_e[g.canvas.placement_category_0[equip1 as usize][4] as usize][3] & 1) != 0
+            || (g.canvas.placement_category_0[equip1 as usize][3] & 0x20000) != 0
+            || crate::shell_random::random_below(g, 100) >= 50
+        {
+            let def1 = (g.canvas.placement_category_0[equip1 as usize][2] & 0xFFFF) as i16;
+            let head = (g.canvas.container_contents[slot as usize] & 0xFFFF) as i16;
+            let er = g.world.entities[def1 as usize];
+            entity_row_mut(g, er)[1] &= MASK_HI;
+            entity_row_mut(g, er)[1] |= (head as i32) & 0xFFFF;
+            g.canvas.container_contents[slot as usize] &= MASK_HI;
+            g.canvas.container_contents[slot as usize] |= (def1 as i32) & 0xFFFF;
+            count += 1;
+        }
+    }
+
+    // col 16 — the secondary/armor slot (category-1 instance, def_p affix gate).
+    let equip2 = g.canvas.npc_entities[index][16];
+    if equip2 >= 0 {
+        if (g.canvas.def_p[g.canvas.placement_category_1[equip2 as usize][4] as usize][3] & 1) != 0
+            || (g.canvas.placement_category_1[equip2 as usize][3] & 0x20000) != 0
+            || crate::shell_random::random_below(g, 100) >= 50
+        {
+            let def2 = (g.canvas.placement_category_1[equip2 as usize][2] & 0xFFFF) as i16;
+            let head = (g.canvas.container_contents[slot as usize] & 0xFFFF) as i16;
+            let er = g.world.entities[def2 as usize];
+            entity_row_mut(g, er)[1] &= MASK_HI;
+            entity_row_mut(g, er)[1] |= (head as i32) & 0xFFFF;
+            g.canvas.container_contents[slot as usize] &= MASK_HI;
+            g.canvas.container_contents[slot as usize] |= (def2 as i32) & 0xFFFF;
+            count += 1;
+        }
+    }
+
+    // COLLAPSED (G-162 boundary): cols 17/18 (the two equipped-item references,
+    // type 2/3/5 selecting placement_objects/placement_category_2/placement_items),
+    // col 19 (a carried object → placement_objects) and col 28 (gold → a fresh
+    // placement_objects row) still link onto the un-modeled `c.y`/`c.l`/`c.d`
+    // instance tables (allocated but not materialized on the New-Game path). Left a
+    // documented no-op — those cols' loot never reaches this corpse. See
+    // docs/CROSSWALK_FINDINGS.md (G-162).
 
     g.canvas.npc_entities[index][17] &= MASK_HI;
     g.canvas.npc_entities[index][17] |= (slot as i16 as i32) & 0xFFFF;

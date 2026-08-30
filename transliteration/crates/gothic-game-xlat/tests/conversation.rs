@@ -410,6 +410,13 @@ fn boss_death_arms_and_completes_the_campaign_ending() {
     }
     alloc_entity_spatial_grid(&mut g);
     build_entity_table(&mut g);
+    // The NPC/equipment init `finish_build_level` runs (as `build_npc_states`, progress 50)
+    // BEFORE any creature can die: it seeds the idle columns (incl. col 16 = -1) and rolls
+    // each creature's worn gear (`equipment_roll`, D29) into the cat0/cat1 instance tables,
+    // so the boss's cols 14/15/16 become real instance slots (or -1) — not the raw stream
+    // bytes. Without it the boss's death-loot spawn (`spawn_death_loot`, G-162) would read
+    // an un-materialized instance row (`def_e[placement_category_0[raw][4]==-1]`).
+    gothic_game_xlat::npc::init_entities_after_load(&mut g);
     // The container tables `finish_build_level` builds before any creature can die:
     // `build_door_stock`/`build_container_stock` allocate `container_contents` (sized by
     // the placement tally, which restarts as the slot cursor). Without them the boss's
