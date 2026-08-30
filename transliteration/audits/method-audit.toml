@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 95
+crosswalk_migrated_body_count = 99
 
 [policy]
 blanket_max_span = 48
@@ -202,9 +202,18 @@ java_ast_sha256 = "6324fb7fbfb211289de723fe986c152e4cfa925ba541f36df76f053274da0
 classification = "adapted"
 reason = "Reviewed the non-null buffer guard, the toByteArray snapshot, the length>0 gate (an empty buffer never touches RMS), and the discarded write_save_record status. The Java `(length = (payload = ...).length) > 0` inline-assignment chain flattens to the same reads in Rust; the dead `length` local exists on both sides."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 32
 rust_node_counts = [32]
-operation = [{ semantic = "when the save buffer exists and holds bytes, commit them to the slot's record; status discarded", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "snapshot the save buffer to a byte array when non-null (Java save_buffer.toByteArray() under != null; Rust save_buffer.as_ref().map(to_byte_array) unwrapped by if let Some)", java_nodes = [1, 2, 3, 4, 11, 12, 13, 19, 20, 21, 22, 23, 24], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "the has-bytes gate: Java (length = payload.length) > 0 -> Rust !byte_array.is_empty()", java_nodes = [8, 9, 10, 14, 15, 16, 17, 18, 25], rust_node_ranges = [{ target = 0, start = 15, end = 20 }], literal_note = "Java's `.length > 0` (literal 0) becomes Rust `!byte_array.is_empty()`; the emptiness test carries no 0 literal." },
+  { semantic = "commit the payload to the slot's RMS record (write_save_record status discarded)", java_node_ranges = [[26, 31]], rust_node_ranges = [{ target = 0, start = 21, end = 31 }] },
+]
+adaptation = [
+  { side = "java", reason = "the `int length;` local (declared then inline-assigned in the condition) is dead once the value is tested; Rust's !is_empty() gate never materializes it", java_node_ranges = [[5, 7]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:flush_save_buffer", ast_sha256 = "ecd52ee25a6813612bf1182cb876ada2605037907d5d90570ffc385893276c41" },
 ]
@@ -3047,8 +3056,19 @@ reason = "Reviewed against the bytecode: with a trigger table loaded (non-null A
 semantic_status = "crosswalked"
 java_node_count = 44
 rust_node_counts = [40]
+crosswalk = "per-node"
 operation = [
-  { semantic = "walk the four script slots top-down, running every armed one", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the loaded-trigger-table guard: triggers != null && triggers.length > 0 -> !g.canvas.trigger_table.is_empty() (Vec covers both, reviewed)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }], literal_note = "The Java non-null AND length>0 pair (with literal 0) collapses to Rust !is_empty() under the non-nullable Vec representation; no Rust 0 literal." },
+  { semantic = "the guarded block", java_nodes = [11], rust_nodes = ["0:8"] },
+  { semantic = "walk the four slots top-down: Java `int slot = 4; while (--slot >= 0)` -> Rust `for n in (0..4usize).rev()`", java_nodes = [15, 16, 21], rust_node_ranges = [{ target = 0, start = 9, end = 14 }] },
+  { semantic = "the while body block", java_nodes = [22], rust_nodes = ["0:15"] },
+  { semantic = "read the active_scripts[slot] row (Java binds int[] regs; Rust indexes the one owner inline)", java_node_ranges = [[23, 29]], rust_node_ranges = [{ target = 0, start = 19, end = 25 }] },
+  { semantic = "skip unarmed slots: Java `if (regs[0] == 0) continue` -> Rust guards the call with active_scripts[n][0] != 0", java_node_ranges = [[30, 38]], rust_nodes = ["0:16", "0:17", "0:18", "0:26", "0:27"] },
+  { semantic = "run the armed slot's byte-script (run_script_action(regs, slot); Rust threads g/clock and casts n)", java_node_ranges = [[39, 43]], rust_node_ranges = [{ target = 0, start = 28, end = 39 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to a reversed range iterator: Java's `int slot` decl, the `--slot` decrement and the `>= 0` compare (the C-style counter machinery) have no Rust counterpart under `(0..4).rev()`", java_node_ranges = [[12, 14], [17, 20]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:run_scripts", ast_sha256 = "013fece79b7a3c177aa0347c7323319f50353e615a7d75926779d87644ec6659" },
@@ -4458,10 +4478,19 @@ java_ast_sha256 = "b0d925634c730f0bb1247d13bbb4d00fbaba7780385ca5786b2bdc3387878
 classification = "adapted"
 reason = "The free instance-row scan, crosswalked against the bytecode: the first row whose key col-4 is negative, else -1. Under R4 the placement tables ARE the instance tables (the +15 reserved rows carry col-4 = -1 from clear_placement_table)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 28
 rust_node_counts = [22]
 operation = [
-  { semantic = "the scan + the -1 fall-through", java_node_ranges = [[0, 27]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "scan every instance row (Java C-style index loop -> Rust `for (i, row) in table.iter().enumerate()`)", java_nodes = [1, 9], rust_node_ranges = [{ target = 0, start = 1, end = 5 }] },
+  { semantic = "the loop body block", java_nodes = [13], rust_nodes = ["0:6"] },
+  { semantic = "if the row's key column 4 is negative (Java table[i][4] < 0 -> Rust row[4] < 0)", java_node_ranges = [[14, 22]], rust_node_ranges = [{ target = 0, start = 7, end = 13 }] },
+  { semantic = "return the found row index (Rust: i as i32)", java_node_ranges = [[23, 25]], rust_node_ranges = [{ target = 0, start = 14, end = 19 }] },
+  { semantic = "no free row: return -1", java_node_ranges = [[26, 27]], rust_node_ranges = [{ target = 0, start = 20, end = 21 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to an enumerate iterator: Java's `int i = 0; i < table.length; ++i` counter/bound/increment (incl. init literal 0 and the .length read) has no Rust counterpart; the index i survives as enumerate's binding", java_node_ranges = [[2, 8], [10, 12]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:free_instance_row", ast_sha256 = "8c66de359986299abd1e75935eb73c16b7c66ad30b8920d130e4c4f2b2564508" },
@@ -8088,9 +8117,15 @@ java_ast_sha256 = "21f0af6d8aa6a94f2f79c6bbff89b1648bb2d925604826d2d4b227fe78bee
 classification = "adapted"
 reason = "the boolean-to-short store goes through the one scroll_region_table owner (R4); i16::from(z2) is the Java ternary 1/0"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 17
 rust_node_counts = [23]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the store into scroll_region_table[idx] (over the one R4 owner)", java_nodes = [1, 2, 3, 4], rust_node_ranges = [{ target = 0, start = 10, end = 17 }] },
+  { semantic = "compute the flat index region*11 + 5 (Rust: idx = (i2.wrapping_mul(11).wrapping_add(5)) as usize)", java_node_ranges = [[5, 9]], rust_node_ranges = [{ target = 0, start = 1, end = 9 }] },
+  { semantic = "store (short)(active ? 1 : 0) as the row's active flag", java_node_ranges = [[10, 16]], rust_node_ranges = [{ target = 0, start = 18, end = 22 }], literal_note = "Java's `active ? 1 : 0` ternary (literals 1/0) is realized as Rust `i16::from(z2)` — the bool->{1,0} conversion carries no Rust integer literal." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_scroll_active", ast_sha256 = "5563b045b34303e1fd22e747ced0cb80d9829bef97cf177acdc5e5bffd73b0cd" },
 ]
