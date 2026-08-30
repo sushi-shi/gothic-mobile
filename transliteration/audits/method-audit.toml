@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 213
+crosswalk_migrated_body_count = 215
 
 [policy]
 blanket_max_span = 48
@@ -873,9 +873,21 @@ java_ast_sha256 = "3c3e03a7486820e6f6efb286f9969f42f8e5ed66558090b3c5ac5c553645e
 classification = "adapted"
 reason = "Reviewed the compound guard (id >= 0 and a resolved player index), the state!=0-gated stop, the state-1 store, the dealloc-mode arm, the (flags>>1&1) keep test, the 300-dealloc/200-100-close ladder, and the clear that nulls sound_players at the CHANNEL index (not the possibly-shared player index) — the faithful asymmetry is kept and documented."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 176
 rust_node_counts = [266]
-operation = [{ semantic = "stop the channel's player, mark it stopped, dealloc per device mode, and unless the keep bit is set close and clear the CHANNEL slot", java_node_ranges = [[0, 175]], rust_node_ranges = [{ target = 0, start = 0, end = 265 }] }]
+operation = [
+  { semantic = "resolve channel = channel_for_sound(id) and player_index = sound_channels[channel][2]; a negative id or index returns (Rust-inverted early returns; Java assigns inside the guard)", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] },
+  { semantic = "player = sound_players[player_index]", java_node_ranges = [[31, 39]], rust_node_ranges = [{ target = 0, start = 35, end = 44 }] },
+  { semantic = "try: if the player is not stopped, stop it", java_node_ranges = [[40, 58]], rust_node_ranges = [{ target = 0, start = 45, end = 74 }], literal_note = "the try/catch on player.getState() is modeled as get_state(...).unwrap_or(0) - the catch-default 0 has no separate Java literal." },
+  { semantic = "mark the channel stopping (state=1)", java_node_ranges = [[59, 64]], rust_node_ranges = [{ target = 0, start = 75, end = 85 }] },
+  { semantic = "dealloc mode: try to deallocate a still-active player", java_node_ranges = [[65, 87]], rust_node_ranges = [{ target = 0, start = 86, end = 121 }], literal_note = "the try/catch on player.getState() is modeled as get_state(...).unwrap_or(0) - the catch-default 0 has no separate Java literal." },
+  { semantic = "only fully release when the sticky bit ((sound_bank[channel][4]>>1)&1) is clear", java_node_ranges = [[88, 101]], rust_node_ranges = [{ target = 0, start = 122, end = 139 }] },
+  { semantic = "try: a prefetched player (state 300) is deallocated", java_node_ranges = [[102, 116]], rust_node_ranges = [{ target = 0, start = 140, end = 170 }], literal_note = "the try/catch on player.getState() is modeled as get_state(...).unwrap_or(0) - the catch-default 0 has no separate Java literal." },
+  { semantic = "a started/stopped player (state 200/100) is closed", java_node_ranges = [[117, 134]], rust_node_ranges = [{ target = 0, start = 171, end = 199 }], literal_note = "the try/catch on player.getState() is modeled as get_state(...).unwrap_or(0) - the catch-default 0 has no separate Java literal." },
+  { semantic = "release the slot: sound_players[channel]=null; sound_channels[channel][0]=-1, [1]=-1", java_node_ranges = [[135, 161]], rust_node_ranges = [{ target = 0, start = 200, end = 239 }] },
+  { semantic = "sound_channels[channel][2]=-1; sound_channel_state[channel]=-1", java_node_ranges = [[162, 175]], rust_node_ranges = [{ target = 0, start = 240, end = 265 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:stop_player", ast_sha256 = "659f8c0969aee3c9ac12a06047b32f9f762d5e0d070509d31e1300e2a623ecdd" },
 ]
@@ -5241,10 +5253,22 @@ java_ast_sha256 = "68a70b324561dcd0239e4b9abb8a519b699f99c025ad7aabee5a47b115d36
 classification = "adapted"
 reason = "The continue/load save-row patcher (the ledger's set_menu_entry), crosswalked against the bytecode: with BOTH save timestamps (slot 3 c.d, slot 2 c.a) the newer slot's row leads (label 373 + the slot-3 action / 374 + the slot-2 action) and the other follows, both type 101; with one, that row then a type-4 filler; with none, two fillers. The Java takes the menus row array by reference; the Rust takes the menu index and borrows g.shell.menus[m] (the same one owner, R4)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 267
 rust_node_counts = [306]
 operation = [
-  { semantic = "the both-slots ordered pair, the single-slot row + filler, and the none double-filler", java_node_ranges = [[0, 266]], rust_node_ranges = [{ target = 0, start = 0, end = 305 }] },
+  { semantic = "both saves present: if the slot-3 stamp is newer, its row shows first (373 label + slot3 action)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 30 }] },
+  { semantic = "newer slot-3 first row: 373 label + slot3 action", java_node_ranges = [[13, 36]], rust_node_ranges = [{ target = 0, start = 31, end = 54 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "else newer slot-2 first row: 374 label + slot2 action", java_node_ranges = [[37, 53]], rust_node_ranges = [{ target = 0, start = 55, end = 72 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "the first row tail: type 101, field3 -1", java_node_ranges = [[54, 69]], rust_node_ranges = [{ target = 0, start = 73, end = 92 }] },
+  { semantic = "the second row base = offset + 4", java_node_ranges = [[70, 75]], rust_node_ranges = [{ target = 0, start = 93, end = 97 }] },
+  { semantic = "the second row when slot-3 is newer: 374 label + slot2 action", java_node_ranges = [[76, 99]], rust_node_ranges = [{ target = 0, start = 98, end = 121 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "else the second row: 373 label + slot3 action", java_node_ranges = [[100, 116]], rust_node_ranges = [{ target = 0, start = 122, end = 139 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "the second row tail: type 101, field3 -1; return", java_node_ranges = [[117, 133]], rust_node_ranges = [{ target = 0, start = 140, end = 160 }] },
+  { semantic = "only slot 2 present: 374 label + slot2 action + type 101", java_node_ranges = [[134, 164]], rust_node_ranges = [{ target = 0, start = 161, end = 192 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "only slot 3 present (defensive overwrite): 373 label + slot3 action + type 101", java_node_ranges = [[165, 195]], rust_node_ranges = [{ target = 0, start = 193, end = 224 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "no saves: first row filler (-1/-1/type 4/-1)", java_node_ranges = [[196, 228]], rust_node_ranges = [{ target = 0, start = 225, end = 263 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
+  { semantic = "no saves: second row filler (-1/-1/type 4/-1)", java_node_ranges = [[229, 266]], rust_node_ranges = [{ target = 0, start = 264, end = 305 }], literal_note = "Java writes rows[offset+0] (explicit +0); Rust elides the +0 to row[i2] - the +0 index literal has no Rust counterpart." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:set_menu_entry", ast_sha256 = "95e7fe1e17c69f47a728e8390dfb1068b4f004560a5d93fddaa92c1019d1aa2c" },
