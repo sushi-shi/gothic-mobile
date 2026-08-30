@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 339
+crosswalk_migrated_body_count = 340
 
 [policy]
 blanket_max_span = 48
@@ -12413,10 +12413,23 @@ java_ast_sha256 = "cb926a43404ae65cf1fee9b6eb01a5dcdaed29fd3b020de29cf9d45532b4c
 classification = "adapted"
 reason = "the guard chain (slot 0..8, loaded, part 0..17), the frame fallback, the 5-byte stream walk with the duration accumulate and the loop wrap, and the two counter re-stamps are verbatim (R8: sign-extended byte widens, wrapping adds); the model arena and the row pass as disjoint borrows of the one owner (R4); an empty/short stream degrades to end-reached where the Java AIOOBEs with no catch (a recorded leniency, R10)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 169
 rust_node_counts = [291, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 168]], rust_node_ranges = [{ target = 0, start = 0, end = 290 }] }]
+operation = [
+  { semantic = "init the ended flag, read the anim time (col6 high) and the object-state part id", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "resolve the model slot from col7 high (Java calls model_slot_index; Rust inlines its guarded lookup)", java_node_ranges = [[17, 22]], rust_node_ranges = [{ target = 0, start = 15, end = 26 }], literal_note = "Rust inlines model_slot_index's `col3 & 0x4` def-link test (the flag literals 3/4/0 have no paired Java literal; the rest of the inlined helper body is a one-sided adaptation)." },
+  { semantic = "the validity gate: a bad slot (0..8), missing model, or bad part (0..17) ends the anim (return true)", java_node_ranges = [[23, 48]], rust_node_ranges = [{ target = 0, start = 69, end = 110 }] },
+  { semantic = "the frame index (col8 low), normalised to 0 when unset (-1) or past the stream count", java_node_ranges = [[49, 75]], rust_node_ranges = [{ target = 0, start = 111, end = 140 }] },
+  { semantic = "seed the walk: new time = time+1, the stream cursors, and the first accumulated duration (part[0])", java_node_ranges = [[76, 101]], rust_node_ranges = [{ target = 0, start = 199, end = 214 }] },
+  { semantic = "advance through the timing stream in steps of 5 while the accumulated time is below the target", java_node_ranges = [[102, 111]], rust_node_ranges = [{ target = 0, start = 215, end = 228 }] },
+  { semantic = "past the stream end: loop back to time 1 (when looping) and mark the anim ended", java_node_ranges = [[112, 141]], rust_node_ranges = [{ target = 0, start = 229, end = 255 }] },
+  { semantic = "accumulate the next entry's duration and count the stream entry", java_node_ranges = [[142, 156]], rust_node_ranges = [{ target = 0, start = 256, end = 274 }], literal_note = "Java's stream_entry++ is a postfix increment; Rust's i4 += 1 carries the literal 1." },
+  { semantic = "write back the new time (col6 high) and stream-entry index (col7 low), returning whether the anim ended", java_node_ranges = [[157, 168]], rust_node_ranges = [{ target = 0, start = 275, end = 290 }] },
+]
 adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 27, end = 68 }], reason = "the inlined model_slot_index (c.?) body: col7's high half via MASK_HI, bounds-checked against the model arena length, with -1 fallbacks; Java calls the separate helper, whose own body is crosswalked in its [[body]] entry." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 141, end = 198 }], reason = "the frame/part sub-array borrows (Java indexes model_part_streams[slot][frame][part] inline at each use) plus the R10 defensive bounds checks that degrade a short frame table / part list / empty stream to 'end reached' (return true) instead of Java's uncaught ArrayIndexOutOfBounds." },
   { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
 ]
 rust = [
