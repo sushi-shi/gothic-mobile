@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 237
+crosswalk_migrated_body_count = 238
 
 [policy]
 blanket_max_span = 48
@@ -8969,7 +8969,24 @@ reason = "the six RNG draws stay left-to-right through the one shell RNG owner (
 semantic_status = "crosswalked"
 java_node_count = 112
 rust_node_counts = [152]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 111]], rust_node_ranges = [{ target = 0, start = 0, end = 151 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "def = npc_entities[index][11] (the creature's def index)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "non-rollable creatures (def col 13 & 0x800 clear) return 0", java_node_ranges = [[9, 23]], rust_node_ranges = [{ target = 0, start = 13, end = 30 }] },
+  { semantic = "fifth = def col 12 / 5", java_node_ranges = [[24, 33]], rust_node_ranges = [{ target = 0, start = 31, end = 42 }] },
+  { semantic = "capped = min(fifth, 2500) (Java's init + `if (fifth>2500) capped=2500` <-> Rust's if/else)", java_node_ranges = [[34, 47]], rust_node_ranges = [{ target = 0, start = 43, end = 54 }] },
+  { semantic = "budget = capped / 20", java_node_ranges = [[48, 53]], rust_node_ranges = [{ target = 0, start = 55, end = 59 }] },
+  { semantic = "rolled = the sum of the six draws (Java's + chain <-> Rust's ie wrapping_add chain over a1..a6)", java_node_ranges = [[54, 61]], rust_node_ranges = [{ target = 0, start = 111, end = 128 }] },
+  { semantic = "draw 1: random_below(budget) >> 2 (signed shift, order-pinned)", java_node_ranges = [[62, 68]], rust_node_ranges = [{ target = 0, start = 60, end = 69 }] },
+  { semantic = "draw 2: random_below(2)", java_node_ranges = [[69, 72]], rust_node_ranges = [{ target = 0, start = 70, end = 76 }] },
+  { semantic = "draw 3: random_below(budget) >> 2", java_node_ranges = [[73, 79]], rust_node_ranges = [{ target = 0, start = 77, end = 86 }] },
+  { semantic = "draw 4: random_below(2)", java_node_ranges = [[80, 83]], rust_node_ranges = [{ target = 0, start = 87, end = 93 }] },
+  { semantic = "draw 5: random_below(budget) >> 2", java_node_ranges = [[84, 90]], rust_node_ranges = [{ target = 0, start = 94, end = 103 }] },
+  { semantic = "draw 6: random_below(2)", java_node_ranges = [[91, 94]], rust_node_ranges = [{ target = 0, start = 104, end = 110 }] },
+  { semantic = "floor = (budget >> 2) + 2 (signed shift)", java_node_ranges = [[95, 103]], rust_node_ranges = [{ target = 0, start = 129, end = 135 }] },
+  { semantic = "bump the a.J creature tally", java_node_ranges = [[104, 107]], rust_node_ranges = [{ target = 0, start = 136, end = 146 }], literal_note = "Java's `World.tally_j++` (POSTFIX_INCREMENT) is Rust's `tally_j = tally_j.wrapping_add(1)`, which materializes the increment literal 1." },
+  { semantic = "return floor + rolled", java_node_ranges = [[108, 111]], rust_node_ranges = [{ target = 0, start = 147, end = 151 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:creature_init", ast_sha256 = "676037403b66c8d0b87eda6f6b18753b70539d8bc829e0a08e050d74029a519c" },
 ]
