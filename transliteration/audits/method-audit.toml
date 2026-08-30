@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 412
+crosswalk_migrated_body_count = 413
 
 [policy]
 blanket_max_span = 48
@@ -5378,11 +5378,20 @@ java_ast_sha256 = "c40d03d892e32dabcffaa6be35ee3ab37c4d4dad38ce0d27115fa519affdb
 classification = "adapted"
 reason = "The A* node write, crosswalked against the bytecode: the out-of-grid guard, then S[+0] = f | g<<16 and S[+1] = h | state<<16 (each half a masked short store), ending in the a.a:(IIII)V parent pack - which the Rust INLINES (the b2 tail); the World.write_node_parent entry claims the same tail from the Java helper's side (the shared-target union)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 270
 rust_node_counts = [223, 3]
 operation = [
-  { semantic = "the guard + the four packed f/g/h/state stores (MASK_HI bound)", java_node_ranges = [[0, 262]], rust_node_ranges = [{ target = 0, start = 0, end = 182 }, { target = 1, start = 0, end = 2 }] },
-  { semantic = "the parent pack: Java calls World.write_node_parent; the Rust inlines the S[+2] bits-0-13 write", java_node_ranges = [[263, 269]], rust_node_ranges = [{ target = 0, start = 183, end = 222 }] },
+  { semantic = "the out-of-grid guard: x<0 || y<0 || y >= dim1*2 || x >= dim0*2 -> return (the Rust hoists dim0/dim1 into locals)", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 38 }] },
+  { semantic = "the S-word row-base index c1 = y*dim*2*3 + x*3 + 0 -> the Rust b0 = s_node_base(row, col, dim0)", java_node_ranges = [[26, 42]], rust_node_ranges = [{ target = 0, start = 39, end = 48 }], literal_note = "the Rust extracts the row-base arithmetic into s_node_base(row, col, dim0), so the *2*3 stride, the *3 column, and the +0 offset literals live in that helper, not here; the Java spells them inline (2,3,3,0)" },
+  { semantic = "S[+0] low = f: the Java c1 clear (tile_render[c1] &= -65536) + c2 set (|= (short)f & 65535) merge into the one Rust assign tile_render[b0] = (tile_render[b0] & MASK_HI) | ((short)f & 0xFFFF)", java_nodes = [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83], rust_node_ranges = [{ target = 0, start = 49, end = 78 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "S[+0] high = g<<16: the Java c3 clear (&= 65535) + c4 set (|= (short)g << 16 & -65536) merge into tile_render[b0] = (tile_render[b0] & 0xFFFF) | ((short)g << 16 & MASK_HI)", java_nodes = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143], rust_node_ranges = [{ target = 0, start = 79, end = 111 }], literal_note = "the -65536 high-short mask is the shared MASK_HI const (its literal is claimed once by the S[+0]-low op above); the Java recomputes the index c3/c4 (dropped here as the Java-only adaptation) while the Rust reuses b0" },
+  { semantic = "S[+1] low = h: the Java c5 clear (&= -65536) + c6 set (|= (short)h & 65535) merge into tile_render[b0+1] = (tile_render[b0+1] & MASK_HI) | ((short)h & 0xFFFF)", java_nodes = [161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201], rust_node_ranges = [{ target = 0, start = 112, end = 145 }], literal_note = "the -65536 mask is the shared MASK_HI const (claimed once above) and the Rust +1 word offset (b0+1, literal 1) has no Java literal counterpart (the Java folds the +1 into the c5/c6 index recompute dropped as the Java-only adaptation)" },
+  { semantic = "S[+1] high = state<<16: the Java c7 clear (&= 65535) + c8 set (|= (short)state << 16 & -65536) merge into tile_render[b0+1] = (tile_render[b0+1] & 0xFFFF) | ((short)state << 16 & MASK_HI)", java_nodes = [219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261], rust_node_ranges = [{ target = 0, start = 146, end = 182 }], literal_note = "the -65536 mask is the shared MASK_HI const (claimed once above) and the Rust +1 word offset (b0+1, literal 1) has no Java literal counterpart (folded into the dropped c7/c8 index recompute)" },
+  { semantic = "the parent pack: Java calls World.write_node_parent(x,y,px,py); the Rust INLINES the b2 = b0+2 bits-0-13 store here (its body is claimed from the write_node_parent entry's side)", java_node_ranges = [[262, 269]], rust_node_ranges = [{ target = 0, start = 183, end = 222 }], literal_note = "the Java is the bare write_node_parent call (no literals); the Rust folds the parent bit-pack inline (b0+2 offset, the ~0x4000 clear, the (px&127)|(py&127)<<7 & 0x3FFF pack), so its 2/16384/127/127/7/16383 literals have no Java counterpart in this call node" },
+]
+adaptation = [
+  { side = "java", reason = "the seven redundant S-word index recomputations c2..c8 (each y*dim*2*3 + x*3 + offset): the Java recomputes the row base for every half-store, while the Rust computes b0 once (op 1) and reuses b0 / b0+1; these Java index expressions have no Rust node", java_node_ranges = [[53, 69], [84, 100], [111, 127], [144, 160], [171, 187], [202, 218], [229, 245]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:write_node", ast_sha256 = "577cec166c8a4a24b53a1dc64ccf657f4a59118733caf5fae948f329c16fd602" },
