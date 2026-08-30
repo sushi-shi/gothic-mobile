@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 282
+crosswalk_migrated_body_count = 283
 
 [policy]
 blanket_max_span = 48
@@ -6275,9 +6275,25 @@ java_ast_sha256 = "61bf4ff404e5011450ea87583137645bffbcfdceab394da740d34b0741c01
 classification = "adapted"
 reason = "The 2x4 quickslot-grid navigation (batch 6): 61/62 step within the row (the 0/4 column guards), 55/60 jump between rows (+/-4), the digit actions 101..108 pick slot 0..7 directly setting quickslot_digit_pick (c.z:Z, cleared on entry). Shared by both quickslot overlay handlers. The pre/post ++/-- fold to the Rust compound assigns; every edge test is the ported is_action."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 191
 rust_node_counts = [245]
-operation = [{ semantic = "the digit-pick clear, the four directional steps with the grid guards, and the eight direct digit picks", java_node_ranges = [[0, 190]], rust_node_ranges = [{ target = 0, start = 0, end = 244 }] }]
+operation = [
+  { semantic = "quickslot_digit_pick = false", java_node_ranges = [[0,4]], rust_node_ranges = [{target=0,start=0,end=6}] },
+  { semantic = "LEFT: if (is_action(61) && (slot<4 && slot>0 || slot>4)) --slot", java_node_ranges = [[5,26]], rust_node_ranges = [{target=0,start=7,end=35}], literal_note = "Java `--slot`; Rust `slot -= 1` carries the `1`" },
+  { semantic = "RIGHT: if (is_action(62) && (slot<3 || slot>=4 && slot<7)) ++slot", java_node_ranges = [[27,48]], rust_node_ranges = [{target=0,start=36,end=64}], literal_note = "Java `++slot`; Rust `slot += 1` carries the `1`" },
+  { semantic = "UP: if (is_action(55) && slot>=4) slot -= 4", java_node_ranges = [[49,62]], rust_node_ranges = [{target=0,start=65,end=81}] },
+  { semantic = "DOWN: if (is_action(60) && slot<4) slot += 4", java_node_ranges = [[63,76]], rust_node_ranges = [{target=0,start=82,end=98}] },
+  { semantic = "digit 1: if (is_action(101)) { slot = 0; quickslot_digit_pick = true; }", java_node_ranges = [[77,90]], rust_node_ranges = [{target=0,start=99,end=116}] },
+  { semantic = "digit 2: if (is_action(102)) { slot = 1; quickslot_digit_pick = true; }", java_node_ranges = [[91,104]], rust_node_ranges = [{target=0,start=117,end=134}] },
+  { semantic = "digit 3: if (is_action(103)) { slot = 2; quickslot_digit_pick = true; }", java_node_ranges = [[105,118]], rust_node_ranges = [{target=0,start=135,end=152}] },
+  { semantic = "digit 4: if (is_action(104)) { slot = 3; quickslot_digit_pick = true; }", java_node_ranges = [[119,132]], rust_node_ranges = [{target=0,start=153,end=170}] },
+  { semantic = "digit 5: if (is_action(105)) { slot = 4; quickslot_digit_pick = true; }", java_node_ranges = [[133,146]], rust_node_ranges = [{target=0,start=171,end=188}] },
+  { semantic = "digit 6: if (is_action(106)) { slot = 5; quickslot_digit_pick = true; }", java_node_ranges = [[147,160]], rust_node_ranges = [{target=0,start=189,end=206}] },
+  { semantic = "digit 7: if (is_action(107)) { slot = 6; quickslot_digit_pick = true; }", java_node_ranges = [[161,174]], rust_node_ranges = [{target=0,start=207,end=224}] },
+  { semantic = "digit 8: if (is_action(108)) { slot = 7; quickslot_digit_pick = true; }", java_node_ranges = [[175,188]], rust_node_ranges = [{target=0,start=225,end=242}] },
+  { semantic = "return slot", java_node_ranges = [[189,190]], rust_node_ranges = [{target=0,start=243,end=244}] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:navigate_selection", ast_sha256 = "a106123a35b17f0a47fc7ce30c72a21c4149523f35435f51e5551384eba27177" },
 ]
