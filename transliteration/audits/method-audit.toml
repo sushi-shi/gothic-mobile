@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 186
+crosswalk_migrated_body_count = 187
 
 [policy]
 blanket_max_span = 48
@@ -8269,9 +8269,22 @@ java_ast_sha256 = "80308a6c6b73db1429b35ffe7c774ff28102523145ffd3d47786ee53aaf1e
 classification = "adapted"
 reason = "the a.d row aliases resolve through the one Game owner as EntityRef + entity_row (R4); the nullable item row becomes Option (A-1); the placement_exits/npc_entities derefs stay unguarded exactly as the Java AIOOBEs (R8); the high-short source index is an ishr + i2s narrow (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 120
 rust_node_counts = [145]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 119]], rust_node_ranges = [{ target = 0, start = 0, end = 144 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "source = (short)((entities[entity_index][2] & -65536) >> 16) — the high-short DEF/source index (the >> realizes via ishr, i2s narrow)", java_node_ranges = [[1, 16]], rust_node_ranges = [{ target = 0, start = 16, end = 33 }] },
+  { semantic = "if ((entities[ei][3] & 4096) != 0) return (short)(placement_exits[source][9] & 65535) — the door/exit slot", java_node_ranges = [[17, 41]], rust_node_ranges = [{ target = 0, start = 34, end = 63 }] },
+  { semantic = "if ((entities[ei][3] & 32) != 0) { int base = npc_entities[source][17] & 65535 — the built container slot of the DEF/source row (NOT the entity's own col 17: the G-43 authority)", java_node_ranges = [[42, 65]], rust_node_ranges = [{ target = 0, start = 64, end = 88 }] },
+  { semantic = "if (item != null) and the 0x80 flag adds 1 to base (Java base++ vs Rust n2 += 1)", java_node_ranges = [[66, 85]], rust_node_ranges = [{ target = 0, start = 89, end = 109 }], literal_note = "Java `base++` (POSTFIX_INCREMENT, no literal) is Rust `n2 += 1`; the implicit +1 is an explicit literal 1 on the Rust side." },
+  { semantic = "the 0x100 flag adds 2 to base", java_node_ranges = [[86, 100]], rust_node_ranges = [{ target = 0, start = 110, end = 124 }] },
+  { semantic = "the 0x2000 flag adds 3 to base; return base", java_node_ranges = [[101, 117]], rust_node_ranges = [{ target = 0, start = 125, end = 142 }] },
+  { semantic = "the fallthrough return -1", java_node_ranges = [[118, 119]], rust_node_ranges = [{ target = 0, start = 143, end = 144 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 15 }], reason = "the `let dn = entity_row(g, ...)` CSE hoist: Java re-reads `entities[entity_index]` three times (source [2], the 4096 test [3], the 32 test [3]); the Rust binds the row once into `dn` and reuses it. A Rust-only representation-adapter (common-subexpression elimination), cf. A-4." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:resolve_container_slot_base", ast_sha256 = "5e51104b9023727e6eb74b418158ee4cc1c9408db3cc2e6b7952e6f93c5fe31e" },
 ]
