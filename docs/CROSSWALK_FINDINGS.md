@@ -1591,6 +1591,16 @@ migrated to `crosswalk = "per-node"`. It is deliberately left COARSE until then 
 a per-node crosswalk is not certified against a spec that diverges from the
 authority. No `.rs` change is warranted — the port is correct.
 
+**CLOSED (java-recovery-4).** The named Java now reads
+`int wx = (short) (creature_aux[index][i] & 0xFFFF);` and
+`int j = wy = (short) ((creature_aux[index][i] & 0xFFFF0000) >> 16);`, matching the
+`i2s` at bytecode offsets 91 and 109. `java_ast_sha256` re-derived
+(`76ac6f68…`; node count 221 → 224 as the two `(short)` casts add their
+TYPE_CAST/PRIMITIVE nodes) and the body migrated to `crosswalk = "per-node"` (18
+operations; 9 one-sided adaptations for the CSE'd occupancy index, the
+compound-assignment folds, the guard-sense inversion, and the `dim0` hoist). No
+`.rs` change was needed — the port was already faithful.
+
 **Lesson (for future ports).** The crosswalk pairs *named Java AST* against *Rust
 AST*; a cast-width discrepancy between the named Java and the bytecode (`i2s`
 present in the class file, absent from the reconstructed source) is invisible to

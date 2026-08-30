@@ -7025,8 +7025,8 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                             >> 11;
             for (int i = 0; i < creature_aux[index].length; ++i) {
                 int wy;
-                int wx = creature_aux[index][i] & 0xFFFF;
-                for (int j = wy = (int) ((creature_aux[index][i] & 0xFFFF0000) >> 16);
+                int wx = (short) (creature_aux[index][i] & 0xFFFF);
+                for (int j = wy = (short) ((creature_aux[index][i] & 0xFFFF0000) >> 16);
                         j <= wy + fh;
                         ++j) {
                     for (int k = wx; k <= wx + fw; ++k) {

@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 359
+crosswalk_migrated_body_count = 360
 
 [policy]
 blanket_max_span = 48
@@ -5040,14 +5040,43 @@ java_method = "b"
 java_descriptor = "(I)V"
 java_item = "commit_patrol_path(int)"
 original_code_sha256 = "f19a557d8f486f422cda12823fb96f96bf97ac8b74814768c6bcde45f3767a5a"
-java_ast_sha256 = "5a01a4a16f44135a4e7e94574cb2671cfc0fe28abc470af797e040fcca668bd9"
+java_ast_sha256 = "76ac6f68deb606c6b99b408e58435fe9ebfde99f91901790e01784cce7985b18"
 classification = "adapted"
-reason = "The patrol-path stamp clear, crosswalked against the bytecode: for every waypoint of the creature_aux row, sweep the descriptor footprint (cols 3-2 diff >> 11) and restore each cell whose owner byte (S[+2] bits 16-23) matches this creature (S[+2] &= 0xFFFF; |= 0xFFFF0000). The Java null row is the Rust empty row (A-1 family); the waypoint x is the UNCAST low mask (& 0xFFFF, no short narrowing) and the y the signed >> 16 - preserved on both sides."
+reason = "The patrol-path stamp clear, crosswalked per-node against the bytecode: for every waypoint of the creature_aux row, sweep the descriptor footprint (cols 3-2 diff >> 11) and restore each cell whose owner byte (S[+2] bits 16-23) matches this creature (S[+2] &= 0xFFFF; |= 0xFFFF0000). The Java null row is the Rust empty row (A-1 family). G-100 closed: the named Java now narrows the waypoint x with the bytecode's i2s ((short)(wp & 0xFFFF)) and the y likewise, matching the Rust `(wp & 0xFFFF) as i16 as i32` / `((wp & MASK_HI) >> 16) as i16 as i32`. The Rust hoists World.tile_grid_width into dim0 and the S[+2] index into occupancy_index(i7, i8, dim0); the Java re-derives the index for the read and both writes (CSE), inverts the `!= index` continue-skip into the positive `occ == i0` guard, and folds each read-modify-write into a compound assignment."
 semantic_status = "crosswalked"
-java_node_count = 221
+java_node_count = 224
 rust_node_counts = [247, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the whole clear: the null/empty-row gate, the descriptor footprint, the per-waypoint owner-matched cell restore (the 0xFFFF0000 literal binds MASK_HI)", java_node_ranges = [[0, 220]], rust_node_ranges = [{ target = 0, start = 0, end = 246 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "the null/empty patrol-row gate: the Java `creature_aux[index] != null` guard becomes the Rust inverted early-return on the empty row (A-1 family)", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] },
+  { semantic = "fetch the creature's def-bbox descriptor via entity_descriptor(npc_entities[index])", java_node_ranges = [[9, 17]], rust_node_ranges = [{ target = 0, start = 14, end = 32 }] },
+  { semantic = "the footprint width fw = ((short)(desc[3] & 0xFFFF) - (short)(desc[2] & 0xFFFF)) >> 11", java_node_ranges = [[18, 39]], rust_node_ranges = [{ target = 0, start = 33, end = 61 }] },
+  { semantic = "the footprint height fh = ((short)((desc[3] & 0xFFFF0000) >> 16) - (short)((desc[2] & 0xFFFF0000) >> 16)) >> 11", java_node_ranges = [[40, 67]], rust_node_ranges = [{ target = 0, start = 62, end = 98 }, { target = 1, start = 0, end = 2 }], literal_note = "the two high-word masks -65536 are both realized by the single MASK_HI const (target 1, whose 0xFFFF0000 literal is bound here and CSE'd for the second reference); the >>16 shift amounts and the >>11 divisor match on both sides" },
+  { semantic = "the per-waypoint loop over creature_aux[index] (Java `for i < length`; Rust hoists len() to `waypoints` and iterates 0..waypoints)", java_node_ranges = [[68, 82]], rust_node_ranges = [{ target = 0, start = 104, end = 120 }] },
+  { semantic = "read the waypoint word wp = creature_aux[index][i] and its x half wx = (short)(wp & 0xFFFF) - the i2s the port already carried (G-100)", java_node_ranges = [[86, 98]], rust_node_ranges = [{ target = 0, start = 121, end = 143 }] },
+  { semantic = "the waypoint y half wy = (short)((wp & 0xFFFF0000) >> 16)", java_node_ranges = [[83, 85], [103, 110], [116, 117]], rust_node_ranges = [{ target = 0, start = 144, end = 157 }], literal_note = "the high-word mask -65536 is the MASK_HI const (its literal bound in the footprint-height op, CSE'd here); the >>16 shift amount matches; the bare `int wy;` declaration is folded into the `let i6` init in Rust" },
+  { semantic = "the outer footprint-row loop: the Java `for (int j = wy; ...)` maps to Rust `let mut i7 = i6` + `while` (i6 is wy); the loop bodies pair", java_node_ranges = [[99, 102], [126, 126]], rust_node_ranges = [{ target = 0, start = 158, end = 161 }, { target = 0, start = 170, end = 170 }] },
+  { semantic = "the row-loop bound j <= wy + fh (i7 <= i6 + i3)", java_node_ranges = [[118, 122]], rust_node_ranges = [{ target = 0, start = 162, end = 169 }] },
+  { semantic = "the row-loop increment ++j (i7 += 1)", java_node_ranges = [[123, 125]], rust_node_ranges = [{ target = 0, start = 243, end = 246 }], literal_note = "the Java prefix `++j` carries an implicit 1; the Rust spells it `i7 += 1`" },
+  { semantic = "the inner footprint-column loop: the Java `for (int k = wx; ...)` maps to Rust `let mut i8 = i5` + `while` (i5 is wx); the loop bodies pair", java_node_ranges = [[127, 131], [140, 140]], rust_node_ranges = [{ target = 0, start = 171, end = 174 }, { target = 0, start = 183, end = 183 }] },
+  { semantic = "the column-loop bound k <= wx + fw (i8 <= i5 + i2)", java_node_ranges = [[132, 136]], rust_node_ranges = [{ target = 0, start = 175, end = 182 }] },
+  { semantic = "the column-loop increment ++k (i8 += 1)", java_node_ranges = [[137, 139]], rust_node_ranges = [{ target = 0, start = 239, end = 242 }], literal_note = "the Java prefix `++k` carries an implicit 1; the Rust spells it `i8 += 1`" },
+  { semantic = "compute the occupancy-grid cell index for (row j, col k)", java_node_ranges = [[151, 164]], rust_node_ranges = [{ target = 0, start = 184, end = 193 }], literal_note = "the Java index `j*World.tile_grid_width*2*3 + k*3 + 2` is realized by occupancy_index(i7, i8, dim0); the stride constants 2/3/3 and the S[+2] column offset live inside the helper, and World.tile_grid_width is the hoisted dim0 argument" },
+  { semantic = "read the cell's owner byte occ = (byte)(tile_render[idx] >> 16 & 0xFF)", java_node_ranges = [[144, 150], [165, 166]], rust_node_ranges = [{ target = 0, start = 194, end = 211 }] },
+  { semantic = "the owner-match guard: the Java skips (continue) when occ != index; the Rust inverts to acting only when occ == i0", java_node_ranges = [[141, 143], [167, 167]], rust_node_ranges = [{ target = 0, start = 212, end = 217 }], shape_note = "sense inversion: the Java `!= index` guard + continue-skip becomes the Rust positive `== i0` guard; the skipped fall-through and the Rust then-block are the paired one-sided adaptations below" },
+  { semantic = "clear the cell's high 16 bits: tile_render[c1] &= 0xFFFF", java_node_ranges = [[187, 192], [196, 196]], rust_node_ranges = [{ target = 0, start = 219, end = 227 }] },
+  { semantic = "set the high 16 bits to the 0xFFFF patrol marker: tile_render[c2] |= 0xFFFF0000", java_node_ranges = [[214, 219], [223, 223]], rust_node_ranges = [{ target = 0, start = 228, end = 238 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[8, 8]], reason = "the Java wraps the whole body in the `!= null` then-block; the Rust inverts the guard to an early return on the empty row and flattens the body into the fn block, so the then-block has no Rust node" },
+  { side = "java", java_node_ranges = [[111, 115]], reason = "the Rust binds creature_aux[i0][i4] once as `wp` (CSE); the Java re-reads the same element for the y half, so its second array access has no Rust node" },
+  { side = "java", java_node_ranges = [[168, 169]], reason = "guard-sense inversion: the Rust acts under the positive `occ == i0` guard, so the Java `continue`-skip block has no Rust node" },
+  { side = "java", java_node_ranges = [[170, 186]], reason = "the Rust computes the occupancy index once as `idx`; the Java recomputes it into c1, so the recomputation has no Rust node (CSE)" },
+  { side = "java", java_node_ranges = [[193, 195]], reason = "the Rust folds the read-modify-write into `&=`; the Java re-reads tile_render[c1] on the AND's left operand, so the second access has no Rust node" },
+  { side = "java", java_node_ranges = [[197, 213]], reason = "the same CSE as c1: the Rust reuses `idx`, so the Java c2 index recomputation has no Rust node" },
+  { side = "java", java_node_ranges = [[220, 222]], reason = "the Rust folds the read-modify-write into `|=`; the Java re-reads tile_render[c2] on the OR's left operand, so the second access has no Rust node" },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 99, end = 103 }], reason = "the Rust hoists World.tile_grid_width into a `dim0` local passed to occupancy_index; the Java reads World.tile_grid_width inline in each index expression, so the hoist has no Java node" },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 218, end = 218 }], reason = "the positive-guard then-block holding the two cell writes; the Java writes fall through after the `continue`, so there is no Java block node" },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:commit_patrol_path", ast_sha256 = "a83c00102e71f09b293161ec213f1868ee2c339f66f8dcaddd195ad803fdea4e" },
