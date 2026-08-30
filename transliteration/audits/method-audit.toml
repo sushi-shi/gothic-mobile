@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 107
+crosswalk_migrated_body_count = 110
 
 [policy]
 blanket_max_span = 48
@@ -8988,9 +8988,20 @@ java_ast_sha256 = "87d27ffc0f5b7f3c090a64179f054fc4a8401d7c30b9118c4687a7b81b456
 classification = "adapted"
 reason = "the 0..8 range gate and the masked byte write; 255 << (lane << 3) is an int shift whose top-byte mask goes negative faithfully (wrapping_shl, R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 68
 rust_node_counts = [68]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 67 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "range gate: channel < 0 || channel >= 8 -> return (Rust !(0..8).contains, same 0/8 bounds)", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "word = channel >> 2 (the >> realizes the RIGHT_SHIFT; Rust i4 as usize)", java_node_ranges = [[12, 17]], rust_node_ranges = [{ target = 0, start = 13, end = 20 }] },
+  { semantic = "lane = channel & 3", java_node_ranges = [[18, 23]], rust_node_ranges = [{ target = 0, start = 21, end = 25 }] },
+  { semantic = "compute the byte slot 9+word (Rust idx) and clear its lane: entity[9+word] &= (255 << (lane<<3)) ^ -1; both LEFT_SHIFTs realize (wrapping_shl top-byte + << inner)", java_nodes = [24, 25, 26, 27, 28, 29, 30, 31, 37, 38, 39, 40, 41, 42, 43, 44, 45], rust_node_ranges = [{ target = 0, start = 26, end = 48 }] },
+  { semantic = "set the lane: entity[9+word] |= (value & 255) << (lane<<3); both LEFT_SHIFTs realize (wrapping_shl + << inner)", java_nodes = [46, 47, 48, 49, 53, 59, 60, 61, 62, 63, 64, 65, 66, 67], rust_node_ranges = [{ target = 0, start = 49, end = 67 }] },
+]
+adaptation = [
+  { side = "java", reason = "CSE / compound-assign fold: Java recomputes `9 + word` and re-reads `entity[9+word]` on every use; Rust hoists `idx = 9 + i4` once and uses `row[idx]` with `&=`/`|=`, so the stmt-4 AND-left re-read [32-36], the stmt-5 LHS `9+word` index [50-52], and the stmt-5 OR-left re-read [54-58] have no Rust counterpart", java_node_ranges = [[32, 36], [50, 52], [54, 58]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:channel_set", ast_sha256 = "a54c30defbce196e59e41b56572d608c5ee3e283068aecf63e13dfe92ceb230b" },
 ]
@@ -9152,9 +9163,23 @@ java_ast_sha256 = "44bd93f1bd67e4ace3fdce26e76d32a23ed5988760b52c8d65d727ec57f13
 classification = "adapted"
 reason = "the always-true disjunction, the a_count offset (wrapping add, R8), and the b_bound gate, verbatim over the struct reads (R4)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 56
 rust_node_counts = [76]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 55]], rust_node_ranges = [{ target = 0, start = 0, end = 75 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "unloaded-slot guard: if model_slot_index(entity) == -1 return -1", java_node_ranges = [[4, 13]], rust_node_ranges = [{ target = 0, start = 1, end = 15 }] },
+  { semantic = "count = model_channel_b_count(entity) (Rust ij = model_j(g, row))", java_node_ranges = [[14, 19]], rust_node_ranges = [{ target = 0, start = 16, end = 23 }] },
+  { semantic = "outer range gate (i >= 0 || i < count); Java's outer && becomes the Rust if-nesting", java_nodes = [20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31], rust_node_ranges = [{ target = 0, start = 24, end = 35 }] },
+  { semantic = "fetch value = model_channel_get(entity, i + model_channel_a_count(entity)); Rust i2.wrapping_add(model_h(..)) is the faithful add offset", java_node_ranges = [[33, 43]], rust_node_ranges = [{ target = 0, start = 36, end = 51 }] },
+  { semantic = "inner gate lower bound: (value) >= 0", java_nodes = [22, 32, 44], rust_node_ranges = [{ target = 0, start = 52, end = 57 }] },
+  { semantic = "inner gate upper bound: value < model_channel_b_bound(entity, i)", java_node_ranges = [[45, 50]], rust_node_ranges = [{ target = 0, start = 58, end = 69 }] },
+  { semantic = "in range and valid -> return value", java_node_ranges = [[51, 53]], rust_node_ranges = [{ target = 0, start = 70, end = 73 }] },
+  { semantic = "fall through -> return -1", java_node_ranges = [[54, 55]], rust_node_ranges = [{ target = 0, start = 74, end = 75 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java declares `int value;` at the method top; Rust declares `v` inline (LOCAL) at its first assignment in the fetch op, so the bare declaration has no Rust counterpart", java_node_ranges = [[1, 3]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:chan_b", ast_sha256 = "a81c40f4d05ddd289265ba60dfd56ab0aecd50dccba56845802ef9c5ceebf101" },
 ]
@@ -9227,9 +9252,23 @@ java_ast_sha256 = "79078d9a63ee1ffe045b60f73ca6b0fc84aeae66391d8e213b8af08a46f00
 classification = "adapted"
 reason = "the always-true disjunction, the a_count + b_count offset (wrapping adds, R8), and the c_bound gate, verbatim over the struct reads (R4)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 60
 rust_node_counts = [87]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 59]], rust_node_ranges = [{ target = 0, start = 0, end = 86 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "unloaded-slot guard: if model_slot_index(entity) == -1 return -1", java_node_ranges = [[4, 13]], rust_node_ranges = [{ target = 0, start = 1, end = 15 }] },
+  { semantic = "count = model_channel_c_count(entity) (Rust m93a = model_m93a(g, row))", java_node_ranges = [[14, 19]], rust_node_ranges = [{ target = 0, start = 16, end = 23 }] },
+  { semantic = "outer range gate (i >= 0 || i < count); Java's outer && becomes the Rust if-nesting", java_nodes = [20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31], rust_node_ranges = [{ target = 0, start = 24, end = 35 }] },
+  { semantic = "fetch value = model_channel_get(entity, i + a_count + b_count); Rust hoists the doubled wrapping_add offset into `off` then channel_get(row, off)", java_node_ranges = [[33, 47]], rust_node_ranges = [{ target = 0, start = 36, end = 62 }] },
+  { semantic = "inner gate lower bound: (value) >= 0", java_nodes = [22, 32, 48], rust_node_ranges = [{ target = 0, start = 63, end = 68 }] },
+  { semantic = "inner gate upper bound: value < model_channel_c_bound(entity, i)", java_node_ranges = [[49, 54]], rust_node_ranges = [{ target = 0, start = 69, end = 80 }] },
+  { semantic = "in range and valid -> return value", java_node_ranges = [[55, 57]], rust_node_ranges = [{ target = 0, start = 81, end = 84 }] },
+  { semantic = "fall through -> return -1", java_node_ranges = [[58, 59]], rust_node_ranges = [{ target = 0, start = 85, end = 86 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java declares `int value;` at the method top; Rust declares `v` inline (LOCAL) at its first assignment in the fetch op, so the bare declaration has no Rust counterpart", java_node_ranges = [[1, 3]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:chan_c", ast_sha256 = "423266121cdb753d77d9ce81706b9ed4ed13813c72c77d362c663c75944b311c" },
 ]
