@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 238
+crosswalk_migrated_body_count = 239
 
 [policy]
 blanket_max_span = 48
@@ -6408,7 +6408,19 @@ reason = "The interaction-prompt region-6 layout (nee the active-spell collapse 
 semantic_status = "crosswalked"
 java_node_count = 102
 rust_node_counts = [153]
-operation = [{ semantic = "reset the interaction probe triple and arm the region-6 prompt scroll bounds from the frame metrics + font-1 glyph height, clamped above the bottom chrome", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 152 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "clear the interaction target id (-1)", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "clear the picked-object kind (-1)", java_node_ranges = [[5, 8]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }] },
+  { semantic = "clear the tooltip text (empty string)", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 15, end = 25 }] },
+  { semantic = "i2 = sprite_meta[1518] + sprite_meta[1386] + 5 (half the frame width)", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 26, end = 45 }] },
+  { semantic = "i3 = (byte)((font_metrics[1] >> 16) & 255) + 4 + 5 (font-1 glyph height; signed >>16 realized as ishr)", java_node_ranges = [[25, 42]], rust_node_ranges = [{ target = 0, start = 46, end = 68 }] },
+  { semantic = "i4 = screen_height - (sprite_meta[1387] + sprite_meta[1607] - 7) (top edge)", java_node_ranges = [[43, 57]], rust_node_ranges = [{ target = 0, start = 69, end = 95 }] },
+  { semantic = "i5 = screen_width - 2*i2 - 1 (inner width)", java_node_ranges = [[58, 67]], rust_node_ranges = [{ target = 0, start = 96, end = 108 }] },
+  { semantic = "i6 = screen_height - (i3 + 5) (bottom-chrome clamp)", java_node_ranges = [[68, 76]], rust_node_ranges = [{ target = 0, start = 109, end = 119 }] },
+  { semantic = "clamp the top edge above the bottom chrome (if i4 > i6, i4 = i6)", java_node_ranges = [[77, 86]], rust_node_ranges = [{ target = 0, start = 120, end = 131 }] },
+  { semantic = "arm the region-6 prompt scroll bounds (i2+4, i4+4, i5-8, i3, 532)", java_node_ranges = [[87, 101]], rust_node_ranges = [{ target = 0, start = 132, end = 152 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_spells", ast_sha256 = "49ec8b97102c05001c884273aff4127209d6eceedc03bdfe782f80da28c89443" },
 ]
