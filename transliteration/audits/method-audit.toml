@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 140
+crosswalk_migrated_body_count = 142
 
 [policy]
 blanket_max_span = 48
@@ -4272,10 +4272,21 @@ java_ast_sha256 = "386b09d6aea6edd8f15b4a1d1911281413c89a26600f70b45bd9d908c8a0b
 classification = "adapted"
 reason = "The blob-section parser, crosswalked against the bytecode: each per-map byte-script blob a length-prefixed block read whole (the Java read(buf, 0, len) is the Rust exact-length read; a short read rejects, no panic)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 52
 rust_node_counts = [63]
 operation = [
-  { semantic = "the count + the length-prefixed blob reads", java_node_ranges = [[0, 51]], rust_node_ranges = [{ target = 0, start = 0, end = 62 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "int count = dis.readByte()", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }] },
+  { semantic = "placement_blobs = new byte[count][] (Rust vec![Vec::new(); count.max(0) as usize])", java_node_ranges = [[7, 14]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }] },
+  { semantic = "blob loop header: for (i = 0; i < count; ...) (Rust for i3 in 0..count)", java_nodes = [15, 16, 17, 18, 19, 20, 21, 22, 26], rust_node_ranges = [{ target = 0, start = 15, end = 22 }] },
+  { semantic = "short len = dis.readShort()", java_node_ranges = [[27, 32]], rust_node_ranges = [{ target = 0, start = 23, end = 29 }] },
+  { semantic = "placement_blobs[i] = new byte[len] (Rust clamps len then allocs the blob local)", java_node_ranges = [[33, 41]], rust_node_ranges = [{ target = 0, start = 30, end = 39 }], literal_note = "Rust clamps len non-negative with .max(0) (the Rust-only 0), no Java counterpart; the byte fill 0i8 hides in the vec! macro token" },
+  { semantic = "dis.read(placement_blobs[i], 0, len): fill the blob bytes", java_node_ranges = [[42, 51]], rust_node_ranges = [{ target = 0, start = 40, end = 48 }] },
+]
+adaptation = [
+  { side = "java", reason = "loop increment ++i (nodes 23-25) is subsumed by Rust's range iterator, no Rust node", java_node_ranges = [[23, 25]] },
+  { side = "rust", reason = "representation: Rust reads into a local `blob` then stores it back (placement_blobs[i3] = blob, nodes 49-58) where Java reads directly into the just-allocated array element; and the trailing Ok(()) (nodes 59-62) is the Result success return of the void Java method", rust_node_ranges = [{ target = 0, start = 49, end = 58 }, { target = 0, start = 59, end = 62 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_blobs", ast_sha256 = "83ac83365104e7335f7d08b01856dac6fee9172f6c41bf906eac940b044fe5ca" },
@@ -7064,9 +7075,25 @@ java_ast_sha256 = "03c7bfba54d2e49c0d488acd90c5dee1c0cbc1e609107f7c97af295703445
 classification = "adapted"
 reason = "the load_map-entry reset, COMPLETED batch 9: all ten targets modeled - the generator grids/scratch (f72a/f73b/f74e/w), the d-pack templates (f75a/f76b, re-preloaded by the next wilderness), and the party tables (f91j/f92i/f93m/f94g); the trailing System.gc is D7. The old unmodeled-nav-caches D28 note is retired. Full-range 1:1 (empty Vec = null, A-1)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 45
 rust_node_counts = [81]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 44]], rust_node_ranges = [{ target = 0, start = 0, end = 80 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "gen_cells = null (Rust g.world.gen_cells = Vec::new(), the A-1 empty-Vec)", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "gen_cells_swap = null", java_node_ranges = [[5, 8]], rust_node_ranges = [{ target = 0, start = 9, end = 16 }] },
+  { semantic = "gen_tiles = null", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 17, end = 24 }] },
+  { semantic = "gen_pick_scratch = null", java_node_ranges = [[13, 16]], rust_node_ranges = [{ target = 0, start = 25, end = 32 }] },
+  { semantic = "template_grids = null", java_node_ranges = [[17, 20]], rust_node_ranges = [{ target = 0, start = 33, end = 40 }] },
+  { semantic = "template_exits = null", java_node_ranges = [[21, 24]], rust_node_ranges = [{ target = 0, start = 41, end = 48 }] },
+  { semantic = "party_kinds = null", java_node_ranges = [[25, 28]], rust_node_ranges = [{ target = 0, start = 49, end = 56 }] },
+  { semantic = "party_group_sizes = null", java_node_ranges = [[29, 32]], rust_node_ranges = [{ target = 0, start = 57, end = 64 }] },
+  { semantic = "party_candidate_counts = null", java_node_ranges = [[33, 36]], rust_node_ranges = [{ target = 0, start = 65, end = 72 }] },
+  { semantic = "party_candidates = null", java_node_ranges = [[37, 40]], rust_node_ranges = [{ target = 0, start = 73, end = 80 }] },
+]
+adaptation = [
+  { side = "java", reason = "D7: the trailing System.gc() garbage-collection hint (nodes 41-44) has no Rust counterpart", java_node_ranges = [[41, 44]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:reset_world_nav_caches", ast_sha256 = "bd4086ca2b52da109b93cd05a66750b68ca1b9191b26352ae8ea4a4558f8d860" },
 ]
