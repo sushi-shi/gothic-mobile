@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 116
+crosswalk_migrated_body_count = 119
 
 [policy]
 blanket_max_span = 48
@@ -5700,9 +5700,18 @@ java_ast_sha256 = "284f48f5a77938e3eb05d2465a514ba4d47f6f145926f88b00039c64da5bc
 classification = "adapted"
 reason = "The auto-target gate (batch 7, the D41 retirement): true with no equipped spell (w[45] == -1), a voided spell slot (inventory[4][w[45]][4] == -1), or an offensive spell (def_u col-6 != 0); only a col-6-zero utility spell disables targeting. The || short-circuit order is load-bearing (the -1 guards the index) and preserved."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 35
 rust_node_counts = [55]
-operation = [{ semantic = "the three-clause gate over the one owners", java_node_ranges = [[0, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 54 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "clause 1: player_state[45] == -1 (Rust hoists w45 = player_state[45])", java_node_ranges = [[1, 8]], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "clause 2: inventory[4][player_state[45]][4] == -1", java_nodes = [9, 10, 11, 12, 13, 14, 18, 19], rust_node_ranges = [{ target = 0, start = 15, end = 30 }] },
+  { semantic = "clause 3: def_u[inventory[4][player_state[45]][4]][6] != 0 (offensive spell)", java_nodes = [20, 21, 22, 23, 24, 25, 26, 27, 28, 32, 33, 34], rust_node_ranges = [{ target = 0, start = 31, end = 54 }] },
+]
+adaptation = [
+  { side = "java", reason = "CSE: Java recomputes player_state[45] inside the clause-2 and clause-3 inventory indices; Rust reuses the hoisted w45, so these two re-reads (each incl. its literal 45) have no Rust counterpart", java_node_ranges = [[15, 17], [29, 31]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:auto_target_enabled", ast_sha256 = "c124dccb3a07706462bdc1b23e3e5734393640b9ceb35bd0f0cdcb1518ac3ae2" },
 ]
@@ -7690,9 +7699,19 @@ java_ast_sha256 = "9615a5de9c5392cef36419f9c50bec579534a7cc3c256ae0572d4e51aed21
 classification = "adapted"
 reason = "the inventory and player_state statics resolve through the one Game owner (R4); the Java null becomes Option (A-1); the slot row is cloned so callers can hold it across the temp-equip probe (an owned copy of a read-only view, D6)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 31
 rust_node_counts = [49]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 48 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "slot = player_state[42] (the equipped-weapon inventory slot)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }] },
+  { semantic = "first || operand slot == -1 -> return null/None (Java's single return null shared; Rust splits the || into two guards)", java_nodes = [7, 8, 9, 10, 11, 12, 22, 23, 24], rust_node_ranges = [{ target = 0, start = 8, end = 17 }] },
+  { semantic = "second || operand inventory[0][slot][4] == -1 -> return None (Rust hoists slot = &inventory[0][i2] then indexes [4])", java_node_ranges = [[13, 21]], rust_node_ranges = [{ target = 0, start = 18, end = 42 }] },
+  { semantic = "return the weapon row inventory[0][slot] (Rust Some(slot.clone()), an owned copy of the read-only view)", java_nodes = [25], rust_node_ranges = [{ target = 0, start = 43, end = 48 }] },
+]
+adaptation = [
+  { side = "java", reason = "CSE: Java's return re-indexes inventory[0][slot] (incl. the second literal 0); Rust reuses the `slot` local hoisted in the second guard, so the re-index has no Rust counterpart", java_node_ranges = [[26, 30]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:equipped_weapon", ast_sha256 = "bad029c34d844fcae973efe0f82ac2a65f9fa4f8a23cb3c5f126b71c7eade9ae" },
 ]
@@ -8602,9 +8621,19 @@ java_ast_sha256 = "30a46339711b10ff595f06ecf239b1afb9fa531e4d8fa7443161ba54ad320
 classification = "adapted"
 reason = "the def class-byte read goes through the one Game owner (R4); the read-before-guard order (col 27 indexed before the row[11] >= 0 test) is kept verbatim - a negative def index AIOOBEs in both, R8"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 41
 rust_node_counts = [54]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 40]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "kind = npc_defs[npc_entities[index][11]][27] - the def class byte, read before the guard (Rust hoists row = &npc_entities[i2] then i3 = npc_defs[row[11]][27])", java_node_ranges = [[1, 12]], rust_node_ranges = [{ target = 0, start = 1, end = 23 }] },
+  { semantic = "read-before-guard: if npc_entities[index][11] >= 0 (Rust row[11])", java_nodes = [13, 14, 15, 16, 20, 21], rust_node_ranges = [{ target = 0, start = 24, end = 30 }] },
+  { semantic = "return kind == 6 || 7 || 8 || 9 (the hostile def classes)", java_node_ranges = [[22, 38]], rust_node_ranges = [{ target = 0, start = 31, end = 50 }] },
+  { semantic = "negative def index -> return false", java_node_ranges = [[39, 40]], rust_node_ranges = [{ target = 0, start = 51, end = 53 }] },
+]
+adaptation = [
+  { side = "java", reason = "CSE: Java re-reads npc_entities[index] in the guard; Rust reuses the hoisted `row` borrow, so the re-read has no Rust counterpart", java_node_ranges = [[17, 19]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:entity_def_type_is_hostile", ast_sha256 = "f854efc63d5d3c4e486a0010232b3e079f6c8483e22b00ed0d56457a0dd5866e" },
 ]
