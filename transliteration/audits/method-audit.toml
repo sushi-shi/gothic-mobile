@@ -10764,7 +10764,7 @@ java_node_count = 127
 rust_node_counts = [141]
 operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 126]], rust_node_ranges = [{ target = 0, start = 0, end = 140 }] }]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_placement_loot", ast_sha256 = "4d6acefa8083adf20fe101ec506e131d64cfeeed2ba11688436c28f6a863cdf8" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_placement_loot", ast_sha256 = "76a0ff64392df6375338389999c76f5b29ec9aec43b9afe0daee897a7166df41" },
 ]
 
 [[body]]

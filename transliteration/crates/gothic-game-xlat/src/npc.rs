@@ -149,18 +149,25 @@ pub fn update_npcs(g: &mut Game, clock: &dyn gothic_jvm::Clock) -> UpdateNpcsSta
 /// does not spuriously pursue. Before this port `read_placement_creatures` left col 20/22
 /// = 0, spuriously satisfying `z9`.
 ///
-/// **Collapsed (extends D29):** the per-creature MODEL / EQUIPMENT / ANIMATION init that
-/// closes each iteration (`c.d/e/i/h/b/a` model setters, the equipment roll `a.b(i)`, the
-/// weapon-range `k(c.i[col14])`/`m76b`, and the walk anim `c.f` = `m95f`) reads the
-/// unmodeled creature-model metadata tables (`f187a`/`f188b`/`f189a`/…, eagerly via
-/// `c.e(q[i], (int) f187a[0][0])`) and the weapon/item def tables (`f113e`, the `c.i`
-/// item instances, `c.n`/`c.h`/`c.r`). It is collapsed to a no-op — exactly the D28/D29
-/// subsystem-collapse pattern: nothing between here and the AI observable (or the `b.run`
-/// music tail that reads `active_enemy_count`) consumes the model/equipment columns it
-/// would set. Its skipped RNG draws (the equipment roll) leave the post-init RNG sequence
-/// divergent from the real game — a recorded consequence of the collapse, unobserved by
-/// any test. `col29` therefore keeps its `def[29]` base range for an armed creature
-/// (the weapon-derived override is in the collapsed block).
+/// **The per-creature MODEL / EQUIPMENT / ANIMATION init** closes each iteration
+/// (`c.d/e/i/h/b/a` model setters, the equipment roll [`equipment_roll`] `a.b(i)`, the
+/// weapon-range `k(c.i[col14])`/`m76b`, and the walk anim `c.f` = `m95f`). The model
+/// setters are ported ([`crate::model::init_model_entity`]); the **weapon/off-hand
+/// equipment materialization is now ported** ([`equipment_roll`]) — it stamps the
+/// creature's carried weapon (cols 14/15) and secondary (col 16) into the runtime
+/// `c.i`/`c.n` instance tables (`placement_category_0`/`_1`) with a valid `def_e`-linking
+/// col-4, and the armed main-hand then rearms `col29 = k(c.i[col14])` (the base attack
+/// range). Before this port those slots kept their raw stream indices, so the AI's
+/// [`weapon_range`] read `def_e[c.i[raw][4]] == def_e[-1]` and panicked (the confirmed
+/// live crash on an armed map-loaded creature).
+///
+/// **Collapsed (extends D29):** the col 17/18 quest/spell/consumable arm and the col 19
+/// tail of `a.b(i)` (which materialize into the unmodeled `c.y`/`c.l`/`c.d` placement
+/// tables), the weapon-derived model frame `m76b` (the unmodeled `f187a` model metadata),
+/// and the model-metadata read-through remain boundaries — nothing on the AI observable
+/// or the `b.run` music tail consumes those columns. Their skipped RNG draws leave the
+/// post-init RNG sequence divergent from the real game — a recorded consequence,
+/// unobserved by any test.
 ///
 /// R8: `1 << (placement_item_count + i2)` / `1 << i3` are `int` shifts (`ishl`); the HP
 /// value is the low signed short of col 12; `active_enemy_count`/`i2`/`i4` are plain
@@ -234,9 +241,9 @@ pub fn init_entities_after_load(g: &mut Game) {
         // The model flag (col3 & 4) was stamped by build_entity_table; the def is
         // f112a[col11]. init_model_entity binds the model slot + seeds the frame/state +
         // writes the variant channels (retires the D29 model-tail collapse for the visible
-        // part). The equipment roll (a.b(i3)) and the armed-weapon range/`m76b` override
-        // stay collapsed (D29 — the unmodeled f113e/c.i weapon+item tables); then the
-        // final walk/idle pose m95f(q, 0 + lo16(col27)) = set_anim (visible) runs.
+        // part). Then the equipment roll a.b(i3) materializes the carried gear and the
+        // armed-weapon range override runs, before the final walk/idle pose
+        // m95f(q, 0 + lo16(col27)) = set_anim (visible).
         let er = EntityRef {
             src: EntitySource::Npc,
             row: i3,
@@ -244,19 +251,171 @@ pub fn init_entities_after_load(g: &mut Game) {
         let def = g.canvas.npc_defs[def_id].clone();
         crate::model::init_model_entity(g, er, &def);
 
-        // EQUIPMENT ROLL (collapsed, D29): if def[27] not in {7,8}, a.b(i3) draws the
-        // creature's worn equipment over the unmodeled f113e/c.i tables (RNG-affecting).
-        // ARMED (collapsed, D29): if col14 >= 0, col29 = k(c.i[col14]) and
-        // m76b(i3, a(c.i[col14])) set the weapon range + weapon-derived model frame over
-        // the unmodeled weapon instances. Both are no-ops here; documented consequences:
-        // col16 stays -1, col29 keeps its def[29] base range, the equipment RNG draws are
-        // skipped, and an armed creature's m76b iE/iS override is skipped.
+        // EQUIPMENT ROLL (a.b(i3), c.e offsets 594-635): materialize the creature's
+        // carried gear unless its def class byte (col27) is a non-equipment type 7/8.
+        let col27_class = g.canvas.npc_defs[def_id][27];
+        if col27_class != 7 && col27_class != 8 {
+            equipment_roll(g, i3);
+        }
+
+        // ARMED (a.b tail, c.e offsets 638-685): a materialized main-hand weapon (col14
+        // now an instance row) rearms the base attack range from the weapon table. The
+        // m76b weapon-derived model frame stays a boundary (unmodeled f187a metadata).
+        let col14 = g.canvas.npc_entities[i3][14];
+        if col14 >= 0 {
+            let wrow = g.canvas.placement_category_0[col14 as usize].clone();
+            g.canvas.npc_entities[i3][29] = weapon_range(g, Some(&wrow)); // c.k(c.i[col14])
+        }
 
         // m95f(q[i3], 0 + ((short)(q[i3][27] & 0xFFFF))) — the final walk/idle pose.
         let dir = (g.canvas.npc_entities[i3][27] & 0xFFFF) as i16 as i32;
         crate::model::set_anim_entity(g, er, dir);
 
         i3 += 1;
+    }
+}
+
+/// `a.b:(I)V` (jadx `m17b`) — the per-creature **equipment roll**, run by
+/// [`init_entities_after_load`] (`c.e`) for every creature whose def class byte (col 27)
+/// is not 7 or 8. It materializes the creature's carried gear into the runtime instance
+/// tables and rewrites the entity's slot columns to point at the fresh instance rows
+/// (col-4 = the linked def index — the value the AI's [`weapon_range`] reads through
+/// `def_e`).
+///
+/// **This increment ports the weapon/off-hand materialization** (the confirmed live
+/// crash; extends the D29 collapse). When the creature is alive (`(short)(col12 low) >
+/// 0`):
+///
+/// * **cols 14 / 15 (the two weapon hands → `c.i` / `placement_category_0`):** a free
+///   instance row is claimed ([`crate::canvas::free_instance_row`]); a pre-set worn def
+///   (`col14+n >= 0`) is stamped through [`crate::world::apply_placement_category_def`]
+///   (`a.a:(IZ[I)V`), else a def-driven random weapon (`def[23+n] >= 0`, unless the slot
+///   is the `-2` sentinel) is rolled through [`roll_worn_item`] (`a.a:(IIZI)Z`); the slot
+///   column is rewritten to the instance row (or `-1`). A ranged materialized weapon
+///   (`def_e[..][15]` 2/3) seeds the ammo column (col 28 = 20).
+/// * **col 16 (the secondary pool → `c.n` / `placement_category_1`):** a `def[26] >= 0`
+///   spec is materialized the same way through `apply_placement_category_def`.
+///
+/// **Collapsed (extends D29):** the col 17/18 quest/spell/consumable loop (bytecode
+/// offsets 261-677) and the col 19 tail (678-723) materialize into the `c.y`/`c.l`/`c.d`
+/// placement tables, which are not yet modeled — a documented boundary. Nothing on the AI
+/// path reads those slots. Faithful to `a.b` (CFR/jadx offsets 0-260 of the 724-instr
+/// method); `free_instance_row` on a full table returns -1 and the `c.i[-1]` write
+/// panics exactly as the Java would (the `+15` reserved rows guarantee room in a real
+/// level — no guard is added).
+fn equipment_roll(g: &mut Game, i: usize) {
+    let def_id = g.canvas.npc_entities[i][11] as usize; // c.a[c.q[i][11]] = the def row
+                                                        // if ((short)(q[i][12] & 0xFFFF) <= 0) skip the weapon/off-hand materialization.
+    if ((g.canvas.npc_entities[i][12] & 0xFFFF) as i16 as i32) <= 0 {
+        return;
+    }
+    // ---- cols 14/15: the two weapon hands -> c.i (placement_category_0) ----
+    for n in 0..2usize {
+        // int i4 = c.a(c.i);  — a free instance row (claimed even when unused, per bytecode).
+        let mut slot = crate::canvas::free_instance_row(&g.canvas.placement_category_0);
+        let worn = g.canvas.npc_entities[i][14 + n];
+        let z = (g.canvas.npc_entities[i][13] & 1i32.wrapping_shl((10 + n) as u32)) != 0;
+        if worn >= 0 {
+            // a.a(q[i][14+n], z, c.i[i4]) — stamp the pre-set worn def.
+            let mut row = std::mem::take(&mut g.canvas.placement_category_0[slot as usize]);
+            crate::world::apply_placement_category_def(g, worn, z, &mut row);
+            g.canvas.placement_category_0[slot as usize] = row;
+        } else if g.canvas.npc_defs[def_id][23 + n] >= 0 && g.canvas.npc_entities[i][14 + n] != -2 {
+            // a.a(i, def[23+n], z, i4) — roll a random weapon; false voids the slot.
+            let spec = g.canvas.npc_defs[def_id][23 + n];
+            if !roll_worn_item(g, i, spec, z, slot as usize) {
+                slot = -1;
+            }
+        } else {
+            slot = -1;
+        }
+        if slot >= 0 {
+            // A ranged materialized weapon (def_e class col15 == 2/3) seeds the ammo col.
+            let def_e_idx = g.canvas.placement_category_0[slot as usize][4] as usize;
+            let class = g.canvas.def_e[def_e_idx][15];
+            if class == 2 || class == 3 {
+                g.canvas.npc_entities[i][28] = 20;
+            }
+        }
+        g.canvas.npc_entities[i][14 + n] = slot;
+    }
+    // ---- col 16: the secondary pool -> c.n (placement_category_1) ----
+    if g.canvas.npc_defs[def_id][26] >= 0 {
+        let slot = crate::canvas::free_instance_row(&g.canvas.placement_category_1);
+        let z = (g.canvas.npc_entities[i][13] & 4096) != 0;
+        let spec = g.canvas.npc_defs[def_id][26];
+        let mut row = std::mem::take(&mut g.canvas.placement_category_1[slot as usize]);
+        crate::world::apply_placement_category_def(g, spec, z, &mut row);
+        g.canvas.placement_category_1[slot as usize] = row;
+        g.canvas.npc_entities[i][16] = slot;
+    }
+    // The col 17/18 quest/spell/consumable loop and the col 19 tail stay collapsed
+    // (unmodeled c.y/c.l/c.d placement tables) — see the doc note above.
+}
+
+/// `a.a:(IIZI)Z` (jadx `m14a`) — `roll_worn_item`. Rolls creature `i0` a random eligible
+/// weapon of class `i1` into the free `c.i` (`placement_category_0`) instance row `i3`:
+/// counts the `def_e` rows of class `i1` (col 15) it can wield ([`worn_item_eligible`]),
+/// picks one uniformly (`HG.b(1, count)`), stamps the instance row (col-4 = the def_e
+/// index, cols 6/7 cleared, col-8 = the weapon's col-10), and — when `z2` — rolls its
+/// runes ([`crate::world::roll_placement_loot`], `a.c`). Returns whether any eligible
+/// weapon existed (`false` leaves the slot for the caller to void). Reads `def_e` /
+/// `npc_defs` / `npc_entities` + the RNG. R8: the running match counter and picks are
+/// plain `int` (`wrapping_add`).
+fn roll_worn_item(g: &mut Game, i0: usize, i1: i32, z2: bool, i3: usize) -> bool {
+    if i1 < 0 {
+        return false;
+    }
+    let mut count = 0i32; // i4 — eligible weapons of class i1
+    for idx in 0..g.canvas.def_e.len() {
+        if g.canvas.def_e[idx][15] == i1 && worn_item_eligible(g, i0, idx) {
+            count = count.wrapping_add(1);
+        }
+    }
+    if count <= 0 {
+        return false;
+    }
+    let target = crate::shell_random::random_in_range(g, 1, count); // i5 = HG.b(1, i4)
+    let mut running = 1i32; // i4 reset to a running match counter
+    for idx in 0..g.canvas.def_e.len() {
+        if g.canvas.def_e[idx][15] == i1 && worn_item_eligible(g, i0, idx) {
+            if running == target {
+                let d10 = g.canvas.def_e[idx][10];
+                {
+                    let row = &mut g.canvas.placement_category_0[i3];
+                    row[4] = idx as i32;
+                    row[6] = -1;
+                    row[7] = -1;
+                    row[8] = d10;
+                }
+                if z2 {
+                    let mut row = std::mem::take(&mut g.canvas.placement_category_0[i3]);
+                    crate::world::roll_placement_loot(g, &mut row); // a.c(c.i[i3])
+                    g.canvas.placement_category_0[i3] = row;
+                }
+            }
+            running = running.wrapping_add(1);
+        }
+    }
+    true
+}
+
+/// The per-`def_e`-row wieldability test inlined in both loops of [`roll_worn_item`]
+/// (`a.a:(IIZI)Z`): a row with col-3 bit 1 set is never eligible; otherwise the low short
+/// of col 10 selects the gate — 0 ⇒ creature `i0`'s def col 7 must meet the weapon's
+/// required level (col-10 high short), 1 ⇒ its def col 8 must; any other value is
+/// ineligible.
+fn worn_item_eligible(g: &Game, i0: usize, idx: usize) -> bool {
+    if (g.canvas.def_e[idx][3] & 1) != 0 {
+        return false;
+    }
+    let lo = (g.canvas.def_e[idx][10] & 0xFFFF) as i16 as i32;
+    let req = ((g.canvas.def_e[idx][10] & (0xFFFF0000u32 as i32)) >> 16) as i16 as i32;
+    let def_id = g.canvas.npc_entities[i0][11] as usize;
+    match lo {
+        0 => g.canvas.npc_defs[def_id][7] >= req,
+        1 => g.canvas.npc_defs[def_id][8] >= req,
+        _ => false,
     }
 }
 
@@ -1983,7 +2142,15 @@ mod tests {
     fn game_with_npcs(hps: &[i32]) -> Game {
         let mut g = Game::default();
         class_init_all(&mut g);
-        g.canvas.npc_defs = vec![vec![0i32; 30]; 1];
+        // Unarmed def defaults: the equipment specs (cols 23/24 = weapon rolls, 26 =
+        // secondary) are -1 so c.e's now-ported equipment_roll is a clean no-op here
+        // (these creatures carry no gear; the weapon materialization is covered by
+        // equipment_roll_materializes_the_worn_weapon).
+        let mut def = vec![0i32; 30];
+        def[23] = -1;
+        def[24] = -1;
+        def[26] = -1;
+        g.canvas.npc_defs = vec![def];
         g.canvas.npc_entities = hps
             .iter()
             .map(|&hp| {
@@ -1992,6 +2159,8 @@ mod tests {
                 row[12] =
                     (hp & 0xFFFF) | ((hp as i16 as i32).wrapping_shl(16) & (0xFFFF0000u32 as i32));
                 row[13] = 8; // z7: skip the behavior tree (the timer prologue still runs)
+                row[14] = -1; // no main-hand weapon
+                row[15] = -1; // no off-hand weapon
                 row[21] = -1;
                 row[22] = -1; // no waypoint: z9 false, so the move arm does not fire
                 row
@@ -2210,8 +2379,14 @@ mod tests {
         let mut g = game_with_npcs(&[100, 100, 100]);
         g.canvas.player_state = vec![0i32; 56];
         g.canvas.player_state[11] = -1;
-        // Two defs: def0 (!j, col27 = 0), def1 (j, col27 = 7).
+        // Two defs: def0 (!j, col27 = 0), def1 (j, col27 = 7). Both unarmed (equipment
+        // specs cols 23/24/26 = -1) so the ported equipment_roll is a no-op.
         g.canvas.npc_defs = vec![vec![0i32; 30], vec![0i32; 30]];
+        for def in g.canvas.npc_defs.iter_mut() {
+            def[23] = -1;
+            def[24] = -1;
+            def[26] = -1;
+        }
         g.canvas.npc_defs[1][27] = 7;
         g.canvas.npc_entities[0][3] = 32;
         g.canvas.npc_entities[1][3] = 32;
@@ -2246,6 +2421,62 @@ mod tests {
             g.canvas.npc_entities[0][22], -1,
             "the load's NPC-init step reset the waypoint"
         );
+    }
+
+    #[test]
+    fn equipment_roll_materializes_the_worn_weapon() {
+        // The confirmed live crash (the map-40 armed boss): a map-loaded creature carries
+        // a RAW def_e index in col14 (here 8). Before a.b(i) was ported, c.e left col14 =
+        // 8, so the AI's weapon_range read placement_category_0[8][4] == -1 → def_e[-1] and
+        // panicked. equipment_roll now claims a free c.i instance row, stamps its col-4
+        // with the def index, and repoints col14 at the instance row.
+        let mut g = game_with_hostile_near_player(16, 16, 5, 5, 6, 5);
+        g.canvas.player_state[11] = -1; // map -1 ⇒ skip the quest/killed bitmask block
+        g.canvas.npc_defs[0][23] = -1; // no random main-hand roll
+        g.canvas.npc_defs[0][24] = -1; // no random off-hand roll
+        g.canvas.npc_defs[0][26] = -1; // no secondary pool
+        g.canvas.npc_entities[0][14] = 8; // a raw def_e index (the crash precondition)
+        g.canvas.npc_entities[0][13] = 0; // no rune flag ⇒ apply_placement_category_def skips loot
+
+        // def_e sized past index 8: row 8 is a melee weapon (range 3000, class 0).
+        let mut def_e = vec![vec![0i32; 17]; 9];
+        def_e[8][13] = 3000; // range
+        def_e[8][15] = 0; // class (melee)
+        g.canvas.def_e = def_e;
+
+        // The runtime weapon-instance table with spare rows as clear_placement_table
+        // leaves them (col-4 == -1, col-3 == 0 so no category flag). Index 8 exists and is
+        // an unmaterialized spare, so the pre-fix raw read is def_e[c.i[8][4]] = def_e[-1].
+        g.canvas.placement_category_0 = (0..16)
+            .map(|_| {
+                let mut row = vec![0i32; 9];
+                row[0] = -1;
+                row[4] = -1;
+                row
+            })
+            .collect();
+        assert_eq!(
+            g.canvas.placement_category_0[8][4], -1,
+            "raw col14=8 would read an empty spare (def_e[-1]) — the pre-fix panic"
+        );
+
+        init_entities_after_load(&mut g);
+
+        let slot = g.canvas.npc_entities[0][14];
+        assert_ne!(slot, 8, "col14 repointed off the raw def index");
+        assert!(slot >= 0, "col14 now names a materialized instance row");
+        assert_eq!(
+            g.canvas.placement_category_0[slot as usize][4], 8,
+            "the instance row links def_e[8]"
+        );
+        assert_eq!(
+            g.canvas.npc_entities[0][29], 3000,
+            "col29 rearmed to the weapon range def_e[8][13]"
+        );
+
+        // The AI path that used to panic (dispatch_entity_behavior → acquire_target →
+        // combat_target_arm → weapon_range) now runs clean on the armed creature.
+        update_npcs(&mut g, &gothic_jvm::VirtualClock::new(0));
     }
 
     #[test]
