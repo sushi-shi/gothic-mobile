@@ -2967,9 +2967,99 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         screen_tabs_visible = false;
     }
 
-    /** {@code HG.b:()V} — {@code build_inventory_menu}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.b:()V} — {@code build_inventory_menu} (jadx {@code b}): the menu
+     * id-19 (inventory / character) CONTENT builder. Rebuild {@code menus[19]}'s
+     * item rows in place from the ONE inventory owner
+     * ({@code GameCanvas.inventory} = {@code c.a:[[[I}) for the current
+     * {@code inventory_category} ({@code HG.a:I}). Each occupied slot
+     * ({@code iArr[i6][4] != -1}) becomes a type-105 item row
+     * {@code [def[0], 12, 105, ref]}: the item's def-row field-0 (its packed
+     * localized-text id) from the category's DEFINITION table ({@code iArr2},
+     * selected by the switch), sprite 12, type 105, and the slot index
+     * {@code ref} — OR-ed with {@code 0x8000} in categories 0/1 when the player
+     * fails the slot's requirement ({@code GameCanvas.item_requirement_met},
+     * {@code c.a:([I)Z}). Each empty slot becomes a blank type-4 row
+     * {@code [-1, -1, 4, -1]}. Side effects: the screen title
+     * ({@code info_title = localized_text(232 + category)}), the tab strip
+     * ({@code screen_tabs_visible = true}), and the header sprite
+     * ({@code GameCanvas.screen_header_sprite = 126}, {@code c.am}); category 2
+     * first reconciles its stacks ({@code GameCanvas.reconcile_category2_stacks},
+     * {@code c.t()}) before reading {@code def_r}. Also seeds the default
+     * selection ({@code menu_selected_index}, {@code HG.j}). Reached only from
+     * {@code menu_layout} case 19 (which returns keep-selection = true).
+     */
     public static void build_inventory_menu() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.b:()V");
+        menu_flags |= 2;
+        short[] sArr = menus[19];
+        int[][] iArr = GameCanvas.inventory[inventory_category];
+        int[][] iArr2 = (int[][]) null;
+        info_title = localized_text(232 + inventory_category);
+        screen_tabs_visible = true;
+        GameCanvas.screen_header_sprite = 126;
+        switch (inventory_category) {
+            case 0:
+                iArr2 = GameCanvas.def_e;
+                break;
+            case 1:
+                iArr2 = GameCanvas.def_p;
+                break;
+            case 2:
+                GameCanvas.reconcile_category2_stacks();
+                iArr2 = GameCanvas.def_r;
+                break;
+            case 3:
+                iArr2 = GameCanvas.def_h;
+                break;
+            case 4:
+                iArr2 = GameCanvas.def_u;
+                break;
+            case 5:
+                iArr2 = GameCanvas.def_c;
+                break;
+        }
+        int i3 = 4;
+        int i4 = 0;
+        int i5 = 0;
+        int i6 = 0;
+        while (i6 < iArr.length) {
+            if (iArr[i6][4] != -1) {
+                short i7 = (short) i6;
+                if (inventory_category == 0 || inventory_category == 1) {
+                    if (!GameCanvas.item_requirement_met(iArr[i6])) {
+                        i7 = (short) (i7 | 32768);
+                    }
+                }
+                sArr[i3 + 0] = (short) iArr2[iArr[i6][4]][0];
+                sArr[i3 + 1] = 12;
+                sArr[i3 + 2] = 105;
+                sArr[i3 + 3] = i7;
+                i4 = i6 + 1;
+                if (menu_selected_index == -1) {
+                    menu_selected_index = i6 + 1;
+                }
+            } else {
+                sArr[i3 + 0] = -1;
+                sArr[i3 + 1] = -1;
+                sArr[i3 + 2] = 4;
+                sArr[i3 + 3] = -1;
+                if (menu_selected_index == i6 + 1) {
+                    menu_selected_index = -1;
+                }
+            }
+            i3 += 4;
+            i6++;
+        }
+        i3 += 4;
+        if ((menu_flags & 1) != 0) {
+            sArr[i3 + 1] = 11;
+        } else {
+            sArr[i3 + 1] = 6;
+        }
+        menus[19] = sArr;
+        if (menu_selected_index == -1) {
+            menu_selected_index = i4;
+        }
     }
 
     /** {@code HG.b:(I)Ljava/lang/String;} — {@code format_signed_delta}: " (+N)" / " (N)". */

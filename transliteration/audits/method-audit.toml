@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 455
-semantic_reviewed_body_count = 455
+reviewed_body_count = 456
+semantic_reviewed_body_count = 456
 semantic_reviewed_helper_count = 1
 total_field_count = 422
 semantic_reviewed_field_count = 342
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 429
+crosswalk_migrated_body_count = 430
 
 [policy]
 blanket_max_span = 48
@@ -14995,3 +14995,64 @@ adaptation = [
   { side = "java", java_node_ranges = [[0, 249]], reason = "the whole load_fonts body is the erased /f device-font-descriptor loader (see reason): the port supplies the three device fonts from the host instead of decoding the resource, so every node is a one-sided Java construct with no Rust counterpart." },
 ]
 rust = []
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "b"
+java_descriptor = "()V"
+java_item = "build_inventory_menu()"
+original_code_sha256 = "8706e0bbe8a33d2b797152843f63fc9ddc645e2ace7f296496d96d66d0b86b2a"
+java_ast_sha256 = "d53e8b4a515d84e22278dd0eaa510dce1c2896ebc8fe2ab0e9aafd7c9d215895"
+classification = "adapted"
+reason = "The menu-19 (inventory / character) content builder, reviewed against the bytecode: set v |= 2, bind the row-table alias sArr = menus[19] and the category's inventory rows iArr = c.a[a] (a:I = inventory_category), set the title (localized_text(232 + category)), the tab strip, and the header sprite (c.am = 126); the category tableswitch picks the def table iArr2 (case 0 def_e … 5 def_c) and on case 2 first calls c.t() (reconcile_category2_stacks) before def_r; then walk the slots writing a type-105 item row [def[0], 12, 105, ref] per occupied slot (iArr[i6][4] != -1) — ref the (short) slot index OR-ed with 0x8000 in categories 0/1 when c.a([I)Z (item_requirement_met) is false — or a blank type-4 row [-1,-1,4,-1] per empty slot, tracking the default selection (j = HG.j = menu_selected_index); a trailing skipped row gets footer type 11 (v&1 set) or 6; finally j falls back to i4 (the last occupied slot+1) when still -1. REPRESENTATION ADAPTATIONS: (1) the Rust keeps NO sArr row-table alias — it indexes g.shell.menus[19] in place at each store (so the Java's menus[19] table index 19 lives on each Rust store op, folded into the sArr alias on the Java side) and the trailing `menus[19] = sArr` write-back is a Java-only no-op; (2) the Rust keeps NO iArr rows alias — it hoists the category static into a `category` local and re-indexes g.canvas.inventory[category][i6] fresh at each use (the Java reads inventory_category fresh for the title/switch/tests and aliases the rows into iArr); (3) the Rust hoists iArr.length into `n_slots` before the loop (the Java re-reads iArr.length in the condition); (4) the per-category DEF-TABLE selection (the switch's iArr2 = def_X assignments) is realized INSIDE the private inventory_def_field0(g, category, idx) helper's `match category`, a source-only target-1 deliberately NOT covered here — on the crosswalked target-0 side it is absent (a Java-side adaptation), and the per-slot def read iArr2[iArr[i6][4]][0] is realized as the target-0 CALL to that helper (its [i][0] column index and per-category pick live inside the helper, so the Java's [0] literal has no paired Rust node); (5) the Rust extracts the item-requirement slot ref + `met` bool and the `slot_col4`/`field0`/`base` locals the Java inlines; (6) the dead local i5 = 0 (bytecode istore 5, never read) has no Rust node. a:I = inventory_category; c.a:[[[I = GameCanvas.inventory; c.am = screen_header_sprite; HG.j = menu_selected_index; v = menu_flags."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 329
+rust_node_counts = [437]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "set the rebuilding flag: v |= 2 (menu_flags)", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "bind the category's working handles: the Java binds the int[][] rows alias iArr = GameCanvas.inventory[inventory_category]; the Rust binds the category index (let category = g.shell.inventory_category) and re-indexes inventory[category] at each use (no rows alias)", java_node_ranges = [[12, 20]], rust_node_ranges = [{ target = 0, start = 7, end = 11 }] },
+  { semantic = "the screen title: info_title = localized_text(232 + category) — the Rust hoists the String into a `title` local and wraps it in Some (the Option field)", java_node_ranges = [[31, 38]], rust_node_ranges = [{ target = 0, start = 12, end = 31 }] },
+  { semantic = "reveal the tab strip: screen_tabs_visible = true", java_node_ranges = [[39, 42]], rust_node_ranges = [{ target = 0, start = 32, end = 37 }] },
+  { semantic = "the header sprite: GameCanvas.screen_header_sprite = 126 (c.am)", java_node_ranges = [[43, 47]], rust_node_ranges = [{ target = 0, start = 38, end = 43 }] },
+  { semantic = "the category dispatch's only ported arm — the case-2 reconcile: the Java switch(inventory_category)'s case 2 calls reconcile_category2_stacks() (c.t()) before def_r; the Rust realizes just this side effect as `if category == 2 { reconcile_category2_stacks(g) }` (the per-category def-table pick is folded into the inventory_def_field0 helper, below)", java_node_ranges = [[48, 50], [67, 72]], rust_node_ranges = [{ target = 0, start = 44, end = 54 }] },
+  { semantic = "the row write cursor init: i3 = 4 (byte offset; row 0 is the reserved header)", java_node_ranges = [[103, 106]], rust_node_ranges = [{ target = 0, start = 68, end = 69 }] },
+  { semantic = "the default-selection fallback init: i4 = 0", java_node_ranges = [[107, 110]], rust_node_ranges = [{ target = 0, start = 70, end = 71 }] },
+  { semantic = "the slot loop index init: i6 = 0", java_node_ranges = [[115, 118]], rust_node_ranges = [{ target = 0, start = 72, end = 73 }] },
+  { semantic = "the slot loop head: for (i6 = 0; i6 < iArr.length; ...) — the Rust hoists iArr.length (iArr = inventory[category]) into n_slots before the loop and compares i6 < n_slots", java_node_ranges = [[119, 125]], rust_node_ranges = [{ target = 0, start = 55, end = 67 }, { target = 0, start = 74, end = 80 }], shape_note = "the Java re-reads iArr.length in the loop condition each iteration; the Rust computes n_slots = inventory[category].len() once before the loop" },
+  { semantic = "the occupied-slot test: if (iArr[i6][4] != -1) { ... } else { ... } — the Java reads through the iArr alias, the Rust re-indexes inventory[category][i6][4]", java_node_ranges = [[126, 135], [231, 231]], rust_node_ranges = [{ target = 0, start = 81, end = 101 }, { target = 0, start = 277, end = 278 }] },
+  { semantic = "seed the row's ref: short i7 = (short) i6", java_node_ranges = [[136, 141]], rust_node_ranges = [{ target = 0, start = 102, end = 108 }] },
+  { semantic = "the requirement-check gate: if (inventory_category == 0 || inventory_category == 1)", java_node_ranges = [[142, 151]], rust_node_ranges = [{ target = 0, start = 109, end = 119 }] },
+  { semantic = "the not-met test: if (!GameCanvas.item_requirement_met(iArr[i6])) — the Rust extracts the slot ref (slot = &inventory[category][i6]) and the met bool before testing !met", java_node_ranges = [[152, 161]], rust_node_ranges = [{ target = 0, start = 120, end = 150 }] },
+  { semantic = "flag the unusable item: i7 = (short)(i7 | 32768) — set the 0x8000 unusable bit", java_node_ranges = [[162, 170]], rust_node_ranges = [{ target = 0, start = 151, end = 163 }] },
+  { semantic = "extract the slot's item reference: iArr[i6][4] — the Rust binds slot_col4 = inventory[category][i6][4]", java_node_ranges = [[183, 187]], rust_node_ranges = [{ target = 0, start = 164, end = 180 }] },
+  { semantic = "read the item's def-row field-0 from the category's def table: iArr2[iArr[i6][4]][0] — the Rust folds BOTH the per-category table pick (the switch's iArr2 selection) and the [idx][0] read into the single inventory_def_field0(g, category, slot_col4) helper CALL (its internal `match category` is the switch, target-1 not covered)", java_nodes = [180, 181, 182, 188], rust_node_ranges = [{ target = 0, start = 181, end = 190 }], literal_note = "the def-row column index 0 lives inside the inventory_def_field0 helper (its `[i][0]`), so the Java's [0] literal has no paired Rust node" },
+  { semantic = "store field-0 into the row: sArr[i3+0] = (short) field0 — the Rust hoists base = i3 as usize and writes menus[19][base] in place", java_node_ranges = [[171, 179]], rust_node_ranges = [{ target = 0, start = 191, end = 209 }], literal_note = "the Rust store carries the menus table index 19 (the Java resolved menus[19] into the sArr alias, bound above); the Java `i3 + 0` offset 0 folds into the Rust base (= i3) with no +0" },
+  { semantic = "store the item sprite: sArr[i3+1] = 12", java_node_ranges = [[189, 196]], rust_node_ranges = [{ target = 0, start = 210, end = 222 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the +1 offset and the value 12 match" },
+  { semantic = "store the item row type: sArr[i3+2] = 105", java_node_ranges = [[197, 204]], rust_node_ranges = [{ target = 0, start = 223, end = 235 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the +2 offset and the value 105 match" },
+  { semantic = "store the slot ref (with the possibly-set unusable bit): sArr[i3+3] = i7", java_node_ranges = [[205, 212]], rust_node_ranges = [{ target = 0, start = 236, end = 251 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the +3 offset matches; the (short) cast is `i7 as i16`" },
+  { semantic = "record the last occupied slot: i4 = i6 + 1", java_node_ranges = [[213, 218]], rust_node_ranges = [{ target = 0, start = 252, end = 258 }] },
+  { semantic = "seed the default selection: if (menu_selected_index == -1) menu_selected_index = i6 + 1", java_node_ranges = [[219, 230]], rust_node_ranges = [{ target = 0, start = 259, end = 276 }] },
+  { semantic = "empty slot: clear field-0: sArr[i3+0] = -1", java_node_ranges = [[232, 239]], rust_node_ranges = [{ target = 0, start = 279, end = 295 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the Java `i3 + 0` offset 0 folds into the Rust base (= i3); the -1 value matches" },
+  { semantic = "empty slot: clear column 1: sArr[i3+1] = -1", java_node_ranges = [[240, 247]], rust_node_ranges = [{ target = 0, start = 296, end = 309 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the +1 offset and the -1 value match" },
+  { semantic = "empty slot: the blank row type: sArr[i3+2] = 4", java_node_ranges = [[248, 255]], rust_node_ranges = [{ target = 0, start = 310, end = 322 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the +2 offset and the value 4 match" },
+  { semantic = "empty slot: clear column 3: sArr[i3+3] = -1", java_node_ranges = [[256, 263]], rust_node_ranges = [{ target = 0, start = 323, end = 336 }], literal_note = "the Rust store carries the menus table index 19 (folded into the Java sArr alias); the +3 offset and the -1 value match" },
+  { semantic = "empty slot: drop a stale selection: if (menu_selected_index == i6 + 1) menu_selected_index = -1", java_node_ranges = [[264, 275]], rust_node_ranges = [{ target = 0, start = 337, end = 354 }] },
+  { semantic = "advance the write cursor: i3 += 4", java_node_ranges = [[276, 279]], rust_node_ranges = [{ target = 0, start = 355, end = 361 }] },
+  { semantic = "advance the loop index: i6++", java_node_ranges = [[280, 282]], rust_node_ranges = [{ target = 0, start = 362, end = 368 }], literal_note = "the Java `i6++` postfix increment carries no literal; the Rust spells it i6.wrapping_add(1) with an explicit 1" },
+  { semantic = "skip the trailing reserved row: i3 += 4", java_node_ranges = [[283, 286]], rust_node_ranges = [{ target = 0, start = 369, end = 375 }] },
+  { semantic = "the footer row type: if ((v & 1) != 0) sArr[i3+1] = 11; else sArr[i3+1] = 6", java_node_ranges = [[287, 312]], rust_node_ranges = [{ target = 0, start = 376, end = 420 }], literal_note = "the two Rust stores each carry the menus table index 19 (folded into the Java sArr alias); the &1 mask, the +1 offset, and the values 11/6 match" },
+  { semantic = "the final default-selection fallback: if (menu_selected_index == -1) menu_selected_index = i4", java_node_ranges = [[319, 328]], rust_node_ranges = [{ target = 0, start = 421, end = 436 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[5, 11]], reason = "short[] sArr = menus[19] — the row-table alias the Java binds once and stores back at the end. The Rust keeps no such alias: it indexes g.shell.menus[19] in place at each store, so this bind has no Rust node (and the menus[19] index 19 lives on each Rust store op)." },
+  { side = "java", java_node_ranges = [[21, 30]], reason = "int[][] iArr2 = (int[][]) null — the def-table alias, initialized to the null sentinel then switch-selected. The Rust keeps no def-table local: the per-category pick and the [idx][0] read fold into the inventory_def_field0 helper, so this null-init has no Rust node." },
+  { side = "java", java_node_ranges = [[51, 66], [73, 102]], reason = "the per-category DEF-TABLE selection (switch case 0 iArr2 = def_e, 1 def_p, case 2's def_r after the reconcile, 3 def_h, 4 def_u, 5 def_c, with the case labels and breaks). The Rust realizes this pick inside the private inventory_def_field0(g, category, idx) helper's `match category` — a source-only target-1 deliberately not covered here (the crosswalk maps the helper as a target-0 CALL at the read site) — so on the target-0 side the table selection is absent." },
+  { side = "java", java_node_ranges = [[111, 114]], reason = "int i5 = 0 — a dead store (bytecode `iconst_0; istore 5`, the local is never read again). The Rust drops it; it has no Rust node." },
+  { side = "java", java_node_ranges = [[313, 318]], reason = "menus[19] = sArr — the row-table write-back. Because the Rust mutated g.shell.menus[19] in place (it kept no sArr alias), this is a Java-only no-op with no Rust node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_inventory_menu", ast_sha256 = "c22f7fe6ff678d530a171591ed61f917c2253983582773596b4b80122537a66a" },
+]
