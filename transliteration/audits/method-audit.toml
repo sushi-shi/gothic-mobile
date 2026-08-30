@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 423
+crosswalk_migrated_body_count = 424
 
 [policy]
 blanket_max_span = 48
@@ -2737,9 +2737,28 @@ java_ast_sha256 = "3b03eafe3834ac1a97a8c3587def7a076f94c335fd67c78680eea23b2477e
 classification = "adapted"
 reason = "Reviewed the in-place compaction (mask to 16 bits, pack the sprite id into the high word, write through the SAME array being scanned), the gnome-style insertion sort keyed on each entry's page id (meta field 3, via the (short) high-word narrow), the ensure-open call, the per-entry progress store (to-from)*done/count+from BEFORE the frame bits, the 15-bit frame loop calling load_sprite_frame(page, bit), the done increment, the close, and the full flag clear. This body was previously the build_render_progress no-op collapse with only the compaction/sort half ported as schedule_preloads — the port is now WHOLE and the collapse retired (the live build loads its marked pages like retail). The Rust keeps the sort half as the extracted fn:schedule_preloads returning the run length."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 282
 rust_node_counts = [126, 225, 1]
-operation = [{ semantic = "compact + page-order-sort the requests, open the index, load every flagged frame with the exact progress ladder, close, clear the flags", java_node_ranges = [[0, 281]], rust_node_ranges = [{ target = 0, start = 0, end = 125 }, { target = 1, start = 0, end = 224 }, { target = 2, start = 0, end = 0 }] }]
+operation = [
+  { semantic = "the local decls (scratch/page/bit/i inline in Rust) plus count = 0 (the schedule_preloads compaction counter) and done = 0", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 12, end = 13 }], literal_note = "count=0 initializes the schedule_preloads compaction counter (its i4); done=0 is the Rust `let mut done`; the scratch/page/bit/i decls are declared inline in Rust, so the extra Java 0 has no Rust literal here." },
+  { semantic = "the compaction scan head: for i in 0..273, skip !(sprite_load_flags[i] & 1), then sprite_load_flags[i] &= 0xFFFF", java_node_ranges = [[21, 53]], rust_node_ranges = [{ target = 1, start = 0, end = 42 }], literal_note = "Java `i < 273` uses the literal 273; Rust `i6 < SPRITE_SLOTS` uses the const path; Rust zero-inits both i4 and i6." },
+  { semantic = "the compaction pack: sprite_load_flags[i] |= (short)i << 16 & 0xFFFF0000; sprite_load_flags[count++] = sprite_load_flags[i]", java_node_ranges = [[54, 78]], rust_node_ranges = [{ target = 1, start = 43, end = 88 }], literal_note = "the Rust i4 += 1 / i6 += 1 (literal 1) realize Java's count++ and the for-loop ++i (which sits in the compaction-head op)." },
+  { semantic = "the insertion sort head: i = 1; while true; if i==0 {++i; continue}; if i >= count break", java_node_ranges = [[79, 102]], rust_node_ranges = [{ target = 1, start = 130, end = 166 }], literal_note = "the Rust `while i10 != 0` (literal 0) realizes Java's `while (true)` with the i==0 guard; the `i10 += 1` (literal 1) realizes the ++i prefix-increment." },
+  { semantic = "the per-comparison page/bit lookup: sprite_meta[(short)((flags[i] & 0xFFFF0000) >> 16) * 11 + 3] and the same for flags[i-1]", java_node_ranges = [[103, 144]], rust_node_ranges = [{ target = 1, start = 167, end = 192 }], shape_note = "the sprite_meta page-id lookup (mask 0xFFFF0000, >>16, *11+3) is realized inside the Rust page_of closure (an adaptation), called twice here; Java inlines it per comparison, so both the RIGHT_SHIFT and the -65536/16/11/3 literals live in the closure, not these call nodes." },
+  { semantic = "if page < bit: swap flags[i]/flags[i-1], --i, continue; else ++i", java_node_ranges = [[145, 181]], rust_node_ranges = [{ target = 1, start = 193, end = 224 }], literal_note = "the Rust i10 -= 1 / i10 += 1 (literal 1) realize Java's --i / ++i; Java's flags[i-1] index-1 pairs the swap operands." },
+  { semantic = "ensure_sprite_index_open()", java_node_ranges = [[182, 184]], rust_node_ranges = [{ target = 0, start = 7, end = 11 }] },
+  { semantic = "the load loop head: for page in 0..count: bit = (sprite_load_flags[page] & 0xFFFF0000) >> 16", java_node_ranges = [[185, 207]], rust_node_ranges = [{ target = 0, start = 14, end = 40 }] },
+  { semantic = "if show_progress: PROGRESS_PERCENT = (to - from) * done / count + from", java_node_ranges = [[208, 225]], rust_node_ranges = [{ target = 0, start = 41, end = 67 }] },
+  { semantic = "the frame loop: for scratch in 0..15: if (flags[page] & 1 << 1+scratch) == 0 continue; load_sprite_frame(page, scratch); ++done", java_node_ranges = [[226, 260]], rust_node_ranges = [{ target = 0, start = 68, end = 105 }], literal_note = "the Rust done += 1 (literal 1) realizes Java's ++done (a prefix-increment carrying no literal)." },
+  { semantic = "close_sprite_index()", java_node_ranges = [[261, 263]], rust_node_ranges = [{ target = 0, start = 106, end = 110 }] },
+  { semantic = "clear every flag: for page in 0..273: sprite_load_flags[page] = 0", java_node_ranges = [[264, 281]], rust_node_ranges = [{ target = 0, start = 111, end = 125 }], literal_note = "Java `page < 273` uses the literal 273; Rust `i < SPRITE_SLOTS` uses the const path." },
+]
+adaptation = [
+  { side = "rust", reason = "the Rust seam `let count = schedule_preloads(g)` that returns the compacted/sorted run length; the compaction+sort body is target 1.", rust_node_ranges = [{ target = 0, start = 1, end = 6 }], category = "representation-adapter" },
+  { side = "rust", reason = "the meta_snapshot clone + page_of closure that factor the Java inline sprite_meta page-id lookup (Java recomputes it per comparison).", rust_node_ranges = [{ target = 1, start = 89, end = 129 }], category = "representation-adapter" },
+  { side = "rust", reason = "the module const:SPRITE_SLOTS (=273) lifts the sprite-table bound the Java writes inline as 273.", rust_node_ranges = [{ target = 2, start = 0, end = 0 }], category = "representation-adapter" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:load_flagged_sprites", ast_sha256 = "6360ba85a455e6e90240ea70567c1785ce7787bc541e9d34220f58e02543a63e" },
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:schedule_preloads", ast_sha256 = "67bb19324e7246e1bacd4d688183d4233a32640e8516e305fb3ea22fddea2b4a" },
