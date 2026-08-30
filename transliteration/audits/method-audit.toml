@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 249
+crosswalk_migrated_body_count = 251
 
 [policy]
 blanket_max_span = 48
@@ -2787,11 +2787,23 @@ java_ast_sha256 = "2b66e191428cad52e79677505f09f76e4fe79c316f90d22e8945a76a0ec3a
 classification = "adapted"
 reason = "Reviewed against the bytecode: the scroll-row arm (kind 103/104/108) nudges the baseline while -l < (q-A)-f, then under paint_can_scroll_down jumps to paint_first_hidden_row (>=0) or steps once - and RETURNS on every path (offsets 120/129), never resetting the font offsets; the normal arm steps, wraps to 0 resetting the baseline to menu_layout_y, recurses past a non-selectable row ((s=...)<=99||>=200), and falls through to reset_font_offsets - which therefore also runs after the recursion unwinds at every level. The Java binds the count_selectable_rows>0 test to a local (the bytecode's dup istore_0 if-assignment); the Rust inlines the same test into the if - value-identical, no other consumer."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 141
 rust_node_counts = [246, 18]
 operation = [
-  { semantic = "step/wrap/recurse the selection over selectable rows; scroll rows consume the paint cursors and return early; the normal path ends in reset_font_offsets", java_node_ranges = [[0, 65], [80, 140]], rust_node_ranges = [{ target = 0, start = 0, end = 108 }, { target = 0, start = 124, end = 245 }] },
+  { semantic = "the has_selectable gate: count_selectable_rows(current_menu_id) > 0 (Java binds a local, the Rust inlines the test; current_menu_id hoisted once into cur, A-4 CSE)", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }] },
+  { semantic = "rows = menus[current_menu_id]; kind = rows[menu_selected_index*4 + 2]", java_node_ranges = [[12, 29]], rust_node_ranges = [{ target = 0, start = 18, end = 45 }] },
+  { semantic = "total = rows.length / 4 (idiv)", java_node_ranges = [[30, 36]], rust_node_ranges = [{ target = 0, start = 46, end = 63 }] },
+  { semantic = "the scroll-row test kind == 103 || 104 || 108", java_node_ranges = [[37, 50]], rust_node_ranges = [{ target = 0, start = 64, end = 79 }] },
+  { semantic = "limit = menu_total_height - menu_layout_y - menu_layout_h; nudge the baseline while -menu_scroll_baseline < limit", java_node_ranges = [[51, 65]], rust_node_ranges = [{ target = 0, start = 80, end = 108 }] },
   { semantic = "the font-2 glyph-height scroll step (byte)((c.f[2]>>16)&255) - the Rust splits the read into fn glyph_height", java_node_ranges = [[66, 79]], rust_node_ranges = [{ target = 0, start = 109, end = 123 }, { target = 1, start = 0, end = 17 }] },
+  { semantic = "if paint_can_scroll_down: jump to paint_first_hidden_row (>=0) and return, else step once; then the trailing unconditional scroll-arm return (Java falls the ++ through to it; the Rust makes the else-return explicit)", java_node_ranges = [[80, 98]], rust_node_ranges = [{ target = 0, start = 124, end = 147 }, { target = 0, start = 150, end = 160 }], rust_nodes = ["0:162"], literal_note = "the ++menu_selected_index is Rust menu_selected_index.wrapping_add(1); the +1 literal has no node in Java's PREFIX_INCREMENT." },
+  { semantic = "the normal arm: ++menu_selected_index; on wrap past total reset the index to 0 and the baseline to menu_layout_y", java_node_ranges = [[99, 115]], rust_node_ranges = [{ target = 0, start = 163, end = 197 }], literal_note = "the ++menu_selected_index is Rust menu_selected_index.wrapping_add(1); the +1 literal has no node in Java's PREFIX_INCREMENT." },
+  { semantic = "kind = rows[menu_selected_index*4+2]; recurse navigate_down() past a non-selectable row (kind <= 99 || kind >= 200)", java_node_ranges = [[116, 137]], rust_node_ranges = [{ target = 0, start = 198, end = 240 }] },
+  { semantic = "the normal-arm tail reset_font_offsets() (runs after every recursion level; asymmetric with navigate_up)", java_node_ranges = [[138, 140]], rust_node_ranges = [{ target = 0, start = 241, end = 245 }] },
+]
+adaptation = [
+  { side = "rust", rust_nodes = ["0:148", "0:149", "0:161"], reason = "the explicit `else { ++; return }` around the paint-can't-find-hidden-row step — Java lets the ++ fall through to the shared trailing scroll-arm return; the Rust spells that fall-through as an else block with its own return (behavior-identical), so the else-block wrapper and its return are Rust-only nodes." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:navigate_down", ast_sha256 = "5179b8167c9971f8310b9743008a3992140e6420d3e990d3ee3c5e17c4cc1ab1" },
@@ -3097,19 +3109,26 @@ java_ast_sha256 = "d91bb12332f40c4c53ba6241ab69ea19b323ec82ce4d9b08d720c9c2caefc
 classification = "adapted"
 reason = "The scroll-extent measurer, crosswalked against the bytecode: every measurable row type runs its PAINTER with a null Graphics (the measure path) - 50 the list block (consuming menu_list_content with the shared cursor), 105 the item row, 103/104 the scroll-list block with the row's low-byte style, 102 the radio row, 108 the detail block, 109 the shortcut row, 100/101 the plain label - summing the returned heights; the row count is refreshed first. The Rust ports the 100/101, 105, and 108 arms against the ported shell_paint measurers; the four text-metrics arms (50/103/104, 102, 109) are recovered one-sided calls against the loud shared boundary arm. Two dead zero locals (istore 4/5) are one-sided; the Java for-loop carries its step inside the loop node while the Rust while-loop steps at the tail (same trip count)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 181
 rust_node_counts = [286]
 operation = [
-  { semantic = "the running total, the row-count refresh, and the content cursor (the once-dead Java zero locals now pair with the Rust list_i cursor, batch 6)", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
-  { semantic = "the row loop and the kind dispatch", java_node_ranges = [[30, 55]], rust_node_ranges = [{ target = 0, start = 24, end = 55 }] },
-  { semantic = "the plain label rows (100/101) measured via paint_menu_item", java_node_ranges = [[165, 178]], rust_node_ranges = [{ target = 0, start = 56, end = 74 }] },
-  { semantic = "the item row (105) measured via paint_item_row", java_node_ranges = [[76, 89]], rust_node_ranges = [{ target = 0, start = 75, end = 94 }] },
-  { semantic = "the detail block (108) measured via paint_detail_lines", java_node_ranges = [[140, 150]], rust_node_ranges = [{ target = 0, start = 95, end = 112 }] },
-  { semantic = "the type-50 list block measured via paint_list_lines (batch 6)", java_node_ranges = [[56, 75]], rust_node_ranges = [{ target = 0, start = 113, end = 155 }] },
-  { semantic = "the type-102 row measured via paint_context_toggle_row (batch 6)", java_node_ranges = [[126, 139]], rust_node_ranges = [{ target = 0, start = 156, end = 173 }] },
-  { semantic = "the type-103/104 block measured via paint_scrolled_lines with the row's low-byte pad (batch 6)", java_node_ranges = [[90, 125]], rust_node_ranges = [{ target = 0, start = 174, end = 255 }] },
-  { semantic = "the type-109 row measured via paint_icon_label_row (batch 6)", java_node_ranges = [[151, 164]], rust_node_ranges = [{ target = 0, start = 256, end = 274 }] },
-  { semantic = "the wildcard, the loop step, and the total return", java_node_ranges = [[179, 180]], rust_node_ranges = [{ target = 0, start = 275, end = 285 }] },
+  { semantic = "the running total i_a=0, the row-count refresh, the loop-bound snapshot f45p, and the content cursor list_i=0 (Java block=0)", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+  { semantic = "the row loop (row=0/i4=0, the bound test) and the kind dispatch: kind = rows[(row<<2)+2] (the row's column-2 type), then the switch/match", java_node_ranges = [[30, 55]], rust_node_ranges = [{ target = 0, start = 22, end = 55 }] },
+  { semantic = "case 50: the list block measured via paint_list_block(null, menu_list_content[block++], 0)", java_node_ranges = [[56, 75]], rust_node_ranges = [{ target = 0, start = 113, end = 153 }], literal_note = "single-value match arm 50 — syn emits no pattern-literal node for it (unlike the OR-pattern arms), so Java's INT_LITERAL 50 has no Rust counterpart; and Rust's explicit list_i += 1 realizes Java's block++ POSTFIX_INCREMENT, adding a 1 the postfix has no node for." },
+  { semantic = "case 105: the item row measured via paint_item_row(null,null,false,0,0)", java_node_ranges = [[76, 89]], rust_node_ranges = [{ target = 0, start = 77, end = 96 }], literal_note = "single-value match arm 105 — syn emits no pattern-literal node, so Java's INT_LITERAL 105 has no Rust counterpart." },
+  { semantic = "case 103/104 arm header (the OR-pattern label pair)", java_node_ranges = [[90, 94]], rust_node_ranges = [{ target = 0, start = 174, end = 177 }] },
+  { semantic = "case 103/104: read the list-content row menu_list_content[block++] and bump the cursor", java_node_ranges = [[95, 102]], rust_node_ranges = [{ target = 0, start = 178, end = 199 }], literal_note = "Rust's explicit list_i += 1 realizes Java's block++ POSTFIX_INCREMENT; the 1 has no Java node." },
+  { semantic = "case 103/104: the low-byte style column (byte)(rows[(row<<2)+3] & 255)", java_node_ranges = [[112, 124]], rust_node_ranges = [{ target = 0, start = 200, end = 233 }] },
+  { semantic = "case 103/104: height += paint_scroll_list_block(null, lines, 0, -1, style)", java_node_ranges = [[103, 111], [125, 125]], rust_node_ranges = [{ target = 0, start = 234, end = 255 }] },
+  { semantic = "case 102: the radio row measured via paint_radio_row(null,null,0,false,0)", java_node_ranges = [[126, 139]], rust_node_ranges = [{ target = 0, start = 154, end = 173 }], literal_note = "single-value match arm 102 — syn emits no pattern-literal node, so Java's INT_LITERAL 102 has no Rust counterpart." },
+  { semantic = "case 108: the detail block measured via paint_detail_lines(null, 0)", java_node_ranges = [[140, 150]], rust_node_ranges = [{ target = 0, start = 97, end = 112 }], literal_note = "single-value match arm 108 — syn emits no pattern-literal node, so Java's INT_LITERAL 108 has no Rust counterpart." },
+  { semantic = "case 109: the shortcut row measured via paint_shortcut_row(null,null,0,0,false)", java_node_ranges = [[151, 164]], rust_node_ranges = [{ target = 0, start = 256, end = 274 }], literal_note = "single-value match arm 109 — syn emits no pattern-literal node, so Java's INT_LITERAL 109 has no Rust counterpart." },
+  { semantic = "case 100/101: the plain label measured via paint_menu_item(null,null,0,false)", java_node_ranges = [[165, 178]], rust_node_ranges = [{ target = 0, start = 56, end = 76 }] },
+  { semantic = "the wildcard exhaustiveness arm, the tail loop step (i4 = i4.wrapping_add(1)), and the return of the height total", java_node_ranges = [[179, 180]], rust_node_ranges = [{ target = 0, start = 275, end = 285 }], literal_note = "the Rust while-loop steps at the tail (i4.wrapping_add(1)); Java's for-loop ++row PREFIX_INCREMENT lives in the dispatch op and carries no literal, so the tail-step 1 has no Java counterpart, and the _ => {} arm is a Rust-only exhaustiveness node." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[22, 29]], reason = "the two dead zero locals (istore 4/5: unused/unused2 = 0) — never read; one-sided against the Rust which does not declare them." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:measure_menu_height", ast_sha256 = "45220fc7f1cdb339be536593db9462b7957a4dcd14ed60b8c2df99b852d55f24" },
