@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 280
+crosswalk_migrated_body_count = 281
 
 [policy]
 blanket_max_span = 48
@@ -7408,9 +7408,30 @@ java_ast_sha256 = "19082c15abaa077384508b6d1e9e747d93eee12eb2aa8fd4b36cecc444533
 classification = "adapted"
 reason = "The bolt flight (batch 7): the 2048-radius landing check (vec_magnitude), the normalize_step, the 4128-masked los_clear walk into the landing scratch, the re-place with the negative-coordinate floor, the off-map target drop, and the 0x20 blocker lock. The D6 scratches are locals."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 269
 rust_node_counts = [342]
-operation = [{ semantic = "the landing check, the step, and the lock resolve", java_node_ranges = [[0, 268]], rust_node_ranges = [{ target = 0, start = 0, end = 341 }] }]
+operation = [
+  { semantic = "x = table_v[i][4] (the bolt's current tile x)", java_node_ranges = [[0,0],[7,14]], rust_node_ranges = [{target=0,start=0,end=10}] },
+  { semantic = "y = table_v[i][5] (current tile y)", java_node_ranges = [[15,22]], rust_node_ranges = [{target=0,start=11,end=20}] },
+  { semantic = "resolve the target tile (tx,ty): a live target reads spell_targets[i][4]/[5], else the bolt's stored table_v[i][9]/[10] (Rust matches Option<EntityRef>)", java_node_ranges = [[1,6],[23,63]], rust_node_ranges = [{target=0,start=21,end=68}] },
+  { semantic = "the delta vector dist_scratch_y[0] = tx - x; [1] = ty - y", java_node_ranges = [[64,79]], rust_node_ranges = [{target=0,start=69,end=80}], literal_note = "the dist_scratch_y[0]/[1] indices are ARRAY positions in the Rust v = [i3-i5, i4-i6] literal, not literal nodes (D6 scratch->local)" },
+  { semantic = "if (vec_magnitude(delta) <= 2048) return false - arrived within a tile", java_node_ranges = [[80,89]], rust_node_ranges = [{target=0,start=81,end=94}] },
+  { semantic = "normalize_step(delta, 2048, dist_scratch_q) - the unit step", java_node_ranges = [[90,95]], rust_node_ranges = [{target=0,start=95,end=103}] },
+  { semantic = "int hit = los_clear(x, y, x + step[0], y + step[1], 4128, spell_bolt_scratch, true) - trace the step, filling spell_bolt_scratch with the landed sub-tile point", java_node_ranges = [[96,116]], rust_node_ranges = [{target=0,start=104,end=136}], literal_note = "the Rust `let mut n = [0i32; 2]` scratch init (the fill value 0 and the size 2) has no Java literal - the Java spell_bolt_scratch is a pre-existing global scratch (D6)" },
+  { semantic = "table_v[i][4] = spell_bolt_scratch[0] - advance the bolt x", java_node_ranges = [[117,126]], rust_node_ranges = [{target=0,start=137,end=150}] },
+  { semantic = "table_v[i][5] = spell_bolt_scratch[1] - advance the bolt y", java_node_ranges = [[127,136]], rust_node_ranges = [{target=0,start=151,end=164}] },
+  { semantic = "cx = spell_bolt_scratch[0] >> 12 - the landed tile x", java_node_ranges = [[137,144]], rust_node_ranges = [{target=0,start=165,end=171}] },
+  { semantic = "if (spell_bolt_scratch[0] < 0) --cx - the floor-division correction", java_node_ranges = [[145,155]], rust_node_ranges = [{target=0,start=172,end=183}], literal_note = "Java `--cx` (prefix decrement, no literal); Rust `i7 -= 1` carries the `1`" },
+  { semantic = "cy = spell_bolt_scratch[1] >> 12 - the landed tile y", java_node_ranges = [[156,163]], rust_node_ranges = [{target=0,start=184,end=190}] },
+  { semantic = "if (spell_bolt_scratch[1] < 0) --cy", java_node_ranges = [[164,174]], rust_node_ranges = [{target=0,start=191,end=202}], literal_note = "Java `--cy`; Rust `i8 -= 1` carries the `1`" },
+  { semantic = "place_entity(table_v[i], cx, cy) - relink the bolt into the occupancy grid", java_node_ranges = [[175,183]], rust_node_ranges = [{target=0,start=203,end=219}] },
+  { semantic = "if (cx<0 || cx>=tile_grid_width || cy<0 || cy>=tile_grid_height) hit = -1 - out of bounds", java_node_ranges = [[184,207]], rust_node_ranges = [{target=0,start=220,end=254}] },
+  { semantic = "if (hit == -2) { spell_travel_visual(table_v[i]); return true; } - clear LoS, keep flying", java_node_ranges = [[208,221]], rust_node_ranges = [{target=0,start=255,end=270}] },
+  { semantic = "if (hit == -1) { spell_targets[i] = null; return false; } - hit a wall", java_node_ranges = [[222,235]], rust_node_ranges = [{target=0,start=271,end=289}] },
+  { semantic = "if ((World.entities[hit][3] & 32) != 0) { spell_targets[i] = World.entities[hit]; return false; } - struck a creature, lock on", java_node_ranges = [[236,260]], rust_node_ranges = [{target=0,start=290,end=330}] },
+  { semantic = "spell_targets[i] = null; return false - struck a non-creature", java_node_ranges = [[261,268]], rust_node_ranges = [{target=0,start=331,end=341}] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:fly_spell_bolt", ast_sha256 = "4cf11697a61690fda232de186aa44cb90fefd36816a6916ebbb8cf7bfd113a5f" },
 ]
