@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 196
+crosswalk_migrated_body_count = 221
 
 [policy]
 blanket_max_span = 48
@@ -1405,9 +1405,14 @@ java_ast_sha256 = "d17db9c873691c917aa303c1d3d3876f94a4a88a2e25d6d5726757dedb5dd
 classification = "adapted"
 reason = "Reviewed the exact overlay nesting: render_frame always; paint_menu only under hud_overlay_active; the conversation and message-box paints only when additionally NOT paused, in that order. The Graphics handle is the injected framebuffer graphics (R9); the instance method's `this` is erased against the one Game owner."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 36
 rust_node_counts = [54]
-operation = [{ semantic = "the frame render, then under the HUD overlay (not paused) the menu with the conversation / message-box overlays on top", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] }]
+operation = [
+  { semantic = "always render the frame with the injected framebuffer graphics", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "under the HUD overlay flag, paint the menu on top", java_node_ranges = [[5, 14]], rust_node_ranges = [{ target = 0, start = 8, end = 20 }] },
+  { semantic = "when not paused, paint the conversation then the message-box overlay in that order", java_node_ranges = [[15, 35]], rust_node_ranges = [{ target = 0, start = 21, end = 53 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint", ast_sha256 = "572ac584d37ff9e837a1dc92fc8ef21f3aac990d5b4b6e041ca3287a8c2e6bb7" },
 ]
@@ -4103,8 +4108,15 @@ reason = "The A* node-state write (S[+1] high short), crosswalked against the by
 semantic_status = "crosswalked"
 java_node_count = 86
 rust_node_counts = [81, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the guard + the state store (MASK_HI bound)", java_node_ranges = [[0, 85]], rust_node_ranges = [{ target = 0, start = 0, end = 80 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "bounds-check (col,row) against 2x the grid dims, returning if outside (dims hoisted into dim0/dim1)", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 38 }] },
+  { semantic = "compute the spatial-node base index b1 for (row,col)", java_node_ranges = [[26, 42]], rust_node_ranges = [{ target = 0, start = 39, end = 50 }], literal_note = "s_node_base(row, col, dim0) realizes `y*tile_grid_width*2*3 + x*3`; the node-stride constants 2/3/3 live inside the helper, while the trailing +1 matches on both sides." },
+  { semantic = "clear the low 16 bits of tile_render[b1]", java_node_ranges = [[43, 52]], rust_node_ranges = [{ target = 0, start = 51, end = 59 }] },
+  { semantic = "OR the node state into the high 16 bits of tile_render[b1]", java_node_ranges = [[70, 85]], rust_node_ranges = [{ target = 0, start = 60, end = 80 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1); the <<16 shift and shift amount 16 match on both sides." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[53, 69]], reason = "the C-style c2 index is recomputed identically to c1; Rust reuses the single b1 local (CSE), so the second base computation has no Rust node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:mark_node", ast_sha256 = "40a8fa497721f3903f69220c4dc53ca916e687c7a60599760320b638f4b3c907" },
@@ -4277,10 +4289,17 @@ java_ast_sha256 = "506b1aeb341966f8be1d4e4c81bc7e20d48a35f58d3bd756c423aed09f1f6
 classification = "adapted"
 reason = "The per-map placement driver, crosswalked against the bytecode: the ten placement sections in the retail order - creatures, objects, items, categories 0 and 1, exits, category 2, markers, triggers, blobs. The Rust threads IOException as Result ?."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 44
 rust_node_counts = [88]
 operation = [
-  { semantic = "the ten ordered placement-section reads (Rust: Result ? threading)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 87 }] },
+  { semantic = "read the creature, object, and item placement sections in order", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+  { semantic = "read placement categories 0 and 1", java_node_ranges = [[13, 22]], rust_node_ranges = [{ target = 0, start = 25, end = 42 }] },
+  { semantic = "read the exits section then placement category 2", java_node_ranges = [[23, 31]], rust_node_ranges = [{ target = 0, start = 43, end = 59 }] },
+  { semantic = "read the marker, trigger, and blob placement sections in order", java_node_ranges = [[32, 43]], rust_node_ranges = [{ target = 0, start = 60, end = 83 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 84, end = 87 }], reason = "the JavaResult Ok(()) success wrapper: read_placement_tables threads IOException as io::Result in Rust; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_tables", ast_sha256 = "fc14e12a1d30208eaafb5f446dca067ae41f5ef30255ecf9f3c93f5ad1900712" },
@@ -4415,8 +4434,23 @@ reason = "The object-section parser, crosswalked against the bytecode: the 7-col
 semantic_status = "crosswalked"
 java_node_count = 152
 rust_node_counts = [171]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 151]], rust_node_ranges = [{ target = 0, start = 0, end = 170 }] },
+  { semantic = "read the object count", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "compute the object row count as count + tally_j + 15", java_node_ranges = [[13, 17]], rust_node_ranges = [{ target = 0, start = 8, end = 17 }] },
+  { semantic = "allocate placement_objects as that many rows of 7 zero-filled ints", java_node_ranges = [[7, 12], [18, 18]], rust_node_ranges = [{ target = 0, start = 18, end = 24 }], literal_note = "vec![vec![0i32; 7]; rows.max(0) as usize] realizes `new int[..][7]`; the col count 7 and the row count live inside the MACRO token." },
+  { semantic = "clear the placement_objects table", java_node_ranges = [[19, 24]], rust_node_ranges = [{ target = 0, start = 25, end = 32 }] },
+  { semantic = "loop over each object", java_node_ranges = [[25, 36]], rust_node_ranges = [{ target = 0, start = 33, end = 40 }] },
+  { semantic = "read the object's category id into col 4", java_node_ranges = [[37, 47]], rust_node_ranges = [{ target = 0, start = 41, end = 56 }] },
+  { semantic = "unpack the object's tile position into col 0 (two signed bytes)", java_node_ranges = [[48, 72]], rust_node_ranges = [{ target = 0, start = 57, end = 81 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "unpack the object's col 5 field (two signed bytes)", java_node_ranges = [[73, 97]], rust_node_ranges = [{ target = 0, start = 82, end = 106 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "read the object's col 6 field", java_node_ranges = [[98, 108]], rust_node_ranges = [{ target = 0, start = 107, end = 122 }] },
+  { semantic = "skip objects not present on the current map (level_bitmask_o bit i); the Java skip-continue becomes the Rust proceed-guard", java_node_ranges = [[109, 123], [128, 133]], rust_node_ranges = [{ target = 0, start = 123, end = 155 }] },
+  { semantic = "stamp col 3's 0x10000 skip flag on present objects", java_node_ranges = [[134, 151]], rust_node_ranges = [{ target = 0, start = 156, end = 166 }], literal_note = "Rust's compound `[..][3] |= 0x10000` reads and writes the cell once; Java's `row[3] = row[3] | 65536` names the index 3 twice and binds a `row` alias Rust indexes directly." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[124, 127]], reason = "the second read of player_state[11] inside the visibility test; Rust hoists it once into `map` (CSE), so the re-read has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 167, end = 170 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_objects", ast_sha256 = "6b39ccda4c0cf2574299fac7b681a6b26e0d1cebc8984f6211313acc1083657e" },
@@ -4435,8 +4469,23 @@ reason = "The item-section parser, crosswalked against the bytecode: placement_i
 semantic_status = "crosswalked"
 java_node_count = 143
 rust_node_counts = [160]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the count stamp + alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 142]], rust_node_ranges = [{ target = 0, start = 0, end = 159 }] },
+  { semantic = "read the item count", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "record the item count in placement_item_count", java_node_ranges = [[7, 10]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }] },
+  { semantic = "compute the item row count as count + tally_n", java_node_ranges = [[17, 19]], rust_node_ranges = [{ target = 0, start = 15, end = 22 }] },
+  { semantic = "allocate placement_items as that many rows of 6 zero-filled ints", java_node_ranges = [[11, 16], [20, 20]], rust_node_ranges = [{ target = 0, start = 23, end = 29 }], literal_note = "vec![vec![0i32; 6]; rows.max(0) as usize] realizes `new int[..][6]`; the col count 6 and the row count live inside the MACRO token." },
+  { semantic = "clear the placement_items table", java_node_ranges = [[21, 26]], rust_node_ranges = [{ target = 0, start = 30, end = 37 }] },
+  { semantic = "loop over each item", java_node_ranges = [[27, 38]], rust_node_ranges = [{ target = 0, start = 38, end = 45 }] },
+  { semantic = "read the item's category id into col 4", java_node_ranges = [[39, 49]], rust_node_ranges = [{ target = 0, start = 46, end = 61 }] },
+  { semantic = "unpack the item's tile position into col 0 (two signed bytes)", java_node_ranges = [[50, 74]], rust_node_ranges = [{ target = 0, start = 62, end = 86 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "unpack the item's col 5 field (two signed bytes)", java_node_ranges = [[75, 99]], rust_node_ranges = [{ target = 0, start = 87, end = 111 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "skip items not present on the current map (level_bitmask_k bit i); the Java skip-continue becomes the Rust proceed-guard", java_node_ranges = [[100, 114], [119, 124]], rust_node_ranges = [{ target = 0, start = 112, end = 144 }] },
+  { semantic = "stamp col 3's 0x10000 skip flag on present items", java_node_ranges = [[125, 142]], rust_node_ranges = [{ target = 0, start = 145, end = 155 }], literal_note = "Rust's compound `[..][3] |= 0x10000` reads and writes the cell once; Java's `row[3] = row[3] | 65536` names the index 3 twice and binds a `row` alias Rust indexes directly." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[115, 118]], reason = "the second read of player_state[11] inside the visibility test; Rust hoists it once into `map` (CSE), so the re-read has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 156, end = 159 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_items", ast_sha256 = "1bdd3051e27d246e45c7bff524a0b52a11d614f8a300b7c4f4d6784a3ad60066" },
@@ -4475,8 +4524,21 @@ reason = "The marker-section parser, crosswalked against the bytecode: the 6-col
 semantic_status = "crosswalked"
 java_node_count = 137
 rust_node_counts = [145]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 136]], rust_node_ranges = [{ target = 0, start = 0, end = 144 }] },
+  { semantic = "read the marker count", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "allocate placement_markers as count rows of 6 zero-filled ints", java_node_ranges = [[7, 14]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }], literal_note = "vec![vec![0i32; 6]; count.max(0) as usize] realizes `new int[count][6]`; the col count 6 and the row count live inside the MACRO token." },
+  { semantic = "clear the placement_markers table", java_node_ranges = [[15, 20]], rust_node_ranges = [{ target = 0, start = 15, end = 22 }] },
+  { semantic = "loop over each marker", java_node_ranges = [[21, 32]], rust_node_ranges = [{ target = 0, start = 23, end = 30 }] },
+  { semantic = "read the marker's category id into col 4", java_node_ranges = [[33, 43]], rust_node_ranges = [{ target = 0, start = 31, end = 46 }] },
+  { semantic = "unpack the marker's tile position into col 0 (two signed bytes)", java_node_ranges = [[44, 68]], rust_node_ranges = [{ target = 0, start = 47, end = 71 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "unpack the marker's col 5 field (two signed bytes)", java_node_ranges = [[69, 93]], rust_node_ranges = [{ target = 0, start = 72, end = 96 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "skip markers not present on the current map (level_bitmask_p bit i); the Java skip-continue becomes the Rust proceed-guard", java_node_ranges = [[94, 108], [113, 118]], rust_node_ranges = [{ target = 0, start = 97, end = 129 }] },
+  { semantic = "stamp col 3's 0x10000 skip flag on present markers", java_node_ranges = [[119, 136]], rust_node_ranges = [{ target = 0, start = 130, end = 140 }], literal_note = "Rust's compound `[..][3] |= 0x10000` reads and writes the cell once; Java's `row[3] = row[3] | 65536` names the index 3 twice and binds a `row` alias Rust indexes directly." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[109, 112]], reason = "the second read of player_state[11] inside the visibility test; Rust hoists it once into `map` (CSE), so the re-read has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 141, end = 144 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_markers", ast_sha256 = "4863272424ca7c43b2ec097dec9de091b03e352ef4baf29a53e06e54516e9326" },
@@ -4567,8 +4629,25 @@ reason = "The 7-column def_r reader, crosswalked against the bytecode: the packe
 semantic_status = "crosswalked"
 java_node_count = 160
 rust_node_counts = [160, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 159]], rust_node_ranges = [{ target = 0, start = 0, end = 159 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read, allocate def_r as n rows of 7 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 7]; n.max(0) as usize] realizes `new int[n][7]`; the col count 7 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 44, end = 65 }] },
+  { semantic = "read col 5", java_node_ranges = [[57, 67]], rust_node_ranges = [{ target = 0, start = 66, end = 76 }] },
+  { semantic = "read col 3", java_node_ranges = [[68, 78]], rust_node_ranges = [{ target = 0, start = 77, end = 87 }] },
+  { semantic = "read col 6", java_node_ranges = [[79, 89]], rust_node_ranges = [{ target = 0, start = 88, end = 98 }] },
+  { semantic = "read col 4", java_node_ranges = [[90, 100]], rust_node_ranges = [{ target = 0, start = 99, end = 109 }] },
+  { semantic = "bind the row and clear col 1's high 16 bits (& -65536)", java_node_ranges = [[101, 118]], rust_node_ranges = [{ target = 0, start = 35, end = 43 }, { target = 0, start = 110, end = 116 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1); Rust's compound `row[1] &= MASK_HI` reads and writes the cell once where Java's `row[1] = row[1] & -65536` names the index 1 twice." },
+  { semantic = "merge col 1's low 16 bits from the next short (& 65535)", java_node_ranges = [[127, 140]], rust_node_ranges = [{ target = 0, start = 117, end = 130 }], literal_note = "Rust's compound `row[1] |= (readShort & 0xFFFF)` reads and writes the cell once where Java's `row2[1] = row2[1] | (readShort & 65535)` names the index 1 twice." },
+  { semantic = "read col 2", java_node_ranges = [[141, 152]], rust_node_ranges = [{ target = 0, start = 131, end = 141 }] },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[153, 159]], rust_node_ranges = [{ target = 0, start = 142, end = 155 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[119, 126]], reason = "the redundant `int[] row2 = def_r[i]` rebind (identical to the row alias); Rust reuses the single `row` local, so it has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 156, end = 159 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_r", ast_sha256 = "b420e5df353a2a766a7148d466d897feadc980559f9c6306f628372d595f9725" },
@@ -4588,8 +4667,23 @@ reason = "The 5-column def_c reader, crosswalked against the bytecode: two packe
 semantic_status = "crosswalked"
 java_node_count = 144
 rust_node_counts = [149, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 143]], rust_node_ranges = [{ target = 0, start = 0, end = 148 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read, allocate def_c as n rows of 5 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 5]; n.max(0) as usize] realizes `new int[n][5]`; the col count 5 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 44, end = 65 }] },
+  { semantic = "unpack col 3 = (readByte << 16) | readShort", java_node_ranges = [[57, 73]], rust_node_ranges = [{ target = 0, start = 66, end = 87 }] },
+  { semantic = "read col 4", java_node_ranges = [[74, 84]], rust_node_ranges = [{ target = 0, start = 88, end = 98 }] },
+  { semantic = "bind the row and clear col 1's high 16 bits (& -65536)", java_node_ranges = [[85, 102]], rust_node_ranges = [{ target = 0, start = 35, end = 43 }, { target = 0, start = 99, end = 105 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1); Rust's compound `row[1] &= MASK_HI` reads and writes the cell once where Java's `row[1] = row[1] & -65536` names the index 1 twice." },
+  { semantic = "merge col 1's low 16 bits from the next short (& 65535)", java_node_ranges = [[111, 124]], rust_node_ranges = [{ target = 0, start = 106, end = 119 }], literal_note = "Rust's compound `row[1] |= (readShort & 0xFFFF)` reads and writes the cell once where Java's `row2[1] = row2[1] | (readShort & 65535)` names the index 1 twice." },
+  { semantic = "read col 2", java_node_ranges = [[125, 136]], rust_node_ranges = [{ target = 0, start = 120, end = 130 }] },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[137, 143]], rust_node_ranges = [{ target = 0, start = 131, end = 144 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[103, 110]], reason = "the redundant `int[] row2 = def_c[i]` rebind (identical to the row alias); Rust reuses the single `row` local, so it has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 145, end = 148 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_c", ast_sha256 = "67c09585cac44bb684a260b00080a207a94ef2e6f5018dc22b4e175c4bd82999" },
@@ -4692,13 +4786,31 @@ classification = "adapted"
 reason = "The 11-column def_u reader, crosswalked against the bytecode: two packed ids (cols 0/10), bytes 8/3/4/5, the packed col 6, bytes 7/9, the col-1 short+byte pack, and col 2."
 semantic_status = "crosswalked"
 java_node_count = 209
-rust_node_counts = [223, 3]
+rust_node_counts = [223]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 208]], rust_node_ranges = [{ target = 0, start = 0, end = 222 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read, allocate def_u as n rows of 11 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 11]; n.max(0) as usize] realizes `new int[n][11]`; the col count 11 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "bind the row and unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 35, end = 65 }] },
+  { semantic = "unpack col 10 = (readByte << 16) | readShort", java_node_ranges = [[57, 73]], rust_node_ranges = [{ target = 0, start = 66, end = 87 }] },
+  { semantic = "read col 8", java_node_ranges = [[74, 84]], rust_node_ranges = [{ target = 0, start = 88, end = 98 }] },
+  { semantic = "read col 3", java_node_ranges = [[85, 95]], rust_node_ranges = [{ target = 0, start = 99, end = 109 }] },
+  { semantic = "read col 4", java_node_ranges = [[96, 106]], rust_node_ranges = [{ target = 0, start = 110, end = 120 }] },
+  { semantic = "read col 5", java_node_ranges = [[107, 117]], rust_node_ranges = [{ target = 0, start = 121, end = 131 }] },
+  { semantic = "unpack col 6 (two signed bytes)", java_node_ranges = [[118, 142]], rust_node_ranges = [{ target = 0, start = 132, end = 151 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "read col 7", java_node_ranges = [[143, 153]], rust_node_ranges = [{ target = 0, start = 152, end = 162 }] },
+  { semantic = "read col 9", java_node_ranges = [[154, 164]], rust_node_ranges = [{ target = 0, start = 163, end = 173 }] },
+  { semantic = "unpack col 1 (short low half, signed byte high half)", java_node_ranges = [[165, 189]], rust_node_ranges = [{ target = 0, start = 174, end = 193 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "read col 2", java_node_ranges = [[190, 201]], rust_node_ranges = [{ target = 0, start = 194, end = 204 }] },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[202, 208]], rust_node_ranges = [{ target = 0, start = 205, end = 218 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 219, end = 222 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_u", ast_sha256 = "0b234907672a30bb4c2ac369a09758e9644d158e01f892561c619acfdbb2a854" },
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
 [[body]]
@@ -4714,8 +4826,25 @@ reason = "The 5-column def_g reader, crosswalked against the bytecode: the packe
 semantic_status = "crosswalked"
 java_node_count = 141
 rust_node_counts = [176]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 140]], rust_node_ranges = [{ target = 0, start = 0, end = 175 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read, allocate def_g as n rows of 5 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 5]; n.max(0) as usize] realizes `new int[n][5]`; the col count 5 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 36 }] },
+  { semantic = "bind the row and unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 37, end = 67 }] },
+  { semantic = "read col 1", java_node_ranges = [[57, 67]], rust_node_ranges = [{ target = 0, start = 68, end = 78 }] },
+  { semantic = "read col 3", java_node_ranges = [[68, 78]], rust_node_ranges = [{ target = 0, start = 79, end = 89 }] },
+  { semantic = "read col 2", java_node_ranges = [[79, 89]], rust_node_ranges = [{ target = 0, start = 90, end = 100 }] },
+  { semantic = "read col 4", java_node_ranges = [[90, 100]], rust_node_ranges = [{ target = 0, start = 101, end = 111 }] },
+  { semantic = "type-0 entries (col1 == 0): bump the type-0 tally and skip the rest", java_node_ranges = [[101, 116]], rust_node_ranges = [{ target = 0, start = 112, end = 139 }], literal_note = "Rust's compound `def_g_count_type0 += 1` materializes the increment literal 1 that Java's static PREFIX_INCREMENT folds; col1 is hoisted once into a local." },
+  { semantic = "non-type-1 entries (col1 != 1): skip the tally", java_node_ranges = [[117, 119], [126, 128]], rust_node_ranges = [{ target = 0, start = 140, end = 146 }] },
+  { semantic = "type-1 entries: bump the type-1 tally", java_node_ranges = [[129, 133]], rust_node_ranges = [{ target = 0, start = 147, end = 157 }], literal_note = "Rust's compound `def_g_count_type1 += 1` materializes the increment literal 1 that Java's static PREFIX_INCREMENT folds." },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[134, 140]], rust_node_ranges = [{ target = 0, start = 158, end = 171 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[120, 125]], reason = "the second read of def_g[i][1] inside the != 1 test; Rust reuses the once-hoisted col1 local (CSE), so it has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 172, end = 175 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_g", ast_sha256 = "b4e0a4bbedc5dd314e80430bf5810130ec8d66f308669b23b42d8e02e1c68a0d" },
@@ -5607,9 +5736,16 @@ java_ast_sha256 = "64ddaf4748226fa9bcec3a51f9a970787d2134d0509f3b82936047ace2a17
 classification = "adapted"
 reason = "The menu-21 RIGHT tab cycle: container_tab (HG.G) ++ modulo 4, then the empty-slot recursion — an empty landed slot recurses toward the next stocked tab (first_occupied_q_slot >= 0 guarantees termination) or resets to 0 for an empty holder. The pre/post ++ folds to the Rust += 1; the Q high-half count read is the as-i16 cast pair; recursion is kept (not a loop rewrite)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 61
 rust_node_counts = [90]
-operation = [{ semantic = "step the tab forward mod 4 and recurse off an empty slot", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+operation = [
+  { semantic = "resolve the container slot base for the interaction target", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "step the container tab forward one slot", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 13, end = 18 }], literal_note = "Rust's compound `container_tab += 1` materializes the increment literal 1 that Java's PREFIX_INCREMENT (iinc) folds into the opcode." },
+  { semantic = "wrap the tab back to 0 once it reaches slot 4", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 19, end = 32 }] },
+  { semantic = "read the tab's container slot word (base+tab), hoisted into v", java_node_ranges = [[34, 40]], rust_node_ranges = [{ target = 0, start = 33, end = 48 }] },
+  { semantic = "if that slot's high-16 count is empty, recurse to the next occupied slot or reset to tab 0", java_node_ranges = [[25, 33], [41, 60]], rust_node_ranges = [{ target = 0, start = 49, end = 89 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:cycle_menu_slot_forward", ast_sha256 = "74b96baf2337d2c6f0508802f2897a19e6088a7c8c20ea38efa3ab837635fb0f" },
 ]
@@ -5624,9 +5760,16 @@ java_ast_sha256 = "355bc60ce9eddff671097c30532df2b1b4711489e4b68dddd633d10b805d2
 classification = "adapted"
 reason = "The LEFT twin of cycle_menu_slot_forward: container_tab -- with the 3 wrap and the same empty-slot recursion; the retail empty-holder reset goes to 0 (not 3), preserved on both sides."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 61
 rust_node_counts = [90]
-operation = [{ semantic = "step the tab back mod 4 and recurse off an empty slot", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+operation = [
+  { semantic = "resolve the container slot base for the interaction target", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "step the container tab back one slot", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 13, end = 18 }], literal_note = "Rust's compound `container_tab -= 1` materializes the decrement literal 1 that Java's PREFIX_DECREMENT (iinc) folds into the opcode." },
+  { semantic = "wrap the tab to the last slot (3) when it goes below 0", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 19, end = 32 }] },
+  { semantic = "read the tab's container slot word (base+tab), hoisted into v", java_node_ranges = [[34, 40]], rust_node_ranges = [{ target = 0, start = 33, end = 48 }] },
+  { semantic = "if that slot's high-16 count is empty, recurse to the next occupied slot or reset to tab 0", java_node_ranges = [[25, 33], [41, 60]], rust_node_ranges = [{ target = 0, start = 49, end = 89 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:cycle_menu_slot_back", ast_sha256 = "8b0cdb729c6e69d120f31010e70340fac4f417f50cd23469a8a7a554147b5972" },
 ]
@@ -6053,7 +6196,17 @@ reason = "The top-of-screen target-plate geometry (batch 6): x = width >> 3, wid
 semantic_status = "crosswalked"
 java_node_count = 67
 rust_node_counts = [97]
-operation = [{ semantic = "the geometry, the region/font arm, and the extent stores", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 96 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "x = screen_width >> 3 (plate left inset)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "w = screen_width - (x << 1) (plate width)", java_node_ranges = [[7, 15]], rust_node_ranges = [{ target = 0, start = 10, end = 20 }] },
+  { semantic = "h = ((font_metrics[2] >> 16) & 255) as byte + 4 (row height)", java_node_ranges = [[16, 30]], rust_node_ranges = [{ target = 0, start = 21, end = 40 }] },
+  { semantic = "set the scroll region bounds for the target plate", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 41, end = 58 }] },
+  { semantic = "latch the plate marker font slot", java_node_ranges = [[44, 49]], rust_node_ranges = [{ target = 0, start = 59, end = 67 }] },
+  { semantic = "store target_plate_x = x", java_node_ranges = [[50, 53]], rust_node_ranges = [{ target = 0, start = 68, end = 74 }] },
+  { semantic = "store target_plate_w = screen_width - (x << 1)", java_node_ranges = [[54, 62]], rust_node_ranges = [{ target = 0, start = 75, end = 89 }] },
+  { semantic = "store target_plate_h = h", java_node_ranges = [[63, 66]], rust_node_ranges = [{ target = 0, start = 90, end = 96 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_target_plate_layout", ast_sha256 = "bc5550de3644f222bea6ad1c45c3aea44445821175e12316bcf6990f5d0101fb" },
 ]
@@ -6231,9 +6384,18 @@ java_ast_sha256 = "cbc9a5addee4ddef88e81696c021f257b44f40bf9bf755112df222c562c08
 classification = "adapted"
 reason = "The effect-arena init (the batch-7 completion of the batch-5 partial): the eight 13-col rows (all -1, col 3 = 0 - the doubled col-0 store kept), the 8x60 effect_particles table, and the cursor reset - the D28 f127b/f250w collapse note retired."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 71
 rust_node_counts = [35]
-operation = [{ semantic = "the row alloc/-1 fill with the col-0/3 restores, the particle-table alloc, and the cursor reset", java_node_ranges = [[0, 70]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] }]
+operation = [
+  { semantic = "allocate table_o as 8 rows of 13 cells all initialized to -1 (the double-loop fill lowered into the vec! initializer) and store it", java_node_ranges = [[0, 7], [15, 50]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }, { target = 0, start = 15, end = 21 }], literal_note = "vec![vec![-1i32; 13]; 8] realizes the `new int[8][13]` allocation and the double-loop -1 fill in one expression; the dims 8/13, the fill -1, and the lowered loop counters/bounds (the two init 0s) live inside the MACRO token, which syn surfaces as a single node." },
+  { semantic = "set each row's slot 3 to 0 (the active-effect marker)", java_node_ranges = [[59, 66]], rust_node_ranges = [{ target = 0, start = 4, end = 14 }] },
+  { semantic = "allocate effect_particles as 8 rows of 60 zero-filled shorts", java_node_ranges = [[8, 14]], rust_node_ranges = [{ target = 0, start = 22, end = 28 }], literal_note = "vec![vec![0i16; 60]; 8] realizes `new short[8][60]` (default-zero); the dims 8/60 live inside the MACRO token." },
+  { semantic = "reset the effect ring cursor to 0", java_node_ranges = [[67, 70]], rust_node_ranges = [{ target = 0, start = 29, end = 34 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[51, 58]], reason = "the redundant table_o[row][0] = -1 re-store (the cell is already -1 from the fill); Rust folds it into the vec! initializer, so it has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_o", ast_sha256 = "e321000f561aeb75fb63b08610a0498149ef7db2fc726ce3b95cb79a19cc5e17" },
 ]
@@ -6249,9 +6411,17 @@ java_ast_sha256 = "aec9d907b817231e070d809db9e451b1975803cd4b1b70142ef032a8e7dd2
 classification = "adapted"
 reason = "The level-build particle table alloc (c.n), one of build_level's terrain builders: table_j = new int[1 + npc_entities.length][15]; every cell -1 (the inner fill), then col 3 = 0x10000 (the skip flag build_entity_table reads). The col 0/4/5 = -1 re-stores after the fill are redundant (already -1) but kept in the canonical faithful to the bytecode; the Rust folds them into the vec![-1; 15] init and writes only row[3] (one operation absorbs the count difference)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 79
 rust_node_counts = [30]
-operation = [{ semantic = "allocate the 1+npc rows x 15, seed every cell -1, and stamp the col-3 spatial-grid skip flag 0x10000", java_node_ranges = [[0, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] }]
+operation = [
+  { semantic = "compute the row count as npc_entities.length + 1", java_node_ranges = [[6, 9]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "allocate table_j (n rows x 15) all initialized to -1 (the fill loop lowered into the vec! initializer) and store it", java_node_ranges = [[0, 5], [10, 10], [11, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 9, end = 11 }, { target = 0, start = 23, end = 29 }], literal_note = "vec![vec![-1i32; 15]; n] realizes `new int[n][15]` and the double-loop -1 fill; the dim 15, the fill -1, and the lowered loop counters (two init 0s) live inside the MACRO token." },
+  { semantic = "stamp col 3 = 0x10000 (the spatial-grid skip flag build_entity_table reads)", java_node_ranges = [[71, 78]], rust_node_ranges = [{ target = 0, start = 12, end = 22 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[47, 70]], reason = "the redundant col-0/4/5 = -1 re-stores after the fill (each cell is already -1); Rust folds them into the vec! initializer, so they have no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_j", ast_sha256 = "0d54e0ac8b74b4a12a9f72b3843eb71412614ef968ab2596c0e143f6ed155750" },
 ]
@@ -6267,9 +6437,19 @@ java_ast_sha256 = "1d2360d5b8159604866bfb0030022ad20be14431636eae6ff63aa9776c822
 classification = "adapted"
 reason = "The status-effect table (re)init (c.j), one of build_level's terrain builders: on the first build only (table_v == null -> the A-1 is_empty() check) allocate table_v = new int[10][11] and the companion spell_targets = new int[10][] (null rows -> the int[][] to Vec<Option<EntityRef>> representation, the reviewed spell_targets type_override; None per null row); every build re-seeds cols 6/0/4/5 = -1 and col 3 = 0. All five seed stores are distinct (no redundancy) and pair 1:1 with the Rust loop."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 74
 rust_node_counts = [63]
-operation = [{ semantic = "first-build alloc of the 10x11 table and the companion spell-target rows, then re-seed cols 6/0/4/5 = -1 and col 3 = 0 every build", java_node_ranges = [[0, 73]], rust_node_ranges = [{ target = 0, start = 0, end = 62 }] }]
+operation = [
+  { semantic = "only on the first build (table_v unallocated)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "allocate table_v as 10 rows of 11 zero-filled ints", java_node_ranges = [[7, 13]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }], literal_note = "vec![vec![0i32; 11]; 10] realizes `new int[10][11]`; the dims 10/11 and the zero default live inside the MACRO token." },
+  { semantic = "allocate the 10 companion spell-target slots (int[][] -> Vec<Option<EntityRef>>, None per null row)", java_node_ranges = [[14, 20]], rust_node_ranges = [{ target = 0, start = 15, end = 21 }], literal_note = "vec![None; 10] realizes `new int[10][]`; the length 10 lives inside the MACRO token." },
+  { semantic = "loop over each table_v row (every build)", java_node_ranges = [[21, 21], [33, 33]], rust_node_ranges = [{ target = 0, start = 22, end = 28 }] },
+  { semantic = "re-seed control columns 6/0/4/5 = -1 and column 3 = 0", java_node_ranges = [[34, 73]], rust_node_ranges = [{ target = 0, start = 29, end = 62 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[22, 32]], reason = "the C-style index-loop counter (int i=0; i<table_v.length; ++i, incl. init literal 0 and the .length read) has no Rust node under `for row in table_v.iter_mut()`." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_v", ast_sha256 = "2befd6b1cf5557f4603dc98754f3e32cfa43936f9eda21f2ae698258506d1086" },
 ]
@@ -7431,9 +7611,15 @@ java_ast_sha256 = "54e901be27b00a1667e90a4954d0129ed3f78cb64cd006c14b7570e276354
 classification = "adapted"
 reason = "jadx m40e: i3 random i2 seeds - the y draw (HG.e over the row count) precedes the x draw, the retail order kept. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [60]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 59 }] }]
+operation = [
+  { semantic = "loop count times", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "draw the random row index r1 = random_below(gen_cells.length) (hoisted into h then y)", java_node_ranges = [[17, 22]], rust_node_ranges = [{ target = 0, start = 7, end = 14 }, { target = 0, start = 25, end = 32 }] },
+  { semantic = "draw the random column index r2 = random_below(gen_cells[0].length) (hoisted into w then x)", java_node_ranges = [[23, 29]], rust_node_ranges = [{ target = 0, start = 15, end = 24 }, { target = 0, start = 33, end = 40 }] },
+  { semantic = "store the cast seed value into gen_cells[r1][r2]", java_node_ranges = [[12, 16], [30, 32]], rust_node_ranges = [{ target = 0, start = 6, end = 6 }, { target = 0, start = 41, end = 59 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:seed_random_cells", ast_sha256 = "8699d9ebcc870ca300edaedda05a94a00bbe21ddc41f92509f4b9c6a5c70aae9" },
 ]
@@ -7449,9 +7635,20 @@ java_ast_sha256 = "b90754215dc4be6909a23664576fedcf1deb3f5f02ae5098eaa9c12362b1f
 classification = "adapted"
 reason = "the value-14 border wall: the two edge loops (rows then columns). Full-range 1:1. The retail method is private; the canonical keeps it public for the World surface (a reviewed visibility widening - javac cannot express the exact obfuscated accessibility mix)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 69
 rust_node_counts = [77]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 68]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] }]
+operation = [
+  { semantic = "iterate every row y over the grid height (height hoisted into h)", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 6 }, { target = 0, start = 15, end = 20 }] },
+  { semantic = "stamp the west border cell (col 0) of row y with tile 14", java_node_ranges = [[14, 21]], rust_node_ranges = [{ target = 0, start = 21, end = 31 }] },
+  { semantic = "stamp the east border cell (last col) of row y with tile 14 (width hoisted into w)", java_node_ranges = [[22, 34]], rust_node_ranges = [{ target = 0, start = 7, end = 14 }, { target = 0, start = 32, end = 45 }] },
+  { semantic = "iterate every column x over the grid width (reusing the hoisted w)", java_node_ranges = [[35, 42], [46, 49]], rust_node_ranges = [{ target = 0, start = 46, end = 51 }] },
+  { semantic = "stamp the north border cell (row 0) of column x with tile 14", java_node_ranges = [[50, 57]], rust_node_ranges = [{ target = 0, start = 52, end = 62 }] },
+  { semantic = "stamp the south border cell (last row) of column x with tile 14 (reusing the hoisted h)", java_node_ranges = [[58, 68]], rust_node_ranges = [{ target = 0, start = 63, end = 76 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[43, 45]], reason = "the x-loop bound re-reads gen_cells[0].length; Rust reuses the once-hoisted w local (CSE), so this second length read has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:stamp_border", ast_sha256 = "b64e368718b812160b26d6a74c5bee4b2197f710f0301404fbf17813920882bd" },
 ]
@@ -7537,9 +7734,19 @@ java_ast_sha256 = "3a2a6fa1d9d5cb51577ec4b02a889aa54750944078ee8c7d39a9b9786a2e7
 classification = "adapted"
 reason = "re-open the spawn tile and every creature's col-0 tile as walkable (0x8000) after the distinct scatter blocked them. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 67
 rust_node_counts = [90]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+operation = [
+  { semantic = "set the walkable bit 0x8000 on the spawn tile (gen_spawn_y, gen_spawn_x)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 5, end = 30 }] },
+  { semantic = "loop over every npc entity", java_node_ranges = [[9, 21]], rust_node_ranges = [{ target = 0, start = 31, end = 39 }] },
+  { semantic = "extract the entity's tile Y from the packed position high word (p0 hoisted, mask hi)", java_node_ranges = [[22, 42]], rust_node_ranges = [{ target = 0, start = 1, end = 4 }, { target = 0, start = 40, end = 49 }, { target = 0, start = 50, end = 63 }] },
+  { semantic = "extract the entity's tile X from the packed position low word", java_node_ranges = [[43, 49], [56, 56]], rust_node_ranges = [{ target = 0, start = 64, end = 73 }] },
+  { semantic = "set the walkable bit 0x8000 on that creature's tile", java_node_ranges = [[57, 66]], rust_node_ranges = [{ target = 0, start = 74, end = 89 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[50, 55]], reason = "the second read of npc_entities[i][0]; Rust hoists the packed word once into p0 (CSE), so this re-read has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:reopen_spawn_tiles", ast_sha256 = "b67074f91d32a1b5ab46819009155521db994c3273b99ce3312604599b885074" },
 ]
@@ -8075,9 +8282,15 @@ java_ast_sha256 = "019949b0259553fddd8360f4640186b448f1ca184457bebc30c2c6c3ba9bd
 classification = "adapted"
 reason = "the static box scratches a.r/a.l become locals via the value-returning entity_bbox (D6); the four grow ops are wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 56
 rust_node_counts = [74]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 55]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+operation = [
+  { semantic = "compute the attacker box (r) and the target box (l)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "grow r's min corner outward by range on x and y (wrapping)", java_node_ranges = [[11, 30]], rust_node_ranges = [{ target = 0, start = 17, end = 40 }] },
+  { semantic = "grow r's max corner outward by range on x and y (wrapping)", java_node_ranges = [[31, 50]], rust_node_ranges = [{ target = 0, start = 41, end = 64 }] },
+  { semantic = "return whether the grown box r intersects the target box l", java_node_ranges = [[51, 55]], rust_node_ranges = [{ target = 0, start = 65, end = 73 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:reachable_within", ast_sha256 = "5d283d0898767daf9036f4b49aed6fd05f27c76806107bfadce5d10dbac3bb0b" },
 ]
@@ -8436,9 +8649,15 @@ java_ast_sha256 = "4a82db43b5f9a8b34bbf11282df2e56cebb2f7d3990bd435a3ff54b08d2de
 classification = "adapted"
 reason = "the row aliases resolve through the one Game owner as EntityRef (R4); the short-cast position pack is pack_lo_hi (R8); the bounds test against dim0/dim1 and the conditional relink are verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 57
 rust_node_counts = [81]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 56]], rust_node_ranges = [{ target = 0, start = 0, end = 80 }] }]
+operation = [
+  { semantic = "if the entity is already linked (col3 & 2 set), unlink it from its current tile first", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] },
+  { semantic = "pack the (x, y) tile into entity col 0 as two shorts", java_node_ranges = [[16, 33]], rust_node_ranges = [{ target = 0, start = 23, end = 39 }], shape_note = "pack_lo_hi(x, y) realizes Java's `((short)x & 65535) | (((short)y << 16) & -65536)` i2s/iand/ishl/ior packing; the LEFT_SHIFT, the shift amount 16, and the masks 65535/-65536 live inside the helper body, so no `<<`/mask node appears here." },
+  { semantic = "return without linking when the tile is outside the [0,dim0)x[0,dim1) grid (dims hoisted into r/f)", java_node_ranges = [[34, 52]], rust_node_ranges = [{ target = 0, start = 40, end = 73 }] },
+  { semantic = "link the entity into the occupancy grid at its new tile", java_node_ranges = [[53, 56]], rust_node_ranges = [{ target = 0, start = 74, end = 80 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:place_entity", ast_sha256 = "ce08db946261f3d54386dbde7f73e48dcda901f0d0c3b1248fc9d990dcc346a8" },
 ]
@@ -8635,9 +8854,13 @@ java_ast_sha256 = "139c13aadf31758ef135ba73cb07b842fe6786d43920c0c48f6e91f04e6f8
 classification = "adapted"
 reason = "the eight-table switch becomes an EntitySource enum selection returning an EntityRef into the ONE owning table per category (R4 - the rows alias entity_row); the Java null default becomes None (A-1); the unguarded row index throws downstream exactly as the Java AIOOBE (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 72
 rust_node_counts = [37]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] }]
+operation = [
+  { semantic = "map the category 0..7 to its owning source table (EntitySource), returning null for an out-of-range category", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }], blanket_ok = true, blanket_reason = "retail compiles this to a single tableswitch (one bytecode instruction); the eight category->source mappings are its jump table, not separable steps.", literal_note = "the eight Java case-label int literals 0..7 are the Rust match-arm literal patterns (0 => EntitySource::Cat0, ...), which the syn AST dump surfaces as arm bodies rather than LITERAL nodes." },
+  { semantic = "return the id-th row of the selected table as an EntityRef handle", java_node_ranges = [[68, 71]], rust_node_ranges = [{ target = 0, start = 24, end = 36 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:resolve_instance", ast_sha256 = "67604f1eb7193164cb0632e4dfe1a1f9244db6e2151ed29bcb82857776b09cca" },
 ]
@@ -8750,7 +8973,19 @@ reason = "the cache dims/origins/flag write the one Game owner (R4); Image.creat
 semantic_status = "crosswalked"
 java_node_count = 55
 rust_node_counts = [103]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 54]], rust_node_ranges = [{ target = 0, start = 0, end = 102 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "cache_cols = screen_width / tile_w + 2 (hoisted into cols)", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 15 }, { target = 0, start = 31, end = 37 }] },
+  { semantic = "cache_rows = screen_height / tile_h + 2 (hoisted into rows)", java_node_ranges = [[10, 18]], rust_node_ranges = [{ target = 0, start = 16, end = 30 }, { target = 0, start = 38, end = 44 }] },
+  { semantic = "allocate the tile buffer image sized cols*tile_w by rows*tile_h", java_node_ranges = [[19, 32]], rust_node_ranges = [{ target = 0, start = 45, end = 60 }, { target = 0, start = 61, end = 75 }] },
+  { semantic = "set the tile buffer graphics field (retail caches getGraphics; the port drops the handle and draws through a transient Graphics, storing None)", java_node_ranges = [[33, 38]], rust_node_ranges = [{ target = 0, start = 76, end = 82 }] },
+  { semantic = "reset the cache column origin to -1", java_node_ranges = [[39, 42]], rust_node_ranges = [{ target = 0, start = 83, end = 89 }] },
+  { semantic = "reset the cache row origin to -1", java_node_ranges = [[43, 46]], rust_node_ranges = [{ target = 0, start = 90, end = 96 }] },
+  { semantic = "mark the whole tile cache dirty", java_node_ranges = [[47, 50]], rust_node_ranges = [{ target = 0, start = 97, end = 102 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[51, 54]], reason = "System.gc() is a no-op in the port (D7): Rust has no forced-GC call, so this statement has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:alloc_camera_tile_buffer", ast_sha256 = "4ecdae3c8009ff0cddbf99c69a8375a995743be5faa70db10c2db918f633cd0f" },
 ]
@@ -9060,9 +9295,14 @@ java_ast_sha256 = "d504bd935a0b0b718b7258c633dbe0231351029d11f1373026173dc48edbf
 classification = "adapted"
 reason = "the entity_descriptor null deref becomes an expect that throws exactly where the Java NPEs (the 64/128 guard makes it unreachable, R8); the col stamps and the flagged loot roll are verbatim through the one Game owner (R4)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 58
 rust_node_counts = [70]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 69 }] }]
+operation = [
+  { semantic = "stamp the object's def id into col4 and clear its two slot refs col6/col7 to -1", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+  { semantic = "for a col3 & 64 or & 128 category, stamp col8 from the def's col10", java_node_ranges = [[19, 49]], rust_node_ranges = [{ target = 0, start = 22, end = 58 }] },
+  { semantic = "when flagged, roll the placement loot into the row", java_node_ranges = [[50, 57]], rust_node_ranges = [{ target = 0, start = 59, end = 69 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:apply_placement_category_def", ast_sha256 = "a5d4def529b31ef42ea4cbe41a77003d816bcbefcc3cc099423d3fcca9b31857" },
 ]
@@ -10225,9 +10465,12 @@ java_ast_sha256 = "df9826dd3a15f57e25078045bd66e3c43426cf620cf673d1548746b4d2898
 classification = "adapted"
 reason = "the ten parallel 8-slot table allocations consolidate into the one models arena (eight None slots) under the Model-struct consolidation (R4); every per-slot array the Java allocs is a struct field filled at load"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 84
 rust_node_counts = [15]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 83]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] }]
+operation = [
+  { semantic = "allocate the 8 model slots: the ten parallel per-slot Java arrays collapse into one models Vec of 8 empty (None) slots", java_node_ranges = [[0, 83]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }], blanket_ok = true, blanket_reason = "the ten parallel per-slot Java arrays (model_part_streams, model_page_images, model_region_tables, model_part_attach, model_image_bytes, model_frame_meta, model_int_matrices, model_channel_bounds, model_blob_table, mascot_anchor_table), each `new T[8]`, are one reviewed representation (R4): a single Rust models: Vec<Option<Model>> of 8 slots, each per-slot array becoming a Model struct field filled at load; there is no smaller shared step.", shape_note = "the ten Java `new T[8]` allocations each carry the slot-count literal 8; Rust realizes all ten as one `(0..8).map(|_| None).collect()`, whose `0..8` range names the same 8 slots." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:alloc_model_slots", ast_sha256 = "70f531b97e91e806e53574031d9240a801b70814177b109083fb6eb6e337bbf1" },
 ]
