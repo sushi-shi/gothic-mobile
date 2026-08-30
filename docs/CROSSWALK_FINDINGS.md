@@ -1428,3 +1428,47 @@ has no method-audit entry at all, so the per-node teeth never ran on it. Regress
 test: `pick_object_at_tile_resolves_a_creature_container_slot_not_the_entity_col_17`.
 The recurring lesson holds: these container/col-index panics hide in the big
 un-migrated bodies; the per-node crosswalk drive reaching them is the durable fix.
+
+## G-160 — the G-43 "fix" was itself a divergence: the creature-container pick reads the entity's OWN col 17, not the resolver — RESOLVED (2026-08-30)
+
+Recovering the faithful named Java for `pick_object_at_tile` (`c.a:(II)[I`) from the
+baseline bytecode — the step G-43 was blocked on ("no method-audit entry at all") —
+disassembles the creature-container branch (flags `0x20`, `col13 & 2` set) as a DIRECT
+column read, with NO call to `a.a:(I[I)I`:
+
+```
+416: … iload_3; aaload; bipush 13; iaload; iconst_2; iand; ifeq 839   // if (a.d[idx][13] & 2) == 0 -> next
+429: getstatic a.d; iload_3; aaload; bipush 17; iaload; ldc 65535; iand; i2s; istore 4   // i4 = (short)(a.d[idx][17] & 0xFFFF)
+444: getstatic Q; iload 4; iaload; ldc -65536; iand; bipush 16; ishr; i2s; dup; istore 5; ifle 839   // i5 = (short)((c.Q[i4] & 0xFFFF0000) >> 16); if i5 <= 0 -> next
+```
+
+Retail reads `a.d[idx][17]` — the ENTITY row's own col 17 — directly. It does NOT call
+`resolve_container_slot_base`; the only `invokestatic #400 a.a:(I[I)I` in the whole method
+is in the chest-DOOR type-8 branch (offset 579), which G-21 correctly identified. G-43
+then applied that same resolver to the CREATURE-container branch, believing "retail
+resolves the slot through `resolve_container_slot_base(idx, null)`." That is a different
+slot: the resolver's `0x20` arm returns `npc_entities[source][17] & 0xFFFF` with
+`source = entities[idx][2] >> 16` (the DEF/source row), whereas the bytecode here indexes
+the entity's OWN col 17. G-43 traded a faithful read for a value-changing one to dodge a
+`c.Q[-1]` panic.
+
+The panic G-43 observed is real, but its cause is upstream, not this read: a live
+creature-container (`col13 & 2` set) whose own col 17 is left `-1` (`0xFFFF`) by the world
+build is an INCONSISTENT entity — the "has contents" flag set while the slot is unbuilt.
+The faithful behavior is to read col 17 (`(short)(row[17] & 0xFFFF)`); if that is `-1` it is
+a *faithful latent crash* (`c.Q[-1]` / Java AIOOBE) at exactly the retail access, in the
+same spirit as this method's already-embraced type-8 door null-array crash. The place to
+prevent it is `build_level` populating col 17 whenever `col13 & 2` is set, not a read that
+silently substitutes the source-def's slot.
+
+Fixed by restoring the faithful direct read in `world.rs`
+(`let i4 = (row[17] & 0xFFFF) as i16 as i32;`) so the Java and Rust agree with the
+bytecode, enabling the per-node crosswalk. The regression test is rewritten as
+`pick_object_at_tile_reads_the_creature_containers_own_col_17_not_the_resolver`: the
+creature's own col 17 points at a STOCKED `c.Q` slot while the resolver's source-def slot
+is EMPTY, so a successful pick proves the col-17 read (and would fail were the resolver
+used). Lesson: a panic-driven "fix" that changes WHICH datum is read, rather than why the
+datum is bad, can pass tests while diverging from retail; only recovering the faithful
+named Java and crosswalking it against the bytecode catches it. G-21 (door) and G-160
+(creature) are the SAME opcode neighbourhood but genuinely different reads — do not
+generalize one branch's resolver onto the other.

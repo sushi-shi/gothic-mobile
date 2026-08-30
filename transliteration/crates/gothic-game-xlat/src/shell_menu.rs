@@ -2315,10 +2315,10 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             let item = g.canvas.inventory[cat as usize][iref as usize].clone(); // c.a[HG.a][HG.c]
             let ai = g.canvas.interaction_target_id as usize; // c.ai
             let tflags = crate::world::entity_row(g, g.world.entities[ai])[3]; // a.d[c.ai][3]
-            // guard (G-42): Java's `&&` short-circuits — the bytecode loads a.d[c.ai][13]
-            // only AFTER `(flags & 0x20) != 0` succeeds, so an 11-column container/loot row
-            // (flag bit 0x20 clear) never reads col 13. The decompiler hoisted the read out
-            // of the branch; inline it into the short-circuit (same fix as line 582).
+                                                                               // guard (G-42): Java's `&&` short-circuits — the bytecode loads a.d[c.ai][13]
+                                                                               // only AFTER `(flags & 0x20) != 0` succeeds, so an 11-column container/loot row
+                                                                               // (flag bit 0x20 clear) never reads col 13. The decompiler hoisted the read out
+                                                                               // of the branch; inline it into the short-circuit (same fix as line 582).
             if (tflags & 0x20) != 0
                 && (crate::world::entity_row(g, g.world.entities[ai])[13] & 2) == 0
             {
