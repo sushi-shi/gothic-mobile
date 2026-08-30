@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 97
+crosswalk_migrated_body_count = 101
 
 [policy]
 blanket_max_span = 48
@@ -8720,11 +8720,21 @@ java_ast_sha256 = "380724a93e7628685f569c99aa421ddb168f97d3bf55e2c13d36a046cd5fa
 classification = "adapted"
 reason = "the col-7 high read with the off-model gate and the slot-table bound; retail bounds on f188b.length = models.len() through the one Game owner (R4); short narrows faithful (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 51
 rust_node_counts = [50, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 50]], rust_node_ranges = [{ target = 0, start = 0, end = 49 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "off-model gate: (entity[3] & 4) != 0 (Java's outer && chain becomes the Rust if-nesting)", java_node_ranges = [[4, 15]], rust_node_ranges = [{ target = 0, start = 1, end = 10 }] },
+  { semantic = "slot = (short)((entity[7] & 0xFFFF0000) >> 16): the col-7 high half. The 0xFFFF0000 mask is the module MASK_HI const (rust target 1) matching Java's -65536; the >> 16 realizes the RIGHT_SHIFT", java_node_ranges = [[17, 30]], rust_nodes = ["0:11", "0:12", "0:13", "0:14", "0:15", "0:16", "0:17", "0:18", "0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "0:25", "0:26", "0:27", "1:0", "1:1", "1:2"] },
+  { semantic = "the assigned slot >= 0 lower gate", java_nodes = [16, 31], rust_node_ranges = [{ target = 0, start = 28, end = 33 }] },
+  { semantic = "slot < model_part_streams.length (Rust bounds on g.canvas.models.len(), the R4 one owner)", java_node_ranges = [[32, 35]], rust_node_ranges = [{ target = 0, start = 34, end = 43 }] },
+  { semantic = "in range -> return slot (Rust returns the hoisted s2)", java_nodes = [36, 37], rust_node_ranges = [{ target = 0, start = 44, end = 47 }] },
+  { semantic = "off-model or out of range -> return -1", java_node_ranges = [[49, 50]], rust_node_ranges = [{ target = 0, start = 48, end = 49 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", reason = "Java declares `short slot;` at the method top; Rust declares `s2` inline (LOCAL) at its first assignment in the shift op, so the bare declaration has no Rust counterpart", java_node_ranges = [[1, 3]] },
+  { side = "java", reason = "CSE: Java's return recomputes `(short)((entity[7] & -65536) >> 16)` (a second RIGHT_SHIFT and second -65536 mask); Rust returns the already-computed s2, so the whole recompute has no Rust counterpart", java_node_ranges = [[38, 48]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:model_iq", ast_sha256 = "b3c00936e9ca8cfb64547b971c029d005fcf64735c85c701961141409ecc62e5" },
@@ -8999,9 +9009,20 @@ java_ast_sha256 = "360139de634542150c47d1cf724de18fe40ca819f3cdb0c28f73ab6a22882
 classification = "adapted"
 reason = "the parallel .mdl section arrays consolidate into the one Model struct per slot (R4 - lengths and rows read through model_of); the unloaded-slot None arm returns -1 where retail NPEs on the null parallel array - unreachable (set_model lazy-loads before any channel read)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [58]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 57 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "resolve the model slot: slot = model_slot_index(entity) (Rust iq = model_iq(g, row))", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "guard slot != -1 (Java's outer && chain becomes the Rust if-nesting)", java_node_ranges = [[7, 13]], rust_node_ranges = [{ target = 0, start = 9, end = 15 }] },
+  { semantic = "range gate: i >= 0 && i < model_int_matrices[slot].length (Rust m.matrices.len())", java_node_ranges = [[14, 22]], rust_node_ranges = [{ target = 0, start = 26, end = 42 }] },
+  { semantic = "return the channel row length: model_int_matrices[slot][i].length (Rust m.matrices[i2].len() as i32)", java_node_ranges = [[23, 30]], rust_node_ranges = [{ target = 0, start = 43, end = 55 }] },
+  { semantic = "fall through -> return -1", java_node_ranges = [[31, 32]], rust_node_ranges = [{ target = 0, start = 56, end = 57 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the R4-consolidated Model is an Option per slot; `if let Some(m) = model_of(g, iq)` unwraps it (its None arm falls through to -1) where retail NPEs on the null parallel array - unreachable (set_model lazy-loads first). No Java counterpart", rust_node_ranges = [{ target = 0, start = 16, end = 25 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:model_m90e", ast_sha256 = "7c9ab914abceda870f0708d3920b9f8006171f3c8eea92cbde0b6d5fd5fb4ae1" },
 ]
@@ -9077,9 +9098,20 @@ java_ast_sha256 = "a81ed69fdf02e4c198410dedf9850e4eb56334452a1c22b94d7a0b0e77e00
 classification = "adapted"
 reason = "the parallel .mdl section arrays consolidate into the one Model struct per slot (R4 - lengths and rows read through model_of); the unloaded-slot None arm returns -1 where retail NPEs on the null parallel array - unreachable (set_model lazy-loads before any channel read)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 32
 rust_node_counts = [57]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 56 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "resolve the model slot: slot = model_slot_index(entity) (Rust iq = model_iq(g, row))", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "guard slot != -1 (Java's outer && chain becomes the Rust if-nesting)", java_node_ranges = [[7, 13]], rust_node_ranges = [{ target = 0, start = 9, end = 15 }] },
+  { semantic = "range gate: i >= 0 && i < model_channel_bounds[slot].length (Rust m.tail.len())", java_node_ranges = [[14, 22]], rust_node_ranges = [{ target = 0, start = 26, end = 42 }] },
+  { semantic = "return the bound value model_channel_bounds[slot][i] (Rust m.tail[i2] as i32)", java_node_ranges = [[23, 29]], rust_node_ranges = [{ target = 0, start = 43, end = 54 }] },
+  { semantic = "fall through -> return -1", java_node_ranges = [[30, 31]], rust_node_ranges = [{ target = 0, start = 55, end = 56 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the R4-consolidated Model is an Option per slot; `if let Some(m) = model_of(g, iq)` unwraps it (its None arm falls through to -1) where retail NPEs on the null parallel array - unreachable (set_model lazy-loads first). No Java counterpart", rust_node_ranges = [{ target = 0, start = 16, end = 25 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:model_f", ast_sha256 = "68bfa87a1440e7575e52f2e5bdf2c2039e61132ef4ae2c801a1ca291e731bcb9" },
 ]
@@ -9141,9 +9173,20 @@ java_ast_sha256 = "87717c7ecc3600a826fce1ccce74aa2eca66c8ee408b295651d05ce4752fc
 classification = "adapted"
 reason = "the parallel .mdl section arrays consolidate into the one Model struct per slot (R4 - lengths and rows read through model_of); the unloaded-slot None arm returns -1 where retail NPEs on the null parallel array - unreachable (set_model lazy-loads before any channel read)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [58]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 57 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "resolve the model slot: slot = model_slot_index(entity) (Rust iq = model_iq(g, row))", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "guard slot != -1 (Java's outer && chain becomes the Rust if-nesting)", java_node_ranges = [[7, 13]], rust_node_ranges = [{ target = 0, start = 9, end = 15 }] },
+  { semantic = "range gate: i >= 0 && i < model_blob_table[slot].length (Rust m.blobs.len())", java_node_ranges = [[14, 22]], rust_node_ranges = [{ target = 0, start = 26, end = 42 }] },
+  { semantic = "return the channel row length: model_blob_table[slot][i].length (Rust m.blobs[i2].len() as i32)", java_node_ranges = [[23, 30]], rust_node_ranges = [{ target = 0, start = 43, end = 55 }] },
+  { semantic = "fall through -> return -1", java_node_ranges = [[31, 32]], rust_node_ranges = [{ target = 0, start = 56, end = 57 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the R4-consolidated Model is an Option per slot; `if let Some(m) = model_of(g, iq)` unwraps it (its None arm falls through to -1) where retail NPEs on the null parallel array - unreachable (set_model lazy-loads first). No Java counterpart", rust_node_ranges = [{ target = 0, start = 16, end = 25 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:model_m94a", ast_sha256 = "31ef4f94e0af9caa9c8810f0edcd8abd4531037bbd8bd4b7d2ea0247480eec30" },
 ]
