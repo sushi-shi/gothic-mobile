@@ -1649,3 +1649,44 @@ caller for: if the bytecode draws unconditionally, the guard is not just dead
 control flow — it injects a resource-loading side effect on the hot paint path and
 silently diverges whenever the sprite is momentarily unloaded. The faithful port
 trusts the blit's own null-guard rather than pre-loading.
+
+## G-120 — the a(109) submenu shortcut tested `current_menu_id == 19` instead of `== 21` — RESOLVED (2026-08-30)
+
+Surfaced while migrating `process_input_actions` (`c.Y`) to a per-node crosswalk:
+the literal-parity tooth pinned op 51 (the `a(109)` shortcut body) as `literal 19 !=
+21` — the Java AST tested `current_menu_id == 21`, the Rust `== 19`. The baseline
+bytecode is decisive (`c.Y@1178`):
+
+```
+1178: getstatic HG.a:S      // current_menu_id (HG.a:S == f40a)
+1181: bipush   21
+1183: if_icmpne 1194        // if (current_menu_id != 21) skip
+1186: bipush   19
+1188: invokestatic HG.g     // set_menu_state(19)
+1191: goto 2694
+1194: getstatic HG.v:I      // menu_flags
+1197: iconst_1
+1198: iand
+1199: ifeq 2694
+1202: bipush   21
+1204: invokestatic HG.g     // set_menu_state(21)
+```
+
+The shortcut fires on the CONTAINER/SHOP screen (menu 21) and toggles to the
+INVENTORY (menu 19); off that screen, with a HUD flag set, it opens the container
+(menu 21). The canonical named Java (`GameCanvas.java:4199`-ish) already had the
+correct `== 21`; only the Rust port (`input::menu_input_arm`) had inverted it to
+`== 19`, so on the container screen the first arm never matched and the fallback
+`else if (menu_flags & 1) != 0` re-opened menu 21 (a no-op self-navigation) —
+the inventory toggle was unreachable.
+
+Fixed in `menu_input_arm` (`== 19` → `== 21`); red-first regression test
+`menu_109_shortcut_on_container_toggles_to_inventory_g120` drives `a(109)` on menu
+21 and asserts `set_menu_state(19)` (and the control: off-screen -> 21). The
+`menu_input_arm` `ast_sha256` was re-locked to the corrected body.
+
+**Lesson.** A guarded dispatch whose two arms differ only by a menu-id constant is
+exactly where a transliteration typo hides: both arms compile, both call a real
+function, and the wrong one is a benign-looking self-navigation. The per-node
+literal-parity tooth catches it the moment the Java `21` is paired against the
+Rust `19`.
