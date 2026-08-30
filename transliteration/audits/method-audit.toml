@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 204
+crosswalk_migrated_body_count = 207
 
 [policy]
 blanket_max_span = 48
@@ -7481,9 +7481,20 @@ java_ast_sha256 = "b90754215dc4be6909a23664576fedcf1deb3f5f02ae5098eaa9c12362b1f
 classification = "adapted"
 reason = "the value-14 border wall: the two edge loops (rows then columns). Full-range 1:1. The retail method is private; the canonical keeps it public for the World surface (a reviewed visibility widening - javac cannot express the exact obfuscated accessibility mix)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 69
 rust_node_counts = [77]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 68]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] }]
+operation = [
+  { semantic = "iterate every row y over the grid height (height hoisted into h)", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 6 }, { target = 0, start = 15, end = 20 }] },
+  { semantic = "stamp the west border cell (col 0) of row y with tile 14", java_node_ranges = [[14, 21]], rust_node_ranges = [{ target = 0, start = 21, end = 31 }] },
+  { semantic = "stamp the east border cell (last col) of row y with tile 14 (width hoisted into w)", java_node_ranges = [[22, 34]], rust_node_ranges = [{ target = 0, start = 7, end = 14 }, { target = 0, start = 32, end = 45 }] },
+  { semantic = "iterate every column x over the grid width (reusing the hoisted w)", java_node_ranges = [[35, 42], [46, 49]], rust_node_ranges = [{ target = 0, start = 46, end = 51 }] },
+  { semantic = "stamp the north border cell (row 0) of column x with tile 14", java_node_ranges = [[50, 57]], rust_node_ranges = [{ target = 0, start = 52, end = 62 }] },
+  { semantic = "stamp the south border cell (last row) of column x with tile 14 (reusing the hoisted h)", java_node_ranges = [[58, 68]], rust_node_ranges = [{ target = 0, start = 63, end = 76 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[43, 45]], reason = "the x-loop bound re-reads gen_cells[0].length; Rust reuses the once-hoisted w local (CSE), so this second length read has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:stamp_border", ast_sha256 = "b64e368718b812160b26d6a74c5bee4b2197f710f0301404fbf17813920882bd" },
 ]
@@ -7569,9 +7580,19 @@ java_ast_sha256 = "3a2a6fa1d9d5cb51577ec4b02a889aa54750944078ee8c7d39a9b9786a2e7
 classification = "adapted"
 reason = "re-open the spawn tile and every creature's col-0 tile as walkable (0x8000) after the distinct scatter blocked them. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 67
 rust_node_counts = [90]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] }]
+operation = [
+  { semantic = "set the walkable bit 0x8000 on the spawn tile (gen_spawn_y, gen_spawn_x)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 5, end = 30 }] },
+  { semantic = "loop over every npc entity", java_node_ranges = [[9, 21]], rust_node_ranges = [{ target = 0, start = 31, end = 39 }] },
+  { semantic = "extract the entity's tile Y from the packed position high word (p0 hoisted, mask hi)", java_node_ranges = [[22, 42]], rust_node_ranges = [{ target = 0, start = 1, end = 4 }, { target = 0, start = 40, end = 49 }, { target = 0, start = 50, end = 63 }] },
+  { semantic = "extract the entity's tile X from the packed position low word", java_node_ranges = [[43, 49], [56, 56]], rust_node_ranges = [{ target = 0, start = 64, end = 73 }] },
+  { semantic = "set the walkable bit 0x8000 on that creature's tile", java_node_ranges = [[57, 66]], rust_node_ranges = [{ target = 0, start = 74, end = 89 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[50, 55]], reason = "the second read of npc_entities[i][0]; Rust hoists the packed word once into p0 (CSE), so this re-read has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:reopen_spawn_tiles", ast_sha256 = "b67074f91d32a1b5ab46819009155521db994c3273b99ce3312604599b885074" },
 ]
@@ -8679,9 +8700,13 @@ java_ast_sha256 = "139c13aadf31758ef135ba73cb07b842fe6786d43920c0c48f6e91f04e6f8
 classification = "adapted"
 reason = "the eight-table switch becomes an EntitySource enum selection returning an EntityRef into the ONE owning table per category (R4 - the rows alias entity_row); the Java null default becomes None (A-1); the unguarded row index throws downstream exactly as the Java AIOOBE (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 72
 rust_node_counts = [37]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] }]
+operation = [
+  { semantic = "map the category 0..7 to its owning source table (EntitySource), returning null for an out-of-range category", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }], blanket_ok = true, blanket_reason = "retail compiles this to a single tableswitch (one bytecode instruction); the eight category->source mappings are its jump table, not separable steps.", literal_note = "the eight Java case-label int literals 0..7 are the Rust match-arm literal patterns (0 => EntitySource::Cat0, ...), which the syn AST dump surfaces as arm bodies rather than LITERAL nodes." },
+  { semantic = "return the id-th row of the selected table as an EntityRef handle", java_node_ranges = [[68, 71]], rust_node_ranges = [{ target = 0, start = 24, end = 36 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:resolve_instance", ast_sha256 = "67604f1eb7193164cb0632e4dfe1a1f9244db6e2151ed29bcb82857776b09cca" },
 ]
