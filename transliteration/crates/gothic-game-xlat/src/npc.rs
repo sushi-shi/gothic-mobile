@@ -2161,6 +2161,7 @@ mod tests {
                 row[13] = 8; // z7: skip the behavior tree (the timer prologue still runs)
                 row[14] = -1; // no main-hand weapon
                 row[15] = -1; // no off-hand weapon
+                row[16] = -1; // no secondary: spawn_death_loot's col-16 loot block is a clean no-op
                 row[21] = -1;
                 row[22] = -1; // no waypoint: z9 false, so the move arm does not fire
                 row
@@ -2565,6 +2566,107 @@ mod tests {
         assert_eq!(
             g.canvas.interaction_target_id, 0,
             "the pick targets the corpse entity"
+        );
+    }
+
+    #[test]
+    fn spawn_death_loot_links_worn_gear_into_the_corpse() {
+        // G-162 closure: with the D29 equipment roll materialized, spawn_death_loot's
+        // col 14/15/16 sections prepend the dying creature's carried gear onto the
+        // reserved container slot's chain (a.d[def][1] = old head; Q[slot] low = def).
+        // Here the creature carries a col-14 weapon (a placement_category_0 instance) and
+        // a col-16 secondary (a placement_category_1 instance); both affix gates are forced
+        // on (def_e/def_p col-3 bit 1) so the link fires deterministically with NO RNG draw.
+        let mut g = Game::default();
+
+        // The corpse (index 0): a materialized weapon (col 14 = cat0 row 0) and secondary
+        // (col 16 = cat1 row 0); col 15 = -1 (empty off-hand ⇒ skipped).
+        let mut creature = vec![0i32; 32];
+        creature[11] = 0;
+        creature[14] = 0; // placement_category_0 instance row 0 (the worn weapon)
+        creature[15] = -1; // no off-hand
+        creature[16] = 0; // placement_category_1 instance row 0 (the secondary)
+        g.canvas.npc_entities = vec![creature];
+
+        // The instance rows. col 2 low = the entity's index in a.d (World.entities); col 4 =
+        // the def_e/def_p id; col 3 = 0 (no 0x20000 generate flag ⇒ the affix flag decides).
+        let mut cat0 = vec![0i32; 9];
+        cat0[2] = 1; // a.d[1] = this weapon
+        cat0[4] = 0; // def_e[0]
+        g.canvas.placement_category_0 = vec![cat0];
+        let mut cat1 = vec![0i32; 9];
+        cat1[2] = 2; // a.d[2] = this secondary
+        cat1[4] = 0; // def_p[0]
+        g.canvas.placement_category_1 = vec![cat1];
+
+        // The def tables — col 3 bit 1 (the affix flag) set ⇒ the first `||` operand is true,
+        // so the link fires without an HG.e(100) draw.
+        let mut def_e0 = vec![0i32; 16];
+        def_e0[3] = 1;
+        g.canvas.def_e = vec![def_e0];
+        let mut def_p0 = vec![0i32; 8];
+        def_p0[3] = 1;
+        g.canvas.def_p = vec![def_p0];
+
+        // a.d (World.entities): [0] the corpse, [1] the weapon (cat0 row 0), [2] the
+        // secondary (cat1 row 0) — the linking stamps a.d[def][1] (the item's next-link).
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Cat0,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Cat1,
+                row: 0,
+            },
+        ];
+
+        // The reserved container slot at the tally_c cursor.
+        g.canvas.container_contents = vec![0i32; 4];
+        g.world.tally_c = 1;
+
+        crate::world::spawn_death_loot(&mut g, 0);
+
+        // The corpse's col-17 points at the reserved slot (1); tally_c advanced.
+        assert_eq!(
+            g.canvas.npc_entities[0][17] & 0xFFFF,
+            1,
+            "col 17 points at the reserved container slot"
+        );
+        assert_eq!(
+            g.world.tally_c, 2,
+            "tally_c advanced past the reserved slot"
+        );
+
+        // The list head is the SECONDARY (prepended last: cat1's a.d index 2), and the
+        // count is 2 (weapon + secondary). col 15 was -1, so it contributed nothing.
+        assert_eq!(
+            g.canvas.container_contents[1] & 0xFFFF,
+            2,
+            "the container head is the secondary (a.d index 2), prepended last"
+        );
+        assert_eq!(
+            (g.canvas.container_contents[1] >> 16) & 0xFFFF,
+            2,
+            "two items linked (col 14 weapon + col 16 secondary)"
+        );
+
+        // The chain: head(2, secondary) -> 1 (weapon) -> -1 (end). The secondary's next-link
+        // (a.d[2][1] = placement_category_1[0][1]) is the weapon (1); the weapon's next-link
+        // (a.d[1][1] = placement_category_0[0][1]) is the old empty head (0xFFFF = -1).
+        assert_eq!(
+            g.canvas.placement_category_1[0][1] & 0xFFFF,
+            1,
+            "the secondary's next-link is the weapon"
+        );
+        assert_eq!(
+            g.canvas.placement_category_0[0][1] & 0xFFFF,
+            0xFFFF,
+            "the weapon's next-link is the empty-list terminator (-1)"
         );
     }
 
