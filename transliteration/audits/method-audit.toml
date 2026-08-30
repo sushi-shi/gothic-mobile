@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 212
+crosswalk_migrated_body_count = 214
 
 [policy]
 blanket_max_span = 48
@@ -6404,9 +6404,19 @@ java_ast_sha256 = "a945815e03f543116bc87fecbd3dd7fbdb6ace198a3df521d99e21891ed36
 classification = "adapted"
 reason = "The kind-9 heal step (batch 7): every particle height +256 with the 8192 wrap to random_below(256) (the seeded shell RNG), then the entity follow (the D6 c.a scratch as locals via fn:effect_follow)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 135
 rust_node_counts = [117]
-operation = [{ semantic = "the ten-particle rise with the wrap, and the follow", java_node_ranges = [[0, 134]], rust_node_ranges = [{ target = 0, start = 0, end = 116 }] }]
+operation = [
+  { semantic = "slot = the particle-array index (the high short of row[2]: (row[2] & 0xFFFF0000) >> 16, arithmetic shift)", java_node_ranges = [[0, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "iterate the ten particles (Java `for i=0; i<60; i+=6`; Rust `(0..60).step_by(6)`)", java_node_ranges = [[15, 27]], rust_node_ranges = [{ target = 0, start = 24, end = 31 }] },
+  { semantic = "each particle rises: col (i+2) += 256 (Java binds p; Rust binds v then stores)", java_node_ranges = [[35, 51]], rust_node_ranges = [{ target = 0, start = 32, end = 65 }] },
+  { semantic = "a particle past 8192 wraps to random_below(256)", java_node_ranges = [[52, 81]], rust_node_ranges = [{ target = 0, start = 66, end = 109 }], literal_note = "Java's `(short)(0 + random_below(256))` carries a dead `0 +` that Rust drops; the 256 and the (i+2) indices pair." },
+  { semantic = "the entity follow (the D6 global scratch rendered as locals, factored into fn:effect_follow)", java_node_ranges = [[82, 134]], rust_node_ranges = [{ target = 0, start = 110, end = 116 }], blanket_ok = true, blanket_reason = "the whole entity-follow block is factored into the one shared effect_follow(g, i) call; the caller has no finer Rust node to pair each scratch write against", shape_note = "effect_follow realizes the row[12] link guard, the entity_point/entity_depth_key reads and the col 4/5 writes (the D6 global scratch as locals), not on the single call node" },
+]
+adaptation = [
+  { side = "java", reason = "Java binds `p = effect_particles[slot]` as a convenience local (used only for the increment write); Rust indexes effect_particles[s2] directly, so the binding and its slot read have no Rust counterpart", java_node_ranges = [[28, 34]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_heal_effect", ast_sha256 = "5ef792923358f35ef3c896869aaf4f8e85fbeef634a4c1ff00df6a6cc86ce57d" },
 ]
@@ -6486,9 +6496,20 @@ java_ast_sha256 = "d3a0e907a2dad7321511fbe5ec16be852e66d6ec6de27b4e1ad3e0f656092
 classification = "adapted"
 reason = "The kind-14 ring step (batch 7): the entity follow (the D6 c.i scratch as locals), then the height - 8192, or a MODEL target's Mascot frame anchor (the unmodeled c.a:([IZ)[S walk - the loud boundary! arm renders it, reached only for a model-entity ring)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 102
 rust_node_counts = [138]
-operation = [{ semantic = "the follow and the height resolve with the model-anchor boundary", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 137 }] }]
+operation = [
+  { semantic = "the linked-target follow guard (row[12] != -1; Rust binds r = table_o[i][12])", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 17 }] },
+  { semantic = "follow the target: entity_point into the scratch (Rust clones the target row and binds p = entity_point)", java_node_ranges = [[9, 19]], rust_node_ranges = [{ target = 0, start = 18, end = 40 }], literal_note = "Java re-reads row[12] to index World.entities; Rust reuses the hoisted r, so this col-12 index has no Rust counterpart." },
+  { semantic = "scratch[1] = entity_depth_key(target) + 1 (Rust local s1)", java_node_ranges = [[20, 35]], rust_node_ranges = [{ target = 0, start = 41, end = 51 }], literal_note = "Java writes the global scratch by index ([1]) and re-reads row[12]; Rust binds the local s1 and reuses r — the scratch index 1 and the col-12 re-read have no Rust counterpart (the +1 pairs)." },
+  { semantic = "row[4] = scratch[0] (the followed x)", java_node_ranges = [[36, 43]], rust_node_ranges = [{ target = 0, start = 52, end = 65 }] },
+  { semantic = "row[5] = scratch[1] + 1 (the followed y, one below)", java_node_ranges = [[44, 53]], rust_node_ranges = [{ target = 0, start = 66, end = 79 }], literal_note = "Java reads the global scratch by index ([1]); Rust reuses the local s1, so the scratch index 1 has no Rust counterpart (the +1 pairs)." },
+  { semantic = "h defaults to 8192 (Java initializer; Rust the else arm of the height if-expr)", java_node_ranges = [[54, 57]], rust_nodes = ["0:80"], rust_node_ranges = [{ target = 0, start = 123, end = 125 }] },
+  { semantic = "a model-entity ring (entities[row[12]][3] & 4 != 0) overrides the height", java_node_ranges = [[58, 73]], rust_node_ranges = [{ target = 0, start = 81, end = 91 }], literal_note = "Java re-reads row[12] to index World.entities; Rust reuses the cloned target row, so this col-12 index has no Rust counterpart (cols 3/flag 4 pair)." },
+  { semantic = "the model-anchor height: h = -((mascot_frame_anchor(target, true)[1] << 12) / tile_cell_width) — the loud boundary for the unmodeled Mascot walk (java_div; Rust folds the negation onto the dividend, equivalent for truncating idiv)", java_node_ranges = [[74, 95]], rust_node_ranges = [{ target = 0, start = 92, end = 122 }], literal_note = "Java re-reads row[12] to index World.entities; Rust reuses the cloned target, so this col-12 index has no Rust counterpart (the anchor index 1 and the shift 12 pair)." },
+  { semantic = "row[6] = h (the resolved ring height)", java_node_ranges = [[96, 101]], rust_node_ranges = [{ target = 0, start = 126, end = 137 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_ring_effect", ast_sha256 = "12a623bef57e8bee3e7c8e8ff05ddee83cdcab0b0abd83b6abb96626d8702748" },
 ]
