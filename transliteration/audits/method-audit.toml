@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 224
+crosswalk_migrated_body_count = 225
 
 [policy]
 blanket_max_span = 48
@@ -6532,9 +6532,16 @@ java_ast_sha256 = "66d8aa9c460e2627967abc2176c1a52e063694e321dfe7c05097561e0d827
 classification = "adapted"
 reason = "The kind-11 rising step (batch 7): the 512 rise and the col-7/8 wobble whose 128 acceleration flips around zero."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 52
 rust_node_counts = [111]
-operation = [{ semantic = "the rise and the sign-flipping wobble", java_node_ranges = [[0, 51]], rust_node_ranges = [{ target = 0, start = 0, end = 110 }] }]
+operation = [
+  { semantic = "the rise: row[6] += 512 (Java takes the row array, Rust re-reads table_o[i])", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 21 }] },
+  { semantic = "the wobble accumulator: row[7] += row[8] (Rust binds d7 then stores)", java_node_ranges = [[11, 22]], rust_node_ranges = [{ target = 0, start = 22, end = 53 }] },
+  { semantic = "the acceleration flips around zero: guard on row[7] < 0", java_node_ranges = [[23, 30]], rust_node_ranges = [{ target = 0, start = 54, end = 66 }] },
+  { semantic = "below zero: accelerate upward (row[8] += 128)", java_node_ranges = [[31, 40]], rust_node_ranges = [{ target = 0, start = 67, end = 87 }] },
+  { semantic = "at/above zero: accelerate downward (row[8] -= 128)", java_node_ranges = [[41, 51]], rust_node_ranges = [{ target = 0, start = 88, end = 110 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_rising_effect", ast_sha256 = "72c26280d6a4ce30dfd9a0f68b42f4460428dba2d75fcfb4cb2ad4a368578b66" },
 ]
