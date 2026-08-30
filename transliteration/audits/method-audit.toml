@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 196
+crosswalk_migrated_body_count = 197
 
 [policy]
 blanket_max_span = 48
@@ -1405,9 +1405,14 @@ java_ast_sha256 = "d17db9c873691c917aa303c1d3d3876f94a4a88a2e25d6d5726757dedb5dd
 classification = "adapted"
 reason = "Reviewed the exact overlay nesting: render_frame always; paint_menu only under hud_overlay_active; the conversation and message-box paints only when additionally NOT paused, in that order. The Graphics handle is the injected framebuffer graphics (R9); the instance method's `this` is erased against the one Game owner."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 36
 rust_node_counts = [54]
-operation = [{ semantic = "the frame render, then under the HUD overlay (not paused) the menu with the conversation / message-box overlays on top", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] }]
+operation = [
+  { semantic = "always render the frame with the injected framebuffer graphics", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "under the HUD overlay flag, paint the menu on top", java_node_ranges = [[5, 14]], rust_node_ranges = [{ target = 0, start = 8, end = 20 }] },
+  { semantic = "when not paused, paint the conversation then the message-box overlay in that order", java_node_ranges = [[15, 35]], rust_node_ranges = [{ target = 0, start = 21, end = 53 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint", ast_sha256 = "572ac584d37ff9e837a1dc92fc8ef21f3aac990d5b4b6e041ca3287a8c2e6bb7" },
 ]
