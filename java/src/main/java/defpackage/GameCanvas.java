@@ -2052,6 +2052,84 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.c:([IZ)V} — {@code apply_item_stat_effect}: apply ({@code apply}) or
+     * remove the worn item {@code slot}'s stat contributions over the player record
+     * ({@link #player_state}). The flat armour bonus (def cols 11..13 into
+     * {@code w[27..29]}, when flag {@code 0x80}) is applied directly; the item's
+     * socketed-rune (slot cols 6/7 resolved through {@link #def_g}) plus inherent (def
+     * cols 5..9) effects are gathered into the seven-entry effect scratch (the
+     * {@code c.h:[I} static, cleared to -1 before use — it carries no cross-call state,
+     * so it is modelled call-local), each packed as {@code stat | magnitude << 16} and
+     * applied through {@link #apply_stat_delta} with the magnitude negated on removal.
+     */
+    public static void apply_item_stat_effect(int[] slot, boolean apply) {
+        int[] def = entity_descriptor(slot);
+        if ((slot[3] & 128) != 0) {
+            if (apply) {
+                player_state[27] = player_state[27] + def[11];
+                player_state[28] = player_state[28] + def[12];
+                player_state[29] = player_state[29] + def[13];
+            } else {
+                player_state[27] = player_state[27] - def[11];
+                player_state[28] = player_state[28] - def[12];
+                player_state[29] = player_state[29] - def[13];
+            }
+        }
+        int[] scratch = new int[7];
+        for (int i = 0; i < scratch.length; ++i) {
+            scratch[i] = -1;
+        }
+        if ((slot[3] & 64) != 0 || (slot[3] & 128) != 0 || (slot[3] & 8192) != 0) {
+            for (int i = 0; i < 2; ++i) {
+                if (slot[6 + i] != -1) {
+                    int rune = (short) ((slot[6 + i] & 0xFFFF0000) >> 16);
+                    scratch[i] =
+                            (short) def_g[rune][3] & 0xFFFF
+                                    | (short) (slot[6 + i] & 0xFFFF) << 16 & 0xFFFF0000;
+                }
+            }
+            for (int i = 0; i < 5; ++i) {
+                if (def[5 + i] != -1) {
+                    scratch[2 + i] = def[5 + i];
+                }
+            }
+        }
+        for (int i = 0; i < scratch.length; ++i) {
+            if (scratch[i] == -1) {
+                continue;
+            }
+            int stat = (short) (scratch[i] & 0xFFFF);
+            int magnitude = (short) ((scratch[i] & 0xFFFF0000) >> 16);
+            if (!apply) {
+                magnitude = magnitude * -1;
+            }
+            apply_stat_delta(stat, magnitude, true, true, player_state);
+        }
+    }
+
+    /**
+     * {@code c.a:(IIZ)V} — {@code apply_equip_effect}: apply ({@code apply}) or remove
+     * the stat effect of the item worn in inventory {@code category}/{@code ref}. A
+     * {@code -1} category or ref, or a slot already vacated ({@code col 4 == -1}), does
+     * nothing; otherwise the item row is applied through
+     * {@link #apply_item_stat_effect}. Distinct from the same-shaped requirement query
+     * {@code can_equip} ({@code c.a:(IIZ)Z}), which the bytecode keeps apart by return
+     * descriptor.
+     */
+    public static void apply_equip_effect(int category, int ref, boolean apply) {
+        if (category == -1) {
+            return;
+        }
+        if (ref == -1) {
+            return;
+        }
+        if (inventory[category][ref][4] == -1) {
+            return;
+        }
+        apply_item_stat_effect(inventory[category][ref], apply);
+    }
+
+    /**
      * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
      * {@code index}'s def class byte (col 27) is one of the story-hostile types
      * 6..9 (a negative def index is never hostile).

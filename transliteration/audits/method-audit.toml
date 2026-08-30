@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 437
-semantic_reviewed_body_count = 437
+reviewed_body_count = 439
+semantic_reviewed_body_count = 439
 semantic_reviewed_helper_count = 1
 total_field_count = 416
 semantic_reviewed_field_count = 336
@@ -11434,6 +11434,42 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:apply_stat_delta", ast_sha256 = "e3fb3e28f2c50e62e9e76af4ef1a730f319f5098c432271535d3ade10fa206a9" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "c"
+java_descriptor = "([IZ)V"
+java_item = "apply_item_stat_effect(int[],boolean)"
+original_code_sha256 = "6b03691bd30c5fb37aa894231d96be2b1ca65216d51ea13a1a3065dcc2afcf3f"
+java_ast_sha256 = "51380c1c2b53dcf8efa37482eefbb8476fd6dfe9bc8c4e62782eb145527c6a0c"
+classification = "adapted"
+reason = "the worn-item stat applier, reviewed against the bytecode as one isomorphic operation: the flat 0x80 armour bonus (def cols 11..13 into w[27..29], + on apply / - on removal), the seven-entry effect scratch (the c.h:[I static, cleared to -1 and modelled call-local since it holds no cross-call state, R4) gathering the socketed-rune (slot cols 6/7 resolved through def_g) and inherent (def cols 5..9) effects packed as stat | mag<<16, and the apply_stat_delta(_, _, true, true, w) pass with the magnitude negated on removal (god_mode read at the call site). Left COARSE: the Rust rolls the unrolled bytecode armour writes into a loop and models the c.h static as a call-local [-1;7] array-repeat against the Java clear loop, so a per-node pairing would be mostly forced adaptations; the iand/ishr/i2s/ishl arithmetic matches the bytecode on both sides."
+semantic_status = "crosswalked"
+java_node_count = 318
+rust_node_counts = [298]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 317]], rust_node_ranges = [{ target = 0, start = 0, end = 297 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:apply_item_stat_effect", ast_sha256 = "848d8ef285da10b8c2c8e002ed4fbe4be7c09978be34b4652010cd8e092708d3" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIZ)V"
+java_item = "apply_equip_effect(int,int,boolean)"
+original_code_sha256 = "83fe48a2f55682ee8227ce5f8cd89596b9c9e1b97a8cec33eea5f7ffc6505f02"
+java_ast_sha256 = "19f0b8dc3dea1a11a0c839de3a183f48ee932045e9d78310416548396dd45bb9"
+classification = "adapted"
+reason = "the equip-effect gate, reviewed against the bytecode as one isomorphic operation: the -1 category/ref guards and the vacated-slot (col 4 == -1) guard, then apply_item_stat_effect(inventory[category][ref], apply). Left COARSE: the Rust folds the three sequential bytecode guards into one short-circuit || and clones the slot row into a local before the call, so a per-node pairing would be forced adaptations."
+semantic_status = "crosswalked"
+java_node_count = 37
+rust_node_counts = [61]
+operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 60 }] }]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:apply_equip_effect", ast_sha256 = "9bc330b390743d7fc706caa8ed8dd907b7fb1eedd47305738a77c185f0fb8df4" },
 ]
 
 [[body]]
