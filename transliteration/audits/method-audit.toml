@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 328
+crosswalk_migrated_body_count = 329
 
 [policy]
 blanket_max_span = 48
@@ -10530,11 +10530,32 @@ java_item = "alloc_master_slot(int)"
 original_code_sha256 = "7c6e52119c130d323c6773143e7076cb5d64f51bd7a04eb956139eef4f240413"
 java_ast_sha256 = "21d7ca30432a6fd8460083e5b2fe48beb894936c81d9c8e451b19dbbdf2384d1"
 classification = "adapted"
-reason = "the eight partition bases sum the ONE owning tables' lengths through the Game owner (R4) with wrapping adds (R8); the master-table scan reads col 4 via entity_row over the same rows the Java a.d aliases"
+reason = "The master-table free-row allocator, crosswalked per-node against the bytecode: an eight-way flag chain (0x20/0x1000/0x40/0x80/0x100/0x200/0x2000/0x400) computes a partition base as `1 + sum of the owning tables' lengths` (npc_entities, placement_exits, placement_category_0/1/2, placement_objects, placement_items in that cumulative order) through the ONE Game owner (R4) with wrapping adds (R8), then scans World.entities from base for the first row whose col-4 id is free, returning its index or -1. One-sided (rust): the port hoists the seven owning-table lengths into locals q/x/i/cn/l/d/y (and World.entities.length into `len`) read once up front, where the decompiled Java recomputes `table.length` inline in each branch; each Java inline `.length` is paired to its hoisted-local reference inside its branch's op."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 226
 rust_node_counts = [265]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 225]], rust_node_ranges = [{ target = 0, start = 0, end = 264 }] }]
+operation = [
+  { semantic = "the method body; declare the partition-base accumulator (base / n2)", java_node_ranges = [[0,3]], rust_node_ranges = [{target=0,start=0,end=0},{target=0,start=57,end=57}] },
+  { semantic = "if (flags & 0x20) != 0: base = 1 (the reserved head partition)", java_node_ranges = [[4,16]], rust_node_ranges = [{target=0,start=58,end=66}] },
+  { semantic = "else if (flags & 0x1000) != 0: base = 1 + npc_entities.length", java_node_ranges = [[17,32]], rust_node_ranges = [{target=0,start=67,end=78}] },
+  { semantic = "else if (flags & 0x40) != 0: base = 1 + npc_entities.length + placement_exits.length", java_node_ranges = [[33,51]], rust_node_ranges = [{target=0,start=79,end=93}] },
+  { semantic = "else if (flags & 0x80) != 0: base += placement_category_0.length", java_node_ranges = [[52,73]], rust_node_ranges = [{target=0,start=94,end=111}] },
+  { semantic = "else if (flags & 0x100) != 0: base += placement_category_1.length", java_node_ranges = [[74,98]], rust_node_ranges = [{target=0,start=112,end=132}] },
+  { semantic = "else if (flags & 0x200) != 0: base += placement_objects.length", java_node_ranges = [[99,126]], rust_node_ranges = [{target=0,start=133,end=156}] },
+  { semantic = "else if (flags & 0x2000) != 0: base += placement_items.length", java_node_ranges = [[127,157]], rust_node_ranges = [{target=0,start=157,end=183}] },
+  { semantic = "else if (flags & 0x400) != 0: base += placement_category_2.length", java_node_ranges = [[158,191]], rust_node_ranges = [{target=0,start=184,end=213}] },
+  { semantic = "else: base = 1 (unrecognized flag falls back to the reserved head)", java_node_ranges = [[192,196]], rust_node_ranges = [{target=0,start=214,end=216}] },
+  { semantic = "start the free-row scan index at base", java_node_ranges = [[198,201]], rust_node_ranges = [{target=0,start=225,end=227}] },
+  { semantic = "loop while i < World.entities.length (Java for -> Rust while over the hoisted len)", java_node_ranges = [[197,197],[202,206],[210,210]], rust_node_ranges = [{target=0,start=228,end=234}] },
+  { semantic = "advance the scan index (Java i++ -> Rust j += 1)", java_node_ranges = [[207,209]], rust_node_ranges = [{target=0,start=255,end=258}], literal_note = "Java `i++` is a POSTFIX_INCREMENT that folds no literal; the Rust `j += 1` spells the increment with LITERAL 1" },
+  { semantic = "free-row test: Java `if (entities[i][4] < 0) return i` <-> Rust inverts to `if entity_row(g,j)[4] >= 0 { j += 1; continue } return j`", java_node_ranges = [[211,223]], rust_node_ranges = [{target=0,start=235,end=254},{target=0,start=259,end=262}] },
+  { semantic = "no free row found: return -1", java_node_ranges = [[224,225]], rust_node_ranges = [{target=0,start=263,end=264}] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{target=0,start=1,end=56}], reason = "the seven owning-table-length hoists (q=npc_entities, x=placement_exits, i=placement_category_0, cn=placement_category_1, l=placement_objects, d=placement_items, y=placement_category_2), each `table.len() as i32` read once through the single Game owner (R4); the decompiled Java recomputes `table.length` inline within every flag branch, and those inline reads are paired to these locals' references inside each branch's op." },
+  { side = "rust", rust_node_ranges = [{target=0,start=217,end=224}], reason = "the `let len = World.entities.len() as i32` scan-bound hoist; the Java for-condition recomputes `World.entities.length` inline (its MEMBER_SELECT chain is paired to the `len` reference inside the loop-header op)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_master_slot", ast_sha256 = "000d44ede9c3d20872d055f19d935e91d35e937171673ab76118761122961446" },
 ]
