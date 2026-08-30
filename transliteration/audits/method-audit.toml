@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 220
+crosswalk_migrated_body_count = 221
 
 [policy]
 blanket_max_span = 48
@@ -4786,13 +4786,31 @@ classification = "adapted"
 reason = "The 11-column def_u reader, crosswalked against the bytecode: two packed ids (cols 0/10), bytes 8/3/4/5, the packed col 6, bytes 7/9, the col-1 short+byte pack, and col 2."
 semantic_status = "crosswalked"
 java_node_count = 209
-rust_node_counts = [223, 3]
+rust_node_counts = [223]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 208]], rust_node_ranges = [{ target = 0, start = 0, end = 222 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read, allocate def_u as n rows of 11 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 11]; n.max(0) as usize] realizes `new int[n][11]`; the col count 11 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "bind the row and unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 35, end = 65 }] },
+  { semantic = "unpack col 10 = (readByte << 16) | readShort", java_node_ranges = [[57, 73]], rust_node_ranges = [{ target = 0, start = 66, end = 87 }] },
+  { semantic = "read col 8", java_node_ranges = [[74, 84]], rust_node_ranges = [{ target = 0, start = 88, end = 98 }] },
+  { semantic = "read col 3", java_node_ranges = [[85, 95]], rust_node_ranges = [{ target = 0, start = 99, end = 109 }] },
+  { semantic = "read col 4", java_node_ranges = [[96, 106]], rust_node_ranges = [{ target = 0, start = 110, end = 120 }] },
+  { semantic = "read col 5", java_node_ranges = [[107, 117]], rust_node_ranges = [{ target = 0, start = 121, end = 131 }] },
+  { semantic = "unpack col 6 (two signed bytes)", java_node_ranges = [[118, 142]], rust_node_ranges = [{ target = 0, start = 132, end = 151 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "read col 7", java_node_ranges = [[143, 153]], rust_node_ranges = [{ target = 0, start = 152, end = 162 }] },
+  { semantic = "read col 9", java_node_ranges = [[154, 164]], rust_node_ranges = [{ target = 0, start = 163, end = 173 }] },
+  { semantic = "unpack col 1 (short low half, signed byte high half)", java_node_ranges = [[165, 189]], rust_node_ranges = [{ target = 0, start = 174, end = 193 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "read col 2", java_node_ranges = [[190, 201]], rust_node_ranges = [{ target = 0, start = 194, end = 204 }] },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[202, 208]], rust_node_ranges = [{ target = 0, start = 205, end = 218 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 219, end = 222 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_u", ast_sha256 = "0b234907672a30bb4c2ac369a09758e9644d158e01f892561c619acfdbb2a854" },
-  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
 [[body]]
