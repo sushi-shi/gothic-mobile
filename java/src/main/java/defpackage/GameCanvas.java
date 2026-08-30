@@ -184,6 +184,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.au:I} — the conversation region's top y. */
     public static int conversation_region_y;
 
+    /** {@code c.aj:I} — {@code conversation_region_x}: the dialogue text-window left x. */
+    public static int conversation_region_x;
+
     /** {@code c.i:I} (int) — the choice-list scroll offset (&lt;= 0). */
     public static int conversation_scroll_i;
 
@@ -1856,9 +1859,264 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([IZ)V");
     }
 
+    /**
+     * {@code c.a:(II)[I} — {@code pick_object_at_tile}: pick the topmost pickable
+     * OBJECT / region entity at tile {@code (x, y)}. Walks the entity spatial-grid
+     * list at that tile (skipping culled {@code 0x100000} rows); for the first
+     * entity whose flag bits mark it a region/object it stamps
+     * {@code interaction_target_id} (the running index), {@code pick_object_kind},
+     * and {@code pick_object_style}, and returns that entity's DEFINITION row; else
+     * {@code null}. The sole caller is {@link #probe_interaction}. See crosswalk
+     * G-20 (the creature-container branch is un-nested from the creature gate),
+     * G-21 (the chest-DOOR type-8 pick resolves through {@code a.a:(I[I)I}), and
+     * G-160 (the CREATURE-container type-0x20 pick reads the entity's OWN col 17,
+     * NOT the resolver — faithful to the bytecode).
+     */
+    public static int[] pick_object_at_tile(int x, int y) {
+        if (x < 0
+                || x >= World.tile_grid_width
+                || y < 0
+                || y >= World.tile_grid_height) {
+            return null;
+        }
+        int idx = World.entity_spatial_grid[y][x];
+        while (true) {
+            if (idx == -1) {
+                return null;
+            }
+            int[] row = World.entities[idx];
+            int flags = row[3];
+            if ((flags & 0x100000) != 0) {
+                idx = (short) (row[1] & 0xFFFF);
+                continue;
+            }
+            if ((flags & 0x80000) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 7;
+                pick_object_style = 1;
+                return entity_descriptor(row);
+            }
+            if ((flags & 0x100) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 0;
+                pick_object_style = 3;
+                return def_r[row[4]];
+            }
+            if ((flags & 0x40) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 0;
+                pick_object_style = 3;
+                return def_e[row[4]];
+            }
+            if ((flags & 0x80) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 0;
+                pick_object_style = 3;
+                return def_p[row[4]];
+            }
+            if ((flags & 0x2000) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 0;
+                pick_object_style = 3;
+                return def_h[row[4]];
+            }
+            if ((flags & 0x400) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 0;
+                pick_object_style = 3;
+                return def_u[row[4]];
+            }
+            if ((flags & 0x200) != 0) {
+                interaction_target_id = idx;
+                pick_object_kind = 0;
+                pick_object_style = 3;
+                return def_c[row[4]];
+            }
+            if ((flags & 0x20) != 0) {
+                if (entity_def_type_is_hostile((short) ((row[2] & 0xFFFF0000) >> 16))
+                        && (row[13] & 2) == 0
+                        && (row[3] & 0x10000) == 0) {
+                    interaction_target_id = idx;
+                    pick_object_kind = 1;
+                    pick_object_style = 2;
+                    return npc_defs[row[11]];
+                }
+                if ((row[13] & 2) != 0) {
+                    int i4 = (short) (row[17] & 0xFFFF);
+                    int i5 = (short) ((container_contents[i4] & 0xFFFF0000) >> 16);
+                    if (i5 > 0) {
+                        interaction_target_id = idx;
+                        pick_object_kind = 7;
+                        pick_object_style = 1;
+                        return npc_defs[row[11]];
+                    }
+                }
+                idx = (short) (row[1] & 0xFFFF);
+                continue;
+            }
+            if ((flags & 0x1000) != 0) {
+                int i4 = (byte) (row[8] & 0xFF);
+                switch (i4) {
+                    case 8: {
+                        int i5 = World.resolve_container_slot_base(idx, null);
+                        int hi = (short) ((container_contents[i5] & 0xFFFF0000) >> 16);
+                        if (hi == 0) {
+                            idx = (short) (row[1] & 0xFFFF);
+                            continue;
+                        }
+                        pick_object_kind = 7;
+                        pick_object_style = 1;
+                        interaction_target_id = idx;
+                        return def_w[row[4]];
+                    }
+                    case 4:
+                    case 5: {
+                        int i6 = (byte) (row[8] >> 8 & 0xFF);
+                        int i7 = World.door_mask_read();
+                        if ((i7 & 1 << i6) != 0) {
+                            if (i4 != 4) {
+                                idx = (short) (row[1] & 0xFFFF);
+                                continue;
+                            }
+                            pick_object_kind = 7;
+                            pick_object_style = 1;
+                        } else if ((i7 & 1 << i6 + 1) != 0) {
+                            int i8 = (byte) (row[8] >> 16 & 0xFF);
+                            int i9 = (byte) (row[8] >> 24 & 0xFF);
+                            pick_object_kind = 6;
+                            pick_object_style = 0;
+                            if (i9 > 0) {
+                                pick_object_kind = 4;
+                                pick_object_style = 6;
+                            }
+                            if (i8 > 0) {
+                                int i10 = 0;
+                                while (i10 < inventory[5].length) {
+                                    int i11 = inventory[5][i10][4];
+                                    if (i11 >= 0 && def_c[i11][4] == i8) {
+                                        pick_object_kind = 5;
+                                        pick_object_style = 5;
+                                        break;
+                                    }
+                                    i10++;
+                                }
+                            }
+                        } else {
+                            pick_object_kind = 3;
+                            pick_object_style = 4;
+                        }
+                        interaction_target_id = idx;
+                        return def_w[row[4]];
+                    }
+                    default:
+                        idx = (short) (row[1] & 0xFFFF);
+                        continue;
+                }
+            }
+            idx = (short) (row[1] & 0xFFFF);
+        }
+    }
+
     /** {@code c.c:(II)V} — {@code probe_interaction} at a tile. */
     public static void probe_interaction(int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(II)V");
+        boolean i2 = false;
+        boolean i3 = false;
+        int saved_ai = interaction_target_id;
+        int saved_b = pick_object_kind;
+        int[] obj = null;
+        interaction_target_id = -1;
+        pick_object_kind = -1;
+        pick_object_style = -1;
+        probe_scan_priority = -1;
+        int facing = player_state[30];
+        int dx = -1;
+        while (dx < 2) {
+            int dy = -1;
+            while (dy < 2) {
+                int i8;
+                if (facing == 0 && dy < 0
+                        || facing == 2 && dy > 0
+                        || facing == 3 && dx < 0
+                        || facing == 1 && dx > 0) {
+                    i8 = 2;
+                } else if ((facing == 0 || facing == 2) && dy == 0
+                        || (facing == 3 || facing == 1) && dx == 0) {
+                    i8 = 1;
+                } else {
+                    i8 = 0;
+                }
+                if (i8 >= probe_scan_priority) {
+                    int[] cell = pick_object_at_tile(x + dx, y + dy);
+                    if (cell != null) {
+                        if (i8 > probe_scan_priority) {
+                            i2 = false;
+                            i3 = false;
+                        }
+                        if (i2 && i8 == probe_scan_priority) {
+                            i3 = true;
+                        } else {
+                            probe_scan_priority = i8;
+                            obj = cell;
+                            i2 = true;
+                        }
+                    }
+                }
+                dy++;
+            }
+            dx++;
+        }
+        if (i3) {
+            interaction_target_id = -1;
+            pick_object_kind = -1;
+            switch (player_state[30]) {
+                case 0:
+                    y--;
+                    break;
+                case 1:
+                    x++;
+                    break;
+                case 2:
+                    y++;
+                    break;
+                case 3:
+                    x--;
+                    break;
+            }
+            if (x < 0 || x >= World.tile_grid_width || y < 0 || y >= World.tile_grid_height) {
+                interaction_target_id = -1;
+                pick_object_kind = -1;
+                return;
+            }
+            int idx = World.entity_spatial_grid[y][x];
+            while (idx != -1) {
+                obj = pick_object_at_tile(x, y);
+                idx = (short) (World.entities[idx][1] & 0xFFFF);
+            }
+        }
+        if (saved_ai == interaction_target_id && saved_b == pick_object_kind) {
+            return;
+        }
+        if (interaction_target_id < 0) {
+            return;
+        }
+        int ai = interaction_target_id;
+        tooltip_text = "";
+        int flags3 = World.entities[ai][3];
+        if ((flags3 & 0x1000) == 0 && (flags3 & 0x80000) == 0) {
+            if ((flags3 & 0x100) != 0) {
+                int col6 = World.entities[ai][6];
+                if (col6 > 1) {
+                    tooltip_text =
+                            new StringBuffer().append(col6).append("x ").toString();
+                }
+            }
+            tooltip_text =
+                    new StringBuffer()
+                            .append(tooltip_text)
+                            .append(GameShell.localized_text(obj[0]))
+                            .toString();
+        }
+        set_font_slot(6, -2, 0);
     }
 
     /** {@code c.k:(I)Z} — {@code add_gold}: adjust {@code w[46]}, refusing a negative balance. */
@@ -2561,7 +2819,15 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.r:()V} — {@code compute_conversation_region} (see crosswalk G-7). */
     public static void compute_conversation_region() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.r:()V");
+        conversation_region_x = sprite_meta[1617] / sprite_meta[1622] >> 1;
+        conversation_region_y = sprite_meta[1618] / sprite_meta[1623];
+        conversation_region_w = screen_width - (2 * conversation_region_x + 8 + 8);
+        conversation_region_h =
+                screen_height
+                        - (sprite_meta[1607] + sprite_meta[1387] + 2 * conversation_region_y + 5 + 4);
+        conversation_region_x = conversation_region_x + 8;
+        conversation_region_y = conversation_region_y + 5;
+        conversation_name_id = -1;
     }
 
     /**
@@ -2722,6 +2988,9 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.V:I} — {@code pick_object_style}: the picked object's outline style. */
     public static int pick_object_style = -1;
+
+    /** {@code c.o:I} — {@code probe_scan_priority}: the best facing-relative priority the interaction probe found this sweep. */
+    public static int probe_scan_priority;
 
     /** {@code c.v:[[I} — {@code table_v}: the status-effect rows (col 6 = -1 inactive). */
     public static int[][] table_v;
@@ -5755,9 +6024,41 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     // Render callees — separate original bodies, pending recovery.
 
-    /** {@code c.g:([I)V} — {@code anim_advance}. NOT YET RECOVERED. */
+    /**
+     * {@code c.g:([I)V} — {@code anim_advance}: step an entity's packed col-10
+     * animation state. No-op unless the animation is armed ({@code 0x10000}). While
+     * the start-up phase counter (bits 24-31) is below 2 it bumps that counter;
+     * once playing it advances the frame index (bits 0-15) and, at the last frame,
+     * either loops to 0 ({@code 0x20000} set) or clears the playing bit, then stamps
+     * the redraw phase (bits 24-31 = 1).
+     */
     public static void anim_advance(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:([I)V");
+        int col10 = entity[10];
+        if ((col10 & 0x10000) == 0) {
+            return;
+        }
+        int n = (byte) ((col10 >> 24) & 0xFF);
+        if (n >= 2) {
+            int s = sprite_meta[def_w[entity[4]][1] * 11 + 5];
+            int n2 = (short) (col10 & 0xFFFF) + 1;
+            if (n2 >= s) {
+                if ((entity[10] & 0x20000) != 0) {
+                    entity[10] &= 0xFFFF0000;
+                    entity[10] |= 0;
+                } else {
+                    entity[10] &= 0xFFFEFFFF;
+                }
+            } else {
+                entity[10] &= 0xFFFF0000;
+                entity[10] |= (short) n2 & 0xFFFF;
+            }
+            entity[10] &= 0xFFFFFF;
+            entity[10] |= 0x1000000;
+            return;
+        }
+        n++;
+        entity[10] &= 0xFFFFFF;
+        entity[10] |= (byte) n << 24 & 0xFF000000;
     }
 
     /**
