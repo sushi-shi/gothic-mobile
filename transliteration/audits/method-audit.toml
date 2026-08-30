@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 409
+crosswalk_migrated_body_count = 410
 
 [policy]
 blanket_max_span = 48
@@ -9546,18 +9546,24 @@ java_ast_sha256 = "37cfa78c8b0acb4e42089ad51a9badd342096092e6e82c9b4af5091ab5b4f
 classification = "adapted"
 reason = "The overworld HUD plate paint, crosswalked against the bytecode: the top location-banner box (the F[21]/F[20] bevel rects, the F[19] fill, F[18] ink, the region-11 banner text, the second setClip), the 155/152 corner sprites behind the l(155)&&l(152) load gate (two identity + the transform-2/transform-3 mirrors), the Q<0||r||h action-bar guard (hud_action_id dormant at -1; the two quickslot modals suppress), then the bar: l(ax) warm (result discarded; a -1 icon bounds-guards to false), the sprite-146 base at (0,l), the 136/3 crest at b[1606]>>1, the rail y = l - b[1607], the ax>=0 icon rail (138 + the quest_marker_icon glyph at 0+b[1518] - the retail dead `0 +` and its dup-istore local collapse into the plain argument), and the action-name plate via paint_conversation_header with HG.a(315+Q). This RETIRES the stale 'interaction-probe state is unmodeled' paint boundary - hud_action_id/quest_marker_icon and the 315+Q text chain have been live since inc 38-B. The Rust hoists the three screen/margin statics into locals (ac/l/u); the previous fn name hud_render aligned to the new ledger row paint_info_plate. Gated by info_plate_action_bar_paints_only_while_an_interaction_is_offered (paints with Q=0, dark with Q=-1 and under the quickslot modal)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 236
 rust_node_counts = [361]
 operation = [
-  { semantic = "the banner plate: setClip, the 21/20 bevel + 19 fill rects, the F[18] ink, the region-11 banner text (the rust ac/l/u locals render the inline static reads)", java_node_ranges = [[0, 79]], rust_node_ranges = [{ target = 0, start = 0, end = 118 }] },
+  { semantic = "the banner locals (ac/l/u) + setClip + palette-21 ink + the outer bevel drawRect", java_node_ranges = [[0, 27]], rust_node_ranges = [{ target = 0, start = 0, end = 46 }] },
+  { semantic = "the palette-20 inner bevel drawRect + the palette-19 fill rect", java_node_ranges = [[28, 65]], rust_node_ranges = [{ target = 0, start = 47, end = 90 }] },
+  { semantic = "the palette-18 ink + the region-11 location banner text", java_node_ranges = [[66, 79]], rust_node_ranges = [{ target = 0, start = 91, end = 118 }] },
   { semantic = "the second full-screen setClip", java_node_ranges = [[80, 87]], rust_node_ranges = [{ target = 0, start = 119, end = 127 }] },
-  { semantic = "the corner sprites behind the 155/152 load gate: identity 152, its transform-2 mirror, the 155 bottom edge, the transform-3 corner", java_node_ranges = [[88, 155]], rust_node_ranges = [{ target = 0, start = 128, end = 225 }] },
+  { semantic = "the 155/152 corner load gate + the hoisted sprite_meta[1672]/[1673] block locals", java_node_ranges = [[88, 97]], rust_node_ranges = [{ target = 0, start = 128, end = 156 }], literal_note = "the Rust hoists sprite_meta[1672] and sprite_meta[1673] into the b1672/b1673 block locals at the top of the gate block, so the 1672/1673 indices appear here on the Rust side while the Java reads them inline in the later transformed-draw steps" },
+  { semantic = "the identity-152 corner draw + the transform-2 top-right mirror at screen_width-1", java_node_ranges = [[98, 117]], rust_node_ranges = [{ target = 0, start = 157, end = 183 }] },
+  { semantic = "the 155 bottom-edge draw at (0, hud_top_margin - b1673) transform-0", java_node_ranges = [[118, 131]], rust_node_ranges = [{ target = 0, start = 184, end = 200 }], literal_note = "the sprite_meta[1673] read is the hoisted b1673 local on the Rust side, inline on the Java side" },
+  { semantic = "the transform-3 corner draw at ((sw-b1672)-1, (margin-b1673)-1)", java_node_ranges = [[132, 155]], rust_node_ranges = [{ target = 0, start = 201, end = 225 }], literal_note = "the sprite_meta[1672]/[1673] reads are the hoisted b1672/b1673 locals on the Rust side, inline on the Java side" },
   { semantic = "the action-bar guard: Q < 0 or a quickslot modal returns (java the || return; rust the same three-way guard)", java_node_ranges = [[156, 166]], rust_node_ranges = [{ target = 0, start = 226, end = 244 }] },
   { semantic = "the l(ax) icon warm (result discarded)", java_node_ranges = [[167, 170]], rust_node_ranges = [{ target = 0, start = 245, end = 253 }] },
   { semantic = "the sprite-146 bar base at (0, l)", java_node_ranges = [[171, 178]], rust_node_ranges = [{ target = 0, start = 254, end = 265 }] },
   { semantic = "the 136/3 crest at b[1606] >> 1", java_node_ranges = [[179, 190]], rust_node_ranges = [{ target = 0, start = 266, end = 284 }] },
   { semantic = "the rail y = l - b[1607]", java_node_ranges = [[191, 198]], rust_node_ranges = [{ target = 0, start = 285, end = 294 }] },
-  { semantic = "the ax >= 0 icon rail: the 138 backing + the quest_marker_icon glyph at 0 + b[1518]", java_node_ranges = [[199, 224]], rust_node_ranges = [{ target = 0, start = 295, end = 334 }] },
+  { semantic = "the ax >= 0 icon rail: the 138 backing + the quest_marker_icon glyph at 0 + b[1518]", java_node_ranges = [[199, 224]], rust_node_ranges = [{ target = 0, start = 295, end = 334 }], literal_note = "the Java `0 + sprite_meta[1518]` keeps the retail dead `0 +` addend (and the dup-istore local); the Rust collapses it to the plain sprite_meta_at(1518) argument, so the Java carries one extra literal 0 here" },
   { semantic = "the action-name plate: paint_conversation_header(graphics, ax, HG.a(315 + Q))", java_node_ranges = [[225, 235]], rust_node_ranges = [{ target = 0, start = 335, end = 360 }] },
 ]
 rust = [
