@@ -1404,3 +1404,27 @@ per-node crosswalk of `menu_action` (and every remaining coarse body) so a
 `let`-hoisted NPC-only read against a container row cannot pass unflagged. A
 guard-expression grep is not a substitute for per-node coverage. Regression test:
 `menu_action_on_a_container_never_indexes_the_npc_only_col_13`.
+
+## G-43 — walking onto a creature-container panicked: the c.Q slot came from the entity row's own col 17 (can be -1) instead of resolve_container_slot_base — RESOLVED (2026-08-30)
+
+`pick_object_at_tile`'s creature-container branch (`world.rs`) computed its `c.Q`
+slot as `(row[17] & 0xFFFF) as i16 as i32` — the ENTITY row's own col 17 — then
+indexed `container_contents[i4]`. But `entities[idx][17]` can be `0xFFFF` (a
+creature whose container slot is unbuilt; `World` sets col 17 to -1 when the slot
+tag isn't 5), and `as i16` turns `0xFFFF` into `-1`, so `c.Q[-1 as usize]` panicked
+(`len is 2 but the index is 18446744073709551615`) as the player walked onto the
+tile.
+
+Retail resolves the slot through `a.a:(I[I)I` `resolve_container_slot_base(idx,
+null)`, whose 0x20 branch reads `npc_entities[source][17] & 0xFFFF` — the DEF/source
+row's built slot, where `source = entities[idx][2] >> 16` — NOT the entity row's own
+col 17. The chest-DOOR pick one block down (0x1000) already used this resolver
+(G-21 — same bug class, same panic); the creature-container (0x20) branch kept the
+old direct read from before `resolve_container_slot_base` was ported. Fixed by
+calling the resolver, matching G-21 and retail.
+
+Like G-41/G-42, this is a PENDING (never-crosswalked) body — `pick_object_at_tile`
+has no method-audit entry at all, so the per-node teeth never ran on it. Regression
+test: `pick_object_at_tile_resolves_a_creature_container_slot_not_the_entity_col_17`.
+The recurring lesson holds: these container/col-index panics hide in the big
+un-migrated bodies; the per-node crosswalk drive reaching them is the durable fix.

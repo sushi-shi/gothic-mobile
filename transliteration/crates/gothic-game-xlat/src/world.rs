@@ -2021,10 +2021,16 @@ pub(crate) fn pick_object_at_tile(g: &mut Game, n1: i32, n2: i32) -> Option<Vec<
             // …and a creature CONTAINER picks only while it holds contents
             // (`Q[i4] hi > 0`).
             if row[13] & 2 != 0 {
-                let i4 = (row[17] & 0xFFFF) as i16 as i32;
-                // COMPENSATION RETIRED (batch 5): `build_container_stock` (`a.p`)
-                // is ported and runs in build_level, so a live world carries the
-                // built `c.Q` — indexed exactly as retail.
+                // G-43: retail resolves the creature-container's slot through
+                // a.a:(I[I)I `resolve_container_slot_base(idx, null)` — its 0x20 branch
+                // reads `npc_entities[source][17] & 0xFFFF` (the built slot), NOT the
+                // entity row's own col 17. `entities[idx][17]` can be -1 (0xFFFF) for a
+                // creature whose slot is unbuilt, and `as i16` turned that into a -1
+                // index → panic on `c.Q[-1]`. The chest-door pick below (G-21) already
+                // uses this resolver; the creature-container branch must do the same.
+                let i4 = crate::canvas::resolve_container_slot_base(g, idx, None);
+                // `build_container_stock` (`a.p`) fills the slot in build_level, so a live
+                // world carries the built `c.Q` — indexed exactly as retail.
                 let i5 = ((g.canvas.container_contents[i4 as usize] & MASK_HI) >> 16) as i16 as i32;
                 if i5 > 0 {
                     g.canvas.interaction_target_id = idx;
@@ -5940,6 +5946,56 @@ mod tests {
             pick_object_at_tile(&mut g, -1, 2).is_none(),
             "an out-of-bounds tile must pick nothing"
         );
+    }
+
+    #[test]
+    fn pick_object_at_tile_resolves_a_creature_container_slot_not_the_entity_col_17() {
+        // G-43 regression: a creature CONTAINER (flags 0x20, col-13 bit 2 set) must resolve
+        // its c.Q slot through resolve_container_slot_base — whose 0x20 branch reads
+        // npc_entities[source][17] (the built slot) — NOT the entity row's own col 17.
+        // entities[idx][17] can be 0xFFFF (-1) for a creature whose slot is unbuilt; the old
+        // code read it `as i16` = -1 and panicked indexing c.Q[-1] ("len is 2, index is
+        // 18446744073709551615"). Same class as the G-21 chest-door fix one block down.
+        let mut g = Game::default();
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1i32; 8]; 8];
+
+        // The creature-container (row 0): flag 0x20, container bit (col13 & 2), col-2 high = 1
+        // (its SOURCE def is row 1), its OWN col 17 = 0xFFFF (the trap the old code hit).
+        let mut creature = vec![0i32; 32];
+        creature[3] = 0x20; // creature flag
+        creature[13] = 2; // container bit
+        creature[2] = 1 << 16; // col-2 high = source index 1
+        creature[17] = 0xFFFF; // entity's own slot is unbuilt (-1) — the old code's trap
+        creature[11] = 0; // npc_defs[0]
+        creature[1] = -1; // spatial-grid list terminator
+        // The SOURCE row (row 1) carries the real, built slot (0) and a non-hostile def.
+        let mut source = vec![0i32; 32];
+        source[17] = 0; // resolve_container_slot_base -> npc_entities[1][17] & 0xFFFF = 0
+        source[11] = 0; // entity_def_type_is_hostile reads npc_defs[source[11]][27]
+        g.canvas.npc_entities = vec![creature, source];
+        g.canvas.npc_defs = vec![vec![0i32; 32]]; // npc_defs[0][27] = 0 => not hostile
+
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+        ];
+        // c.Q slot 0 holds contents (hi count = 1 > 0), so the container is pickable.
+        g.canvas.container_contents = vec![1 << 16];
+        g.world.entity_spatial_grid[2][1] = 0; // creature at (x=1, y=2)
+
+        // Old code: c.Q[(0xFFFF) as i16 = -1] -> panic. New code: resolve -> slot 0 -> picks.
+        let picked = pick_object_at_tile(&mut g, 1, 2);
+        assert!(picked.is_some(), "the creature-container must pick");
+        assert_eq!(g.canvas.pick_object_kind, 7, "container pick kind");
+        assert_eq!(g.canvas.interaction_target_id, 0, "target = the creature entity");
     }
 
     #[test]
