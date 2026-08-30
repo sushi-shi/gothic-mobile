@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 375
+crosswalk_migrated_body_count = 377
 
 [policy]
 blanket_max_span = 48
@@ -7600,9 +7600,21 @@ java_ast_sha256 = "d24b5399e10bd6d6a1de0e59f61a7cfbe0cc5aab5475a58ed30d97d8ba928
 classification = "adapted"
 reason = "The quickslot bar paint (batch 6): each of the eight cells draws sprite 150 frame 49 (a -1 category/index, a clear w[39] bound bit, or a voided item col-4) or the bound item's descriptor col-2 icon frame; the active slot (w[40]) overdraws frame 59; then paint_quickslot_caption. Painted by the paint_gameplay_hud arm when either quickslot overlay is open - the c.i paint boundary retired. The Graphics handle is the injected framebuffer graphics (R9); the descriptor resolve is the shared entity_descriptor with the Java-NPE expect."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 158
 rust_node_counts = [242]
-operation = [{ semantic = "the eight cell draws with the empty/icon split, the active-slot 59 overdraw, and the caption call", java_node_ranges = [[0, 157]], rust_node_ranges = [{ target = 0, start = 0, end = 241 }] }]
+operation = [
+  { semantic = "active slot index = player_state[40]", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "the 8-slot quickslot loop", java_node_ranges = [[7, 18]], rust_node_ranges = [{ target = 0, start = 8, end = 12 }] },
+  { semantic = "unpack the slot's category (lo16) and item index (hi16) of player_state[31+slot]", java_node_ranges = [[19, 47]], rust_node_ranges = [{ target = 0, start = 13, end = 51 }], literal_note = "Java re-reads player_state[31+slot] (its 31 index) for both cat and idx; the Rust caches packed with one 31 index; the high mask -65536 is 0xFFFF0000" },
+  { semantic = "the slot draw position px/py = quickslot_slot_pos[(slot<<1)+0/1] (Rust hoists before the branch)", java_node_ranges = [[82, 97]], rust_node_ranges = [{ target = 0, start = 52, end = 84 }], literal_note = "Java's quickslot_slot_pos[(slot<<1)+0] keeps a +0 the Rust drops" },
+  { semantic = "the empty-slot guard part 1 (cat/idx unbound or the slot bit is clear)", java_node_ranges = [[48, 68]], rust_node_ranges = [{ target = 0, start = 85, end = 114 }] },
+  { semantic = "the empty-slot guard part 2 (the bound item's def is gone: inventory[cat][idx][4]==-1)", java_node_ranges = [[69, 77]], rust_node_ranges = [{ target = 0, start = 115, end = 133 }] },
+  { semantic = "empty slot: draw the placeholder icon (frame 49)", java_node_ranges = [[78, 81], [98, 100]], rust_node_ranges = [{ target = 0, start = 134, end = 147 }] },
+  { semantic = "bound slot: draw the item's icon at the descriptor frame", java_node_ranges = [[101, 131]], rust_node_ranges = [{ target = 0, start = 148, end = 188 }], shape_note = "the else-branch re-reads quickslot_slot_pos[(slot<<1)+0/1] (the << and +0/+1); the Rust reuses the hoisted px/py and reads entity_descriptor(inventory[cat][idx])[2]" },
+  { semantic = "the active-slot highlight overlay (frame 59) at quickslot_slot_pos[(active<<1)+0/1]", java_node_ranges = [[132, 153]], rust_node_ranges = [{ target = 0, start = 189, end = 234 }], literal_note = "Java's quickslot_slot_pos[(active<<1)+0] keeps a +0 the Rust drops" },
+  { semantic = "draw the quickslot caption", java_node_ranges = [[154, 157]], rust_node_ranges = [{ target = 0, start = 235, end = 241 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_bar", ast_sha256 = "0cd3e0fda18399ecc44baacd815241491594be433572c7a0cd95796ac172dd43" },
 ]
@@ -11533,9 +11545,20 @@ java_ast_sha256 = "49a75a4f792670094398963bcec172dcdbde1fbb6127f48a0997885e2490f
 classification = "adapted"
 reason = "the RNG draws thread the one shell RNG owner in retail order (R4); the def_g pool reads go through the one Game owner; the budget floor, the three-way 0/50/75 roll split, and the residual chain are verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 127
 rust_node_counts = [141]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 126]], rust_node_ranges = [{ target = 0, start = 0, end = 140 }] }]
+operation = [
+  { semantic = "seed = player_state[18]", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "budget = seed floored at 5 (seed<5 ? 5 : seed)", java_node_ranges = [[8, 16]], rust_node_ranges = [{ target = 0, start = 8, end = 19 }] },
+  { semantic = "pool from the category bit: 0x40 -> 0, else 0x80 -> 1", java_node_ranges = [[17, 50]], rust_node_ranges = [{ target = 0, start = 20, end = 44 }], literal_note = "Java's `int pool = 0` default init maps to the Rust if/else chain's else-branch 0 in the next op" },
+  { semantic = "else 0x2000 -> 2, else default pool 0", java_node_ranges = [[51, 65]], rust_node_ranges = [{ target = 0, start = 45, end = 59 }], literal_note = "the Rust else-branch default 0 realizes Java's `int pool = 0` default init" },
+  { semantic = "roll = random_in_range(0, 100)", java_node_ranges = [[66, 73]], rust_node_ranges = [{ target = 0, start = 60, end = 67 }] },
+  { semantic = "roll<50: one loot roll (kind 1, slot 6)", java_node_ranges = [[74, 87]], rust_node_ranges = [{ target = 0, start = 68, end = 86 }] },
+  { semantic = "else if roll<75: one loot roll (kind 0, slot 7)", java_node_ranges = [[88, 101]], rust_node_ranges = [{ target = 0, start = 87, end = 105 }] },
+  { semantic = "else (roll>=75): two rolls chaining the residual budget", java_node_ranges = [[102, 120]], rust_node_ranges = [{ target = 0, start = 106, end = 134 }] },
+  { semantic = "flag the record as rolled (0x20000)", java_node_ranges = [[121, 126]], rust_node_ranges = [{ target = 0, start = 135, end = 140 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_placement_loot", ast_sha256 = "4d6acefa8083adf20fe101ec506e131d64cfeeed2ba11688436c28f6a863cdf8" },
 ]
