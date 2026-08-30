@@ -1505,7 +1505,14 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
     let cap_off = ishr(sprite_meta_at(g, 1606), 1); // f175b[1606] >> 1
     let l = g.canvas.screen_height;
     draw_sprite_frame(g, gfx, cap_off, l, 136, 2);
-    draw_sprite_frame(g, gfx, g.canvas.screen_width.wrapping_sub(cap_off), l, 136, 1);
+    draw_sprite_frame(
+        g,
+        gfx,
+        g.canvas.screen_width.wrapping_sub(cap_off),
+        l,
+        136,
+        1,
+    );
 }
 
 /// `c.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_lockpick_overlay`
