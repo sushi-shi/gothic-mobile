@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 345
+crosswalk_migrated_body_count = 346
 
 [policy]
 blanket_max_span = 48
@@ -3905,18 +3905,38 @@ java_ast_sha256 = "bb95f318b9ff1415eadea82409a0e62aac0eb6ae24f2163b945b42acc8f0a
 classification = "adapted"
 reason = "The run-loop update step, crosswalked against the bytecode: the world arm (6) runs UNDER the load task's lock (the synchronized block collapses in the single-threaded Rust, D6 - the lock binding and wrapper are one-sided) with the HUD/menu guard (!hud_overlay_active || current_menu_id > 17) and the ordered frame: run_scripts, the NPC sim outside a modal (!in_message_box && !in_conversation), player_move_tick, then the camera/projectile/particle/spell updates - the Rust splits this into fn world_step, fully paired. The boot slide-show (1: the /s0N slides on the 3-second timer, the deferred-op-1 load-thread spawn, the 100-percent + 1-second menu handoff to state 5 / menu 17), the intro show (2: the /sNN slides with the one-shot sprite-159 fallback then menu 0), and the app exit (4) are recovered one-sided against the loud Rust boundaries; cases 3/5/default return."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 300
 rust_node_counts = [368, 74]
 operation = [
-  { semantic = "the state dispatch", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
-  { semantic = "the boot slide-show arm (1, batch 9): the 3-second /s0N slides (a failed load still advances - the bytecode's shared as++ past the catch, the G-30 zone), the slide-2 deferred-op-1 spawn (the host pump flag renders the Thread.start), and the 100-percent + 1-second state-5 / menu-17 handoff", java_node_ranges = [[4, 133]], rust_node_ranges = [{ target = 0, start = 6, end = 182 }] },
-  { semantic = "the intro slide-show arm (2, batch 9): the /sNN walk with the one-shot sprite-159 fallback (the loading sprite as the slide), then menu 0", java_node_ranges = [[134, 236]], rust_node_ranges = [{ target = 0, start = 183, end = 350 }] },
-  { semantic = "the app-exit arm (4, batch 9): destroyApp(false) as the host destroy flag (D35)", java_node_ranges = [[237, 246]], rust_node_ranges = [{ target = 0, start = 351, end = 358 }] },
-  { semantic = "the world-frame arm (6): the HUD/menu guard and the ordered step (split fn world_step; the c.p call threads the clock since the batch-7 spell port)", java_node_ranges = [[247, 249], [259, 299]], rust_node_ranges = [{ target = 0, start = 359, end = 365 }, { target = 1, start = 0, end = 73 }] },
+  { semantic = "the method block and the state dispatch: switch(game_state) -> match g.canvas.game_state", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "boot arm: the slide-advance guard ((now>=slide_timer+3000||slide_timer==0)&&slide_index<2); Rust hoists now", literal_note = "the case label 1 is Java-only (the Rust match arm pattern is not emitted as a LITERAL node); 3000/0/2 pair", java_node_ranges = [[4, 24]], rust_node_ranges = [{ target = 0, start = 6, end = 36 }] },
+  { semantic = "boot arm: slide_timer_ms = System.currentTimeMillis() (Rust stores the hoisted now)", java_node_ranges = [[25, 31]], rust_node_ranges = [{ target = 0, start = 37, end = 44 }] },
+  { semantic = "boot arm: try { splash_image = Image.createImage(\"/s0\"+slide_index+\".png\") } as the Rust resources.get(path).and-then(create_image).ok if-let chain", java_node_ranges = [[32, 44]], rust_node_ranges = [{ target = 0, start = 45, end = 80 }] },
+  { semantic = "boot arm: the ++slide_index==2 test (Rust splits into slide_index += 1 then == 2)", literal_note = "Java `++slide_index` (prefix increment, no literal) renders as Rust `slide_index += 1` carrying the 1; the compared 2 pairs", java_node_ranges = [[50, 55]], rust_node_ranges = [{ target = 0, start = 81, end = 93 }] },
+  { semantic = "boot arm slide-2: slide_timer=0, spawn the deferred load (new LevelLoadTask + configure_deferred_op(1) + Thread.start rendered as configure + load_task_active flag, D6), boot_menu_at=-1", java_node_ranges = [[56, 82]], rust_node_ranges = [{ target = 0, start = 94, end = 119 }] },
+  { semantic = "boot arm: the load-ready gate if(load_task==null||PROGRESS_PERCENT<100) break (Rust !load_task_constructed / <100 return)", java_node_ranges = [[83, 94]], rust_node_ranges = [{ target = 0, start = 120, end = 134 }] },
+  { semantic = "boot arm: if(boot_menu_at<0) boot_menu_at = currentTimeMillis()+1000", java_node_ranges = [[95, 108]], rust_node_ranges = [{ target = 0, start = 135, end = 152 }] },
+  { semantic = "boot arm: the wait guard if(boot_menu_at>=now) break (Rust inverts to if boot_menu_at<now { proceed })", java_node_ranges = [[109, 117]], rust_node_ranges = [{ target = 0, start = 153, end = 162 }] },
+  { semantic = "boot arm: the handoff set_state(5); hud_overlay_active=true; set_menu_state(17); return", java_node_ranges = [[118, 133]], rust_node_ranges = [{ target = 0, start = 163, end = 182 }] },
+  { semantic = "intro arm: the ready guard if(now<slide_timer+3000 && slide_timer!=0) break (Rust inverts to if now>=slide_timer+3000||slide_timer==0 { proceed })", literal_note = "the case label 2 is Java-only (the Rust match arm pattern is not emitted as a LITERAL node); 3000/0 pair", java_node_ranges = [[134, 151]], rust_node_ranges = [{ target = 0, start = 183, end = 206 }] },
+  { semantic = "intro arm: slide_timer_ms = System.currentTimeMillis() (Rust stores the hoisted now)", java_node_ranges = [[152, 157]], rust_node_ranges = [{ target = 0, start = 207, end = 213 }] },
+  { semantic = "intro arm: the value splash = (slide_index<10 ? createImage(\"/s0\"+i+\".png\") : createImage(\"/s\"+i+\".png\")) as the Rust path selection + resources.get.and-then(create_image).ok", java_node_ranges = [[158, 182]], rust_node_ranges = [{ target = 0, start = 214, end = 247 }] },
+  { semantic = "intro arm success tail: ++slide_index; return (Rust match loaded { Some(img) => { splash=Some(img); slide_index+=1 } })", literal_note = "Java `++slide_index` carries no literal; Rust `slide_index += 1` carries the 1; the Some(img) match scaffolding renders the try-success path", java_node_ranges = [[183, 186]], rust_node_ranges = [{ target = 0, start = 248, end = 269 }] },
+  { semantic = "intro arm caught-exception: the catch(Exception) head and the slide_fallback_used branch (Rust None arm inverts to if slide_fallback_used {give-up} else {fallback})", java_node_ranges = [[187, 195]], rust_node_ranges = [{ target = 0, start = 270, end = 276 }] },
+  { semantic = "intro fallback branch (!slide_fallback_used): load_sprite_frame_default(159); splash=sprite_frames[159][0]; slide_fallback_used=true; ++slide_index", literal_note = "Java `sprite_frames[159][0]` renders the outer 159 (paired) but the inner [0] becomes Rust `.first()` (the 0 index literal dropped, the .first() precedent); Java `++slide_index` carries no literal while Rust `slide_index += 1` carries the 1", java_node_ranges = [[196, 215]], rust_node_ranges = [{ target = 0, start = 305, end = 350 }] },
+  { semantic = "intro give-up branch (else): splash=null; set_state(5); set_menu_state(0); hud_overlay_active=true; return", java_node_ranges = [[216, 236]], rust_node_ranges = [{ target = 0, start = 277, end = 304 }] },
+  { semantic = "app-exit arm (4): destroyApp(false) rendered as the host app_destroy_requested flag (D35)", literal_note = "the case label 4 is Java-only (the Rust match arm pattern is not emitted as a LITERAL node); destroyApp(false)/app_destroy_requested=true carry only boolean literals", java_node_ranges = [[237, 246]], rust_node_ranges = [{ target = 0, start = 351, end = 358 }] },
+  { semantic = "world arm (6): the arm entry dispatches to world_step(g, clock) (the seam call carrying the clock)", literal_note = "the case label 6 is Java-only (the Rust match arm pattern is not emitted as a LITERAL node); the world_step dispatch call carries no numeric argument", java_node_ranges = [[247, 249]], rust_node_ranges = [{ target = 0, start = 359, end = 365 }] },
+  { semantic = "world_step: the HUD/menu guard if(!hud_overlay_active||current_menu_id>17) { run_scripts(); ... }", java_node_ranges = [[259, 272]], rust_node_ranges = [{ target = 1, start = 0, end = 21 }] },
+  { semantic = "world_step: the NPC sim guard if(!in_message_box && !in_conversation) update_npcs()", java_node_ranges = [[273, 283]], rust_node_ranges = [{ target = 1, start = 22, end = 42 }] },
+  { semantic = "world_step: player_move_tick(); update_camera()", java_node_ranges = [[284, 289]], rust_node_ranges = [{ target = 1, start = 43, end = 54 }] },
+  { semantic = "world_step: update_projectiles(); update_particles(); update_spells(); return", java_node_ranges = [[290, 299]], rust_node_ranges = [{ target = 1, start = 55, end = 73 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[250, 258]], reason = "the load-lock binding and synchronized wrapper - the single-threaded Rust collapses the load thread (D6), so no lock exists." },
-  { side = "rust", rust_node_ranges = [{ target = 0, start = 366, end = 367 }], reason = "the explicit `_ => {}` default (Java: cases 3/5/default share the return; no node)." },
+  { side = "java", java_node_ranges = [[45, 49]], reason = "the empty catch(Exception) block after createImage - the Rust if-let-Ok simply skips the splash assignment on a failed load (G-30: a failed load still advances via the shared ++slide_index)" },
+  { side = "java", java_node_ranges = [[250, 258]], reason = "the load-lock binding (Object lock = load_task.load_lock) and the synchronized(lock) wrapper - the single-threaded Rust collapses the load thread (D6), so no lock exists" },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 366, end = 367 }], reason = "the explicit `_ => {}` default match arm (Java: cases 3/5/default share the return; no switch default node, the G-5 pattern)" },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:update_by_state", ast_sha256 = "b3c57aa14d062422b1523cf6794d36dcbeef5a3e394086c3cb0951ede7acb44d" },
