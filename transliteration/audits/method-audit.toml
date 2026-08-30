@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 438
-semantic_reviewed_body_count = 438
+reviewed_body_count = 439
+semantic_reviewed_body_count = 439
 semantic_reviewed_helper_count = 1
 total_field_count = 417
 semantic_reviewed_field_count = 337
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 366
+crosswalk_migrated_body_count = 367
 
 [policy]
 blanket_max_span = 48
@@ -9235,6 +9235,37 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_health_bar", ast_sha256 = "84ef0f3382d2f403e69f74e3e716e5779f245b3555982f31cfcb0d9180731412" },
+]
+
+# ===========================================================================
+# The HUD mana/energy bar — `paint_mana_bar` (c.a:(Graphics,I)V).
+# ===========================================================================
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;I)V"
+java_item = "paint_mana_bar(Graphics,int)"
+original_code_sha256 = "d66080a85f57bf01fb4e9bfc9d71c3f0e4e36486f65be81ae5c078717b249c9d"
+java_ast_sha256 = "cc8dbdbdad83039f98ff3e95feee0abac5c91ea03396d8245bcf549ee1946f8c"
+classification = "adapted"
+reason = "The HUD mana/energy bar, crosswalked against the bytecode: guarded on load_sprite_frame_default(138) && (126) && (146) && (139), then i3 = (aC - sprite_regions[138][3]) - sprite_regions[126][3] (the x from the two frame region widths), i4 = (l - sprite_regions[146][4]) - sprite_regions[139][4] (the y from the two heights), s2 = (short)(w[13] & 0xFFFF) (current energy), s3 = (short)((w[13] & 0xFFFF0000) >> 16) (max energy), i5 = (s3 == 0) ? 32 : 32*s2/s3, setColor(0x8080FF) and fillRect((i3 + 2) + i2, ((i4 + 2) + 32) - i5, 5, i5) (i2 the passed x-shift). The Rust hoists the four region lookups into locals (region_width = f176c[sprite][3], region_height = f176c[sprite][4]) up front, so the width/height column indices 3/4 live in those helpers; the >>16 realizes as ishr and the /s3 as java_div. player_state = w, sprite_regions = c[[S. The dead pre-guard i3 = aC / i4 = l stores are elided on the reviewed-Java side."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 126
+rust_node_counts = [161]
+operation = [
+  { semantic = "the four-frame load guard: if (l(138) && l(126) && l(146) && l(139))", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 28 }] },
+  { semantic = "i3 = (aC - sprite_regions[138][3]) - sprite_regions[126][3] — the bar x from the two frame region widths (the rust hoists the region_width locals here)", java_node_ranges = [[18, 35]], rust_node_ranges = [{ target = 0, start = 29, end = 43 }, { target = 0, start = 58, end = 68 }], literal_note = "the Rust reads the frame region WIDTH through the region_width helper (f176c[sprite][3]); the `3` column index lives in that helper, so only the Java inline carries it (twice, for 138 and 126) — a helper extraction, not a changed constant." },
+  { semantic = "i4 = (l - sprite_regions[146][4]) - sprite_regions[139][4] — the bar y from the two frame region heights (the rust hoists the region_height locals here)", java_node_ranges = [[36, 52]], rust_node_ranges = [{ target = 0, start = 44, end = 57 }, { target = 0, start = 69, end = 79 }], literal_note = "the Rust reads the frame region HEIGHT through the region_height helper (f176c[sprite][4]); the `4` column index lives in that helper, so only the Java inline carries it (twice, for 146 and 139) — a helper extraction, not a changed constant." },
+  { semantic = "s2 = (short)(w[13] & 0xFFFF) — the current-energy low short", java_node_ranges = [[53, 63]], rust_node_ranges = [{ target = 0, start = 80, end = 93 }] },
+  { semantic = "s3 = (short)((w[13] & 0xFFFF0000) >> 16) — the max-energy high short (>> realized as ishr; -65536 == 0xFFFF0000u32)", java_node_ranges = [[64, 77]], rust_node_ranges = [{ target = 0, start = 94, end = 114 }] },
+  { semantic = "the filled height i5 = (s3 == 0) ? 32 : 32*s2/s3 (the / realized as java_div)", java_node_ranges = [[78, 99]], rust_node_ranges = [{ target = 0, start = 115, end = 134 }] },
+  { semantic = "setColor(0x8080FF) — the blue bar ink", java_node_ranges = [[100, 104]], rust_node_ranges = [{ target = 0, start = 135, end = 138 }] },
+  { semantic = "fillRect((i3 + 2) + i2, ((i4 + 2) + 32) - i5, 5, i5) — the bar rectangle shifted right by the passed i2", java_node_ranges = [[105, 125]], rust_node_ranges = [{ target = 0, start = 139, end = 160 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_mana_bar", ast_sha256 = "5d8b677ba931000fcc037767c862fc9639e7859106d1ea827ece0c8da6be4513" },
 ]
 
 # ===========================================================================

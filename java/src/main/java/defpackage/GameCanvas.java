@@ -6276,6 +6276,35 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;I)V} — {@code paint_mana_bar}:
+     * a 5-px-wide blue ({@code 0x8080FF}) bar at the bottom-right of the frame, its
+     * height scaled from the player's energy ({@code player_state[13]}: low short =
+     * current, high short = max) over a 32-px track and shifted right by {@code i2}.
+     * Guarded on the frame sprites 138/126/146/139 being loaded (its position reads
+     * their region widths ({@code sprite_regions[sprite][3]}) and heights
+     * ({@code sprite_regions[sprite][4]})).
+     */
+    public static void paint_mana_bar(Graphics graphics, int i2) {
+        if (load_sprite_frame_default(138)
+                && load_sprite_frame_default(126)
+                && load_sprite_frame_default(146)
+                && load_sprite_frame_default(139)) {
+            int i3 = (screen_width - sprite_regions[138][3]) - sprite_regions[126][3];
+            int i4 = (screen_height - sprite_regions[146][4]) - sprite_regions[139][4];
+            short s2 = (short) (player_state[13] & 0xFFFF);
+            short s3 = (short) ((player_state[13] & 0xFFFF0000) >> 16);
+            int i5;
+            if (s3 == 0) {
+                i5 = 32;
+            } else {
+                i5 = 32 * s2 / s3;
+            }
+            graphics.setColor(0x8080FF);
+            graphics.fillRect((i3 + 2) + i2, ((i4 + 2) + 32) - i5, 5, i5);
+        }
+    }
+
+    /**
      * {@code c.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_info_plate}:
      * the top location-banner plate (the {@code color_palette} 21/20 bevel, the 19
      * fill, the banner text in region 11, the 155/152 corner sprites), then — when an
