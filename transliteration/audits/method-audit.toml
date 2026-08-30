@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 361
+crosswalk_migrated_body_count = 363
 
 [policy]
 blanket_max_span = 48
@@ -9295,9 +9295,17 @@ java_ast_sha256 = "cf55a40bf64a344b9a68cea41d68fec918916e086f995e8fb4e11499f3cc6
 classification = "adapted"
 reason = "the 4-bit edge form (1 W / 2 N / 4 E / 8 S) against value i4 - a border side counts as matching; each side also matches the (v & -2) family pair. Full-range 1:1; the rust w/h hoists render the length reads."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 139
 rust_node_counts = [205]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 138]], rust_node_ranges = [{ target = 0, start = 0, end = 204 }] }]
+operation = [
+  { semantic = "form = 0; Rust hoists the grid extents gen_cells[0].length (w) and gen_cells.length (h) out of the two length-relative edge tests", java_node_ranges = [[0, 4], [74, 77], [110, 111]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "left edge (x==0 or the left neighbour is the value / its walkable twin & -2): form = 1", java_node_ranges = [[5, 35]], rust_node_ranges = [{ target = 0, start = 21, end = 64 }] },
+  { semantic = "top edge (y==0 or the upper neighbour matches): form |= 2", java_node_ranges = [[36, 66]], rust_node_ranges = [{ target = 0, start = 65, end = 108 }] },
+  { semantic = "right edge (x == width-1 or the right neighbour matches): form |= 4", java_node_ranges = [[67, 73], [78, 102]], rust_node_ranges = [{ target = 0, start = 109, end = 155 }] },
+  { semantic = "bottom edge (y == height-1 or the lower neighbour matches): form |= 8", java_node_ranges = [[103, 109], [112, 136]], rust_node_ranges = [{ target = 0, start = 156, end = 202 }] },
+  { semantic = "return form", java_node_ranges = [[137, 138]], rust_node_ranges = [{ target = 0, start = 203, end = 204 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:edge_form_of", ast_sha256 = "941605cb95df06605ed36d66b6e394654a48d9c99a78d73f5868646e50b616c9" },
 ]
@@ -9332,9 +9340,22 @@ java_ast_sha256 = "9c1797c3c5207b3da9b1c13f742eef1547c078b7a6dcd7d7a86990d57a227
 classification = "adapted"
 reason = "the 4-bit corner form (NW 1 / NE 2 / SE 4 / SW 8) - the west border folds to 9, the east ORs 2|4; the family pair (v & -2) matches. Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 184
 rust_node_counts = [253]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 183]], rust_node_ranges = [{ target = 0, start = 0, end = 252 }] }]
+operation = [
+  { semantic = "form = 0 and the grid extents: Rust hoists gen_cells[0].length (w) and gen_cells.length (h, read twice on the Java side)", java_node_ranges = [[0, 4], [58, 59], [94, 97], [151, 152]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "x==0: the whole left column is the corner mask 9", java_node_ranges = [[5, 14]], rust_node_ranges = [{ target = 0, start = 21, end = 30 }] },
+  { semantic = "else (x != 0): the corner cascade", java_node_ranges = [[15, 15]], rust_node_ranges = [{ target = 0, start = 31, end = 32 }] },
+  { semantic = "top-left diagonal (y==0 or the up-left neighbour is value / its walkable twin): form = 1", java_node_ranges = [[16, 50]], rust_node_ranges = [{ target = 0, start = 33, end = 80 }] },
+  { semantic = "bottom-left: y==height-1 or the down-left neighbour is value", java_node_ranges = [[51, 57], [60, 70]], rust_node_ranges = [{ target = 0, start = 81, end = 106 }] },
+  { semantic = "bottom-left: the down-left walkable twin (& -2): form |= 8", java_node_ranges = [[71, 88]], rust_node_ranges = [{ target = 0, start = 107, end = 131 }] },
+  { semantic = "x==width-1: form = form | 2 | 4", java_node_ranges = [[89, 93], [98, 108]], rust_node_ranges = [{ target = 0, start = 132, end = 151 }] },
+  { semantic = "else top-right diagonal (y==0 or the up-right neighbour is value): form |= 2", java_node_ranges = [[109, 143]], rust_node_ranges = [{ target = 0, start = 152, end = 199 }] },
+  { semantic = "bottom-right: y==height-1 or the down-right neighbour is value", java_node_ranges = [[144, 150], [153, 163]], rust_node_ranges = [{ target = 0, start = 200, end = 225 }] },
+  { semantic = "bottom-right: the down-right walkable twin (& -2): form |= 4", java_node_ranges = [[164, 181]], rust_node_ranges = [{ target = 0, start = 226, end = 250 }] },
+  { semantic = "return form", java_node_ranges = [[182, 183]], rust_node_ranges = [{ target = 0, start = 251, end = 252 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:corner_form_of", ast_sha256 = "9460be213bb162504028e32f0c819a334560faa08d6e4fd1f3ea579b5353d1bd" },
 ]
