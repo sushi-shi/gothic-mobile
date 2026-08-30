@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 209
+crosswalk_migrated_body_count = 213
 
 [policy]
 blanket_max_span = 48
@@ -655,9 +655,22 @@ java_ast_sha256 = "9c00d104475ae6224317fe36c15f4ebc707e815ed11e1b0db9de39efdd255
 classification = "adapted"
 reason = "Reviewed all four modes: 0 -> -1 without refreshing; 1 -> the default code; 2 -> the argument passed through; 3 -> the compareTo scan over the /ldf map with the searching flag and first-match-wins. Finding G-9: a mode-3 call with a null map (malformed /ldf) is retail's UNCAUGHT NPE — the port previously skipped silently (a clamp); it now models the crash via expect, and a null map ENTRY likewise. The tail refresh runs for every non--1 mode."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 93
 rust_node_counts = [141]
-operation = [{ semantic = "choose the language code per mode (0/1/2/3-map) and refresh the tables; mode-3 null map is the modeled uncaught NPE", java_node_ranges = [[0, 92]], rust_node_ranges = [{ target = 0, start = 0, end = 140 }] }]
+operation = [
+  { semantic = "result=0; dispatch on language_mode", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "mode 0 (no language): result=-1", java_node_ranges = [[10, 15]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }] },
+  { semantic = "mode 1: current_language_code = default_language_code", java_node_ranges = [[18, 23]], rust_node_ranges = [{ target = 0, start = 15, end = 26 }] },
+  { semantic = "mode 2: current_language_code = requested", java_node_ranges = [[26, 31]], rust_node_ranges = [{ target = 0, start = 27, end = 36 }] },
+  { semantic = "mode 3: searching=true; scan language_code_map (Rust G-9 .expect on the null map + a chosen Option)", java_node_ranges = [[34, 52]], rust_node_ranges = [{ target = 0, start = 37, end = 66 }] },
+  { semantic = "mode 3: match the requested code, remember its language code, stop searching", java_node_ranges = [[53, 79]], rust_node_ranges = [{ target = 0, start = 67, end = 107 }], literal_note = "Java `compareTo(requested) != 0` (extra 0) becomes Rust `entry == str_arg`; Java `++i` becomes Rust `i2 += 1` (extra 1)." },
+  { semantic = "if result != -1, result = refresh_language_tables(); return result", java_node_ranges = [[80, 92]], rust_node_ranges = [{ target = 0, start = 124, end = 140 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[8, 9], [16, 17], [24, 25], [32, 33]], reason = "the switch case labels (CASE + INT_LITERAL) for modes 0/1/2/3: the Rust match single-value arm patterns carry no syn literal node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 108, end = 123 }], reason = "Rust defers the mode-3 `current_language_code = map[i][1]` write out of the borrow loop via a `chosen` Option, applied here after the loop; the write itself is paired against the collect in the loop-body op." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:select_language", ast_sha256 = "c1ceae5aa792e577d646a010a167645e6f38e8a7786c73888bffa8de56e37acd" },
 ]
@@ -936,9 +949,17 @@ java_ast_sha256 = "88fd600be81d1205d6fb07b26e30e64d20a019865cd78402d911790e86a9b
 classification = "adapted"
 reason = "Reviewed the preserved `> 0` channel-guard quirk (channel 0 is never stopped this way), the no-restart same-id playing/pending exemption, the category 0-vs-7 exemption, and both stop arms (defer -> stop_all_sounds and return; else state=1 then stop_sound)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 100
 rust_node_counts = [136]
-operation = [{ semantic = "conditionally stop one id on behalf of another (no-restart and category-0-vs-7 device rules; defer mode stops all)", java_node_ranges = [[0, 99]], rust_node_ranges = [{ target = 0, start = 0, end = 135 }] }]
+operation = [
+  { semantic = "stop=true; channel=channel_for_sound(victim); if channel>0 (Rust hoists sound_channel_state[channel] into st)", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
+  { semantic = "no-restart rule: same sound already playing/opening keeps it (stop=false)", java_node_ranges = [[17, 41]], rust_node_ranges = [{ target = 0, start = 27, end = 53 }] },
+  { semantic = "category rule: read the victim/requested categories (sound_bank col 2) and the 0-vs-7 guard", java_node_ranges = [[42, 72]], rust_node_ranges = [{ target = 0, start = 54, end = 95 }] },
+  { semantic = "the category rule keeps the sound (stop=false)", java_node_ranges = [[73, 77]], rust_node_ranges = [{ target = 0, start = 96, end = 100 }] },
+  { semantic = "if stopping and in defer mode, stop_all_sounds and return", java_node_ranges = [[78, 89]], rust_node_ranges = [{ target = 0, start = 101, end = 115 }] },
+  { semantic = "mark the channel stopping (state=1) and stop_sound(victim)", java_node_ranges = [[90, 99]], rust_node_ranges = [{ target = 0, start = 116, end = 135 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:stop_sound_for", ast_sha256 = "6c587922ab63f21654a0ca2a0fc428ffe1cffda9045a437a274c412635a08002" },
 ]
@@ -987,9 +1008,17 @@ java_ast_sha256 = "cb049296d8deb4f149a2484ebb255e4be1fa11bf9c2af2def21dd7252fe82
 classification = "adapted"
 reason = "Reviewed the pause drop, the defer-mode priority comparison against the parked id (ties: strictly lower loses; else lower-or-equal loses), the park store, and the direct start arm."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 90
 rust_node_counts = [109]
-operation = [{ semantic = "paused: drop; defer mode: park the id unless a higher-priority id is parked; else start now", java_node_ranges = [[0, 89]], rust_node_ranges = [{ target = 0, start = 0, end = 108 }] }]
+operation = [
+  { semantic = "guards: if audio_paused return; the defer-mode gate whose else plays start_sound(id) immediately (Rust-inverted early returns)", java_node_ranges = [[0, 9], [85, 89]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] },
+  { semantic = "defer mode: park=true; if a sound is already deferred, arbitrate priorities", java_node_ranges = [[10, 18]], rust_node_ranges = [{ target = 0, start = 25, end = 33 }] },
+  { semantic = "read the parked and new channels + their priorities (sound_bank col 3)", java_node_ranges = [[19, 47]], rust_node_ranges = [{ target = 0, start = 34, end = 70 }] },
+  { semantic = "the ties-win priority compare (< with ties-win, else <=)", java_node_ranges = [[48, 67]], rust_node_ranges = [{ target = 0, start = 71, end = 89 }] },
+  { semantic = "a losing new sound clears park (it is dropped, not deferred)", java_node_ranges = [[68, 75]], rust_node_ranges = [{ target = 0, start = 90, end = 97 }] },
+  { semantic = "if still parked, the winner replaces the deferred sound id", java_node_ranges = [[76, 84]], rust_node_ranges = [{ target = 0, start = 98, end = 108 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:play_or_defer_sound", ast_sha256 = "80f7afacba415642aafcdb46f39d677e2d388649ae9c739e7a8b262e81a28625" },
 ]
@@ -1147,9 +1176,17 @@ java_ast_sha256 = "16dacf40fee2f1a00dddc540fe35978260df6a0df44fe1efc9664c86aeffe
 classification = "adapted"
 reason = "Reviewed the compound guard (slot < -1, length, value not 0/1), all four exclusive arms with their exact stores, and the general (byte)-cast store — through which slot -1 crashes exactly as retail's array store."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 145
 rust_node_counts = [168]
-operation = [{ semantic = "write the context register with mutual exclusion among slots 1/2/5; slot 0 clears them; other values ignored", java_node_ranges = [[0, 144]], rust_node_ranges = [{ target = 0, start = 0, end = 167 }] }]
+operation = [
+  { semantic = "the entry guard (slot in [-1,len), value 0 or 1); Rust wraps the work in `if value==0||value==1`", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] },
+  { semantic = "slot 1 set: context_register[1]=1, [2]=0, [5]=0", java_node_ranges = [[21, 49]], rust_node_ranges = [{ target = 0, start = 30, end = 66 }] },
+  { semantic = "slot 2 set: context_register[1]=0, [2]=1, [5]=0", java_node_ranges = [[50, 78]], rust_node_ranges = [{ target = 0, start = 67, end = 95 }] },
+  { semantic = "slot 0 set: context_register[1]=0, [2]=0, [5]=0", java_node_ranges = [[79, 107]], rust_node_ranges = [{ target = 0, start = 96, end = 124 }] },
+  { semantic = "slot 5 set: context_register[1]=0, [2]=0, [5]=1 (Rust merges this with the default via De Morgan)", java_node_ranges = [[108, 136]], rust_node_ranges = [{ target = 0, start = 125, end = 134 }, { target = 0, start = 148, end = 167 }] },
+  { semantic = "the default: context_register[slot] = (byte)value", java_node_ranges = [[137, 144]], rust_node_ranges = [{ target = 0, start = 135, end = 147 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:set_context", ast_sha256 = "669e427b63883e5df41565f42630b41a5a509b911f3f16e9d70f3fafe30dd5e9" },
 ]
