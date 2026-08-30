@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 380
+crosswalk_migrated_body_count = 381
 
 [policy]
 blanket_max_span = 48
@@ -8757,21 +8757,21 @@ java_ast_sha256 = "adcac3eff21845724319216f9681d169bcf4d30c16e2aa7936a621e887d85
 classification = "adapted"
 reason = "The full world/canvas teardown, crosswalked against the bytecode: the eleven callee invokes in retail order (c.J/c.c/c.F/c.W/i()/e()/c.G/c.ab/c.O/c.D/c.aa), then the field sweep - grid dims to -1, tile_map + tile_render + the nine per-map placement tables + container_contents nulled (A-1: empty Vecs), the two tallies zeroed, blobs + triggers nulled, the player target slot w[11] = -1, the region music track reset to 3, the two dialog flags cleared, every active_scripts slot disarmed ([i][0] = 0), the item count zeroed, and the sim_frozen/scripted_input_lock flags dropped. Reached by menu_action arm 34 (and 4 falling through) and by map_exists between preload passes (map_exists itself still a recorded boundary). The trailing System.gc() is a D7 no-op."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 191
 rust_node_counts = [252]
 operation = [
-  { semantic = "the eleven teardown callees in retail order", java_node_ranges = [[0, 42]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] },
-  { semantic = "the grid dims reset to -1", java_node_ranges = [[43, 50]], rust_node_ranges = [{ target = 0, start = 56, end = 69 }] },
-  { semantic = "the per-map tables nulled: tile_map, tile_render, creature_aux, npc_entities, the seven placement tables, container_contents (A-1: empty Vecs for the null stores)", java_node_ranges = [[51, 109]], rust_node_ranges = [{ target = 0, start = 70, end = 165 }] },
-  { semantic = "the two placement tallies zeroed", java_node_ranges = [[110, 117]], rust_node_ranges = [{ target = 0, start = 166, end = 177 }] },
-  { semantic = "placement_blobs + triggers nulled (the trigger_table rename)", java_node_ranges = [[118, 127]], rust_node_ranges = [{ target = 0, start = 178, end = 193 }] },
-  { semantic = "the player target slot cleared: w[11] = -1", java_node_ranges = [[128, 134]], rust_node_ranges = [{ target = 0, start = 194, end = 202 }] },
-  { semantic = "the region music track reset (3) and the dialog flags dropped", java_node_ranges = [[135, 149]], rust_node_ranges = [{ target = 0, start = 203, end = 220 }] },
-  { semantic = "every script slot disarmed: active_scripts[i][0] = 0 (java index loop; rust iter_mut)", java_node_ranges = [[150, 172]], rust_node_ranges = [{ target = 0, start = 221, end = 233 }] },
-  { semantic = "the item count + the sim freeze/input-lock flags reset", java_node_ranges = [[173, 186]], rust_node_ranges = [{ target = 0, start = 234, end = 251 }] },
+  { semantic = "the first six teardown callees (banner/quickslot/table_j/effects/spatial-grid/entity-table)", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 30 }] },
+  { semantic = "the next five teardown callees (sprites/model-pages/target-plate/tile-buffer/text-cache)", java_node_ranges = [[23, 42]], rust_node_ranges = [{ target = 0, start = 31, end = 55 }] },
+  { semantic = "reset the grid dims to -1 and clear the tile map/render and creature_aux", java_node_ranges = [[43, 64]], rust_node_ranges = [{ target = 0, start = 56, end = 93 }] },
+  { semantic = "clear the npc and the placement cat0/cat1/objects/items tables", java_node_ranges = [[65, 89]], rust_node_ranges = [{ target = 0, start = 94, end = 133 }] },
+  { semantic = "clear the exits/cat2/markers/container tables and zero the two tallies", java_node_ranges = [[90, 117]], rust_node_ranges = [{ target = 0, start = 134, end = 177 }] },
+  { semantic = "clear the blobs/triggers, reset the player target slot to -1, the region track to 3, and drop the two dialog flags", java_node_ranges = [[118, 149]], rust_node_ranges = [{ target = 0, start = 178, end = 220 }] },
+  { semantic = "disarm every active script slot ([i][0] = 0)", java_node_ranges = [[150, 172]], rust_node_ranges = [{ target = 0, start = 221, end = 233 }], literal_note = "Java's `for i=0` init literal has no Rust counterpart (the Rust iterates active_scripts.iter_mut())" },
+  { semantic = "zero the item count and drop the sim-frozen / scripted-input-lock flags", java_node_ranges = [[173, 186]], rust_node_ranges = [{ target = 0, start = 234, end = 251 }] },
 ]
 adaptation = [
-  { side = "java", java_node_ranges = [[187, 190]], reason = "System.gc() - a D7 no-op in Rust (a trailing comment only)." },
+  { side = "java", reason = "the trailing System.gc() is a host no-op (D7); the Rust has no explicit GC", java_node_ranges = [[187, 190]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:unload_world", ast_sha256 = "eef41edd641b801a1c3cf7d55f4d10cc006d6baeff6ec671c8bfba04be4aea19" },
