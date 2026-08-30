@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 365
+crosswalk_migrated_body_count = 366
 
 [policy]
 blanket_max_span = 48
@@ -9769,9 +9769,33 @@ java_ast_sha256 = "3730f30a3ad6764c2d3aedc25626aa1c14332a2515a37c7c36b0a5a5a55b6
 classification = "adapted"
 reason = "jadx m42a, crosswalked whole: the retry loop draws quarter-window picks through nearest_walkable, temporarily clearing each pick's walk bit (the duplicate guard), restores the bits, shrinks the ask on a shortfall, and finally BLOCKS the placed set. The rust hi mask + px/py unpacks render the packed shorts."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 223
 rust_node_counts = [281]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 222]], rust_node_ranges = [{ target = 0, start = 0, end = 280 }] }]
+operation = [
+  { semantic = "the outer placement retry loop (while true) and placed = 0", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 10, end = 13 }] },
+  { semantic = "the inner fill loop: while placed < want", java_node_ranges = [[9, 14]], rust_node_ranges = [{ target = 0, start = 14, end = 20 }] },
+  { semantic = "the x coordinate: random_below(gen_w>>1) + (gen_w>>2)", java_node_ranges = [[24, 34]], rust_node_ranges = [{ target = 0, start = 21, end = 43 }] },
+  { semantic = "the y coordinate: random_below(gen_h>>1) + (gen_h>>2)", java_node_ranges = [[35, 45]], rust_node_ranges = [{ target = 0, start = 44, end = 66 }] },
+  { semantic = "store nearest_walkable(x,y) into gen_pick_scratch[cursor+placed]", java_node_ranges = [[15, 23]], rust_node_ranges = [{ target = 0, start = 67, end = 92 }] },
+  { semantic = "no walkable tile found: break out of the fill loop", java_node_ranges = [[46, 56]], rust_node_ranges = [{ target = 0, start = 93, end = 100 }] },
+  { semantic = "decode the picked tile's py row and px column", java_node_ranges = [[57, 88]], rust_node_ranges = [{ target = 0, start = 101, end = 124 }], literal_note = "the high mask -65536 is the Rust const hi (0xFFFF0000); Java binds row=gen_tiles[py] while Rust computes py and indexes gen_tiles at use" },
+  { semantic = "clear the walkable bit 0x8000 on the picked tile and advance placed", java_node_ranges = [[89, 101]], rust_node_ranges = [{ target = 0, start = 125, end = 145 }], literal_note = "Java `& -32769` clears bit 0x8000 (Rust `&= !32768`); `++placed` is Rust `i3 += 1` (literal 1)" },
+  { semantic = "the re-stamp loop: for i in 0..placed", java_node_ranges = [[102, 113]], rust_node_ranges = [{ target = 0, start = 146, end = 151 }] },
+  { semantic = "re-stamp: read the picked tile and decode its py row", java_node_ranges = [[114, 132]], rust_node_ranges = [{ target = 0, start = 152, end = 179 }], literal_note = "the high mask -65536 is the Rust const hi (0xFFFF0000); Rust caches the pick where Java re-reads gen_pick_scratch" },
+  { semantic = "re-stamp: decode the px column", java_node_ranges = [[133, 145]], rust_node_ranges = [{ target = 0, start = 180, end = 189 }] },
+  { semantic = "re-stamp: set the walkable bit 0x8000", java_node_ranges = [[146, 155]], rust_node_ranges = [{ target = 0, start = 190, end = 205 }] },
+  { semantic = "reached the requested count: break the retry loop", java_node_ranges = [[156, 162]], rust_node_ranges = [{ target = 0, start = 206, end = 213 }] },
+  { semantic = "otherwise lower the target and retry", java_node_ranges = [[163, 165]], rust_node_ranges = [{ target = 0, start = 214, end = 217 }], literal_note = "`--want` is Rust `i2 -= 1` (literal 1)" },
+  { semantic = "the final MIN_VALUE stamp loop: for i in 0..want", java_node_ranges = [[166, 177]], rust_node_ranges = [{ target = 0, start = 218, end = 223 }] },
+  { semantic = "final stamp: read the pick and decode its py row", java_node_ranges = [[178, 196]], rust_node_ranges = [{ target = 0, start = 224, end = 251 }], literal_note = "the high mask -65536 is the Rust const hi (0xFFFF0000); Rust caches the pick where Java re-reads gen_pick_scratch" },
+  { semantic = "final stamp: decode the px column", java_node_ranges = [[197, 209]], rust_node_ranges = [{ target = 0, start = 252, end = 261 }] },
+  { semantic = "final stamp: set the sign bit (Integer.MIN_VALUE)", java_node_ranges = [[210, 220]], rust_node_ranges = [{ target = 0, start = 262, end = 278 }] },
+  { semantic = "return want", java_node_ranges = [[221, 222]], rust_node_ranges = [{ target = 0, start = 279, end = 280 }] },
+]
+adaptation = [
+  { side = "rust", reason = "two Rust hoists: hi = 0xFFFF0000 as i32 (the high-word mask Java inlines as the -65536 literal) and d = gen_scatter_cursor (Java re-reads the static each index)", rust_node_ranges = [{ target = 0, start = 1, end = 9 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:scatter_walkable", ast_sha256 = "02fcfe91436f7dda0c4560dec800adfbd0f844e39957af4904d02bf5068f21da" },
 ]
