@@ -1281,3 +1281,85 @@ inputs are touched — a crash surface whenever the guarded operand is a
 structure-shape-dependent access. Transliterate short-circuits as short-circuits, and
 never precompute a guarded array read. And — again — a coarse single-operation `[[body]]`
 hides a wrong read: arithmetic OR shape-dependent bodies need statement-level crosswalks.
+
+---
+
+## 2026-08-30 — Per-node crosswalk migration (schema-2 burn-down)
+
+The coarse whole-body `operation` that once blanketed 365/429 bodies is being
+retired for per-node coverage. `tools/transliteration/validate_port_method_audit.py`
+now enforces four per-node teeth on any body marked `crosswalk = "per-node"`
+(and evaluates them advisory-only for the rest, feeding
+`just port-method-audit-coverage`): exhaustive per-node coverage,
+coarse-blanket rejection (`policy.blanket_max_span = 48`), operator-realization
+parity (a javac `DIVIDE`/`REMAINDER`/shift and their compound-assignment forms
+must be realized on the paired Rust nodes), and literal/index parity. The
+generic reference implementation + its can-fail fixtures live at
+`tools/ast/` (`just crosswalk-selftest-check`). See the migration doc at
+`docs/CROSSWALK_MIGRATION.md`.
+
+**Honest re-score.** Of 429 crosswalked bodies, 92 pass all four teeth and are
+marked `crosswalk = "per-node"` (ratchet floor `crosswalk_migrated_body_count`);
+337 still carry a coarse blanket; 86 remain pending. The floor may only rise.
+
+**Two safe normalizations the teeth apply** (they keep the tooth sharp for real
+bugs — `13 != 10` still fires — while removing pervasive false positives):
+`_norm32` unifies the signed/unsigned 32-bit image of one word (Java
+`0xFF000000` = `-16777216` == Rust `4278190080`), and a leading unary minus is
+folded on both sides (Rust spells every negative literal `UNARY(-) + LITERAL(v)`
+where javac folds `-1` into one `INT_LITERAL`).
+
+### Corpus-wide wrong-column audit (the build_dialogue_menu / G-41 class) — CLEAN
+
+Every crosswalked body was swept for the highest-confidence wrong-column
+signature: a Rust `arr[LITERAL]` reading a column literal that appears **nowhere**
+in the canonical Java's literals. Every flag resolved to a faithful
+representation — nested `entities[tid][col]` access (the outer index literal sits
+far from the `ARRAY_ACCESS` node), a computed offset (`weapon[6 + i3]`), or a
+helper-delegated column read — with **no** genuine divergence. In particular the
+col-13 menu-builder family is confirmed correctly guarded: `build_item_info_menu`
+and `build_entity_info_menu` read `target[13] & 2` only behind the
+`(target[3] & 32) == 0 || …` short-circuit (never the eager hoist that G-41
+fixed in `build_dialogue_menu`). The two known bugs (G-39 arithmetic ratio, G-41
+col-13 eager read) stay fixed; this tranche surfaced no new `G-` divergence.
+
+## A-4 — `door_mask_read`: Java re-reads `player_state[11]`, Rust hoists it (CSE)
+
+Java evaluates `GameCanvas.player_state[11]` twice (the `== -1` guard and the
+`level_bitmask_n[…]` index); Rust reads it once into `area` and reuses it. The
+second Java read — including its literal `11` — is a Java-only
+representation-adapter (common-subexpression elimination), not a divergence.
+
+## A-5 — `damage_max`: the dead `bias = 0 * base` no-op the port elides
+
+The canonical keeps the bytecode's `bias = 0 * base; base += bias` (a real `imul`
++ add that is provably a no-op: `0 * base == 0`, `base + 0 == base`); the Rust
+omits both. A Java-only faithful-noop adaptation (its literal `0` included).
+
+## A-6 — `iabs`: one Java method, two byte-identical Rust twins
+
+`iabs` (world AI) and `abs_i` (npc movement) are byte-identical
+`wrapping_neg`-preserving copies of the one Java body (R10). Target 0 is paired
+node-for-node; target 1 is a Rust-only representation adaptation (its literals
+would otherwise double the multiset).
+
+## A-7 — `init_quickslot_layout`: the array length hides in a macro token
+
+`new short[16]` becomes Rust `vec![0i16; 16]`; the length `16` sits inside the
+`vec!` macro token, which the syn literal scanner does not descend into. Paired
+under `op.literal_note` (the value is present, just not a visible `LITERAL` node).
+
+## A-8 — `clear_placement_table`: index-loop lowered to `iter_mut()`
+
+Java's `for (int i = 0; i < table.length; ++i)` counter/bound/increment (its
+init literal `0` included) is replaced by Rust's `table.iter_mut()`; the counter
+machinery is a Java-only adaptation, and the two `row[col] = -1` clears pair 1:1.
+
+## A-9 — operator misses are helper-extracted shifts, not `>>`→`/` substitutions
+
+Across the coarse set, every javac `<<`/`>>` an `op` flags as unrealized is a
+shift the port moved into a named accessor/reader (e.g. packed-coordinate unpack
+in `zsort_link`), not an arithmetic substitution — a corpus check found **zero**
+ops where the Rust side substitutes `*`/`/` for a Java shift (which would break
+signed `>>`). These resolve on migration via the accessor pairing or a
+`shape_note`.
