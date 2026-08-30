@@ -4689,9 +4689,65 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         return true;
     }
 
-    /** {@code c.a:(Z)V} — {@code give_transfer}: the sell/give commit. NOT YET RECOVERED. */
+    /**
+     * {@code c.a:(Z)V} — {@code give_transfer}: TRANSFER the currently-selected inventory
+     * item to the interaction target's container list ({@code container_contents}).
+     * {@code paid == true} SELLS (pay the player 40% of the value, rounded up to even),
+     * {@code false} GIVES. The count is 1 unless the item is a stackable ({@code 0x100}),
+     * then the spinner value. {@code remove_item_slot} materializes the units as a world
+     * entity (not placed at the player), {@code resolve_container_slot_base} resolves the
+     * target's list base; a stackable whose def id already heads the list is merged (col 6
+     * += count), else the entity is spliced to the FRONT of the list and the item count in
+     * the slot's high half is incremented. Finally the current menu list is rebuilt.
+     */
     public static void give_transfer(boolean paid) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(Z)V");
+        int count = 1;
+        if ((inventory[GameShell.inventory_category][GameShell.selected_item_ref][3] & 0x100)
+                != 0) {
+            count = spinner_value;
+        }
+        int n3 = remove_item_slot(
+                GameShell.inventory_category, GameShell.selected_item_ref, count, false, false);
+        int n4 = 0;
+        if (paid) {
+            n4 = World.resolve_container_slot_base(interaction_target_id, World.entities[n3]);
+        } else {
+            n4 = World.resolve_container_slot_base(interaction_target_id, null);
+        }
+        short n5 = (short) (container_contents[n4] & 0xFFFF);
+        boolean splice = true;
+        if ((World.entities[n3][3] & 0x100) != 0) {
+            int n = n5;
+            while (n != -1) {
+                if (World.entities[n][4] == World.entities[n3][4]) {
+                    int[] stack = World.entities[n];
+                    stack[6] = stack[6] + count;
+                    splice = false;
+                    break;
+                }
+                n = (short) (World.entities[n][1] & 0xFFFF);
+            }
+        }
+        if (splice) {
+            container_contents[n4] = container_contents[n4] & 0xFFFF0000;
+            container_contents[n4] = container_contents[n4] | (short) n3 & 0xFFFF;
+            int[] linked = World.entities[n3];
+            linked[1] = linked[1] & 0xFFFF0000;
+            int[] linked2 = World.entities[n3];
+            linked2[1] = linked2[1] | n5 & 0xFFFF;
+            int total = (short) ((container_contents[n4] & 0xFFFF0000) >> 16) + 1;
+            container_contents[n4] = container_contents[n4] & 0xFFFF;
+            container_contents[n4] = container_contents[n4] | (short) total << 16 & 0xFFFF0000;
+        }
+        if (paid) {
+            int value = World.entity_value(World.entities[n3]) * count;
+            if (value % 2 != 0) {
+                value = value + 1;
+            }
+            value = value * 40 / 100;
+            add_gold(value);
+        }
+        GameShell.build_menu_strings(GameShell.current_menu_id);
     }
 
     /**
