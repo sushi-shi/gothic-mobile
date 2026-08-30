@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 229
+crosswalk_migrated_body_count = 230
 
 [policy]
 blanket_max_span = 48
@@ -2250,7 +2250,13 @@ reason = "The sprite-request bit setter: bit 0 requests sprite i2, bit 1 + i3 it
 semantic_status = "crosswalked"
 java_node_count = 34
 rust_node_counts = [52, 1]
-operation = [{ semantic = "the always-true guard, then set the sprite bit and (when i3 < 15) the frame bit in sprite_load_flags", java_node_ranges = [[0, 33]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }, { target = 1, start = 0, end = 0 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "the always-true `sprite >= 0 || sprite < 273` guard (verified against the bytecode's ifge/if_icmplt pair at offsets 1/8 - a preserved original defect); SPRITE_SLOTS (=273, target 1) is the shared const bound", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }, { target = 1, start = 0, end = 0 }] },
+  { semantic = "request the sprite (bit 0) in sprite_load_flags", java_node_ranges = [[10, 16]], rust_node_ranges = [{ target = 0, start = 14, end = 28 }] },
+  { semantic = "if the frame index is in range (i3 < 15)", java_node_ranges = [[17, 21]], rust_node_ranges = [{ target = 0, start = 29, end = 33 }] },
+  { semantic = "request the frame bit (1 << (1 + i3)) in sprite_load_flags", java_node_ranges = [[22, 33]], rust_node_ranges = [{ target = 0, start = 34, end = 51 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "fn:mark_sprite_request", ast_sha256 = "3ca6ad74597499951a5a12144760fae1a99ad5d510e7237747c351a6ac410f05" },
   { file = "transliteration/crates/gothic-game-xlat/src/sprite.rs", item = "const:SPRITE_SLOTS", ast_sha256 = "1021ca3dd4fc0c6bc4de2b70cf998a1df56b12591456f3886cf8b8df3250f344" },
