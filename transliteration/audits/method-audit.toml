@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 200
+crosswalk_migrated_body_count = 202
 
 [policy]
 blanket_max_span = 48
@@ -6200,9 +6200,20 @@ java_ast_sha256 = "e3edc14a6c67dc376bf27d05cabdd84d391b9298acc835a3b4349877b748a
 classification = "adapted"
 reason = "The nearest-creature auto-acquire (batch 7): every valid (validate_combat_target) attackable (target_attackable) creature scored by squared screen-scaled distance ((q[i][4/5] - w[4/5]) * a.i >> 12, wrapping mul per the JVM), the smallest (or first, via the -1 sentinel) wins; -1 with none. Descriptor-disambiguated from validate_combat_target c.b:(I)Z (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 98
 rust_node_counts = [126]
-operation = [{ semantic = "the scored scan with the -1-sentinel minimum", java_node_ranges = [[0, 97]], rust_node_ranges = [{ target = 0, start = 0, end = 125 }] }]
+operation = [
+  { semantic = "best = -1 (no candidate yet)", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 3 }] },
+  { semantic = "best_d = -1 (the distance sentinel)", java_node_ranges = [[5, 8]], rust_node_ranges = [{ target = 0, start = 4, end = 6 }] },
+  { semantic = "scan every entity slot (Java `for i`; Rust `for i in 0..len()`)", java_node_ranges = [[9, 21]], rust_node_ranges = [{ target = 0, start = 7, end = 17 }] },
+  { semantic = "consider only valid, attackable targets: validate_combat_target(i) && target_attackable(i)", java_node_ranges = [[22, 31]], rust_node_ranges = [{ target = 0, start = 18, end = 34 }] },
+  { semantic = "dx = ((npc_entities[i][4] - player_state[4]) * tile_cell_width) >> 12 (screen-scaled, wrapping mul, arithmetic shift)", java_node_ranges = [[32, 49]], rust_node_ranges = [{ target = 0, start = 35, end = 61 }] },
+  { semantic = "dy = ((npc_entities[i][5] - player_state[5]) * tile_cell_width) >> 12", java_node_ranges = [[50, 67]], rust_node_ranges = [{ target = 0, start = 62, end = 88 }] },
+  { semantic = "d = dx*dx + dy*dy (squared distance, wrapping)", java_node_ranges = [[68, 77]], rust_node_ranges = [{ target = 0, start = 89, end = 100 }] },
+  { semantic = "a nearer target (d < best_d) or the first (best_d == -1) becomes the best", java_node_ranges = [[78, 95]], rust_node_ranges = [{ target = 0, start = 101, end = 123 }] },
+  { semantic = "return the best target (-1 when none)", java_node_ranges = [[96, 97]], rust_node_ranges = [{ target = 0, start = 124, end = 125 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:acquire_combat_target", ast_sha256 = "68534d5c9608d6b75b5517482145ba922f53a0a532f80a511a43d07200d56418" },
 ]
@@ -7931,9 +7942,22 @@ java_ast_sha256 = "7b223e3d2468880782524ba410a8d9d84bf46c9838a74e4e6d6943512c32b
 classification = "adapted"
 reason = "the enchant-id magnitude sum over the weapon's two affix slots: each slot's def_g row (the high short) is matched on col 3 == id and its low-short magnitude accumulated; null weapon or descriptor sums 0 (the rust Options render the null args). Verbatim narrows; full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 75
 rust_node_counts = [77]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 74]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] }]
+operation = [
+  { semantic = "null weapon or descriptor sums 0 (Java `== null` guard; Rust matches the Some/Some pair, else returns 0)", java_nodes = [0], java_node_ranges = [[5, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "sum accumulator = 0", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 27, end = 28 }] },
+  { semantic = "rows = weapon_stat_rows(weapon, descriptor) (the two affix slots)", java_node_ranges = [[17, 24]], rust_node_ranges = [{ target = 0, start = 17, end = 26 }] },
+  { semantic = "iterate the affix rows (Java C-style `for i`; Rust `for row in rows.iter()`)", java_nodes = [25, 37], rust_node_ranges = [{ target = 0, start = 29, end = 33 }] },
+  { semantic = "id = the low 16 bits of the affix word (& 0xFFFF, sign-extended to short)", java_node_ranges = [[38, 48]], rust_node_ranges = [{ target = 0, start = 34, end = 43 }] },
+  { semantic = "magnitude = the high 16 bits (& 0xFFFF0000, arithmetic >> 16, sign-extended to short)", java_node_ranges = [[49, 62]], rust_node_ranges = [{ target = 0, start = 44, end = 59 }] },
+  { semantic = "a matching affix (id == effect) accumulates its magnitude into the sum", java_node_ranges = [[63, 72]], rust_node_ranges = [{ target = 0, start = 60, end = 74 }] },
+  { semantic = "return the accumulated sum", java_node_ranges = [[73, 74]], rust_node_ranges = [{ target = 0, start = 75, end = 76 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to an iterator: Java's `int i = 0; i < rows.length; ++i` counter/bound/increment (incl. the init literal 0 and the .length read) has no Rust counterpart under `for row in rows.iter()`", java_node_ranges = [[26, 36]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:weapon_effect_sum", ast_sha256 = "8cae317e3cac0aaf2aec6e0b6f95c10377e636cc4fdfbfd85ae35cab9109ef6d" },
 ]
