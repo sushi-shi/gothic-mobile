@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 222
+crosswalk_migrated_body_count = 223
 
 [policy]
 blanket_max_span = 48
@@ -5926,9 +5926,23 @@ java_ast_sha256 = "071e78f84d4522a9bde208f3668effec8e2acc8db14da2fbc63fb80234238
 classification = "adapted"
 reason = "OPEN the lockpick minigame (batch 6; nee the placeholder interact_target_h): count the inventory[2] def-class-20 stacks; none -> the 239 box; else latch lockpick_start_count, the pattern length (door col-8 byte 3, the (byte) narrow as-i8), the pattern (door col-9 HIGH low-half | door index << 16), reset the progress, raise lockpick_open, and build the ' x N' caption (the StringBuffer append chain folds to format! - one string built either way). Gated by lockpick_pattern_walk_opens_the_door_over_the_one_owners."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 129
 rust_node_counts = [207]
-operation = [{ semantic = "the pick census, the 0-pick 239 abort, and the state latch + modal raise + caption", java_node_ranges = [[0, 128]], rust_node_ranges = [{ target = 0, start = 0, end = 206 }] }]
+operation = [
+  { semantic = "reset the pick census (lockpick_count = 0)", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 6 }] },
+  { semantic = "scan the inventory[2] rows (Java `for slot`; Rust `for slot in 0..inventory[2].len()`)", java_node_ranges = [[5, 19]], rust_node_ranges = [{ target = 0, start = 7, end = 17 }] },
+  { semantic = "def = the row's def-class key (inventory[2][slot][4])", java_node_ranges = [[20, 29]], rust_node_ranges = [{ target = 0, start = 18, end = 29 }] },
+  { semantic = "a lockpick stack (def >= 0 && def_r[def][6] == 20) adds its stack count to lockpick_count", java_node_ranges = [[30, 53]], rust_node_ranges = [{ target = 0, start = 30, end = 65 }] },
+  { semantic = "no picks (lockpick_count <= 0) shows the 239 message box and returns", java_node_ranges = [[54, 67]], rust_node_ranges = [{ target = 0, start = 66, end = 83 }] },
+  { semantic = "latch the starting pick count (lockpick_start_count = lockpick_count)", java_node_ranges = [[68, 71]], rust_node_ranges = [{ target = 0, start = 84, end = 92 }] },
+  { semantic = "the pattern length = the door's col-8 byte 3 ((col8 >> 24) & 255, as-i8 narrow)", java_node_ranges = [[72, 87]], rust_node_ranges = [{ target = 0, start = 93, end = 126 }] },
+  { semantic = "the pattern low half: the door's col-9 high short ((col9 & 0xFFFF0000) >> 16) masked to 16 bits, OR-combined into lockpick_pattern", java_node_ranges = [[88, 107]], rust_node_ranges = [{ target = 0, start = 127, end = 168 }] },
+  { semantic = "the pattern high half: the door index shifted up (((short)entity_index << 16) & 0xFFFF0000)", java_node_ranges = [[108, 114]], rust_node_ranges = [{ target = 0, start = 169, end = 184 }] },
+  { semantic = "reset the progress (lockpick_progress = 0)", java_node_ranges = [[115, 118]], rust_node_ranges = [{ target = 0, start = 185, end = 190 }] },
+  { semantic = "raise the lockpick modal (lockpick_open = true)", java_node_ranges = [[119, 122]], rust_node_ranges = [{ target = 0, start = 191, end = 196 }] },
+  { semantic = "build the ' x N' caption (Java string concat; Rust `Some(format!(\" x {}\", lockpick_count))`)", java_node_ranges = [[123, 128]], rust_node_ranges = [{ target = 0, start = 197, end = 206 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:open_lockpick", ast_sha256 = "86aaff00749bb65531efd4e51cc9f56649536bd3362ca13e990505ea47314e8a" },
 ]
