@@ -1,0 +1,21 @@
+# Standalone crate (own [workspace]) so it needs no entry in the game's root
+# Cargo.toml and shares no lockfile — a stampable, generic tool.
+[package]
+name = "j2me-index-safety"
+version = "0.1.0"
+edition = "2021"
+license = "CC0-1.0"
+publish = false
+
+[[bin]]
+name = "j2me-index-safety"
+path = "src/main.rs"
+
+[dependencies]
+# `span-locations` gives real 1-based line numbers when parsing a file outside a
+# proc-macro context; without it every span reports line 0.
+syn = { version = "3", features = ["full"] }
+quote = "1"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+
+[workspace]

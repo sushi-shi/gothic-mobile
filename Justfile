@@ -97,6 +97,31 @@ crosswalk-selftest-check:
 port-method-audit-coverage:
     python3 tools/transliteration/validate_port_method_audit.py --coverage
 
+# --- Runtime landmines (advisory; the second completion axis) -----------------
+# These flag the recurring runtime-crash class the per-node crosswalk cannot see:
+# an array indexed by a signed value that can be -1 (or 0xFFFF-as-i16) cast to
+# usize -> usize::MAX -> out-of-bounds panic, left behind by a recorded collapse.
+# Advisory: reports only, kept OUT of the hard `check` fail-path.
+
+# Scan the transliteration crate for signed-index landmines not provably >= 0.
+# Ratchet: a site is silenced only by an `// index-safe:` annotation or an entry
+# in tools/index-safety/allowlist.toml; the tool prints the UN-silenced count.
+index-safety:
+    python3 tools/index-safety/index_safety.py
+
+# Prove the scanner flags a seeded `def_e[i as usize]` landmine and that a guard,
+# an annotation, and an allowlist entry each silence it (rulebook R3, advisory).
+index-safety-canfail:
+    python3 tools/index-safety/index_safety.py --self-test
+
+# The recorded runtime-collapse ledger: no-op/unported collapses grouped by
+# D##/G## finding, OPEN vs retired — the backlog of stale-sentinel landmines.
+collapse-ledger:
+    python3 tools/index-safety/collapse_ledger.py
+
+collapse-ledger-canfail:
+    python3 tools/index-safety/collapse_ledger.py --self-test
+
 # --- Corpus classification (Phase 1) -----------------------------------------
 
 # Fingerprint the official builds' Java and emit class inventory/deltas.
