@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 372
+crosswalk_migrated_body_count = 375
 
 [policy]
 blanket_max_span = 48
@@ -2633,9 +2633,19 @@ java_ast_sha256 = "3d32d94f59068290e0417419da1bde004876f4bb0d1d130e4adb17e17ebcf
 classification = "adapted"
 reason = "The z-sort depth-list insertion (c.d), player-reachable as the render list orders by depth, reviewed against the bytecode: walk from head, advancing `after`/`cur` while node's depth key (entity_depth_key(entities[node]), recomputed each iteration) is >= cur's key, following the next link (the high 16 bits of entities[cur][1], read as a signed short so 0xFFFF is the -1 end sentinel); at the insert point, splice node in - at the head (after == -1) node.next = head, return true, else node.next = after.next and after.next = node, return false. Adaptations: D27 the Java a.d[i] int[] rows become the Rust entities[i] EntityRef via entity_row; the inline `(short)` high-16 link reads/writes (each a clear-low-then-OR-high pair, kept verbatim in the canonical) become the Rust link_next/link_set helper calls; and the Rust HOISTS node's depth key to a local before the loop (verified safe - the loop never writes entities[node], the G-10 discipline). Confirming crosswalk."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 196
 rust_node_counts = [117]
-operation = [{ semantic = "walk the depth list to the ascending-key insert point, then splice node in via its high-16 next link, returning whether it became the new head", java_node_ranges = [[0, 195]], rust_node_ranges = [{ target = 0, start = 0, end = 116 }] }]
+operation = [
+  { semantic = "after = -1, cur = head, and hoist the sorted node's depth key", java_node_ranges = [[0, 8], [16, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
+  { semantic = "the insertion-scan while: cur is in the list and the node sorts at or after cur's depth", java_node_ranges = [[9, 15], [23, 30]], rust_node_ranges = [{ target = 0, start = 27, end = 56 }] },
+  { semantic = "advance: after = cur; cur = cur's next link", java_node_ranges = [[31, 51]], rust_node_ranges = [{ target = 0, start = 57, end = 71 }], shape_note = "the (short)((entities[i][1] & -65536) >> 16) high-half link read is realized by the link_next helper (the >> and masks live inside it)" },
+  { semantic = "empty prefix: link the node as the new head and return true", java_node_ranges = [[52, 98]], rust_node_ranges = [{ target = 0, start = 72, end = 89 }], shape_note = "the entities[i][1] = (.. & 65535) | ((short)v << 16 & -65536) link write is realized by the link_set helper (the << and masks live inside it) (the added head-link write)" },
+  { semantic = "read the successor's next link", java_node_ranges = [[99, 115]], rust_node_ranges = [{ target = 0, start = 90, end = 97 }], shape_note = "the (short)((entities[i][1] & -65536) >> 16) high-half link read is realized by the link_next helper (the >> and masks live inside it)" },
+  { semantic = "splice: node.next = the successor", java_node_ranges = [[116, 154]], rust_node_ranges = [{ target = 0, start = 98, end = 106 }], shape_note = "the entities[i][1] = (.. & 65535) | ((short)v << 16 & -65536) link write is realized by the link_set helper (the << and masks live inside it)" },
+  { semantic = "splice: after.next = node", java_node_ranges = [[155, 193]], rust_node_ranges = [{ target = 0, start = 107, end = 115 }], shape_note = "the entities[i][1] = (.. & 65535) | ((short)v << 16 & -65536) link write is realized by the link_set helper (the << and masks live inside it)" },
+  { semantic = "return false", java_node_ranges = [[194, 195]], rust_node_ranges = [{ target = 0, start = 116, end = 116 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:zsort_link", ast_sha256 = "62cd12a28415bf04589cee945866168d5931a057986fc93bad047b396b887f9c" },
 ]
@@ -7607,9 +7617,22 @@ java_ast_sha256 = "f2588c36aa9a329364ad35d5a2c7b17692106482420fd976ed09a3e510a17
 classification = "adapted"
 reason = "The caption box paint (batch 6): the palette-22/23 double border rects, the 24 fill, the 25 text color, then draw_text_line(quickslot_info_text, 5, 1) into scroll region 5. The Rust unwrap_or_default renders the Java null-caption NPE surface (the callers always build the caption first)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 76
 rust_node_counts = [131]
-operation = [{ semantic = "the border/fill/color sequence and the region-5 text line", java_node_ranges = [[0, 75]], rust_node_ranges = [{ target = 0, start = 0, end = 130 }] }]
+operation = [
+  { semantic = "setColor palette[22] (the outer bevel)", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 27, end = 35 }] },
+  { semantic = "drawRect the outer bevel (x-1, y-1, w+2, h+2)", java_node_ranges = [[8, 23]], rust_node_ranges = [{ target = 0, start = 36, end = 54 }] },
+  { semantic = "setColor palette[23]", java_node_ranges = [[24, 30]], rust_node_ranges = [{ target = 0, start = 55, end = 63 }] },
+  { semantic = "drawRect the inner bevel (x-2, y-2, w+2, h+2)", java_node_ranges = [[31, 46]], rust_node_ranges = [{ target = 0, start = 64, end = 82 }] },
+  { semantic = "setColor palette[24]", java_node_ranges = [[47, 53]], rust_node_ranges = [{ target = 0, start = 83, end = 91 }] },
+  { semantic = "fillRect the caption background (x, y, w, h)", java_node_ranges = [[54, 61]], rust_node_ranges = [{ target = 0, start = 92, end = 102 }] },
+  { semantic = "setColor palette[25]", java_node_ranges = [[62, 68]], rust_node_ranges = [{ target = 0, start = 103, end = 111 }] },
+  { semantic = "draw the caption text (quickslot_info_text) at offset (5,1)", java_node_ranges = [[69, 75]], rust_node_ranges = [{ target = 0, start = 112, end = 130 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the caption box geometry (quickslot_caption_x/y/w/h) hoisted into an (x,y,w,h) tuple of i32 locals; Java reads the shorts inline in each draw call", rust_node_ranges = [{ target = 0, start = 1, end = 26 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_quickslot_caption", ast_sha256 = "9b8fa2c2375d2d6a0e141dbadf81431c100d18fed7c7cf089644692fe0a95fc9" },
 ]
@@ -7773,9 +7796,26 @@ java_ast_sha256 = "ed21625c7557854f49966fca9c8fae2ed299c792387f33bbdb19dd0b23f27
 classification = "adapted"
 reason = "The TARGET NAME + HP plate paint (batch 6; the earlier hud_status_plate rows guessed a channel/cast readout - the empty dormant collapse is retired): early-return while the label is None (the common no-target frame - the same observable as the old no-op), then the 14/15 double border, the 17 back fill, the 16 HP fill (target_plate_fill wide), and the 18-colored label via draw_text_line into scroll region 4. The Graphics handle is the injected framebuffer graphics (R9)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 102
 rust_node_counts = [163]
-operation = [{ semantic = "the null guard, the border/fill layers, and the region-4 label", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 162 }] }]
+operation = [
+  { semantic = "guard: return if there is no target label", java_node_ranges = [[0, 7]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 1, end = 8 }] },
+  { semantic = "clip to the full screen (0,0,screen_width,screen_height)", java_node_ranges = [[8, 15]], rust_node_ranges = [{ target = 0, start = 9, end = 27 }] },
+  { semantic = "setColor palette[15]", java_node_ranges = [[16, 22]], rust_node_ranges = [{ target = 0, start = 42, end = 50 }] },
+  { semantic = "drawRect the outer bevel (x-1, 3, w+2, h+2)", java_node_ranges = [[23, 36]], rust_node_ranges = [{ target = 0, start = 51, end = 66 }] },
+  { semantic = "setColor palette[14]", java_node_ranges = [[37, 43]], rust_node_ranges = [{ target = 0, start = 67, end = 75 }] },
+  { semantic = "drawRect the inner bevel (x-2, 2, w+2, h+2)", java_node_ranges = [[44, 57]], rust_node_ranges = [{ target = 0, start = 76, end = 91 }] },
+  { semantic = "setColor palette[17]", java_node_ranges = [[58, 64]], rust_node_ranges = [{ target = 0, start = 92, end = 100 }] },
+  { semantic = "fillRect the plate background (x, 4, w, h)", java_node_ranges = [[65, 72]], rust_node_ranges = [{ target = 0, start = 101, end = 110 }] },
+  { semantic = "setColor palette[16]", java_node_ranges = [[73, 79]], rust_node_ranges = [{ target = 0, start = 111, end = 119 }] },
+  { semantic = "fillRect the plate fill portion (x, 4, target_plate_fill, h)", java_node_ranges = [[80, 87]], rust_node_ranges = [{ target = 0, start = 120, end = 134 }] },
+  { semantic = "setColor palette[18]", java_node_ranges = [[88, 94]], rust_node_ranges = [{ target = 0, start = 135, end = 143 }] },
+  { semantic = "draw the target label at offset (4,2)", java_node_ranges = [[95, 101]], rust_node_ranges = [{ target = 0, start = 144, end = 162 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the plate geometry (target_plate_x/w/h) hoisted into an (x,w,h) tuple; Java reads the fields inline in each draw call", rust_node_ranges = [{ target = 0, start = 28, end = 41 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_target_plate", ast_sha256 = "932579efeeadf3bdf43f3c4ab083ff92a194c4a323d1ce02c7333e56c87d2094" },
 ]
