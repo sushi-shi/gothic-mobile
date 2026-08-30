@@ -187,6 +187,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.aj:I} — {@code conversation_region_x}: the dialogue text-window left x. */
     public static int conversation_region_x;
 
+    /** {@code c.b:[Ljava/lang/String;} — {@code conversation_text}: the current
+     * dialogue line, word-wrapped into rows for scroll region 9. */
+    public static String[] conversation_text;
+
     /** {@code c.i:I} (int) — the choice-list scroll offset (&lt;= 0). */
     public static int conversation_scroll_i;
 
@@ -5467,10 +5471,25 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.am:I} — the current screen's header/banner sprite id. */
     public static int screen_header_sprite;
 
-    /** {@code c.n:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_pause_overlay}. NOT YET RECOVERED. */
+    /** {@code c.g:Ljava/lang/String;} — the boot/about splash text, word-wrapped
+     * into scroll region 3 by the pause overlay. */
+    public static String boot_about_text;
+
+    /**
+     * {@code c.n:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_pause_overlay}: the full-screen pause/about wash — clip to the whole
+     * screen, fill it with palette colour 3, set the ink to palette colour 0, then
+     * activate scroll region 3 over the whole screen (flags 44) and draw the about
+     * text centred + word-wrapped there in font 1. (The bytecode also stores a dead
+     * {@code null} into an unused local; it has no effect and is elided.)
+     */
     public static void paint_pause_overlay(Graphics graphics) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: c.n:(Ljavax/microedition/lcdui/Graphics;)V");
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[3]);
+        graphics.fillRect(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[0]);
+        set_scroll_region_bounds(3, 0, 0, screen_width, screen_height, 44);
+        draw_text_line(boot_about_text, 3, 1, graphics);
     }
 
     /**
@@ -6199,9 +6218,116 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(Graphics)V");
     }
 
-    /** {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}. NOT YET RECOVERED. */
+    /**
+     * {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}:
+     * the gameplay HUD chrome. Paint the health/mana bar frame
+     * ({@code paint_status_bars(graphics, 0)}); then, when a quickslot overlay is open,
+     * the quickslot bar ({@code paint_quickslot_bar}), else — with no combat target
+     * locked ({@code combat_target == -1}) — the interaction prompt
+     * ({@code hud_interaction_prompt}); then the target plate
+     * ({@code paint_target_plate}); finally clip to the whole screen and draw the two
+     * bottom sprite-136 caps (frame 2 anchored at {@code sprite_meta[1606] >> 1}, frame
+     * 1 mirrored at {@code screen_width - (sprite_meta[1606] >> 1)}). The caps draw
+     * UNCONDITIONALLY — the bytecode carries no {@code load_sprite_frame_default(136)}
+     * guard here (G-180).
+     */
     public static void paint_gameplay_hud(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
+        paint_status_bars(graphics, 0);
+        if (quickslot_use_open || quickslot_assign_open) {
+            paint_quickslot_bar(graphics);
+        } else if (combat_target == -1) {
+            hud_interaction_prompt(graphics);
+        }
+        paint_target_plate(graphics);
+        graphics.setClip(0, 0, screen_width, screen_height);
+        draw_sprite_frame(sprite_meta[1606] >> 1, screen_height, 136, 2, graphics);
+        draw_sprite_frame(
+                screen_width - (sprite_meta[1606] >> 1), screen_height, 136, 1, graphics);
+    }
+
+    /**
+     * {@code c.j:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * hud_interaction_prompt}: the world-interaction tooltip box (shown when the
+     * probe key is set and a tooltip string is present). NOT YET RECOVERED.
+     */
+    public static void hud_interaction_prompt(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(Graphics)V");
+    }
+
+    /**
+     * {@code c.m:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_health_bar}:
+     * a 5-px-wide red ({@code 0xFF0000}) bar at the bottom-left of the frame, its
+     * height scaled from the player's HP ({@code player_state[12]}: low short =
+     * current, high short = max) over a 32-px track. Guarded on the frame sprites
+     * 146/139 being loaded (the track offset reads their region heights,
+     * {@code sprite_regions[sprite][4]}). The bytecode's dead {@code i1 = 0} and its
+     * pre-guard {@code i2 = screen_height} store are elided.
+     */
+    public static void paint_health_bar(Graphics graphics) {
+        if (load_sprite_frame_default(146) && load_sprite_frame_default(139)) {
+            int i2 = (screen_height - sprite_regions[146][4]) - sprite_regions[139][4];
+            short s2 = (short) (player_state[12] & 0xFFFF);
+            short s3 = (short) ((player_state[12] & 0xFFFF0000) >> 16);
+            int i5;
+            if (s3 == 0) {
+                i5 = 32;
+            } else {
+                i5 = 32 * s2 / s3;
+            }
+            graphics.setColor(0xFF0000);
+            graphics.fillRect(33, ((i2 + 2) + 32) - i5, 5, i5);
+        }
+    }
+
+    /**
+     * {@code c.a:(Ljavax/microedition/lcdui/Graphics;I)V} — {@code paint_mana_bar}:
+     * a 5-px-wide blue ({@code 0x8080FF}) bar at the bottom-right of the frame, its
+     * height scaled from the player's energy ({@code player_state[13]}: low short =
+     * current, high short = max) over a 32-px track and shifted right by {@code i2}.
+     * Guarded on the frame sprites 138/126/146/139 being loaded (its position reads
+     * their region widths ({@code sprite_regions[sprite][3]}) and heights
+     * ({@code sprite_regions[sprite][4]})).
+     */
+    public static void paint_mana_bar(Graphics graphics, int i2) {
+        if (load_sprite_frame_default(138)
+                && load_sprite_frame_default(126)
+                && load_sprite_frame_default(146)
+                && load_sprite_frame_default(139)) {
+            int i3 = (screen_width - sprite_regions[138][3]) - sprite_regions[126][3];
+            int i4 = (screen_height - sprite_regions[146][4]) - sprite_regions[139][4];
+            short s2 = (short) (player_state[13] & 0xFFFF);
+            short s3 = (short) ((player_state[13] & 0xFFFF0000) >> 16);
+            int i5;
+            if (s3 == 0) {
+                i5 = 32;
+            } else {
+                i5 = 32 * s2 / s3;
+            }
+            graphics.setColor(0x8080FF);
+            graphics.fillRect((i3 + 2) + i2, ((i4 + 2) + 32) - i5, 5, i5);
+        }
+    }
+
+    /**
+     * {@code c.t:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_conversation_reading}: paint the current dialogue line. Set scroll region
+     * 9's content rect to the dialogue window, draw the word-wrapped
+     * {@code conversation_text} there (font 2), then the "more text" continuation
+     * chevron (sprite 154, identity + its transform-2 mirror) below the block at
+     * {@code y = conversation_region_y + font_height*rows + 10 + font_offset_table[29]}.
+     */
+    public static void paint_conversation_reading(Graphics graphics) {
+        set_scroll_region(9, conversation_region_x, conversation_region_y,
+                conversation_region_w, conversation_region_h);
+        draw_text_lines(conversation_text, 9, 2, graphics);
+        int i1 = conversation_region_y
+                + (byte) ((font_metrics[2] >> 16) & 255) * conversation_text.length
+                + 10
+                + font_offset_table[29];
+        graphics.setClip(conversation_region_x, conversation_region_y,
+                conversation_region_w, conversation_region_h - 1);
+        draw_sprite_frame(screen_width >> 1, i1, 154, 0, graphics);
+        draw_sprite_frame_transformed(screen_width >> 1, i1, 154, 0, 0, 2, graphics);
     }
 
     /**
@@ -6451,6 +6577,12 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.c:[Ljava/lang/String;} — the message box's word-wrapped body rows (behavioral name). */
     public static String[] message_box_body;
 
+    /** {@code c.j:I} — {@code message_box_top}: the modal box panel's top y. */
+    public static int message_box_top;
+
+    /** {@code c.a:I} — {@code message_box_height}: the modal box panel's height. */
+    public static int message_box_height;
+
     /** {@code c.T:I} — the body row carrying the {@code @1} price placeholder (-1 none). */
     public static int spinner_price_line = -1;
 
@@ -6547,9 +6679,50 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.u:(Graphics)V");
     }
 
-    /** {@code c.g:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_dialog_frame}. NOT YET RECOVERED. */
+    /**
+     * {@code c.g:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_dialog_frame}:
+     * the modal box panel. Paint the palette-6 backing, the palette-3 body + footer
+     * fills, the palette-8 header strip and the palette-5 bevel rects; the two 152
+     * corner sprites (identity + transform-2 mirror); when a numeric spinner is armed
+     * ({@code pause_key_armed}) the 149 up/down chevrons; and the 135 soft-key sprites
+     * for each live soft key ({@code != 106}). {@code i1 = sprite_meta[1486] + 5} is
+     * the footer band height and {@code i2 = (byte)((font_metrics[2] >> 16) & 255) + 3}
+     * the header band height.
+     */
     public static void paint_dialog_frame(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:(Graphics)V");
+        int i1 = sprite_meta[1486] + 5;
+        int i2 = (byte) ((font_metrics[2] >> 16) & 255) + 3;
+        graphics.setColor(color_palette[6]);
+        graphics.fillRect(0, message_box_top, screen_width, message_box_height);
+        graphics.setColor(color_palette[3]);
+        graphics.fillRect(3, (message_box_top + i2) + 2, screen_width - 6,
+                (message_box_height - (i1 + i2)) - 2);
+        graphics.fillRect(3, ((message_box_top + message_box_height) + 2) - i1,
+                screen_width - 6, i1 - 5);
+        graphics.setColor(color_palette[8]);
+        graphics.fillRect(3, message_box_top + 3, screen_width - 6, i2 - 3);
+        graphics.setColor(color_palette[5]);
+        graphics.drawRect(1, message_box_top + 1, screen_width - 3, message_box_height - 3);
+        graphics.drawRect(1, message_box_top + i2, screen_width - 3,
+                message_box_height - (i1 + i2));
+        draw_sprite_frame(1, message_box_top + 1, 152, 0, graphics);
+        draw_sprite_frame_transformed(
+                screen_width - 1, message_box_top + 1, 152, 0, 0, 2, graphics);
+        if (pause_key_armed) {
+            int i3 = sprite_meta[1639] / sprite_meta[1644];
+            int cy = ((message_box_top + message_box_height) - i1) + 4;
+            draw_sprite_frame((screen_width >> 1) - i3, cy, 149, 0, graphics);
+            draw_sprite_frame(screen_width >> 1, cy, 149, 1, graphics);
+        }
+        int i4 = sprite_meta[1485] / sprite_meta[1490];
+        if (soft_key_left_action != 106) {
+            draw_sprite_frame(4 + (i4 >> 1),
+                    (message_box_top + message_box_height) - 3, 135, 0, graphics);
+        }
+        if (soft_key_right_action != 106) {
+            draw_sprite_frame((screen_width - 2) - (i4 >> 1),
+                    (message_box_top + message_box_height) - 3, 135, 1, graphics);
+        }
     }
 
     /** {@code c.a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V} — {@code draw_text_line}. NOT YET RECOVERED. */

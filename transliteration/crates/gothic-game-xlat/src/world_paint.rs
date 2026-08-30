@@ -1497,19 +1497,15 @@ fn paint_gameplay_hud(g: &mut Game, gfx: &mut Graphics) {
     paint_target_plate(g, gfx); // c.k(graphics)
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
     // a(f175b[1606] >> 1, l, 136, 2, graphics);  a(aC - (f175b[1606] >> 1), l, 136, 1, graphics);
+    // The two caps draw UNCONDITIONALLY — the bytecode carries NO
+    // load_sprite_frame_default(136) here; retail relies on draw_sprite_frame safely
+    // no-opping an unloaded sprite (regions[136] == None). The port had wrapped these
+    // in `if load_sprite_frame_default(g, 136)`, a G-43-class added guard that also
+    // force-loaded 136 every HUD frame (a side effect retail never performs). G-180.
     let cap_off = ishr(sprite_meta_at(g, 1606), 1); // f175b[1606] >> 1
     let l = g.canvas.screen_height;
-    if load_sprite_frame_default(g, 136) {
-        draw_sprite_frame(g, gfx, cap_off, l, 136, 2);
-        draw_sprite_frame(
-            g,
-            gfx,
-            g.canvas.screen_width.wrapping_sub(cap_off),
-            l,
-            136,
-            1,
-        );
-    }
+    draw_sprite_frame(g, gfx, cap_off, l, 136, 2);
+    draw_sprite_frame(g, gfx, g.canvas.screen_width.wrapping_sub(cap_off), l, 136, 1);
 }
 
 /// `c.b:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_lockpick_overlay`
@@ -2915,6 +2911,37 @@ mod tests {
         assert_eq!(
             cleared, 0,
             "a cleared info_title must paint no title glyphs (negative control)"
+        );
+    }
+
+    #[test]
+    fn gameplay_hud_bottom_caps_draw_without_force_loading_136() {
+        // G-180: paint_gameplay_hud (c.c) draws the two sprite-136 bottom caps
+        // UNCONDITIONALLY — the bytecode carries no load_sprite_frame_default(136)
+        // call. The port had wrapped them in `if load_sprite_frame_default(g, 136)`,
+        // a G-43-class guard that also force-LOADS 136 every HUD frame (a side effect
+        // retail never performs here). Faithful behaviour: draw directly; draw_sprite
+        // safely no-ops an unloaded sprite. Regression: with sprite 136 unloaded, the
+        // HUD must not allocate/attempt-load sprite_frames[136].
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.screen_width = 176;
+        g.canvas.screen_height = 208;
+        g.canvas.color_palette = (0..24).map(|i| 0x10 * (i + 1)).collect();
+        g.canvas.sprite_meta = vec![0i16; 2200];
+        g.canvas.sprite_regions = vec![None; 200];
+        g.canvas.sprite_frames = vec![None; 200];
+        g.canvas.player_state = vec![0i32; 64];
+        g.canvas.combat_target = -1; // the else arm (hud_interaction_prompt, a safe no-op)
+        let mut img = Image::create_mutable(176, 208);
+        {
+            let mut gfx = Graphics::new(&mut img);
+            paint_gameplay_hud(&mut g, &mut gfx);
+        }
+        assert!(
+            g.canvas.sprite_frames[136].is_none(),
+            "paint_gameplay_hud must not force-load sprite 136 — the bottom caps draw \
+             unconditionally and draw_sprite no-ops an unloaded sprite (G-180)"
         );
     }
 }
