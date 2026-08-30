@@ -1755,6 +1755,11 @@ fn place_target_and_attacking_player(g: &mut Game, px: i32, py: i32, dim0: i32, 
     g.canvas.creature_aux = vec![Vec::new()]; // f123b sized with q (null rows = empty)
     g.canvas.active_enemy_count = 1;
     g.canvas.enemies_killed_mask = vec![0i32; 2];
+    // This helper replaces the built world's creatures with the one synthetic target, so
+    // reset container_contents with a free slot for its death loot spawn (spawn_death_loot,
+    // G-161) — the level build sized the original table for the creatures now removed.
+    g.canvas.container_contents = vec![0i32; 4];
+    g.world.tally_c = 0;
 
     // The device viewport + the camera over the fight — the LIVE auto-target arm
     // (batch 7) keeps a target only while it is on screen.

@@ -5275,6 +5275,50 @@ pub fn build_container_stock(g: &mut Game) {
         }
     }
 }
+
+/// `c.a:(I)V` (jadx `m82a`) — `spawn_death_loot`: turn the dying creature `index` into
+/// a lootable corpse (retires the [`handle_entity_death`](crate::npc) `c.Q[-1]` crash;
+/// finding G-161). Reserve the next `c.Q` (`container_contents`) slot (seed head -1,
+/// count 0; advance the `a.c` (`tally_c`) cursor), stamp the slot into the corpse's own
+/// col-17 low half and the item count into the slot's high half — the pointer
+/// [`pick_object_at_tile`] later reads to open the corpse.
+///
+/// **Collapsed (extends D29, finding G-162):** the six item-linking sections the full
+/// bytecode runs between the seed and the tail — cols 14/15/16 (the two weapon + one
+/// armor picks, gated by the `def_e`/`def_p` affix flag / the pick's own 0x20000 flag /
+/// a 50% coin flip), cols 17/18 (the two equipped-item references, table-selected by
+/// type 2/3/5), col 19 (a carried object), and col 28 (gold) — each prepend an item
+/// def onto the slot's chain. They read the equipment-instance tables
+/// (`placement_category_0/1/2`, `placement_objects`, `placement_items`) that the D29
+/// equipment roll (`a.b(i3)`, `init_entities_after_load`'s collapsed tail) MATERIALIZES;
+/// in the port those rows are never materialized, so their col-4/col-2 links are still
+/// `-1` (free) and dereferencing them (`def_e[-1]` / `entities[-1]`) would relocate the
+/// crash to death-time (the map-40 boss carries such raw refs). Until the equipment roll
+/// is ported, these sections are no-ops here: `count` stays 0, so the pick reads a
+/// valid-but-empty container (`Q[slot] hi == 0`) and skips it — no `c.Q[-1]`. The full
+/// faithful body is recovered in the canonical Java (`GameCanvas.spawn_death_loot`). The
+/// loot RNG draws (`HG.e(100)`) are skipped — a recorded consequence of the collapse.
+pub(crate) fn spawn_death_loot(g: &mut Game, index: usize) {
+    // Locals 1 and 2 are set to 0 and never read (faithful to the bytecode's dead stores).
+    let _unused1 = 0i32;
+    let _unused2 = 0i32;
+    let slot = g.world.tally_c;
+    let count = 0i32;
+    g.canvas.container_contents[slot as usize] &= MASK_HI;
+    g.canvas.container_contents[slot as usize] |= 0xFFFF;
+    g.canvas.container_contents[slot as usize] &= 0xFFFF;
+    g.canvas.container_contents[slot as usize] |= 0;
+    g.world.tally_c = g.world.tally_c.wrapping_add(1);
+
+    // COLLAPSED (G-162): the cols 14/15/16/17/18/19/28 item-linking loop over the
+    // un-materialized equipment-instance tables (D29). `count` stays 0.
+
+    g.canvas.npc_entities[index][17] &= MASK_HI;
+    g.canvas.npc_entities[index][17] |= (slot as i16 as i32) & 0xFFFF;
+    g.canvas.container_contents[slot as usize] &= 0xFFFF;
+    g.canvas.container_contents[slot as usize] |= (count as i16 as i32).wrapping_shl(16) & MASK_HI;
+}
+
 /// `c.a:(IIIIZ)V` — `rebuild_occupancy_region`, the `build_level` TERRAIN staging
 /// (increment 40-B, retiring the D29 `build_render_grid` no-op). Over the half-tile
 /// cell window `[i2, i4) × [i3, i5)` of the ONE `c.S` occupancy/render grid
@@ -7421,6 +7465,10 @@ mod tests {
         g.canvas.npc_entities = vec![tgt];
         g.canvas.active_enemy_count = 1;
         g.canvas.enemies_killed_mask = vec![0i32; 2];
+        // The container_contents table a real level builds — a free slot so the target's
+        // death loot spawn (`spawn_death_loot`, G-161) can reserve its corpse slot.
+        g.canvas.container_contents = vec![0i32; 4];
+        g.world.tally_c = 0;
 
         // The device viewport — the LIVE auto-target arm (batch 7) validates the
         // target ON SCREEN (camera-relative within the viewport).

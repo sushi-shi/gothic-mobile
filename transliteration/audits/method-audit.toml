@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 433
-semantic_reviewed_body_count = 433
+reviewed_body_count = 435
+semantic_reviewed_body_count = 435
 semantic_reviewed_helper_count = 1
 total_field_count = 416
 semantic_reviewed_field_count = 336
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 334
+crosswalk_migrated_body_count = 336
 
 [policy]
 blanket_max_span = 48
@@ -4752,11 +4752,11 @@ java_item = "handle_entity_death(int)"
 original_code_sha256 = "f618a77f4b9d75e73ef4a4b71fe26ad0e2a333b1a3365f581e4fad7f8f2c5977"
 java_ast_sha256 = "32512a80d62330126415ed80ef71f54628a6e8a64f80ada6dffca4ceb4981e11"
 classification = "adapted"
-reason = "The death commit, crosswalked against the bytecode - and the ENDING-ARMING WIRE: the alive fast-path (HP low short > 0) returns false; while dead the pose (16) and a NON-looping anim step run every call BEFORE the once-guard (the D35 collapse retired - both model fns are ported); the once-only commit marks the corpse passive (col13 bit 2) and hidden-to-AI (col3 0x8000), re-stamps the occupancy passable, sets the persistent per-level kill bit (1 << index into enemies_killed_mask[w[11]]), spawns the loot (recovered one-sided - the loot tables stay a recorded collapse), plays the def col-28 death sound (retired), on the last counted enemy stops the audio, restarts the region track, and fires trigger 15 (retired), and fires the TYPE-4 per-entity death trigger (retired) - the row whose col2 matches this index arms its script, which on the map-40 boss is the campaign ending. The clock threads the sounds and trigger scans (D9)."
+reason = "The death commit, crosswalked against the bytecode - and the ENDING-ARMING WIRE: the alive fast-path (HP low short > 0) returns false; while dead the pose (16) and a NON-looping anim step run every call BEFORE the once-guard (the D35 collapse retired - both model fns are ported); the once-only commit marks the corpse passive (col13 bit 2) and hidden-to-AI (col3 0x8000), re-stamps the occupancy passable, sets the persistent per-level kill bit (1 << index into enemies_killed_mask[w[11]]), spawns the loot (c.a:(I)V = spawn_death_loot, now a live call - G-161: it reserves the corpse's container_contents slot and stamps col-17, retiring the c.Q[-1] crash; its item-linking stays a collapse, G-162), plays the def col-28 death sound (retired), on the last counted enemy stops the audio, restarts the region track, and fires trigger 15 (retired), and fires the TYPE-4 per-entity death trigger (retired) - the row whose col2 matches this index arms its script, which on the map-40 boss is the campaign ending. The clock threads the sounds and trigger scans (D9)."
 semantic_status = "crosswalked"
 crosswalk = "per-node"
 java_node_count = 170
-rust_node_counts = [243]
+rust_node_counts = [250]
 operation = [
   { semantic = "alive fast-path: a still-living entity (HP low short > 0) returns false", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
   { semantic = "while dead, set the death pose (set_anim 16) every call", java_node_ranges = [[18, 24]], rust_node_ranges = [{ target = 0, start = 24, end = 35 }] },
@@ -4766,17 +4766,83 @@ operation = [
   { semantic = "hide the corpse from AI (col-3 |= 0x8000)", java_node_ranges = [[62, 78]], rust_node_ranges = [{ target = 0, start = 81, end = 91 }], literal_note = "Java binds `hide = npc_entities[index]` and reads hide[3] on both sides of `x = x | 32768` (two col-3 literals); Rust's `|=` names col 3 once. 32768 == 0x8000." },
   { semantic = "re-stamp the corpse into the occupancy grid (passive)", java_node_ranges = [[79, 85]], rust_node_ranges = [{ target = 0, start = 92, end = 105 }] },
   { semantic = "when the player is on a map, record the kill in that map's bitmask (enemies_killed_mask[map] |= 1 << index)", java_node_ranges = [[86, 111]], rust_node_ranges = [{ target = 0, start = 106, end = 134 }], literal_note = "Java reads player_state[11] twice (the guard and `map = player_state[11]`); Rust hoists map = player_state[11] once, so the re-read (literal 11) has no Rust counterpart; `1 << index` is realized as `1i32.wrapping_shl(index)`." },
-  { semantic = "play the def's death sound (npc_defs[npc_entities[index][11]][28])", java_node_ranges = [[116, 128]], rust_node_ranges = [{ target = 0, start = 135, end = 162 }] },
-  { semantic = "if a non-hostile ally was the last enemy alive, cut the music (Java `!hostile && --active_enemy_count <= 0`; Rust nests the same short-circuit so the decrement runs only when !hostile)", java_node_ranges = [[129, 149]], rust_node_ranges = [{ target = 0, start = 163, end = 210 }], literal_note = "Rust's `active_enemy_count = active_enemy_count.wrapping_sub(1)` spells the 1 that Java's `--active_enemy_count` prefix-decrement does not; the `<= 0` compares pair." },
-  { semantic = "the story-progress trigger 15 (a hostile cleared)", java_node_ranges = [[150, 158]], rust_node_ranges = [{ target = 0, start = 211, end = 224 }] },
-  { semantic = "the type-4 ending-arming trigger for this entity", java_node_ranges = [[159, 167]], rust_node_ranges = [{ target = 0, start = 225, end = 241 }] },
-  { semantic = "return true (the entity is dead/handled)", java_node_ranges = [[168, 169]], rust_node_ranges = [{ target = 0, start = 242, end = 242 }] },
-]
-adaptation = [
-  { side = "java", java_node_ranges = [[112, 115]], reason = "the on-death loot spawn (c.a:(I)V) - recovered call; the loot/item tables are a recorded collapse (no Rust nodes)." },
+  { semantic = "spawn the corpse's loot container (c.a:(I)V = spawn_death_loot, G-161)", java_node_ranges = [[112, 115]], rust_node_ranges = [{ target = 0, start = 135, end = 141 }], literal_note = "the Java call spawn_death_loot(index) pairs the Rust call crate::world::spawn_death_loot(g, i2); the extra Rust `g` receiver is the host state argument (no literals on either side)." },
+  { semantic = "play the def's death sound (npc_defs[npc_entities[index][11]][28])", java_node_ranges = [[116, 128]], rust_node_ranges = [{ target = 0, start = 142, end = 169 }] },
+  { semantic = "if a non-hostile ally was the last enemy alive, cut the music (Java `!hostile && --active_enemy_count <= 0`; Rust nests the same short-circuit so the decrement runs only when !hostile)", java_node_ranges = [[129, 149]], rust_node_ranges = [{ target = 0, start = 170, end = 217 }], literal_note = "Rust's `active_enemy_count = active_enemy_count.wrapping_sub(1)` spells the 1 that Java's `--active_enemy_count` prefix-decrement does not; the `<= 0` compares pair." },
+  { semantic = "the story-progress trigger 15 (a hostile cleared)", java_node_ranges = [[150, 158]], rust_node_ranges = [{ target = 0, start = 218, end = 231 }] },
+  { semantic = "the type-4 ending-arming trigger for this entity", java_node_ranges = [[159, 167]], rust_node_ranges = [{ target = 0, start = 232, end = 248 }] },
+  { semantic = "return true (the entity is dead/handled)", java_node_ranges = [[168, 169]], rust_node_ranges = [{ target = 0, start = 249, end = 249 }] },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:handle_entity_death", ast_sha256 = "5e21acd13db2bcc3017f782cdf2972c461a30f1796ee1cdbaa4a285dc641d394" },
+  { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:handle_entity_death", ast_sha256 = "7d6f4759c6fd0267a811db788f1a4510a7023130316c8a8f2518ea85e316558e" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(I)V"
+java_item = "spawn_death_loot(int)"
+original_code_sha256 = "b01bc7e866c0de4e1fd41d882441c520bad4c89eb6f31a1e224a87cb733133eb"
+java_ast_sha256 = "e836538b2ff3b8b798d7ba210eb54fdbed60db11b4239ea57a7213b490b5fad9"
+classification = "adapted"
+reason = "The on-death loot spawn (jadx m82a), crosswalked against the bytecode - G-161: it turns the dying creature into a lootable corpse. The recovered Java is the FULL faithful body; the Rust ports the crash-fixing slice - reserve the next container_contents slot (seed head -1 / count 0 via the four-store net; advance the tally_c cursor) and stamp the slot into the corpse's OWN col-17 low half plus the item count into the slot's high half - so pick_object_at_tile reads a valid slot instead of c.Q[-1]. The item-linking that fills the slot (cols 14/15/16 category picks over def_e/def_p, cols 17/18 equipped refs, col 19 object, col 28 gold) reads the equipment-instance tables that the collapsed D29 equipment roll (a.b(i3)) MATERIALIZES; in the port those rows are un-materialized (col-4/col-2 links still -1), so linking them would relocate the crash to death-time (G-162). It stays a one-sided java collapse; count stays 0, so the pick reads a valid-but-empty container and skips it. The two dead-store scratches (bytecode locals 1/2, set 0 and never read) are faithful."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 1022
+rust_node_counts = [132, 3]
+operation = [
+  { semantic = "the locals: two dead-store scratches, the reserved slot cursor (World.tally_c), the item count", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 11 }] },
+  { semantic = "seed the reserved container slot to head -1, count 0 (the retail four-store nets to 0x0000FFFF)", java_node_ranges = [[18, 57]], rust_node_ranges = [{ target = 0, start = 12, end = 56 }], literal_note = "Rust spells the high-half mask as the named const MASK_HI (== -65536 == 0xFFFF0000); the two low-half stores' 0xFFFF pair the Java 65535 by value, and the final |0 pairs 0." },
+  { semantic = "advance the tally_c slot cursor (World.tally_c + 1)", java_node_ranges = [[58, 65]], rust_node_ranges = [{ target = 0, start = 57, end = 67 }] },
+  { semantic = "stamp the reserved slot into the corpse's OWN col-17 low half (the pointer pick_object_at_tile reads)", java_node_ranges = [[958, 995]], rust_node_ranges = [{ target = 0, start = 68, end = 98 }, { target = 1, start = 0, end = 2 }], literal_note = "Java binds corpse/corpse2 = npc_entities[index] and reads corpse[17] on both sides of each store (repeated col-17 literals); Rust names col 17 once per compound-assign. MASK_HI (0xFFFF0000 == -65536) is the shared world.rs const, bound here; the low-half mask 0xFFFF pairs 65535." },
+  { semantic = "stamp the item count into the reserved slot's high half ((short)count << 16)", java_node_ranges = [[996, 1021]], rust_node_ranges = [{ target = 0, start = 99, end = 131 }], literal_note = "the & 0xFFFF pairs 65535; the << 16 is realized as .wrapping_shl(16); MASK_HI == -65536. count is 0 here - the item-linking that would raise it is the collapse below." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[66, 957]], reason = "the item-linking sections (cols 14/15/16 category-0/1 picks gated by the def_e/def_p affix flag / the pick's 0x20000 flag / a 50% coin flip; cols 17/18 equipped refs selecting placement_objects/placement_category_2/placement_items by type 2/3/5; col 19 carried object; col 28 gold) prepend item defs onto the slot's chain over the equipment-instance tables the collapsed D29 equipment roll (a.b(i3)) materializes. In the port those rows are un-materialized (col-4/col-2 links -1), so the linking is a recorded collapse with no Rust nodes; count stays 0 and the corpse opens empty (G-162)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:spawn_death_loot", ast_sha256 = "b4efb8eb0b4182599dd71724b0ccfba1e8ac8492100e83c2ed172ab6ac35c131" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(Z)V"
+java_item = "give_transfer(boolean)"
+original_code_sha256 = "e34e4465eda43ce862e4a5f807c93747010209bbe0d9f4cd838140dbd5f8b34d"
+java_ast_sha256 = "acb3a78acb519602b372318f4fa03906a5981b95a738cc3e04cadca73a4bd038"
+classification = "adapted"
+reason = "The sell/give commit (jadx m19a), crosswalked against the bytecode: TRANSFER the selected inventory item to the interaction target's container_contents list. count is 1 unless the item is a stackable (0x100), then the spinner_value; remove_item_slot materializes the units as a world entity (not placed at the player); resolve_container_slot_base resolves the target's slot base (through the item's category on a sell, null on a give); a stackable whose def id (col 4) already heads the list is MERGED (col 6 += count) else the entity is spliced to the FRONT (Q[n4] low = the entity index, its own col-1 low = the old head) and the item count in the slot's high half is incremented; a sell pays 40% of entity_value*count rounded UP to even; finally build_menu_strings rebuilds the list. The Rust hoists cat/iref (the usize index casts), ai (interaction_target_id), and the loop-invariant def-id key out of the loop, and threads a.d through entity_row/entity_row_mut (R4 shared-borrow representation); the *40/100 sale uses java_div, the >>16/<<16 packs use ishr/ishl. Reached by the TRADE confirm arms menu_action(23|24|25)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 314
+rust_node_counts = [466]
+operation = [
+  { semantic = "count = 1 unless the selected item is a stackable (0x100), then the spinner value", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 42 }] },
+  { semantic = "materialize the transferred units as a world entity n3 (remove_item_slot, NOT placed at the player)", java_node_ranges = [[26, 37]], rust_node_ranges = [{ target = 0, start = 43, end = 60 }] },
+  { semantic = "bind the container slot base n4 and (Rust) the target's interaction id", java_node_ranges = [[38, 41]], rust_node_ranges = [{ target = 0, start = 61, end = 66 }], literal_note = "Java int n4 = 0 is a dead store (both branches reassign); Rust binds n4 from the following if-expression (no 0) and hoists ai = interaction_target_id." },
+  { semantic = "sell (paid): resolve the slot base through the item's category (a.a(ai, a.d[n3]))", java_node_ranges = [[42, 56]], rust_node_ranges = [{ target = 0, start = 67, end = 99 }] },
+  { semantic = "give (!paid): resolve the slot base with no item (a.a(ai, null))", java_node_ranges = [[57, 65]], rust_node_ranges = [{ target = 0, start = 100, end = 110 }] },
+  { semantic = "n5 = the old list head ((short)(container_contents[n4] & 0xFFFF))", java_node_ranges = [[66, 76]], rust_node_ranges = [{ target = 0, start = 111, end = 127 }] },
+  { semantic = "splice = true (the default: prepend a new node unless a stack merges)", java_node_ranges = [[77, 80]], rust_node_ranges = [{ target = 0, start = 128, end = 129 }] },
+  { semantic = "a stackable walks the chain from the head (n = n5); Rust hoists the item's def-id key", java_node_ranges = [[81, 98]], rust_node_ranges = [{ target = 0, start = 130, end = 172 }], literal_note = "Java re-reads World.entities[n3][4] inside the loop; Rust hoists key = entity_row(n3)[4] out (the col-4 literal), paired in the loop-body op below. 0x100 == 256." },
+  { semantic = "walk while n != -1, comparing each chain entity's def id (col 4) to the item's key", java_node_ranges = [[99, 119]], rust_node_ranges = [{ target = 0, start = 173, end = 202 }], literal_note = "Java compares World.entities[n][4] == World.entities[n3][4] (two col-4 reads); Rust compares entity_row(er)[4] == the hoisted key, so the second col-4 literal lives in the loop-init op. -1 is Java's INT_LITERAL vs Rust's unary -1." },
+  { semantic = "on a def-id match, MERGE: the chain entity's stack (col 6) += count, mark no-splice, and break", java_node_ranges = [[120, 143]], rust_node_ranges = [{ target = 0, start = 203, end = 230 }] },
+  { semantic = "advance the walk to the next chain link ((short)(entity col1 & 0xFFFF))", java_node_ranges = [[144, 157]], rust_node_ranges = [{ target = 0, start = 231, end = 249 }] },
+  { semantic = "splice: set the slot head low to the new entity (Q[n4] low = (short)n3)", java_node_ranges = [[158, 185]], rust_node_ranges = [{ target = 0, start = 250, end = 285 }], literal_note = "Rust spells the high-half mask inline as 0xFFFF0000u32 as i32 (== -65536); 0xFFFF == 65535." },
+  { semantic = "link the new entity's own next pointer to the old head (a.d[n3][1] low = (short)n5)", java_node_ranges = [[186, 223]], rust_node_ranges = [{ target = 0, start = 286, end = 327 }], literal_note = "the inline 0xFFFF0000u32 as i32 == -65536; 0xFFFF == 65535." },
+  { semantic = "read the current item count from the slot's high half and add one", java_node_ranges = [[224, 239]], rust_node_ranges = [{ target = 0, start = 328, end = 358 }], literal_note = "the >>16 is realized as the audited ishr helper; the inline 0xFFFF0000u32 as i32 == -65536." },
+  { semantic = "clear the slot's high half and write the incremented count ((short)count << 16)", java_node_ranges = [[240, 265]], rust_node_ranges = [{ target = 0, start = 359, end = 390 }], literal_note = "the <<16 is realized as the audited ishl helper; 0xFFFF == 65535; the inline 0xFFFF0000u32 as i32 == -65536." },
+  { semantic = "sell (paid): value = the item's entity_value * count", java_node_ranges = [[266, 281]], rust_node_ranges = [{ target = 0, start = 391, end = 422 }] },
+  { semantic = "round the value UP to an even number", java_node_ranges = [[282, 295]], rust_node_ranges = [{ target = 0, start = 423, end = 437 }] },
+  { semantic = "pay the player 40% of the value (v * 40 / 100 via java_div) and add it to gold", java_node_ranges = [[296, 307]], rust_node_ranges = [{ target = 0, start = 438, end = 456 }] },
+  { semantic = "rebuild the current menu's row strings (HG.a(HG.a))", java_node_ranges = [[308, 313]], rust_node_ranges = [{ target = 0, start = 457, end = 465 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:give_transfer", ast_sha256 = "03a4c4da525a74e1c62e2ddeefdbffb8ea499f6d121500ed9e7b48d9d96e6780" },
 ]
 
 [[body]]

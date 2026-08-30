@@ -410,6 +410,12 @@ fn boss_death_arms_and_completes_the_campaign_ending() {
     }
     alloc_entity_spatial_grid(&mut g);
     build_entity_table(&mut g);
+    // The container tables `finish_build_level` builds before any creature can die:
+    // `build_door_stock`/`build_container_stock` allocate `container_contents` (sized by
+    // the placement tally, which restarts as the slot cursor). Without them the boss's
+    // death-loot spawn (`spawn_death_loot`, G-161) has no slot to reserve.
+    gothic_game_xlat::world::build_door_stock(&mut g);
+    gothic_game_xlat::world::build_container_stock(&mut g);
     // The c.S occupancy/A* grid exactly as build_level allocates it (the pursuit
     // pathfinding reads it).
     g.canvas.tile_render = vec![0i32; (g.world.dim1 * 2 * g.world.dim0 * 2 * 3) as usize];
