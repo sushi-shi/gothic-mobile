@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 272
+crosswalk_migrated_body_count = 273
 
 [policy]
 blanket_max_span = 48
@@ -143,9 +143,21 @@ java_ast_sha256 = "9e5c1fc1def649e4f96dc3e6f7a91fe4b9090fe5ba2cecad8823494bbd31c
 classification = "adapted"
 reason = "The New-Game character reset (c.z, menu_action case 1's first half), reviewed against the bytecode: player_state = new int[55]; inventory = new int[6][15][] then the 15-iteration loop filling each category row to the widths 9/9/7/8/6/6; progress_mask_D = new int[23]; quest_table = new int[19][4] (c.s:[[I, distinct from enemies_killed_mask c.s:[I); then null the eight per-level bitmask tables (n/o, enemies_killed_mask, k/t/m/j/p). Adaptations: A-1 the eight nulls become empty Vecs and the inventory jagged fill is the Rust `widths.iter().map(|wd| vec![vec![0;wd];15]).collect()` (same 6x15x[width] result); progress_mask_D carries the N-1 rename to the Rust progress_mask_d owner."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 132
 rust_node_counts = [107]
-operation = [{ semantic = "reallocate the player record, the six-category inventory at its per-category widths, the progress and quest tables, and null the eight per-level bitmask tables", java_node_ranges = [[0, 131]], rust_node_ranges = [{ target = 0, start = 0, end = 106 }] }]
+operation = [
+  { semantic = "player_state = new int[55]", java_node_ranges = [[0,6]], rust_node_ranges = [{target=0,start=0,end=7}], literal_note = "the length 55 sits inside the `vec![0i32; 55]` macro token, which the syn literal scanner does not descend into (A-7)" },
+  { semantic = "inventory = new int[6][15][] (the six-category, 15-deep jagged table; Rust builds it via widths.iter().map(|wd| vec![vec![0;wd];15]).collect())", java_node_ranges = [[7,14]], rust_node_ranges = [{target=0,start=16,end=28}], literal_note = "outer dim 6 becomes the widths array's element count (an ARRAY node, not a LITERAL); the depth 15 sits inside the vec! macro token (A-7/A-1)" },
+  { semantic = "the six per-category row widths 9/9/7/8/6/6", java_node_ranges = [[34,36],[44,46],[54,56],[64,66],[74,76],[84,86]], rust_node_ranges = [{target=0,start=8,end=15}] },
+  { semantic = "progress_mask_D = new int[23] (N-1 rename to progress_mask_d)", java_node_ranges = [[87,92]], rust_node_ranges = [{target=0,start=29,end=35}], literal_note = "the length 23 sits inside the vec! macro token (A-7)" },
+  { semantic = "quest_table = new int[19][4]", java_node_ranges = [[93,99]], rust_node_ranges = [{target=0,start=36,end=42}], literal_note = "the dims 19/4 sit inside the vec! macro token (A-7)" },
+  { semantic = "null the first four per-level bitmask tables (n/o, enemies_killed_mask, k) -> empty Vecs (A-1)", java_node_ranges = [[100,115]], rust_node_ranges = [{target=0,start=43,end=74}] },
+  { semantic = "null the last four per-level bitmask tables (t/m/j/p) -> empty Vecs (A-1)", java_node_ranges = [[116,131]], rust_node_ranges = [{target=0,start=75,end=106}] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[15,33],[37,43],[47,53],[57,63],[67,73],[77,83]], reason = "the Java 15-iteration for-loop that fills each category row (the counter i with its `0`/`15` bounds and `++i`, the `inventory[cat][i]` array-access LHS with index literals 0..5, the per-row EXPRESSION_STATEMENT/ASSIGNMENT wrappers, and the loop body BLOCK) is lowered to Rust's `widths.iter().map(|wd| vec![vec![0;wd];15]).collect()`; only the six width literals survive as paired nodes (A-1/A-8 loop lowering)" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:alloc_core_arrays", ast_sha256 = "9113640255d1b2e17db5f427cd51596ce1f89920056fcd77da5f2636e56a20da" },
 ]
