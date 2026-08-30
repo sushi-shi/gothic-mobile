@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 236
+crosswalk_migrated_body_count = 237
 
 [policy]
 blanket_max_span = 48
@@ -9109,9 +9109,23 @@ reason = "the Java duplicates the three position writes across the linked/unlink
 semantic_status = "crosswalked"
 java_node_count = 160
 rust_node_counts = [163, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 159]], rust_node_ranges = [{ target = 0, start = 0, end = 162 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "row = resolve_instance(6, index) — the npc instance row", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "linked = whether the entity is on the spatial grid (col 3 & 2)", java_node_ranges = [[9, 18]], rust_node_ranges = [{ target = 0, start = 10, end = 23 }] },
+  { semantic = "if linked, unlink from the grid before moving", java_node_ranges = [[19, 24]], rust_node_ranges = [{ target = 0, start = 24, end = 34 }] },
+  { semantic = "set the packed tile (col 0 = pack(x, y)); Rust hoists the write once from both branches (paired with the else-branch copy)", java_node_ranges = [[68, 86]], rust_node_ranges = [{ target = 0, start = 35, end = 56 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)x & 0xFFFF | ((short)y << 16) & 0xFFFF0000` idiom; the LEFT_SHIFT (<<16), the masks 65535/-65536, and the (short) casts live inside the helper." },
+  { semantic = "set the fixed-point x (col 4 = x*4096 + 2048, cell centre)", java_node_ranges = [[87, 96]], rust_node_ranges = [{ target = 0, start = 57, end = 67 }] },
+  { semantic = "set the fixed-point y (col 5 = y*4096 + 2048, cell centre)", java_node_ranges = [[97, 106]], rust_node_ranges = [{ target = 0, start = 68, end = 78 }] },
+  { semantic = "if linked, re-link into the grid at the new tile", java_node_ranges = [[63, 67]], rust_node_ranges = [{ target = 0, start = 79, end = 89 }] },
+  { semantic = "a creature (col 3 & 0x20) resets its patrol state", java_node_ranges = [[107, 116]], rust_node_ranges = [{ target = 0, start = 90, end = 103 }] },
+  { semantic = "clear the patrol-follower bit (col 13 & ~0x40)", java_node_ranges = [[117, 128]], rust_node_ranges = [{ target = 0, start = 104, end = 121 }], literal_note = "Java's `& ~0x40` (BITWISE_COMPLEMENT of 64) is Rust's `&= -65`; the compound assignment names index 13 once where Java's `row[13] = row[13] & ~0x40` names it twice." },
+  { semantic = "clear the patrol bit (col 13 & ~0x200)", java_node_ranges = [[129, 139]], rust_node_ranges = [{ target = 0, start = 122, end = 128 }], literal_note = "Java's `& ~0x200` (BITWISE_COMPLEMENT of 512) is Rust's `&= -513`; the compound assignment names index 13 once where Java names it twice." },
+  { semantic = "reset the patrol cursor (col 24 = 0)", java_node_ranges = [[140, 145]], rust_node_ranges = [{ target = 0, start = 129, end = 134 }] },
+  { semantic = "commit the patrol path keyed by the col-2 high short ((short)(col2 >> 16))", java_node_ranges = [[146, 159]], rust_node_ranges = [{ target = 0, start = 135, end = 162 }, { target = 1, start = 0, end = 2 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+  { side = "java", java_node_ranges = [[25, 62]], reason = "the linked-branch duplicate of the three position writes (col 0/4/5): Java repeats them in both the linked and unlinked arms, while Rust hoists a single copy between the conditional unlink/relink, so this copy has no Rust node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:reposition_npc", ast_sha256 = "08ad9aa30b83d3677f0c8fc73e7fc42a68ade9481b2db46d86ba9de151cb3e3c" },
