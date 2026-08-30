@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 131
+crosswalk_migrated_body_count = 135
 
 [policy]
 blanket_max_span = 48
@@ -4104,10 +4104,15 @@ java_ast_sha256 = "46503ca844d63de41543b577dec50d2bc53920b1cbe6da7d3a33a2add6f60
 classification = "adapted"
 reason = "The spatial-grid allocation, crosswalked against the bytecode: a fresh tile_grid_height x tile_grid_width grid with every linked-list head -1 (empty). The Rust allocates vec![-1; ..] directly where Java allocates zeroed and overwrites - the same end state, node-paired in one operation."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 44
 rust_node_counts = [26]
 operation = [
-  { semantic = "the alloc + the -1 fill (Rust: the fill is the vec! initializer)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "allocate entity_spatial_grid = new int[tile_grid_height][tile_grid_width] and fill with -1 (Rust: rows/cols dims then the vec![vec![-1i32; cols]; rows] macro)", java_node_ranges = [[1, 7]], rust_node_ranges = [{ target = 0, start = 1, end = 25 }], literal_note = "Rust clamps both dims non-negative with .max(0) (the two Rust-only 0s, no Java counterpart), and the -1 fill value hides inside the vec! macro token (A-7), not a visible LITERAL node" },
+]
+adaptation = [
+  { side = "java", reason = "A-8: the Java double `for` loop that fills each cell with -1 (nodes 8-43, incl. its loop-init 0s and the -1 store) is expressed by Rust's vec![vec![-1i32; cols]; rows] initializer, so the loop machinery has no Rust counterpart", java_node_ranges = [[8, 43]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:alloc_entity_spatial_grid", ast_sha256 = "1789b21bbd51e2d7bc1ea752320de00efaf4b2ad370924c9f9f1e5f9dd555db2" },
@@ -6830,9 +6835,16 @@ java_ast_sha256 = "44bd7ca221a18cb51f1c2376e649c72c6aecabc7add1551532ab44fb1f7cf
 classification = "adapted"
 reason = "the effective cell: the raw value +1 when the full 3x3 box is uniform (count == 9). Full-range 1:1."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [41]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 40 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "value = gen_cells[y][x] (the raw cell)", java_node_ranges = [[1, 8]], rust_node_ranges = [{ target = 0, start = 1, end = 17 }] },
+  { semantic = "uniform 3x3 box test: if (count_neighbors(x, y, value, 1) == 9)", java_node_ranges = [[9, 18]], rust_node_ranges = [{ target = 0, start = 18, end = 32 }] },
+  { semantic = "uniform -> the effective cell is value + 1 (Java ++value; Rust returns i4 + 1)", java_node_ranges = [[19, 22]], rust_node_ranges = [{ target = 0, start = 33, end = 38 }], literal_note = "Java's ++value (PREFIX_INCREMENT) carries no literal operand; Rust spells the increment as `i4 + 1`, so the Rust-only literal 1 is the increment amount" },
+  { semantic = "return the (possibly incremented) cell value", java_node_ranges = [[23, 24]], rust_node_ranges = [{ target = 0, start = 39, end = 40 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:cell_at", ast_sha256 = "4b638b5c61185eff2f358de4aeda6a224a17107ab141c53d19743aa316f41bcc" },
 ]
@@ -6922,9 +6934,19 @@ java_ast_sha256 = "96717f1d04eea1999cca88a9466cb3937a9bde7b60aa3c4d1de3c83135c4c
 classification = "adapted"
 reason = "jadx m38a: replace every i3 cell with i2 over the whole grid. Full-range 1:1 (the rust iter_mut renders the index loops)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 49
 rust_node_counts = [31]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 48]], rust_node_ranges = [{ target = 0, start = 0, end = 30 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "outer row loop over gen_cells (Rust: for row in gen_cells.iter_mut())", java_nodes = [1, 13], rust_node_ranges = [{ target = 0, start = 1, end = 7 }] },
+  { semantic = "inner column loop over the row (Rust: for c in row.iter_mut())", java_nodes = [14, 28], rust_node_ranges = [{ target = 0, start = 8, end = 12 }] },
+  { semantic = "match test: if gen_cells[y][x] == from (Rust *c as i32 == i3)", java_node_ranges = [[29, 37]], rust_node_ranges = [{ target = 0, start = 13, end = 21 }] },
+  { semantic = "replace: gen_cells[y][x] = (byte)to (Rust *c = i2 as i8)", java_node_ranges = [[38, 48]], rust_node_ranges = [{ target = 0, start = 22, end = 30 }] },
+]
+adaptation = [
+  { side = "java", reason = "A-8: Java's `for (y=0; y<gen_cells.length; ++y)` / `for (x=0; x<gen_cells[0].length; ++x)` counters/bounds/increments (incl. their init 0s and the gen_cells[0] length probe) are replaced by Rust's nested iter_mut(), so the counter machinery has no Rust counterpart", java_node_ranges = [[2, 12], [15, 27]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:replace_cells", ast_sha256 = "b447c31ed3cf7004c6f7d48cbacdd72cbe42da58841a126a735410baf161c7c5" },
 ]
@@ -8150,9 +8172,18 @@ java_ast_sha256 = "99a6a4ae2181c5f1a5027a1cae2658766df4bd126b5eaf07fd792455bf63a
 classification = "adapted"
 reason = "the row alias resolves through the one Game owner as EntityRef + entity_row_mut (R4); the two OR stores are verbatim (R10: the descriptor disambiguates this void overload from advance_model_anim's boolean c.a:([IZ)Z, which CFR/jadx conflate)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 25
 rust_node_counts = [25]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 24 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "always set the redraw bit: entity[10] |= 65536 (0x10000)", java_nodes = [1, 2, 3, 4, 5, 6, 10], rust_node_ranges = [{ target = 0, start = 9, end = 14 }] },
+  { semantic = "if flag also set the anim-restart bit: entity[10] |= 131072 (0x20000)", java_nodes = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 24], rust_node_ranges = [{ target = 0, start = 15, end = 24 }] },
+]
+adaptation = [
+  { side = "java", reason = "compound-assign fold: Java's full-form `entity[10] = entity[10] | ...` re-reads entity[10] as the OR left operand (incl. its repeated column literal 10); Rust's `|=` reads the cell once", java_node_ranges = [[7, 9], [21, 23]] },
+  { side = "rust", reason = "R4 EntityRef: Java uses the int[] `entity` parameter directly; Rust resolves `row = entity_row_mut(g, er)` for the writes, no Java counterpart", rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:mark_entity_anim_dirty", ast_sha256 = "cc70407a2657dfdb73c2c983799e6fd7762d643decf3e9e4d9707172906f673b" },
 ]
