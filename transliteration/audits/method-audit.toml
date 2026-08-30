@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 328
+crosswalk_migrated_body_count = 329
 
 [policy]
 blanket_max_span = 48
@@ -68,15 +68,28 @@ java_ast_sha256 = "cc50004a0c04a20a4054eec732249f708bf642709d046150defc42adbad92
 classification = "adapted"
 reason = "Reviewed the whole-body try/catch(Exception) with the four stream-handle nulls on BOTH arms (exception table 0..215 -> 218), the slot-3-vs-other timestamp branch and its writeLong side effect surviving a later failure, the w[11]==-1 spawn fix-up's exact i2s/iand/ishl/ior packing of b[0][3]/b[0][4] with w[11]=0 stored BEFORE the blob reads (partial write kept), the ten write_int_array calls in exact wire order, the 6x15 inventory and 19-row quest loops, and the discarded flush status. This crosswalk surfaced findings G-1/G-2 (docs/CROSSWALK_FINDINGS.md): the Rust body indexed w[11], a[i3][i4], and s[i5] unchecked and would panic where Java's aaload/iaload throws into the caught arm; every such access is now a checked JavaError that reaches the same catch -> false. Rust splits the try body into save_game_inner returning JavaResult; the closure-based write_owner_int_array clone is byte-transparent on the wire."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 237
 rust_node_counts = [19, 419, 11, 16, 29]
 operation = [
-  { semantic = "one whole-body try/catch: run the serialization, null all four shell stream handles on both the catch and the tail, and return caught->false / tail->true", java_node_ranges = [[0, 2], [188, 236]], rust_nodes = ["1:0"], rust_node_ranges = [{ target = 0, start = 0, end = 18 }, { target = 1, start = 415, end = 418 }, { target = 4, start = 0, end = 28 }] },
+  { semantic = "enter the whole-body try/catch and run the serialization as save_game_inner(g, slot, clock); the inner body's Ok(()) is the try-block's successful completion", java_node_ranges = [[0, 2]], rust_nodes = ["1:0"], rust_node_ranges = [{ target = 0, start = 0, end = 10 }, { target = 1, start = 415, end = 418 }] },
+  { semantic = "the success tail nulls all four shell stream handles (save_buffer/save_out/load_buffer/load_in) and returns true; Rust calls clear_serialization_streams(g) unconditionally after the inner run", java_node_ranges = [[215, 236]], rust_node_ranges = [{ target = 0, start = 11, end = 15 }, { target = 4, start = 0, end = 28 }] },
+  { semantic = "the catch(Exception) arm nulls the same four handles and returns false; Rust maps result.is_ok()==false to that false (the nulling already ran on the shared tail)", java_node_ranges = [[188, 214]], rust_node_ranges = [{ target = 0, start = 16, end = 18 }] },
   { semantic = "begin_save_buffer: reset/create the serialization buffer before any write", java_node_ranges = [[6, 9]], rust_node_ranges = [{ target = 1, start = 1, end = 5 }] },
-  { semantic = "slot 3 stamps the autosave timestamp, any other slot the manual timestamp; the fresh currentTimeMillis is stored to its owner then written as the 8-byte record head", java_node_ranges = [[10, 40]], rust_node_ranges = [{ target = 1, start = 6, end = 47 }, { target = 2, start = 0, end = 10 }] },
-  { semantic = "the w[11]==-1 spawn fix-up: clear the marker first, then pack placement blob 0 bytes 3 (low 16) and 4 (high 16) into w[0] with i2s/iand/ishl/ior semantics; a short table is the caught array failure", java_node_ranges = [[41, 80]], rust_node_ranges = [{ target = 1, start = 48, end = 184 }] },
-  { semantic = "the ten int[] owners serialized by write_int_array in exact wire order (w, D, n, O, K, s, t, M, J, p)", java_node_ranges = [[81, 130]], rust_node_ranges = [{ target = 1, start = 185, end = 294 }, { target = 3, start = 0, end = 15 }] },
-  { semantic = "the 6x15 inventory double loop (with Java's hoisted int counter) serializing a[i3][i4] with checked aaload semantics", java_node_ranges = [[3, 5], [131, 163]], rust_node_ranges = [{ target = 1, start = 295, end = 365 }] },
+  { semantic = "select autosave vs manual timestamp: the slot==3 test", java_node_ranges = [[10, 14]], rust_node_ranges = [{ target = 1, start = 6, end = 10 }] },
+  { semantic = "slot 3 stamps the autosave timestamp save_time_slot3 = currentTimeMillis and writes it as the 8-byte record head via write_timestamp (the shared writeLong realization)", java_node_ranges = [[15, 27]], rust_node_ranges = [{ target = 1, start = 11, end = 28 }, { target = 2, start = 0, end = 10 }] },
+  { semantic = "any other slot stamps the manual timestamp save_time_slot2 = currentTimeMillis and writes the same 8-byte head", java_node_ranges = [[28, 40]], rust_node_ranges = [{ target = 1, start = 29, end = 47 }] },
+  { semantic = "the w[11]==-1 spawn-marker guard: checked read of player_state[11], compare to -1, and clear the marker to 0 when set", literal_note = "Rust's checked aaload of player_state[11] carries the bound index 11 twice (the .get(11) argument and the ArrayIndexOutOfBounds.index field) where Java's iaload names it once; the -1 sentinel is Java's folded INT_LITERAL vs Rust's unary -1", java_node_ranges = [[41, 54]], rust_node_ranges = [{ target = 1, start = 48, end = 87 }] },
+  { semantic = "resolve placement_blobs[0] then its byte 3 (the packed low half's source) with checked aaload on both dimensions", literal_note = "Rust replaces Java's placement_blobs[0] first index with .first() (dropping the literal 0) and carries the inner bound index 3 twice (the .get(3) argument and the ArrayIndexOutOfBounds.index field)", java_node_ranges = [[64, 68]], rust_node_ranges = [{ target = 1, start = 88, end = 133 }] },
+  { semantic = "resolve placement_blobs[0] byte 4 (the packed high half's source) with checked aaload", literal_note = "Rust replaces Java's placement_blobs[0] first index with .first() (dropping the literal 0) and carries the inner bound index 4 twice (the .get(4) argument and the ArrayIndexOutOfBounds.index field)", java_node_ranges = [[74, 78]], rust_node_ranges = [{ target = 1, start = 134, end = 150 }] },
+  { semantic = "pack player_state[0] = (byte3 & 0xFFFF) | ((byte4 << 16) & 0xFFFF0000) with i2s/iand/ishl/ior semantics, storing into player_state[0]", java_node_ranges = [[55, 63], [69, 73], [79, 80]], rust_node_ranges = [{ target = 1, start = 151, end = 184 }] },
+  { semantic = "write_int_array serializes owners 1-2 (w=player_state, D=progress_mask_D) in wire order via the shared write_owner_int_array (whose body is the length-prefixed int-array writer)", java_node_ranges = [[81, 90]], rust_node_ranges = [{ target = 1, start = 185, end = 206 }, { target = 3, start = 0, end = 15 }] },
+  { semantic = "write_int_array serializes owners 3-6 (n, o, k=level_bitmask_k, enemies_killed_mask) in wire order", java_node_ranges = [[91, 110]], rust_node_ranges = [{ target = 1, start = 207, end = 250 }] },
+  { semantic = "write_int_array serializes owners 7-10 (t, m, j, p) in wire order", java_node_ranges = [[111, 130]], rust_node_ranges = [{ target = 1, start = 251, end = 294 }] },
+  { semantic = "outer loop over the 6 inventory categories (Java hoists the int counter above the try)", java_node_ranges = [[3, 5], [131, 142]], rust_node_ranges = [{ target = 1, start = 295, end = 299 }] },
+  { semantic = "inner loop over the 15 inventory slots", java_node_ranges = [[143, 154]], rust_node_ranges = [{ target = 1, start = 300, end = 304 }] },
+  { semantic = "resolve inventory[category] row with a checked outer aaload (Rust get() returns ArrayIndexOutOfBounds where Java's aaload throws into the catch)", java_node_ranges = [[160, 162]], rust_node_ranges = [{ target = 1, start = 305, end = 332 }] },
+  { semantic = "index the resolved row by item with a checked inner aaload and serialize inventory[category][item] via write_int_array", java_node_ranges = [[155, 159], [163, 163]], rust_node_ranges = [{ target = 1, start = 333, end = 365 }] },
   { semantic = "the 19-row quest loop serializing s[i5] with checked aaload semantics", java_node_ranges = [[164, 182]], rust_node_ranges = [{ target = 1, start = 366, end = 407 }] },
   { semantic = "flush the serialized bytes into the slot's RMS record, status discarded", java_node_ranges = [[183, 187]], rust_node_ranges = [{ target = 1, start = 408, end = 414 }] },
 ]
