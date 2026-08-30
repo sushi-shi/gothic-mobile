@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 453
-semantic_reviewed_body_count = 453
+reviewed_body_count = 454
+semantic_reviewed_body_count = 454
 semantic_reviewed_helper_count = 1
-total_field_count = 420
-semantic_reviewed_field_count = 340
+total_field_count = 422
+semantic_reviewed_field_count = 342
 reviewed_rust_only_count = 0
 
 # The per-node crosswalk migration floor (schema-2 burn-down). A body opts into
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 427
+crosswalk_migrated_body_count = 428
 
 [policy]
 blanket_max_span = 48
@@ -2023,6 +2023,59 @@ rust = [
 [[body]]
 java_class = "GameCanvas"
 java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(II[I)V"
+java_item = "start_conversation(int,int,int[])"
+original_code_sha256 = "5a90c0d75dc5fe792d6a7bdcee050ab069983d63e8f6c6bf91bc81139da91255"
+java_ast_sha256 = "7bda93828ad60a60720124904582536139ac240924ccc307c743a1a54fba5eb6"
+classification = "adapted"
+reason = "Open (or advance to) a scrolling dialogue line, reviewed against the bytecode: the leading set_font_slot(10,-2,0); the speaker-name resolve (if conversation_name_id < 0: when the interaction mode is armed (interaction_mode_b == 1 && interaction_target_id >= 0) derive the name from the entity under the cursor - entity_descriptor(World.entities[interaction_target_id])[0]; then default a still-unset name to 0); font = fonts[2] and the packed glyph-advance byte glyph_advance = (byte)((font_metrics[2] >> 16) & 255); the word_wrap of dialogue_text(text_id) into conversation_text at the region width; set_scroll_region_bounds(9,...) + set_font_slot(9,0,-2) + set_scroll_region_pad(9, 15 + sprite_meta[1695]); the choice-height tally loop (conversation_content_height += glyph_advance * choice.length + 10 over conversation_choices); the open-state stores (conversation_choice_index=0, in_conversation=true, conversation_script_row=slot_regs, conversation_scroll_i=0, conversation_speaker=source); block the owning script row (conversation_script_row[0]=2); the trailing pad (+= 10 + sprite_meta[1695]); conversation_choice_mode=false; and the fire-press grace timer (a non-null row with the fire gate script_gate_o arms now+500, else -1). ADAPTATIONS: (1) the interaction-initiated speaker derivation (entity_descriptor(World.entities[ai])[0]) is a still-open recorded collapse in the Rust - it stands in the diverging boundary conversation_interaction_speaker_boundary() (unimplemented!), reached only with the interaction subsystem armed, which is not yet wired; the FAITHFUL Java carries the real derivation, paired one-sided against the boundary call. (2) The Rust models conversation_content_height through a call-scoped `content` local (seed 0, two accumulations) written back to the field once at the tail (the D6 local-mirror); the Java accumulates the field in place, so the Rust writeback is one-sided. (3) The Rust hoists text/width/(aj,au,r,z)/m1695 into locals the Java reads inline, and models the null-row guards as Option patterns (conversation_script_row != null -> conversation_slot.is_some()/if let Some). conversation_script_row (c.c:[I) is the int[] alias the Rust holds as conversation_slot (Option<usize>); the two new statics conversation_speaker (c.an:I) and interaction_mode_b (c.b:I) are declared into GameCanvas. The Java `if (...) { ...; return; }` early-exit renders as the Rust if/else."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 217
+rust_node_counts = [294]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "set_font_slot(10, -2, 0) — the leading font-slot latch (c.f)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 9 }] },
+  { semantic = "if (conversation_name_id < 0) — the speaker-name-unset guard", java_node_ranges = [[7, 11]], rust_node_ranges = [{ target = 0, start = 10, end = 16 }] },
+  { semantic = "the unset-name block", java_nodes = [12], rust_nodes = ["0:17"] },
+  { semantic = "if (interaction_mode_b == 1 && interaction_target_id >= 0) — the armed-interaction guard", java_node_ranges = [[13, 21]], rust_node_ranges = [{ target = 0, start = 18, end = 31 }] },
+  { semantic = "the armed-interaction block", java_nodes = [22], rust_nodes = ["0:32"] },
+  { semantic = "if (conversation_name_id < 0) — the still-unset default guard", java_node_ranges = [[45, 49]], rust_node_ranges = [{ target = 0, start = 36, end = 42 }] },
+  { semantic = "default the unset speaker name to 0: conversation_name_id = 0", java_node_ranges = [[50, 54]], rust_node_ranges = [{ target = 0, start = 43, end = 49 }] },
+  { semantic = "font = fonts[2] — the choice-column font (Rust unwraps the injected Option with expect)", java_node_ranges = [[55, 63]], rust_node_ranges = [{ target = 0, start = 50, end = 58 }] },
+  { semantic = "byte glyph_advance = (byte)((font_metrics[2] >> 16) & 255) — the packed glyph advance (Rust realizes >> as ishr, & as &, the (byte) cast as (as i8) as i32)", java_node_ranges = [[64, 77]], rust_node_ranges = [{ target = 0, start = 149, end = 167 }] },
+  { semantic = "conversation_text = word_wrap(dialogue_text(text_id), font, conversation_region_w, 0) — the Rust hoists the dialogue text and the region width into the `text`/`width` locals the Java reads inline", java_node_ranges = [[78, 89]], rust_node_ranges = [{ target = 0, start = 59, end = 87 }] },
+  { semantic = "set_scroll_region_bounds(9, conversation_region_x, conversation_region_y, conversation_region_w, conversation_region_h, 113) — the Rust hoists the four region fields into the (aj, au, r, z) tuple local", java_node_ranges = [[90, 98]], rust_node_ranges = [{ target = 0, start = 88, end = 120 }] },
+  { semantic = "set_font_slot(9, 0, -2)", java_node_ranges = [[99, 104]], rust_node_ranges = [{ target = 0, start = 121, end = 129 }] },
+  { semantic = "set_scroll_region_pad(9, 15 + sprite_meta[1695]) — the Rust hoists sprite_meta[1695] into the m1695 local (widening cast to i32) and realizes the + as wrapping_add", java_node_ranges = [[105, 113]], rust_node_ranges = [{ target = 0, start = 130, end = 148 }] },
+  { semantic = "conversation_content_height = 0 — the tally seed; the Rust seeds the call-scoped `content` local (written back to the field at the tail, D6 local-mirror)", java_node_ranges = [[114, 117]], rust_node_ranges = [{ target = 0, start = 168, end = 169 }] },
+  { semantic = "the choice-tally loop head — the Java index loop (for i=0; i<conversation_choices.size(); i++) with the choice = (String[]) conversation_choices.elementAt(i) fetch realizes as the Rust `for choice in &conversation_choices` iterator; the i counter/bound/++ and the elementAt fold into the for-each pattern", java_node_ranges = [[118, 130], [132, 142]], rust_node_ranges = [{ target = 0, start = 170, end = 175 }], shape_note = "Java classic index loop (init i=0, i<size(), i++) plus the elementAt(i) row fetch vs the Rust by-reference for-each over conversation_choices; the loop-counter machinery and the element access have no Rust node (the element binds in the for pattern)" },
+  { semantic = "the loop body block", java_nodes = [131], rust_nodes = ["0:176"] },
+  { semantic = "conversation_content_height += glyph_advance * choice.length + 10 (Rust content = content.wrapping_add(by.wrapping_mul(choice.len() as i32).wrapping_add(10)) over the `content` mirror)", java_node_ranges = [[143, 151]], rust_node_ranges = [{ target = 0, start = 177, end = 192 }] },
+  { semantic = "conversation_choice_index = 0 (az)", java_node_ranges = [[152, 155]], rust_node_ranges = [{ target = 0, start = 193, end = 198 }] },
+  { semantic = "in_conversation = true (q)", java_node_ranges = [[156, 159]], rust_node_ranges = [{ target = 0, start = 199, end = 204 }] },
+  { semantic = "conversation_script_row = slot_regs — the Java stores the int[] alias; the Rust stores its slot index (conversation_slot = slot, Option<usize>)", java_node_ranges = [[160, 163]], rust_node_ranges = [{ target = 0, start = 205, end = 211 }] },
+  { semantic = "conversation_scroll_i = 0 (i)", java_node_ranges = [[164, 167]], rust_node_ranges = [{ target = 0, start = 212, end = 217 }] },
+  { semantic = "conversation_speaker = source (an)", java_node_ranges = [[168, 171]], rust_node_ranges = [{ target = 0, start = 218, end = 224 }] },
+  { semantic = "if (conversation_script_row != null) conversation_script_row[0] = 2 — block the owning script slot; the Java null-check + row alias index renders as the Rust `if let Some(slot)` + active_scripts[slot][0] = 2", java_node_ranges = [[172, 183]], rust_node_ranges = [{ target = 0, start = 225, end = 241 }] },
+  { semantic = "conversation_content_height += 10 + sprite_meta[1695] — the trailing pad (Rust content += 10 + m1695)", java_node_ranges = [[184, 191]], rust_node_ranges = [{ target = 0, start = 242, end = 251 }], literal_note = "Java re-reads sprite_meta[1695] (index literal 1695); the Rust reuses the hoisted m1695 local, so the 1695 lives only on the pad op that declared it" },
+  { semantic = "conversation_choice_mode = false (B)", java_node_ranges = [[192, 195]], rust_node_ranges = [{ target = 0, start = 259, end = 264 }] },
+  { semantic = "if (conversation_script_row != null && script_gate_o) — the fire-press grace-timer guard; the Java null-check renders as the Rust slot.is_some()", java_node_ranges = [[196, 202]], rust_node_ranges = [{ target = 0, start = 265, end = 273 }] },
+  { semantic = "arm the grace timer: conversation_advance_after = System.currentTimeMillis() + 500; the Java `return` early-exit is the armed branch (Rust wraps the wall clock as clock.current_time_millis() and uses the if arm)", java_node_ranges = [[203, 212]], rust_node_ranges = [{ target = 0, start = 274, end = 284 }] },
+  { semantic = "no grace timer: conversation_advance_after = -1 — the Java fall-through after the early return vs the Rust else-branch", java_node_ranges = [[213, 216]], rust_node_ranges = [{ target = 0, start = 285, end = 293 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[23, 44]], reason = "The interaction-initiated speaker-name derivation: int[] descriptor = entity_descriptor(World.entities[interaction_target_id]); if (descriptor != null) conversation_name_id = descriptor[0]. This is the FAITHFUL Java the bytecode carries; the Rust collapses it to the diverging recorded boundary conversation_interaction_speaker_boundary() (unimplemented!), reached only when the interaction mode is armed (interaction_mode_b == 1 + a target) with no preset speaker name — a path the not-yet-wired interaction subsystem never drives on the script route. Paired one-sided against the Rust boundary call below." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 33, end = 35 }], reason = "conversation_interaction_speaker_boundary() — the diverging boundary that stands in for the un-ported interaction-initiated speaker derivation (the Java block above). A precise recorded collapse until the interaction subsystem lands." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 252, end = 258 }], reason = "g.canvas.conversation_content_height = content — the write-back of the call-scoped `content` accumulator to the field (the D6 local-mirror). The Java accumulates conversation_content_height in place, so this final store has no Java node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:start_conversation", ast_sha256 = "d6cb87f5407a99398d57ab45f5442f2acd6134e18107834858c94b0e0e135fb6" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
 java_method = "l"
 java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
 java_item = "paint_message_box(Graphics)"
@@ -2290,11 +2343,11 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 238
+java_count = 240
 rust_count = 193
-java_inventory_sha256 = "3d6cf550e9da6228ccbd3481ee03a2ad926280ccc41e2a45cb1168a2fd1ac9cb"
+java_inventory_sha256 = "1c4c9c4ebb05cdbbdb9a39ee0892e349212c57af49c7c3f6e93767f27e07f334"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
-reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line). The conversation_advance (c.H) recovery declares conversation_script_row (c.c:[I), the trigger-script row the open conversation runs: Java holds the row reference (int[] alias into active_scripts), the Rust holds its index (conversation_slot, Option<usize>) - a locked rename + type_override, moved out of rust_only."
+reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line). The conversation_advance (c.H) recovery declares conversation_script_row (c.c:[I), the trigger-script row the open conversation runs: Java holds the row reference (int[] alias into active_scripts), the Rust holds its index (conversation_slot, Option<usize>) - a locked rename + type_override, moved out of rust_only. The start_conversation (c.a:(II[I)V) recovery declares conversation_speaker (c.an:I, the speaker portrait sprite id) and interaction_mode_b (c.b:I, the interaction mode the setup consults), both moved out of rust_only into the exact-name pairs."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table", conversation_script_row = "conversation_slot" }
 java_unpaired = [
   "mascot_part_remap",
@@ -2361,10 +2414,8 @@ rust_only = [
   "boot_version_text",
   "camera_target_x",
   "camera_target_y",
-  "conversation_speaker",
   "image_read_buffer",
   "image_read_len",
-  "interaction_mode_b",
   "last_loaded_sprite",
   "load_task_active",
   "load_task_constructed",

@@ -154,6 +154,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.n:I} — the conversation speaker's name text id; -1 at script end. */
     public static int conversation_name_id;
 
+    /** {@code c.an:I} — {@code conversation_speaker}: the speaker portrait sprite id
+     * (opcode 50's first operand), stashed when a dialogue line opens. */
+    public static int conversation_speaker;
+
     /** {@code c.n:Z} — the world redraw flag the door-consume opcode raises. */
     public static boolean world_flag_n;
 
@@ -1587,7 +1591,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.a:(II[I)V} — {@code start_conversation}: open the scrolling dialogue. */
     public static void start_conversation(int source, int text_id, int[] slot_regs) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II[I)V");
+        set_font_slot(10, -2, 0);
+        if (conversation_name_id < 0) {
+            if (interaction_mode_b == 1 && interaction_target_id >= 0) {
+                int[] descriptor = entity_descriptor(World.entities[interaction_target_id]);
+                if (descriptor != null) {
+                    conversation_name_id = descriptor[0];
+                }
+            }
+            if (conversation_name_id < 0) {
+                conversation_name_id = 0;
+            }
+        }
+        javax.microedition.lcdui.Font font = fonts[2];
+        byte glyph_advance = (byte) ((font_metrics[2] >> 16) & 255);
+        conversation_text =
+                GameShell.word_wrap(dialogue_text(text_id), font, conversation_region_w, 0);
+        set_scroll_region_bounds(
+                9,
+                conversation_region_x,
+                conversation_region_y,
+                conversation_region_w,
+                conversation_region_h,
+                113);
+        set_font_slot(9, 0, -2);
+        set_scroll_region_pad(9, 15 + sprite_meta[1695]);
+        conversation_content_height = 0;
+        for (int i = 0; i < conversation_choices.size(); i++) {
+            String[] choice = (String[]) conversation_choices.elementAt(i);
+            conversation_content_height += glyph_advance * choice.length + 10;
+        }
+        conversation_choice_index = 0;
+        in_conversation = true;
+        conversation_script_row = slot_regs;
+        conversation_scroll_i = 0;
+        conversation_speaker = source;
+        if (conversation_script_row != null) {
+            conversation_script_row[0] = 2;
+        }
+        conversation_content_height += 10 + sprite_meta[1695];
+        conversation_choice_mode = false;
+        if (conversation_script_row != null && script_gate_o) {
+            conversation_advance_after = System.currentTimeMillis() + 500L;
+            return;
+        }
+        conversation_advance_after = -1L;
     }
 
     /**
@@ -3508,6 +3556,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
+
+    /** {@code c.b:I} — {@code interaction_mode_b}: the interaction mode the
+     * conversation setup consults ({@code == 1} plus an interaction target derives the
+     * speaker name); {@code 0} on the script path. Behavioral home (low). */
+    public static int interaction_mode_b;
 
     /** {@code c.i:Ljava/lang/String;} — {@code tooltip_text}: the interaction-prompt line (reset to "" when the probe re-arms). */
     public static String tooltip_text;
