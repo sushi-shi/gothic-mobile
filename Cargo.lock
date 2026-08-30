@@ -714,11 +714,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "gothic-canvas"
+version = "0.1.0"
+dependencies = [
+ "j2me-canvas",
+]
+
+[[package]]
 name = "gothic-content"
 version = "0.1.0"
 dependencies = [
+ "gothic-canvas",
  "gothic-formats",
- "j2me-canvas",
  "png",
  "sha2",
  "thiserror 2.0.20",
@@ -737,8 +744,8 @@ name = "gothic-game-xlat"
 version = "0.1.0"
 dependencies = [
  "gothic-formats",
+ "gothic-me",
  "j2me-jvm",
- "j2me-me",
 ]
 
 [[package]]
@@ -747,13 +754,22 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "gothic-game-xlat",
+ "gothic-me",
  "j2me-jvm",
- "j2me-me",
  "png",
  "sha2",
  "softbuffer",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "gothic-me"
+version = "0.1.0"
+dependencies = [
+ "gothic-canvas",
+ "j2me-jvm",
+ "png",
 ]
 
 [[package]]
@@ -798,19 +814,12 @@ dependencies = [
 [[package]]
 name = "j2me-canvas"
 version = "0.1.0"
+source = "git+https://github.com/sushi-shi/j2me-preservation-kit.git?rev=7aeba277a270eb58658d211bd3621b30956f6212#7aeba277a270eb58658d211bd3621b30956f6212"
 
 [[package]]
 name = "j2me-jvm"
 version = "0.1.0"
-
-[[package]]
-name = "j2me-me"
-version = "0.1.0"
-dependencies = [
- "j2me-canvas",
- "j2me-jvm",
- "png",
-]
+source = "git+https://github.com/sushi-shi/j2me-preservation-kit.git?rev=7aeba277a270eb58658d211bd3621b30956f6212#7aeba277a270eb58658d211bd3621b30956f6212"
 
 [[package]]
 name = "jni"

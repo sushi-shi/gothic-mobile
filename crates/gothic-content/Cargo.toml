@@ -18,7 +18,7 @@ gothic-formats = { path = "../gothic-formats" }
 # j2me-canvas crate (imported under the `gothic_canvas` alias so source is
 # untouched), so this production layer does NOT depend on the transliteration
 # tree (REPOSITORY_STRUCTURE.md). See docs/J2ME_CRATES.md.
-gothic_canvas = { package = "j2me-canvas", path = "../j2me-canvas" }
+gothic_canvas = { package = "gothic-canvas", path = "../j2me-canvas" }
 thiserror = { workspace = true }
 zip = { workspace = true }
 png = { workspace = true }

@@ -4,11 +4,14 @@ members = [
     "crates/gothic-formats",
     "crates/j2me-canvas",
     "crates/gothic-content",
-    "transliteration/crates/j2me-jvm",
     "transliteration/crates/j2me-me",
     "transliteration/crates/gothic-game-xlat",
     "transliteration/tools/j2me-ast-audit",
     "apps/gothic-linux",
+]
+exclude = [
+    # Retained audited snapshot; active code uses the immutable public package.
+    "transliteration/crates/j2me-jvm",
 ]
 
 [workspace.package]
@@ -20,6 +23,8 @@ repository = "https://github.com/OWNER/gothic-mobile"
 # Foundational dependencies are pinned here so one version is chosen across the
 # whole workspace (rulebook R14). Add crates with `dep = { workspace = true }`.
 [workspace.dependencies]
+j2me-canvas = { git = "https://github.com/sushi-shi/j2me-preservation-kit.git", rev = "7aeba277a270eb58658d211bd3621b30956f6212" }
+gothic_jvm = { package = "j2me-jvm", git = "https://github.com/sushi-shi/j2me-preservation-kit.git", rev = "7aeba277a270eb58658d211bd3621b30956f6212" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 thiserror = "2"

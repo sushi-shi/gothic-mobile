@@ -1,10 +1,10 @@
 [package]
-name = "j2me-canvas"
+name = "gothic-canvas"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Reusable neutral ARGB image buffer with source-over compositing for J2ME ports"
+description = "Gothic pixel-faithful canvas adapter over the shared ARGB storage"
 # Publication happens from the shared j2me home, not from this port; the metadata
 # is present so the crates.io swap is mechanical later. NOTE: this vendored copy
 # preserves Gothic's truncating source_over and panicking constructors (the frame
@@ -19,3 +19,4 @@ publish = false
 # the `transliteration/` tree (REPOSITORY_STRUCTURE.md).
 
 [dependencies]
+j2me-canvas = { workspace = true }

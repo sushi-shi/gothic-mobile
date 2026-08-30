@@ -21,11 +21,11 @@ license.workspace = true
 # The game and its device runtime (consumed as public APIs; never edited here —
 # the other lane owns gothic-game-xlat).
 gothic-game-xlat = { path = "../../transliteration/crates/gothic-game-xlat" }
-gothic_me = { package = "j2me-me", path = "../../transliteration/crates/j2me-me" }
+gothic_me = { package = "gothic-me", path = "../../transliteration/crates/j2me-me" }
 # The injectable `Clock` the game loop threads through `main_loop_tick` (a
 # `WallClock` for the window; a `VirtualClock` for the deterministic smoke). An
 # internal workspace path crate, like the two above — not an external dependency.
-gothic_jvm = { package = "j2me-jvm", path = "../../transliteration/crates/j2me-jvm" }
+gothic_jvm = { workspace = true }
 
 # Read the JAR members in-process (no `unzip` subprocess at runtime); deflate is
 # the only codec the JARs use (matches the content importer).

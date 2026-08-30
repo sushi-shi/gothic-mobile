@@ -1,5 +1,26 @@
 # Converging onto the shared `j2me-*` crates
 
+## Current immutable source (2026-08-30)
+
+The active JVM and neutral canvas foundations now come from the public
+[`j2me-preservation-kit`](https://github.com/sushi-shi/j2me-preservation-kit),
+pinned to full commit `7aeba277a270eb58658d211bd3621b30956f6212`.
+
+Nothing was discarded in that switch:
+
+- `transliteration/crates/j2me-jvm` remains as the audited historical snapshot,
+  explicitly excluded from the active workspace; `gothic_jvm` now aliases the
+  pinned public `j2me-jvm` package.
+- `crates/j2me-canvas` is now the game-specific `gothic-canvas` adapter. It uses
+  the pinned public `j2me-canvas` for image allocation/storage while retaining
+  Gothic's oracle-pinned truncating compositor and panicking constructor API.
+- `transliteration/crates/j2me-me` is now named `gothic-me`, accurately marking
+  the richer fonts/device/Nokia surface as a game adapter. Its portable JVM and
+  canvas foundations resolve through the immutable public dependencies.
+
+The older staged plan below is retained as the reasoning/history behind these
+adapter boundaries.
+
 Gothic 3: The Beginning was ported before the shared **`j2me-*`** crates existed.
 Those crates now live in the j2me home template (`j2me/_template/`), distilled
 from this port and its siblings, and are slated for publication on crates.io so
@@ -173,9 +194,9 @@ Ordered so the crates.io swap becomes mechanical. Each is a change to the
 | Stage | Crate / tool | State |
 | --- | --- | --- |
 | 1 | `j2me-ast-audit` | **Converged** — renamed, content preserved, crosswalk 429/515 green + can-fail intact. |
-| 2 | `j2me-jvm` | **Converged** — union crate (canonical + Gothic surface), consumers aliased via `package = "j2me-jvm"`, source + crosswalk hashes untouched, workspace tests green. |
-| 3 | `j2me-canvas` | **Converged (structural)** — renamed, Gothic's `source_over`/panic constructors preserved verbatim (pixels identical, first-frame + first-ingame-frame green), consumers aliased. Compositing reconciliation with the template is an upstreaming item. |
-| 4 | `j2me-me` | **Converged (structural); deep split deferred to Phase 4** — renamed, Gothic's richer game-tuned runtime preserved verbatim (byte-identical → behavior identical), consumers aliased; native smoke + render frames + frame-oracle can-fail green. The neutral-core / thin-game-layer split is Phase 4 (the template's neutral graphics has diverged from Gothic's; the split must be proven pixel-neutral under the live oracle). |
+| 2 | `j2me-jvm` | **Pinned public dependency** — consumers alias the preservation-kit package at full commit `7aeba277a270eb58658d211bd3621b30956f6212`; source + crosswalk hashes stay untouched. |
+| 3 | `gothic-canvas` | **Game adapter over pinned public storage** — Gothic's `source_over`/panic API is preserved while allocation and pixel storage come from public `j2me-canvas`. |
+| 4 | `gothic-me` | **Game adapter; deep split deferred** — Gothic's richer game-tuned runtime remains intact and now consumes the pinned public JVM/canvas foundations. |
 
 Kept-as-Gothic (upstreaming, not converged): `validate_port_method_audit.py`,
 `JavaAstAuditDump.java` content, `j2me-ast-audit` node encoding. Not applicable:

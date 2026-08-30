@@ -15,8 +15,8 @@ license.workspace = true
 # Depends on the shared j2me-jvm crate, imported under the `gothic_jvm` alias so
 # the transliteration's fully-qualified paths (which the crosswalk hashes) stay
 # byte-identical. See docs/J2ME_CRATES.md.
-gothic_jvm = { package = "j2me-jvm", path = "../j2me-jvm" }
-gothic_me = { package = "j2me-me", path = "../j2me-me" }
+gothic_jvm = { workspace = true }
+gothic_me = { package = "gothic-me", path = "../j2me-me" }
 
 [dev-dependencies]
 # The `.lng` decoder cross-check: an INDEPENDENT second implementation of the

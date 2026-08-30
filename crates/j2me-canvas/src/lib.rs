@@ -15,91 +15,67 @@ pub type Argb = u32;
 /// An `Image`: a width×height ARGB buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
-    width: i32,
-    height: i32,
-    pixels: Vec<Argb>,
-    mutable: bool,
+    inner: j2me_canvas::Image,
 }
 
 impl Image {
     /// `Image.createImage(int width, int height)` — a mutable image filled
     /// white and fully opaque, per the MIDP contract.
     pub fn create_mutable(width: i32, height: i32) -> Self {
-        assert!(
-            width > 0 && height > 0,
-            "MIDP createImage requires positive dimensions"
-        );
         Self {
-            width,
-            height,
-            pixels: vec![0xFFFF_FFFF; (width * height) as usize],
-            mutable: true,
+            inner: j2me_canvas::Image::create_mutable(width, height)
+                .expect("MIDP createImage requires positive bounded dimensions"),
         }
     }
 
     /// An immutable image from already-decoded ARGB pixels (PNG decoding lives
     /// in the resource layer, not here). Length must be `width * height`.
     pub fn from_argb(width: i32, height: i32, pixels: Vec<Argb>) -> Self {
-        assert_eq!(
-            pixels.len(),
-            (width * height) as usize,
-            "pixel count mismatch"
-        );
         Self {
-            width,
-            height,
-            pixels,
-            mutable: false,
+            inner: j2me_canvas::Image::from_argb(width, height, pixels)
+                .expect("pixel count mismatch or invalid image dimensions"),
         }
     }
 
     pub fn width(&self) -> i32 {
-        self.width
+        self.inner.width()
     }
 
     pub fn height(&self) -> i32 {
-        self.height
+        self.inner.height()
     }
 
     pub fn is_mutable(&self) -> bool {
-        self.mutable
+        self.inner.is_mutable()
     }
 
     pub fn pixels(&self) -> &[Argb] {
-        &self.pixels
+        self.inner.pixels()
     }
 
     pub fn pixels_mut(&mut self) -> &mut [Argb] {
-        &mut self.pixels
+        self.inner.pixels_mut()
     }
 
     /// Read one pixel, or `None` if out of bounds.
     pub fn get(&self, x: i32, y: i32) -> Option<Argb> {
-        if x < 0 || y < 0 || x >= self.width || y >= self.height {
-            return None;
-        }
-        Some(self.pixels[(y * self.width + x) as usize])
+        self.inner.get(x, y)
     }
 
     /// Write one pixel if in bounds (silently clipped otherwise, matching the
     /// way drawing operations clip to the image edge).
     #[inline]
     pub fn set(&mut self, x: i32, y: i32, argb: Argb) {
-        if x < 0 || y < 0 || x >= self.width || y >= self.height {
-            return;
-        }
-        self.pixels[(y * self.width + x) as usize] = argb;
+        self.inner.set(x, y, argb);
     }
 
     /// Source-over alpha composite of `src` onto the pixel at (x, y).
     /// Used by sprite blitting where the source carries per-pixel alpha.
     #[inline]
     pub fn blend(&mut self, x: i32, y: i32, src: Argb) {
-        if x < 0 || y < 0 || x >= self.width || y >= self.height {
-            return;
+        if let Some(destination) = self.inner.get(x, y) {
+            self.inner.set(x, y, source_over(src, destination));
         }
-        let idx = (y * self.width + x) as usize;
-        self.pixels[idx] = source_over(src, self.pixels[idx]);
     }
 }
 
