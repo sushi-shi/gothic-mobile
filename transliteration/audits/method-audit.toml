@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 203
+crosswalk_migrated_body_count = 204
 
 [policy]
 blanket_max_span = 48
@@ -9505,9 +9505,17 @@ java_ast_sha256 = "823183321e5be43b4a621bb47bf9d06026017c7e0c973dcc830e9cd7fffe2
 classification = "adapted"
 reason = "the lazy per-id byte cache (text_cache) + the three-way text_encoding_mode decode collapse to the eager pre-decoded language_strings table localized_text already returns - the decoded string is identical for a present slot and the missing-slot 'lol :D' sentinel is kept (a reviewed modeling fold, D28); the table-selector arithmetic is verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 207
 rust_node_counts = [50]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 206]], rust_node_ranges = [{ target = 0, start = 0, end = 49 }] }]
+operation = [
+  { semantic = "table = ((id & 0xFF0000) >> 16) - 1 (the table selector, verbatim R8; Rust ishr(n & 0xFF0000, 16).wrapping_sub(1))", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 11 }] },
+  { semantic = "an out-of-range table returns the shell's localized string directly (Java `if (table<0||table>=3) return localized_text(id)`; Rust the `else` arm of `(0..3).contains(&n2)`)", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 12, end = 20 }, { target = 0, start = 41, end = 49 }] },
+  { semantic = "the in-range path returns the same slot string, mapping the raw==null / empty-slot case to the 'lol :D' sentinel (the D28 fold: localized_text already returns the decoded slot)", java_node_ranges = [[45, 52], [205, 206]], rust_node_ranges = [{ target = 0, start = 21, end = 40 }] },
+]
+adaptation = [
+  { side = "java", reason = "the D28 modeling fold: the lazy per-id byte cache (text_cache.get(new Integer(id)) + the null `decoded` init, nodes 28-44) and the whole three-way text_encoding_mode decode switch (nodes 53-204) — mode 0 the Latin-1 `new String(raw,0,raw.length)`, mode 1 the UTF-16 char assembly (`raw.length / 2`, `(char)(((raw[i+1]&255)<<8) | (raw[i]&255))`), mode 2 the length-framed `new DataInputStream(...).readUTF()` (`raw.length >>> 8`) — have NO Rust counterpart: localized_text returns the identical pre-decoded slot string, so its DIVIDE, LEFT_SHIFT, UNSIGNED_RIGHT_SHIFT and the DataInputStream are not re-implemented", java_node_ranges = [[28, 44], [53, 204]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:dialogue_text", ast_sha256 = "05d99a6d0d3df90032f427f9622a0604f7f5a93683528f63fb4ad1b4e5d1311c" },
 ]
