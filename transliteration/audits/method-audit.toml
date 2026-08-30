@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 256
+crosswalk_migrated_body_count = 258
 
 [policy]
 blanket_max_span = 48
@@ -99,14 +99,24 @@ java_ast_sha256 = "e6011b521c2103caf51bd57e2bd82f1a061176b94e92b137a411b7c831ebc
 classification = "adapted"
 reason = "Reviewed the o(n) guard's early false, the try/catch(Exception) with the four stream-handle nulls on both arms, begin_load_buffer's possible stale/null stream (a null load stream NPEs into the catch, faithfully JavaError::NullPointer), the discarded 8-byte timestamp read, the ten read_int_array assignments in exact wire order overwriting their owners AS THEY GO (a malformed record leaves partial state, never a clamp, R10), the fresh 6x15 inventory and 19-row quest allocations before their fill loops, and both returns. Adaptation: Java's `new int[6][15][]` rows start null; the Rust owners cannot hold null, so unfilled rows are empty Vecs — observable only after a failed load, recorded in docs/CROSSWALK_FINDINGS.md (A-1)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 202
 rust_node_counts = [29, 199, 29]
 operation = [
-  { semantic = "guard on the slot store existing, run the restore under one try/catch, null all four shell stream handles on both arms, and return completed/failed", java_node_ranges = [[0, 8], [152, 201]], rust_nodes = ["1:0"], rust_node_ranges = [{ target = 0, start = 0, end = 28 }, { target = 1, start = 195, end = 198 }, { target = 2, start = 0, end = 28 }] },
-  { semantic = "begin_load_buffer then read and discard the 8-byte timestamp; a missing record leaves a null/stale stream whose readLong throws into the catch", java_node_ranges = [[13, 22]], rust_node_ranges = [{ target = 1, start = 1, end = 18 }] },
-  { semantic = "the ten int[] owners restored by read_int_array in exact wire order, each assigned to its sole owner as it is read", java_node_ranges = [[23, 82]], rust_node_ranges = [{ target = 1, start = 19, end = 128 }] },
-  { semantic = "allocate the fresh 6x15 inventory then fill every slot from the wire (with Java's hoisted int counter)", java_node_ranges = [[9, 12], [83, 124]], rust_node_ranges = [{ target = 1, start = 129, end = 165 }] },
-  { semantic = "allocate the fresh 19-row quest table then fill every row from the wire", java_node_ranges = [[125, 151]], rust_node_ranges = [{ target = 1, start = 166, end = 194 }] },
+  { semantic = "the save_slot_exists(slot) guard: Java wraps the body in if(save_slot_exists) and returns false at the tail; the Rust inverts to an early `if !save_slot_exists { return false }`", java_node_ranges = [[0, 6], [200, 201]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "run the restore as the load_game_inner closure whose Ok(())/Err maps to the return; the Java try-tail `return true` is the closure's Ok(()) success", java_node_ranges = [[7, 8], [171, 172]], rust_node_ranges = [{ target = 0, start = 13, end = 20 }, { target = 1, start = 195, end = 198 }] },
+  { semantic = "begin_load_buffer(slot) then read and discard the 8-byte timestamp; a missing record leaves a null/stale stream whose readLong throws into the catch", java_node_ranges = [[12, 21]], rust_node_ranges = [{ target = 1, start = 0, end = 18 }] },
+  { semantic = "the first four int[] owners restored by read_int_array in wire order: player_state, progress_mask_D, level_bitmask_n, level_bitmask_o", java_node_ranges = [[22, 45]], rust_node_ranges = [{ target = 1, start = 19, end = 62 }] },
+  { semantic = "the next three int[] owners: level_bitmask_k, enemies_killed_mask, level_bitmask_t", java_node_ranges = [[46, 63]], rust_node_ranges = [{ target = 1, start = 63, end = 95 }] },
+  { semantic = "the last three int[] owners: level_bitmask_m, level_bitmask_j, level_bitmask_p", java_node_ranges = [[64, 81]], rust_node_ranges = [{ target = 1, start = 96, end = 128 }] },
+  { semantic = "allocate the fresh 6x15 inventory (Java new int[6][15][] rows start null; the Rust owners hold empty Vecs, A-1) then fill every slot from the wire", java_node_ranges = [[82, 123]], rust_node_ranges = [{ target = 1, start = 129, end = 165 }], literal_note = "the inventory 6x15 dims live inside the Rust vec![vec![Vec::new();15];6] MACRO node, so Java's alloc literals 6 and 15 have no paired Rust LITERAL (the loop bounds 6/15 do pair the Rust 6usize/15usize)." },
+  { semantic = "allocate the fresh 19-row quest_table (rows start null in Java, empty Vecs in Rust A-1) then fill every row from the wire", java_node_ranges = [[124, 150]], rust_node_ranges = [{ target = 1, start = 166, end = 194 }], literal_note = "the quest_table 19 dim lives inside the Rust vec![Vec::new();19] MACRO node, so Java's alloc literal 19 has no paired Rust LITERAL (the loop bound 19 does pair the Rust 19usize)." },
+  { semantic = "clear all four serialization handles after the restore: Java nulls save_buffer/save_out/load_buffer/load_in on the try-tail; the Rust runs one unconditional clear_serialization_streams(g)", java_node_ranges = [[151, 170]], rust_node_ranges = [{ target = 0, start = 21, end = 25 }, { target = 2, start = 0, end = 28 }] },
+  { semantic = "the catch(Exception) arm returns false; the Rust maps it via result.is_ok() (the one unconditional clear above already covered the catch's handle nulls)", java_node_ranges = [[173, 177], [198, 199]], rust_node_ranges = [{ target = 0, start = 26, end = 28 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[9, 11]], reason = "the `int category;` C-style loop-counter declaration — the Rust for-range loops (i3/i4/i5) declare their own binders, so the shared Java counter decl has no Rust node." },
+  { side = "java", java_node_ranges = [[178, 197]], reason = "the catch arm's second copy of the four-handle nulls (save_buffer/save_out/load_buffer/load_in = null) — the Rust runs clear_serialization_streams once unconditionally, covering both the try-tail and catch null-groups (A-2/A-3), so this redundant second copy has no Rust node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/campaign_save.rs", item = "fn:load_game", ast_sha256 = "2dbafe2baae61bacd378cf1b1a38aed7f63a435b256396be968703351ac804b6" },
@@ -844,7 +854,23 @@ reason = "Reviewed the once-only array allocation (players/channels/state/resume
 semantic_status = "crosswalked"
 java_node_count = 214
 rust_node_counts = [262, 16]
-operation = [{ semantic = "build the bank, allocate the channel arrays once, clear every channel, preload the flagged players, start the ticker on demand, mark audio ready", java_node_ranges = [[0, 213]], rust_node_ranges = [{ target = 0, start = 0, end = 261 }, { target = 1, start = 0, end = 15 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "build_sound_bank(); sound_channel_count = sound_bank.length (the Rust mirrors the count into the local u used by every alloc/loop; A-4 CSE)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] },
+  { semantic = "if sound_players == null: allocate the five channel arrays sized by the channel count (Rust models the null test as is_empty and each array as a vec! MACRO)", java_node_ranges = [[9, 45]], rust_node_ranges = [{ target = 0, start = 23, end = 64 }], literal_note = "the int[scc][4] second dimension 4 and every 0/None fill live inside the Rust vec! MACRO token streams (vec![vec![0i32;4];u] etc.), so Java's width literal 4 has no paired Rust LITERAL node." },
+  { semantic = "the clear-loop header for(i=0;i<scc;++i) lowered to a Rust range for i2 in 0..u (the i<scc bound and ++i step have no Rust node)", java_node_ranges = [[46, 57]], rust_node_ranges = [{ target = 0, start = 65, end = 72 }] },
+  { semantic = "clear channel columns: sound_channels[i][0]=-1, [i][1]=-1, [i][2]=-1", java_node_ranges = [[58, 81]], rust_node_ranges = [{ target = 0, start = 73, end = 108 }] },
+  { semantic = "clear sound_channel_state[i]=-1, sound_resume_id[i]=-1, sound_expiry_ms[i]=-1L, sound_players[i]=null", java_node_ranges = [[82, 105]], rust_node_ranges = [{ target = 0, start = 109, end = 148 }] },
+  { semantic = "wants_ticker = 0 (Rust bool z2 = false); the preload-loop header for(i=0;i<scc;++i) lowered to for i3 in 0..u", java_node_ranges = [[110, 125]], rust_node_ranges = [{ target = 0, start = 149, end = 156 }], literal_note = "wants_ticker is an int 0/1 modeled as the Rust bool z2 (false/true), so Java's int-0 initializer has no Rust int LITERAL (it is the bool false)." },
+  { semantic = "flags = sound_bank[i][4] (via the checked bank() accessor, target 1); async = ((flags>>2)&1)==1 bound to z3", java_node_ranges = [[126, 144]], rust_node_ranges = [{ target = 0, start = 157, end = 177 }, { target = 1, start = 0, end = 15 }] },
+  { semantic = "if (preload && sound_players[i]==null) allocate_audio_player(i) — the Rust inlines preload = ((flags>>0)&1)==1 into the if condition", java_node_ranges = [[145, 169]], rust_node_ranges = [{ target = 0, start = 178, end = 208 }] },
+  { semantic = "if (async || in_game) wants_ticker = 1; LevelLoadTask.PROGRESS_PERCENT = 25*i/scc + 75 (idiv)", java_node_ranges = [[170, 190]], rust_node_ranges = [{ target = 0, start = 209, end = 239 }], literal_note = "wants_ticker = 1 is the Rust bool z2 = true, so the Java int-1 has no Rust int LITERAL; the 25*i/scc DIVIDE is java_div (idiv) and its expect() reason is a Rust-only string, not an int constant." },
+  { semantic = "if (wants_ticker != 0 && ticker_thread == null) { new BackgroundTicker().start() } — the Rust tests the bool z2 and models the ticker as the ticker_thread_started flag (D6 thread collapse)", java_node_ranges = [[191, 209]], rust_node_ranges = [{ target = 0, start = 240, end = 255 }], literal_note = "wants_ticker != 0 becomes the Rust bool test z2, so the Java int-0 comparand has no Rust node; the Thread construction+start is the D6 thread collapse (ticker_thread_started = true)." },
+  { semantic = "audio_ready = true", java_node_ranges = [[210, 213]], rust_node_ranges = [{ target = 0, start = 256, end = 261 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[106, 109]], reason = "System.gc() — the D7 explicit garbage-collect hint erases against the Rust ownership model (no manual GC); no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:init_audio", ast_sha256 = "1949805aadac6ef3221d8215cd9562dc98882d79173b1e10e5dbd0fe5c80c5f4" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:bank", ast_sha256 = "d556b881667d04687874b5198ca9e223b6123934e3e88e1611e1d49244eb3599" },
