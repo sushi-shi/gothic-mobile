@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 366
+crosswalk_migrated_body_count = 368
 
 [policy]
 blanket_max_span = 48
@@ -9613,9 +9613,25 @@ java_ast_sha256 = "e4687683cd4a9d6d884903f30fb69e68d4fd30b18a48c1412b12c43ebe906
 classification = "adapted"
 reason = "the wandering 1-3 wide value-4 river band, crosswalked whole: the orientation-swapped dims, the 1+e(3) width and quarter-window start, the west/north entry stamp, the mid-row crossing stamp, the per-row band write + the two drift/spread draws (the window clamps), and the east/south end stamp."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 253
 rust_node_counts = [340]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 252]], rust_node_ranges = [{ target = 0, start = 0, end = 339 }] }]
+operation = [
+  { semantic = "the method block and the along/across river dimensions (Rust binds (length, length2) via an if/else tuple; Java two ternaries)", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] },
+  { semantic = "width = 1 + random_below(3)", java_node_ranges = [[23, 31]], rust_node_ranges = [{ target = 0, start = 42, end = 50 }] },
+  { semantic = "track = random_below(length>>1) + (length>>2)", java_node_ranges = [[32, 45]], rust_node_ranges = [{ target = 0, start = 51, end = 69 }] },
+  { semantic = "seed the river's entry edge coordinate (vertical: west x=1,y=track; else north x=track,y=1)", java_node_ranges = [[46, 66]], rust_node_ranges = [{ target = 0, start = 70, end = 101 }] },
+  { semantic = "the river loop along its length (0..length2)", java_node_ranges = [[67, 78]], rust_node_ranges = [{ target = 0, start = 102, end = 107 }] },
+  { semantic = "midpoint crossing marker (vertical: cross x=i,y=track; else x=track,y=i)", java_node_ranges = [[79, 108]], rust_node_ranges = [{ target = 0, start = 108, end = 152 }] },
+  { semantic = "vertical: carve the width band across rows track-1+j at column i to tile 4", java_node_ranges = [[109, 136]], rust_node_ranges = [{ target = 0, start = 153, end = 184 }] },
+  { semantic = "horizontal: carve the width band across columns track-1+j at row i to tile 4", java_node_ranges = [[137, 161]], rust_node_ranges = [{ target = 0, start = 185, end = 214 }] },
+  { semantic = "drift = 1 - random_below(3)", java_node_ranges = [[162, 170]], rust_node_ranges = [{ target = 0, start = 215, end = 223 }] },
+  { semantic = "keep track within the middle band [length>>2, length - length>>2): track += drift", java_node_ranges = [[171, 196]], rust_node_ranges = [{ target = 0, start = 224, end = 258 }] },
+  { semantic = "spread = 1 - random_below(3)", java_node_ranges = [[197, 205]], rust_node_ranges = [{ target = 0, start = 259, end = 267 }] },
+  { semantic = "keep the width in [1,3]: width += spread", java_node_ranges = [[206, 223]], rust_node_ranges = [{ target = 0, start = 268, end = 289 }] },
+  { semantic = "vertical: east exit edge x = gen_cells[0].length - 2, y = track", java_node_ranges = [[224, 240]], rust_node_ranges = [{ target = 0, start = 290, end = 316 }] },
+  { semantic = "horizontal: south exit edge x = track, y = gen_cells.length - 2", java_node_ranges = [[241, 252]], rust_node_ranges = [{ target = 0, start = 317, end = 339 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:carve_river", ast_sha256 = "dee64607b47ada539383e874502863f5ed36e551821d422baef0acfd9c8a6aa9" },
 ]
@@ -9631,9 +9647,25 @@ java_ast_sha256 = "d0f8e18aba3b8883215076c7e77bea149db11af77f91d089bfa1d8e829b24
 classification = "adapted"
 reason = "the wandering 3-4 wide double-edged value-12 road, crosswalked whole: the held track lags the drifting track by the (i&1)/(i&2) cadence; the two edge dots re-stamp the held row; the drift/spread windows are 3..4."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 267
 rust_node_counts = [353]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 266]], rust_node_ranges = [{ target = 0, start = 0, end = 352 }] }]
+operation = [
+  { semantic = "the method block and the along/across road dimensions (Rust (length, length2) if/else tuple; Java ternaries)", java_node_ranges = [[0, 22]], rust_node_ranges = [{ target = 0, start = 0, end = 41 }] },
+  { semantic = "width = 3", java_node_ranges = [[23, 26]], rust_node_ranges = [{ target = 0, start = 42, end = 43 }] },
+  { semantic = "start = random_below(length>>1) + (length>>2)", java_node_ranges = [[27, 40]], rust_node_ranges = [{ target = 0, start = 44, end = 62 }] },
+  { semantic = "track = start; held = start", java_node_ranges = [[41, 48]], rust_node_ranges = [{ target = 0, start = 63, end = 68 }] },
+  { semantic = "seed the road's entry edge (vertical: west x=1,y=track; else north x=track,y=1)", java_node_ranges = [[49, 69]], rust_node_ranges = [{ target = 0, start = 69, end = 100 }] },
+  { semantic = "the road loop along its length (0..length2)", java_node_ranges = [[70, 81]], rust_node_ranges = [{ target = 0, start = 101, end = 106 }] },
+  { semantic = "vertical: the width band across rows track-1+j at column i, tile 12", java_node_ranges = [[82, 109]], rust_node_ranges = [{ target = 0, start = 107, end = 138 }] },
+  { semantic = "vertical: the two held-edge rails at rows held-1 and held-1+width-1, tile 12", java_node_ranges = [[110, 133]], rust_node_ranges = [{ target = 0, start = 139, end = 181 }] },
+  { semantic = "horizontal: the width band across columns track-1+j at row i, tile 12", java_node_ranges = [[134, 158]], rust_node_ranges = [{ target = 0, start = 182, end = 211 }] },
+  { semantic = "horizontal: the two held-edge rails at columns held-1 and held-1+width-1, tile 12", java_node_ranges = [[159, 182]], rust_node_ranges = [{ target = 0, start = 212, end = 254 }] },
+  { semantic = "even rows (i&1==0): latch held to track", java_node_ranges = [[183, 195]], rust_node_ranges = [{ target = 0, start = 255, end = 268 }] },
+  { semantic = "every fourth row (i&2==0): drift = 1 - random_below(3)", java_node_ranges = [[196, 213]], rust_node_ranges = [{ target = 0, start = 269, end = 286 }] },
+  { semantic = "nudge track by drift if within the middle band [length>>2, length - length>>2)", java_node_ranges = [[214, 239]], rust_node_ranges = [{ target = 0, start = 287, end = 321 }] },
+  { semantic = "spread the road width by drift, keeping it in [3,4]", java_node_ranges = [[240, 266]], rust_node_ranges = [{ target = 0, start = 322, end = 352 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:carve_road", ast_sha256 = "6304986cb809bb1f7c01561d7cf7968126efc1a2d40f8b63c0dfdbcdae45d0fa" },
 ]
