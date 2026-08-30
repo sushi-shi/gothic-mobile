@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 233
+crosswalk_migrated_body_count = 234
 
 [policy]
 blanket_max_span = 48
@@ -8516,9 +8516,21 @@ reason = "the identity walk over a.d rows becomes EntityRef equality through the
 semantic_status = "crosswalked"
 java_node_count = 135
 rust_node_counts = [224, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 134]], rust_node_ranges = [{ target = 0, start = 0, end = 223 }] }]
-adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+crosswalk = "per-node"
+operation = [
+  { semantic = "tx = (short)(col 0 & 0xFFFF) — tile x; Rust hoists pos = col0 and binds s2", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "ty = (short)((col 0 & 0xFFFF0000) >> 16) — tile y", java_node_ranges = [[12, 25]], rust_node_ranges = [{ target = 0, start = 21, end = 34 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1, 0xFFFF0000); the signed >>16 is realized as Rust `>>`, and Rust reads the hoisted `pos` local (so the second col-0 index literal is absent here)." },
+  { semantic = "clear the link bit (col 3 &= -3)", java_node_ranges = [[26, 31]], rust_node_ranges = [{ target = 0, start = 35, end = 46 }] },
+  { semantic = "prev = -1 (the predecessor cursor)", java_node_ranges = [[32, 35]], rust_node_ranges = [{ target = 0, start = 47, end = 49 }] },
+  { semantic = "cursor = the cell's chain head", java_node_ranges = [[36, 43]], rust_node_ranges = [{ target = 0, start = 50, end = 64 }] },
+  { semantic = "walk the chain until this entity is found (cursor != -1 && entities[cursor] != this)", java_node_ranges = [[44, 54]], rust_node_ranges = [{ target = 0, start = 65, end = 83 }] },
+  { semantic = "advance the cursor: prev = cursor; cursor = (short)(entities[cursor] col1 low)", java_node_ranges = [[55, 72]], rust_node_ranges = [{ target = 0, start = 84, end = 115 }] },
+  { semantic = "next = (short)(this entity's col 1 low half) — its successor link", java_node_ranges = [[73, 83]], rust_node_ranges = [{ target = 0, start = 116, end = 132 }] },
+  { semantic = "if a predecessor was found (prev != -1)", java_node_ranges = [[84, 88]], rust_node_ranges = [{ target = 0, start = 133, end = 138 }] },
+  { semantic = "splice out: the predecessor's col-1 low half becomes `next`, keeping its high half", java_node_ranges = [[89, 107]], rust_node_ranges = [{ target = 0, start = 139, end = 173 }], literal_note = "the high-word mask -65536 is the MASK_HI const (paired in the ty op); Rust splits Java's single `x & 0xFFFF0000 | next&0xFFFF` into `r[1] &= MASK_HI; r[1] |= s4 & 0xFFFF`, reusing the resolved `r`." },
+  { semantic = "else the cell head becomes `next`", java_node_ranges = [[108, 116]], rust_node_ranges = [{ target = 0, start = 174, end = 192 }] },
+  { semantic = "clear this entity's own next-link (col 1 low = 0xFFFF)", java_node_ranges = [[117, 128]], rust_node_ranges = [{ target = 0, start = 193, end = 215 }], literal_note = "the high-word mask -65536 is the MASK_HI const (paired in the ty op); Rust splits Java's `x & 0xFFFF0000 | 0xFFFF` into `r[1] &= MASK_HI; r[1] |= 65535`." },
+  { semantic = "unstamp the occupancy grid", java_node_ranges = [[129, 134]], rust_node_ranges = [{ target = 0, start = 216, end = 223 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:unlink_entity", ast_sha256 = "c6654ffe1dbd6ed69d1d40ab35c86fde93989b189295b4b33a044c0a09aa0b0b" },
