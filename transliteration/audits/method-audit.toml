@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 212
+crosswalk_migrated_body_count = 214
 
 [policy]
 blanket_max_span = 48
@@ -4108,8 +4108,15 @@ reason = "The A* node-state write (S[+1] high short), crosswalked against the by
 semantic_status = "crosswalked"
 java_node_count = 86
 rust_node_counts = [81, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the guard + the state store (MASK_HI bound)", java_node_ranges = [[0, 85]], rust_node_ranges = [{ target = 0, start = 0, end = 80 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "bounds-check (col,row) against 2x the grid dims, returning if outside (dims hoisted into dim0/dim1)", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 38 }] },
+  { semantic = "compute the spatial-node base index b1 for (row,col)", java_node_ranges = [[26, 42]], rust_node_ranges = [{ target = 0, start = 39, end = 50 }], literal_note = "s_node_base(row, col, dim0) realizes `y*tile_grid_width*2*3 + x*3`; the node-stride constants 2/3/3 live inside the helper, while the trailing +1 matches on both sides." },
+  { semantic = "clear the low 16 bits of tile_render[b1]", java_node_ranges = [[43, 52]], rust_node_ranges = [{ target = 0, start = 51, end = 59 }] },
+  { semantic = "OR the node state into the high 16 bits of tile_render[b1]", java_node_ranges = [[70, 85]], rust_node_ranges = [{ target = 0, start = 60, end = 80 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1); the <<16 shift and shift amount 16 match on both sides." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[53, 69]], reason = "the C-style c2 index is recomputed identically to c1; Rust reuses the single b1 local (CSE), so the second base computation has no Rust node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:mark_node", ast_sha256 = "40a8fa497721f3903f69220c4dc53ca916e687c7a60599760320b638f4b3c907" },
@@ -6079,7 +6086,17 @@ reason = "The top-of-screen target-plate geometry (batch 6): x = width >> 3, wid
 semantic_status = "crosswalked"
 java_node_count = 67
 rust_node_counts = [97]
-operation = [{ semantic = "the geometry, the region/font arm, and the extent stores", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 96 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "x = screen_width >> 3 (plate left inset)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "w = screen_width - (x << 1) (plate width)", java_node_ranges = [[7, 15]], rust_node_ranges = [{ target = 0, start = 10, end = 20 }] },
+  { semantic = "h = ((font_metrics[2] >> 16) & 255) as byte + 4 (row height)", java_node_ranges = [[16, 30]], rust_node_ranges = [{ target = 0, start = 21, end = 40 }] },
+  { semantic = "set the scroll region bounds for the target plate", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 41, end = 58 }] },
+  { semantic = "latch the plate marker font slot", java_node_ranges = [[44, 49]], rust_node_ranges = [{ target = 0, start = 59, end = 67 }] },
+  { semantic = "store target_plate_x = x", java_node_ranges = [[50, 53]], rust_node_ranges = [{ target = 0, start = 68, end = 74 }] },
+  { semantic = "store target_plate_w = screen_width - (x << 1)", java_node_ranges = [[54, 62]], rust_node_ranges = [{ target = 0, start = 75, end = 89 }] },
+  { semantic = "store target_plate_h = h", java_node_ranges = [[63, 66]], rust_node_ranges = [{ target = 0, start = 90, end = 96 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_target_plate_layout", ast_sha256 = "bc5550de3644f222bea6ad1c45c3aea44445821175e12316bcf6990f5d0101fb" },
 ]
