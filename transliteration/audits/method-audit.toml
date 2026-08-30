@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 329
+crosswalk_migrated_body_count = 330
 
 [policy]
 blanket_max_span = 48
@@ -4708,15 +4708,48 @@ java_ast_sha256 = "94b72430aa23fec9211ae21eba06a0da70a32ac6d3257d6e9b1e3fa3b06db
 classification = "adapted"
 reason = "The target-acquisition scan, crosswalked against the bytecode: the aggro radius is the INT product def[11]*4096 widened to long and squared long; the player arm runs for a non-counted, non-fleeing creature; with scan_pack the pack sweep targets hostile/pack-flagged (def13 & 8) creatures of another faction (can_target-gated, first hit breaks), else a counted-or-fleeing creature sweeps the non-counted ones; the winner's combat tile lands in col22 and its id in col20 low (0xFFFF none, clearing the flee-settle 0x200 on a hit / the 0x8000 flag on a miss); a CHANGED link (vs col20 high) rearms col29 from the worn col-14 item's weapon_range over placement_category_0 (the batch-5 retirement of the increment-16 boundary - c.i and c.k are both modeled) and resets the col26 anim timer. The Java dist_scratch_v/y global writes pair against the Rust's local position arrays (the recorded D6 scratch-vector thread collapse); the Rust hoists range_sq once where Java multiplies at each compare."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 578
 rust_node_counts = [731]
 operation = [
-  { semantic = "the locals: the def row, the widened aggro radius, the none link, the self scratch position (D6: globals in Java, locals in Rust)", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] },
-  { semantic = "the player scan (not fleeing, not counted; alive + in radius -> col22/found)", java_node_ranges = [[44, 124]], rust_node_ranges = [{ target = 0, start = 74, end = 182 }] },
-  { semantic = "the pack sweep (scan_pack && not fleeing): skip self / non-hostile-non-flag8 / same-faction, first can_target hit breaks", java_node_ranges = [[125, 284]], rust_node_ranges = [{ target = 0, start = 183, end = 397 }] },
-  { semantic = "the counted/fleeing sweep over non-counted creatures", java_node_ranges = [[285, 395]], rust_node_ranges = [{ target = 0, start = 398, end = 546 }] },
-  { semantic = "the link store (found: clear 0x200, col20 low = id) / clear (col20 low = 0xFFFF, clear 0x8000)", java_node_ranges = [[396, 508]], rust_node_ranges = [{ target = 0, start = 547, end = 629 }] },
-  { semantic = "the changed-link rearm: col29 = weapon_range(placement_category_0[col14]) when worn, col26 = 0x150000, clear 0x8000", java_node_ranges = [[509, 577]], rust_node_ranges = [{ target = 0, start = 630, end = 730 }] },
+  { semantic = "method body; cache the creature's def (Java `int[] def` alias / Rust `def_id` index into npc_defs)", java_node_ranges = [[0, 11]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "range = def[11] * 4096 — the aggro radius as an int product widened to i64", java_node_ranges = [[12, 19]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }] },
+  { semantic = "found = (short) -1 — the acquired-target id, none", java_node_ranges = [[20, 23]], rust_node_ranges = [{ target = 0, start = 70, end = 73 }] },
+  { semantic = "self position: dist_scratch_v[0]=col4, [1]=col5 (Java scratch global) -> self_v = [col4, col5] (Rust local)", java_node_ranges = [[24, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 52 }], literal_note = "the Rust `self_v = [.., ..]` array literal drops the explicit `[0]`/`[1]` destination-index literals the Java writes element-by-element into the dist_scratch_v scratch global (D6)" },
+  { semantic = "player arm gate: (col13 & 0x80)==0 && !entity_def_type_is_hostile(index)", java_node_ranges = [[44, 60]], rust_node_ranges = [{ target = 0, start = 74, end = 97 }] },
+  { semantic = "player position: dist_scratch_y[0]=player[4], [1]=player[5] -> py = [player[4], player[5]]", java_node_ranges = [[61, 77]], rust_node_ranges = [{ target = 0, start = 98, end = 112 }], literal_note = "the Rust `py = [.., ..]` array literal drops the explicit `[0]`/`[1]` destination indices (D6 scratch-global -> local)" },
+  { semantic = "player in-range + alive: dist_sq(self,player) <= range*range && (short)(player[12] & 0xFFFF) > 0 (Rust inlines dist_sq and reads the hoisted range_sq)", java_node_ranges = [[78, 102]], rust_node_ranges = [{ target = 0, start = 113, end = 141 }] },
+  { semantic = "player hit: col22 = entity_combat_tile(player); found = (short)(player[2] & 0xFFFF)", java_node_ranges = [[103, 124]], rust_node_ranges = [{ target = 0, start = 142, end = 182 }] },
+  { semantic = "pack sweep gate: scan_pack && (col13 & 0x80)==0", java_node_ranges = [[125, 138]], rust_node_ranges = [{ target = 0, start = 183, end = 200 }] },
+  { semantic = "pack sweep loop over npc_entities (Java for i<length; Rust for i3 in 0..len)", java_node_ranges = [[139, 152]], rust_node_ranges = [{ target = 0, start = 201, end = 210 }] },
+  { semantic = "pack sweep skip self: i==index -> continue (Rust `if i3==i2 { continue }`)", java_node_ranges = [[153, 159], [213, 214]], rust_node_ranges = [{ target = 0, start = 211, end = 218 }] },
+  { semantic = "pack sweep filter term 1: NOT((def flag 8 clear) && !hostile(i)) -> Rust `hostile_or_flag8`, hoisting the per-row def index `d3` (De Morgan)", java_node_ranges = [[160, 178]], rust_node_ranges = [{ target = 0, start = 219, end = 253 }] },
+  { semantic = "pack sweep filter term 2: same-faction test -> Rust `other_faction` (faction differs)", java_node_ranges = [[179, 202]], rust_node_ranges = [{ target = 0, start = 254, end = 273 }], literal_note = "the per-row faction re-reads `npc_entities[i][11]` (index 11) that Rust folds into the hoisted `d3`; and the RHS `(short)(def[1] & 0xFFFF)` (index 1, mask 0xFFFF) is the hoisted `self_faction` adaptation, so those literals live there, not in this negated term" },
+  { semantic = "pack sweep filter term 3: (col13 & 0x80)==0 -> Rust `has_combat` (flag set); combine into the positive proceed gate `hostile_or_flag8 && (other_faction || has_combat)`", java_node_ranges = [[203, 212]], rust_node_ranges = [{ target = 0, start = 274, end = 298 }] },
+  { semantic = "pack sweep other position: dist_scratch_y[0]=npc[i][4], [1]=npc[i][5] -> ty = [..]", java_node_ranges = [[215, 234]], rust_node_ranges = [{ target = 0, start = 299, end = 319 }], literal_note = "the Rust `ty = [.., ..]` array literal drops the `[0]`/`[1]` destination indices (D6 scratch-global -> local)" },
+  { semantic = "pack sweep in-range + targetable: !(d > range*range || !can_target(index, npc[i])) -> Rust `d <= range_sq && can_target(..)`", java_node_ranges = [[235, 258]], rust_node_ranges = [{ target = 0, start = 320, end = 349 }] },
+  { semantic = "pack sweep hit: col22 = entity_combat_tile(npc[i]); found = (short)(npc[i][2] & 0xFFFF); break", java_node_ranges = [[259, 284]], rust_node_ranges = [{ target = 0, start = 350, end = 397 }] },
+  { semantic = "counted/fleeing arm gate: entity_def_type_is_hostile(index) || (col13 & 0x80)!=0", java_node_ranges = [[285, 300]], rust_node_ranges = [{ target = 0, start = 398, end = 420 }] },
+  { semantic = "counted sweep loop over npc_entities", java_node_ranges = [[301, 314]], rust_node_ranges = [{ target = 0, start = 421, end = 430 }] },
+  { semantic = "counted sweep skip: i==index || hostile(i) -> Rust `if i4==i2 { continue }` then `if !hostile(i4) { body }`", java_node_ranges = [[315, 325]], rust_node_ranges = [{ target = 0, start = 431, end = 447 }] },
+  { semantic = "counted sweep other position: dist_scratch_y[0]=npc[i][4], [1]=npc[i][5] -> ty = [..]", java_node_ranges = [[326, 345]], rust_node_ranges = [{ target = 0, start = 448, end = 468 }], literal_note = "the Rust `ty = [.., ..]` array literal drops the `[0]`/`[1]` destination indices (D6 scratch-global -> local)" },
+  { semantic = "counted sweep in-range + targetable: !(d > range*range || !can_target) -> `d <= range_sq && can_target`", java_node_ranges = [[346, 369]], rust_node_ranges = [{ target = 0, start = 469, end = 498 }] },
+  { semantic = "counted sweep hit: col22 = entity_combat_tile(npc[i]); found = (short)(npc[i][2] & 0xFFFF); break", java_node_ranges = [[370, 395]], rust_node_ranges = [{ target = 0, start = 499, end = 546 }] },
+  { semantic = "if (found >= 0) store the link, else clear it", java_node_ranges = [[396, 401]], rust_node_ranges = [{ target = 0, start = 547, end = 552 }] },
+  { semantic = "hit: clear the flee-settle flag col13 & 0xFFFFFDFF (0x200)", java_node_ranges = [[402, 418]], rust_node_ranges = [{ target = 0, start = 553, end = 564 }], literal_note = "A-4 read-modify-write: Java `unsettle[13] = unsettle[13] & -513` names index 13 twice through the alias; Rust `col13 &= -513` carries it once (0xFFFFFDFF == -513)" },
+  { semantic = "hit: col20 = (col20 & 0xFFFF0000) | ((short)found & 0xFFFF) — stamp the target id into col-20 low", java_node_ranges = [[419, 456]], rust_node_ranges = [{ target = 0, start = 565, end = 591 }], literal_note = "A-4: the Java link/link2 aliases read col 20 twice per masked assign; the Rust `&=`/`|=` carry the index once (-65536 == 0xFFFF0000)" },
+  { semantic = "miss: col20 &= 0xFFFF0000 — clear the target-id low half", java_node_ranges = [[457, 474]], rust_node_ranges = [{ target = 0, start = 592, end = 606 }], literal_note = "A-4: Java `none[20] = none[20] & -65536` names index 20 twice; Rust `&=` once (-65536 == 0xFFFF0000)" },
+  { semantic = "miss: col20 |= 0xFFFF — sentinel 'no target'", java_node_ranges = [[475, 491]], rust_node_ranges = [{ target = 0, start = 607, end = 617 }], literal_note = "A-4: Java `none2[20] = none2[20] | 0xFFFF` names index 20 twice; Rust `|=` once" },
+  { semantic = "miss: clear col13 & 0xFFFF7FFF (0x8000)", java_node_ranges = [[492, 508]], rust_node_ranges = [{ target = 0, start = 618, end = 629 }], literal_note = "A-4: Java `unflag[13] = unflag[13] & -32769` names index 13 twice; Rust `&=` once (0xFFFF7FFF == -32769)" },
+  { semantic = "link changed? found != (short)((col20 & 0xFFFF0000) >> 16) — arithmetic (signed) >> 16 of the high half (Rust hoists prev_link)", java_node_ranges = [[509, 525]], rust_node_ranges = [{ target = 0, start = 630, end = 658 }] },
+  { semantic = "changed: slot = col14 (the worn main-hand item)", java_node_ranges = [[526, 534]], rust_node_ranges = [{ target = 0, start = 659, end = 669 }] },
+  { semantic = "changed: if (slot >= 0) col29 = weapon_range(placement_category_0[slot]) — rearm the attack range", java_node_ranges = [[535, 552]], rust_node_ranges = [{ target = 0, start = 670, end = 707 }] },
+  { semantic = "changed: col26 = 0x150000 — reset the attack anim/cooldown timer", java_node_ranges = [[553, 560]], rust_node_ranges = [{ target = 0, start = 708, end = 718 }] },
+  { semantic = "changed: clear col13 & 0xFFFF7FFF (0x8000)", java_node_ranges = [[561, 577]], rust_node_ranges = [{ target = 0, start = 719, end = 730 }], literal_note = "A-4: Java `rearm[13] = rearm[13] & -32769` names index 13 twice; Rust `&=` once (0xFFFF7FFF == -32769)" },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 27, end = 32 }], reason = "`range_sq = range.wrapping_mul(range)` hoisted once; the decompiled Java recomputes the `range * range` product inline at each of the three in-range compares (its MULTIPLY nodes are paired to this `range_sq` reference inside each compare's op)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 53, end = 69 }], reason = "`self_faction = (npc_defs[def_id][1] & 0xFFFF) as i16 as i32` hoisted once; the Java recomputes `(short)(def[1] & 0xFFFF)` inline in the pack-sweep same-faction term (index 1 and mask 0xFFFF live here, referenced there)." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:acquire_target", ast_sha256 = "451166ccdaab563aa356cd2d48a58752ac34dd30af494ab1551638a819081dc0" },
