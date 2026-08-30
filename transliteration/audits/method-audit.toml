@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 424
+crosswalk_migrated_body_count = 425
 
 [policy]
 blanket_max_span = 48
@@ -1912,9 +1912,25 @@ java_ast_sha256 = "8da157ceb6a6ec560b959a8803c7055f692f91b0aee857e0ab79e94fa7a1b
 classification = "adapted"
 reason = "Reviewed the clip, the frame + header calls, the plain-body arm, and the spinner branch's exact span math: indexOf of the marker, lastIndexOf('@') with the marker+1 fallback, the substring splice around span_end+1, the price imul, the in-place mutate -> draw -> reverse-order restore. The Rust substitutes into a transient copy and leaves the owner untouched — byte-identical output, the draw reads only the copy (a documented representation adaptation); the shared span splice is the extracted fn:substitute_spinner_placeholder whose expect()s assert what Java's just-scanned indexes guarantee."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 201
 rust_node_counts = [167, 40]
-operation = [{ semantic = "full-screen clip, the dialog frame, the header line, then the body — with the spinner branch substituting the @1 price and @x count spans before drawing and restoring the rows in reverse", java_node_ranges = [[0, 200]], rust_node_ranges = [{ target = 0, start = 0, end = 166 }, { target = 1, start = 0, end = 39 }] }]
+operation = [
+  { semantic = "full-screen clip: setClip(0, 0, screen_width, screen_height)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 8 }] },
+  { semantic = "paint_dialog_frame(graphics)", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 9, end = 14 }] },
+  { semantic = "draw the header line: draw_text_line(message_box_header, 8, 2, graphics)", java_node_ranges = [[13, 19]], rust_node_ranges = [{ target = 0, start = 15, end = 38 }] },
+  { semantic = "the pause_key_armed branch (De Morgan): Java `if(armed){spinner}else{draw plain}` becomes Rust `if !armed { draw plain; return }`", java_node_ranges = [[20, 22], [193, 200]], rust_node_ranges = [{ target = 0, start = 39, end = 64 }] },
+  { semantic = "the spinner-branch decls: the substituted/span_end/marker scratch and the price_row/count_row restore holders (Rust clones message_box_body into a transient instead)", java_node_ranges = [[23, 40]], rust_node_ranges = [{ target = 0, start = 65, end = 70 }] },
+  { semantic = "if spinner_price_line >= 0: read the price row (Rust computes its index) and scan the @1 marker + last '@'", java_node_ranges = [[41, 72]], rust_node_ranges = [{ target = 0, start = 71, end = 90 }], literal_note = "the lastIndexOf('@')==64 scan is realized inside the Rust substitute_spinner_placeholder fn (rfind('@'), where '@' is 64); Java inlines it, so the 64 has no counterpart in these nodes." },
+  { semantic = "substitute the @1 span: message_box_body[line] = substring(0, marker) + spinner_base_value*spinner_value + substring(span_end+1) (Rust: body[idx] = substitute_spinner_placeholder(&body[idx], \"@1\", price))", java_node_ranges = [[73, 101]], rust_node_ranges = [{ target = 0, start = 91, end = 116 }], literal_note = "the substring splice offsets (substring(0, marker) and span_end+1) are realized inside the Rust substitute_spinner_placeholder fn; Java inlines them here, so the 0/1 offsets have no counterpart in the substitute-call nodes." },
+  { semantic = "if spinner_count_line >= 0: read the count row and scan the @x marker + last '@'", java_node_ranges = [[102, 133]], rust_node_ranges = [{ target = 0, start = 117, end = 136 }], literal_note = "the lastIndexOf('@')==64 scan is realized inside the Rust substitute_spinner_placeholder fn (rfind('@'), where '@' is 64); Java inlines it, so the 64 has no counterpart in these nodes." },
+  { semantic = "substitute the @x span: message_box_body[line] = substring(0, marker) + spinner_value + substring(span_end+1) (Rust: body[idx] = substitute_spinner_placeholder(&body[idx], \"@x\", count))", java_node_ranges = [[134, 160]], rust_node_ranges = [{ target = 0, start = 137, end = 154 }], literal_note = "the substring splice offsets (substring(0, marker) and span_end+1) are realized inside the Rust substitute_spinner_placeholder fn; Java inlines them here, so the 0/1 offsets have no counterpart in the substitute-call nodes." },
+  { semantic = "draw the substituted body: draw_text_lines(message_box_body, 7, 2, graphics)", java_node_ranges = [[161, 167]], rust_node_ranges = [{ target = 0, start = 155, end = 166 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the substitute_spinner_placeholder fn factors the @1/@x span splice (indexOf(marker), lastIndexOf('@') with the marker+1 fallback, substring around span_end+1) the Java inlines at both spinner rows; called twice above.", rust_node_ranges = [{ target = 1, start = 0, end = 39 }], category = "representation-adapter" },
+  { side = "java", reason = "the in-place restore of message_box_body's count row then price row in reverse order, plus the early return; the Rust substitutes into a transient clone and leaves the owner untouched (byte-identical output), so no restore or return is emitted.", java_node_ranges = [[168, 192]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_message_box", ast_sha256 = "948f2f54f999f54bc4bc8c038a362764b61335cfef7245b28bb758c58a8f7440" },
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:substitute_spinner_placeholder", ast_sha256 = "801829e695d294a90472b8d12b47e61c7180cc408d38c55b4bfc15dafcef23eb" },
