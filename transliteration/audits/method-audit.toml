@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 231
+crosswalk_migrated_body_count = 232
 
 [policy]
 blanket_max_span = 48
@@ -8760,7 +8760,18 @@ reason = "the entity_descriptor null deref becomes an expect that throws exactly
 semantic_status = "crosswalked"
 java_node_count = 80
 rust_node_counts = [103]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 79]], rust_node_ranges = [{ target = 0, start = 0, end = 102 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "value = the item's descriptor col 4 (base value)", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "a magic item (col3 & 0x20000) adds an enchantment markup", java_node_ranges = [[10, 19]], rust_node_ranges = [{ target = 0, start = 13, end = 22 }] },
+  { semantic = "mags = 0 (the enchant tally)", java_node_ranges = [[20, 24]], rust_node_ranges = [{ target = 0, start = 23, end = 25 }] },
+  { semantic = "if col 6 carries an enchant (> 0)", java_node_ranges = [[25, 31]], rust_node_ranges = [{ target = 0, start = 26, end = 32 }] },
+  { semantic = "add col 6's (short) low half to the tally", java_node_ranges = [[32, 45]], rust_node_ranges = [{ target = 0, start = 33, end = 50 }], literal_note = "Java's `mags = 0 + (short)(..)` names the literal 0 that Rust's `i3 = i3.wrapping_add(..)` (i3 already 0) folds into the accumulator." },
+  { semantic = "if col 7 carries an enchant (> 0)", java_node_ranges = [[46, 52]], rust_node_ranges = [{ target = 0, start = 51, end = 57 }] },
+  { semantic = "add col 7's (short) low half to the tally", java_node_ranges = [[53, 64]], rust_node_ranges = [{ target = 0, start = 58, end = 75 }] },
+  { semantic = "value += value * 150 / 100 * (mags >> 2) — the imul/idiv markup times the signed >>2 tally quarter (java_div realizes the idiv, ishr the signed shift)", java_node_ranges = [[65, 77]], rust_node_ranges = [{ target = 0, start = 76, end = 100 }] },
+  { semantic = "return value", java_node_ranges = [[78, 79]], rust_node_ranges = [{ target = 0, start = 101, end = 102 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:entity_value", ast_sha256 = "4839e6d2573ac98af6169c1146c966c2a517633369d1012c7fcab180fe4031b1" },
 ]
