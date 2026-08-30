@@ -146,9 +146,54 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         return dis;
     }
 
-    /** {@code HG.a:()[Ljavax/microedition/lcdui/Font;} — {@code load_fonts}. NOT YET RECOVERED. */
+    /**
+     * {@code HG.a:()[Ljavax/microedition/lcdui/Font;} — {@code load_fonts}: build the
+     * three device fonts. Pre-fill all three slots with {@code getDefaultFont()}, then
+     * read the {@code /f} font descriptor (a {@code readShort} count of records, each a
+     * {@code readShort} flag word) and, per record, decode the face/size/style bits and
+     * overwrite the slot with {@code Font.getFont(face, style, size)}. Any read failure
+     * is swallowed, keeping whatever slots were already filled. Bit map: 0 -> monospace
+     * face, else 2 -> proportional; 4 -> small size, else 5 -> large; 6 -> bold,
+     * 7 -> italic, 8 -> underlined.
+     */
     public static javax.microedition.lcdui.Font[] load_fonts() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.a:()[LFont;");
+        javax.microedition.lcdui.Font[] fonts = null;
+        fonts = new javax.microedition.lcdui.Font[3];
+        for (int i = 0; i < 3; i++) {
+            fonts[i] = javax.microedition.lcdui.Font.getDefaultFont();
+        }
+        try {
+            DataInputStream in;
+            short count = (in = new DataInputStream(open_resource_stream("f"))).readShort();
+            for (int i = 0; i < count; i++) {
+                short flags = in.readShort();
+                int face = 0;
+                int size = 0;
+                int style = 0;
+                if (((flags >> 0) & 1) == 1) {
+                    face = javax.microedition.lcdui.Font.FACE_MONOSPACE;
+                } else if (((flags >> 2) & 1) == 1) {
+                    face = javax.microedition.lcdui.Font.FACE_PROPORTIONAL;
+                }
+                if (((flags >> 4) & 1) == 1) {
+                    size = javax.microedition.lcdui.Font.SIZE_SMALL;
+                } else if (((flags >> 5) & 1) == 1) {
+                    size = javax.microedition.lcdui.Font.SIZE_LARGE;
+                }
+                if (((flags >> 6) & 1) == 1) {
+                    style = javax.microedition.lcdui.Font.STYLE_BOLD;
+                }
+                if (((flags >> 7) & 1) == 1) {
+                    style |= javax.microedition.lcdui.Font.STYLE_ITALIC;
+                }
+                if (((flags >> 8) & 1) == 1) {
+                    style |= javax.microedition.lcdui.Font.STYLE_UNDERLINED;
+                }
+                fonts[i] = javax.microedition.lcdui.Font.getFont(face, style, size);
+            }
+        } catch (Exception e) {
+        }
+        return fonts;
     }
 
     /**

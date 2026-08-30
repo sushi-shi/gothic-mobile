@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 445
-semantic_reviewed_body_count = 445
+reviewed_body_count = 447
+semantic_reviewed_body_count = 447
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 405
+crosswalk_migrated_body_count = 407
 
 [policy]
 blanket_max_span = 48
@@ -13990,3 +13990,51 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:mascot_frame_anchor", ast_sha256 = "d85d3d0d3845532b03c90219cf187611fdf74aec0d411d5ccf5e00262731a10f" },
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "const:F186A", ast_sha256 = "166d26175aaf49481a77ef7d4576a7e29f44c67ea63a018432fcd42c5e5a165d" },
 ]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "ab"
+java_descriptor = "()V"
+java_item = "free_model_pages()"
+original_code_sha256 = "8e8f302ce2460a061b725c310c300a148207fd0740fb570c0b3b7df445738580"
+java_ast_sha256 = "fd8e4a310b00d75e2e71aeba06f95532ea09deae90b5f704fcdf39f680b4ae86"
+classification = "adapted"
+reason = "Reviewed against the bytecode: a loop over model_part_streams.length (b:[[[[B) that reads the resident flag word model_slot_table[i*2+1] (d:[S) into a write-only scratch (dup; istore_1), keeps the slot with `continue` when bit 0 is SET, and otherwise nulls the ten per-slot model arrays (geometry pages, images, region/attach/blob/matrix/frame/channel companions plus the mascot anchor table), then System.gc(). R4: the Rust models owner collapses the nine companion arrays into one Option<Model> per slot, so the free is a single None store; the resident test keeps the inverted (clear = free) sense; System.gc() is a device no-op (D7). The obfuscator's redundant checkcast on some aconst_null stores is a semantic no-op and named as a plain null assignment."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 100
+rust_node_counts = [36]
+operation = [
+  { semantic = "iterate every model slot: `for i in 0..model_part_streams.length` -> `for i2 in 0..g.canvas.models.len()`; the method body and loop body blocks pair", java_nodes = [0], java_node_ranges = [[4, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "the resident guard: read the slot flag word model_slot_table[i*2+1] and mask bit 0; retail `continue`s (keeps) when SET, the Rust frees when CLEAR (inverted sense, same partition)", java_nodes = [17, 19, 21, 25, 26, 27, 28, 29, 30, 31, 32, 33], rust_node_ranges = [{ target = 0, start = 10, end = 24 }] },
+  { semantic = "free the slot: null the primary geometry-page array model_part_streams[i] -> the collapsed models owner g.canvas.models[i2] = None (R4)", java_node_ranges = [[36, 41]], rust_node_ranges = [{ target = 0, start = 25, end = 35 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 3]], java_nodes = [18, 20, 22, 23, 24], reason = "the write-only scratch local `n` (bytecode dup; istore_1): the obfuscated source captures the flag word into a temporary that is never read again, plus its parenthesization; the Rust reads F185D[i2*2+1] & 1 inline with no temporary." },
+  { side = "java", java_node_ranges = [[34, 35]], reason = "the retail `continue` keep-branch: retail skips the free to KEEP a resident slot; the Rust has no explicit keep branch - it frees only inside the == 0 (clear) arm." },
+  { side = "java", java_node_ranges = [[42, 95]], reason = "R4 collapse: model_page_images/model_region_tables/model_part_attach/model_image_bytes/model_frame_meta/model_int_matrices/model_channel_bounds/model_blob_table/mascot_anchor_table[i] = null - the nine per-slot companion arrays the retail free nulls beside the geometry pages; the Rust models owner holds all of them as one Option<Model>, so they collapse into the single None store above." },
+  { side = "java", java_node_ranges = [[96, 99]], reason = "D7: System.gc() is a device hint with no Rust equivalent (the Rust Drop frees the model eagerly)." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:free_model_pages", ast_sha256 = "1726666216e2a01ce37eccd37915f181490046254e760ac935b60620cbe83a76" },
+]
+
+[[body]]
+java_class = "GameShell"
+java_raw_class = "HG"
+java_method = "a"
+java_descriptor = "()[Ljavax/microedition/lcdui/Font;"
+java_item = "load_fonts()"
+original_code_sha256 = "c833c21a04097bd963cdf4bf4704ccefd345b2f42ae06571f374fc46c894aaa3"
+java_ast_sha256 = "e4b08e3d8f19a5903bb491e01162190b2bd4811ac01ed85141ac0d0a28227a2d"
+classification = "erased"
+reason = "Reviewed against the bytecode: pre-fill Font[3] with getDefaultFont(), then open the /f descriptor as a DataInputStream (assignment-in-expression dup;astore_1), read a readShort record count, and per record read a readShort flag word and decode it - bit 0 -> FACE_MONOSPACE else bit 2 -> FACE_PROPORTIONAL; bit 4 -> SIZE_SMALL else bit 5 -> SIZE_LARGE; bit 6 -> STYLE_BOLD, bit 7 |= STYLE_ITALIC, bit 8 |= STYLE_UNDERLINED - then overwrite the slot with Font.getFont(face, style, size); a caught Exception keeps the partially-filled array. ERASED: the /f font-descriptor decode is a device/LCDUI-resource concern with no gothic-game-xlat translation - the Rust port injects the three device fonts from the host (game.rs `fonts: Vec<Option<Font>>`, set by the desktop/WASM host and the tests) rather than decoding the descriptor, and the shared Font API (get_font/get_default_font) lives in j2me-me and is CALLED by the host, not re-implemented game-locally (phone-API rule). No Rust equivalent function exists to pair per node."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 250
+rust_node_counts = []
+adaptation = [
+  { side = "java", java_node_ranges = [[0, 249]], reason = "the whole load_fonts body is the erased /f device-font-descriptor loader (see reason): the port supplies the three device fonts from the host instead of decoding the resource, so every node is a one-sided Java construct with no Rust counterpart." },
+]
+rust = []

@@ -6860,13 +6860,30 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /**
      * {@code c.ab:()V} — {@code free_model_pages}: for each model slot whose
-     * {@code model_slot_table} flag column has bit 1 CLEAR, null the nine per-slot
-     * model arrays (geometry pages, images, anim/offset companions), then
-     * {@code System.gc()}. NOT YET RECOVERED: the model-page arrays themselves
-     * are the model subsystem (see {@code render_model}).
+     * {@code model_slot_table} flag column has bit {@code 1} SET, keep it; otherwise
+     * null the ten per-slot model arrays (geometry pages, images, anim/offset
+     * companions), then {@code System.gc()}. The loop walks
+     * {@code model_part_streams.length} slots and the resident test captures the
+     * flag word into a scratch local before masking bit 0.
      */
     public static void free_model_pages() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.ab:()V");
+        int n;
+        for (int i = 0; i < model_part_streams.length; i++) {
+            if (((n = model_slot_table[i * 2 + 1]) & 1) != 0) {
+                continue;
+            }
+            model_part_streams[i] = null;
+            model_page_images[i] = null;
+            model_region_tables[i] = null;
+            model_part_attach[i] = null;
+            model_image_bytes[i] = null;
+            model_frame_meta[i] = null;
+            model_int_matrices[i] = null;
+            model_channel_bounds[i] = null;
+            model_blob_table[i] = null;
+            mascot_anchor_table[i] = null;
+        }
+        System.gc();
     }
 
     /** {@code c.c:([ILjavax/microedition/lcdui/Graphics;)V} — the 0x800 blob overlay (behavioral name). NOT YET RECOVERED. */
