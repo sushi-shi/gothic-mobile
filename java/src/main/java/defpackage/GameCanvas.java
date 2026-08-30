@@ -2134,6 +2134,41 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.a:(IIZ)Z} — {@code can_equip}: whether the player meets the equip
+     * requirement of the item at slot {@code slot} of inventory {@code category}
+     * (only categories 0/1 reach here). The slot's col-8 low short is the
+     * required attribute KIND ({@code 0} → attribute 4, {@code 1} → attribute 5,
+     * any other → no requirement), its high short the required VALUE, compared
+     * against {@link #player_stat} over the one {@code player_state} owner. On
+     * failure, when {@code show}, raise the requirement message box (line 80 for
+     * attribute 4, 79 for attribute 5); the silent form is the post-equip
+     * re-validation check. Distinct by return descriptor from the same-shaped
+     * {@link #apply_equip_effect} ({@code c.a:(IIZ)V}).
+     */
+    public static boolean can_equip(int category, int slot, boolean show) {
+        short kind = (short) (inventory[category][slot][8] & 65535);
+        short req = (short) ((inventory[category][slot][8] & -65536) >> 16);
+        if (kind == 0) {
+            if (player_stat(4, false) >= req) {
+                return true;
+            }
+            if (show) {
+                show_message_box(
+                    GameShell.localized_text(80), GameShell.localized_text(230), 101, 106);
+            }
+            return false;
+        }
+        if (kind != 1 || player_stat(5, false) >= req) {
+            return true;
+        }
+        if (show) {
+            show_message_box(
+                GameShell.localized_text(79), GameShell.localized_text(230), 101, 106);
+        }
+        return false;
+    }
+
+    /**
      * {@code c.j:(I)Z} — {@code entity_def_type_is_hostile}: creature
      * {@code index}'s def class byte (col 27) is one of the story-hostile types
      * 6..9 (a negative def index is never hostile).
