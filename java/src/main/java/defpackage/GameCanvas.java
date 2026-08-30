@@ -1794,9 +1794,248 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIZZ)I");
     }
 
-    /** {@code c.a:(IIZZ[I)V} — {@code apply_stat_delta} over the player record. */
+    /**
+     * {@code c.a:(IIZZ[I)V} — {@code apply_stat_delta}: apply a signed {@code amount}
+     * to entity {@code w}'s stat {@code selector}. Two flag-setting arms pick the
+     * target column and packing: the creature arm ({@code w[3] & 0x20}) handles only
+     * stat 0; the player arm ({@code w[3] & 0x10}) maps every stat id to its packed
+     * {@code int[]} column, low/high short, and cap/floor rules. The shared apply body
+     * then updates the column: {@code add} adds to the current value (else sets it),
+     * the low/high flags pick the packed short (else the whole int), the cap flag caps
+     * at the companion max ({@code capCol}), the floor flag floors at 1, and the
+     * companion flag also writes the companion column. God mode ({@link #god_mode})
+     * makes the player's stat-0 apply a no-op. Pure arithmetic (no deep calls).
+     * Reached by the movement tick's periodic HP regen and the combat/level-up
+     * appliers.
+     */
     public static void apply_stat_delta(int selector, int amount, boolean add, boolean silent, int[] w) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIZZ[I)V");
+        int col = -1;
+        int capCol = -1;
+        boolean capHigh = false;
+        boolean doCap = true;
+        boolean writeLow = false;
+        boolean writeHigh = false;
+        boolean writeCompanion = false;
+        boolean floorOne = false;
+        boolean currentVsMax = false;
+        if ((w[3] & 0x20) != 0 && selector == 0) {
+            col = 12;
+            writeLow = true;
+            capCol = 12;
+            capHigh = true;
+        }
+        if ((w[3] & 0x10) != 0) {
+            switch (selector) {
+                case 0:
+                    if (god_mode) {
+                        return;
+                    }
+                    col = 12;
+                    writeLow = true;
+                    capCol = 12;
+                    capHigh = true;
+                    break;
+                case 1:
+                    col = 13;
+                    writeLow = true;
+                    capCol = 13;
+                    capHigh = true;
+                    break;
+                case 2:
+                    col = 12;
+                    if (!silent) {
+                        capCol = 54;
+                        capHigh = false;
+                        doCap = false;
+                        writeLow = true;
+                        writeHigh = true;
+                        writeCompanion = true;
+                    } else {
+                        capCol = 12;
+                        capHigh = true;
+                        writeLow = true;
+                        writeCompanion = true;
+                        floorOne = true;
+                    }
+                    break;
+                case 3:
+                    col = 13;
+                    if (!silent) {
+                        capCol = 54;
+                        capHigh = true;
+                        doCap = false;
+                        writeLow = true;
+                        writeHigh = true;
+                        writeCompanion = true;
+                    } else {
+                        capCol = 13;
+                        capHigh = true;
+                        writeLow = true;
+                        writeCompanion = true;
+                        floorOne = true;
+                    }
+                    break;
+                case 4:
+                    col = 14;
+                    currentVsMax = true;
+                    break;
+                case 5:
+                    col = 15;
+                    currentVsMax = true;
+                    break;
+                case 22:
+                    col = 16;
+                    break;
+                case 24:
+                    col = 19;
+                    break;
+                case 6:
+                    col = 47;
+                    break;
+                case 23:
+                    col = 48;
+                    break;
+                case 7:
+                    col = 49;
+                    break;
+                case 8:
+                    col = 50;
+                    break;
+                case 9:
+                    col = 26;
+                    currentVsMax = true;
+                    break;
+                case 16:
+                    col = 51;
+                    break;
+                case 12:
+                    col = 20;
+                    currentVsMax = true;
+                    break;
+                case 13:
+                    col = 21;
+                    currentVsMax = true;
+                    break;
+                case 14:
+                    col = 22;
+                    currentVsMax = true;
+                    break;
+                case 15:
+                    col = 23;
+                    currentVsMax = true;
+                    break;
+                case 18:
+                    col = 24;
+                    currentVsMax = true;
+                    break;
+                case 17:
+                    col = 25;
+                    currentVsMax = true;
+                    break;
+                case 10:
+                    col = 27;
+                    break;
+                case 11:
+                    col = 28;
+                    break;
+                case 19:
+                    col = 29;
+                    break;
+                case 20:
+                    col = 25;
+                    currentVsMax = true;
+                    break;
+                case 21:
+                    col = 46;
+                    break;
+                case 25:
+                    col = 17;
+                    break;
+            }
+        }
+        if (currentVsMax) {
+            if (silent) {
+                writeLow = true;
+                writeHigh = false;
+            } else {
+                writeLow = true;
+                writeHigh = true;
+            }
+        }
+        if (col < 0) {
+            return;
+        }
+        int cap = -1;
+        if (capCol != -1) {
+            if (!capHigh) {
+                cap = (short) (w[capCol] & 0xFFFF);
+            } else {
+                cap = (short) ((w[capCol] & 0xFFFF0000) >> 16);
+            }
+            if (writeCompanion) {
+                cap = add ? cap + amount : amount;
+                if (!capHigh) {
+                    w[capCol] = w[capCol] & 0xFFFF0000;
+                    w[capCol] = w[capCol] | (short) cap & 0xFFFF;
+                } else {
+                    w[capCol] = w[capCol] & 0xFFFF;
+                    w[capCol] = w[capCol] | (short) cap << 16 & 0xFFFF0000;
+                }
+            }
+        }
+        if (add) {
+            if (writeLow) {
+                int value = (short) (w[col] & 0xFFFF) + amount;
+                if (value > cap && cap >= 0 && doCap) {
+                    value = cap;
+                }
+                if (value <= 0 && floorOne) {
+                    value = 1;
+                }
+                w[col] = w[col] & 0xFFFF0000;
+                w[col] = w[col] | (short) value & 0xFFFF;
+            }
+            if (writeHigh) {
+                int value = (short) ((w[col] & 0xFFFF0000) >> 16) + amount;
+                if (value > cap && cap >= 0 && doCap) {
+                    value = cap;
+                }
+                if (value <= 0 && floorOne) {
+                    value = 1;
+                }
+                w[col] = w[col] & 0xFFFF;
+                w[col] = w[col] | (short) value << 16 & 0xFFFF0000;
+            }
+            if (!writeHigh && !writeLow) {
+                int value = w[col] + amount;
+                if (value > cap && cap >= 0 && doCap) {
+                    value = cap;
+                }
+                if (value <= 0 && floorOne) {
+                    value = 1;
+                }
+                w[col] = value;
+            }
+        } else {
+            int value = amount;
+            if (value > cap && cap >= 0 && doCap) {
+                value = cap;
+            }
+            if (value <= 0 && floorOne) {
+                value = 1;
+            }
+            if (writeLow) {
+                w[col] = w[col] & 0xFFFF0000;
+                w[col] = w[col] | (short) value & 0xFFFF;
+            }
+            if (writeHigh) {
+                w[col] = w[col] & 0xFFFF;
+                w[col] = w[col] | (short) value << 16 & 0xFFFF0000;
+            }
+            if (!writeHigh && !writeLow) {
+                w[col] = value;
+            }
+        }
     }
 
     /**
