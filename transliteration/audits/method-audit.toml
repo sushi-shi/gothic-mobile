@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 214
+crosswalk_migrated_body_count = 216
 
 [policy]
 blanket_max_span = 48
@@ -4434,8 +4434,23 @@ reason = "The object-section parser, crosswalked against the bytecode: the 7-col
 semantic_status = "crosswalked"
 java_node_count = 152
 rust_node_counts = [171]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 151]], rust_node_ranges = [{ target = 0, start = 0, end = 170 }] },
+  { semantic = "read the object count", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "compute the object row count as count + tally_j + 15", java_node_ranges = [[13, 17]], rust_node_ranges = [{ target = 0, start = 8, end = 17 }] },
+  { semantic = "allocate placement_objects as that many rows of 7 zero-filled ints", java_node_ranges = [[7, 12], [18, 18]], rust_node_ranges = [{ target = 0, start = 18, end = 24 }], literal_note = "vec![vec![0i32; 7]; rows.max(0) as usize] realizes `new int[..][7]`; the col count 7 and the row count live inside the MACRO token." },
+  { semantic = "clear the placement_objects table", java_node_ranges = [[19, 24]], rust_node_ranges = [{ target = 0, start = 25, end = 32 }] },
+  { semantic = "loop over each object", java_node_ranges = [[25, 36]], rust_node_ranges = [{ target = 0, start = 33, end = 40 }] },
+  { semantic = "read the object's category id into col 4", java_node_ranges = [[37, 47]], rust_node_ranges = [{ target = 0, start = 41, end = 56 }] },
+  { semantic = "unpack the object's tile position into col 0 (two signed bytes)", java_node_ranges = [[48, 72]], rust_node_ranges = [{ target = 0, start = 57, end = 81 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "unpack the object's col 5 field (two signed bytes)", java_node_ranges = [[73, 97]], rust_node_ranges = [{ target = 0, start = 82, end = 106 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "read the object's col 6 field", java_node_ranges = [[98, 108]], rust_node_ranges = [{ target = 0, start = 107, end = 122 }] },
+  { semantic = "skip objects not present on the current map (level_bitmask_o bit i); the Java skip-continue becomes the Rust proceed-guard", java_node_ranges = [[109, 123], [128, 133]], rust_node_ranges = [{ target = 0, start = 123, end = 155 }] },
+  { semantic = "stamp col 3's 0x10000 skip flag on present objects", java_node_ranges = [[134, 151]], rust_node_ranges = [{ target = 0, start = 156, end = 166 }], literal_note = "Rust's compound `[..][3] |= 0x10000` reads and writes the cell once; Java's `row[3] = row[3] | 65536` names the index 3 twice and binds a `row` alias Rust indexes directly." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[124, 127]], reason = "the second read of player_state[11] inside the visibility test; Rust hoists it once into `map` (CSE), so the re-read has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 167, end = 170 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_objects", ast_sha256 = "6b39ccda4c0cf2574299fac7b681a6b26e0d1cebc8984f6211313acc1083657e" },
@@ -4494,8 +4509,21 @@ reason = "The marker-section parser, crosswalked against the bytecode: the 6-col
 semantic_status = "crosswalked"
 java_node_count = 137
 rust_node_counts = [145]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the alloc + clear + the row decode + the consumed flags", java_node_ranges = [[0, 136]], rust_node_ranges = [{ target = 0, start = 0, end = 144 }] },
+  { semantic = "read the marker count", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "allocate placement_markers as count rows of 6 zero-filled ints", java_node_ranges = [[7, 14]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }], literal_note = "vec![vec![0i32; 6]; count.max(0) as usize] realizes `new int[count][6]`; the col count 6 and the row count live inside the MACRO token." },
+  { semantic = "clear the placement_markers table", java_node_ranges = [[15, 20]], rust_node_ranges = [{ target = 0, start = 15, end = 22 }] },
+  { semantic = "loop over each marker", java_node_ranges = [[21, 32]], rust_node_ranges = [{ target = 0, start = 23, end = 30 }] },
+  { semantic = "read the marker's category id into col 4", java_node_ranges = [[33, 43]], rust_node_ranges = [{ target = 0, start = 31, end = 46 }] },
+  { semantic = "unpack the marker's tile position into col 0 (two signed bytes)", java_node_ranges = [[44, 68]], rust_node_ranges = [{ target = 0, start = 47, end = 71 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "unpack the marker's col 5 field (two signed bytes)", java_node_ranges = [[69, 93]], rust_node_ranges = [{ target = 0, start = 72, end = 96 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT, shift amount 16, and masks 65535/-65536 live inside the helper." },
+  { semantic = "skip markers not present on the current map (level_bitmask_p bit i); the Java skip-continue becomes the Rust proceed-guard", java_node_ranges = [[94, 108], [113, 118]], rust_node_ranges = [{ target = 0, start = 97, end = 129 }] },
+  { semantic = "stamp col 3's 0x10000 skip flag on present markers", java_node_ranges = [[119, 136]], rust_node_ranges = [{ target = 0, start = 130, end = 140 }], literal_note = "Rust's compound `[..][3] |= 0x10000` reads and writes the cell once; Java's `row[3] = row[3] | 65536` names the index 3 twice and binds a `row` alias Rust indexes directly." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[109, 112]], reason = "the second read of player_state[11] inside the visibility test; Rust hoists it once into `map` (CSE), so the re-read has no Rust node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 141, end = 144 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_markers", ast_sha256 = "4863272424ca7c43b2ec097dec9de091b03e352ef4baf29a53e06e54516e9326" },
