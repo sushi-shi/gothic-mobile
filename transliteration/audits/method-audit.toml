@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 331
+crosswalk_migrated_body_count = 332
 
 [policy]
 blanket_max_span = 48
@@ -5643,10 +5643,29 @@ java_ast_sha256 = "01a879a461ca75892d6eac79d1a2e215aef5ec549195748dffd05c0548861
 classification = "adapted"
 reason = "The 6-column sprite/tile-graphic def reader (the ledger's read_sprite_defs; the Rust fn is read_def_w over the c.w:[[I def_w table - distinct from the c.w:[I player record), crosswalked against the bytecode: the tile-scaled corner packs (cols 2/3), the scaled col 4, and the name/frame pack (col 1) whose high byte's sign bit sets col 5 and is masked back to 7 bits."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 222
 rust_node_counts = [197, 3]
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 221]], rust_node_ranges = [{ target = 0, start = 0, end = 196 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the section length prefix", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the row count", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "build the table only the first time (Java def_w == null / Rust is_empty)", java_node_ranges = [[13, 19]], rust_node_ranges = [{ target = 0, start = 13, end = 19 }] },
+  { semantic = "allocate def_w as n rows of 6 zero ints", java_node_ranges = [[20, 27]], rust_node_ranges = [{ target = 0, start = 20, end = 26 }], literal_note = "vec![vec![0i32;6]; n.max(0) as usize] realizes `new int[n][6]`; the col count 6 lives inside the MACRO token and n.max(0) adds the clamp literal 0 (a negative short is a NegativeArraySizeException in Java, an empty table here)." },
+  { semantic = "loop over each sprite row", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "read the packed bounding-box word", java_node_ranges = [[40, 45]], rust_node_ranges = [{ target = 0, start = 49, end = 53 }] },
+  { semantic = "col 2 = the tile-scaled bbox corners from box bytes 3 and 1", java_node_ranges = [[46, 92]], rust_node_ranges = [{ target = 0, start = 54, end = 79 }], shape_note = "scaled_coord(box, shift, tw) realizes `(short)(((byte)(box >> shift & 0xFF) << 12) / tile_cell_width)` (RIGHT_SHIFT, LEFT_SHIFT 12, mask 0xFF, idiv) and pack_lo_hi the lo/hi merge; tw caches tile_cell_width." },
+  { semantic = "col 3 = the tile-scaled bbox corners from box bytes 2 and 0", java_node_ranges = [[93, 137]], rust_node_ranges = [{ target = 0, start = 80, end = 105 }], shape_note = "scaled_coord/pack_lo_hi realize the same scaled-coordinate packing as col 2; box byte 0 uses shift 0." },
+  { semantic = "col 4 = (readByte << 12) / tile_cell_width", java_node_ranges = [[138, 153]], rust_node_ranges = [{ target = 0, start = 106, end = 125 }] },
+  { semantic = "read the name short", java_node_ranges = [[154, 159]], rust_node_ranges = [{ target = 0, start = 126, end = 132 }] },
+  { semantic = "read the high byte", java_node_ranges = [[160, 165]], rust_node_ranges = [{ target = 0, start = 133, end = 139 }] },
+  { semantic = "high bit 0x80 sets col 5 = 1 and strips the flag to the low 7 bits", java_node_ranges = [[166, 192]], rust_node_ranges = [{ target = 0, start = 140, end = 166 }] },
+  { semantic = "col 1 = the name/high pack (short low half | byte << 16)", java_node_ranges = [[193, 213]], rust_node_ranges = [{ target = 0, start = 167, end = 178 }], shape_note = "pack_lo_hi(name, high) realizes `(short)name & 0xFFFF | (short)high << 16 & 0xFFFF0000`; the LEFT_SHIFT, shift 16 and masks live inside the helper." },
+  { semantic = "a resident table is skipped by len - 2 bytes", java_node_ranges = [[214, 221]], rust_node_ranges = [{ target = 0, start = 179, end = 192 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 35, end = 48 }], reason = "CSE/borrow hoist: `tw` caches tile_cell_width (used by the col-2/3 scaled_coord calls) and `row` is the `&mut def_w[i]` borrow reused for every row[c]; Java re-reads the static and re-indexes def_w[i] at each use, paired inside the row ops." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 193, end = 196 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "MASK_HI is a listed module constant that read_def_w does not reference directly (it packs via pack_lo_hi), so its three declaration nodes have no in-body use." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_w", ast_sha256 = "520de5be7e764a575822f2a4d267c884c18cba6150e64fad2a72f811c103540b" },
