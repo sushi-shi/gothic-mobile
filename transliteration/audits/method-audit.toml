@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 230
+crosswalk_migrated_body_count = 231
 
 [policy]
 blanket_max_span = 48
@@ -496,7 +496,16 @@ reason = "The entity combat/target tile (c.b, the double-resolution >> 11 twin o
 semantic_status = "crosswalked"
 java_node_count = 97
 rust_node_counts = [77, 3]
-operation = [{ semantic = "resolve the entity's sprite offset (fixed for the player, else its descriptor), add it to the fixed-point position, and return the packed double-res tile", java_node_ranges = [[0, 96]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }, { target = 1, start = 0, end = 2 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "enter the body and bind the (s2, s3) sprite-offset pair", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 1 }] },
+  { semantic = "the player (entity[3] & 16) takes the fixed sprite anchor (-1024, -2048)", java_node_ranges = [[9, 27]], rust_node_ranges = [{ target = 0, start = 2, end = 16 }] },
+  { semantic = "every other entity reads the (short) lo/hi halves of its descriptor col 2", java_node_ranges = [[28, 60]], rust_node_ranges = [{ target = 0, start = 17, end = 55 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "add the offset to the fixed-point position (cols 4/5) and return the packed (short)(x>>11) lo | (short)(y>>11) hi double-res tile", java_node_ranges = [[61, 96]], rust_node_ranges = [{ target = 0, start = 56, end = 76 }], shape_note = "each half carries the signed >>11 tile shift (realized as Rust `>>`); pack_lo_hi(lo, hi) realizes the `(short)a & 0xFFFF | ((short)b << 16) & 0xFFFF0000` idiom, so the LEFT_SHIFT (<<16), the masks 65535/-65536, and the (short) casts live inside the helper, and the fx/fy locals are inlined into its arguments." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 8]], reason = "the `off_x = 0` / `off_y = 0` dead initializers: both branches unconditionally reassign the offsets, so Rust binds the (s2, s3) pair straight from the if/else and has no init node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:entity_combat_tile", ast_sha256 = "f36bd0d4def21ecb1883d4d70b5e1ed8b6be264ba91bb0be954c3c4b2198e25c" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
