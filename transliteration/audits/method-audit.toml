@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 336
+crosswalk_migrated_body_count = 337
 
 [policy]
 blanket_max_span = 48
@@ -10365,9 +10365,30 @@ java_ast_sha256 = "13a79bf5e6463832be713684be85309ab3e73d97aae34792c69ad246aca45
 classification = "adapted"
 reason = "the magnitude_lut static resolves through the one Game owner (R4); the band selection, LUT windows/shifts, and the one/two Newton refinements are verbatim; the refinement squares are wrapping_mul and the divisions are positive-operand plain / (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 267
 rust_node_counts = [370]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 266]], rust_node_ranges = [{ target = 0, start = 0, end = 369 }] }]
+operation = [
+  { semantic = "n < 65536 branch (small inputs); `b` caches the magnitude_lut ref", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "n < 256 sub-branch", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 13, end = 18 }] },
+  { semantic = "n in 0..256: the direct LUT root (lut[n] >> 4)", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 19, end = 34 }] },
+  { semantic = "a negative input returns -1", java_node_ranges = [[25, 26]], rust_node_ranges = [{ target = 0, start = 35, end = 37 }] },
+  { semantic = "the est estimate for 256..65536; n >= 4096 sub-branch", java_node_ranges = [[27, 35]], rust_node_ranges = [{ target = 0, start = 38, end = 44 }] },
+  { semantic = "n >= 4096: est = n>=16384 ? lut[n>>8]+1 : (lut[n>>6]>>1)+1", java_node_ranges = [[36, 59]], rust_node_ranges = [{ target = 0, start = 45, end = 79 }] },
+  { semantic = "else est = n>=1024 ? (lut[n>>4]>>2)+1 : (lut[n>>2]>>3)+1", java_node_ranges = [[60, 87]], rust_node_ranges = [{ target = 0, start = 80, end = 117 }] },
+  { semantic = "round the est estimate down when it overshoots (est*est > n)", java_node_ranges = [[88, 98]], rust_node_ranges = [{ target = 0, start = 118, end = 136 }] },
+  { semantic = "n < 16777216 branch (mid inputs); n >= 1048576 sub-branch", java_node_ranges = [[99, 113]], rust_node_ranges = [{ target = 0, start = 137, end = 149 }] },
+  { semantic = "n >= 1048576: seed = n>=4194304 ? lut[n>>16]<<4 : lut[n>>14]<<3", java_node_ranges = [[114, 134]], rust_node_ranges = [{ target = 0, start = 150, end = 181 }] },
+  { semantic = "else seed = n>=262144 ? lut[n>>12]<<2 : lut[n>>10]<<1", java_node_ranges = [[135, 156]], rust_node_ranges = [{ target = 0, start = 182, end = 213 }] },
+  { semantic = "one Newton step: est = (seed + 1 + n/seed) >> 1", java_node_ranges = [[157, 168]], rust_node_ranges = [{ target = 0, start = 214, end = 229 }] },
+  { semantic = "round the mid est down when it overshoots", java_node_ranges = [[169, 179]], rust_node_ranges = [{ target = 0, start = 230, end = 248 }] },
+  { semantic = "large inputs (>=16777216); n >= 268435456 sub-branch", java_node_ranges = [[180, 188]], rust_node_ranges = [{ target = 0, start = 249, end = 255 }] },
+  { semantic = "n >= 268435456: seed = n>=1073741824 ? lut[n>>24]<<8 : lut[n>>22]<<7", java_node_ranges = [[189, 209]], rust_node_ranges = [{ target = 0, start = 256, end = 287 }] },
+  { semantic = "else seed = n>=67108864 ? lut[n>>20]<<6 : lut[n>>18]<<5", java_node_ranges = [[210, 231]], rust_node_ranges = [{ target = 0, start = 288, end = 319 }] },
+  { semantic = "the first Newton step: est = (seed + 1 + n/seed) >> 1", java_node_ranges = [[232, 243]], rust_node_ranges = [{ target = 0, start = 320, end = 335 }] },
+  { semantic = "the second Newton step: est2 = (est + 1 + n/est) >> 1", java_node_ranges = [[244, 255]], rust_node_ranges = [{ target = 0, start = 336, end = 351 }] },
+  { semantic = "round the large est2 down when it overshoots", java_node_ranges = [[256, 266]], rust_node_ranges = [{ target = 0, start = 352, end = 369 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:msqrt", ast_sha256 = "b716428672b38b18dcf3e2a6dfbc340e6d8979577160600d5c326a59c615be04" },
 ]
