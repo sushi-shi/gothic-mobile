@@ -42,3 +42,829 @@ file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
 line = 2221
 expr = "menus[g.shell.current_menu_id as usize]"
 reason = "faithful: current_menu_id is a menu-state SCREEN id assigned by the menu stack (0..menu_count), read only while a menu is live; it is never a def/row sentinel. Faithful to the original menus[HG.<screen>] lookup."
+
+# ============================================================================
+# def/creature-table family (task priority #1) — triaged against the bytecode.
+# See docs/CROSSWALK_FINDINGS.md (G-160/G-161/G-162, D29). The equipment_roll
+# worn-gear materialization is now ported, so the confirmed live def_e[-1]
+# crash is fixed; the residual -1 is the OPEN G-162 loot-linking collapse,
+# which the port keeps a no-op. The one genuinely-reachable faithful-latent
+# landmine (container_contents[corpse col17], world.rs:2035, G-160) is left
+# LISTED, not silenced.
+# ============================================================================
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1243
+expr = "def_g[gi]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1244
+expr = "def_g[gi]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1246
+expr = "def_g[gi]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1253
+expr = "def_e[def4]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1254
+expr = "def_p[def4]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1255
+expr = "def_r[def4]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1256
+expr = "def_h[def4]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1257
+expr = "def_u[def4]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1909
+expr = "def_r[slot [4] as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 1986
+expr = "def_g[rune as usize]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 2114
+expr = "def_h[slot4 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3357
+expr = "npc_defs[crate :: world :: entity_row (g , hit_ref) [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3873
+expr = "def_u[i3 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 3947
+expr = "def_u[def as usize]"
+reason = "faithful: def_u indexed by table_v col-6 byte0 — the spell def id stamped by cast_spell (i3 = inventory[4][..][4], a real equipped spell). An ACTIVE status-effect row always carries a valid id; the (byte)/as-i8 narrow round-trips faithfully to the bytecode's byte pack."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4192
+expr = "def_u[def as usize]"
+reason = "faithful: def_u indexed by table_v col-6 byte0 — the spell def id stamped by cast_spell (i3 = inventory[4][..][4], a real equipped spell). An ACTIVE status-effect row always carries a valid id; the (byte)/as-i8 narrow round-trips faithfully to the bytecode's byte pack."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4322
+expr = "npc_defs[trow [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4340
+expr = "npc_defs[trow [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4386
+expr = "npc_defs[trow [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4397
+expr = "npc_defs[trow [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4512
+expr = "def_u[def as usize]"
+reason = "faithful: def_u indexed by table_v col-6 byte0 — the spell def id stamped by cast_spell (i3 = inventory[4][..][4], a real equipped spell). An ACTIVE status-effect row always carries a valid id; the (byte)/as-i8 narrow round-trips faithfully to the bytecode's byte pack."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/canvas.rs"
+line = 4540
+expr = "def_u[def as usize]"
+reason = "faithful: def_u indexed by table_v col-6 byte0 — the spell def id stamped by cast_spell (i3 = inventory[4][..][4], a real equipped spell). An ACTIVE status-effect row always carries a valid id; the (byte)/as-i8 narrow round-trips faithfully to the bytecode's byte pack."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 191
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 251
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 256
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 323
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 325
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 335
+expr = "def_e[def_e_idx]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 343
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 346
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 416
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 417
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 529
+expr = "npc_defs[g . canvas . npc_entities [i2] [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 585
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 671
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 715
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 719
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 743
+expr = "npc_defs[d3]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 744
+expr = "npc_defs[d3]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 863
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 893
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 946
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 956
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 957
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1005
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1006
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1026
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1030
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1032
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1034
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1077
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1171
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1239
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1326
+expr = "npc_defs[target [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1372
+expr = "def_g[gi as usize]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1514
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1525
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1560
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1593
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1597
+expr = "def_p[g . canvas . placement_category_1 [row [16] as usize] [4] as usize]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1685
+expr = "def_e[r [4] as usize]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1695
+expr = "def_e[r [4] as usize]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1705
+expr = "def_e[r [4] as usize]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1715
+expr = "def_e[r [4] as usize]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1725
+expr = "def_e[r [4] as usize]"
+reason = "faithful/guarded (equipment_roll materialized): def_e/def_p indexed by a materialized weapon/armour INSTANCE row's col 4 (placement_category_0/1), stamped by the now-ported equipment_roll / apply_placement_category_def / roll_worn_item. npc.rs:335 is guarded by `slot >= 0`; npc.rs:1597 by `row[16] != -1`; the weapon-stat accessors take None for bare fists, so Some(r) is always a materialized weapon slot with a real def_e link."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 1970
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 2091
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/npc.rs"
+line = 2100
+expr = "npc_defs[def_id]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 341
+expr = "def_r[subject [4] as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 345
+expr = "def_r[subject [4] as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 923
+expr = "def_g[rune as usize]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2785
+expr = "def_g[gi]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2786
+expr = "def_g[gi]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2788
+expr = "def_g[gi]"
+reason = "guarded: the def_g rune/affix read is gated by `v > 0` / `slot[6+i] != -1` (a present socket/affix). A present socket packs a non-negative real def_g index in the high half (v>0 forces bit31=0, so the high short is 0..0x7FFF); an empty socket is the -1 sentinel the guard excludes."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2796
+expr = "def_e[col4 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2797
+expr = "def_p[col4 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2798
+expr = "def_r[col4 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2799
+expr = "def_h[col4 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+line = 2800
+expr = "def_u[col4 as usize]"
+reason = "faithful/guarded: def_* indexed by an inventory slot's col 4 (the item's def link). A stocked / selected / equipped inventory slot carries a real def id; guarded upstream by the quickslot-assigned early return (build_quickslot_name), the inventory category switch, or use/cast/USE on a real occupied slot."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 650
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 653
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 698
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 706
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 722
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 723
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 724
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 776
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 965
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 968
+expr = "def_e[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 971
+expr = "def_p[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 974
+expr = "def_r[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 977
+expr = "def_c[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 980
+expr = "def_w[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 983
+expr = "def_h[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 986
+expr = "def_u[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1222
+expr = "def_w[def_id]"
+reason = "faithful: def_w indexed by placement_exits col 4 — the exit/door def link loaded from level data at read_placement_exits. A placed exit always carries a real def_w index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1248
+expr = "def_w[def_id]"
+reason = "faithful: def_w indexed by placement_exits col 4 — the exit/door def link loaded from level data at read_placement_exits. A placed exit always carries a real def_w index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1280
+expr = "def_w[def_id]"
+reason = "faithful: def_w indexed by placement_exits col 4 — the exit/door def link loaded from level data at read_placement_exits. A placed exit always carries a real def_w index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1973
+expr = "def_r[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1979
+expr = "def_e[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1985
+expr = "def_p[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1991
+expr = "def_h[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 1997
+expr = "def_u[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2003
+expr = "def_c[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2019
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2040
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2070
+expr = "def_w[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2108
+expr = "def_w[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2273
+expr = "npc_defs[row [11] as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 2280
+expr = "def_w[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 3009
+expr = "def_w[row [4] as usize]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 4749
+expr = "def_w[id]"
+reason = "faithful: def_w indexed by placement_exits col 4 — the exit/door def link loaded from level data at read_placement_exits. A placed exit always carries a real def_w index."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 4946
+expr = "npc_defs[def as usize]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5148
+expr = "container_contents[s2]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5149
+expr = "container_contents[s2]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5174
+expr = "container_contents[s4]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5180
+expr = "container_contents[s4]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5181
+expr = "container_contents[s4]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5186
+expr = "container_contents[s2]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5187
+expr = "container_contents[s2]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5208
+expr = "npc_defs[d]"
+reason = "faithful/guarded (npc_defs col-11 invariant): the index is an npc_entities creature row's col 11. init_entities_after_load reads npc_defs[npc_entities[i][11]] UNCONDITIONALLY for every row at load, so build_entity_table guarantees col 11 is a real def id for every creature row; each read here is on a creature (0x20/32 flag gate, or an entity_row of a creature ref), never the player (0x10) whose col 11 is the map id."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5307
+expr = "container_contents[slot as usize]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5308
+expr = "container_contents[slot as usize]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5309
+expr = "container_contents[slot as usize]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5310
+expr = "container_contents[slot as usize]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5318
+expr = "container_contents[slot as usize]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5319
+expr = "container_contents[slot as usize]"
+reason = "faithful: container-build cursor write. The slot index is g.world.tally_c (the reset build cursor) or a placement_exits/npc_entities col that was just set to it; container_contents is sized to the placement tally and tally_c walks 0..len. spawn_death_loot's slot is the G-161 corpse-slot reservation (regression-tested: death_reserves_a_container_slot_so_picking_the_corpse_does_not_panic)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world.rs"
+line = 5614
+expr = "npc_defs[g . world . party_candidates [i9 as usize] [i18 as usize] as usize]"
+reason = "faithful: party_candidates holds valid npc_defs indices — the recruit generator fills each entry from the def scan (an empty group stores def 0) and then stamps it into the new creature's col 11 (worldgen row[11] = i5). Never a -1 sentinel."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 935
+expr = "def_e[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 941
+expr = "def_p[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 947
+expr = "def_r[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 953
+expr = "def_h[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 959
+expr = "def_u[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 968
+expr = "def_w[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 976
+expr = "def_c[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+line = 1276
+expr = "def_w[col4]"
+reason = "faithful (D29 worn-gear materialized; G-162 loot collapse a no-op): the entity_descriptor / render / pick read of def_*[row[4]] on a flag-gated (0x40/0x80/0x100/0x200/0x400/0x1000/0x2000) entity/placement row. col 4 is the def link, populated at level load (build_entity_table) for placed objects and by the now-ported equipment_roll (npc.rs) for worn gear. The only -1 case is an un-materialized loot INSTANCE row, which the OPEN G-162 item-linking collapse keeps a no-op (spawn_death_loot count stays 0), so the -1 never reaches this read live. Faithful to the bytecode — do NOT guard (the G-43 mistake)."
+
+[[allow]]
+file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs"
+line = 789
+expr = "npc_defs[i5 as usize]"
+reason = "faithful: party_candidates holds valid npc_defs indices — the recruit generator fills each entry from the def scan (an empty group stores def 0) and then stamps it into the new creature's col 11 (worldgen row[11] = i5). Never a -1 sentinel."
