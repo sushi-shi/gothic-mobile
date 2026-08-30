@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 410
+crosswalk_migrated_body_count = 411
 
 [policy]
 blanket_max_span = 48
@@ -10103,10 +10103,27 @@ java_ast_sha256 = "63ede66d666da68dbed83325820803c13baa1fc0c8ff88342d7484c38cf01
 classification = "adapted"
 reason = "The wilderness-party roller, crosswalked against the bytecode: the leading System.gc (D7 comment), the four table allocs sized by the def count, the level-eligible (col5 - 3 <= w[18]) type-under-5 KIND collection with the linear dedup and the def-0 backfill, the paired-HG.e Fisher swaps (the retail draw order kept: two e(count) per pass), the 1-2 kind count (a 1-in-5 upgrade past one kind, capped 2), and per kind: the candidate collection (same filter, index-0 backfill), the paired-draw shuffle, the count capped 2, and the group size w[18]*5/(avgCol5+1)+1 clamped 3..6 (java_div both quotients - a zero candidate count is impossible past the backfill). The Rust swap() renders the three-statement Java exchange. Gated through the encounter gate (the party asserts)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 445
 rust_node_counts = [521]
 operation = [
-  { semantic = "the whole roller: the allocs, the kind collection/shuffle/count, and the per-kind candidates/shuffle/cap/group-size", java_node_ranges = [[0, 444]], rust_node_ranges = [{ target = 0, start = 0, end = 520 }] },
+  { semantic = "System.gc + the four npc_defs-length party arrays (party_kinds/group_sizes/candidate_counts/candidates[.][2]) + kinds=0", java_node_ranges = [[0, 41]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }], literal_note = "the party arrays are Rust vec! macros (vec![0;n] and vec![vec![0;n];2]); the [2] second dimension of party_candidates and the default zero-inits live inside the vec! macro text, so they do not surface as paired LITERAL nodes" },
+  { semantic = "the distinct-kind scan FOR header + the eligibility guard (npc_defs[i][5]-3 <= player_state[18] && npc_defs[i][27] < 5)", java_node_ranges = [[42, 79]], rust_node_ranges = [{ target = 0, start = 37, end = 74 }] },
+  { semantic = "the seen-scan while loop over party_kinds[0..kinds] for npc_defs[i][27]", java_node_ranges = [[80, 104]], rust_node_ranges = [{ target = 0, start = 75, end = 107 }], literal_note = "the Java prefix/postfix increment (iinc, +1 implicit) is spelled as an explicit + 1 (wrapping_add(1)) on the Rust side, so the Rust carries one extra literal 1 here" },
+  { semantic = "seen==kinds -> party_kinds[kinds++] = npc_defs[i][27] (append the new kind)", java_node_ranges = [[105, 122]], rust_node_ranges = [{ target = 0, start = 108, end = 140 }], literal_note = "the Java prefix/postfix increment (iinc, +1 implicit) is spelled as an explicit + 1 (wrapping_add(1)) on the Rust side, so the Rust carries one extra literal 1 here" },
+  { semantic = "kinds==0 -> party_kinds[kinds++] = npc_defs[0][27] (the fallback kind)", java_node_ranges = [[123, 140]], rust_node_ranges = [{ target = 0, start = 141, end = 171 }], literal_note = "the Java prefix/postfix increment (iinc, +1 implicit) is spelled as an explicit + 1 (wrapping_add(1)) on the Rust side, so the Rust carries one extra literal 1 here" },
+  { semantic = "the party_kinds shuffle FOR: random from/to over kinds, swap the two slots", java_node_ranges = [[141, 186]], rust_node_ranges = [{ target = 0, start = 172, end = 206 }] },
+  { semantic = "party_kind_count=1, the kinds>1 && random_below(5)==0 bump, the >2 clamp to 2", java_node_ranges = [[187, 216]], rust_node_ranges = [{ target = 0, start = 207, end = 247 }], literal_note = "the Java prefix/postfix increment (iinc, +1 implicit) is spelled as an explicit + 1 (wrapping_add(1)) on the Rust side, so the Rust carries one extra literal 1 here" },
+  { semantic = "the per-kind FOR header + kind=party_kinds[k] + count=0", java_node_ranges = [[217, 238]], rust_node_ranges = [{ target = 0, start = 248, end = 267 }] },
+  { semantic = "the candidate-collect FOR header + the match guard (npc_defs[i][27]==kind && npc_defs[i][5]-3 <= player_state[18])", java_node_ranges = [[239, 276]], rust_node_ranges = [{ target = 0, start = 268, end = 306 }] },
+  { semantic = "the match body: party_candidates[k][count++] = i", java_node_ranges = [[277, 286]], rust_node_ranges = [{ target = 0, start = 307, end = 332 }], literal_note = "the Java prefix/postfix increment (iinc, +1 implicit) is spelled as an explicit + 1 (wrapping_add(1)) on the Rust side, so the Rust carries one extra literal 1 here" },
+  { semantic = "count==0 -> party_candidates[k][count++] = 0 (the fallback candidate)", java_node_ranges = [[287, 301]], rust_node_ranges = [{ target = 0, start = 333, end = 361 }], literal_note = "the Java prefix/postfix increment (iinc, +1 implicit) is spelled as an explicit + 1 (wrapping_add(1)) on the Rust side, so the Rust carries one extra literal 1 here" },
+  { semantic = "the candidate shuffle FOR header + random from/to over count", java_node_ranges = [[302, 327]], rust_node_ranges = [{ target = 0, start = 362, end = 383 }] },
+  { semantic = "the candidate swap: temp candidate, party_candidates[k][from/to] exchange", java_node_ranges = [[328, 355]], rust_node_ranges = [{ target = 0, start = 384, end = 401 }] },
+  { semantic = "the count>2 clamp to 2, party_candidate_counts[k]=count, levels=0", java_node_ranges = [[356, 375]], rust_node_ranges = [{ target = 0, start = 402, end = 428 }] },
+  { semantic = "the level-sum FOR: levels += npc_defs[party_candidates[k][i]][5]", java_node_ranges = [[376, 400]], rust_node_ranges = [{ target = 0, start = 429, end = 463 }] },
+  { semantic = "size = npc_defs[18][5] * java_div(...) + (levels + count/2)/1 ... the group-size formula", java_node_ranges = [[401, 418]], rust_node_ranges = [{ target = 0, start = 464, end = 488 }] },
+  { semantic = "the size<3->3 and size>6->6 clamps, party_group_sizes[k]=size", java_node_ranges = [[419, 444]], rust_node_ranges = [{ target = 0, start = 489, end = 520 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:roll_wilderness_party", ast_sha256 = "da6d29b69de0fb70023211f543dabbacf152bb1dc7e1eb282dcf42be439a546e" },
