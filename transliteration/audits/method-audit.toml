@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 91
+crosswalk_migrated_body_count = 92
 
 [policy]
 blanket_max_span = 48
@@ -7292,9 +7292,18 @@ java_ast_sha256 = "5edbed64857ba86d4b5473f7ef521fe77083c04a18fb22e88edd504f56f72
 classification = "adapted"
 reason = "jadx m55a: every row's every cell to -1 (the free-row sentinel free_instance_row scans for). Full-range 1:1 over the &mut slice."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 30
 rust_node_counts = [20]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 29]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] }]
+operation = [
+  { semantic = "loop every row of the table (Rust: for row in table.iter_mut())", java_nodes = [1, 9, 13], rust_node_ranges = [{ target = 0, start = 1, end = 5 }] },
+  { semantic = "clear column 4 to the -1 free sentinel: table[i][4] = -1 (Rust row[4] = -1)", java_node_ranges = [[14, 21]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "clear column 0 to -1: table[i][0] = -1 (Rust row[0] = -1)", java_node_ranges = [[22, 29]], rust_node_ranges = [{ target = 0, start = 13, end = 19 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to an iterator: Java's `int i = 0; i < table.length; ++i` counter/bound/increment (incl. the init literal 0) is replaced by Rust's table.iter_mut(), so these nodes have no Rust counterpart", java_node_ranges = [[2, 8], [10, 12]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:clear_placement_table", ast_sha256 = "f080a1b0a47682990c664db5e84b1b5a9962acf5197a768adb5d51ed707b116a" },
 ]
