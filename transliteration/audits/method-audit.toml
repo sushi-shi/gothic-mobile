@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 258
+crosswalk_migrated_body_count = 259
 
 [policy]
 blanket_max_span = 48
@@ -1094,9 +1094,31 @@ java_ast_sha256 = "568be0b363c2d6a0577cea5835d759082624b1119631a3825634479a133ea
 classification = "adapted"
 reason = "Reviewed the three-clause context gate (music needs context 1/5; non-music needs context 2, file 0, or context 5; context 0 blocks all — pure test_context calls, so the short-circuit order is unobservable), the async bit + in-game OR, the group draw that INCLUDES self and draws once (contrast advance_sound_chain), the no-restart playing exemption, the ticker-start-on-demand + enqueue vs the direct play, and the pending-4 store on the ORIGINAL channel while the drawn id is what plays — faithful."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 262
 rust_node_counts = [323]
-operation = [{ semantic = "context-gate the play, optionally draw a random group member (self included, one draw), then route via the ticker (starting it on demand) or play directly; non-playing channels become pending", java_node_ranges = [[0, 261]], rust_node_ranges = [{ target = 0, start = 0, end = 322 }] }]
+operation = [
+  { semantic = "the id>=0 && (channel = channel_for_sound(id)) >= 0 guard — the Rust splits Java's combined && into two early returns (i2 < 0, then channel < 0), keeping channel_for_sound guarded by id>=0", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] },
+  { semantic = "flags = sound_bank[channel][4]", java_node_ranges = [[19, 26]], rust_node_ranges = [{ target = 0, start = 23, end = 31 }] },
+  { semantic = "the return-gate disjunct A = (flags>>3&1)==1 && !test_context(1) && !test_context(5); the Rust's outer is its De-Morgan negation ((flags>>3&1)!=1 || tc(1) || tc(5)) and `if !outer return` realizes the Java return for the A case", java_node_ranges = [[27, 48]], rust_node_ranges = [{ target = 0, start = 32, end = 63 }] },
+  { semantic = "the return-gate disjunct B = (flags>>3&1)!=1 && !test_context(2) && sound_bank[channel][1]!=0 && !test_context(5); the Rust's inner OR-group is its De-Morgan negation, the col-1 read staying behind the (flags>>3&1)!=1 && !tc(2) short-circuit on both sides", java_node_ranges = [[49, 74]], rust_node_ranges = [{ target = 0, start = 64, end = 102 }] },
+  { semantic = "the return-gate disjunct C = test_context(0); the Rust folds it as && !test_context(0) closing inner, and `if !inner return` (Rust return) realizes the Java return (Java's single return -> the two De-Morgan'd Rust guards)", java_node_ranges = [[75, 79]], rust_node_ranges = [{ target = 0, start = 103, end = 115 }] },
+  { semantic = "async = (flags>>2&1)==1 || in_game", java_node_ranges = [[80, 92]], rust_node_ranges = [{ target = 0, start = 116, end = 132 }] },
+  { semantic = "chosen = id (the pre-group default)", java_node_ranges = [[93, 96]], rust_node_ranges = [{ target = 0, start = 133, end = 135 }] },
+  { semantic = "if sound_bank[channel][5] >= 0 (the group gate)", java_node_ranges = [[97, 105]], rust_node_ranges = [{ target = 0, start = 136, end = 146 }] },
+  { semantic = "the members Vector and group = sound_bank[channel][5] (Java declares members first, the Rust group first — order-free)", java_node_ranges = [[106, 125]], rust_node_ranges = [{ target = 0, start = 147, end = 162 }], literal_note = "Java's new Vector(1,1) passes an initial capacity and increment; the Rust Vec::new() takes neither, so the two 1 literals have no Rust node." },
+  { semantic = "the channel scan for(i=0;i<sound_channel_count;++i) lowered to for i5 in 0..sound_channel_count", java_node_ranges = [[126, 136]], rust_node_ranges = [{ target = 0, start = 163, end = 169 }] },
+  { semantic = "the group filter: Java `if (sound_bank[channel][5] < 0 || sound_bank[i][5] != group) continue` inverts to Rust `if bank(channel,5) >= 0 && bank(i5,5) == group {`", java_node_ranges = [[137, 155]], rust_node_ranges = [{ target = 0, start = 170, end = 193 }] },
+  { semantic = "members.addElement(new Integer(sound_bank[i][0])) -> members.push(bank(i5,0)) (Integer boxing erased)", java_node_ranges = [[156, 166]], rust_node_ranges = [{ target = 0, start = 194, end = 205 }] },
+  { semantic = "size = members.size(); if size > 1 chosen = members[random_below(size)].intValue()", java_node_ranges = [[167, 192]], rust_node_ranges = [{ target = 0, start = 206, end = 232 }] },
+  { semantic = "id = chosen (forward the chosen member; the Rust binds a fresh i6)", java_node_ranges = [[193, 196]], rust_node_ranges = [{ target = 0, start = 233, end = 235 }] },
+  { semantic = "play = true; if audio_no_restart_playing && sound_channel_state[channel] == 0 play = false", java_node_ranges = [[197, 214]], rust_node_ranges = [{ target = 0, start = 236, end = 259 }] },
+  { semantic = "if play: async routes through the ticker (started on demand, D7 host collapse) via enqueue_command, else play_or_defer_sound", java_node_ranges = [[215, 247]], rust_node_ranges = [{ target = 0, start = 260, end = 298 }] },
+  { semantic = "a non-idle channel (sound_channel_state[channel] != 0) becomes pending (= 4)", java_node_ranges = [[248, 261]], rust_node_ranges = [{ target = 0, start = 299, end = 322 }] },
+]
+adaptation = [
+  { side = "java", java_nodes = [18], reason = "the if(id>=0 && channel>=0){ ... } body block — the Rust flattens the guard into the two early returns above, so the Java conditional body block has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:request_sound", ast_sha256 = "e0cc3dd225a28e3608766501902c3c19626a3f17d5cc6ea5d1636fde567a0787" },
 ]
