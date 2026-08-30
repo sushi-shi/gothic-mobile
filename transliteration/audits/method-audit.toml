@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 202
+crosswalk_migrated_body_count = 203
 
 [policy]
 blanket_max_span = 48
@@ -595,9 +595,27 @@ java_ast_sha256 = "4b5c453331272394a585e67b7f0fed657c030bccad01454d2989e72764983
 classification = "adapted"
 reason = "Reviewed the packed-id split (category high short, id low short — the exact i2s narrowings), the item_count pre-read, category 2's three-way stack outcome on the FIRST matching row (decrement in place when held > count; remove_item_slot with the whole held count when held == count; silent return when held < count), and the one-per-row removal loop for other categories with its post-decrement continue. The Rust indexes the same rows in the same order (its mutation-during-scan behavior equals Java's because both call the same remove_item_slot at the same points). Verified clean — no divergence."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 146
 rust_node_counts = [192]
-operation = [{ semantic = "remove count of the packed item: category-2 stack decrement/remove on the first match, one-per-row removal elsewhere until count are gone", java_node_ranges = [[0, 145]], rust_node_ranges = [{ target = 0, start = 0, end = 191 }] }]
+operation = [
+  { semantic = "category = the high short of the packed id ((packed_id & 0xFFFF0000) >> 16, sign-extended)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "item_id = the low short of the packed id (packed_id & 0xFFFF, sign-extended)", java_node_ranges = [[13, 21]], rust_node_ranges = [{ target = 0, start = 17, end = 26 }] },
+  { semantic = "held = item_count(category, item_id) (the pre-read total available)", java_node_ranges = [[22, 28]], rust_node_ranges = [{ target = 0, start = 27, end = 36 }] },
+  { semantic = "category == 2 opens the stack-aware removal path", java_node_ranges = [[29, 34]], rust_node_ranges = [{ target = 0, start = 48, end = 53 }] },
+  { semantic = "scan the category-2 rows (Java `for i`; Rust `for i in 0..cat_len`)", java_node_ranges = [[35, 49]], rust_node_ranges = [{ target = 0, start = 54, end = 59 }] },
+  { semantic = "skip rows whose col-4 key != item_id (continue)", java_node_ranges = [[50, 61]], rust_node_ranges = [{ target = 0, start = 60, end = 79 }] },
+  { semantic = "held > count: decrement the matched stack's col-6 in place and return", java_node_ranges = [[62, 86]], rust_node_ranges = [{ target = 0, start = 80, end = 112 }], literal_note = "Java reads AND writes inventory[category][i][6] (two col-6 index literals); Rust binds a single &mut c6 to that cell (one col-6 literal), so the read-side 6 has no Rust counterpart." },
+  { semantic = "held == count: remove the whole matched slot (remove_item_slot with the full held count) and return", java_node_ranges = [[87, 101]], rust_node_ranges = [{ target = 0, start = 113, end = 135 }] },
+  { semantic = "other categories (or an unmatched cat-2): the bare block scanning the rows (Java `for i`; Rust `for i in 0..cat_len`)", java_node_ranges = [[102, 117]], rust_node_ranges = [{ target = 0, start = 136, end = 143 }] },
+  { semantic = "skip rows whose col-4 key != item_id (continue)", java_node_ranges = [[118, 129]], rust_node_ranges = [{ target = 0, start = 144, end = 163 }] },
+  { semantic = "remove one item from the matched row (remove_item_slot with count 1)", java_node_ranges = [[130, 137]], rust_node_ranges = [{ target = 0, start = 164, end = 177 }] },
+  { semantic = "stop once every held item is removed: --held, return when it reaches 0 (Java's `if (--held != 0) continue;` then the post-loop return is equivalent to Rust's early `if n3 == 0 { return; }` because held == the matching-row count)", java_node_ranges = [[138, 144]], rust_node_ranges = [{ target = 0, start = 178, end = 191 }], literal_note = "Rust's `n3 = n3.wrapping_sub(1)` carries a 1 that Java's `--held` prefix-decrement does not spell." },
+]
+adaptation = [
+  { side = "rust", reason = "Rust hoists inventory[category].len() to a single `cat_len` local; Java reads inventory[category].length inline in each of the two loop bounds (paired within those loop-head ops), so the one-time binding has no Java counterpart", rust_node_ranges = [{ target = 0, start = 37, end = 47 }] },
+  { side = "java", reason = "Java's explicit post-loop `return;` (reached after the second loop exhausts) — the Rust body returns inside the loop when n3 reaches 0 and has no explicit post-loop return node", java_nodes = [145] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:take_item", ast_sha256 = "f4f8833a068159d21e8c7af285ae8060240a2a2ef28e005c9713c9a02a178872" },
 ]
