@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 330
+crosswalk_migrated_body_count = 331
 
 [policy]
 blanket_max_span = 48
@@ -7905,9 +7905,40 @@ java_ast_sha256 = "81dbc7e34fb30b5250eb215b75db7626c0539bcec238c729877ef02842160
 classification = "adapted"
 reason = "The cast entry (batch 7): the mid-cast CANCEL, the free-slot arm - the mana gate, the class/radius target resolve into spell_targets (the Option<EntityRef> rendering of the f245m row aliases, D27: PLAYER / the Npc ref / None with the facing-offset burst point), the col-6 masked pack writes kept store for store, the silent-cast sound (the clock threads, D9), the frame meter, the caster position, the sim freeze with the key resets. Gated by spell_machine_casts_and_applies_a_self_heal."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 437
 rust_node_counts = [586]
-operation = [{ semantic = "the cancel, the gate, the target resolve, the pack, and the freeze", java_node_ranges = [[0, 436]], rust_node_ranges = [{ target = 0, start = 0, end = 585 }] }]
+operation = [
+  { semantic = "mid-cast CANCEL: if sim_frozen -> unfreeze, reset key-release, clear action state, return", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "slot = find_free_spell_slot()", java_node_ranges = [[16, 20]], rust_node_ranges = [{ target = 0, start = 24, end = 29 }] },
+  { semantic = "no free slot guard: Java wraps the body in `if (slot >= 0)`; Rust inverts to `if slot < 0 { return }`", java_node_ranges = [[21, 26]], rust_node_ranges = [{ target = 0, start = 30, end = 36 }] },
+  { semantic = "def = inventory[4][spell][4] — the spell's def id", java_node_ranges = [[27, 36]], rust_node_ranges = [{ target = 0, start = 37, end = 50 }] },
+  { semantic = "row = def_u[def]", java_node_ranges = [[37, 43]], rust_node_ranges = [{ target = 0, start = 51, end = 61 }] },
+  { semantic = "max_mana = (short)((player_state[13] & 0xFFFF0000) >> 16) — the mana cap, arithmetic (signed) >> 16 (Rust hoists it)", java_node_ranges = [[52, 62]], rust_node_ranges = [{ target = 0, start = 62, end = 81 }] },
+  { semantic = "mana gate: if row[4] * max_mana / 100 > (short)(player_state[13] & 0xFFFF) return (integer DIVIDE by 100)", java_node_ranges = [[44, 51], [63, 73]], rust_node_ranges = [{ target = 0, start = 82, end = 110 }] },
+  { semantic = "row6-high test: if (short)((row[6] & 0xFFFF0000) >> 16) <= 0 (signed >> 16 — a non-projectile spell)", java_node_ranges = [[74, 89]], rust_node_ranges = [{ target = 0, start = 116, end = 136 }] },
+  { semantic = "row6-low test: if (short)(row[6] & 0xFFFF) != 0 (a targeted spell)", java_node_ranges = [[90, 102]], rust_node_ranges = [{ target = 0, start = 137, end = 151 }] },
+  { semantic = "if combat_target < 0 — no locked target, aim by facing", java_node_ranges = [[103, 108]], rust_node_ranges = [{ target = 0, start = 152, end = 159 }] },
+  { semantic = "clear the slot target and reach = row[7] * 4096 / 10 (integer DIVIDE by 10)", java_node_ranges = [[109, 124]], rust_node_ranges = [{ target = 0, start = 160, end = 181 }] },
+  { semantic = "facing 0 (up): table_v[slot][9]=player[4], [10]=player[5]-reach", java_node_ranges = [[125, 155]], rust_node_ranges = [{ target = 0, start = 182, end = 225 }], literal_note = "the case-0 label is a Rust match-arm pattern literal that syn emits inconsistently (0 appears Java-only)" },
+  { semantic = "facing 1 (right): table_v[slot][9]=player[4]+reach, [10]=player[5]", java_node_ranges = [[156, 181]], rust_node_ranges = [{ target = 0, start = 226, end = 262 }], literal_note = "the case-1 label is a match-arm pattern literal (1 appears Java-only)" },
+  { semantic = "facing 2 (down): table_v[slot][9]=player[4], [10]=player[5]+reach", java_node_ranges = [[182, 207]], rust_node_ranges = [{ target = 0, start = 263, end = 299 }], literal_note = "the case-2 label is a match-arm pattern literal (2 appears Java-only)" },
+  { semantic = "facing 3 (left): table_v[slot][9]=player[4]-reach, [10]=player[5]; plus the Rust `_ => {}` exhaustiveness arm", java_node_ranges = [[208, 233]], rust_node_ranges = [{ target = 0, start = 300, end = 338 }], literal_note = "the case-3 label is a match-arm pattern literal (3 appears Java-only); the Rust `_ => {}` default arm has no Java node (switch has no default)" },
+  { semantic = "locked target present: spell_targets[slot] = npc_entities[combat_target] (Rust Some(EntityRef::Npc))", java_node_ranges = [[234, 242]], rust_node_ranges = [{ target = 0, start = 339, end = 363 }] },
+  { semantic = "self spell (row6-low == 0): spell_targets[slot] = player_state (Rust Some(PLAYER))", java_node_ranges = [[243, 249]], rust_node_ranges = [{ target = 0, start = 364, end = 378 }] },
+  { semantic = "projectile spell (row6-high > 0): spell_targets[slot] = null", java_node_ranges = [[250, 256]], rust_node_ranges = [{ target = 0, start = 379, end = 390 }] },
+  { semantic = "col6 byte0 = def: col6 &= -256; col6 |= (byte)def & 0xFF", java_node_ranges = [[257, 288]], rust_node_ranges = [{ target = 0, start = 391, end = 421 }], literal_note = "A-4 read-modify-write: the Java `v[6] = v[6] & ..`/`| ..` name index 6 twice per write; the Rust `&=`/`|=` carry it once (255 == 0xFF)" },
+  { semantic = "col6 byte1 = 1 (charge): col6 &= -65281; col6 |= 0x100", java_node_ranges = [[289, 316]], rust_node_ranges = [{ target = 0, start = 422, end = 444 }], literal_note = "A-4: index 6 named twice per Java write, once per Rust compound assign" },
+  { semantic = "col6 byte2 = 0 (phase): col6 &= -16711681; col6 |= 0", java_node_ranges = [[317, 344]], rust_node_ranges = [{ target = 0, start = 445, end = 467 }], literal_note = "A-4: index 6 named twice per Java write, once per Rust compound assign" },
+  { semantic = "col6 byte3 = 2 (timer): col6 &= 0xFFFFFF; col6 |= 0x2000000", java_node_ranges = [[345, 372]], rust_node_ranges = [{ target = 0, start = 468, end = 489 }], literal_note = "A-4: index 6 named twice per Java write, once per Rust compound assign" },
+  { semantic = "silent-cast sound: if row[5] == -1 && !sim_frozen request_sound(row[9])", java_node_ranges = [[373, 390]], rust_node_ranges = [{ target = 0, start = 490, end = 515 }] },
+  { semantic = "table_v[slot][7] = 0; [8] = 655360 — the frame meter", java_node_ranges = [[391, 406]], rust_node_ranges = [{ target = 0, start = 516, end = 537 }] },
+  { semantic = "table_v[slot][4] = player[4]; [5] = player[5] — the caster position", java_node_ranges = [[407, 426]], rust_node_ranges = [{ target = 0, start = 538, end = 569 }] },
+  { semantic = "commit: sim_frozen = true; reset key-release; clear action state", java_node_ranges = [[427, 436]], rust_node_ranges = [{ target = 0, start = 570, end = 585 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 111, end = 115 }], reason = "`si = slot as usize` — the usize index the Java uses the `int slot` directly for; a representation cast hoisted once and referenced at each table_v[si] write." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:cast_spell", ast_sha256 = "4be31d5cfcc2b768842c8bc8069ccf82e310a1b39ac7b669a305f78f3b1ce277" },
 ]
