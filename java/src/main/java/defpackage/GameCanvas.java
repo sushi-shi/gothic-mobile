@@ -1553,7 +1553,70 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.a:(IIIIIZ)Z} — {@code dispatch_trigger}: scan and arm matching triggers. */
     public static boolean dispatch_trigger(int type, int x, int y, int x2, int y2, boolean run_now) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIIZ)Z");
+        if ((player_state[3] & 0x800000) != 0 || (short) (player_state[12] & 0xFFFF) <= 0) {
+            return false;
+        }
+        boolean fired = false;
+        for (int i = triggers.length - 1; i >= 0; i--) {
+            int[] trigger = triggers[i];
+            boolean match;
+            if (trigger[0] == 13) {
+                match = trigger[0] == type
+                        && (x < trigger[2] || x > trigger[3] || y < trigger[4] || y > trigger[5])
+                        && x2 >= trigger[2]
+                        && x2 <= trigger[3]
+                        && y2 >= trigger[4]
+                        && y2 <= trigger[5]
+                        && trigger[1] == 1;
+            } else if (trigger[0] == 8) {
+                match = trigger[0] == type
+                        && x >= trigger[2]
+                        && x <= trigger[3]
+                        && y >= trigger[4]
+                        && y <= trigger[5]
+                        && (x2 < trigger[2] || x2 > trigger[3] || y2 < trigger[4] || y2 > trigger[5])
+                        && trigger[1] == 1;
+            } else if (trigger[0] == 18) {
+                match = trigger[0] == type
+                        && x >= trigger[2]
+                        && x <= trigger[3]
+                        && y >= trigger[4]
+                        && y <= trigger[5]
+                        && trigger[1] == 1;
+            } else {
+                match = trigger[0] == type
+                        && trigger[2] == x
+                        && trigger[3] == y
+                        && trigger[4] == x2
+                        && trigger[1] == 1;
+            }
+            if (match) {
+                int[] slot = null;
+                int slot_index = -1;
+                for (int s = 4 - 1; s >= 0; s--) {
+                    if (active_scripts[s][0] != 0) {
+                        continue;
+                    }
+                    slot = active_scripts[s];
+                    slot_index = s;
+                    break;
+                }
+                if (slot == null) {
+                    return fired;
+                }
+                slot[0] = 1;
+                slot[1] = i;
+                slot[2] = trigger[6];
+                slot[3] = 0;
+                slot[4] = 0;
+                slot[9] = 16;
+                if (run_now) {
+                    run_script_action(slot, slot_index);
+                }
+                fired = true;
+            }
+        }
+        return fired;
     }
 
     /** {@code c.c:(III)V} — {@code set_dialog_context}: stash the M/R/ag resume context. */

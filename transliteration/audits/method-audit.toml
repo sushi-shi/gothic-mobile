@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 454
-semantic_reviewed_body_count = 454
+reviewed_body_count = 455
+semantic_reviewed_body_count = 455
 semantic_reviewed_helper_count = 1
 total_field_count = 422
 semantic_reviewed_field_count = 342
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 428
+crosswalk_migrated_body_count = 429
 
 [policy]
 blanket_max_span = 48
@@ -2072,6 +2072,60 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:start_conversation", ast_sha256 = "d6cb87f5407a99398d57ab45f5442f2acd6134e18107834858c94b0e0e135fb6" },
+]
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "a"
+java_descriptor = "(IIIIIZ)Z"
+java_item = "dispatch_trigger(int,int,int,int,int,boolean)"
+original_code_sha256 = "721ecc8c6c1363a3cd2129ebe673d5a5a5a3f391d9317a6f23b2975603397866"
+java_ast_sha256 = "c2850c26566fa8e6e4fe426db67a44f8a3fe7a9d6582e394cbc613095c2e2f11"
+classification = "adapted"
+reason = "The trigger-region dispatcher, reviewed against the bytecode: gate on the player being alive ((player_state[3] & 0x800000) == 0 && (short)(player_state[12] & 0xFFFF) > 0), then scan the trigger table in reverse. Each row matches by its kind column (trigger[0]): kind 13 = a LEAVE trigger (the probe point (x,y) is OUTSIDE the region's old bounds trigger[2..5] while the target (x2,y2) is inside, arm-flag trigger[1] == 1); kind 8 = an ENTER trigger (the probe inside and the target outside); kind 18 = a point-inside trigger; any other kind = an exact (trigger[2]==x && trigger[3]==y && trigger[4]==x2) point match. On a match, take the first free active-script slot scanning s=3..0 (col0 == 0), or return the running result if none; arm it (col0=1, col1=trigger index, col2=trigger[6] script id, col3=col4=0, col9=16); when run_now, run the interpreter inline (run_script_action); and record that a trigger fired. REPRESENTATION ADAPTATIONS: (1) the Rust destructures each row's seven columns into the (t0..t6) locals up front (the tuple hoist) where the Java reads trigger[N] inline, so the column-index literals swap sides — carried on the Rust destructure op and, per usage, on the Java op (literal_note). (2) The Java keeps the chosen slot as the int[] row alias (slot = active_scripts[s]) and null-checks it; the Rust keeps the usize index (slot = n7 as usize) and tests n7 < 0, storing through active_scripts[slot][N] (double index) where the Java writes slot[N]; the `int[] slot = null` sentinel init has no Rust node. (3) The Rust inverts the match guard (if !bl3 { continue }) vs the Java if (match) { arm }. (4) run_script_action takes (slot_array, index) in Java and (g, index, clock) in Rust (the injected handles; the clock threads the conversation grace timer). player_state = w; triggers = trigger_table (locked rename); active_scripts = k. Both index loops render as reversed ranges (shape_note)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 385
+rust_node_counts = [428]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the player-alive gate head: if ((player_state[3] & 0x800000) != 0 || (short)(player_state[12] & 0xFFFF) <= 0) — Rust realizes the (short) narrow as (as i16 as i32)", java_node_ranges = [[1, 21]], rust_node_ranges = [{ target = 0, start = 1, end = 28 }] },
+  { semantic = "the not-alive early return: return false", java_node_ranges = [[22, 24]], rust_node_ranges = [{ target = 0, start = 29, end = 31 }] },
+  { semantic = "the running fired flag: boolean fired = false (bl2)", java_node_ranges = [[25, 28]], rust_node_ranges = [{ target = 0, start = 32, end = 33 }] },
+  { semantic = "the reverse trigger-table scan head: for (i = triggers.length - 1; i >= 0; i--) vs the Rust for n6 in (0..trigger_table.len()).rev()", java_node_ranges = [[29, 42]], rust_node_ranges = [{ target = 0, start = 34, end = 43 }], shape_note = "the Java classic reverse index loop (init length-1, i>=0, i--) vs the Rust reversed range .rev(); the -1/bound/decrement machinery maps onto the range" },
+  { semantic = "bind the trigger row: int[] trigger = triggers[i]; the Rust destructures the seven columns into (t0..t6) up front (the column hoist)", java_node_ranges = [[43, 50]], rust_node_ranges = [{ target = 0, start = 44, end = 85 }], literal_note = "the Rust reads r[0..6] into the t0..t6 destructured locals here (index literals 0..6); the Java reads each column inline as trigger[N], so those index literals live on the Java usage ops instead" },
+  { semantic = "declare the match flag: boolean match (Rust let bl3 = <the kind dispatch if-expression>)", java_node_ranges = [[51, 53]], rust_node_ranges = [{ target = 0, start = 86, end = 86 }] },
+  { semantic = "the kind-13 (LEAVE) test head: if (trigger[0] == 13)", java_node_ranges = [[54, 60]], rust_node_ranges = [{ target = 0, start = 87, end = 91 }], literal_note = "trigger[0] carries the column index 0; the Rust reads the hoisted t0" },
+  { semantic = "kind-13 match head: match = trigger[0] == type && (x < trigger[2] || x > trigger[3] || y < trigger[4] || y > trigger[5]) && ... — the probe point outside the old region bounds", java_node_ranges = [[61, 99]], rust_node_ranges = [{ target = 0, start = 92, end = 127 }], literal_note = "Java trigger[N] column indices (0/2/3/4/5) vs the Rust hoisted t0/t2/t3/t4/t5" },
+  { semantic = "kind-13 match tail: ... && x2 >= trigger[2] && x2 <= trigger[3] && y2 >= trigger[4] && y2 <= trigger[5] && trigger[1] == 1 — the target inside and the arm-flag set", java_node_ranges = [[100, 124]], rust_node_ranges = [{ target = 0, start = 128, end = 151 }], literal_note = "Java trigger[N] column indices (2/3/4/5/1) vs the Rust hoisted locals; the arm-flag value 1 matches on both" },
+  { semantic = "the kind-8 (ENTER) test head: else if (trigger[0] == 8)", java_node_ranges = [[125, 131]], rust_node_ranges = [{ target = 0, start = 152, end = 156 }], literal_note = "trigger[0] column index 0 vs the Rust t0" },
+  { semantic = "kind-8 match head: match = trigger[0] == type && x >= trigger[2] && x <= trigger[3] && y >= trigger[4] && y <= trigger[5] && ... — the probe inside the region", java_node_ranges = [[132, 166]], rust_node_ranges = [{ target = 0, start = 157, end = 188 }], literal_note = "Java trigger[N] column indices (0/2/3/4/5) vs the Rust hoisted locals" },
+  { semantic = "kind-8 match tail: ... && (x2 < trigger[2] || x2 > trigger[3] || y2 < trigger[4] || y2 > trigger[5]) && trigger[1] == 1 — the target outside and the arm-flag set", java_node_ranges = [[167, 195]], rust_node_ranges = [{ target = 0, start = 189, end = 216 }], literal_note = "Java trigger[N] column indices (2/3/4/5/1) vs the Rust hoisted locals; the arm-flag value 1 matches on both" },
+  { semantic = "the kind-18 test head: else if (trigger[0] == 18)", java_node_ranges = [[196, 202]], rust_node_ranges = [{ target = 0, start = 217, end = 221 }], literal_note = "trigger[0] column index 0 vs the Rust t0" },
+  { semantic = "kind-18 match: match = trigger[0] == type && x >= trigger[2] && x <= trigger[3] && y >= trigger[4] && y <= trigger[5] && trigger[1] == 1 — a point-inside trigger", java_node_ranges = [[203, 241]], rust_node_ranges = [{ target = 0, start = 222, end = 256 }], literal_note = "Java trigger[N] column indices (0/2/3/4/5/1) vs the Rust hoisted locals; the arm-flag value 1 matches on both" },
+  { semantic = "the else (exact point) match: match = trigger[0] == type && trigger[2] == x && trigger[3] == y && trigger[4] == x2 && trigger[1] == 1", java_node_ranges = [[242, 274]], rust_node_ranges = [{ target = 0, start = 257, end = 286 }], literal_note = "Java trigger[N] column indices (0/2/3/4/1) vs the Rust hoisted locals; the arm-flag value 1 matches on both" },
+  { semantic = "the match guard: Java if (match) { arm } vs the Rust inverted if !bl3 { continue }", java_node_ranges = [[275, 278]], rust_node_ranges = [{ target = 0, start = 287, end = 292 }] },
+  { semantic = "the free-slot index sentinel: int slot_index = -1 (n7 = -1)", java_node_ranges = [[284, 287]], rust_node_ranges = [{ target = 0, start = 293, end = 295 }] },
+  { semantic = "the free-slot scan head: for (s = 4 - 1; s >= 0; s--) vs the Rust for n8 in (0..4).rev()", java_node_ranges = [[288, 300]], rust_node_ranges = [{ target = 0, start = 296, end = 301 }], shape_note = "the Java reverse index loop (init 4-1, s>=0, s--) vs the Rust reversed range (0..4).rev(); the bound literals map onto the range" },
+  { semantic = "skip a taken slot: if (active_scripts[s][0] != 0) continue", java_node_ranges = [[301, 312]], rust_node_ranges = [{ target = 0, start = 302, end = 316 }] },
+  { semantic = "record the slot index and break: slot_index = s; break (Rust n7 = n8 as i32; break)", java_node_ranges = [[319, 323]], rust_node_ranges = [{ target = 0, start = 317, end = 324 }] },
+  { semantic = "the no-free-slot early return: Java if (slot == null) return fired vs the Rust if n7 < 0 { return bl2 }", java_node_ranges = [[324, 331]], rust_node_ranges = [{ target = 0, start = 325, end = 333 }], literal_note = "Java tests the null row alias (no numeric literal); the Rust tests the index sentinel n7 < 0" },
+  { semantic = "resolve the chosen slot: Java the row alias slot = active_scripts[s]; the Rust the usize index slot = n7 as usize (used for the double-indexed stores)", java_node_ranges = [[313, 318]], rust_node_ranges = [{ target = 0, start = 334, end = 338 }] },
+  { semantic = "arm the slot's run flag: slot[0] = 1 (Rust active_scripts[slot][0] = 1)", java_node_ranges = [[332, 337]], rust_node_ranges = [{ target = 0, start = 339, end = 349 }] },
+  { semantic = "store the trigger index: slot[1] = i (Rust active_scripts[slot][1] = n6 as i32)", java_node_ranges = [[338, 343]], rust_node_ranges = [{ target = 0, start = 350, end = 363 }] },
+  { semantic = "store the script-stream id: slot[2] = trigger[6] (Rust active_scripts[slot][2] = t6)", java_node_ranges = [[344, 351]], rust_node_ranges = [{ target = 0, start = 364, end = 375 }], literal_note = "trigger[6] column index 6 vs the Rust hoisted t6" },
+  { semantic = "clear the program counter: slot[3] = 0", java_node_ranges = [[352, 357]], rust_node_ranges = [{ target = 0, start = 376, end = 386 }] },
+  { semantic = "clear the wait counter: slot[4] = 0", java_node_ranges = [[358, 363]], rust_node_ranges = [{ target = 0, start = 387, end = 397 }] },
+  { semantic = "seed the opcode budget: slot[9] = 16", java_node_ranges = [[364, 369]], rust_node_ranges = [{ target = 0, start = 398, end = 408 }] },
+  { semantic = "the immediate-run: if (run_now) run_script_action(slot, slot_index) — the Java passes the row alias + index; the Rust passes (g, n7, clock) with the injected clock threading the conversation grace timer", java_node_ranges = [[370, 378]], rust_node_ranges = [{ target = 0, start = 409, end = 421 }] },
+  { semantic = "record that a trigger fired: fired = true (bl2)", java_node_ranges = [[379, 382]], rust_node_ranges = [{ target = 0, start = 422, end = 425 }] },
+  { semantic = "return the fired result", java_node_ranges = [[383, 384]], rust_node_ranges = [{ target = 0, start = 426, end = 427 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[279, 283]], reason = "int[] slot = null — the chosen-slot row alias, initialized to the null sentinel. The Rust does not keep a row alias: it uses the n7 index sentinel (initialized to -1, the op above) and derives the usize slot after the scan, so this null init has no Rust node." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:dispatch_trigger", ast_sha256 = "4e5f3338e06415ba90fc0e28f71ffe29c1e95fe8b39ddc3fa0d35788d305ea3b" },
 ]
 [[body]]
 java_class = "GameCanvas"
