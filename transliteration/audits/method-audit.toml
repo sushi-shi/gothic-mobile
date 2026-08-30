@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 340
+crosswalk_migrated_body_count = 341
 
 [policy]
 blanket_max_span = 48
@@ -9502,9 +9502,17 @@ java_ast_sha256 = "fd9a98f87e7107911b43804655e77ee31936d16745e246cac41c6104b086e
 classification = "adapted"
 reason = "the entity's fixed-point reference point into out[0..1]: a movable (0x8) row reads its col4/5 pixel pair directly; a placed row unpacks col 0 (tile << 12 + 2048 both axes). The rust returns the owned [i32; 2] where retail fills the caller's out vector (D6 - every caller consumes it immediately); the branch order and the shift/mask shapes are verbatim. (The G-27 resolution re-pointed the former entity_center_y ghost here.)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 155
 rust_node_counts = [158, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 154]], rust_node_ranges = [{ target = 0, start = 0, end = 157 }] }]
+operation = [
+  { semantic = "a 0x800 (projectile) entity's point is the box midpoint ((col4+col6)>>1, (col5+col7)>>1)", java_node_ranges = [[0, 40]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }], literal_note = "Java writes out[0]/out[1] by index; Rust returns the [.,.] array (D6), so the out-index literals have no paired Rust literal." },
+  { semantic = "a 0x8 (tile-anchored) entity's point is its raw col4/col5", java_node_ranges = [[41, 68]], rust_node_ranges = [{ target = 0, start = 35, end = 54 }], literal_note = "Java writes out[0]/out[1] by index; Rust returns the [.,.] array (D6), so the out-index literals have no paired Rust literal." },
+  { semantic = "otherwise the fixed-point base from col0's two halves, each << 12", java_node_ranges = [[69, 97]], rust_node_ranges = [{ target = 0, start = 55, end = 88 }], literal_note = "the -65536 high mask is the one-sided MASK_HI adaptation." },
+  { semantic = "a 0x1000 (object) entity adds col5's two halves as a sub-tile offset", java_node_ranges = [[98, 133]], rust_node_ranges = [{ target = 0, start = 89, end = 136 }], literal_note = "the -65536 high mask is the one-sided MASK_HI adaptation." },
+  { semantic = "every other entity centres on the tile (+2048, +2048)", java_node_ranges = [[134, 142]], rust_node_ranges = [{ target = 0, start = 137, end = 152 }] },
+  { semantic = "write the point out (Java out[0]/out[1]; Rust the [x,y] return, D6)", java_node_ranges = [[143, 154]], rust_node_ranges = [{ target = 0, start = 153, end = 157 }], literal_note = "Java writes out[0]/out[1] by index; Rust returns the [.,.] array (D6), so the out-index literals have no paired Rust literal." },
+]
 adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
 ]
