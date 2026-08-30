@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 363
+crosswalk_migrated_body_count = 365
 
 [policy]
 blanket_max_span = 48
@@ -9579,9 +9579,25 @@ java_ast_sha256 = "fe955f79337face4a9161ab6b0835468866e701533d2d23a5cda6c9be1258
 classification = "adapted"
 reason = "the two-phase cellular grow, crosswalked whole: phase 1 rewrites every i2 cell with >= i6 of i3 in the i5 shape to i4 through the swap buffer, the buffer swap (the rust mem::swap renders the three-statement Java exchange), then i10 randomized passes (>= i8 of i4 in the i7 shape AND a 1-in-i9 roll). The else-keep writes (i2 back) pair the Java's implicit else; the retail draw order is exact."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 212
 rust_node_counts = [265]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 211]], rust_node_ranges = [{ target = 0, start = 0, end = 264 }] }]
+operation = [
+  { semantic = "the method block and the grid extents h/w (Rust hoists gen_cells.length and gen_cells[0].length once; Java re-reads them in each loop header)", java_node_ranges = [[0, 0], [8, 9], [21, 24], [116, 117], [129, 132]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }], literal_note = "Java reads gen_cells[0].length twice (the seed and pass loop headers, each a [0] index); the Rust computes width w once, so one Java [0] index has no Rust pair" },
+  { semantic = "the seed pass: the y row loop (0..height)", java_node_ranges = [[1, 7], [10, 13]], rust_node_ranges = [{ target = 0, start = 15, end = 20 }] },
+  { semantic = "the seed pass: the x column loop (0..width)", java_node_ranges = [[14, 20], [25, 28]], rust_node_ranges = [{ target = 0, start = 21, end = 26 }] },
+  { semantic = "seed pass: copy a cell that is not `from` straight through to the swap buffer", java_node_ranges = [[29, 50]], rust_node_ranges = [{ target = 0, start = 27, end = 64 }] },
+  { semantic = "seed pass: else if enough seed-shape neighbours, grow the cell to `to`", java_node_ranges = [[51, 71]], rust_node_ranges = [{ target = 0, start = 65, end = 101 }] },
+  { semantic = "seed pass: else keep the cell as `from`", java_node_ranges = [[72, 82]], rust_node_ranges = [{ target = 0, start = 102, end = 118 }] },
+  { semantic = "swap the double buffer after the seed pass", java_node_ranges = [[83, 96]], rust_node_ranges = [{ target = 0, start = 119, end = 131 }] },
+  { semantic = "the growth passes loop (0..passes)", java_node_ranges = [[97, 108]], rust_node_ranges = [{ target = 0, start = 132, end = 137 }] },
+  { semantic = "growth pass: the y row loop (0..height)", java_node_ranges = [[109, 115], [118, 121]], rust_node_ranges = [{ target = 0, start = 138, end = 143 }] },
+  { semantic = "growth pass: the x column loop (0..width)", java_node_ranges = [[122, 128], [133, 136]], rust_node_ranges = [{ target = 0, start = 144, end = 149 }] },
+  { semantic = "growth pass: copy a cell that is not `from` straight through", java_node_ranges = [[137, 158]], rust_node_ranges = [{ target = 0, start = 150, end = 187 }] },
+  { semantic = "growth pass: else if enough grow-shape neighbours and the odds roll hits 0, grow to `to`", java_node_ranges = [[159, 186]], rust_node_ranges = [{ target = 0, start = 188, end = 234 }] },
+  { semantic = "growth pass: else keep the cell as `from`", java_node_ranges = [[187, 197]], rust_node_ranges = [{ target = 0, start = 235, end = 251 }] },
+  { semantic = "swap the double buffer after each growth pass", java_node_ranges = [[198, 211]], rust_node_ranges = [{ target = 0, start = 252, end = 264 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:automata_grow", ast_sha256 = "9fe498cf201599e51eb39d54010cf4d2c43f4ef34441c70a6ad3ec0bc2c1ca2d" },
 ]
@@ -9633,9 +9649,24 @@ java_ast_sha256 = "689ab7866d9a67ce190e546bc7e9edb0252670f9a37e2f34538761b21c394
 classification = "adapted"
 reason = "the carve driver, crosswalked whole: the shared strength draw FIRST (the retail draw order - it is consumed only by the kind-0 grows but always drawn), the variant 1/2 river + the two fixed grows, the kind-0 patch seeds/grows (6 then 2), the 1-in-6 road by entry orientation, the kind 0/1 base rewrite, and the two erosion passes (2<-8, 2<-4)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 213
 rust_node_counts = [270]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 212]], rust_node_ranges = [{ target = 0, start = 0, end = 269 }] }]
+operation = [
+  { semantic = "the method block and the grid extents h/w (Rust hoists gen_cells.length and gen_cells[0].length)", java_node_ranges = [[0, 0], [13, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] },
+  { semantic = "strength = random_below(((h+w)>>1)>>4) + 1", java_node_ranges = [[1, 12], [19, 21]], rust_node_ranges = [{ target = 0, start = 19, end = 39 }] },
+  { semantic = "variant!=0, case variant==1: length = width>>4 and carve a river", java_node_ranges = [[22, 49]], rust_node_ranges = [{ target = 0, start = 40, end = 67 }], literal_note = "the variant==1 branch reads gen_cells[0].length (the [0] index); the Rust uses the hoisted width w" },
+  { semantic = "variant else: length = height>>4 and carve a river", java_node_ranges = [[50, 61]], rust_node_ranges = [{ target = 0, start = 68, end = 84 }] },
+  { semantic = "the two coastline automata_grow passes (grow 4,4 then 4,2 up to length)", java_node_ranges = [[62, 85]], rust_node_ranges = [{ target = 0, start = 85, end = 113 }] },
+  { semantic = "variant==0 else branch, the kind==0 mountain/forest seeding", java_node_ranges = [[86, 92]], rust_node_ranges = [{ target = 0, start = 114, end = 121 }] },
+  { semantic = "kind==0: seed 6 base + random((width*height)>>7)+1 cells", java_node_ranges = [[93, 111]], rust_node_ranges = [{ target = 0, start = 122, end = 146 }], literal_note = "width*height reads gen_cells[0].length (the [0] index); the Rust uses the hoisted w and extracts the count as n" },
+  { semantic = "kind==0: grow the mountains (6,6) up to strength", java_node_ranges = [[112, 123]], rust_node_ranges = [{ target = 0, start = 147, end = 161 }] },
+  { semantic = "seed 2 base + random((width*height)>>7)+1 cells", java_node_ranges = [[124, 142]], rust_node_ranges = [{ target = 0, start = 162, end = 186 }], literal_note = "width*height reads gen_cells[0].length (the [0] index); the Rust uses the hoisted w and extracts the count as n2" },
+  { semantic = "grow the forest (2,2) up to strength", java_node_ranges = [[143, 154]], rust_node_ranges = [{ target = 0, start = 187, end = 201 }] },
+  { semantic = "1-in-6 chance: carve an entry-side road (entry 0 or 2 -> true)", java_node_ranges = [[155, 182]], rust_node_ranges = [{ target = 0, start = 202, end = 236 }] },
+  { semantic = "the kind switch: case 0 replace 2->0, case 1 replace 8->0", java_node_ranges = [[183, 202]], rust_node_ranges = [{ target = 0, start = 237, end = 255 }], literal_note = "the Java switch case labels 0 and 1 are the Rust match arm patterns (no syn literal node); the _ => {} arm is the switch's implicit no-op default; the Java break has no Rust node" },
+  { semantic = "the two unconditional edge erosions (2->8, 2->4)", java_node_ranges = [[203, 212]], rust_node_ranges = [{ target = 0, start = 256, end = 269 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:carve_terrain", ast_sha256 = "d25bc06463192f945a80fcaa6611c30fe68ec4fdd24fae0a99cf4260b1fb66df" },
 ]
