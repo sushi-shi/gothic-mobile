@@ -13,11 +13,11 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 435
-semantic_reviewed_body_count = 435
+reviewed_body_count = 436
+semantic_reviewed_body_count = 436
 semantic_reviewed_helper_count = 1
-total_field_count = 416
-semantic_reviewed_field_count = 336
+total_field_count = 417
+semantic_reviewed_field_count = 337
 reviewed_rust_only_count = 0
 
 # The per-node crosswalk migration floor (schema-2 burn-down). A body opts into
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 363
+crosswalk_migrated_body_count = 364
 
 [policy]
 blanket_max_span = 48
@@ -2124,9 +2124,9 @@ java_class = "GameCanvas"
 rust_file = "transliteration/crates/gothic-game-xlat/src/game.rs"
 rust_owner = "GameCanvas"
 naming = "exact"
-java_count = 234
+java_count = 235
 rust_count = 193
-java_inventory_sha256 = "835c016441afd01ade1ddd056e8a4558b6a8b77ee4e2225ec57855abbad0d4d6"
+java_inventory_sha256 = "6ec068acbf7eb655a29a5ae4d1081865cc968d3f121315875c345fd7a075365c"
 rust_inventory_sha256 = "650a94134a453607b66f323117f8b67ab7ac789ee0f2fc4f9e9dfdfba4455d88"
 reason = "137 of the 159 canonical GameCanvas statics map name-for-name (the batch-6 N-3 resolution renames the three modal flags on BOTH sides - lockpick_open nee quick_menu_open, quickslot_assign_open nee info_overlay_open, quickslot_use_open nee map_overlay_open - and declares quickslot_digit_pick with its Rust home; the lockpick port lands the six state fields - lockpick_count/start_count/pattern_len/progress/pattern/caption, start_count nee the unpaired placeholder interact_result_j, the caption the second null-until-built Option<String>) (the quickslot-paint port adds the seven layout fields - quickslot_slot_pos/gap_x/gap_y and the four caption-box shorts, the first java short scalars in the class, i16 in Rust) (the target-plate port adds its five members - target_plate_text the third null-until-built Option<String>) (the batch-7 effect arena adds effect_particles/effect_cursor to the pairs and the six D6/dead-store scratches to the java-unpaired side) (the batch-6 world-talk port gives dialogue_from_world_e its Rust home - the D36 dormant-false retirement is complete, the conversation_advance tail reads it live) (batch 6 recovers quickslot_info_text, the Option-String overlay line) (batch 6 declares loop_thread, the D6-collapsed frame-loop thread handle - java-unpaired with the R4 handles) (build_entity_table recovery adds table_j/table_o) (the def-reader recovery adds def_g and its two type tallies) (the batch-5 loader recovery adds placement_category_2/placement_markers/placement_exits to the pairs) (G-23: the placement_items declaration was re-bound from c.l to c.d and placement_objects recovered for c.l - both now exact-name pairs) to the sole Rust GameCanvas owner (progress_mask_D and triggers carry locked renames - the N-1 misalignment set). The NPC-AI recovery added placement_category_0/placement_items to the paired set; batch 5 recovers creature_aux (c.b:[[I, the patrol waypoint rows) out of rust_only into the exact-name pairs; dist_scratch_v/dist_scratch_y/dist_scratch_q/los_scratch_e join the java_unpaired side - the Rust collapses the shared dist_sq/step/los scratch into per-call locals (D6) (a reviewed representation: unlike the collision scratch statics, no dist_sq caller reads a previous call's residue, so no aliasing is behavior). The remaining java-unpaired members are the R4-collapsed handles, the derived action_row_count_al view, the projection scratch, the not-yet-ported training/interaction statics, the four boot/intro slide fields, and hint_flag_h. The Rust-only fields are the ported-but-not-yet-recovered canvas surface plus host homes (G-16 note stands). The save-wire int[] arrays are non-nullable Vec<i32> (A-1); every observed conversion is enumerated; both complete inventories are hash-locked. The batch-7 unload recovery declares six more java statics: location_banner, tile_buffer, tile_buffer_gfx join the exact-name pairs; loose_png_bytes/loose_off_bytes (the loose-resource fallback scratches - the Rust loader reads without persistent scratch, D6) and text_cache (the packed-string cache, D28) join the java-unpaired side. The paint recovery declares hud_top_margin - an exact pair with the Rust owner. The batch-8 projectile recovery adds three more java statics to the unpaired side: projectile_kinds (the Rust compile-time const PROJECTILE_KINDS - the F185D pattern) and the two D6 call-scoped scratches impact_snap_scratch/projectile_los_scratch. The batch-8 encounter recovery adds the six terrain tables (the Rust consts, F185D pattern) to the unpaired side. The build_spells (c.v) recovery declares tooltip_text (c.i:String), moved out of rust_only into the exact-name pairs (the null-until-written Option<String> interaction-prompt line). The conversation_advance (c.H) recovery declares conversation_script_row (c.c:[I), the trigger-script row the open conversation runs: Java holds the row reference (int[] alias into active_scripts), the Rust holds its index (conversation_slot, Option<usize>) - a locked rename + type_override, moved out of rust_only."
 rename = { progress_mask_D = "progress_mask_d", triggers = "trigger_table", conversation_script_row = "conversation_slot" }
@@ -2192,7 +2192,6 @@ java_unpaired = [
 ]
 rust_only = [
   "app_destroy_requested",
-  "boot_about_text",
   "boot_version_text",
   "camera_target_x",
   "camera_target_y",
@@ -2209,7 +2208,7 @@ rust_only = [
   "models",
   "platform_request_url",
 ]
-type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>", target_plate_text = "Option<String>", location_banner = "Option<String>", tooltip_text = "Option<String>", conversation_script_row = "Option<usize>", tile_buffer = "Option<gothic_me::Image>", splash_image = "Option<gothic_me::Image>", effect_particles = "Vec<Vec<i16>>", spell_targets = "Vec<Option<EntityRef>>" }
+type_override = { quickslot_info_text = "Option<String>", lockpick_caption = "Option<String>", target_plate_text = "Option<String>", location_banner = "Option<String>", tooltip_text = "Option<String>", boot_about_text = "Option<String>", conversation_script_row = "Option<usize>", tile_buffer = "Option<gothic_me::Image>", splash_image = "Option<gothic_me::Image>", effect_particles = "Vec<Vec<i16>>", spell_targets = "Vec<Option<EntityRef>>" }
 type_map = [
   { java = "DataInputStream", rust = "Option<ByteSource>" },
   { java = "short", rust = "i16" },
@@ -9149,6 +9148,34 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_conversation_header", ast_sha256 = "018166eb1fa89ff30594a6d52e181c014c245dd5a249ba7195e4ffe9b1d3c703" },
+]
+
+# ===========================================================================
+# The pause/about overlay paint — `paint_pause_overlay` (c.n:(Graphics)V).
+# ===========================================================================
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "n"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_pause_overlay(Graphics)"
+original_code_sha256 = "cb7bb0e2eae609be84a1f39b3dc06d1340118c6c82317ccc7b36b1ecfd590a78"
+java_ast_sha256 = "b6e140ffcf396ef1b95f87e87155da18c556c051878960ed3030f92963ca0dd5"
+classification = "adapted"
+reason = "The full-screen pause/about wash, crosswalked against the bytecode: setClip(0,0,aC,l) over the whole screen, setColor(F[3]) + fillRect(0,0,aC,l) for the background, setColor(F[0]) for the ink, set_scroll_region_bounds(3,0,0,aC,l,44) (c:(IIIIII)V) to activate scroll region 3 over the whole screen, then draw_text_line(g,3,1,graphics) (a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V) to word-wrap the about text (field g = boot_about_text) centred in region 3, font 1. The bytecode's dead aconst_null/astore_1 (an unused local) has no observable effect and is elided on both the reviewed-Java and Rust sides. The Graphics handle is the injected framebuffer graphics (R9); the Rust binds boot_about_text.clone().unwrap_or_default() into the `about` local and threads the one Game owner through the two static calls."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 47
+rust_node_counts = [81]
+operation = [
+  { semantic = "clip to the whole screen (setClip(0,0,aC,l))", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] },
+  { semantic = "the palette-3 background fill (setColor(F[3]) + fillRect(0,0,aC,l))", java_node_ranges = [[9, 23]], rust_node_ranges = [{ target = 0, start = 14, end = 35 }] },
+  { semantic = "set the ink to palette 0 (setColor(F[0]))", java_node_ranges = [[24, 30]], rust_node_ranges = [{ target = 0, start = 36, end = 44 }] },
+  { semantic = "activate scroll region 3 over the whole screen, flags 44 (set_scroll_region_bounds(3,0,0,aC,l,44))", java_node_ranges = [[31, 39]], rust_node_ranges = [{ target = 0, start = 45, end = 61 }] },
+  { semantic = "draw the about text centred + word-wrapped in region 3, font 1 (draw_text_line(boot_about_text,3,1,graphics); rust binds the `about` local first)", java_node_ranges = [[40, 46]], rust_node_ranges = [{ target = 0, start = 62, end = 80 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_pause_overlay", ast_sha256 = "494f6391a4a6e3f7d655dc65ccf7d307b1ba1a6dc43d1fdbf758704efd2af6bf" },
 ]
 
 # ===========================================================================

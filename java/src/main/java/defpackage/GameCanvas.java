@@ -5467,10 +5467,25 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.am:I} — the current screen's header/banner sprite id. */
     public static int screen_header_sprite;
 
-    /** {@code c.n:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_pause_overlay}. NOT YET RECOVERED. */
+    /** {@code c.g:Ljava/lang/String;} — the boot/about splash text, word-wrapped
+     * into scroll region 3 by the pause overlay. */
+    public static String boot_about_text;
+
+    /**
+     * {@code c.n:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * paint_pause_overlay}: the full-screen pause/about wash — clip to the whole
+     * screen, fill it with palette colour 3, set the ink to palette colour 0, then
+     * activate scroll region 3 over the whole screen (flags 44) and draw the about
+     * text centred + word-wrapped there in font 1. (The bytecode also stores a dead
+     * {@code null} into an unused local; it has no effect and is elided.)
+     */
     public static void paint_pause_overlay(Graphics graphics) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: c.n:(Ljavax/microedition/lcdui/Graphics;)V");
+        graphics.setClip(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[3]);
+        graphics.fillRect(0, 0, screen_width, screen_height);
+        graphics.setColor(color_palette[0]);
+        set_scroll_region_bounds(3, 0, 0, screen_width, screen_height, 44);
+        draw_text_line(boot_about_text, 3, 1, graphics);
     }
 
     /**
