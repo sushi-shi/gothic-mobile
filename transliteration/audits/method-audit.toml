@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 274
+crosswalk_migrated_body_count = 275
 
 [policy]
 blanket_max_span = 48
@@ -1412,9 +1412,16 @@ java_ast_sha256 = "2cd345aae1c69664ea57d4a4065e343528dbe6695d944bb4720abd9b33b8e
 classification = "adapted"
 reason = "Reviewed all 19 cases and their direct key_up_state stores; the per-case returns flatten to the same single store per event."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 193
 rust_node_counts = [37]
-operation = [{ semantic = "stamp the release edge (10) for the mapped button; an unmapped code hits no case", java_node_ranges = [[0, 192]], rust_node_ranges = [{ target = 0, start = 0, end = 36 }] }]
+operation = [
+  { semantic = "map the key code to a button index (Java `switch(code)` cases -> Rust `let b2 = match i2 { keycode => idx, _ => return }`); the 19 button indices 0..18 pair as the match-arm-value multiset", java_node_ranges = [[0,3],[11,11],[21,21],[31,31],[41,41],[51,51],[61,61],[71,71],[81,81],[91,91],[101,101],[111,111],[121,121],[131,131],[141,141],[151,151],[161,161],[171,171],[181,181],[191,191]], rust_node_ranges = [{target=0,start=0,end=24}], literal_note = "the case labels (the key codes -1/-3/-4/-2/-5/48..57/35/42/-7/-6) are Rust match-arm PATTERNS, which the syn node emitter does not emit as literal nodes (a known audit limitation), so only the button-index values 0..18 pair here" },
+  { semantic = "stamp the release edge value 10 into key_up_state[button] (Java writes it inline in each case; Rust factors the 19 duplicated `=10; return` case tails into one shared tail write plus the match's `_ => return`)", java_node_ranges = [[7,10],[12,13]], rust_node_ranges = [{target=0,start=25,end=36}] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[4,6],[14,20],[22,30],[32,40],[42,50],[52,60],[62,70],[72,80],[82,90],[92,100],[102,110],[112,120],[122,130],[132,140],[142,150],[152,160],[162,170],[172,180],[182,190],[192,192]], reason = "the 19 switch cases' per-case scaffolding - each CASE label + its BLOCK + the duplicated `key_up_state[idx] = 10; return` write/return chain (all but each case's button-index literal, paired in op0, and case -1's representative write, paired in op1) - is the switch structure the Rust factors into one `match`-selected `b2` and one shared tail write" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:key_released", ast_sha256 = "ad442d34e457bbc0416033a88392bc5e90fe9191d3c8e9a460a692f583cfbd9f" },
 ]
