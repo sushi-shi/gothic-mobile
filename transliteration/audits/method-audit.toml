@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 138
+crosswalk_migrated_body_count = 140
 
 [policy]
 blanket_max_span = 48
@@ -4003,10 +4003,23 @@ java_ast_sha256 = "c500e6c363b37fdedcf2e57169c0fe74f617e9bb9bb90cb3d4939653b3080
 classification = "adapted"
 reason = "The d-pack header driver, crosswalked against the bytecode: the nine header sections consumed in the retail order (entity defs, r, c, e, p, sprite defs, h, u, g). The Rust threads the IOException as Result ? at each call - the plumbing nodes pair inside the one operation."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 37
 rust_node_counts = [77]
 operation = [
-  { semantic = "the nine ordered header-section reads (Rust: Result ? threading)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "read_entity_defs(dis)", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "read_def_r(dis)", java_node_ranges = [[5, 8]], rust_node_ranges = [{ target = 0, start = 9, end = 16 }] },
+  { semantic = "read_def_c(dis)", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 17, end = 24 }] },
+  { semantic = "read_def_e(dis)", java_node_ranges = [[13, 16]], rust_node_ranges = [{ target = 0, start = 25, end = 32 }] },
+  { semantic = "read_def_p(dis)", java_node_ranges = [[17, 20]], rust_node_ranges = [{ target = 0, start = 33, end = 40 }] },
+  { semantic = "read_sprite_defs(dis) - the ledger name; the Rust fn is read_def_w over the c.w:[[I def_w table (same method)", java_node_ranges = [[21, 24]], rust_node_ranges = [{ target = 0, start = 41, end = 48 }] },
+  { semantic = "read_def_h(dis)", java_node_ranges = [[25, 28]], rust_node_ranges = [{ target = 0, start = 49, end = 56 }] },
+  { semantic = "read_def_u(dis)", java_node_ranges = [[29, 32]], rust_node_ranges = [{ target = 0, start = 57, end = 64 }] },
+  { semantic = "read_def_g(dis)", java_node_ranges = [[33, 36]], rust_node_ranges = [{ target = 0, start = 65, end = 72 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the Rust reader returns Result and threads each read with `?`; the trailing Ok(()) (nodes 73-76) is the success return of the void Java method, no Java counterpart", rust_node_ranges = [{ target = 0, start = 73, end = 76 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_pack_header", ast_sha256 = "ba61a30be07511476daad2131b3c02ea239e595dea60c7d795717d943fc66dbe" },
@@ -4063,10 +4076,19 @@ java_ast_sha256 = "a26ed7908d49e4ded03d5e88bf7c54636b997d6f341157bb47f9e7d61cb4e
 classification = "adapted"
 reason = "The tile-table reader, crosswalked against the bytecode: the grid dimensions land in the tile_grid_width/height statics (the Rust dim0/dim1 renames, locked in the world group), then each of the plane-count 16-bit planes is OR-folded into the one int grid by read_packed_int_table, the accumulating grid threaded null-first. Rust: Result ?; the null grid is Option."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 48
 rust_node_counts = [76]
 operation = [
-  { semantic = "the dims + the plane fold loop", java_node_ranges = [[0, 47]], rust_node_ranges = [{ target = 0, start = 0, end = 75 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "tile_grid_width = dis.readShort() (Rust g.world.dim0)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 11 }] },
+  { semantic = "tile_grid_height = dis.readShort() (Rust g.world.dim1)", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 12, end = 22 }] },
+  { semantic = "int planes = dis.readByte() (Rust n)", java_node_ranges = [[13, 18]], rust_node_ranges = [{ target = 0, start = 23, end = 29 }] },
+  { semantic = "int[][] grid = null (Rust Option<Vec<Vec<i32>>> = None)", java_node_ranges = [[19, 24]], rust_node_ranges = [{ target = 0, start = 30, end = 36 }] },
+  { semantic = "plane loop header: for (i = 0; i < planes; ...) (Rust let mut i = 0; while i < n)", java_nodes = [25, 26, 27, 28, 29, 30, 31, 32, 36], rust_node_ranges = [{ target = 0, start = 37, end = 45 }] },
+  { semantic = "grid = read_packed_int_table(dis, i, grid, stamp_origin)", java_node_ranges = [[37, 45]], rust_node_ranges = [{ target = 0, start = 46, end = 65 }] },
+  { semantic = "advance the plane counter: ++i (Rust i += 1)", java_node_ranges = [[33, 35]], rust_node_ranges = [{ target = 0, start = 66, end = 69 }], literal_note = "Java's ++i (PREFIX_INCREMENT) carries no literal; Rust spells the increment `i += 1`, so the Rust-only literal 1 is the increment amount" },
+  { semantic = "return grid (Rust Ok(grid.unwrap_or_default()) - the null grid becomes the empty default)", java_node_ranges = [[46, 47]], rust_node_ranges = [{ target = 0, start = 70, end = 75 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_int_table", ast_sha256 = "6a751baa83880d6e6a70b8ca5705d5d2534ed14d6ae70d11fdfe4bbc42dc170f" },
