@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 246
+crosswalk_migrated_body_count = 249
 
 [policy]
 blanket_max_span = 48
@@ -1134,9 +1134,26 @@ java_ast_sha256 = "c9c767dad432f707b6e5e5ca5296edb72fdc6b93238027fb907b9e089255a
 classification = "adapted"
 reason = "Reviewed the in-game/paused early out, the identity scan for the player index, the channel scan requiring state 0, and both event arms. Adaptation: the original compares the event by REFERENCE against the interned MMAPI constant; the host hands the model an owned string, so the comparison is by value — behaviorally identical for the constants MMAPI passes."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 139
 rust_node_counts = [170]
-operation = [{ semantic = "outside the game and unpaused, find the reporting player's PLAYING channel and stop it; end-of-media also marks it ended and advances the chain", java_node_ranges = [[0, 138]], rust_node_ranges = [{ target = 0, start = 0, end = 169 }] }]
+operation = [
+  { semantic = "the method body; runs only when !in_game && !audio_paused — the Rust De-Morgans it to an `if in_game || audio_paused { return }` early out (sense flipped, branch inverted)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "player_index = -1", java_node_ranges = [[12, 15]], rust_node_ranges = [{ target = 0, start = 18, end = 20 }] },
+  { semantic = "the player-index scan header: for id in 0..sound_channel_count (Java's id=0 init literal pairs the Rust range start)", java_node_ranges = [[16, 20]], rust_node_ranges = [{ target = 0, start = 21, end = 25 }] },
+  { semantic = "the player-index scan body: Java `candidate=(Player)sound_players[id]; if(player!=candidate)continue; player_index=id; break` inverts to Rust `if sound_players[i3]==Some(player){ i2=i3; break }` (reference compare -> owned PlayerId value compare)", java_node_ranges = [[27, 46]], rust_node_ranges = [{ target = 0, start = 26, end = 49 }] },
+  { semantic = "reset id = -1 and channel = -1 (Rust i4 is the logical-id mirror, channel the channel index)", java_node_ranges = [[47, 54]], rust_node_ranges = [{ target = 0, start = 50, end = 55 }] },
+  { semantic = "the channel scan header: for i in 0..sound_channel_count (Java's i=0 init literal pairs the Rust range start)", java_node_ranges = [[55, 59]], rust_node_ranges = [{ target = 0, start = 56, end = 60 }] },
+  { semantic = "the channel scan guard: Java reads pi=sound_channels[i][2] then `if(player_index!=pi || sound_channel_state[i]!=0)continue` inverts to Rust `if i2==sound_channels[i5][2] && sound_channel_state[i5]==0` (pi inlined; the state[.] read stays behind the index-match short-circuit)", java_node_ranges = [[66, 86]], rust_node_ranges = [{ target = 0, start = 61, end = 89 }] },
+  { semantic = "the match: id = sound_channels[i][0]; channel = channel_for_sound(id); break (Rust binds i6 = sound_channels[i5][0], mirrors i4=i6, and passes i6)", java_node_ranges = [[87, 101]], rust_node_ranges = [{ target = 0, start = 90, end = 117 }] },
+  { semantic = "if channel >= 0", java_node_ranges = [[102, 107]], rust_node_ranges = [{ target = 0, start = 118, end = 123 }] },
+  { semantic = "the 'stopped' event arm: stop_sound(id) and exit (Java's explicit return is implicit in the Rust if/else-if fall-through)", java_node_ranges = [[108, 118]], rust_node_ranges = [{ target = 0, start = 124, end = 136 }] },
+  { semantic = "the 'endOfMedia' event arm: stop_sound(id), sound_channel_state[channel]=2, advance_sound_chain(channel) (the Rust threads the host clock capability into advance_sound_chain)", java_node_ranges = [[119, 138]], rust_node_ranges = [{ target = 0, start = 137, end = 169 }] },
+]
+adaptation = [
+  { side = "rust", reason = "sound_channel_count is hoisted once into local `u` (Java re-reads the static in each of the two loop bounds, nodes 23 and 62; A-4 CSE)", rust_node_ranges = [{ target = 0, start = 13, end = 17 }] },
+  { side = "java", reason = "the C-style loop scaffolding lowered to range iterators: the `int id;` counter declaration and the two `id<count`/`i<count` bound compares and `++id`/`++i` increments have no Rust node under `for i3 in 0..u` / `for i5 in 0..u`", java_node_ranges = [[9, 11], [21, 26], [60, 65]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:player_update", ast_sha256 = "ae991da5c4d1a4c5604c825a6406b0590bf7f99bddfa2f50a2962d00fa609d5c" },
 ]
@@ -5582,10 +5599,32 @@ java_ast_sha256 = "d3dd6e042ed8ee5e0913c05a483a66cca594e73a75168d24b8b6c12808ddb
 classification = "adapted"
 reason = "The type-103/104 left-aligned block painter (batch 6), crosswalked against the bytecode: a null lines array measures 0; the font-2 line height; a menu id above 17 indents the pen (F+8, +5 y) else F+3; the color from the selection arg (<= 0 falls to palette 5); the band-clipped draw loop; and the height = line x count + the style pad (+5 on the deep menus, read from current_menu_id on BOTH paths)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 170
 rust_node_counts = [235]
 operation = [
-  { semantic = "the null gate, the height/indent/color derivation, the draw loop, and the padded height", java_node_ranges = [[0, 169]], rust_node_ranges = [{ target = 0, start = 0, end = 234 }] },
+  { semantic = "the body block and the int x / i5 pen-x local (declared, assigned in the indent branch below)", java_node_ranges = [[0, 3]], rust_nodes = ["0:0", "0:42"] },
+  { semantic = "the font-2 glyph height: line = (byte)((font_metrics[2] >> 16) & 255)", java_node_ranges = [[12, 26]], rust_node_ranges = [{ target = 0, start = 1, end = 18 }] },
+  { semantic = "block = line * lines.length (the unpadded height)", java_node_ranges = [[27, 33]], rust_node_ranges = [{ target = 0, start = 19, end = 27 }] },
+  { semantic = "the graphics != null draw gate (Rust models the Graphics as Option, if let Some(gfx))", java_node_ranges = [[34, 39]], rust_node_ranges = [{ target = 0, start = 28, end = 33 }] },
+  { semantic = "pen_y = y", java_node_ranges = [[40, 43]], rust_node_ranges = [{ target = 0, start = 34, end = 36 }] },
+  { semantic = "left = menu_layout_x", java_node_ranges = [[44, 47]], rust_node_ranges = [{ target = 0, start = 37, end = 41 }] },
+  { semantic = "the deep-menu indent test current_menu_id > 17", java_node_ranges = [[48, 52]], rust_node_ranges = [{ target = 0, start = 43, end = 49 }] },
+  { semantic = "deep menu: pen_y += 5 and x = left + 8", java_node_ranges = [[53, 63]], rust_node_ranges = [{ target = 0, start = 50, end = 64 }] },
+  { semantic = "shallow menu: x = left + 3", java_node_ranges = [[64, 70]], rust_node_ranges = [{ target = 0, start = 65, end = 73 }] },
+  { semantic = "selection <= 0 -> the fallback color_palette[5]", java_node_ranges = [[71, 84]], rust_node_ranges = [{ target = 0, start = 74, end = 88 }] },
+  { semantic = "else the color_palette[selection] color", java_node_ranges = [[85, 93]], rust_node_ranges = [{ target = 0, start = 89, end = 100 }] },
+  { semantic = "setFont(fonts[2]) (Rust guards the font lookup as Option)", java_node_ranges = [[94, 101]], rust_node_ranges = [{ target = 0, start = 101, end = 117 }] },
+  { semantic = "the enhanced-for over lines with its band-clip guard pen_y >= menu_layout_y && pen_y+line <= menu_layout_y+menu_layout_h; the Rust hoists the two menu_layout_y reads into one loop-invariant a_ (A-4 CSE) and menu_layout_h into f34f", java_node_ranges = [[102, 120]], rust_node_ranges = [{ target = 0, start = 118, end = 127 }, { target = 0, start = 160, end = 181 }] },
+  { semantic = "the drawString x sub-expression (byte)(font_metrics[2] & 255), hoisted loop-invariant into dx (Java recomputes it each iteration; A-4 CSE)", java_node_ranges = [[129, 137]], rust_node_ranges = [{ target = 0, start = 128, end = 141 }] },
+  { semantic = "the drawString y sub-expression (byte)((font_metrics[2] >> 8) & 255), hoisted loop-invariant into dy (A-4 CSE)", java_node_ranges = [[140, 151]], rust_node_ranges = [{ target = 0, start = 142, end = 159 }] },
+  { semantic = "draw the in-band line: drawString(str, x+dx, pen_y+dy, TOP|LEFT=20)", java_node_ranges = [[121, 128], [138, 139]], java_nodes = [152], rust_nodes = ["0:182"], rust_node_ranges = [{ target = 0, start = 188, end = 204 }] },
+  { semantic = "pen_y += line (advance one glyph row)", java_node_ranges = [[153, 156]], rust_node_ranges = [{ target = 0, start = 205, end = 212 }] },
+  { semantic = "return current_menu_id > 17 ? block+style+5 : block+style (the style pad read from current_menu_id on BOTH paths)", java_node_ranges = [[157, 169]], rust_node_ranges = [{ target = 0, start = 213, end = 234 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[4, 11]], reason = "the `if (lines == null) return 0` guard — the Rust `lines` parameter is a non-null slice, so the null gate has no Rust node (the empty-slice case measures 0 through the same length * line = 0)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 183, end = 187 }], reason = "the `if let Some(line) = line` unwrap of the nullable string element before draw_string — the Rust models a null lines[i] as None and skips it; Java uses str directly (no per-element null guard)." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_scroll_list_block", ast_sha256 = "6c202d0f70dec77395d24c8a956274860017f70f83f045897f38b87789f6b728" },
@@ -7538,14 +7577,26 @@ java_ast_sha256 = "a2941a7bc4c0af02b6b96387bb2e97b247787d858257e6fd6c1a408deb826
 classification = "adapted"
 reason = "The type-106/107 icon-grid slot painter, crosswalked against the bytecode: the null-graphics 0 return, the usable width (aC - (b[1386]+b[1529] + 2*b[1518])), the two idiv cell quotients (1650/1655, 1651/1656 - java_div, the retail metrics are nonzero), the even gap over menu_option_count (f46e), the centred column x ((aC - (pitch*e + gap)) >> 1 + column*pitch + gap), the y clamped to l - (cell_h + 5), the full-screen clip, sprite 150 frame `arg` at the slot, and the SELECTED tail: the 150/59 highlight, the caption stamp (c.f145a = str - quickslot_info_text, the one owner), and c.r (paint_quickslot_caption). Returns 0 on every path (the grid consumes no list height; the y argument is unread in retail - the Rust _i2). Gated by icon_grid_rows_thread_the_column_and_stamp_the_selected_caption."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 189
 rust_node_counts = [247]
 operation = [
   { semantic = "the null-graphics 0 return (the Rust Option unwrap)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
-  { semantic = "the grid geometry: the usable width, the two idiv cell quotients, the gap/pitch, the centred column x, the clamped y (the rust ac/l/b hoists render the inline static reads)", java_node_ranges = [[9, 141]], rust_node_ranges = [{ target = 0, start = 10, end = 184 }] },
+  { semantic = "usable_w = screen_width - ((sprite_meta[1386] + sprite_meta[1529]) + 2*sprite_meta[1518])", java_node_ranges = [[9, 33]], rust_node_ranges = [{ target = 0, start = 33, end = 58 }] },
+  { semantic = "cell_w = sprite_meta[1650] / sprite_meta[1655] (idiv)", java_node_ranges = [[34, 45]], rust_node_ranges = [{ target = 0, start = 59, end = 75 }] },
+  { semantic = "cell_h = sprite_meta[1651] / sprite_meta[1656] (idiv)", java_node_ranges = [[46, 57]], rust_node_ranges = [{ target = 0, start = 76, end = 92 }] },
+  { semantic = "gap = (usable_w - cell_w*menu_option_count) / (menu_option_count + 1) (idiv)", java_node_ranges = [[58, 72]], rust_node_ranges = [{ target = 0, start = 98, end = 114 }] },
+  { semantic = "pitch = cell_w + gap", java_node_ranges = [[73, 78]], rust_node_ranges = [{ target = 0, start = 115, end = 120 }] },
+  { semantic = "slot_x = ((screen_width - (pitch*menu_option_count + gap)) >> 1) + column*pitch + gap", java_node_ranges = [[79, 102]], rust_node_ranges = [{ target = 0, start = 121, end = 145 }] },
+  { semantic = "slot_y = screen_height - ((sprite_meta[1387] + sprite_meta[1607]) - 7)", java_node_ranges = [[103, 121]], rust_node_ranges = [{ target = 0, start = 146, end = 164 }] },
+  { semantic = "cap = screen_height - (cell_h + 5)", java_node_ranges = [[122, 131]], rust_node_ranges = [{ target = 0, start = 165, end = 172 }] },
+  { semantic = "clamp slot_y down to cap (if slot_y > cap)", java_node_ranges = [[132, 141]], rust_node_ranges = [{ target = 0, start = 173, end = 184 }] },
   { semantic = "the full-screen clip and the slot icon (sprite 150, frame arg)", java_node_ranges = [[142, 160]], rust_node_ranges = [{ target = 0, start = 185, end = 207 }] },
   { semantic = "the unselected 0 return", java_node_ranges = [[161, 167]], rust_node_ranges = [{ target = 0, start = 208, end = 214 }] },
   { semantic = "the SELECTED tail: the 150/59 highlight, the caption stamp into the one owner, paint_quickslot_caption, return 0", java_node_ranges = [[168, 188]], rust_node_ranges = [{ target = 0, start = 215, end = 246 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 10, end = 32 }, { target = 0, start = 93, end = 97 }], reason = "the CSE hoists of the inline static reads Java re-reads at each use: `let ac = screen_width` (10-14), `let l = screen_height` (15-19), the `let b = |i| sprite_meta[i] as i32` accessor closure (20-32), and `let e = menu_option_count` (93-97). Java has no separate binding — every use pairs against the hoist reference (A-4 CSE)." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_icon_grid_item", ast_sha256 = "8b63bc990f3851e725ac4927ee6be9e0c229c7d302bd39bc23e2c0ba9d9b2e2b" },
