@@ -9708,7 +9708,7 @@ operation = [
   { semantic = "the second bottom cap: draw_sprite_frame(aC - (sprite_meta[1606] >> 1), l, 136, 1, graphics); the mirrored x subtracts the cap_off hoisted in the previous op", java_node_ranges = [[50, 64]], rust_node_ranges = [{ target = 0, start = 92, end = 109 }], shape_note = "CSE reuse: the Java recomputes sprite_meta[1606] >> 1 inline (the extra sprite_meta index, the RIGHT_SHIFT, and its literal 1), while the Rust references the `cap_off` local realized once as ishr in the previous operation and only wraps `screen_width - cap_off` (wrapping_sub). No new arithmetic is hidden; the shift is realized and checked in op 4." },
 ]
 rust = [
-  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_gameplay_hud", ast_sha256 = "869120fb89850c104785015eaf4d86ab8f33bc50987f98fcc6cdca1bb3caff29" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_gameplay_hud", ast_sha256 = "cdd12787b37d259c35e7ececb891a24eb3ff10bc77e743a36e52ff47e7b8fa4f" },
 ]
 
 # ===========================================================================
