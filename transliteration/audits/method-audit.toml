@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 228
+crosswalk_migrated_body_count = 229
 
 [policy]
 blanket_max_span = 48
@@ -10653,9 +10653,12 @@ reason = "the off-model / 8-slot gates, the lazy load on a null slot, and the ma
 semantic_status = "crosswalked"
 java_node_count = 58
 rust_node_counts = [88, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 57]], rust_node_ranges = [{ target = 0, start = 0, end = 87 }] }]
-adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
+crosswalk = "per-node"
+operation = [
+  { semantic = "off-model or out-of-range slot returns (De Morgan: Java `(col3&4)!=0 && 0<=slot<8` guard becomes Rust's early-return `(col3&4)==0 || !(0..8).contains(&i2)`)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] },
+  { semantic = "lazily load the model slot when not yet decoded (Java `model_part_streams[slot]==null` <-> Rust `models.get(i2).map(is_none) != Some(false)`)", java_node_ranges = [[19, 31]], rust_node_ranges = [{ target = 0, start = 28, end = 55 }] },
+  { semantic = "bind the row and clear col 7's low 16 bits (& 0xFFFF)", java_node_ranges = [[32, 41]], rust_node_ranges = [{ target = 0, start = 56, end = 69 }], literal_note = "Rust's compound `row[7] &= 0xFFFF` names index 7 once and reuses the resolved `row`, where Java writes `entity[7] = entity[7] & 0xFFFF` naming index 7 twice." },
+  { semantic = "stamp the slot into col 7's high 16 bits ((short)slot << 16 & 0xFFFF0000)", java_node_ranges = [[42, 57]], rust_node_ranges = [{ target = 0, start = 70, end = 87 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1, 0xFFFF0000); the LEFT_SHIFT (<<16) is realized as Rust `<<`, `as i16` is the (short) cast, and Rust's compound `row[7] |=` names index 7 once where Java names it twice." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:set_model", ast_sha256 = "65c00b5db077a7780ffc47de591e2548512c66b46f17e0de80974f73df2bcb34" },
