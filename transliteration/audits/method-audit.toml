@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 449
-semantic_reviewed_body_count = 449
+reviewed_body_count = 450
+semantic_reviewed_body_count = 450
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 411
+crosswalk_migrated_body_count = 412
 
 [policy]
 blanket_max_span = 48
@@ -524,6 +524,41 @@ rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:finish_build_level", ast_sha256 = "749d9a1528949582b12e022210a12af511872be409c63803e17d1096fae65a28" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_npc_states", ast_sha256 = "3f4f57826c0e5ed130ec2080cc6f709de230e854a92043ad4df48ec0b765b5da" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "f"
+java_descriptor = "(II)V"
+java_item = "teleport_player(int,int)"
+original_code_sha256 = "82b264aae106d1eb6dccd604669a4ee564f484719810bdab7a0b5c806fb06a81"
+java_ast_sha256 = "6fa3b142b1e443abe7c1a338c64a0a281c8ba2ce40b6143abe1a0f064947d710"
+classification = "adapted"
+reason = "The player teleport/spawn, crosswalked against the bytecode: w[4]/w[5] = (tile << 12) + 2048 (the tile-centre pixel position), the door-facing override (if (a.e >= 0) { w[30] = a.e; a.e = -1; }, a.e = World.door_facing), the four combat/target resets (ae/C/d = -1, m = true), then the composed-character model rebuild — set_model (c.d), set_model_frame (c.e), set_model_state (c.i), the three channel loops (c.h/c.b, c.j/c.d, c.a/c.a) and set_anim (c.f) — and finally a.a(w, i2, i3) = place_entity. The Rust ports set_model (c.d) and set_ie (c.e = set_model_frame) and place_entity; it COLLAPSES the rest of the model-init block (set_model_state + the three channel loops + set_anim) as the still-open D28 composed-character boundary (the equipment rolls c.i/h/j/m93a and the walk-anim m95f read the unmodeled model tables). The Rust also binds an EntityRef{src:Player,row:0} handle once (Rust-only) that both set_model and place_entity take, where the Java passes the `w` array directly. player_state = w; combat_target = ae; melee_lock_target = C; attack_cooldown = d; auto_target_suppressed = m; door_facing = a.e. Shape [ishl, iadd, ishl, iadd]."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 145
+rust_node_counts = [118]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "w[4] = (spawn_x << 12) + 2048 — the tile-centre X pixel position (Rust realizes the shift as wrapping_shl and the add as wrapping_add)", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 14 }] },
+  { semantic = "w[5] = (spawn_y << 12) + 2048 — the tile-centre Y pixel position", java_node_ranges = [[12, 22]], rust_node_ranges = [{ target = 0, start = 15, end = 28 }] },
+  { semantic = "the door-facing override: if (door_facing >= 0) { w[30] = door_facing; door_facing = -1; }", java_node_ranges = [[23, 41]], rust_node_ranges = [{ target = 0, start = 29, end = 54 }] },
+  { semantic = "combat_target = -1 (ae)", java_node_ranges = [[42, 45]], rust_node_ranges = [{ target = 0, start = 55, end = 61 }] },
+  { semantic = "melee_lock_target = -1 (C)", java_node_ranges = [[46, 49]], rust_node_ranges = [{ target = 0, start = 62, end = 68 }] },
+  { semantic = "attack_cooldown = -1 (d)", java_node_ranges = [[50, 53]], rust_node_ranges = [{ target = 0, start = 69, end = 75 }] },
+  { semantic = "auto_target_suppressed = true (m)", java_node_ranges = [[54, 57]], rust_node_ranges = [{ target = 0, start = 76, end = 81 }] },
+  { semantic = "bind the hero to model slot 0: set_model(w, 0) / crate::model::set_model(g, player, 0)", java_node_ranges = [[58, 62]], rust_node_ranges = [{ target = 0, start = 90, end = 97 }] },
+  { semantic = "reset the model frame: set_model_frame(w, 0) (c.e) / set_ie(&mut w, 0)", java_node_ranges = [[63, 67]], rust_node_ranges = [{ target = 0, start = 98, end = 106 }] },
+  { semantic = "place the player at the spawn tile: a.a(w, i2, i3) = place_entity(g, player, spawn_x, spawn_y)", java_node_ranges = [[138, 144]], rust_node_ranges = [{ target = 0, start = 107, end = 117 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 82, end = 89 }], reason = "The Rust binds `let player = EntityRef { src: EntitySource::Player, row: 0 }` once — the port's handle for the player entity that both set_model and place_entity take. The Java passes the raw `w` (player_state) array directly to each callee, so this shared-handle construction has no Java node." },
+  { side = "java", java_node_ranges = [[68, 137]], reason = "The composed-character model-init tail collapsed in the Rust (still-open D28): set_model_state (c.i, w, 0), then the three animation-channel fill loops `for (i; i < c.h/c.j/c.a(w); i++) c.b/c.d/c.a(w, i, 0)`, then set_anim (c.f, w, 0). The Rust ports set_model (c.d) and set_model_frame (c.e) but collapses set_model_state, the channel loops, and the walk-anim because they read the unmodeled model tables (the equipment rolls c.i/h/j/m93a and the walk-anim m95f). Documented one-sided collapse." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:teleport_player", ast_sha256 = "7c7526980d3405f36d70a3057f9d9b42f9bb064ae11e137d704cfc5b31d1fcb2" },
 ]
 
 [[body]]

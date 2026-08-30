@@ -2838,9 +2838,40 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.f:(II)V} — {@code teleport_player} to the spawn tile. */
+    /**
+     * {@code c.f:(II)V} — {@code teleport_player} to the spawn tile
+     * {@code (spawn_x, spawn_y)}. Set the player's pixel position
+     * {@code w[4]/w[5]} to the tile centre {@code (tile << 12) + 2048}, consume
+     * the pending door-facing override, reset the combat/target locks, rebuild
+     * the composed-character model (bind the hero model, reset its frame/state,
+     * clear all three animation channels, and reset the walk anim), then
+     * {@link World#place_entity} the player at the spawn tile.
+     */
     public static void teleport_player(int spawn_x, int spawn_y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.f:(II)V");
+        player_state[4] = (spawn_x << 12) + 2048;
+        player_state[5] = (spawn_y << 12) + 2048;
+        if (World.door_facing >= 0) {
+            player_state[30] = World.door_facing;
+            World.door_facing = -1;
+        }
+        combat_target = -1;
+        melee_lock_target = -1;
+        attack_cooldown = -1;
+        auto_target_suppressed = true;
+        set_model(player_state, 0);
+        set_model_frame(player_state, 0);
+        set_model_state(player_state, 0);
+        for (int i = 0; i < model_channel_a_count(player_state); ++i) {
+            set_model_channel_a(player_state, i, 0);
+        }
+        for (int i = 0; i < model_channel_b_count(player_state); ++i) {
+            set_model_channel_b(player_state, i, 0);
+        }
+        for (int i = 0; i < model_channel_c_count(player_state); ++i) {
+            set_model_channel_c(player_state, i, 0);
+        }
+        set_anim(player_state, 0);
+        World.place_entity(player_state, spawn_x, spawn_y);
     }
 
     /** {@code c.e:()V} — {@code init_entities_after_load}: the NPC/AI init pass. */
