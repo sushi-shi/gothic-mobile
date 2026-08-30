@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 203
+crosswalk_migrated_body_count = 209
 
 [policy]
 blanket_max_span = 48
@@ -325,9 +325,18 @@ java_ast_sha256 = "79494db32c94f57fed336657a709f067cfc87a030ed1f452bb150e21c63e9
 classification = "adapted"
 reason = "Reviewed the rms_status=-1 preset BEFORE the try (bytecode: iconst_m1 putstatic before the open), the open+getRecord(1) with status 0 only after a successful read, the whole-try catch resetting record=null/status=-1, and the null-guarded close whose failure still returns the bytes. Rust's match arms carry the same status writes; the close-less store model erases only the close try/catch (adaptation A-3)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 69
 rust_node_counts = [75, 3]
-operation = [{ semantic = "preset status -1, open the slot store and read record 1 (status 0 on success, null/-1 on any failure), and return the bytes with close erased", java_node_ranges = [[0, 68]], rust_node_ranges = [{ target = 0, start = 0, end = 74 }, { target = 1, start = 0, end = 2 }] }]
+operation = [
+  { semantic = "init: record=null, rms_status=-1, store=null (Rust models the try/catch as a match on the open/get_record Results)", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 13 }] },
+  { semantic = "the try body: open the store, read record 1, rms_status=0 (the Ok/Ok arm returns Some(rec))", java_node_ranges = [[14, 36]], rust_node_ranges = [{ target = 0, start = 14, end = 50 }] },
+  { semantic = "the catch: record=null, rms_status=-1", java_node_ranges = [[37, 49]], rust_node_ranges = [{ target = 0, start = 51, end = 74 }], literal_note = "Java single catch sets rms_status=-1 for both the open failure and the getRecord failure; Rust models them as separate Err arms, each setting -1 - one extra -1." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[50, 68]], reason = "A-3: the store!=null close guard + closeRecordStore try/catch erase against the in-memory RecordStore model; the trailing return record folds into the match tail." },
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the store_name(slot) helper (target 1) extracts the RECSTR + slot record-store name that Java inlines as a string concat at each openRecordStore call site." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:read_save_record", ast_sha256 = "3e84761eeee8ed0f2a71b39b8b4d5f12290618ff817daf4568a044bce7690d6b" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
@@ -344,9 +353,20 @@ java_ast_sha256 = "5878f6c5a6ad1dfb2e8a18258aa9b9522bb69bf32ed60f849d39654889210
 classification = "adapted"
 reason = "Reviewed status=0 preset, open(create=true), the empty-store one-byte placeholder addRecord(payload,0,1) setting the added flag, the getSizeAvailable < length*2 refusal (imul, status -2) versus the full setRecord clearing the flag, the RecordStoreNotFoundException->-2 and Exception->-1 catches, and the close-guarded cleanup that deletes the whole slot when only the placeholder was ever written. The store model cannot raise the two catch classes (its open(create=true) always succeeds) and has no close, so those handlers erase with it (adaptation A-3); the added/opened flags and the delete ordering survive exactly."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 118
 rust_node_counts = [116, 3]
-operation = [{ semantic = "open-or-create the slot store, add the one-byte placeholder into an empty store, refuse when free space < 2x payload (status -2) else overwrite record 1, and clean the placeholder slot up after close", java_node_ranges = [[0, 117]], rust_node_ranges = [{ target = 0, start = 0, end = 115 }, { target = 1, start = 0, end = 2 }] }]
+operation = [
+  { semantic = "rms_status=0; store=null; added_placeholder=false; open the store create=true (Rust: is_ok() gates the block, opened=true)", java_node_ranges = [[0, 24]], rust_node_ranges = [{ target = 0, start = 0, end = 32 }] },
+  { semantic = "if empty, add a placeholder record (payload,0,1) and mark added_placeholder", java_node_ranges = [[25, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 60 }] },
+  { semantic = "if the free space is under payload.length*2, rms_status=-2 (out of space)", java_node_ranges = [[44, 58]], rust_node_ranges = [{ target = 0, start = 61, end = 81 }] },
+  { semantic = "else setRecord(1, payload, 0, payload.length); clear added_placeholder", java_node_ranges = [[59, 72]], rust_node_ranges = [{ target = 0, start = 82, end = 97 }] },
+  { semantic = "A-3: the store!=null close erases, but the placeholder cleanup survives (delete on added_placeholder); return rms_status", java_node_ranges = [[91, 117]], rust_node_ranges = [{ target = 0, start = 98, end = 115 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[73, 90]], reason = "A-2/A-3: the two catch arms (RecordStoreNotFoundException -> -2, Exception -> -1) erase against the RecordStore model whose open cannot fail the MIDP way; the failure just skips the Rust block." },
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the store_name(slot) helper (target 1) extracts the RECSTR + slot record-store name that Java inlines as a string concat at each openRecordStore call site." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:write_save_record", ast_sha256 = "297181419608607906386a13028088f040ca78772ce527cd9cd4533a859ec30d" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
@@ -652,9 +672,16 @@ java_ast_sha256 = "79c14f2f65d002473c0bacd59388ed87ed28d1ad71a116909869bf164cc32
 classification = "adapted"
 reason = "Reviewed the load condition's exact De Morgan shape (load when policy==1 or (policy!=0 && wanted); a -1 load sets -1 and breaks) and the drop arm (a resident table that is neither policy-1 nor wanted is nulled). The Rust loop reads the same policy/wanted arrays over the one shell owner."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 77
 rust_node_counts = [116]
-operation = [{ semantic = "load every absent policy-demanded table (-1 fails all) and drop the unwanted resident ones", java_node_ranges = [[0, 76]], rust_node_ranges = [{ target = 0, start = 0, end = 115 }] }]
+operation = [
+  { semantic = "result=0; for i over LANGUAGE_TABLE_NAMES", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "if language_strings[i] is null (Rust hoists policy/wanted as CSE locals for the load condition)", java_node_ranges = [[18, 25]], rust_node_ranges = [{ target = 0, start = 15, end = 40 }] },
+  { semantic = "load-or-fail: a policy-1/unwanted table is skipped; a failed load (-1) sets result=-1 and breaks", java_node_ranges = [[26, 56]], rust_node_ranges = [{ target = 0, start = 41, end = 75 }] },
+  { semantic = "a policy-1 or wanted table is kept (Rust De Morgan: reset only when policy!=1 && !wanted; hoists policy/wanted again)", java_node_ranges = [[57, 68]], rust_node_ranges = [{ target = 0, start = 76, end = 102 }] },
+  { semantic = "otherwise drop the loaded table (language_strings[i]=null); return result", java_node_ranges = [[69, 76]], rust_node_ranges = [{ target = 0, start = 103, end = 115 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:refresh_language_tables", ast_sha256 = "7dbf1af4c0b267d58cd75de1159f463b8873e43290e907eca0436f6d951cdbca" },
 ]
@@ -706,9 +733,17 @@ java_ast_sha256 = "12a8c93f768d36d4a740597145dc3423d01d596f792ada598b6675dc558e3
 classification = "adapted"
 reason = "Reviewed the packed-id split (low 16 index, bits 16-23 table), the always-true f6b null guard (kept), the policy-4 lazy reload with its single retry recursion, the null-slot and range checks yielding the empty string, and the direct table hit."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 100
 rust_node_counts = [139]
-operation = [{ semantic = "unpack table/index, lazily load a policy-4 table once, and return the slot or the empty string", java_node_ranges = [[0, 99]], rust_node_ranges = [{ target = 0, start = 0, end = 138 }] }]
+operation = [
+  { semantic = "text=\"\"; index = packed_id & 0xFFFF; table = (packed_id & 0xFF0000) >> 16 (via ishr)", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] },
+  { semantic = "the outer guard: table in range (Java's language_strings != null check erases - Rust Vec is never null)", java_node_ranges = [[20, 34]], rust_node_ranges = [{ target = 0, start = 19, end = 35 }] },
+  { semantic = "lazy-load: a null table under load policy 4 calls load_language_table(table)", java_node_ranges = [[35, 54]], rust_node_ranges = [{ target = 0, start = 36, end = 67 }] },
+  { semantic = "if the table is now loaded, retry via localized_text(packed_id)", java_node_ranges = [[55, 68]], rust_node_ranges = [{ target = 0, start = 68, end = 89 }] },
+  { semantic = "the index guard: index in range and the entry non-null", java_node_ranges = [[69, 88]], rust_node_ranges = [{ target = 0, start = 90, end = 129 }] },
+  { semantic = "text = language_strings[table][index]; return text", java_node_ranges = [[89, 99]], rust_node_ranges = [{ target = 0, start = 130, end = 138 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:localized_text", ast_sha256 = "cb75e266257ffe3a690dee4c4f9a385734504eb9673d608238ecaeaf41430a28" },
 ]
@@ -2547,10 +2582,18 @@ java_ast_sha256 = "6d4711f6ed0b332055ac90771c06fa1afb17ff9dcd5ca52a5b4619a38b786
 classification = "adapted"
 reason = "Reviewed against the bytecode: menu-index and byte-offset (at*4, <0 or >length) guards return silently; the grown array is filled by the three arraycopy cases (front: shift everything +4; end: copy verbatim; middle: split at the offset) and the four (short) narrowed fields land at offset+0..3; the store replaces menus[menu]. The Rust clones the source row first (borrow split), then copy_from_slice per arraycopy - value-identical since the Java also builds a fresh array before the store."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 151
 rust_node_counts = [230]
 operation = [
-  { semantic = "guard, splice the 4-short row via the three arraycopy cases, narrow-store the fields, replace the menu", java_node_ranges = [[0, 150]], rust_node_ranges = [{ target = 0, start = 0, end = 229 }] },
+  { semantic = "the menu bounds guard; rows = menus[menu]; offset = at * 4", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 34 }] },
+  { semantic = "the offset bounds guard; grown = new short[rows.length + 4]", java_node_ranges = [[26, 47]], rust_node_ranges = [{ target = 0, start = 35, end = 53 }], literal_note = "A-7: the grown-array +4 size sits inside the Rust vec![0i16; ...wrapping_add(4)...] macro token, not descended into." },
+  { semantic = "insert at head (offset 0): copy rows into grown starting at index 4", java_node_ranges = [[48, 63]], rust_node_ranges = [{ target = 0, start = 54, end = 73 }], literal_note = "System.arraycopy(rows,0,grown,4,len) becomes grown[4..4+len].copy_from_slice(&rows): the src offset 0 is implicit in the slice and the dest range names 4 twice (start and 4+len)." },
+  { semantic = "insert at tail (offset == rows.length): copy rows into grown at index 0", java_node_ranges = [[64, 80]], rust_node_ranges = [{ target = 0, start = 74, end = 95 }], literal_note = "System.arraycopy(rows,0,grown,0,len) becomes grown[0..len].copy_from_slice(&rows): the src offset 0 is implicit in the slice." },
+  { semantic = "insert in the middle: copy the prefix [0..offset]", java_node_ranges = [[81, 90]], rust_node_ranges = [{ target = 0, start = 96, end = 118 }] },
+  { semantic = "insert in the middle: copy the suffix shifted by 4", java_node_ranges = [[91, 104]], rust_node_ranges = [{ target = 0, start = 119, end = 161 }] },
+  { semantic = "write the new row's field0/field1 at offset+0/+1", java_node_ranges = [[105, 124]], rust_node_ranges = [{ target = 0, start = 162, end = 189 }] },
+  { semantic = "write kind/field3 at offset+2/+3; menus[menu] = grown", java_node_ranges = [[125, 150]], rust_node_ranges = [{ target = 0, start = 190, end = 229 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:insert_menu_row", ast_sha256 = "887c7db2e9ddb9b73e02127ad63e1ad0dfa75afe7c476b69bb39cd83d891c298" },
@@ -9259,9 +9302,20 @@ java_ast_sha256 = "f321ff8efea6dd372e330073a03c79f3835f8860a2d8393680bd2428a1a4a
 classification = "adapted"
 reason = "the two Object Vectors become the typed info_lines/info_values views over the one shell owner (R4/D45); the word_wrap calls, the spread-label/value-on-last-row loop, the tall-combined carry row, and the highlight cursor are verbatim (R8: the two subtracts)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 144
 rust_node_counts = [185]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 143]], rust_node_ranges = [{ target = 0, start = 0, end = 184 }] }]
+operation = [
+  { semantic = "width = menu_layout_w - 16; font = GameCanvas.fonts[2]", java_node_ranges = [[0, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "combined = word_wrap(value present ? label+SPACE+value : label, font, width)", java_node_ranges = [[17, 42]], rust_node_ranges = [{ target = 0, start = 17, end = 52 }], literal_note = "Java `value.length() > 0` (literal 0) becomes Rust `!str2.is_empty()` (no literal)." },
+  { semantic = "length = combined.length; if it wrapped to more than one line", java_node_ranges = [[43, 53]], rust_node_ranges = [{ target = 0, start = 53, end = 64 }] },
+  { semantic = "label_lines = word_wrap(label, font, width)", java_node_ranges = [[54, 64]], rust_node_ranges = [{ target = 0, start = 65, end = 82 }] },
+  { semantic = "for each label line, add it to info_lines", java_node_ranges = [[65, 84]], rust_node_ranges = [{ target = 0, start = 83, end = 95 }], literal_note = "Java's `for(int i=0;...)` counter init 0 becomes Rust's enumerate() (no literal)." },
+  { semantic = "the value column: blank until the last label line, then the value", java_node_ranges = [[85, 103]], rust_node_ranges = [{ target = 0, start = 96, end = 125 }] },
+  { semantic = "if there are more values than label lines, add a trailing blank/value pair", java_node_ranges = [[104, 120]], rust_node_ranges = [{ target = 0, start = 126, end = 148 }] },
+  { semantic = "else (single line): add the label and value directly", java_node_ranges = [[121, 131]], rust_node_ranges = [{ target = 0, start = 149, end = 166 }] },
+  { semantic = "if highlight, point info_value_cursor at the last value row", java_node_ranges = [[132, 143]], rust_node_ranges = [{ target = 0, start = 167, end = 184 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:append_info_lines", ast_sha256 = "e42043dde61077193c4644fabdb0b1b732c7f476abe26511ad56c15f3606acb3" },
 ]
