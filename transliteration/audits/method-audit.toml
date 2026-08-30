@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 112
+crosswalk_migrated_body_count = 115
 
 [policy]
 blanket_max_span = 48
@@ -248,9 +248,20 @@ java_ast_sha256 = "c1a75e616661d6a8b61285cabcc89eacceec69dffba4d7ce9c2e204b07636
 classification = "adapted"
 reason = "Reviewed the signed readShort length, the allocation happening BEFORE the element reads (a negative length is Java's NegativeArraySizeException before any readInt — Rust returns the equivalent JavaError at the same position), the int element loop against the array's own length, and EOF propagating as IOException. A null load stream is Java's NPE at the readShort receiver; Rust raises NullPointer at the same first use."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 37
 rust_node_counts = [58]
-operation = [{ semantic = "read a signed short length, allocate (negative length fails here), then read that many big-endian ints; EOF/null-stream throw to the caller", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 57 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "read the signed short length (Java load_in.readShort(); Rust resolves the load stream into src with the null-stream NPE model, then src.read_short()? as i32)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 17 }] },
+  { semantic = "allocate int[length] — a negative length is Java's NegativeArraySizeException before any element read; Rust returns the equivalent JavaError then Vec::with_capacity(len)", java_node_ranges = [[7, 13]], rust_node_ranges = [{ target = 0, start = 18, end = 39 }], literal_note = "The Rust-only 0 is the explicit `if len < 0` guard that models `new int[length]`'s implicit NegativeArraySizeException; Java has no such literal (the IllegalArgument message string is not a numeric literal)." },
+  { semantic = "iterate every slot (Java C-style `for i < values.length`; Rust `for _ in 0..len`)", java_nodes = [14, 18, 21, 22, 26], rust_node_ranges = [{ target = 0, start = 40, end = 45 }] },
+  { semantic = "read each element: values[i] = load_in.readInt() -> arr.push(src.read_int()?)", java_node_ranges = [[27, 34]], rust_node_ranges = [{ target = 0, start = 46, end = 52 }] },
+  { semantic = "return the array (Rust Ok(arr))", java_node_ranges = [[35, 36]], rust_node_ranges = [{ target = 0, start = 53, end = 57 }] },
+]
+adaptation = [
+  { side = "java", reason = "index-loop lowered to a range iterator: Java's `int i = 0; ++i` counter/increment and the `i < values.length` compare (with the .length read) have no Rust counterpart under `for _ in 0..len`", java_node_ranges = [[15, 17], [19, 20], [23, 25]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:read_int_array", ast_sha256 = "d76aedfcb03e4fe58a214d1170073ba540ba70f7d34e933f965d3ff73abfa635" },
 ]
@@ -1269,9 +1280,17 @@ java_ast_sha256 = "30a07e6d657ef4a754203e784ae8c7665f09369bf25ca5d9e1890a2783764
 classification = "adapted"
 reason = "Reviewed the downward scan (a later duplicate wins) and the -1 default."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 41
 rust_node_counts = [51]
-operation = [{ semantic = "the LAST row whose field-0 action id matches, else -1", java_node_ranges = [[0, 40]], rust_node_ranges = [{ target = 0, start = 0, end = 50 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "found = -1", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 3 }] },
+  { semantic = "the downward scan setup (Java `int i = action_row_count_al - 1; i >= 0; --i`; Rust `let al = action_row_count(g); let mut i4 = al - 1; while i4 >= 0 { ...; i4 -= 1 }` — a later duplicate wins)", java_node_ranges = [[5, 18]], rust_node_ranges = [{ target = 0, start = 4, end = 20 }, { target = 0, start = 45, end = 48 }], literal_note = "The Java al-1 and >=0 literals (1, 0) pair to Rust's al-1 and >=0; the extra Rust 1 is the `i4 -= 1` decrement (Java's --i carries no literal)." },
+  { semantic = "read the action_key_map[i] row (Java byte[] map_row; Rust indexes inline)", java_node_ranges = [[19, 25]], rust_node_ranges = [{ target = 0, start = 27, end = 35 }] },
+  { semantic = "match column 0: Java `if (action_id != map_row[0]) continue` -> Rust `if action_id == action_key_map[i4][0] { found = i; break }`", java_node_ranges = [[26, 38]], rust_nodes = ["0:21", "0:22", "0:23", "0:24", "0:25", "0:26", "0:36", "0:37", "0:38", "0:39", "0:40", "0:41", "0:42", "0:43", "0:44"] },
+  { semantic = "return found", java_node_ranges = [[39, 40]], rust_node_ranges = [{ target = 0, start = 49, end = 50 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:action_row_index", ast_sha256 = "a7acda6c0856f2f34426aa660943da5a944937aa8ec09a285d82695ac3f63e65" },
 ]
@@ -5382,9 +5401,15 @@ java_ast_sha256 = "900c25ff429bb8822d3932b471871ffd7375998a70ff4399cf66db6c8dc6f
 classification = "adapted"
 reason = "The HIGH-short twin of active_quickslot_category: -1 when unbound, else (short)((w[31 + slot] & 0xFFFF0000) >> 16)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 36
 rust_node_counts = [54]
-operation = [{ semantic = "the bound-bit guard and the high-short read", java_node_ranges = [[0, 35]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "slot = player_state[40]", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }] },
+  { semantic = "the bound-bit guard: if ((player_state[39] & (1 << slot)) == 0) return -1 (the 1<<slot realized as wrapping_shl)", java_node_ranges = [[7, 21]], rust_node_ranges = [{ target = 0, start = 8, end = 28 }] },
+  { semantic = "return the high short: (short)((player_state[31 + slot] & -65536) >> 16) — the >>16 signed shift, -65536 == 0xFFFF0000", java_node_ranges = [[22, 35]], rust_node_ranges = [{ target = 0, start = 29, end = 53 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:active_quickslot_index", ast_sha256 = "a8c6f57e295648dc7d8b1b58a84a23c108253fe2eda624c83e0887bb274f1275" },
 ]
