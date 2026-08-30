@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 283
+crosswalk_migrated_body_count = 284
 
 [policy]
 blanket_max_span = 48
@@ -3379,10 +3379,22 @@ java_ast_sha256 = "179cfc05837e32ac6b5cdc2e4725aaaa98f1274d929496278e67452ef7d68
 classification = "adapted"
 reason = "The message-box modal arm, crosswalked against the bytecode: each soft key with a real action (!= 106) clears in_message_box AND pause_key_armed then dispatches menu_action (the clock threads through in Rust); the armed quantity spinner steps +/- with pre-increment-then-wrap semantics (past max -> min, below min -> max, buffer cleared), accumulates the ten digit keys (the bytecode's ten if-blocks in the order 118,101..104,115,105..108 = digits 0..9 - folded into the Rust (code, digit) table, value-identical: the blocks are independent and order-preserving), clears on 95, and reparses on any typed digit (parseInt with the swallowed exception -> 0, then the clamp that also clears the buffer). The key-release reset ends every path."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 328
 rust_node_counts = [332]
 operation = [
-  { semantic = "the soft-key dismissals and the armed spinner (step, digits, clear, reparse+clamp), ending in the key-release reset", java_node_ranges = [[0, 327]], rust_node_ranges = [{ target = 0, start = 0, end = 331 }] },
+  { semantic = "left soft-key: if (is_action(80) && soft_key_left_action != 106) { in_message_box=false; pause_key_armed=false; menu_action(soft_key_left_action); }", java_node_ranges = [[0,23]], rust_node_ranges = [{target=0,start=0,end=38}] },
+  { semantic = "right soft-key: if (is_action(85) && soft_key_right_action != 106) { ... menu_action(soft_key_right_action); }", java_node_ranges = [[24,46]], rust_node_ranges = [{target=0,start=39,end=76}] },
+  { semantic = "if (pause_key_armed) - the armed numeric spinner", java_node_ranges = [[47,50]], rust_node_ranges = [{target=0,start=77,end=82}] },
+  { semantic = "boolean typed = false", java_node_ranges = [[51,54]], rust_node_ranges = [{target=0,start=83,end=84}] },
+  { semantic = "UP: if (is_action(116)) { if (++spinner_value > spinner_max) spinner_value = spinner_min; spinner_input_buffer = \"\"; }", java_node_ranges = [[55,75]], rust_node_ranges = [{target=0,start=85,end=131}], literal_note = "Java `++spinner_value`; Rust `spinner_value.wrapping_add(1)` carries the `1`" },
+  { semantic = "DOWN: if (is_action(117)) { if (--spinner_value < spinner_min) spinner_value = spinner_max; spinner_input_buffer = \"\"; }", java_node_ranges = [[76,96]], rust_node_ranges = [{target=0,start=132,end=178}], literal_note = "Java `--spinner_value`; Rust `spinner_value.wrapping_sub(1)` carries the `1`" },
+  { semantic = "the ten digit-append arms: each Java `if (is_action(code)) { spinner_input_buffer += \"d\"; typed = true; }` for (118->0,101->1,102->2,103->3,104->4,115->5,105->6,106->7,107->8,108->9) folds into one Rust data-driven `for (code, digit) in [(118,'0'),..,(108,'9')] { if is_action(code) { spinner_input_buffer.push(digit); z2 = true; } }`", java_node_ranges = [[97,256]], rust_node_ranges = [{target=0,start=179,end=231}], blanket_ok = true, blanket_reason = "a 10-arm -> 1-loop data-table fold: the ten per-digit if-arms have no contiguous 1:1 Rust correspondence (the Rust drives all digits through one shared code path plus the (code,char) pair table), so this atomic step spans the whole digit region on both sides", shape_note = "the Java per-digit STRING literals \"0\"..\"9\" become Rust char literals '0'..'9' (codes 48..57) carried in the pair table; the ten is_action codes match; the loop machinery is Rust-only" },
+  { semantic = "CLEAR: if (is_action(95)) { spinner_input_buffer = \"\"; spinner_value = 0; }", java_node_ranges = [[257,270]], rust_node_ranges = [{target=0,start=232,end=253}] },
+  { semantic = "if (typed) reparse: int parsed = 0; try { parsed = Integer.parseInt(spinner_input_buffer); } catch {} spinner_value = parsed (Rust spinner_value = spinner_input_buffer.parse().unwrap_or(0))", java_node_ranges = [[271,296]], rust_node_ranges = [{target=0,start=254,end=270}] },
+  { semantic = "if (spinner_value < spinner_min) { spinner_value = spinner_min; spinner_input_buffer = \"\"; } - clamp low", java_node_ranges = [[297,310]], rust_node_ranges = [{target=0,start=271,end=298}] },
+  { semantic = "if (spinner_value > spinner_max) { spinner_value = spinner_max; spinner_input_buffer = \"\"; } - clamp high", java_node_ranges = [[311,324]], rust_node_ranges = [{target=0,start=299,end=326}] },
+  { semantic = "reset_key_release_state()", java_node_ranges = [[325,327]], rust_node_ranges = [{target=0,start=327,end=331}] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:message_box_input", ast_sha256 = "55a0207a85b5b88db350bac94a89268d3584b8c8a297e7a131cad65ed2c40a22" },
