@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 452
-semantic_reviewed_body_count = 452
+reviewed_body_count = 453
+semantic_reviewed_body_count = 453
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 414
+crosswalk_migrated_body_count = 415
 
 [policy]
 blanket_max_span = 48
@@ -4295,6 +4295,46 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reset_key_release_state", ast_sha256 = "3269dd3c12576a77de5a12d9402a673082f78c26d566256cf353da4861750e72" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "b"
+java_descriptor = "()Z"
+java_item = "load_master_data()"
+original_code_sha256 = "0da68d75d5f25bfba43ec2d2ab4eb6bef14dac77f90136ee0863e2d93cf1bd99"
+java_ast_sha256 = "99930f116ba122ae10e8c4b74ab5656e5ffe5d41515c1c3f34249a6fb8f35f69"
+classification = "adapted"
+reason = "The /a master-data pack load, crosswalked against the bytecode: three [count][count values] blocks — sprite_meta (c.b:[S, new short[readShort()]), menus (HG.a:[[S, new short[readShort()][] with per-row new short[readShort()]), and magnitude_lut (c.B:[I, new int[readShort()] with a short->int store) — read through a DataInputStream over HG.a.getClass().getResourceAsStream(\"/a\"), with a catch(Exception) that sets the failure flag and returns it. The Rust models the try body as a `(|| { .. Ok(()) })()` closure returning Result and the catch as `if result.is_err() { z2 = true }`; the array sizes go through new_array_len (the NegativeArraySizeException the `new T[readShort()]` context throws), and DataInputStream becomes ByteSource over the read /a bytes (a missing resource is the first-read NullPointer). COLLAPSED (one-sided, byte-cursor model / D7): both System.gc calls (no-ops), the `DataInputStream in = null` handle scaffolding, the success-path `in.close(); in = null`, and the whole finally `if (in != null) { try { in.close(); } catch {} }`. sprite_meta = c.b:[S; menus = HG.a:[[S; magnitude_lut = c.B:[I. Shape [iinc x4]."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 188
+rust_node_counts = [180]
+operation = [
+  { semantic = "the method body block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
+  { semantic = "the failure flag: boolean failed = false / let mut z2 = false", java_node_ranges = [[9, 12]], rust_node_ranges = [{ target = 0, start = 1, end = 2 }] },
+  { semantic = "run the load as a fallible unit: the Java `try` body; the Rust a closure returning Result<(), JavaError>", java_node_ranges = [[13, 14]], rust_node_ranges = [{ target = 0, start = 3, end = 10 }] },
+  { semantic = "open the /a master-data pack: in = new DataInputStream(getResourceAsStream(\"/a\")); the Rust reads the resource bytes into a ByteSource, a missing /a returning Err(NullPointer) (the same first-read failure)", java_node_ranges = [[15, 26]], rust_node_ranges = [{ target = 0, start = 11, end = 34 }] },
+  { semantic = "sprite_meta = new short[readShort()] (the Rust reads the count into n1 via new_array_len — the NegativeArraySizeException guard — and allocates vec![0i16; n1])", java_node_ranges = [[27, 34]], rust_node_ranges = [{ target = 0, start = 35, end = 50 }] },
+  { semantic = "fill sprite_meta: for (i; i < sprite_meta.length; ++i) sprite_meta[i] = readShort()", java_node_ranges = [[35, 55]], rust_node_ranges = [{ target = 0, start = 51, end = 68 }] },
+  { semantic = "menus = new short[readShort()][] (the outer count into n2, vec![Vec::new(); n2])", java_node_ranges = [[56, 65]], rust_node_ranges = [{ target = 0, start = 69, end = 84 }] },
+  { semantic = "per menu row i: allocate its short[] from readShort() (Rust reads the length into m and allocates the `row` local)", java_node_ranges = [[66, 90]], rust_node_ranges = [{ target = 0, start = 85, end = 102 }] },
+  { semantic = "fill the menu row: for (j; j < menus[i].length; ++j) menus[i][j] = readShort() (Rust fills the `row` local then stores it into menus[i3])", java_node_ranges = [[91, 117]], rust_node_ranges = [{ target = 0, start = 103, end = 128 }] },
+  { semantic = "magnitude_lut = new int[readShort()] (count into n3, vec![0i32; n3])", java_node_ranges = [[118, 125]], rust_node_ranges = [{ target = 0, start = 129, end = 144 }] },
+  { semantic = "fill magnitude_lut: for (i; i < magnitude_lut.length; ++i) magnitude_lut[i] = readShort() (the short->int store is the Rust `as i32`)", java_node_ranges = [[126, 146]], rust_node_ranges = [{ target = 0, start = 145, end = 164 }] },
+  { semantic = "on any failure mark it: catch (Exception) { failed = true; } / if result.is_err() { z2 = true; }", java_node_ranges = [[155, 163]], rust_node_ranges = [{ target = 0, start = 169, end = 177 }] },
+  { semantic = "return the failure flag: return failed / z2", java_node_ranges = [[186, 187]], rust_node_ranges = [{ target = 0, start = 178, end = 179 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 8]], reason = "The opening scaffolding collapsed in the Rust: System.gc() (D7 no-op, no Rust node) and `DataInputStream in = null` (the byte-cursor model has no stream handle to declare)." },
+  { side = "java", java_node_ranges = [[147, 154]], reason = "The success-path `in.close(); in = null` — nothing to release in the byte-cursor model, so no Rust node." },
+  { side = "java", java_node_ranges = [[164, 181]], reason = "The finally `if (in != null) { try { in.close(); } catch (Exception) {} }` cleanup — collapsed with the close scaffolding above (byte-cursor model)." },
+  { side = "java", java_node_ranges = [[182, 185]], reason = "The trailing System.gc() (D7 no-op, no Rust node)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 165, end = 168 }], reason = "The closure's `Ok(())` success terminus — the Java try body simply falls through to the catch/finally, so there is no Java node for the explicit success value." },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:load_master_data", ast_sha256 = "d23e250dfc65d3165bf2932f0c2d85bd16591cc53b6bcce391fef6f25fe1713f" },
 ]
 
 # ===========================================================================

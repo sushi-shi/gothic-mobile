@@ -11546,9 +11546,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                 && (World.tile_map[y][x] & 255) != 255;
     }
 
-    /** {@code c.b:()Z} — {@code load_master_data}. NOT YET RECOVERED. */
+    /**
+     * {@code c.b:()Z} — {@code load_master_data}: load the {@code /a} master-data
+     * pack — the sprite-metadata shorts ({@link #sprite_meta}), the menu-layout
+     * table ({@link GameShell#menus}), then the magnitude lookup table
+     * ({@link #magnitude_lut}). Each table is a {@code [count][count values]}
+     * block. Returns {@code true} on failure: every exception is swallowed and
+     * the tables keep whatever was read so far (a missing {@code /a} resource
+     * makes the first {@code readShort} fail immediately).
+     */
     public static boolean load_master_data() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:()Z");
+        System.gc();
+        DataInputStream in = null;
+        boolean failed = false;
+        try {
+            in = new DataInputStream(
+                    GameShell.instance.getClass().getResourceAsStream("/a"));
+            sprite_meta = new short[in.readShort()];
+            for (int i = 0; i < sprite_meta.length; ++i) {
+                sprite_meta[i] = in.readShort();
+            }
+            GameShell.menus = new short[in.readShort()][];
+            for (int i = 0; i < GameShell.menus.length; ++i) {
+                GameShell.menus[i] = new short[in.readShort()];
+                for (int j = 0; j < GameShell.menus[i].length; ++j) {
+                    GameShell.menus[i][j] = in.readShort();
+                }
+            }
+            magnitude_lut = new int[in.readShort()];
+            for (int i = 0; i < magnitude_lut.length; ++i) {
+                magnitude_lut[i] = in.readShort();
+            }
+            in.close();
+            in = null;
+        } catch (Exception exception) {
+            failed = true;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        System.gc();
+        return failed;
     }
 
     /**
