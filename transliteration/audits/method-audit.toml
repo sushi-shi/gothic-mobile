@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 106
+crosswalk_migrated_body_count = 109
 
 [policy]
 blanket_max_span = 48
@@ -352,9 +352,22 @@ java_ast_sha256 = "331426bb0df2717fa72462de6cd616fe2d6deb978082f47f78009f864d38d
 classification = "adapted"
 reason = "Reviewed the save_slot_openable guard's early return, the reopen, the numRecords==1-guarded deleteRecord(1), the close, the deleteRecordStore of the whole store, and the everything-swallowing catch. The Rust store model's open cannot fail after the guard and has no close, so the try/catch and close erase (adaptation A-3); the record-then-store delete order is preserved."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 50
 rust_node_counts = [57, 3]
-operation = [{ semantic = "when the slot store opens: delete its single record when exactly one exists, then delete the whole store; every RMS failure is swallowed", java_node_ranges = [[0, 49]], rust_node_ranges = [{ target = 0, start = 0, end = 56 }, { target = 1, start = 0, end = 2 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the save_slot_openable guard (Java `if (!openable) return`; Rust wraps the body in the positive `if save_slot_openable(g,slot)`)", java_node_ranges = [[1, 8]], rust_node_ranges = [{ target = 0, start = 1, end = 9 }] },
+  { semantic = "resolve the slot's RMS store name (Java rebuilds \"RECSTR\"+slot per call; Rust factors it once into store_name(slot), whose body is the format! macro)", java_nodes = [17, 18, 19], rust_node_ranges = [{ target = 0, start = 10, end = 15 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "open the store then resolve its handle (Java store = openRecordStore(name, false); Rust open(&name,false).is_ok() then rms.get_mut(&name).unwrap())", java_nodes = [11, 12, 13, 14, 15, 16, 20], rust_node_ranges = [{ target = 0, start = 16, end = 37 }] },
+  { semantic = "when exactly one record exists, delete record 1", java_node_ranges = [[21, 33]], rust_node_ranges = [{ target = 0, start = 38, end = 48 }] },
+  { semantic = "delete the whole record store (Java RecordStore.deleteRecordStore(name); Rust g.shell.rms.delete_store(&name))", java_nodes = [38, 39, 40, 41], rust_node_ranges = [{ target = 0, start = 49, end = 56 }] },
+]
+adaptation = [
+  { side = "java", reason = "the whole-body try/catch(Exception) erases (A-3): the in-memory RecordStore model raises none of the RMS exceptions the catch swallows, so the try scaffold and the catch arm have no Rust node", java_node_ranges = [[9, 10], [45, 49]] },
+  { side = "java", reason = "store.closeRecordStore() erases (A-3): the store model has no open/close state, so the close call has no Rust counterpart", java_node_ranges = [[34, 37]] },
+  { side = "java", reason = "the redundant second \"RECSTR\"+slot rebuild for deleteRecordStore is hoisted: Rust reuses the single `name` local, so this concat has no Rust node", java_node_ranges = [[42, 44]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:delete_save_slot", ast_sha256 = "85439b732ef7de1bbd86bf7974d5dd35b28fe26558c3aea6ff1d122a5001678c" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:store_name", ast_sha256 = "18ba8381c241081d79fa2754b007b57b890b43fb40e29f5171ed13fb85a84eb3" },
@@ -689,9 +702,19 @@ java_ast_sha256 = "db2d4a946cbae8662f4c3484e7226fddace80676abce8cc6b3606ed412121
 classification = "adapted"
 reason = "Reviewed the menus[table][(row << 2) + 0] short load (widened), the negative-entry empty return, the table-25 dialogue-bit OR (0x40000), and the localized_text tail call."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 47
 rust_node_counts = [65]
-operation = [{ semantic = "resolve the menu entry to a packed id (table 25 ORs bit 18) and delegate", java_node_ranges = [[0, 46]], rust_node_ranges = [{ target = 0, start = 0, end = 64 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "text = \"\" (empty-string init; Rust String::new())", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 4 }] },
+  { semantic = "the packed row index = (row << 2) + 0 (the <<2 realized as ishl)", java_node_ranges = [[17, 22]], rust_node_ranges = [{ target = 0, start = 5, end = 15 }] },
+  { semantic = "load the packed entry menus[table][idx] (Java short[] entries = menus[table]; entries[idx]; widened to int)", java_node_ranges = [[5, 16]], rust_node_ranges = [{ target = 0, start = 16, end = 36 }] },
+  { semantic = "if the entry is non-negative (Java packed >= 0; Rust the pre-widen s4 >= 0)", java_node_ranges = [[23, 28]], rust_node_ranges = [{ target = 0, start = 37, end = 42 }] },
+  { semantic = "table 25 sets the dialogue bit 0x40000 (262144)", java_node_ranges = [[29, 38]], rust_node_ranges = [{ target = 0, start = 43, end = 52 }] },
+  { semantic = "text = localized_text(packed)", java_node_ranges = [[39, 44]], rust_node_ranges = [{ target = 0, start = 53, end = 62 }] },
+  { semantic = "return text", java_node_ranges = [[45, 46]], rust_node_ranges = [{ target = 0, start = 63, end = 64 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:localized_text_by_parts", ast_sha256 = "70561382e9440f8413fbacf0357b73a97bc28e7d97f7a8e451d5c28596e8e4b7" },
 ]
@@ -1039,9 +1062,15 @@ java_ast_sha256 = "a44aabceb3e67fd7936d3417bf471ad781f44ae18abce91e5a39b580f040d
 classification = "adapted"
 reason = "Reviewed the guard's false return and both arms."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 44
 rust_node_counts = [65]
-operation = [{ semantic = "slot 0 tests that none of 1/2/5 is set; other slots test equality with 1", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 64 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the bounds guard: slot < -1 || slot >= context_register.length -> return false", java_node_ranges = [[1, 13]], rust_node_ranges = [{ target = 0, start = 1, end = 20 }] },
+  { semantic = "slot 0: true iff none of contexts 1/2/5 is set", java_node_ranges = [[14, 37]], rust_node_ranges = [{ target = 0, start = 21, end = 53 }] },
+  { semantic = "any other slot: context_register[slot] == 1", java_node_ranges = [[38, 43]], rust_node_ranges = [{ target = 0, start = 54, end = 64 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:test_context", ast_sha256 = "cc9b3d3056ec62172c925c1a9a5b0282a28e95076af3b345ff1943288960eb99" },
 ]
