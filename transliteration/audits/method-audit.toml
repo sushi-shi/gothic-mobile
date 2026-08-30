@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 239
+crosswalk_migrated_body_count = 240
 
 [policy]
 blanket_max_span = 48
@@ -9553,7 +9553,25 @@ reason = "the two def_g scans and the counted pick go through the one Game owner
 semantic_status = "crosswalked"
 java_node_count = 176
 rust_node_counts = [191]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 175]], rust_node_ranges = [{ target = 0, start = 0, end = 190 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "matches = 0; cap = budget", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "cap = min(budget, 10); a non-positive budget returns 0", java_node_ranges = [[9, 26]], rust_node_ranges = [{ target = 0, start = 6, end = 23 }] },
+  { semantic = "loop 1 over def_g to count candidates", java_node_ranges = [[27, 39]], rust_node_ranges = [{ target = 0, start = 24, end = 31 }] },
+  { semantic = "candidate: (def_g[i][4] & 1<<pool) != 0 && def_g[i][1] == kind", java_node_ranges = [[40, 64]], rust_node_ranges = [{ target = 0, start = 32, end = 65 }] },
+  { semantic = "tally a candidate (matches++)", java_node_ranges = [[65, 68]], rust_node_ranges = [{ target = 0, start = 66, end = 73 }], literal_note = "Java's `matches++` (POSTFIX_INCREMENT) is Rust's `i6 = i6.wrapping_add(1)`, materializing the increment literal 1." },
+  { semantic = "no candidates: return 0", java_node_ranges = [[69, 76]], rust_node_ranges = [{ target = 0, start = 74, end = 81 }] },
+  { semantic = "target = random_in_range(1, matches)", java_node_ranges = [[77, 84]], rust_node_ranges = [{ target = 0, start = 82, end = 90 }] },
+  { semantic = "seen = 0", java_node_ranges = [[85, 88]], rust_node_ranges = [{ target = 0, start = 91, end = 92 }] },
+  { semantic = "loop 2 over def_g to reach the target-th candidate", java_node_ranges = [[89, 101]], rust_node_ranges = [{ target = 0, start = 93, end = 100 }] },
+  { semantic = "the same candidate predicate (re-tested in the second pass)", java_node_ranges = [[102, 126]], rust_node_ranges = [{ target = 0, start = 101, end = 134 }] },
+  { semantic = "advance the candidate cursor (seen++)", java_node_ranges = [[127, 130]], rust_node_ranges = [{ target = 0, start = 135, end = 142 }], literal_note = "Java's `seen++` (POSTFIX_INCREMENT) is Rust's `i9 = i9.wrapping_add(1)`, materializing the increment literal 1." },
+  { semantic = "the target-th candidate is hit (seen == target)", java_node_ranges = [[131, 135]], rust_node_ranges = [{ target = 0, start = 143, end = 148 }] },
+  { semantic = "magnitude = random_in_range(1, cap) * def_g[i][2]", java_node_ranges = [[136, 151]], rust_node_ranges = [{ target = 0, start = 149, end = 168 }] },
+  { semantic = "store the packed (magnitude, def index) into row[slot]", java_node_ranges = [[152, 169]], rust_node_ranges = [{ target = 0, start = 169, end = 183 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)magnitude & 0xFFFF | ((short)i << 16) & 0xFFFF0000` idiom; the LEFT_SHIFT (<<16), the masks 65535/-65536, and the (short) casts live inside the helper." },
+  { semantic = "return budget - magnitude (the remaining budget)", java_node_ranges = [[170, 173]], rust_node_ranges = [{ target = 0, start = 184, end = 189 }] },
+  { semantic = "the unreachable fall-through returns 0", java_node_ranges = [[174, 175]], rust_node_ranges = [{ target = 0, start = 190, end = 190 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:combat_roll", ast_sha256 = "6cc4ec9e84ee53e7fef8da8451d37103ef9edac4e57991345863a29da0cba33e" },
 ]
