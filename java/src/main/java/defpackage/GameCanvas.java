@@ -6214,9 +6214,40 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         throw new UnsupportedOperationException("NOT YET RECOVERED: c.e:(Graphics)V");
     }
 
-    /** {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}. NOT YET RECOVERED. */
+    /**
+     * {@code c.c:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_gameplay_hud}:
+     * the gameplay HUD chrome. Paint the health/mana bar frame
+     * ({@code paint_status_bars(graphics, 0)}); then, when a quickslot overlay is open,
+     * the quickslot bar ({@code paint_quickslot_bar}), else — with no combat target
+     * locked ({@code combat_target == -1}) — the interaction prompt
+     * ({@code hud_interaction_prompt}); then the target plate
+     * ({@code paint_target_plate}); finally clip to the whole screen and draw the two
+     * bottom sprite-136 caps (frame 2 anchored at {@code sprite_meta[1606] >> 1}, frame
+     * 1 mirrored at {@code screen_width - (sprite_meta[1606] >> 1)}). The caps draw
+     * UNCONDITIONALLY — the bytecode carries no {@code load_sprite_frame_default(136)}
+     * guard here (G-180).
+     */
     public static void paint_gameplay_hud(Graphics graphics) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.c:(Graphics)V");
+        paint_status_bars(graphics, 0);
+        if (quickslot_use_open || quickslot_assign_open) {
+            paint_quickslot_bar(graphics);
+        } else if (combat_target == -1) {
+            hud_interaction_prompt(graphics);
+        }
+        paint_target_plate(graphics);
+        graphics.setClip(0, 0, screen_width, screen_height);
+        draw_sprite_frame(sprite_meta[1606] >> 1, screen_height, 136, 2, graphics);
+        draw_sprite_frame(
+                screen_width - (sprite_meta[1606] >> 1), screen_height, 136, 1, graphics);
+    }
+
+    /**
+     * {@code c.j:(Ljavax/microedition/lcdui/Graphics;)V} — {@code
+     * hud_interaction_prompt}: the world-interaction tooltip box (shown when the
+     * probe key is set and a tooltip string is present). NOT YET RECOVERED.
+     */
+    public static void hud_interaction_prompt(Graphics graphics) {
+        throw new UnsupportedOperationException("NOT YET RECOVERED: c.j:(Graphics)V");
     }
 
     /**

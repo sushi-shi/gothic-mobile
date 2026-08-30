@@ -1599,3 +1599,43 @@ tooth realizes nor a literal it compares. When a masked read feeds an array inde
 or loop bound, disassemble the `iand` neighbourhood and confirm whether an `i2s`
 (or `i2b`) follows before trusting the reconstructed cast — the same `& 0xFFFF`
 means different things with and without the narrowing.
+
+## G-180 — the gameplay-HUD bottom caps were force-loading sprite 136 every frame: an added `load_sprite_frame_default(136)` guard the bytecode never carries — RESOLVED (2026-08-30)
+
+Recovering the faithful named Java for `paint_gameplay_hud` (`c.c:(Graphics)V`)
+from the baseline bytecode shows the two bottom sprite-136 caps drawn
+UNCONDITIONALLY: after `paint_status_bars`, the modal dispatch, `paint_target_plate`
+and the whole-screen `setClip`, the tail is just
+
+```
+a(b[1606] >> 1, l, 136, 2, graphics);   // draw_sprite_frame
+a(aC - (b[1606] >> 1), l, 136, 1, graphics);
+return;
+```
+
+There is no `load_sprite_frame_default(136)` (`l:(I)Z`) invocation anywhere in the
+body — retail relies on `draw_sprite_frame` safely no-opping an unloaded sprite
+(the `c[n3] == null` guard ladder, G-13). The Rust port
+(`world_paint::paint_gameplay_hud`) had wrapped BOTH caps in
+`if load_sprite_frame_default(g, 136) { … }`. That guard is a G-43-class defensive
+addition: it not only gates the draw on a condition retail does not test, it also
+FORCE-LOADS sprite 136 (a resource read + `sprite_frames[136]` allocation, and a
+possible failed-flag latch) on every HUD frame — a side effect the retail method
+never performs. Two sibling paints confirm the contrast: `render_overworld` (`c.q`)
+DOES carry `if (l(134)) b(…,134,…)` in its bytecode, and `paint_status_bars`/
+`paint_health_bar` carry their `l(146)`/`l(139)` guards — those loads are faithful;
+`paint_gameplay_hud`'s was invented.
+
+Fixed by dropping the wrapper and drawing the two caps directly (draw_sprite
+no-ops an unloaded 136, exactly as retail). Red-first regression test
+`gameplay_hud_bottom_caps_draw_without_force_loading_136` asserts that, with sprite
+136 unloaded, the HUD leaves `sprite_frames[136] == None` (the pre-fix guard
+allocated it via the forced load). The body is now a per-node crosswalk; the CSE
+hoist of `sprite_meta[1606] >> 1` into the `cap_off` local (realized once as `ishr`)
+is documented on the second-cap operation.
+
+**Lesson.** A `load_*`/`ensure_*` call wrapping a draw is worth disassembling the
+caller for: if the bytecode draws unconditionally, the guard is not just dead
+control flow — it injects a resource-loading side effect on the hot paint path and
+silently diverges whenever the sprite is momentarily unloaded. The faithful port
+trusts the blit's own null-guard rather than pre-loading.
