@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 198
+crosswalk_migrated_body_count = 203
 
 [policy]
 blanket_max_span = 48
@@ -2988,10 +2988,13 @@ java_ast_sha256 = "7ba95cd27916a377677241b8ea40f9bcaa7ba87e0411588c03dcf164973b3
 classification = "adapted"
 reason = "Reviewed against the bytecode: the row's bottom past the window shifts the baseline down by the overhang; a top above the window shifts it up; then, unconditionally, the default-index probe snaps the baseline to menu_layout_y when the row IS the default selection. The Java reuses one delta local for the shift and the probe result (kept in canonical); the Rust binds fresh names - value-identical."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 64
 rust_node_counts = [90]
 operation = [
-  { semantic = "clamp the scroll baseline around the selected row, snapping to the top for the default selection", java_node_ranges = [[0, 63]], rust_node_ranges = [{ target = 0, start = 0, end = 89 }] },
+  { semantic = "bottom = top + height; limit = menu_layout_y + menu_layout_h; if bottom past the limit, scroll up by the overshoot", java_node_ranges = [[0, 31]], rust_node_ranges = [{ target = 0, start = 0, end = 38 }] },
+  { semantic = "if the top is above the region, scroll down so the row is visible", java_node_ranges = [[32, 47]], rust_node_ranges = [{ target = 0, start = 39, end = 64 }] },
+  { semantic = "if this row is the menu's default index, snap the scroll baseline to menu_layout_y", java_node_ranges = [[48, 63]], rust_node_ranges = [{ target = 0, start = 65, end = 89 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:scroll_to_selected", ast_sha256 = "3fd0a758167173543f8b38ab969fd42a4be0f622f9ece2da56f956173409178d" },
@@ -5199,10 +5202,14 @@ java_ast_sha256 = "996c652e4584ba5d251d9fcefce2ffc30c64de1eed0b5b08628e6f0dc54a5
 classification = "adapted"
 reason = "The menu-14 (in-game menu) content builder (jadx m18a): the save-game row (247, action 37, type 101) gated on a live in-map player (w[11] != -1 and the HP low short positive; a dead/absent player gets the type-4 filler), then the continue/load pair at 16..23 with the in-game actions 36/38 via set_menu_entry."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 95
 rust_node_counts = [107]
 operation = [
-  { semantic = "the gated save row + the set_menu_entry pair", java_node_ranges = [[0, 94]], rust_node_ranges = [{ target = 0, start = 0, end = 106 }] },
+  { semantic = "rows = menus[menu_id]; the dead/no-level guard (player_state[11] == -1 OR HP <= 0), Rust-inverted into `alive` over the &mut row", java_node_ranges = [[0, 27]], rust_node_ranges = [{ target = 0, start = 0, end = 37 }] },
+  { semantic = "dead/no-level: rows[12]=-1, rows[13]=-1, rows[14]=4, rows[15]=-1", java_node_ranges = [[28, 52]], rust_node_ranges = [{ target = 0, start = 38, end = 69 }] },
+  { semantic = "alive: rows[12]=247, rows[13]=37, rows[14]=101, rows[15]=-1", java_node_ranges = [[53, 77]], rust_node_ranges = [{ target = 0, start = 70, end = 96 }] },
+  { semantic = "set_menu_entry(rows, 16, 36, 38); menus[menu_id]=rows (folded into the Rust &mut row)", java_node_ranges = [[78, 94]], rust_node_ranges = [{ target = 0, start = 97, end = 106 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_ingame_menu", ast_sha256 = "01ad9e2983ed74a6599d5fcc44db0538848e66d7a4b209fb600b906e0d3c03b2" },
@@ -5450,10 +5457,15 @@ java_ast_sha256 = "1acdc52ca77c559512d3e28e1d4f5736ea08980c0ba62681a6514c7a273fb
 classification = "adapted"
 reason = "The menu-22 interaction-menu builder (batch 6), crosswalked against the bytecode: the title from the snapshotted subject row's display name (HG.b = info_subject_item), tabs off, and the row-4/7 action pair toggled by the interaction target - a non-creature or dead creature offers 250/43, a live one 218/45."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 72
 rust_node_counts = [104]
 operation = [
-  { semantic = "the title/tabs and the target-toggled action pair", java_node_ranges = [[0, 71]], rust_node_ranges = [{ target = 0, start = 0, end = 103 }] },
+  { semantic = "rows = menus[menu_id]; info_title = entity_display_name(info_subject_item)", java_node_ranges = [[0, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "screen_tabs_visible = false (+ the ai/target/row CSE locals)", java_node_ranges = [[15, 18]], rust_node_ranges = [{ target = 0, start = 21, end = 56 }] },
+  { semantic = "the tab guard: (target[3]&32)==0 OR (col13&2)!=0 - col13 read behind the || short-circuit (not the G-41 eager hoist)", java_node_ranges = [[19, 45]], rust_node_ranges = [{ target = 0, start = 57, end = 76 }] },
+  { semantic = "not a live creature-container: rows[4]=250, rows[7]=43", java_node_ranges = [[46, 58]], rust_node_ranges = [{ target = 0, start = 77, end = 89 }] },
+  { semantic = "else a live creature-container: rows[4]=218, rows[7]=45", java_node_ranges = [[59, 71]], rust_node_ranges = [{ target = 0, start = 90, end = 103 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_entity_info_menu", ast_sha256 = "ef18e9cbabb91c99d4655ba13b96815002b633fd56514d3315667adac6bd314e" },
@@ -5803,9 +5815,14 @@ java_ast_sha256 = "b86760c40175d62edfd932f53dd43cef20b6e28d0ed325447deb3a115f2e1
 classification = "adapted"
 reason = "Read the settings block from RMS slot 0: openable -> read_save_record replaces the register (a length != 7 record swaps in a fresh zeroed block WITHOUT persisting); missing -> the seven live cells zero field by field (the retail store order 0/1/2/5/6/3/4 kept) and persist_context_register writes the fresh block. The Java can assign the null read result and would NPE at .length - the Rust expect models that (the openable guard makes the read succeed). Called by menu_action 8 (settings cancel) and the host boot (the MIDlet-ctor step the host sequence mirrors)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 73
 rust_node_counts = [101]
-operation = [{ semantic = "the openable read-with-length-guard, else the zero-and-persist first-boot path", java_node_ranges = [[0, 72]], rust_node_ranges = [{ target = 0, start = 0, end = 100 }] }]
+operation = [
+  { semantic = "slot 0 openable -> read_save_record replaces the register; a length != 7 record swaps in a fresh zeroed block WITHOUT persisting, then returns", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 37 }], literal_note = "A-7: the fresh new byte[7] size 7 sits inside the Rust vec![0i8;7] macro token, which the syn scanner does not descend into." },
+  { semantic = "missing slot -> zero the register cells 0/1/2/5 field by field (retail store order, first half)", java_node_ranges = [[27, 51]], rust_node_ranges = [{ target = 0, start = 38, end = 71 }] },
+  { semantic = "missing slot -> zero cells 6/3/4 then persist_context_register writes the fresh block", java_node_ranges = [[52, 72]], rust_node_ranges = [{ target = 0, start = 72, end = 100 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:load_context_register", ast_sha256 = "6b3c5841c19ddbf8030ac8c4c5e2f6c24decf10316ac9ffa42315bd4e1479b5d" },
 ]
@@ -8427,9 +8444,16 @@ java_ast_sha256 = "9b02f1c713faf7509514e06f50f388f532719bee5814a82610ce0816f3f54
 classification = "adapted"
 reason = "the StringBuffer concats become format! with the SAME single-space separators (G-32 fixed the dropped space against the constant-pool bytes); the def_g/localized_text statics resolve through the one Game owner (R4); the Java null return becomes Option (A-1); the high-short index is an ishr + i2s narrow (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 107
 rust_node_counts = [130]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 106]], rust_node_ranges = [{ target = 0, start = 0, end = 129 }] }]
+operation = [
+  { semantic = "def = entity_descriptor(entity); a null descriptor returns null (Rust try-operator); name = localized_text(def[0])", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] },
+  { semantic = "the affix guard (entity[3] & 131072) and the prefix guard (entity[7] >= 0)", java_node_ranges = [[26, 44]], rust_node_ranges = [{ target = 0, start = 20, end = 38 }] },
+  { semantic = "the prefix word: localized_text(def_g[entity[7]>>16][0]) + SPACE + name (G-32 separator kept)", java_node_ranges = [[45, 70]], rust_node_ranges = [{ target = 0, start = 39, end = 77 }] },
+  { semantic = "the suffix guard (entity[6] >= 0)", java_node_ranges = [[71, 77]], rust_node_ranges = [{ target = 0, start = 78, end = 84 }] },
+  { semantic = "the suffix word: name + SPACE + localized_text(def_g[entity[6]>>16][0]); return name (G-32 separator kept)", java_node_ranges = [[78, 106]], rust_node_ranges = [{ target = 0, start = 85, end = 129 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:entity_display_name", ast_sha256 = "876462a44d7442448a7cd797923c60bcc1cb04e672e2fa567691e93256881b18" },
 ]
