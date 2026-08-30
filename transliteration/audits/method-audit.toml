@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 437
-semantic_reviewed_body_count = 437
+reviewed_body_count = 438
+semantic_reviewed_body_count = 438
 semantic_reviewed_helper_count = 1
 total_field_count = 417
 semantic_reviewed_field_count = 337
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 365
+crosswalk_migrated_body_count = 366
 
 [policy]
 blanket_max_span = 48
@@ -9205,6 +9205,36 @@ operation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_gameplay_hud", ast_sha256 = "869120fb89850c104785015eaf4d86ab8f33bc50987f98fcc6cdca1bb3caff29" },
+]
+
+# ===========================================================================
+# The HUD health bar — `paint_health_bar` (c.m:(Graphics)V).
+# ===========================================================================
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "m"
+java_descriptor = "(Ljavax/microedition/lcdui/Graphics;)V"
+java_item = "paint_health_bar(Graphics)"
+original_code_sha256 = "17e49de2ea46df8a97e25a51b06bffcb14b8afbd77de53b80f2b768f074d1be4"
+java_ast_sha256 = "0bc568d565fc9bed8066354323b948c34f034ed13c5d7ac90c9fe889cd6cd2c4"
+classification = "adapted"
+reason = "The HUD health bar, crosswalked against the bytecode: guarded on load_sprite_frame_default(146) && load_sprite_frame_default(139) (l:(I)Z, the Rust `if` wraps what the bytecode early-returns past), then i2 = (l - sprite_regions[146][4]) - sprite_regions[139][4] (the track offset from the two frame region heights), s2 = (short)(w[12] & 0xFFFF) (current HP), s3 = (short)((w[12] & 0xFFFF0000) >> 16) (max HP), i5 = (s3 == 0) ? 32 : 32*s2/s3 (the filled height over a 32-px track), setColor(0xFF0000) and fillRect(33, ((i2 + 2) + 32) - i5, 5, i5). The Rust reads the region heights through region_height (f176c[sprite][4]) and realizes the >>16 as ishr and the /s3 as java_div; player_state = w, sprite_regions = c[[S. The bytecode's dead i1 = 0 and its pre-guard i2 = l store are elided on the reviewed-Java side (behaviorally dead)."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 96
+rust_node_counts = [116]
+operation = [
+  { semantic = "the frame-sprite load guard: if (load_sprite_frame_default(146) && load_sprite_frame_default(139))", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "the track offset i2 = (l - sprite_regions[146][4]) - sprite_regions[139][4]", java_node_ranges = [[10, 27]], rust_node_ranges = [{ target = 0, start = 15, end = 40 }], literal_note = "the Rust reads the frame region height through the region_height helper (f176c[sprite][4]); the `4` column index lives in that helper, so only the Java inline carries it (twice, for 146 and 139) — a helper extraction, not a changed constant." },
+  { semantic = "s2 = (short)(w[12] & 0xFFFF) — the current-HP low short", java_node_ranges = [[28, 38]], rust_node_ranges = [{ target = 0, start = 41, end = 54 }] },
+  { semantic = "s3 = (short)((w[12] & 0xFFFF0000) >> 16) — the max-HP high short (>> realized as ishr; -65536 == 0xFFFF0000u32)", java_node_ranges = [[39, 52]], rust_node_ranges = [{ target = 0, start = 55, end = 75 }] },
+  { semantic = "the filled height i5 = (s3 == 0) ? 32 : 32*s2/s3 (the / realized as java_div)", java_node_ranges = [[53, 74]], rust_node_ranges = [{ target = 0, start = 76, end = 95 }] },
+  { semantic = "setColor(0xFF0000) — the red bar ink", java_node_ranges = [[75, 79]], rust_node_ranges = [{ target = 0, start = 96, end = 99 }] },
+  { semantic = "fillRect(33, ((i2 + 2) + 32) - i5, 5, i5) — the bar rectangle", java_node_ranges = [[80, 95]], rust_node_ranges = [{ target = 0, start = 100, end = 115 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_health_bar", ast_sha256 = "84ef0f3382d2f403e69f74e3e716e5779f245b3555982f31cfcb0d9180731412" },
 ]
 
 # ===========================================================================

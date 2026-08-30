@@ -6251,6 +6251,31 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     }
 
     /**
+     * {@code c.m:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_health_bar}:
+     * a 5-px-wide red ({@code 0xFF0000}) bar at the bottom-left of the frame, its
+     * height scaled from the player's HP ({@code player_state[12]}: low short =
+     * current, high short = max) over a 32-px track. Guarded on the frame sprites
+     * 146/139 being loaded (the track offset reads their region heights,
+     * {@code sprite_regions[sprite][4]}). The bytecode's dead {@code i1 = 0} and its
+     * pre-guard {@code i2 = screen_height} store are elided.
+     */
+    public static void paint_health_bar(Graphics graphics) {
+        if (load_sprite_frame_default(146) && load_sprite_frame_default(139)) {
+            int i2 = (screen_height - sprite_regions[146][4]) - sprite_regions[139][4];
+            short s2 = (short) (player_state[12] & 0xFFFF);
+            short s3 = (short) ((player_state[12] & 0xFFFF0000) >> 16);
+            int i5;
+            if (s3 == 0) {
+                i5 = 32;
+            } else {
+                i5 = 32 * s2 / s3;
+            }
+            graphics.setColor(0xFF0000);
+            graphics.fillRect(33, ((i2 + 2) + 32) - i5, 5, i5);
+        }
+    }
+
+    /**
      * {@code c.a:(Ljavax/microedition/lcdui/Graphics;)V} — {@code paint_info_plate}:
      * the top location-banner plate (the {@code color_palette} 21/20 bevel, the 19
      * fill, the banner text in region 11, the 155/152 corner sprites), then — when an
