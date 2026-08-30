@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 337
+crosswalk_migrated_body_count = 338
 
 [policy]
 blanket_max_span = 48
@@ -3604,12 +3604,66 @@ java_ast_sha256 = "f71557390f34f9a8c183dce73d3f4360dc10a6487b989703a96015eac2358
 classification = "adapted"
 reason = "Reviewed against the bytecode: the packed reference's 0x8000 bit dims the label (palette 16), the low 15 bits index the row's item; menu 19 resolves name/icon/highlight from the ONE inventory owner (the five equip slots w[41..45] light palette 11/12 in the exact else-if order, the category-3 def[10] read gated as in Java, and the category-2 stack prefix using the constant-#461 separator - finding G-18, the trailing space restored); the selected/unselected draw halves differ only in region id, flags (409 vs 281) and the fill color. The menu-21 master-list arm is recovered in canonical Java against the loud Rust boundary. The Rust hoists (def2, def10) into one gated read and clones the slot for the borrow split - value-identical."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 631
 rust_node_counts = [847]
 operation = [
-  { semantic = "the measure path, the menu-19 name/icon/highlight resolve, and the selected/unselected draw halves", java_node_ranges = [[0, 320], [386, 630]], rust_node_ranges = [{ target = 0, start = 0, end = 435 }, { target = 0, start = 510, end = 846 }] },
-  { semantic = "the menu-21 gate", java_node_ranges = [[321, 325]], rust_node_ranges = [{ target = 0, start = 436, end = 442 }] },
-  { semantic = "the menu-21 master-list arm (batch 9): the live a.d row's display name, the descriptor col-2 icon, and the def_r (0x100) stack-count prefix (the G-18 separator kept)", java_node_ranges = [[326, 385]], rust_node_ranges = [{ target = 0, start = 443, end = 509 }] },
+  { semantic = "byte line = (byte)((font_metrics[1] >> 16) & 0xFF); Rust i5 = (ishr(font_metrics[1],16) & 255) as i8 as i32 (the >>16 realized by ishr)", java_node_ranges = [[0, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] },
+  { semantic = "int height = line + 5", java_node_ranges = [[15, 20]], rust_node_ranges = [{ target = 0, start = 19, end = 23 }] },
+  { semantic = "the present guard: if (graphics != null && label != null); Rust models it as a match on (Some,Some) with the null/measure path returning i6 in the _ arm", java_node_ranges = [[21, 30]], rust_node_ranges = [{ target = 0, start = 24, end = 40 }] },
+  { semantic = "boolean dimmed = (item & 0x8000) != 0 (the unusable-item dim bit)", java_node_ranges = [[31, 39]], rust_node_ranges = [{ target = 0, start = 41, end = 48 }] },
+  { semantic = "item &= 32767 (strip the dim bit to the row index)", java_node_ranges = [[40, 43]], rust_node_ranges = [{ target = 0, start = 49, end = 53 }] },
+  { semantic = "int unselected_fill = color_palette[9]", java_node_ranges = [[44, 50]], rust_node_ranges = [{ target = 0, start = 54, end = 60 }] },
+  { semantic = "int selected_fill = color_palette[10]", java_node_ranges = [[51, 57]], rust_node_ranges = [{ target = 0, start = 61, end = 67 }] },
+  { semantic = "int icon_frame = 0", java_node_ranges = [[58, 61]], rust_node_ranges = [{ target = 0, start = 68, end = 69 }] },
+  { semantic = "int icon_w = sprite_meta[1650] / sprite_meta[1655] (the sprite-150 cell width ratio, idiv realized as java_div)", java_node_ranges = [[62, 73]], rust_node_ranges = [{ target = 0, start = 70, end = 90 }] },
+  { semantic = "int icon_h = sprite_meta[1651] / sprite_meta[1656] (the sprite-150 cell height ratio, idiv realized as java_div)", java_node_ranges = [[74, 85]], rust_node_ranges = [{ target = 0, start = 91, end = 111 }] },
+  { semantic = "the menu-19 gate: if (current_menu_id == 19)", java_node_ranges = [[86, 91]], rust_node_ranges = [{ target = 0, start = 112, end = 119 }] },
+  { semantic = "menu 19: label = World.entity_display_name(inventory[inventory_category][item]); Rust hoists `category` and clones the `slot` row for the borrow split", java_node_ranges = [[92, 103]], rust_node_ranges = [{ target = 0, start = 120, end = 152 }] },
+  { semantic = "menu 19: descriptor = entity_descriptor(inventory[cat][item]); icon_frame = descriptor[2]; Rust reads the descriptor once into d, takes d[2] into def2, and assigns i10 = def2", java_node_ranges = [[104, 122]], rust_node_ranges = [{ target = 0, start = 153, end = 171 }, { target = 0, start = 185, end = 189 }] },
+  { semantic = "the descriptor[10] read (the rune usable/paired flag): Rust hoists it as def10 = (if category==3 { d[10] } else { 0 }), the faithful lazy read that Java performs only inside the category-3 arm", literal_note = "Java reads descriptor[10] here (index literal 10); the Rust def10 hoist gates the d[10] read on category==3 (adding the 3 and the else-0 default), so 3 and 0 have no Java node here — they realize Java's cat==3 arm gating and are checked at the arm ops.", java_node_ranges = [[246, 248]], rust_node_ranges = [{ target = 0, start = 172, end = 184 }] },
+  { semantic = "the equip-slot read for arm 1: player_state[42] (the worn weapon slot); Rust hoists it as w42 (verified against the bytecode: this read pairs the category-0 arm)", java_node_ranges = [[131, 134]], rust_node_ranges = [{ target = 0, start = 190, end = 196 }] },
+  { semantic = "the equip-slot read for arm 3: player_state[41] (the worn armor slot); Rust hoists it as w41 (the category-1 arm)", java_node_ranges = [[190, 193]], rust_node_ranges = [{ target = 0, start = 197, end = 203 }] },
+  { semantic = "the equip-slot read for arm 4: player_state[45] (the worn ammo slot); Rust hoists it as w45 (the category-4 arm)", java_node_ranges = [[217, 220]], rust_node_ranges = [{ target = 0, start = 204, end = 210 }] },
+  { semantic = "the equip-slot read for arm 5: player_state[44] (the worn spell slot); Rust hoists it as w44 (the category-3 def10==1 arm)", java_node_ranges = [[251, 254]], rust_node_ranges = [{ target = 0, start = 211, end = 217 }] },
+  { semantic = "the equip-slot read for arm 6: player_state[43] (the worn rune-pair, packed lo/hi); Rust hoists it as w43 (the category-3 def10==0 arm), paired to Java's first w[43] read", java_node_ranges = [[286, 289]], rust_node_ranges = [{ target = 0, start = 218, end = 224 }] },
+  { semantic = "arm 1: if (inventory_category == 0 && item == player_state[42]) { unselected_fill = color_palette[11]; selected_fill = color_palette[12] } (equip highlight); Rust reads the hoisted w42", java_node_ranges = [[123, 130], [135, 149]], rust_node_ranges = [{ target = 0, start = 225, end = 254 }] },
+  { semantic = "arm 2: else if (inventory_category == 2 && inventory[cat][item][6] > 1) { label = inventory[cat][item][6] + \"x \" + label } (the stack-count prefix, the G-18 \"x \" separator)", literal_note = "the label build's second inventory[cat][item][6] read and the \"x \" separator are inside the Rust format!(\"{}{}{}\", slot[6], \"x \", str1) MACRO node, so that column index 6 has no separate Rust literal; the guard's 2/6/1 match.", java_node_ranges = [[150, 181]], rust_node_ranges = [{ target = 0, start = 255, end = 272 }] },
+  { semantic = "arm 3: else if (inventory_category == 1 && item == player_state[41]) { 11/12 }; Rust reads the hoisted w41", java_node_ranges = [[182, 189], [194, 208]], rust_node_ranges = [{ target = 0, start = 273, end = 302 }] },
+  { semantic = "arm 4: else if (inventory_category == 4 && item == player_state[45]) { 11/12 }; Rust reads the hoisted w45", java_node_ranges = [[209, 216], [221, 235]], rust_node_ranges = [{ target = 0, start = 303, end = 332 }] },
+  { semantic = "arm 5 condition: Java `else if (inventory_category == 3)` then inner `if (descriptor[10] == 1 && player_state[44] == item)`; Rust flattens to `else if category == 3 && def10 == 1 && w44 == i4` (category is single-valued, so the nested cat==3 folds into the &&; def10/w44 are the hoisted reads)", java_node_ranges = [[236, 245], [249, 250], [255, 256]], rust_node_ranges = [{ target = 0, start = 333, end = 349 }] },
+  { semantic = "arm 5 body: unselected_fill = color_palette[11]; selected_fill = color_palette[12]", java_node_ranges = [[257, 270]], rust_node_ranges = [{ target = 0, start = 350, end = 367 }] },
+  { semantic = "arm 6 condition head: Java inner `else if (descriptor[10] == 0 && ...)`; Rust `else if category == 3 && def10 == 0` (the flattened nested cat==3; def10 is the hoisted read)", literal_note = "Java's descriptor[10] index 10 is the hoisted def10 (its read paired at the def10 op); the Rust re-checks category == 3 (adding the literal 3) which Java's outer cat==3 arm already established. The == 0 matches.", java_node_ranges = [[271, 278]], rust_node_ranges = [{ target = 0, start = 368, end = 378 }] },
+  { semantic = "arm 6 rune-pair test: ((short)(player_state[43] & 0xFFFF) == item || (short)((player_state[43] & 0xFFFF0000) >> 16) == item); Rust let lo = (w43 & 0xFFFF) as i16 as i32; let hi = ishr(w43 & 0xFFFF0000, 16) as i16 as i32; if lo == i4 || hi == i4 (the >>16 realized by ishr)", java_node_ranges = [[279, 285], [290, 298], [303, 305]], rust_node_ranges = [{ target = 0, start = 379, end = 417 }] },
+  { semantic = "arm 6 body: unselected_fill = color_palette[11]; selected_fill = color_palette[12]", java_node_ranges = [[306, 320]], rust_node_ranges = [{ target = 0, start = 418, end = 435 }] },
+  { semantic = "the menu-21 gate: else if (current_menu_id == 21)", java_node_ranges = [[321, 325]], rust_node_ranges = [{ target = 0, start = 436, end = 442 }] },
+  { semantic = "menu 21: label = World.entity_display_name(World.entities[item]); Rust clones the live entity row via entity_row for the borrow split", java_node_ranges = [[326, 336]], rust_node_ranges = [{ target = 0, start = 443, end = 471 }] },
+  { semantic = "menu 21: icon_frame = entity_descriptor(World.entities[item])[2]", java_node_ranges = [[337, 348]], rust_node_ranges = [{ target = 0, start = 472, end = 486 }] },
+  { semantic = "menu 21 stack test: if ((entities[item][3] & 0x100) != 0 && entities[item][6] > 1)", java_node_ranges = [[349, 370]], rust_node_ranges = [{ target = 0, start = 487, end = 504 }] },
+  { semantic = "menu 21 stack build: label = entities[item][6] + \"x \" + label (the G-18 \"x \" separator)", literal_note = "the entities[item][6] read and the \"x \" separator are inside the Rust format! MACRO node, so the column index 6 has no separate Rust literal.", java_node_ranges = [[371, 384]], rust_node_ranges = [{ target = 0, start = 505, end = 509 }] },
+  { semantic = "graphics.setFont(fonts[1]); Rust guards the font-1 slot with Option matching", java_node_ranges = [[385, 392]], rust_node_ranges = [{ target = 0, start = 510, end = 526 }] },
+  { semantic = "the selected-row gate: if (selected)", java_node_ranges = [[393, 396]], rust_node_ranges = [{ target = 0, start = 537, end = 540 }] },
+  { semantic = "selected: graphics.setColor(selected_fill); fillRect(menu_layout_x, y, menu_layout_w, line + 5)", java_node_ranges = [[397, 411]], rust_node_ranges = [{ target = 0, start = 541, end = 558 }] },
+  { semantic = "selected: setColor(color_palette[5]); drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5)", java_node_ranges = [[412, 431]], rust_node_ranges = [{ target = 0, start = 559, end = 582 }] },
+  { semantic = "selected: int icon_y = ((line + 5 - icon_h) >> 1) + 1 (the >>1 realized by ishr)", java_node_ranges = [[432, 444]], rust_node_ranges = [{ target = 0, start = 583, end = 596 }] },
+  { semantic = "selected: draw_sprite_frame(menu_layout_x + 3, y + icon_y, 150, icon_frame, graphics)", java_node_ranges = [[445, 457]], rust_node_ranges = [{ target = 0, start = 597, end = 615 }] },
+  { semantic = "selected: set_scroll_region_bounds(1, menu_layout_x + 2 + icon_w + 5, y + 1, menu_layout_w - icon_w - 5 - 4, line + 5, 409)", java_node_ranges = [[458, 483]], rust_node_ranges = [{ target = 0, start = 616, end = 648 }] },
+  { semantic = "selected: if (dimmed) setColor(color_palette[16])", java_node_ranges = [[484, 495]], rust_node_ranges = [{ target = 0, start = 649, end = 661 }] },
+  { semantic = "selected: draw_text_line(label, 1, 1, graphics) (region 1, font 1)", java_node_ranges = [[496, 503]], rust_node_ranges = [{ target = 0, start = 662, end = 673 }] },
+  { semantic = "selected: scroll_to_selected(y, height, menu_selected_index)", java_node_ranges = [[504, 509]], rust_node_ranges = [{ target = 0, start = 674, end = 686 }] },
+  { semantic = "the unselected-row cull: Java `else if (y > -height && y <= screen_height)`; Rust's else branch is two early-return guards (if i3 <= -i6 return; if i3 > screen_height return) — the De Morgan of Java's compound guard, same reachability", java_node_ranges = [[510, 521]], rust_node_ranges = [{ target = 0, start = 687, end = 711 }] },
+  { semantic = "unselected: setColor(unselected_fill); fillRect(menu_layout_x, y, menu_layout_w, line + 5)", java_node_ranges = [[522, 536]], rust_node_ranges = [{ target = 0, start = 712, end = 729 }] },
+  { semantic = "unselected: setColor(color_palette[5]); drawRect(menu_layout_x, y, menu_layout_w - 1, line + 5)", java_node_ranges = [[537, 556]], rust_node_ranges = [{ target = 0, start = 730, end = 753 }] },
+  { semantic = "unselected: int icon_y = ((line + 5 - icon_h) >> 1) + 1 (the >>1 realized by ishr)", java_node_ranges = [[557, 569]], rust_node_ranges = [{ target = 0, start = 754, end = 767 }] },
+  { semantic = "unselected: draw_sprite_frame(menu_layout_x + 3, y + icon_y, 150, icon_frame, graphics)", java_node_ranges = [[570, 582]], rust_node_ranges = [{ target = 0, start = 768, end = 786 }] },
+  { semantic = "unselected: set_scroll_region_bounds(0, menu_layout_x + 2 + icon_w + 5, y + 1, menu_layout_w - icon_w - 5 - 4, line + 5, 281)", java_node_ranges = [[583, 608]], rust_node_ranges = [{ target = 0, start = 787, end = 819 }] },
+  { semantic = "unselected: if (dimmed) setColor(color_palette[16])", java_node_ranges = [[609, 620]], rust_node_ranges = [{ target = 0, start = 820, end = 832 }] },
+  { semantic = "unselected: draw_text_line(label, 0, 1, graphics) (region 0, font 1)", java_node_ranges = [[621, 628]], rust_node_ranges = [{ target = 0, start = 833, end = 844 }] },
+  { semantic = "return height", java_node_ranges = [[629, 630]], rust_node_ranges = [{ target = 0, start = 845, end = 846 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 527, end = 536 }], reason = "`let f = menu_layout_x; let n = menu_layout_w` — CSE hoists of the two layout coordinates Java reads inline in both draw halves; every Java menu_layout_x/menu_layout_w read pairs inline with a Rust f/n use." },
+  { side = "java", java_node_ranges = [[299, 302]], reason = "arm 6's second player_state[43] read (in the packed high-half test) — the Rust computes the row once into the w43 hoist (paired at the first read) and derives both lo and hi from it, so this re-read is CSE'd away." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_item_row", ast_sha256 = "038412fdad14ccc9a95956563a6d50049988079277ca14bd44e80859530c3514" },
