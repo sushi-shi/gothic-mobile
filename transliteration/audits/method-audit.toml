@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 370
+crosswalk_migrated_body_count = 372
 
 [policy]
 blanket_max_span = 48
@@ -9786,9 +9786,30 @@ java_ast_sha256 = "bb94f7314ad7a4068618f80fdcbae153aabe14ca8566d144d16cd82323e90
 classification = "adapted"
 reason = "the town stamp, crosswalked against the BYTECODE (the jadx body is in the duplicated-block artifact zone - G-30): the kind switch (3/9/11, default returns), the inner-half scan collecting every all-C 10x10 corner into the pick scratch (the mismatch double-break), the random pick into gen_town_x/y (-1 kept when none), and the 10x10 value-14 flatten (the retail indexes gen_cells[x][y] - the transposed write kept verbatim on all three sides)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 258
 rust_node_counts = [310]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 257]], rust_node_ranges = [{ target = 0, start = 0, end = 309 }] }]
+operation = [
+  { semantic = "reset the town-center coords to -1", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "select the town terrain by kind (0->3, 1->9, 2->11, else return)", java_node_ranges = [[9, 38]], rust_node_ranges = [{ target = 0, start = 15, end = 36 }], literal_note = "the switch case labels 0/1/2 are Rust match arm patterns (no literal nodes)" },
+  { semantic = "found = 0", java_node_ranges = [[39, 42]], rust_node_ranges = [{ target = 0, start = 94, end = 95 }] },
+  { semantic = "the inner-quarter x bounds left=w>>2, right=w-(w>>2) (Rust hoists gen_cells[0].length into w)", java_node_ranges = [[43, 66]], rust_node_ranges = [{ target = 0, start = 42, end = 51 }, { target = 0, start = 60, end = 76 }], literal_note = "Java re-reads gen_cells[0].length (its [0] index) for both bounds; the Rust hoists w once, so one Java [0] index has no pair" },
+  { semantic = "the inner-quarter y bounds top=h>>2, bottom=h-(h>>2) (Rust hoists gen_cells.length into h)", java_node_ranges = [[67, 84]], rust_node_ranges = [{ target = 0, start = 52, end = 59 }, { target = 0, start = 77, end = 93 }] },
+  { semantic = "the outer scan x-loop init and bound (left .. right-10)", java_node_ranges = [[85, 94], [98, 98]], rust_node_ranges = [{ target = 0, start = 96, end = 107 }] },
+  { semantic = "the inner scan y-loop init and bound (top .. bottom-10)", java_node_ranges = [[99, 108], [112, 112]], rust_node_ranges = [{ target = 0, start = 108, end = 119 }] },
+  { semantic = "the 10x10 uniformity probe: any cell not the town terrain breaks with uniform=false", java_node_ranges = [[113, 159]], rust_node_ranges = [{ target = 0, start = 120, end = 156 }] },
+  { semantic = "a uniform block: record its packed (x,y) into gen_pick_scratch and advance found", java_node_ranges = [[160, 182]], rust_node_ranges = [{ target = 0, start = 157, end = 198 }], literal_note = "Java's found++ (postfix, no literal) is Rust's separate i3 += 1 (literal 1)" },
+  { semantic = "advance the inner scan cursor y", java_node_ranges = [[109, 111]], rust_node_ranges = [{ target = 0, start = 199, end = 202 }], literal_note = "Java's ++y (prefix, no literal) is the Rust while-loop tail i5 += 1 (literal 1)" },
+  { semantic = "advance the outer scan cursor x", java_node_ranges = [[95, 97]], rust_node_ranges = [{ target = 0, start = 203, end = 206 }], literal_note = "Java's ++x (prefix, no literal) is the Rust while-loop tail i4 += 1 (literal 1)" },
+  { semantic = "no uniform block found: return", java_node_ranges = [[183, 189]], rust_node_ranges = [{ target = 0, start = 207, end = 213 }] },
+  { semantic = "pick a random uniform block and cache its packed value (Java re-reads gen_pick_scratch)", java_node_ranges = [[190, 196]], rust_node_ranges = [{ target = 0, start = 214, end = 233 }] },
+  { semantic = "town center x = the packed low 16 bits", java_node_ranges = [[197, 207]], rust_node_ranges = [{ target = 0, start = 234, end = 247 }] },
+  { semantic = "town center y = the packed high 16 bits", java_node_ranges = [[208, 223]], rust_node_ranges = [{ target = 0, start = 248, end = 267 }] },
+  { semantic = "stamp the 10x10 town block with terrain wall 14", java_node_ranges = [[224, 257]], rust_node_ranges = [{ target = 0, start = 268, end = 309 }] },
+]
+adaptation = [
+  { side = "rust", reason = "gen_town_terrain hoisted into c (Java reads the static inline in the uniformity test)", rust_node_ranges = [{ target = 0, start = 37, end = 41 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:stamp_town", ast_sha256 = "c6c10c80057b4cbbdfbfc805898e3f7fc6b385c8213d864c7941227b575d0ae8" },
 ]
@@ -9886,9 +9907,28 @@ java_ast_sha256 = "2b9cc3f47a4e9fa1ae2db0fa980006e7880f3f9d73a49731bf292e69bb3bd
 classification = "adapted"
 reason = "the spawn pick, crosswalked against the BYTECODE (the jadx fallback is triple-duplicated - G-30): the entry-edge switch (0 N / 1 E / 2 S / 4 the crossing setting the flag / default W) through nearest_walkable, the found unpack, else the first-walkable scan, else the dead-map flood (every tile 0xFFFF0000|0x8000 &MAX, the centre spawn, the empty exits), the spawn block-bit stamp, and the b(z2) creature spawn."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 270
 rust_node_counts = [318]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 269]], rust_node_ranges = [{ target = 0, start = 0, end = 317 }] }]
+operation = [
+  { semantic = "the crossing flag (false)", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 5, end = 6 }] },
+  { semantic = "pick = nearest walkable for the north (case 0) or east (case 1) entry", java_node_ranges = [[5, 36]], rust_node_ranges = [{ target = 0, start = 7, end = 40 }], literal_note = "the switch case labels 0 and 1 are Rust match arm patterns (no literal nodes)" },
+  { semantic = "pick for the south (case 2) or crossing (case 4, also sets crossing) entry", java_node_ranges = [[37, 64]], rust_node_ranges = [{ target = 0, start = 41, end = 74 }], literal_note = "the switch case labels 2 and 4 are Rust match arm patterns (no literal nodes)" },
+  { semantic = "pick for the default (west) entry", java_node_ranges = [[65, 75]], rust_node_ranges = [{ target = 0, start = 75, end = 89 }] },
+  { semantic = "found a packed point: decode spawn_x/spawn_y from pick", java_node_ranges = [[76, 102]], rust_node_ranges = [{ target = 0, start = 90, end = 128 }], literal_note = "the high mask -65536 is the Rust const hi (0xFFFF0000)" },
+  { semantic = "no packed point: the scan setup (found=false) and the y/x loops", java_node_ranges = [[103, 136]], rust_node_ranges = [{ target = 0, start = 129, end = 152 }] },
+  { semantic = "the free-walkable tile test (walkable bit 0x8000 set, sign bit clear)", java_node_ranges = [[137, 160]], rust_node_ranges = [{ target = 0, start = 153, end = 185 }] },
+  { semantic = "record the found spawn (x,y), set found, break the labeled scan", java_node_ranges = [[161, 174]], rust_node_ranges = [{ target = 0, start = 186, end = 209 }] },
+  { semantic = "no free tile: the force-fill double loop over the grid", java_node_ranges = [[175, 207]], rust_node_ranges = [{ target = 0, start = 210, end = 226 }], literal_note = "Java indexes with y/x loops (the gen_tiles[0] length index); Rust iterates gen_tiles.iter_mut()/row.iter_mut() with no index literals" },
+  { semantic = "force each tile: sign-mark (-65536), set walkable (0x8000), clear the sign bit (MAX_VALUE)", java_node_ranges = [[208, 232]], rust_node_ranges = [{ target = 0, start = 227, end = 243 }] },
+  { semantic = "place the spawn at the grid center (width>>1, height>>1)", java_node_ranges = [[233, 248]], rust_node_ranges = [{ target = 0, start = 244, end = 275 }] },
+  { semantic = "reset the exits table to empty", java_node_ranges = [[249, 256]], rust_node_ranges = [{ target = 0, start = 276, end = 283 }], literal_note = "Java new int[0][0] carries two 0 dims; Rust Vec::new() has none" },
+  { semantic = "sign-mark the chosen spawn tile (Integer.MIN_VALUE)", java_node_ranges = [[257, 265]], rust_node_ranges = [{ target = 0, start = 284, end = 310 }] },
+  { semantic = "spawn the wilderness creatures with the crossing flag", java_node_ranges = [[266, 269]], rust_node_ranges = [{ target = 0, start = 311, end = 317 }] },
+]
+adaptation = [
+  { side = "rust", reason = "hi = 0xFFFF0000 as i32, the high-word mask the Java inlines as the -65536 literal", rust_node_ranges = [{ target = 0, start = 1, end = 4 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:pick_spawn", ast_sha256 = "caa67354ed4f096eab38dba1c678a94c59be1060f98cc736440f2ecfebb4e739" },
 ]
