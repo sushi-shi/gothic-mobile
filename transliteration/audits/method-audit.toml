@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 337
+crosswalk_migrated_body_count = 338
 
 [policy]
 blanket_max_span = 48
@@ -9612,9 +9612,20 @@ java_ast_sha256 = "c4b273bcd0cb6d26ad3b6deb3375a33162d99fe0845eff11f3885560da9a8
 classification = "adapted"
 reason = "the static centre scratch a.q and the caller-passed out array become a value-returning [i32; 4] with locals (D6); the def-table rows (c.f112a/c.f119w) resolve through the one Game owner (R4); the packed-extent adds are wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 231
 rust_node_counts = [244, 3]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 230]], rust_node_ranges = [{ target = 0, start = 0, end = 243 }] }]
+operation = [
+  { semantic = "read the entity's reference point (Java writes scratch_q; Rust returns c) and zero the four bbox offsets", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
+  { semantic = "the 0x10 shell: a fixed small box (-1024/1024/-2048/256)", java_node_ranges = [[22, 48]], rust_node_ranges = [{ target = 0, start = 13, end = 40 }] },
+  { semantic = "the 0x20 creature shell: guard and resolve the def row (npc_defs[col11])", java_node_ranges = [[49, 69]], rust_node_ranges = [{ target = 0, start = 41, end = 63 }] },
+  { semantic = "0x20: the min corner from def col 2 (x0/y0 -> s2/s4)", java_node_ranges = [[70, 94]], rust_node_ranges = [{ target = 0, start = 64, end = 95 }], literal_note = "the -65536 high mask is the module constant MASK_HI (a one-sided adaptation)." },
+  { semantic = "0x20: the max corner from def col 3 (x1/y1 -> s3/s5)", java_node_ranges = [[95, 119]], rust_node_ranges = [{ target = 0, start = 96, end = 127 }], literal_note = "the -65536 high mask is the module constant MASK_HI (a one-sided adaptation)." },
+  { semantic = "the 0x1000 object shell: guard and resolve the def row (def_w[col4])", java_node_ranges = [[120, 140]], rust_node_ranges = [{ target = 0, start = 128, end = 150 }] },
+  { semantic = "0x1000: the min corner from def col 2 (s2/s4)", java_node_ranges = [[141, 165]], rust_node_ranges = [{ target = 0, start = 151, end = 182 }], literal_note = "the -65536 high mask is the module constant MASK_HI (a one-sided adaptation)." },
+  { semantic = "0x1000: the max corner from def col 3 (s3/s5)", java_node_ranges = [[166, 190]], rust_node_ranges = [{ target = 0, start = 183, end = 214 }], literal_note = "the -65536 high mask is the module constant MASK_HI (a one-sided adaptation)." },
+  { semantic = "assemble the box: the reference point plus each offset (Java writes out[0..3] by index; Rust returns the array, D6)", java_node_ranges = [[191, 230]], rust_node_ranges = [{ target = 0, start = 215, end = 243 }], literal_note = "Java writes out[0..3] by index and reads scratch_q[0]/[1]; Rust builds the return array [c[0]+s2, c[1]+s4, c[0]+s3, c[1]+s5] (D6), so the out-index literals 2/3 and the doubled index reads have no paired Rust literal." },
+]
 adaptation = [
   { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 2 }], reason = "the shared MASK_HI (0xFFFF0000) const - a module-wide literal alias, no java node." },
 ]
