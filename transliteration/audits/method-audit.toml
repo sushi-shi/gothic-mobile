@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 251
+crosswalk_migrated_body_count = 255
 
 [policy]
 blanket_max_span = 48
@@ -803,9 +803,30 @@ java_ast_sha256 = "63711949eed870c113816e8809da43a2a40fb5a9564747a25357b75cfc955
 classification = "adapted"
 reason = "Reviewed the 34 hard-coded rows byte for byte (logicalId/fileNumber/category/priority/flags/group/chainNext/durationMs), the zero-padded '/NN.ext' path build, the existence probe with its swallowed close, and the compaction copy. The probe is getResourceAsStream on the device; the Rust models existence through the shell resource map (host adaptation, R9) and shares fn:audio_path with the allocator."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 481
 rust_node_counts = [131, 24]
-operation = [{ semantic = "hard-code the 34-row bank, probe each row's audio resource, keep the rows whose file exists", java_node_ranges = [[0, 480]], rust_node_ranges = [{ target = 0, start = 0, end = 130 }, { target = 1, start = 0, end = 23 }] }]
+operation = [
+  { semantic = "the 34-row hard-coded sound bank int[34][8] {logicalId,fileNumber,category,priority,flags,group,chainNext,durationMs}", java_node_ranges = [[0, 314]], rust_node_ranges = [{ target = 0, start = 0, end = 6 }], blanket_ok = true, blanket_reason = "the hard-coded int[34][8] bank is one atomic literal whose entire Rust image is a single vec![vec![...],...] MACRO node (syn does not descend into macro tokens); it cannot be paired sub-range because the Rust side is one node", literal_note = "every row constant was verified byte-for-byte against the Java rows; they live inside the one Rust vec! MACRO token stream and have no per-element Rust LITERAL node" },
+  { semantic = "int kept = 0 (the surviving-row count)", java_node_ranges = [[315, 318]], rust_node_ranges = [{ target = 0, start = 7, end = 8 }] },
+  { semantic = "int[] exists = new int[table.length] (the per-row keep flags)", java_node_ranges = [[319, 326]], rust_node_ranges = [{ target = 0, start = 9, end = 11 }] },
+  { semantic = "the probe for-loop header, the C-style for(i=0;i<table.length;++i) lowered to a Rust for i3 in 0..table.len() range iterator", java_node_ranges = [[337, 349]], rust_node_ranges = [{ target = 0, start = 12, end = 18 }] },
+  { semantic = "path = audio_path(g, table[i][1], table[i][2]) — the Rust hoists file = table[i][1] and cat = table[i][2] and calls the shared audio_path", java_node_ranges = [[350, 352]], rust_node_ranges = [{ target = 0, start = 19, end = 44 }], literal_note = "the table column indices 1 and 2 are the Rust file/cat hoists; Java reads table[i][1]/[2] inline inside the path conditional (next op), so their index literals live there (A-4 CSE)" },
+  { semantic = "the zero-padded '/NN.ext' build: (table[i][1] < 10 ? '/0' : '/') + table[i][1] + AUDIO_EXTENSIONS[table[i][2]], realized as the shared audio_path body", java_node_ranges = [[353, 390]], rust_node_ranges = [{ target = 1, start = 0, end = 23 }], literal_note = "Java re-reads table[i][1] three times and table[i][2] twice (A-4 CSE; Rust reads each once via the file/cat hoists and the category param); only the < 10 threshold 10 has a per-node Rust LITERAL, the '/0'/'/' prefixes and the AUDIO_EXTENSIONS index living inside audio_path's format! macros and index expression" },
+  { semantic = "the existence probe getResourceAsStream(path) == null, modeled as the shell resource map contains_key(path) with the sense flipped (host adaptation R9)", java_node_ranges = [[391, 404]], rust_node_ranges = [{ target = 0, start = 45, end = 53 }] },
+  { semantic = "file exists (Java's else): exists[i] = 1 and ++kept (Rust's contains_key-true arm: keep[i3] = 1, count += 1)", java_node_ranges = [[412, 421]], rust_node_ranges = [{ target = 0, start = 54, end = 68 }], literal_note = "the Rust count.wrapping_add(1) spells the ++kept increment's implicit 1 (Java's PREFIX_INCREMENT carries no literal), alongside the shared keep[i]=1" },
+  { semantic = "file missing (Java's then): exists[i] = 0 (Rust's contains_key-false arm: keep[i3] = 0)", java_node_ranges = [[405, 411]], rust_node_ranges = [{ target = 0, start = 69, end = 77 }] },
+  { semantic = "sound_bank = new int[kept][8] (the Rust allocates the local out = vec![vec![0i32; 8]; count])", java_node_ranges = [[433, 439]], rust_node_ranges = [{ target = 0, start = 78, end = 83 }], literal_note = "out is a Rust vec![vec![0i32; 8]; count as usize] MACRO — the 8 columns and 0-fill live inside the macro node, so Java's 8 width literal has no paired Rust LITERAL" },
+  { semantic = "int out = 0 (the compaction write cursor)", java_node_ranges = [[440, 443]], rust_node_ranges = [{ target = 0, start = 84, end = 85 }] },
+  { semantic = "the compaction for-loop header for(i=0;i<table.length;++i) lowered to for i5 in 0..table.len()", java_node_ranges = [[444, 456]], rust_node_ranges = [{ target = 0, start = 86, end = 92 }] },
+  { semantic = "skip the dropped rows: Java if (exists[i] != 1) continue inverts to Rust if keep[i5] == 1 {", java_node_ranges = [[457, 464]], rust_node_ranges = [{ target = 0, start = 93, end = 100 }] },
+  { semantic = "copy the kept row and advance out: System.arraycopy(table[i],0,sound_bank[out],0,8) then ++out", java_node_ranges = [[465, 480]], rust_node_ranges = [{ target = 0, start = 101, end = 120 }], literal_note = "System.arraycopy(table[i], 0, dst[out], 0, 8) folds into the Rust whole-row out[i4] = table[i5].clone() (its 0/0 offsets and length 8 are implicit in the row clone), and the ++out increment's 1 is the Rust i4.wrapping_add(1)" },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[327, 336]], reason = "String path = null and InputStream probe = null — the Rust declares path fresh each iteration (from audio_path) and models file existence through the shell resource map (contains_key), holding no InputStream handle (host adaptation R9)." },
+  { side = "java", java_node_ranges = [[422, 432]], reason = "try { probe.close() } catch (Exception) {} — the existence probe's close+swallow erases against the resource-map model, which opens no stream (R9/A-3)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 121, end = 130 }], reason = "sound_bank = Some(out) — the deferred commit of the filled local out into the Option field; Java allocates sound_bank in place at the kept-by-8 alloc and fills it directly, the Rust fills a local and commits it after the loop." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:build_sound_bank", ast_sha256 = "68004bef0ae3189b86d6f98852f0d80aaf02ea71769cbbf23ec77598501f4d0e" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:audio_path", ast_sha256 = "709b2d329a1032c9ffae862586e26db1647c18ae6657a43c03826affab698b2f" },
@@ -2228,9 +2249,40 @@ java_ast_sha256 = "782d58ae915da9d19ab4db676227c9fc9155b14f13f5675c9067f3e442ef2
 classification = "adapted"
 reason = "Reviewed the packed pen offsets (the two (byte) narrows of font_metrics), the region rectangle reads, the wrap-flag (256) contraction against the content box with its four exact clamps, the empty-clip early return, setClip (not clipRect), and all three draw arms: the 8-pass outline (flag 128) with its color save/restore, the drop shadow (512), and the plain +1-x draw. fn:fm and fn:sr are the widened accessor views of the two obf-collided c.f tables (font_metrics [I vs scroll_region_table [S), bound here. Verified clean — no divergence."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 403
 rust_node_counts = [437, 10, 18]
-operation = [{ semantic = "clip to the (wrap-contracted) region and draw plain / drop-shadowed / outlined per the region flags", java_node_ranges = [[0, 402]], rust_node_ranges = [{ target = 0, start = 0, end = 436 }, { target = 1, start = 0, end = 9 }, { target = 2, start = 0, end = 17 }] }]
+operation = [
+  { semantic = "the body block and x += (byte)(font_metrics[font] & 255) — the fm() accessor (target 1) is the widened font_metrics[i] view", java_nodes = [0], java_node_ranges = [[7, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }, { target = 1, start = 0, end = 9 }] },
+  { semantic = "y += (byte)((font_metrics[font] >> 8) & 255)", java_node_ranges = [[18, 30]], rust_node_ranges = [{ target = 0, start = 20, end = 42 }] },
+  { semantic = "flags = scroll_region_table[region*11 + 4] — the sr() accessor (target 2) realizes the region*11+k stride, so the 11 balances here", java_node_ranges = [[31, 40]], rust_node_ranges = [{ target = 0, start = 43, end = 51 }, { target = 2, start = 0, end = 17 }] },
+  { semantic = "clip_x = scroll_region_table[region*11 + 0]", java_node_ranges = [[41, 50]], rust_node_ranges = [{ target = 0, start = 52, end = 60 }], literal_note = "the region*11 stride is realized once inside the sr() accessor (target 2); each further scroll_region_table[region*11+k] access carries the 11 inline on the Java side only." },
+  { semantic = "clip_y = scroll_region_table[region*11 + 1]", java_node_ranges = [[51, 60]], rust_node_ranges = [{ target = 0, start = 61, end = 69 }], literal_note = "the region*11 stride lives in the sr() accessor (target 2); the Java-inline 11 has no per-access Rust node." },
+  { semantic = "clip_w = scroll_region_table[region*11 + 2]", java_node_ranges = [[61, 70]], rust_node_ranges = [{ target = 0, start = 70, end = 78 }], literal_note = "the region*11 stride lives in the sr() accessor (target 2); the Java-inline 11 has no per-access Rust node." },
+  { semantic = "clip_h = scroll_region_table[region*11 + 3]", java_node_ranges = [[71, 80]], rust_node_ranges = [{ target = 0, start = 79, end = 87 }], literal_note = "the region*11 stride lives in the sr() accessor (target 2); the Java-inline 11 has no per-access Rust node." },
+  { semantic = "the flags: wrap=(flags&256)==256, outline=(flags&128)==128, drop_shadow=(flags&512)==512", java_node_ranges = [[81, 109]], rust_node_ranges = [{ target = 0, start = 88, end = 111 }] },
+  { semantic = "the wrap arm: content_left (Java reuses saved_color) = sr[+6], content_y = sr[+7]", java_node_ranges = [[110, 133]], rust_node_ranges = [{ target = 0, start = 112, end = 133 }], literal_note = "the two sr[region*11+k] reads fold their 11 stride into the sr() accessor (target 2); the Java-inline 11s have no Rust node." },
+  { semantic = "content_right = content_left + sr[+8], content_bottom = content_y + sr[+9]", java_node_ranges = [[134, 157]], rust_node_ranges = [{ target = 0, start = 134, end = 157 }], literal_note = "the two sr[region*11+k] reads fold their 11 stride into the sr() accessor (target 2); the Java-inline 11s have no Rust node." },
+  { semantic = "clip_right = clip_x + clip_w, clip_bottom = clip_y + clip_h", java_node_ranges = [[158, 169]], rust_node_ranges = [{ target = 0, start = 158, end = 169 }] },
+  { semantic = "clamp clip_x up to content_left, clip_y up to content_y", java_node_ranges = [[170, 189]], rust_node_ranges = [{ target = 0, start = 170, end = 193 }] },
+  { semantic = "clamp clip_w = content_right - clip_x and clip_h = content_bottom - clip_y (closing the wrap arm)", java_node_ranges = [[190, 213]], rust_node_ranges = [{ target = 0, start = 194, end = 223 }] },
+  { semantic = "the empty-clip early return: if clip_w <= 0 || clip_h <= 0 return", java_node_ranges = [[214, 224]], rust_node_ranges = [{ target = 0, start = 224, end = 235 }] },
+  { semantic = "setClip(clip_x, clip_y, clip_w, clip_h)", java_node_ranges = [[225, 232]], rust_node_ranges = [{ target = 0, start = 236, end = 246 }] },
+  { semantic = "the outline branch test; the Rust inverts it to `if !outline { ... }` with the outline arm as the fall-through (the outline block node pairs the !outline block node)", java_node_ranges = [[233, 236]], rust_node_ranges = [{ target = 0, start = 247, end = 251 }] },
+  { semantic = "the drop-shadow branch test; the Rust inverts it to `if !drop_shadow { ... }` and swaps the arms (the plain draw becomes the then-branch, the shadow code the fall-through) — the Java shadow block pairs the !drop_shadow block", java_node_ranges = [[350, 353]], rust_node_ranges = [{ target = 0, start = 252, end = 256 }] },
+  { semantic = "the outline setup: saved_color = getColor, setColor(3)", java_node_ranges = [[237, 247]], rust_node_ranges = [{ target = 0, start = 310, end = 317 }] },
+  { semantic = "the outline x+2 column draws: (x+2,y+1), (x+2,y), (x+2,y-1)", java_node_ranges = [[248, 281]], rust_node_ranges = [{ target = 0, start = 318, end = 357 }] },
+  { semantic = "the outline x+1 draws: (x+1,y+1), (x+1,y-1)", java_node_ranges = [[282, 305]], rust_node_ranges = [{ target = 0, start = 358, end = 385 }] },
+  { semantic = "the outline x column draws: (x,y+1), (x,y), (x,y-1)", java_node_ranges = [[306, 333]], rust_node_ranges = [{ target = 0, start = 386, end = 419 }] },
+  { semantic = "restore setColor(saved_color) and the centre draw (x+1,y)", java_node_ranges = [[334, 348]], rust_node_ranges = [{ target = 0, start = 420, end = 436 }] },
+  { semantic = "the drop-shadow arm: getColor, setColor(3), draw(x+2,y+1), restore, draw(x+1,y), return", java_node_ranges = [[354, 392]], rust_node_ranges = [{ target = 0, start = 270, end = 309 }] },
+  { semantic = "the plain arm: draw(text, x+1, y, 20)", java_node_ranges = [[393, 402]], rust_node_ranges = [{ target = 0, start = 257, end = 268 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 6]], reason = "the bare `int saved_color;` and `boolean drop_shadow;` top-of-body declarations — Java reuses saved_color for three roles (the wrap content-left, the outline colour save, the shadow colour save); the Rust declares a fresh local at each assignment site (s5, color2, color, z4), so the two bare declarations have no Rust node (every assignment itself pairs)." },
+  { side = "java", java_nodes = [349], reason = "the outline arm's explicit `return` — in the Rust the outline arm is the `if !outline {…}` fall-through and simply ends the void function, so the return is implicit (no Rust node)." },
+  { side = "rust", rust_nodes = ["0:269"], reason = "the plain arm's `return 0` — the Rust's inverted `if !drop_shadow { plain; return }` needs an early return to skip the shadow code that follows in the same block; Java reaches the plain draw only as the final fall-through and returns implicitly." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/text.rs", item = "fn:draw_string_clipped", ast_sha256 = "a9a87c01f8098a18860bfc3996de650f02710dceaa220d94d3860419f6a1815f" },
   { file = "transliteration/crates/gothic-game-xlat/src/text.rs", item = "fn:fm", ast_sha256 = "c3ec5f91a98a676d843b65c1015415d7e7f09469960fe35edadd5c7aed111545" },
@@ -3218,10 +3270,34 @@ java_ast_sha256 = "40db8b7daedc042b0e7ef4a04657fdfcc07f3d5cb8b713740901cddb70275
 classification = "adapted"
 reason = "Reviewed against the bytecode: the label column draws left-anchored (20) at F+8 plus the font-2 pen dx, the value column right-anchored (24) at F+n-8, each offset by the packed pen dy; the cull window is [A+5, A+f34f]; the info_value_cursor line takes palette 16, every other value palette 5, and the LABEL inherits the ambient color (the faithful carry-over, preserved on both sides); the returned block height is line*count + 5 + 10 regardless of drawing."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 190
 rust_node_counts = [261]
 operation = [
-  { semantic = "measure or draw the label/value detail block with the cursor accent", java_node_ranges = [[0, 189]], rust_node_ranges = [{ target = 0, start = 0, end = 260 }] },
+  { semantic = "the body block and count = info_lines.size()", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 8 }] },
+  { semantic = "line = (byte)((font_metrics[2] >> 16) & 255); the Rust hoists font_metrics[2] once into fm2 (its index literal 2 lives at that hoist)", java_node_ranges = [[7, 20]], rust_node_ranges = [{ target = 0, start = 9, end = 29 }] },
+  { semantic = "the graphics != null draw gate (Rust models the Graphics as Option, if let Some(gfx))", java_node_ranges = [[21, 26]], rust_node_ranges = [{ target = 0, start = 30, end = 35 }] },
+  { semantic = "pen_y = y + 5", java_node_ranges = [[27, 32]], rust_node_ranges = [{ target = 0, start = 80, end = 84 }] },
+  { semantic = "setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h - 2); the Rust binds the four menu_layout_* once into f/a/n/h reused in the loop below (A-4 CSE)", java_node_ranges = [[33, 42]], rust_node_ranges = [{ target = 0, start = 36, end = 55 }, { target = 0, start = 85, end = 97 }] },
+  { semantic = "setFont(fonts[2]) (Rust guards the font lookup as Option)", java_node_ranges = [[43, 50]], rust_node_ranges = [{ target = 0, start = 98, end = 114 }] },
+  { semantic = "the counted loop over the detail rows: for i = 0; i < count (Rust: let mut i4 = 0; while i4 < size) plus the loop-body block", java_node_ranges = [[51, 58], [62, 62]], rust_node_ranges = [{ target = 0, start = 115, end = 123 }] },
+  { semantic = "the cull window pen_y >= menu_layout_y+5 && pen_y+line <= menu_layout_y+menu_layout_h (Rust reuses a=menu_layout_y for both reads, h=menu_layout_h; A-4 CSE)", java_node_ranges = [[63, 77]], rust_node_ranges = [{ target = 0, start = 124, end = 143 }] },
+  { semantic = "the label drawString: (String)info_lines.elementAt(i) at the left column, anchor TOP|LEFT=20 (Rust binds label then draws)", java_node_ranges = [[78, 88], [115, 115]], rust_node_ranges = [{ target = 0, start = 144, end = 161 }, { target = 0, start = 174, end = 174 }] },
+  { semantic = "the label x = menu_layout_x + 8 + dx", java_node_ranges = [[89, 92]], rust_node_ranges = [{ target = 0, start = 162, end = 168 }] },
+  { semantic = "dx = (byte)(font_metrics[2] & 255) (the low pen byte), hoisted loop-invariant into dx", java_node_ranges = [[93, 101]], rust_node_ranges = [{ target = 0, start = 56, end = 65 }], literal_note = "Rust's dx reads the hoisted fm2, so Java's inline font_metrics[2] index literal 2 is not repeated here; the &255 mask matches (A-4 CSE)." },
+  { semantic = "the label y = pen_y + dy", java_node_ranges = [[102, 103]], rust_node_ranges = [{ target = 0, start = 169, end = 173 }] },
+  { semantic = "dy = (byte)((font_metrics[2] >> 8) & 255) (the second pen byte), hoisted loop-invariant into dy", java_node_ranges = [[104, 114]], rust_node_ranges = [{ target = 0, start = 66, end = 79 }], literal_note = "Rust's dy reads the hoisted fm2, so Java's inline font_metrics[2] index literal 2 is not repeated here; the >>8 and &255 match (A-4 CSE)." },
+  { semantic = "the value color: info_value_cursor == i takes color_palette[16], every other value color_palette[5]", java_node_ranges = [[116, 138]], rust_node_ranges = [{ target = 0, start = 175, end = 203 }] },
+  { semantic = "the value drawString: (String)info_values.elementAt(i) at the right column, anchor TOP|RIGHT=24", java_node_ranges = [[139, 148], [177, 177]], rust_node_ranges = [{ target = 0, start = 204, end = 220 }, { target = 0, start = 236, end = 236 }] },
+  { semantic = "the value x = menu_layout_x + menu_layout_w - 8 + dx (right-anchored)", java_node_ranges = [[149, 154]], rust_node_ranges = [{ target = 0, start = 221, end = 230 }] },
+  { semantic = "the value y = pen_y + dy", java_node_ranges = [[164, 165]], rust_node_ranges = [{ target = 0, start = 231, end = 235 }] },
+  { semantic = "pen_y += line (advance one glyph row)", java_node_ranges = [[178, 181]], rust_node_ranges = [{ target = 0, start = 237, end = 244 }] },
+  { semantic = "the loop increment ++i", java_node_ranges = [[59, 61]], rust_node_ranges = [{ target = 0, start = 245, end = 251 }], literal_note = "Java's ++i prefix increment has no literal operand; the Rust spells the step as i4.wrapping_add(1), so the 1 is Rust-only." },
+  { semantic = "return line * count + 5 + 10 (the block height, regardless of drawing)", java_node_ranges = [[182, 189]], rust_node_ranges = [{ target = 0, start = 252, end = 260 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[155, 163]], reason = "the value column re-reads (byte)(font_metrics[2] & 255) inline; the Rust reuses the hoisted dx (A-4 CSE), so this second recompute has no Rust node." },
+  { side = "java", java_node_ranges = [[166, 176]], reason = "the value column re-reads (byte)((font_metrics[2] >> 8) & 255) inline; the Rust reuses the hoisted dy (A-4 CSE), so this second recompute has no Rust node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_detail_lines", ast_sha256 = "5a082ea6c3e5d8a14ca0cafbccf44eca0842425796e2259b74a41ec31d44b511" },
@@ -3261,10 +3337,35 @@ java_ast_sha256 = "c06a9ef5b9bee4268c939c7e3187cfe6b5c6918a2b67493e56a42d90dd6db
 classification = "adapted"
 reason = "Reviewed against the bytecode: under the overlay flag the LEFT hint follows the selection (suppressed on scroll-content rows 103/104/108) and the RIGHT hint the back-stack depth; the type-3 override (z/y) retargets the left sprite/frame, the type-2 (r/t) the right, and override id 35 suppresses its side; the anchor and inset differ for framed ids (<= 17, the sprite's own half-width via the row*11 metric read) versus HUD ids (the 1606 half-width at the raw bottom); the up/down scroll arrows (149 frames 0/1) key on the baseline offset vs the panel/content heights; the constant 0 returns. The dead chained bl3 binding and the setClip-before-the-null-test quirk (the guard cannot fail: setClip would already have thrown) are preserved on the Java side within the paired range."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 314
 rust_node_counts = [390]
 operation = [
-  { semantic = "the soft-key hints with their overrides and the scroll arrows", java_node_ranges = [[0, 313]], rust_node_ranges = [{ target = 0, start = 0, end = 389 }] },
+  { semantic = "setClip(0,0,screen_width,screen_height); the Rust hoists screen_width into a_c (used again for the right hint / arrows; A-4 CSE)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "the soft-key locals: draw_left/draw_right = false, left_frame = 0, right_frame = 2, left_sprite/right_sprite = 135", java_node_ranges = [[23, 46]], rust_node_ranges = [{ target = 0, start = 17, end = 28 }] },
+  { semantic = "if hud_overlay_active: anchor_y = menu_selected_index (i8)", java_node_ranges = [[47, 54]], rust_node_ranges = [{ target = 0, start = 29, end = 39 }] },
+  { semantic = "if anchor_y >= 0: kind = menus[current_menu_id][(anchor_y << 2) + 2] (rows inlined)", java_node_ranges = [[55, 78]], rust_node_ranges = [{ target = 0, start = 40, end = 70 }], literal_note = "the anchor_y << 2 shift-by-2 is realized by the fixed-arity helper ishl2 whose shift amount is in its name (no Rust shift-literal), so the Java shift-amount 2 (node 77) has no paired Rust LITERAL; the + 2 offset's 2 pairs Rust node 68." },
+  { semantic = "draw_left = kind != 103 && kind != 104 && kind != 108 (Rust De-Morgans to !(==103 || ==104 || ==108))", java_node_ranges = [[79, 92]], rust_node_ranges = [{ target = 0, start = 71, end = 89 }] },
+  { semantic = "draw_right = screen_stack has entries", java_node_ranges = [[96, 102]], rust_node_ranges = [{ target = 0, start = 90, end = 98 }], literal_note = "Java screen_stack.size() > 0 carries the literal 0; the Rust !screen_stack.is_empty() folds the > 0 into is_empty and has no 0 node." },
+  { semantic = "the type-3 left override: if menu_row3_f3 >= 0 { left_frame = menu_row3_f3; left_sprite = menu_row3_f0; draw_left = true }", java_node_ranges = [[103, 120]], rust_node_ranges = [{ target = 0, start = 99, end = 124 }] },
+  { semantic = "the type-2 right override: if menu_row2_f3 >= 0 { right_frame = menu_row2_f3; right_sprite = menu_row2_f0; draw_right = true }", java_node_ranges = [[121, 138]], rust_node_ranges = [{ target = 0, start = 125, end = 150 }] },
+  { semantic = "override id 35 suppresses its side: menu_row2_f1 == 35 -> draw_right = false; menu_row3_f1 == 35 -> draw_left = false", java_node_ranges = [[139, 158]], rust_node_ranges = [{ target = 0, start = 151, end = 174 }] },
+  { semantic = "the framed-vs-HUD inset test current_menu_id <= 17", java_node_ranges = [[163, 167]], rust_node_ranges = [{ target = 0, start = 179, end = 185 }] },
+  { semantic = "framed (<=17): inset = 10 + ((sprite_meta[left_sprite*11+0] / sprite_meta[left_sprite*11+5]) >> 1); anchor_y = screen_height - 10", java_node_ranges = [[168, 200]], rust_node_ranges = [{ target = 0, start = 186, end = 224 }], literal_note = "the sm(g, sprite, col) helper computes sprite_meta[sprite*11 + col], folding the *11 stride, so Java's two *11 literals (nodes 183, 191) have no Rust node; the DIVIDE is java_div (idiv), the >>1 is ishr." },
+  { semantic = "HUD (>17): anchor_y = screen_height; inset = sprite_meta[1606] >> 1", java_node_ranges = [[201, 215]], rust_node_ranges = [{ target = 0, start = 225, end = 247 }], literal_note = "sm(g, 146, 0) = sprite_meta[146*11 + 0] = sprite_meta[1606], folding the flat index 1606 into (sprite=146, col=0); the >>1 is ishr." },
+  { semantic = "if draw_left: draw_sprite_frame(inset, anchor_y, left_sprite, left_frame, graphics)", java_node_ranges = [[216, 228]], rust_node_ranges = [{ target = 0, start = 248, end = 266 }] },
+  { semantic = "if draw_right: draw_sprite_frame(screen_width - inset, anchor_y, right_sprite, right_frame, graphics)", java_node_ranges = [[229, 244]], rust_node_ranges = [{ target = 0, start = 267, end = 288 }] },
+  { semantic = "the scroll-arrow anchor: anchor_y = menu_layout_y + menu_layout_h + 2 (fresh Rust local i9)", java_node_ranges = [[245, 252]], rust_node_ranges = [{ target = 0, start = 289, end = 300 }] },
+  { semantic = "the arrow gap metric kind = sprite_meta[1639] / sprite_meta[1644] (idiv)", java_node_ranges = [[253, 264]], rust_node_ranges = [{ target = 0, start = 301, end = 319 }], literal_note = "sm(g,149,0) = sprite_meta[149*11+0] = sprite_meta[1639] and sm(g,149,5) = sprite_meta[1644], so the flat indices 1639/1644 fold into (sprite=149, col=0/5); the DIVIDE is java_div." },
+  { semantic = "scrolled = menu_scroll_baseline - menu_layout_y", java_node_ranges = [[265, 270]], rust_node_ranges = [{ target = 0, start = 320, end = 329 }] },
+  { semantic = "the up-scroll (down-arrow) sprite: if scrolled < 0 draw_sprite_frame((screen_width >> 1) - kind, anchor_y, 149, 0, graphics)", java_node_ranges = [[271, 291]], rust_node_ranges = [{ target = 0, start = 330, end = 355 }] },
+  { semantic = "the down-scroll (up-arrow) sprite, guard inverted to an early return: Java `if (scrolled > menu_layout_h - menu_total_height) { draw(149,1) } return 0` becomes Rust `if i11 <= X { return 0 } draw(149,1); 0`", java_node_ranges = [[292, 313]], rust_node_ranges = [{ target = 0, start = 356, end = 389 }], literal_note = "the inverted guard turns Java's single return 0 (node 313) into two Rust 0s — the early return 0 skipping the draw (node 371) and the fall-through tail 0 (node 389)." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[11, 22]], reason = "the `if (graphics != null)` guard (the setClip-before-null quirk: it cannot fail — setClip would already have thrown — and gfx is a non-null reference in Rust) plus its BLOCK, and the `int kind; int anchor_y;` uninitialized declarations (the Rust declares row_type/i2/i9/i10 fresh at each use site)." },
+  { side = "java", java_node_ranges = [[93, 95]], reason = "the dead chained `boolean has_stack = draw_right = ...` binding — has_stack is never read; the Rust keeps only the z3 assignment." },
+  { side = "java", java_node_ranges = [[159, 162]], reason = "`int inset = 0` — a dead 0-initializer (both current_menu_id branches overwrite inset); the Rust declares i3 uninitialized (see the Rust-only i2/i3 decls)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 175, end = 178 }], reason = "the `let i2: i32; let i3: i32;` uninitialized declarations placed at the branch point (anchor_y/inset); Java declares kind/anchor_y at the block top and inset with a dead 0-init." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu_footer", ast_sha256 = "8d88a6397e6b7cfda7e10250defadc92e4a60507bc4af245237ad4956fe56993" },
