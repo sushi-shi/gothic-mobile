@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 360
+crosswalk_migrated_body_count = 361
 
 [policy]
 blanket_max_span = 48
@@ -9450,9 +9450,19 @@ java_ast_sha256 = "925eac9ecd05d86181cffe906cf183c49de96752dea212dfa4508fd8119d8
 classification = "adapted"
 reason = "jadx m41a: the growing 15-radius box scan for a walkable (0x8000) un-blocked (sign bit clear) tile, packed x|y<<16, else -1. Full-range 1:1; the rust w/h hoists render the length reads."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 106
 rust_node_counts = [143]
-operation = [{ semantic = "the whole body (1:1)", java_node_ranges = [[0, 105]], rust_node_ranges = [{ target = 0, start = 0, end = 142 }] }]
+operation = [
+  { semantic = "the radius search loop (radius 0..15)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 19, end = 23 }] },
+  { semantic = "the py scan row (y-radius ..= y+radius)", java_node_ranges = [[13, 28]], rust_node_ranges = [{ target = 0, start = 24, end = 36 }] },
+  { semantic = "the px scan column (x-radius ..= x+radius)", java_node_ranges = [[29, 44]], rust_node_ranges = [{ target = 0, start = 37, end = 49 }] },
+  { semantic = "the grid extents: Rust hoists gen_tiles[0].length (width w) and gen_tiles.length (height h) out of the two inline bounds tests", java_node_ranges = [[57, 60], [66, 67]], rust_node_ranges = [{ target = 0, start = 1, end = 18 }] },
+  { semantic = "the IF and the px/py in-bounds tests (>= 0 and < the hoisted width/height)", java_node_ranges = [[45, 56], [61, 65]], rust_node_ranges = [{ target = 0, start = 50, end = 73 }] },
+  { semantic = "the tile-walkable tests: the 0x8000 blocked bit set and the sign bit clear", java_node_ranges = [[68, 88]], rust_node_ranges = [{ target = 0, start = 74, end = 112 }] },
+  { semantic = "found: pack and return (short)px & 0xFFFF | (short)py << 16 & 0xFFFF0000", java_node_ranges = [[89, 103]], rust_node_ranges = [{ target = 0, start = 113, end = 140 }] },
+  { semantic = "not found after the full search: return -1", java_node_ranges = [[104, 105]], rust_node_ranges = [{ target = 0, start = 141, end = 142 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:nearest_walkable", ast_sha256 = "fdf55b06e1531ffc60e77d9b364a5c44746b1d08717b838ebacbb3f51b30ba94" },
 ]
