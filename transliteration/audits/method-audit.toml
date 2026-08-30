@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 279
+crosswalk_migrated_body_count = 280
 
 [policy]
 blanket_max_span = 48
@@ -7474,9 +7474,28 @@ java_ast_sha256 = "0df952c3ee9468e24ffc440cfcde055a12c6041e761236475bf8fe3219769
 classification = "adapted"
 reason = "The def_u col-0 name switch (448..460) into the eight effect spawners at the resolved point; the directed pair (452/458) recomputes the direction into the burst args (batch 7)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 179
 rust_node_counts = [237]
-operation = [{ semantic = "the name dispatch into the spawners", java_node_ranges = [[0, 178]], rust_node_ranges = [{ target = 0, start = 0, end = 236 }] }]
+operation = [
+  { semantic = "def = (byte)(table_v[i][6] & 255) - the spell def index", java_node_ranges = [[0,0],[7,16]], rust_node_ranges = [{target=0,start=0,end=17}] },
+  { semantic = "row/name = def_u[def][0] - the visual name id; switch(row[0]) / match name", java_node_ranges = [[1,6],[44,48]], rust_node_ranges = [{target=0,start=18,end=29},{target=0,start=60,end=62}] },
+  { semantic = "resolve_spell_point(i, target, spell_point_scratch) - the anchor point p", java_node_ranges = [[17,22]], rust_node_ranges = [{target=0,start=30,end=42}] },
+  { semantic = "ref = (short)(target[2] & 0xFFFF) - the target's low-half id (Rust s2, unconditional)", java_node_ranges = [[33,43]], rust_node_ranges = [{target=0,start=43,end=59}] },
+  { semantic = "name 448: spawn_glow_effect(p[0], p[1], 4096, ref)", java_node_ranges = [[49,63]], rust_node_ranges = [{target=0,start=63,end=78}], literal_note = "the case label 448 is a Rust match-arm pattern, not emitted as a literal node (known audit limitation)" },
+  { semantic = "name 450: spawn_ring_effect(p[0], p[1], ref)", java_node_ranges = [[64,77]], rust_node_ranges = [{target=0,start=79,end=93}], literal_note = "the case label 450 is a Rust match-arm pattern, not emitted as a literal node" },
+  { semantic = "name 452: spell_direction(i, dir) then ...", java_node_ranges = [[78,85]], rust_node_ranges = [{target=0,start=94,end=103}], literal_note = "the case label 452 is a Rust match-arm pattern, not emitted as a literal node" },
+  { semantic = "name 452: spawn_burst_effect(table_v[i][4], table_v[i][5], 4096, dir[0], dir[1], 0)", java_node_ranges = [[86,107]], rust_node_ranges = [{target=0,start=104,end=142}] },
+  { semantic = "name 454: spawn_falling_effect(p[0], p[1])", java_node_ranges = [[108,120]], rust_node_ranges = [{target=0,start=143,end=155}], literal_note = "the case label 454 is a Rust match-arm pattern, not emitted as a literal node" },
+  { semantic = "name 456: spawn_heal_effect(p[0], p[1], ref)", java_node_ranges = [[121,134]], rust_node_ranges = [{target=0,start=156,end=170}], literal_note = "the case label 456 is a Rust match-arm pattern, not emitted as a literal node" },
+  { semantic = "name 458: spell_direction(i, dir) then ...", java_node_ranges = [[135,142]], rust_node_ranges = [{target=0,start=171,end=180}], literal_note = "the case label 458 is a Rust match-arm pattern, not emitted as a literal node" },
+  { semantic = "name 458: spawn_flash_effect(table_v[i][4], table_v[i][5], 4096, dir[0], dir[1], 0)", java_node_ranges = [[143,164]], rust_node_ranges = [{target=0,start=181,end=219}] },
+  { semantic = "name 460: spawn_rising_effect(p[0], p[1], ref)", java_node_ranges = [[165,178]], rust_node_ranges = [{target=0,start=220,end=234}], literal_note = "the case label 460 is a Rust match-arm pattern, not emitted as a literal node" },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[23,32]], reason = "`short ref = -1; if (target != null)` - the -1 fallback and the null guard are dead: the sole caller apply_spell_effect invokes spawn_spell_visual only inside `if let Some(t) = target`, so target is always present and ref is always the computed low-half id; the guard's false branch (ref stays -1) is unreachable (dead defensive guard)" },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 235, end = 236 }], reason = "the Rust match's `_ => {}` default arm - the Java switch has no default (an unmatched row[0] falls through and does nothing); the empty Rust arm is the faithful no-op" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_spell_visual", ast_sha256 = "5725e48f6ed30fd8142aee3a46b85906ea13088f6ebd93fc542c17f7e5f2b4ac" },
 ]
