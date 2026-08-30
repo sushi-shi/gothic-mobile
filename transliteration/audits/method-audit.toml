@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 369
+crosswalk_migrated_body_count = 371
 
 [policy]
 blanket_max_span = 48
@@ -4777,21 +4777,72 @@ java_ast_sha256 = "7a78cc281c5f53978c015888484ba168eb22233a2af60852b84e633310bc4
 classification = "adapted"
 reason = "The attack resolution, crosswalked against the bytecode — the batch-7 ARMED port: the weapon profile is live (the Option match renders the null test; the Some arm resolves the descriptor once and reads the five def_e accessors — range 13, damage 11, crit-bonus 14, speed 12, class 15), the cooldown from the speed stat with the player w[47] reduction floored at 10, the reachable gate and the roll (offense/armor by the LIVE weapon class), the RANGED 2/3 arm as a loud boundary! (the projectile launch over table_j is the remaining subsystem — since batch 8 the REAL ranged arm: the 8/7 effect sums pick the effects pack, kind 0/1 by class, launch_projectile arms the shooter's table_j row and the arm returns the cooldown past the skipped else; the pack-alarm aggro_pack call in the retaliation is live the same batch), the non-ranged else whole: the 18/19/22 sounds, the aggro-back link with the 0x80 pack gate, the HP apply, and the LIVE on-hit effect spawns (weapon_effect_sum 8 -> the kind-4 flash, 7 -> the kind-6 burst at the target's depth anchor; a null weapon sums 0 so the unarmed path is value-identical, now by the real call). The weapon arg is Option<Vec<i32>> (D27): the player passes equipped_weapon(), a creature its Cat0 row. weapon_stat_rows fills a fresh Vec where the Java fills the shared c.R scratch (D6). Gated by armed_melee_uses_the_weapon_profile_and_spawns_the_enchant_flash + the unarmed suite."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 498
 rust_node_counts = [662, 111, 77]
 operation = [
-  { semantic = "the locals and the weapon-null test (the Option match head)", java_node_ranges = [[0, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }] },
-  { semantic = "the unarmed constant profile", java_node_ranges = [[35, 75]], rust_node_ranges = [{ target = 0, start = 13, end = 49 }] },
-  { semantic = "the weapon profile (batch 7): the descriptor resolve and the five def_e accessors", java_node_ranges = [[76, 108]], rust_node_ranges = [{ target = 0, start = 50, end = 112 }] },
-  { semantic = "the cooldown and the player reduction", java_node_ranges = [[109, 142]], rust_node_ranges = [{ target = 0, start = 113, end = 160 }] },
-  { semantic = "the reachable gate and the roll inputs (the live weapon class)", java_node_ranges = [[143, 195]], rust_node_ranges = [{ target = 0, start = 161, end = 251 }] },
-  { semantic = "the melee hit/miss sounds", java_node_ranges = [[270, 318]], rust_node_ranges = [{ target = 0, start = 346, end = 397 }] },
-  { semantic = "the retaliation link writes and the 0x80 pack gate WITH its aggro_pack alarm (batch 8: the ported call retires the pack-alarm collapse)", java_node_ranges = [[319, 431]], rust_node_ranges = [{ target = 0, start = 398, end = 543 }] },
-  { semantic = "the HP apply", java_node_ranges = [[432, 437]], rust_node_ranges = [{ target = 0, start = 544, end = 554 }] },
-  { semantic = "the on-hit effect spawns (batch 7): the 8/7 sums into the flash/burst at the depth anchor", java_node_ranges = [[438, 495]], rust_node_ranges = [{ target = 0, start = 555, end = 659 }, { target = 2, start = 0, end = 76 }] },
-  { semantic = "the RANGED arm (batch 8 - the last damage-pipeline boundary retired): the 8/7 effect sums into the effects pack (2 / ^1), the weapon range as the launch speed, kind 0 (class-2 bolt) / 1 (class-3 arrow), launch_projectile, and the early cooldown return (the rust return renders the java switch-break past the skipped else)", java_node_ranges = [[208, 269]], rust_node_ranges = [{ target = 0, start = 252, end = 345 }] },
-  { semantic = "the weapon stat rows (the D6 R-scratch as a fresh Vec)", java_node_ranges = [[196, 207]], rust_node_ranges = [{ target = 1, start = 0, end = 110 }] },
-  { semantic = "the cooldown return", java_node_ranges = [[496, 497]], rust_node_ranges = [{ target = 0, start = 660, end = 661 }] },
+  # --- preamble: the locals and the weapon-null test ---
+  { semantic = "the locals and the weapon-null test (the Option match head)", java_node_ranges = [[0, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }], literal_note = "Java pre-declares six int locals = 0 (range/crit_bonus/wdamage/wspeed/wclass/damage); the Rust binds them through the match arms with no 0-inits. The Rust hoists `let def_id = attacker[11]` (literal 11), whose Java read attacker[11] is inline in the unarmed arm." },
+  { semantic = "the unarmed constant profile: range = (attacker[3]&0x20)!=0 ? npc_defs[attacker[11]][29] : 1024; wdamage=2; crit_bonus=0; wspeed=100; wclass=5", java_node_ranges = [[35, 75]], rust_node_ranges = [{ target = 0, start = 13, end = 49 }], literal_note = "Java reads npc_defs[attacker[11]][29] inline (the attacker index 11); the Rust indexes npc_defs[def_id] via the preamble hoist. 32 == 0x20." },
+
+  # --- the weapon profile (Some arm): descriptor + the five def_e accessors as a 6-tuple ---
+  { semantic = "weapon Some-arm: descriptor = entity_descriptor(weapon)", java_node_ranges = [[76, 78]], rust_node_ranges = [{ target = 0, start = 50, end = 59 }] },
+  { semantic = "range = weapon_range(weapon) (the tuple's first element)", java_node_ranges = [[79, 84]], rust_node_ranges = [{ target = 0, start = 60, end = 70 }] },
+  { semantic = "wdamage = weapon_damage(weapon)", java_node_ranges = [[85, 90]], rust_node_ranges = [{ target = 0, start = 71, end = 80 }] },
+  { semantic = "crit_bonus = weapon_crit_bonus(weapon)", java_node_ranges = [[91, 96]], rust_node_ranges = [{ target = 0, start = 81, end = 90 }] },
+  { semantic = "wspeed = weapon_speed(weapon)", java_node_ranges = [[97, 102]], rust_node_ranges = [{ target = 0, start = 91, end = 100 }] },
+  { semantic = "wclass = weapon_class(weapon) (the tuple tail, closing with desc)", java_node_ranges = [[103, 108]], rust_node_ranges = [{ target = 0, start = 101, end = 112 }] },
+
+  # --- the cooldown and the player reduction ---
+  { semantic = "cooldown = compute_attack_cooldown(attacker_attack_stat2(attacker), -1, wspeed); if((attacker[3]&0x10)!=0 && (cooldown-=player_state[47]) < 10) cooldown = 10", java_node_ranges = [[109, 142]], rust_node_ranges = [{ target = 0, start = 113, end = 160 }] },
+
+  # --- the reachable gate and the roll inputs ---
+  { semantic = "the reachable gate: if(World.reachable_within(attacker, target, range))", java_node_ranges = [[143, 151]], rust_node_ranges = [{ target = 0, start = 170, end = 183 }] },
+  { semantic = "damage = offense_by_type(wclass, attacker)", java_node_ranges = [[152, 158]], rust_node_ranges = [{ target = 0, start = 184, end = 193 }] },
+  { semantic = "armor = armor_by_type(wclass, target)", java_node_ranges = [[159, 165]], rust_node_ranges = [{ target = 0, start = 194, end = 204 }] },
+  { semantic = "player_swing = (attacker[3] & 0x10) != 0", java_node_ranges = [[166, 176]], rust_node_ranges = [{ target = 0, start = 205, end = 214 }] },
+  { semantic = "hit = roll_melee_damage(stat1, stat2, damage, stat3, armor, crit_bonus, wdamage, player_swing)", java_node_ranges = [[177, 195]], rust_node_ranges = [{ target = 0, start = 215, end = 251 }] },
+
+  # --- the RANGED arm (classes 2/3): J[196,269] <-> R0[252,345] (the corrected pairing) ---
+  { semantic = "the ranged gate: if(wclass == 2 || wclass == 3)", java_node_ranges = [[196, 205]], rust_node_ranges = [{ target = 0, start = 252, end = 262 }] },
+  { semantic = "int effects = 0", java_node_ranges = [[206, 209]], rust_node_ranges = [{ target = 0, start = 263, end = 264 }] },
+  { semantic = "if(weapon_effect_sum(weapon, descriptor, 8) != 0) effects = 2", java_node_ranges = [[210, 223]], rust_node_ranges = [{ target = 0, start = 265, end = 284 }] },
+  { semantic = "if(weapon_effect_sum(weapon, descriptor, 7) != 0) effects ^= 1", java_node_ranges = [[224, 237]], rust_node_ranges = [{ target = 0, start = 285, end = 304 }] },
+  { semantic = "switch(wclass) launch_projectile(attacker, target, weapon_range(weapon), kind, hit, effects); the ranged arm returns cooldown (Rust hoists range, folds case 2->kind 0 / case 3->kind 1 into one launch + return n7)", java_node_ranges = [[238, 269]], rust_node_ranges = [{ target = 0, start = 305, end = 345 }], literal_note = "Java's switch(wclass){case 2 -> kind 0; case 3 -> kind 1} carries both case labels 2 and 3; the Rust folds the class-3 arm into the `else` of `if n5==2 {0} else {1}`, so the case-3 label (literal 3) has no Rust node. The class-2 test 2 and the kind literals 0/1 pair; weapon_range(weapon), called per-case in Java, is hoisted to `let range` once." },
+
+  # --- the non-ranged else: the hit/miss sounds ---
+  { semantic = "the non-ranged else block + the player-swing sound gate: if((attacker[3]&0x10)!=0) (Rust reuses bl)", java_node_ranges = [[270, 280]], rust_node_ranges = [{ target = 0, start = 346, end = 349 }], literal_note = "Java recomputes (attacker[3]&0x10)!=0 inline (literals 3/16/0); the Rust reuses the earlier `bl` local. 16 == 0x10." },
+  { semantic = "the player-swing hit gate: if(hit > 0)", java_node_ranges = [[281, 286]], rust_node_ranges = [{ target = 0, start = 350, end = 354 }] },
+  { semantic = "hit: GameShell.request_sound(18) (Rust threads g/clock)", java_node_ranges = [[287, 292]], rust_node_ranges = [{ target = 0, start = 355, end = 363 }] },
+  { semantic = "miss: GameShell.request_sound(19) (Rust threads g/clock)", java_node_ranges = [[293, 298]], rust_node_ranges = [{ target = 0, start = 364, end = 373 }] },
+  { semantic = "creature-on-player hit: else if((target[3]&0x10)!=0 && hit>0) request_sound(22)", java_node_ranges = [[299, 318]], rust_node_ranges = [{ target = 0, start = 374, end = 397 }] },
+
+  # --- the creature-target retaliation (aggro-back); Rust reorders the writes after the aggro gate via entity_row_mut ---
+  { semantic = "retaliation gate: if((target[3]&0x20)!=0 && ((short)(target[20]&0xFFFF)==-1 || (short)(target[26]&0xFFFF)<3))", java_node_ranges = [[319, 352]], rust_node_ranges = [{ target = 0, start = 398, end = 439 }] },
+  { semantic = "self_id = (short)(attacker[2] & 0xFFFF)", java_node_ranges = [[353, 363]], rust_node_ranges = [{ target = 0, start = 440, end = 451 }] },
+  { semantic = "target[20] = target[20] & 0xFFFF0000 — clear the low half of the link (Rust materializes t via entity_row_mut, D27, then t[20] &=)", java_node_ranges = [[364, 373]], rust_node_ranges = [{ target = 0, start = 506, end = 521 }], literal_note = "Java reads target[20] on both sides of `x = x & y` (two col-20 literals); Rust's `&=` names col 20 once. -65536 == 0xFFFF0000." },
+  { semantic = "target[20] = target[20] | (short)self_id & 0xFFFF — write the attacker id into the low half", java_node_ranges = [[374, 387]], rust_node_ranges = [{ target = 0, start = 522, end = 530 }], literal_note = "Java reads target[20] on both sides of `x = x | y` (two col-20 literals); Rust's `|=` names col 20 once." },
+  { semantic = "target[22] = entity_combat_tile(attacker) — the target's combat tile (Rust hoists combat_tile before the aggro gate)", java_node_ranges = [[388, 395]], rust_node_ranges = [{ target = 0, start = 452, end = 459 }, { target = 0, start = 531, end = 537 }] },
+  { semantic = "target[26] = 10 — reset the retaliation timer", java_node_ranges = [[396, 401]], rust_node_ranges = [{ target = 0, start = 538, end = 543 }] },
+  { semantic = "aggro-pack gate: if((npc_defs[target[11]][13] & 0x80) != 0)", java_node_ranges = [[402, 415]], rust_node_ranges = [{ target = 0, start = 460, end = 478 }] },
+  { semantic = "aggro-pack: aggro_pack((short)((target[2]&0xFFFF0000)>>16), true) — the pack alarm (>>16 both sides)", java_node_ranges = [[416, 431]], rust_node_ranges = [{ target = 0, start = 479, end = 505 }] },
+
+  # --- the HP apply and the on-hit effect spawns ---
+  { semantic = "apply_hp_damage(hit, target, attacker)", java_node_ranges = [[432, 437]], rust_node_ranges = [{ target = 0, start = 544, end = 554 }] },
+  { semantic = "the on-hit gate: if(hit > 0)", java_node_ranges = [[438, 443]], rust_node_ranges = [{ target = 0, start = 555, end = 560 }] },
+  { semantic = "the flash gate: if(weapon_effect_sum(weapon, descriptor, 8) != 0) — Rust binds a8 then tests a8 != 0", java_node_ranges = [[444, 452]], rust_node_ranges = [{ target = 0, start = 561, end = 573 }, { target = 0, start = 618, end = 623 }] },
+  { semantic = "flash spawn: spawn_flash_effect(target[4], World.entity_depth_key(target)+1, 4096, 0, 0, 512) — Rust hoists anchor = entity_depth_key(trow)+1 and reads trow[4]", java_node_ranges = [[453, 469]], rust_node_ranges = [{ target = 0, start = 607, end = 617 }, { target = 0, start = 624, end = 638 }] },
+  { semantic = "the burst gate: if(weapon_effect_sum(weapon, descriptor, 7) != 0) — Rust binds a7 then tests a7 != 0", java_node_ranges = [[470, 478]], rust_node_ranges = [{ target = 0, start = 574, end = 586 }, { target = 0, start = 639, end = 644 }] },
+  { semantic = "burst spawn: spawn_burst_effect(target[4], World.entity_depth_key(target)+1, 4096, 0, 0, 2048) — Rust reuses the hoisted anchor", java_node_ranges = [[479, 495]], rust_node_ranges = [{ target = 0, start = 645, end = 659 }], literal_note = "Java recomputes World.entity_depth_key(target)+1 (the +1's literal 1); the Rust reuses the hoisted `anchor`. trow[4]/target[4], 4096, 0, 0, 2048 pair." },
+
+  # --- the cooldown return ---
+  { semantic = "return cooldown", java_node_ranges = [[496, 497]], rust_node_ranges = [{ target = 0, start = 660, end = 661 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 161, end = 169 }], reason = "let target = entity_row(g, target_ref).clone() — the D27 materialization of the target row from its EntityRef; the Java passes the int[] target row directly as a parameter (no node)." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 587, end = 606 }], reason = "the a8!=0 || a7!=0 short-circuit guard and `let trow = entity_row(g, target_ref).clone()` (D27) — a Rust hoist that materializes the target row and depth anchor once, only when either enchant fires; the Java has no combined guard (two independent ifs, each reading the target param)." },
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 110 }], reason = "fn:weapon_stat_rows — a called helper (invoked by weapon_effect_sum), NOT inlined in this body's Java; the Java fills the shared c.R scratch in the separate c.a:([I[I)[I method (D6), so the whole helper body is rust-only here. It has its own crosswalk body." },
+  { side = "rust", rust_node_ranges = [{ target = 2, start = 0, end = 76 }], reason = "fn:weapon_effect_sum — a called helper (invoked for the effect-8/7 enchant sums); the Java inlines only the CALLs (paired in the ranged/flash/burst gate ops), never the body, so the whole helper body is rust-only here. It has its own crosswalk body." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:compute_and_apply_damage", ast_sha256 = "932f85cf91bf4c65c99c9f40a268a88fdabc6444113fdfd0bb7a94d9eee9208a" },
