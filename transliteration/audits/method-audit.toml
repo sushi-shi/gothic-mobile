@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 383
+crosswalk_migrated_body_count = 384
 
 [policy]
 blanket_max_span = 48
@@ -11577,9 +11577,24 @@ java_ast_sha256 = "6f4aff2d1ee5d89d663498df02a9fc3a28a3c21a7a5b053df364a85ed2aab
 classification = "adapted"
 reason = "a pure geometric primitive: the out array becomes the &mut [i32; 2] parameter written at the same tail; each interpolation widens to i64 before the multiply exactly as the Java (long) casts, and the two divisors are non-zero on the guarded branches (R8); the Rust hoists the assignment-in-condition interpolations into the guarded blocks with identical evaluation order"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 281
 rust_node_counts = [323]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 280]], rust_node_ranges = [{ target = 0, start = 0, end = 322 }] }]
+operation = [
+  { semantic = "the step / crossed / clipped locals (all 0/false)", java_node_ranges = [[0, 20]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 7, end = 16 }] },
+  { semantic = "dx = x1-x0; the box edge cross when moving negative (box[2] step)", java_node_ranges = [[21, 56]], rust_node_ranges = [{ target = 0, start = 17, end = 58 }] },
+  { semantic = "the box edge cross when moving positive (box[0] step)", java_node_ranges = [[57, 86]], rust_node_ranges = [{ target = 0, start = 59, end = 94 }] },
+  { semantic = "if the x edge was crossed: the y intercept via the long cross-multiply/divide", java_node_ranges = [[87, 115]], rust_node_ranges = [{ target = 0, start = 95, end = 127 }] },
+  { semantic = "if the intercept is within the box y-range, clip x1/y1 to it", java_node_ranges = [[116, 143]], rust_node_ranges = [{ target = 0, start = 128, end = 161 }] },
+  { semantic = "dy = y1-y0; the box edge cross when moving negative (box[3] step)", java_node_ranges = [[144, 181]], rust_node_ranges = [{ target = 0, start = 162, end = 203 }] },
+  { semantic = "the box edge cross when moving positive (box[1] step)", java_node_ranges = [[182, 209]], rust_node_ranges = [{ target = 0, start = 204, end = 239 }] },
+  { semantic = "if the y edge was crossed: the x intercept via the long cross-multiply/divide", java_node_ranges = [[210, 238]], rust_node_ranges = [{ target = 0, start = 240, end = 272 }] },
+  { semantic = "if the intercept is within the box x-range, clip x1/y1 to it", java_node_ranges = [[239, 266]], rust_node_ranges = [{ target = 0, start = 273, end = 306 }] },
+  { semantic = "write the clipped endpoint (x1, y1) into out and return clipped", java_node_ranges = [[267, 280]], rust_node_ranges = [{ target = 0, start = 307, end = 322 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the x1/y1 params rebound as mutable working locals i4/i5 (Java mutates the x1/y1 parameters in place)", rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:segment_clip", ast_sha256 = "f40150ed8d122f4bf53194f0a8c33cd4909b7d3049b702773a196a8fb5251743" },
 ]
