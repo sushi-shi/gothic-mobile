@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 217
+crosswalk_migrated_body_count = 218
 
 [policy]
 blanket_max_span = 48
@@ -3994,10 +3994,23 @@ java_ast_sha256 = "32512a80d62330126415ed80ef71f54628a6e8a64f80ada6dffca4ceb4981
 classification = "adapted"
 reason = "The death commit, crosswalked against the bytecode - and the ENDING-ARMING WIRE: the alive fast-path (HP low short > 0) returns false; while dead the pose (16) and a NON-looping anim step run every call BEFORE the once-guard (the D35 collapse retired - both model fns are ported); the once-only commit marks the corpse passive (col13 bit 2) and hidden-to-AI (col3 0x8000), re-stamps the occupancy passable, sets the persistent per-level kill bit (1 << index into enemies_killed_mask[w[11]]), spawns the loot (recovered one-sided - the loot tables stay a recorded collapse), plays the def col-28 death sound (retired), on the last counted enemy stops the audio, restarts the region track, and fires trigger 15 (retired), and fires the TYPE-4 per-entity death trigger (retired) - the row whose col2 matches this index arms its script, which on the map-40 boss is the campaign ending. The clock threads the sounds and trigger scans (D9)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 170
 rust_node_counts = [243]
 operation = [
-  { semantic = "the alive gate, the every-call death pose, and the once-only commit (kill bit, sounds, the trigger-15 tail, and the type-4 ending wire)", java_node_ranges = [[0, 111], [116, 169]], rust_node_ranges = [{ target = 0, start = 0, end = 242 }] },
+  { semantic = "alive fast-path: a still-living entity (HP low short > 0) returns false", java_node_ranges = [[0, 17]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "while dead, set the death pose (set_anim 16) every call", java_node_ranges = [[18, 24]], rust_node_ranges = [{ target = 0, start = 24, end = 35 }] },
+  { semantic = "advance the (non-looping) death anim every call", java_node_ranges = [[25, 31]], rust_node_ranges = [{ target = 0, start = 36, end = 53 }] },
+  { semantic = "the once-only commit guard: the corpse is not yet marked passive (col-13 bit 2 clear)", java_node_ranges = [[32, 44]], rust_node_ranges = [{ target = 0, start = 54, end = 69 }] },
+  { semantic = "mark the corpse passive (col-13 |= 2)", java_node_ranges = [[45, 61]], rust_node_ranges = [{ target = 0, start = 70, end = 80 }], literal_note = "Java binds `mark = npc_entities[index]` and reads mark[13] on both sides of `x = x | 2` (two col-13 literals); Rust's `|=` names col 13 once." },
+  { semantic = "hide the corpse from AI (col-3 |= 0x8000)", java_node_ranges = [[62, 78]], rust_node_ranges = [{ target = 0, start = 81, end = 91 }], literal_note = "Java binds `hide = npc_entities[index]` and reads hide[3] on both sides of `x = x | 32768` (two col-3 literals); Rust's `|=` names col 3 once. 32768 == 0x8000." },
+  { semantic = "re-stamp the corpse into the occupancy grid (passive)", java_node_ranges = [[79, 85]], rust_node_ranges = [{ target = 0, start = 92, end = 105 }] },
+  { semantic = "when the player is on a map, record the kill in that map's bitmask (enemies_killed_mask[map] |= 1 << index)", java_node_ranges = [[86, 111]], rust_node_ranges = [{ target = 0, start = 106, end = 134 }], literal_note = "Java reads player_state[11] twice (the guard and `map = player_state[11]`); Rust hoists map = player_state[11] once, so the re-read (literal 11) has no Rust counterpart; `1 << index` is realized as `1i32.wrapping_shl(index)`." },
+  { semantic = "play the def's death sound (npc_defs[npc_entities[index][11]][28])", java_node_ranges = [[116, 128]], rust_node_ranges = [{ target = 0, start = 135, end = 162 }] },
+  { semantic = "if a non-hostile ally was the last enemy alive, cut the music (Java `!hostile && --active_enemy_count <= 0`; Rust nests the same short-circuit so the decrement runs only when !hostile)", java_node_ranges = [[129, 149]], rust_node_ranges = [{ target = 0, start = 163, end = 210 }], literal_note = "Rust's `active_enemy_count = active_enemy_count.wrapping_sub(1)` spells the 1 that Java's `--active_enemy_count` prefix-decrement does not; the `<= 0` compares pair." },
+  { semantic = "the story-progress trigger 15 (a hostile cleared)", java_node_ranges = [[150, 158]], rust_node_ranges = [{ target = 0, start = 211, end = 224 }] },
+  { semantic = "the type-4 ending-arming trigger for this entity", java_node_ranges = [[159, 167]], rust_node_ranges = [{ target = 0, start = 225, end = 241 }] },
+  { semantic = "return true (the entity is dead/handled)", java_node_ranges = [[168, 169]], rust_node_ranges = [{ target = 0, start = 242, end = 242 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[112, 115]], reason = "the on-death loot spawn (c.a:(I)V) - recovered call; the loot/item tables are a recorded collapse (no Rust nodes)." },
