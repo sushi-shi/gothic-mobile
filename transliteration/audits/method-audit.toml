@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 243
+crosswalk_migrated_body_count = 244
 
 [policy]
 blanket_max_span = 48
@@ -2735,10 +2735,26 @@ java_ast_sha256 = "067ba175d39887157a4bca5871f756edf1d1c90d1d6875b200aca456d9c7e
 classification = "adapted"
 reason = "Reviewed against the bytecode and its 7-row exception table: the mangled CFR is really try { open /mi, read 2, u16 big-endian length, read length and compare, new String } catch (Exception) {} finally { try { close() } catch (Exception) {} } - the three inlined finally copies (success 82, catch 94, athrow 107) all close and swallow. The Rust models the resource open as resources.get (a missing resource is the Java NPE on the first read - modeled as Err(JavaError::NullPointer) into the swallowing closure), the reads over ByteSource, and the string as Latin-1; the close and its finally erase against the in-memory ByteSource model exactly as A-3 (RMS) - close cannot fail and needs no node. The menu patch matches node for node: find row 383 (else (length/4)-1) and insert (388,5,101,-1) after it."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 140
 rust_node_counts = [180]
 operation = [
-  { semantic = "read the /mi promo string with every failure swallowed, then patch the main menu with the promo row", java_node_ranges = [[0, 139]], rust_node_ranges = [{ target = 0, start = 0, end = 179 }] },
+  { semantic = "null promo_url before the read attempt (the body block)", java_nodes = [0, 7, 8, 9, 10], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "open the /mi resource inside the whole-body try/catch(Exception) — the Rust runs it as a closure returning Result whose value is discarded (the catch's swallow); the null InputStream handle becomes the ByteSource opened from resources.get, a missing resource being the Java first-read NPE modeled as return Err(NullPointer)", java_node_ranges = [[1, 6], [11, 21], [82, 86]], rust_node_ranges = [{ target = 0, start = 8, end = 39 }] },
+  { semantic = "allocate the 2-byte header buffer", java_node_ranges = [[22, 28]], rust_node_ranges = [{ target = 0, start = 40, end = 43 }], literal_note = "Rust's [0i8; 2] spells the zero-fill Java's new byte[2] leaves implicit, adding a 0 literal the Java has no node for." },
+  { semantic = "read the 2-byte header", java_node_ranges = [[29, 35]], rust_node_ranges = [{ target = 0, start = 44, end = 51 }] },
+  { semantic = "the big-endian u16 length ((buffer[0]&255)<<8) | (buffer[1]&255)", java_node_ranges = [[36, 52]], rust_node_ranges = [{ target = 0, start = 52, end = 74 }] },
+  { semantic = "the length>0 guard", java_node_ranges = [[53, 58]], rust_node_ranges = [{ target = 0, start = 75, end = 80 }] },
+  { semantic = "allocate the payload buffer of the header length", java_node_ranges = [[59, 64]], rust_node_ranges = [{ target = 0, start = 81, end = 83 }], literal_note = "Rust's vec![0i8; i2 as usize] spells the zero-fill Java's new byte[length] leaves implicit, adding a 0 literal the Java has no node for." },
+  { semantic = "read the payload and compare the count to the requested length", java_node_ranges = [[65, 74]], rust_node_ranges = [{ target = 0, start = 84, end = 98 }] },
+  { semantic = "on a full read, promo_url = new String(buffer) as Latin-1", java_node_ranges = [[75, 81]], rust_node_ranges = [{ target = 0, start = 99, end = 113 }] },
+  { semantic = "if promo_url resolved, look up the main-menu row whose arg0 is 383", java_node_ranges = [[99, 111]], rust_node_ranges = [{ target = 0, start = 118, end = 135 }] },
+  { semantic = "no such row -> fall back to (menus[0].length/4)-1", java_node_ranges = [[112, 128]], rust_node_ranges = [{ target = 0, start = 136, end = 164 }] },
+  { semantic = "insert the promo row (388,5,101,-1) after it", java_node_ranges = [[129, 139]], rust_node_ranges = [{ target = 0, start = 165, end = 179 }] },
+]
+adaptation = [
+  { side = "java", reason = "A-3 (RMS): the finally { try stream.close() catch(Exception){} } erases against the in-memory ByteSource model — close cannot fail and needs no node.", java_node_ranges = [[87, 98]] },
+  { side = "rust", reason = "the closure's Ok(()) success tail — the Result the whole-body try is modeled as must return a value the caller (_swallow) discards; Java's try has no such node.", rust_node_ranges = [{ target = 0, start = 114, end = 117 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:load_promo_url", ast_sha256 = "f951460a51803fde95b441ee9382d14ef4dfce2ec0d15d850d1228042051e4f4" },
