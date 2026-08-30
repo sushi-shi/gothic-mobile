@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 135
+crosswalk_migrated_body_count = 137
 
 [policy]
 blanket_max_span = 48
@@ -5200,9 +5200,17 @@ java_ast_sha256 = "2c7ea24a7094d99e527f596859e696d32ce28f46ef82104b92d1421ca9dd2
 classification = "adapted"
 reason = "The first stocked container tab: resolve_container_slot_base(interaction_target_id, null) then the first of the four c.Q slots whose HIGH short (the stacked count) is positive, else -1. The Rust None mirrors the null out-array; the (short) high-half extraction is the as-i16 cast pair; the wrapping_add mirrors the Java int add on the base index. Consumed by the case-7 shop open and the opcode-52 menu open (batch 6)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 44
 rust_node_counts = [56]
-operation = [{ semantic = "resolve the target's Q base and scan the four slots for a positive stacked count", java_node_ranges = [[0, 43]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "base = resolve_container_slot_base(interaction_target_id, null) (Rust None mirrors the null out-array)", java_node_ranges = [[1, 8]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "scan the four slots: for (i = 0; i < 4; ++i) (Rust for i2 in 0..4)", java_node_ranges = [[9, 20]], rust_node_ranges = [{ target = 0, start = 13, end = 17 }] },
+  { semantic = "positive stacked-count test: (short)((container_contents[base + i] & 0xFFFF0000) >> 16) > 0; >> realizes the RIGHT_SHIFT, + is wrapping_add, the mask is Java's -65536", java_node_ranges = [[21, 38]], rust_node_ranges = [{ target = 0, start = 18, end = 49 }] },
+  { semantic = "positive -> return the slot index i", java_node_ranges = [[39, 41]], rust_node_ranges = [{ target = 0, start = 50, end = 53 }] },
+  { semantic = "no stocked slot -> return -1", java_node_ranges = [[42, 43]], rust_node_ranges = [{ target = 0, start = 54, end = 55 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:first_occupied_q_slot", ast_sha256 = "ff37dc57088f5155380bc41dc160b9e50a1ae9a703da1db64faa4adae6ef345a" },
 ]
@@ -7544,9 +7552,18 @@ java_ast_sha256 = "2645c97c81ef764bca5bc0549ff5478e7d2c431aacbef59465623d5d09955
 classification = "adapted"
 reason = "the static scratches a.t/a.v become locals via the value-returning entity_point/entity_bbox (D6); the always-present def_w descriptor unwraps with an expect that throws exactly where the Java NPEs (R8); the bias add is wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 37
 rust_node_counts = [52]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 51 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "elevated-entity gate: (entity[3] & 4096) != 0 (0x1000)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 9 }] },
+  { semantic = "entity_point(entity, scratch_t) (Rust: t = entity_point(row), D6 local)", java_node_ranges = [[11, 16]], rust_node_ranges = [{ target = 0, start = 10, end = 16 }] },
+  { semantic = "the depth base scratch_t[1] (Rust n = t[1])", java_node_ranges = [[19, 21]], rust_node_ranges = [{ target = 0, start = 17, end = 21 }] },
+  { semantic = "the def_w bias entity_descriptor(entity)[4] (Rust desc = entity_descriptor(g,row).expect(..); desc[4])", java_node_ranges = [[22, 27]], rust_nodes = ["0:22", "0:23", "0:24", "0:25", "0:26", "0:27", "0:28", "0:29", "0:30", "0:31", "0:36", "0:37", "0:38", "0:39"] },
+  { semantic = "return base + bias (the wrapping add)", java_nodes = [17, 18], rust_node_ranges = [{ target = 0, start = 32, end = 35 }] },
+  { semantic = "non-elevated: entity_bbox(entity, scratch_v); return scratch_v[3] (Rust v = entity_bbox(g,row); v[3])", java_node_ranges = [[28, 36]], rust_node_ranges = [{ target = 0, start = 40, end = 51 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:entity_depth_key", ast_sha256 = "fbf2e58444ee8138581a7eb99afe0b6f893276d2e67724bf44e5cb95aba0938d" },
 ]
