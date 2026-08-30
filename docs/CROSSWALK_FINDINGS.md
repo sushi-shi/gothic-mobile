@@ -1496,3 +1496,59 @@ then the crash can recur on any lootable corpse. This is the top gameplay-reacha
 for the Java-recovery track. Regression coverage should assert that after
 `handle_entity_death` on a container-kind creature, `pick_object_at_tile` on its tile does
 not panic and returns the stocked corpse.
+
+## G-100 — `c.b:(I)V` `commit_patrol_path`: the named Java drops the bytecode's `i2s` on the waypoint `wx` (the Rust port is faithful)
+
+**Node discrepancy.** The canonical named Java
+(`java/src/main/java/defpackage/GameCanvas.java`, `commit_patrol_path`) reads the
+patrol waypoint's x column as an *unsigned* low half:
+
+```java
+int wx = creature_aux[index][i] & 0xFFFF;          // 0 .. 65535
+```
+
+but the baseline bytecode (`c.b:(I)V`, verified via `javap` of the
+handygames_en_v10 `c.class`) narrows it to a **short**:
+
+```
+84: iload 4;  86: iaload;  87: ldc_w 65535;  90: iand;  91: i2s;  92: istore 5   // wx = (short)(... & 0xFFFF)
+```
+
+The `i2s` at offset 91 sign-narrows the masked value: for a low half `>= 0x8000`
+the bytecode yields a negative `wx`, the source's `& 0xFFFF` a large positive one.
+The sibling mover `c.e` (`move_toward_target`) reads the *same* creature_aux
+waypoint x **with** the cast — `(short)(creature_aux[index][t] & 0xFFFF)` — so the
+`commit_patrol_path` source is the outlier that dropped it. The waypoint y
+(`wy`, offsets 94..111) also carries an `i2s` the source writes as `(int)`, but
+there the preceding arithmetic `>> 16` of the `& 0xFFFF0000` word already lands in
+`-32768..32767`, so its `i2s` is a value-preserving no-op — only `wx` is affected.
+
+**Where the port stands.** The Rust `commit_patrol_path`
+(`transliteration/crates/gothic-game-xlat/src/world.rs`) is **already faithful to
+the bytecode**:
+
+```rust
+let i5 = (wp & 0xFFFF) as i16 as i32; // waypoint x  — matches the i2s
+```
+
+So this is a defect in the *reviewed named-Java specification*, not in the Rust
+port. It is latent (a legit tile column is well under `0x8000`, so `wx == i5` for
+all reachable patrol data), which is why no oracle caught it and why the per-node
+crosswalk teeth (which check shifts/divides/literals, not cast width) do not fire.
+
+**Fix.** Belongs to the Java-recovery track, not this Rust crosswalk lane
+(`GameCanvas.java` is outside the world/gen/model/sprite `.rs` scope): correct the
+named Java to `int wx = (short) (creature_aux[index][i] & 0xFFFF);` (and, for
+exactness, `wy = (short) ...`), re-derive `java_ast_sha256`, then the body can be
+migrated to `crosswalk = "per-node"`. It is deliberately left COARSE until then so
+a per-node crosswalk is not certified against a spec that diverges from the
+authority. No `.rs` change is warranted — the port is correct.
+
+**Lesson (for future ports).** The crosswalk pairs *named Java AST* against *Rust
+AST*; a cast-width discrepancy between the named Java and the bytecode (`i2s`
+present in the class file, absent from the reconstructed source) is invisible to
+the pairing because a `(short)`/`as i16` narrowing is neither an operator the
+tooth realizes nor a literal it compares. When a masked read feeds an array index
+or loop bound, disassemble the `iand` neighbourhood and confirm whether an `i2s`
+(or `i2b`) follows before trusting the reconstructed cast — the same `& 0xFFFF`
+means different things with and without the narrowing.
