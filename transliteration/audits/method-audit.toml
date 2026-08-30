@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 199
+crosswalk_migrated_body_count = 201
 
 [policy]
 blanket_max_span = 48
@@ -8093,9 +8093,15 @@ java_ast_sha256 = "019949b0259553fddd8360f4640186b448f1ca184457bebc30c2c6c3ba9bd
 classification = "adapted"
 reason = "the static box scratches a.r/a.l become locals via the value-returning entity_bbox (D6); the four grow ops are wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 56
 rust_node_counts = [74]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 55]], rust_node_ranges = [{ target = 0, start = 0, end = 73 }] }]
+operation = [
+  { semantic = "compute the attacker box (r) and the target box (l)", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] },
+  { semantic = "grow r's min corner outward by range on x and y (wrapping)", java_node_ranges = [[11, 30]], rust_node_ranges = [{ target = 0, start = 17, end = 40 }] },
+  { semantic = "grow r's max corner outward by range on x and y (wrapping)", java_node_ranges = [[31, 50]], rust_node_ranges = [{ target = 0, start = 41, end = 64 }] },
+  { semantic = "return whether the grown box r intersects the target box l", java_node_ranges = [[51, 55]], rust_node_ranges = [{ target = 0, start = 65, end = 73 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:reachable_within", ast_sha256 = "5d283d0898767daf9036f4b49aed6fd05f27c76806107bfadce5d10dbac3bb0b" },
 ]
@@ -8454,9 +8460,15 @@ java_ast_sha256 = "4a82db43b5f9a8b34bbf11282df2e56cebb2f7d3990bd435a3ff54b08d2de
 classification = "adapted"
 reason = "the row aliases resolve through the one Game owner as EntityRef (R4); the short-cast position pack is pack_lo_hi (R8); the bounds test against dim0/dim1 and the conditional relink are verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 57
 rust_node_counts = [81]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 56]], rust_node_ranges = [{ target = 0, start = 0, end = 80 }] }]
+operation = [
+  { semantic = "if the entity is already linked (col3 & 2 set), unlink it from its current tile first", java_node_ranges = [[0, 15]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] },
+  { semantic = "pack the (x, y) tile into entity col 0 as two shorts", java_node_ranges = [[16, 33]], rust_node_ranges = [{ target = 0, start = 23, end = 39 }], shape_note = "pack_lo_hi(x, y) realizes Java's `((short)x & 65535) | (((short)y << 16) & -65536)` i2s/iand/ishl/ior packing; the LEFT_SHIFT, the shift amount 16, and the masks 65535/-65536 live inside the helper body, so no `<<`/mask node appears here." },
+  { semantic = "return without linking when the tile is outside the [0,dim0)x[0,dim1) grid (dims hoisted into r/f)", java_node_ranges = [[34, 52]], rust_node_ranges = [{ target = 0, start = 40, end = 73 }] },
+  { semantic = "link the entity into the occupancy grid at its new tile", java_node_ranges = [[53, 56]], rust_node_ranges = [{ target = 0, start = 74, end = 80 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:place_entity", ast_sha256 = "ce08db946261f3d54386dbde7f73e48dcda901f0d0c3b1248fc9d990dcc346a8" },
 ]
