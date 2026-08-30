@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 92
+crosswalk_migrated_body_count = 93
 
 [policy]
 blanket_max_span = 48
@@ -257,9 +257,19 @@ java_ast_sha256 = "e84069cdfafaeb4a59ea614895cff4252ffcfda073d3adbb5fbf86233c94f
 classification = "adapted"
 reason = "Reviewed the writeShort of the length (low 16 bits, as DataOutputStream truncates) then every element as a big-endian int against the array's own length. A ByteArrayOutputStream cannot raise IOException so the declared throws is inert; a null save writer is Java's NPE — the Rust expect can only trip in the same wired-by-begin_save_buffer-violated state (unreachable through the retail call graph)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 27
 rust_node_counts = [26]
-operation = [{ semantic = "write the signed short length then every element as a big-endian int", java_node_ranges = [[0, 26]], rust_node_ranges = [{ target = 0, start = 0, end = 25 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "write the array length as a signed short (writeShort truncates to 16 bits; Rust casts arr.len() to i32)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 9, end = 16 }] },
+  { semantic = "iterate every array element (Java C-style index loop -> Rust `for v in arr`)", java_nodes = [7], rust_node_ranges = [{ target = 0, start = 17, end = 19 }] },
+  { semantic = "write each element as a big-endian int (Java values[i] -> Rust yielded v)", java_node_ranges = [[19, 26]], rust_node_ranges = [{ target = 0, start = 20, end = 25 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the save writer handle is hoisted once into a local `sink` (g.shell.save_buffer.as_mut().expect(...)) with the begin_save_buffer NPE model; Java re-reads the save_out field at each writeShort/writeInt call", rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { side = "java", reason = "index-loop lowered to an iterator: Java's `int i = 0; i < values.length; ++i` counter/bound/increment (incl. the init literal 0) has no Rust counterpart under `for v in arr`", java_node_ranges = [[8, 18]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_serialization.rs", item = "fn:write_int_array", ast_sha256 = "6cc5b5567070cd002af6d2e1503979f4cc3d79fd445e2af7f61143be7792bf50" },
 ]
