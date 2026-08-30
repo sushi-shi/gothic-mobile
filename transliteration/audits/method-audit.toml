@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 124
+crosswalk_migrated_body_count = 127
 
 [policy]
 blanket_max_span = 48
@@ -2343,10 +2343,20 @@ java_ast_sha256 = "28c2d152e5d7aede7e5502ce482e555a942dad6f13e75ca2102b11ab568cf
 classification = "adapted"
 reason = "Reviewed against the bytecode: the offset cursor starts 0 and advances by 4 AFTER the kind read (saload at cursor+2, iinc 4 4), the selectable band is kind > 99 && kind < 200 (both strict), and the count accumulates with the (short)(s+1) narrow. The Rust mirrors the cursor/advance order exactly (s3 read, then i3 += 4) and widens the saload compare per R8."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 68
 rust_node_counts = [91]
 operation = [
-  { semantic = "count the rows whose type field is in 100..=199", java_node_ranges = [[0, 67]], rust_node_ranges = [{ target = 0, start = 0, end = 90 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "count = 0 (short accumulator)", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 3 }] },
+  { semantic = "bind the menu's row array (Java short[] rows = menus[menu])", java_node_ranges = [[5, 11]], rust_node_ranges = [{ target = 0, start = 4, end = 14 }] },
+  { semantic = "total = rows.length / 4 (java_div)", java_node_ranges = [[12, 18]], rust_node_ranges = [{ target = 0, start = 15, end = 25 }] },
+  { semantic = "cursor = 0", java_node_ranges = [[19, 22]], rust_node_ranges = [{ target = 0, start = 26, end = 27 }] },
+  { semantic = "the row loop: Java for(row=0; row<total; ++row) -> Rust let i4=0; while i4<length { ...; i4 += 1 }", java_node_ranges = [[23, 34]], rust_node_ranges = [{ target = 0, start = 28, end = 36 }, { target = 0, start = 80, end = 86 }], literal_note = "Java's row-init 0 pairs to i4=0; the extra Rust 1 is the i4 = i4.wrapping_add(1) increment (Java's ++row carries no literal)." },
+  { semantic = "kind = rows[cursor + 2]", java_node_ranges = [[35, 42]], rust_node_ranges = [{ target = 0, start = 37, end = 49 }] },
+  { semantic = "advance the offset cursor by 4 AFTER the kind read", java_node_ranges = [[43, 46]], rust_node_ranges = [{ target = 0, start = 50, end = 56 }] },
+  { semantic = "count the selectable band: if (kind > 99 && kind < 200) count = (short)(count + 1)", java_node_ranges = [[47, 65]], rust_node_ranges = [{ target = 0, start = 57, end = 79 }] },
+  { semantic = "return count", java_node_ranges = [[66, 67]], rust_node_ranges = [{ target = 0, start = 87, end = 90 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:count_selectable_rows", ast_sha256 = "c55e30572e15b02023d74511d638987efce8f60fe3d3c2b807d299152bc21c3b" },
@@ -2362,10 +2372,23 @@ java_ast_sha256 = "818fc5cb0f18e5f4840cce469d89187a8f44a909db5547067a7bed0342b04
 classification = "adapted"
 reason = "Reviewed against the bytecode: a done-flag while loop (NOT a bounded for) probing offset = (row<<2)+2 with the QUIRK bounds test offset <= rows.length - equality passes the probe and the saload throws; with 4-short rows the offset parity (4k+2 vs 4m) makes equality unreachable, but the Rust preserves the <= and the panicking index for the hypothetical misaligned array. First kind in 100..=199 wins; row increments after every probe including the terminating one. The dead flag local (iconst_0 istore_2) is one-sided."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 79
 rust_node_counts = [88]
 operation = [
-  { semantic = "probe rows upward until the first selectable entry or the <=-bounded overrun", java_node_ranges = [[0, 4], [9, 78]], rust_node_ranges = [{ target = 0, start = 0, end = 87 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "result = -1", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 3 }] },
+  { semantic = "bind the menu's row array (Java short[] rows = menus[menu])", java_node_ranges = [[9, 15]], rust_node_ranges = [{ target = 0, start = 4, end = 14 }] },
+  { semantic = "done = false", java_node_ranges = [[16, 19]], rust_node_ranges = [{ target = 0, start = 15, end = 16 }] },
+  { semantic = "row = 0", java_node_ranges = [[20, 23]], rust_node_ranges = [{ target = 0, start = 17, end = 18 }] },
+  { semantic = "the done-flag while loop: while (!done)", java_node_ranges = [[24, 28]], rust_node_ranges = [{ target = 0, start = 19, end = 23 }] },
+  { semantic = "offset = (row << 2) + 2 (the <<2 realized as ishl)", java_node_ranges = [[29, 37]], rust_node_ranges = [{ target = 0, start = 24, end = 32 }] },
+  { semantic = "the bounds QUIRK: if (offset <= rows.length) — equality passes the probe and the saload throws (preserved by the panicking Rust index)", java_node_ranges = [[38, 44]], rust_node_ranges = [{ target = 0, start = 33, end = 42 }] },
+  { semantic = "kind = rows[offset]", java_node_ranges = [[45, 50]], rust_node_ranges = [{ target = 0, start = 43, end = 52 }] },
+  { semantic = "first selectable wins: if (kind > 99 && kind < 200) { result = row; done = true; }", java_node_ranges = [[51, 68]], rust_node_ranges = [{ target = 0, start = 53, end = 72 }] },
+  { semantic = "else terminate: done = true", java_node_ranges = [[69, 73]], rust_node_ranges = [{ target = 0, start = 73, end = 78 }] },
+  { semantic = "++row after every probe (Rust i4 += 1)", java_node_ranges = [[74, 76]], rust_node_ranges = [{ target = 0, start = 79, end = 85 }], literal_note = "Rust's i4.wrapping_add(1) carries a 1 that Java's ++row prefix-increment does not spell." },
+  { semantic = "return result", java_node_ranges = [[77, 78]], rust_node_ranges = [{ target = 0, start = 86, end = 87 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[5, 8]], reason = "the dead flag local (iconst_0 istore_2) - never read; the Rust has no counterpart." },
@@ -2384,10 +2407,17 @@ java_ast_sha256 = "b85fe5b528f00bdd3c029be3d2f2eae196dac66b8a4d15667f06baa3e645a
 classification = "adapted"
 reason = "Reviewed against the bytecode: the scan runs DOWN from (length/4)-1, the first (i.e. last) kind in 100..=199 wins and breaks (goto 59), else -1. The Rust decrements with wrapping_sub and breaks identically; the (row<<2)+2 offset and the strict 99/200 band match node for node."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 61
 rust_node_counts = [77]
 operation = [
-  { semantic = "scan down to the last selectable row, else -1", java_node_ranges = [[0, 60]], rust_node_ranges = [{ target = 0, start = 0, end = 76 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "result = -1", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 3 }] },
+  { semantic = "bind the menu's row array (Java short[] rows = menus[menu])", java_node_ranges = [[5, 11]], rust_node_ranges = [{ target = 0, start = 4, end = 14 }] },
+  { semantic = "the downward scan: Java `int total = rows.length/4; for(row = total-1; row>=0; --row)` -> Rust `let mut length = java_div(len,4).wrapping_sub(1); while length>=0 { ...; length -= 1 }` (the /4 is java_div; scan DOWN, last match wins)", java_node_ranges = [[12, 32]], rust_node_ranges = [{ target = 0, start = 15, end = 33 }, { target = 0, start = 68, end = 74 }], literal_note = "Java's total-1 and >=0 literals (1, 0) pair to Rust's length init and guard; the extra Rust 1 is the length -= 1 decrement (Java's --row carries no literal)." },
+  { semantic = "kind = rows[(row << 2) + 2] (the <<2 realized as ishl)", java_node_ranges = [[33, 43]], rust_node_ranges = [{ target = 0, start = 34, end = 50 }] },
+  { semantic = "the last kind in 100..199 wins: if (kind > 99 && kind < 200) { result = row; break }", java_node_ranges = [[44, 58]], rust_node_ranges = [{ target = 0, start = 51, end = 67 }] },
+  { semantic = "return result", java_node_ranges = [[59, 60]], rust_node_ranges = [{ target = 0, start = 75, end = 76 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:last_selectable_row", ast_sha256 = "3b524b97e58157ae8071d182350ec74af9ec2a65ed68e808c0d574d3ddc05af2" },
