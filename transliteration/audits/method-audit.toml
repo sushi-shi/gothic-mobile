@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 93
+crosswalk_migrated_body_count = 95
 
 [policy]
 blanket_max_span = 48
@@ -4839,12 +4839,13 @@ java_ast_sha256 = "6e1176b2170d978cbaa0d2bc2beb4da2fa27dfecf5d95f58354feaf5c7c98
 classification = "adapted"
 reason = "The type-102 context/settings row painter (batch 6), RE-CROSSWALKED FINE-GRAINED (G-39): the earlier single blanket operation let a raw-index bug slip through (the Rust computed sprite_meta[1717*11+1721], out of bounds, where the bytecode is the RATIO sprite_meta[1717]/sprite_meta[1721] — an `idiv`). Now every statement is paired node-for-node against the bytecode: the font-2 row height + 5; the present guard; the toggle-icon width = c.b[1717]/c.b[1721]; icon_x/icon_dy/indent; the selected branch (palette-10 bar, region-1 scroll text 281, auto-scroll) vs the visible idle branch (region 0, 281); and the sprite-156 toggle at menu_context_flags[index] under the panel clip; return height."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 202
 rust_node_counts = [295]
 operation = [
   { semantic = "byte line = (byte)((font_metrics[2] >> 16) & 255); int height = line + 5", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
   { semantic = "the present guard: graphics != null && label != null (Rust: if let (Some(gfx), Some(str)) = (gfx, s))", java_node_ranges = [[22, 30]], rust_node_ranges = [{ target = 0, start = 24, end = 32 }] },
-  { semantic = "THE FIX: icon = c.b[1717] / c.b[1721] — sprite-156 total-width / frame-width RATIO (idiv), not a single raw index", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 52 }] },
+  { semantic = "THE FIX: icon = c.b[1717] / c.b[1721] — sprite-156 total-width / frame-width RATIO (idiv), not a single raw index", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 52 }], literal_note = "Java's flat sprite_meta indices 1717/1721 are the Rust sm(g,156,col) helper's sprite*stride+col: 156*11+1 = 1717, 156*11+5 = 1721 (stride 11). Same words, decomposed; the idiv is realized as java_div." },
   { semantic = "icon_x = 5 + menu_layout_x (Rust i6, reading the hoisted f)", java_node_ranges = [[44, 49]], rust_node_ranges = [{ target = 0, start = 63, end = 67 }] },
   { semantic = "icon_dy = (height >> 1) - 1 (Rust i7 over i4)", java_node_ranges = [[50, 58]], rust_node_ranges = [{ target = 0, start = 68, end = 76 }] },
   { semantic = "indent = icon + 10 (Rust i8 = i5.wrapping_add(10))", java_node_ranges = [[59, 61], [63, 65]], rust_node_ranges = [{ target = 0, start = 77, end = 81 }] },
@@ -4861,7 +4862,7 @@ operation = [
   { semantic = "idle: draw_text_line(label, 0, 2, graphics)", java_node_ranges = [[159, 166]], rust_node_ranges = [{ target = 0, start = 208, end = 218 }] },
   { semantic = "the toggle-sprite clip guard: if (y > -height && y <= screen_height)", java_node_ranges = [[167, 177]], rust_node_ranges = [{ target = 0, start = 219, end = 233 }] },
   { semantic = "toggle: setClip(menu_layout_x, menu_layout_y, menu_layout_w, menu_layout_h) (Rust hoists menu_layout_y/h into a_/f34f)", java_node_ranges = [[178, 186]], rust_node_ranges = [{ target = 0, start = 234, end = 255 }] },
-  { semantic = "toggle: draw_sprite_frame(icon_x, y + icon_dy, 156, menu_context_flags[index], graphics) (Rust resolves the frame via a checked get().unwrap_or(0))", java_node_ranges = [[187, 199]], rust_node_ranges = [{ target = 0, start = 256, end = 292 }] },
+  { semantic = "toggle: draw_sprite_frame(icon_x, y + icon_dy, 156, menu_context_flags[index], graphics) (Rust resolves the frame via a checked get().unwrap_or(0))", java_node_ranges = [[187, 199]], rust_node_ranges = [{ target = 0, start = 256, end = 292 }], literal_note = "The Rust-only 0 is the get().unwrap_or(0) default of the checked menu_context_flags frame read (the representation the op semantic already records); Java's direct array read carries no such literal." },
   { semantic = "return height (Rust: the trailing i4 tail expression)", java_node_ranges = [[200, 201]], rust_node_ranges = [{ target = 0, start = 293, end = 294 }] },
 ]
 adaptation = [
@@ -4883,14 +4884,15 @@ java_ast_sha256 = "a300e24a9b1e89f8f2f2af2ffbe44addcc4ef0a99aebcf9d2e178ca079a34
 classification = "adapted"
 reason = "The type-109 boxed icon+label row painter (the quest-list rows; batch 6), RE-CROSSWALKED FINE-GRAINED (G-39): its neighbor paint_radio_row carried a raw-index-vs-ratio bug under a single blanket operation, and this method has the identical shape — the Rust computed sprite_meta[1650*11+1655] / sprite_meta[1651*11+1656] where the bytecode is the RATIOS sprite_meta[1650]/[1655] and sprite_meta[1651]/[1656] (both `idiv`). Fixed and now paired node-for-node: the font-1 row height + 5; the panel clip; icon = c.b[1650]/c.b[1655]; text_dy from (line+5 - c.b[1651]/c.b[1656]); setFont(fonts[1]); the selected branch (palette-10 fill, outline, sprite-150 icon, region-1 scroll text 409, auto-scroll) vs the visible idle branch (palette-9 fill, outline, sprite-150 icon, region 0, 281); return height."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 285
 rust_node_counts = [388]
 operation = [
   { semantic = "byte line = (byte)((font_metrics[1] >> 16) & 255); int height = line + 5", java_node_ranges = [[0, 21]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
   { semantic = "the present guard: graphics != null && label != null (Rust: if let (Some(gfx), Some(str)) = (gfx, s))", java_node_ranges = [[22, 30]], rust_node_ranges = [{ target = 0, start = 24, end = 32 }] },
   { semantic = "the panel clip: setClip(menu_layout_x, menu_layout_y + 1, menu_layout_w, menu_layout_h - 2) (Rust hoists menu_layout_x/w/y/h into f/n/a_/f34f)", java_node_ranges = [[31, 43]], rust_node_ranges = [{ target = 0, start = 33, end = 68 }] },
-  { semantic = "THE FIX: icon = c.b[1650] / c.b[1655] — sprite-150 total-width / frame-width RATIO (idiv), not a single raw index", java_node_ranges = [[44, 55]], rust_node_ranges = [{ target = 0, start = 69, end = 87 }] },
-  { semantic = "THE FIX: text_dy = (((line + 5) - c.b[1651] / c.b[1656]) >> 1) + 1 — the inner sprite-150 height RATIO (idiv)", java_node_ranges = [[56, 78]], rust_node_ranges = [{ target = 0, start = 88, end = 117 }] },
+  { semantic = "THE FIX: icon = c.b[1650] / c.b[1655] — sprite-150 total-width / frame-width RATIO (idiv), not a single raw index", java_node_ranges = [[44, 55]], rust_node_ranges = [{ target = 0, start = 69, end = 87 }], literal_note = "Java's flat sprite_meta indices 1650/1655 are the Rust sm(g,150,col) helper's sprite*stride+col: 150*11+0 = 1650, 150*11+5 = 1655 (stride 11). Same words, decomposed; the idiv is realized as java_div." },
+  { semantic = "THE FIX: text_dy = (((line + 5) - c.b[1651] / c.b[1656]) >> 1) + 1 — the inner sprite-150 height RATIO (idiv)", java_node_ranges = [[56, 78]], rust_node_ranges = [{ target = 0, start = 88, end = 117 }], literal_note = "Java's flat sprite_meta indices 1651/1656 are the Rust sm(g,150,col): 150*11+1 = 1651, 150*11+6 = 1656 (stride 11); the line+5, >>1, and +1 constants match on both sides. The idiv is realized as java_div, the >>1 as an audited shift." },
   { semantic = "graphics.setFont(fonts[1]) (Rust: if let Some(Some(font)) = fonts.get(1) { set_font })", java_node_ranges = [[79, 86]], rust_node_ranges = [{ target = 0, start = 118, end = 134 }] },
   { semantic = "the selected-branch guard: if (selected) / if z2", java_node_ranges = [[87, 89]], rust_node_ranges = [{ target = 0, start = 135, end = 137 }] },
   { semantic = "selected: setColor(color_palette[10])", java_node_ranges = [[90, 98]], rust_node_ranges = [{ target = 0, start = 138, end = 147 }] },
