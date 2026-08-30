@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 244
+crosswalk_migrated_body_count = 245
 
 [policy]
 blanket_max_span = 48
@@ -5350,12 +5350,15 @@ java_ast_sha256 = "8eb09a2e78f1a5fbb3a7c65870010be2193b1a90533751fdfe885666340d1
 classification = "adapted"
 reason = "The a class initializer, crosswalked against the bytecode (43 stores) - and the batch-6 recovery of its content: the geometry sentinels (dim0/dim1 = -1, the 16x16 cell size, level_origin 0, rebuild_tiles true, door_facing -1), the explicit table nulls, the tally zeroes (Java defaults), the ~20 shared scratch vectors (the eight named earlier plus the twelve newly declared - Rust holds them as call-scoped locals, D6), the six-class model page cache, and the four recovered data literals: model_page_counts (the arena sizing), autotile_variants/autotile_neighbor_map/autotile_corner_map (the terrain autotiler). The Rust owner fn:class_init_a carries the sentinel stores; the scratch allocations and the autotile/model tables are java-side one-sided - the D6 local collapse and the D28 render/model-cache collapse respectively (the autotile grid f74e and the composed-model page arena are unmodeled; the recovered literals wait in the canonical for their consumers)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 353
 rust_node_counts = [49]
 operation = [
-  { semantic = "the geometry sentinels + nulls (the Rust stores)", java_node_ranges = [[0, 8]], rust_node_ranges = [{ target = 0, start = 0, end = 48 }] },
+  { semantic = "the World geometry sentinels bound through `let w = &mut g.world`: dim0/dim1/door_facing = -1, level_origin = 0, tile_w/tile_h = 16, rebuild_tiles = true", java_nodes = [0, 1, 2, 3, 4, 6, 7], rust_node_ranges = [{ target = 0, start = 0, end = 37 }, { target = 0, start = 43, end = 48 }] },
 ]
 adaptation = [
+  { side = "java", java_nodes = [5, 8], reason = "the two explicit table nulls in the <clinit> — the tile/model tables the Rust holds as call-scoped locals / None-defaults (D6/D28); no Rust store node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 38, end = 42 }], reason = "departed_level = 0 — the a.d:I door-mask fallback slot; javac omits the store as an int default, so the Rust's explicit 0 has no Java <clinit> node." },
   { side = "java", java_node_ranges = [[9, 352]], reason = "the twelve scratch-vector allocations (D6: Rust call-scoped locals), the model page cache, and the four recovered data literals (model_page_counts, autotile_variants, autotile_neighbor_map, autotile_corner_map) - the D28 render/model-cache collapse; no Rust nodes until the autotiler/model arena are modeled." },
 ]
 rust = [
