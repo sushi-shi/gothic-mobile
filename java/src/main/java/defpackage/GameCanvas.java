@@ -2321,9 +2321,120 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
     }
 
-    /** {@code c.b:([IZ)V} — {@code register_in_occupancy_grid}. */
-    public static void register_in_occupancy_grid(int[] entity, boolean flag) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.b:([IZ)V");
+    /**
+     * {@code c.b:([IZ)V} — {@code register_in_occupancy_grid}: stamp an entity's
+     * tile occupancy/collision bits into the {@code c.S} ({@code tile_render})
+     * render/collision grid. Faithful early return when {@code c.S} is
+     * unallocated ({@code S == null}). Three flag-selected footprints, checked in
+     * the bytecode order: bit {@code 0x10} sprites stamp a 2x2 cell around the
+     * combat-tile anchor; bit {@code 0x20} movable actors stamp their
+     * def-bbox-scaled ({@code >> 11}) cell; bit {@code 0x1000} blockers stamp the
+     * projected bbox from the {@code entity_point} scratch with the stronger
+     * {@code 0x8000} block value. The {@code 0x10}/{@code 0x20} writes skip cells
+     * already fully blocked ({@code (col2 & 0xC000) == 0x8000}); the
+     * {@code 0x1000} write does not. {@code flag} or the row's {@code 0x8000}
+     * flag pick the passable-vs-blocking value. Each occupied cell's col-2 slot
+     * is {@code S[row*tgw*2*3 + col*3 + 2]} (the occupancy index). {@code a.F} =
+     * {@code World.tile_grid_height}; {@code a.r} = {@code World.tile_grid_width};
+     * {@code b:([I)I} = {@code entity_combat_tile}; {@code a:([I)[I} =
+     * {@code entity_descriptor}; {@code a.c:([I[I)V} = {@code World.entity_point}
+     * into {@code World.scratch_q}. The {@code iArr[3] = i6} write-backs (0x10 and
+     * 0x1000 branches) are no-ops ({@code i6} already equals {@code iArr[3]}); the
+     * 0x20 branch omits even that.
+     */
+    public static void register_in_occupancy_grid(int[] iArr, boolean flag) {
+        if (tile_render == null) {
+            return;
+        }
+        int i2 = 0;
+        int i3 = 0;
+        int i4 = 0;
+        int i5 = 0;
+        int i6 = iArr[3];
+        if ((i6 & 16) != 0) {
+            int i7 = entity_combat_tile(iArr);
+            i2 = (short) (i7 & 65535);
+            i4 = (short) ((i7 & -65536) >> 16);
+            i3 = i2 + 1;
+            i5 = i4 + 1;
+            int i8 = 16384;
+            if (flag) {
+                i8 = 0;
+            }
+            for (int i9 = i4; i9 <= i5; i9++) {
+                for (int i10 = i2; i10 <= i3; i10++) {
+                    if (i9 >= 0
+                            && i10 >= 0
+                            && i9 <= World.tile_grid_height * 2
+                            && i10 < World.tile_grid_width * 2) {
+                        if ((tile_render[i9 * World.tile_grid_width * 2 * 3 + i10 * 3 + 2] & 49152)
+                                != 32768) {
+                            tile_render[i9 * World.tile_grid_width * 2 * 3 + i10 * 3 + 2] &= -49153;
+                            tile_render[i9 * World.tile_grid_width * 2 * 3 + i10 * 3 + 2] |=
+                                    i8 & 49152;
+                        }
+                    }
+                }
+            }
+            iArr[3] = i6;
+            return;
+        }
+        if ((i6 & 32) != 0) {
+            int[] iArr2 = entity_descriptor(iArr);
+            int i8 = entity_combat_tile(iArr);
+            i2 = (short) (i8 & 65535);
+            i4 = (short) ((i8 & -65536) >> 16);
+            i3 = i2 + ((short) (iArr2[3] & 65535) - (short) (iArr2[2] & 65535) >> 11);
+            i5 =
+                    i4
+                            + ((short) ((iArr2[3] & -65536) >> 16)
+                                            - (short) ((iArr2[2] & -65536) >> 16)
+                                    >> 11);
+            int i9 = 16384;
+            if (flag || (i6 & 32768) != 0) {
+                i9 = 0;
+            }
+            for (int i10 = i4; i10 <= i5; i10++) {
+                for (int i11 = i2; i11 <= i3; i11++) {
+                    if (i10 >= 0
+                            && i11 >= 0
+                            && i10 <= World.tile_grid_height * 2
+                            && i11 < World.tile_grid_width * 2) {
+                        if ((tile_render[i10 * World.tile_grid_width * 2 * 3 + i11 * 3 + 2] & 49152)
+                                != 32768) {
+                            tile_render[i10 * World.tile_grid_width * 2 * 3 + i11 * 3 + 2] &= -49153;
+                            tile_render[i10 * World.tile_grid_width * 2 * 3 + i11 * 3 + 2] |=
+                                    i9 & 49152;
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if ((i6 & 4096) != 0) {
+            int[] iArr2 = entity_descriptor(iArr);
+            World.entity_point(iArr, World.scratch_q);
+            i2 = World.scratch_q[0] + (short) (iArr2[2] & 65535) >> 11;
+            i4 = World.scratch_q[1] + (short) ((iArr2[2] & -65536) >> 16) >> 11;
+            i3 = World.scratch_q[0] + (short) (iArr2[3] & 65535) >> 11;
+            i5 = World.scratch_q[1] + (short) ((iArr2[3] & -65536) >> 16) >> 11;
+            int i8 = 32768;
+            if (flag || (i6 & 32768) != 0) {
+                i8 = 16384;
+            }
+            for (int i9 = i4; i9 <= i5; i9++) {
+                for (int i10 = i2; i10 <= i3; i10++) {
+                    if (i9 >= 0
+                            && i10 >= 0
+                            && i9 <= World.tile_grid_height * 2
+                            && i10 < World.tile_grid_width * 2) {
+                        tile_render[i9 * World.tile_grid_width * 2 * 3 + i10 * 3 + 2] &= -49153;
+                        tile_render[i9 * World.tile_grid_width * 2 * 3 + i10 * 3 + 2] |= i8 & 49152;
+                    }
+                }
+            }
+            iArr[3] = i6;
+        }
     }
 
     /**
