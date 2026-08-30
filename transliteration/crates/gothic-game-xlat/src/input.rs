@@ -439,8 +439,10 @@ fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
     }
     // a(109): a submenu shortcut when a HUD flag is set (v & 1|2); v == 0 on the
     // main menu, so the &&-guard short-circuits false (m27g is set_menu_state).
+    // Bytecode c.Y@1178: getstatic HG.a:S (current_menu_id); bipush 21; if_icmpne
+    // — the container/shop screen (menu 21) toggles to the inventory (menu 19).
     if is_action(g, 109) && ((g.shell.menu_flags & 2) != 0 || (g.shell.menu_flags & 1) != 0) {
-        if g.shell.current_menu_id == 19 {
+        if g.shell.current_menu_id == 21 {
             crate::shell_menu::set_menu_state(g, 19);
         } else if (g.shell.menu_flags & 1) != 0 {
             crate::shell_menu::set_menu_state(g, 21);
@@ -1548,6 +1550,46 @@ mod tests {
         assert_eq!(g.canvas.key_down_state[4], 10);
         assert_eq!(g.canvas.action_state[fire_row as usize], 0);
         assert!(!is_action(&g, 65));
+    }
+
+    #[test]
+    fn menu_109_shortcut_on_container_toggles_to_inventory_g120() {
+        // G-120: c.Y@1178 is `getstatic HG.a:S (current_menu_id); bipush 21;
+        // if_icmpne` then `bipush 19; invokestatic HG.g (set_menu_state)`. The
+        // a(109) shortcut on the CONTAINER/SHOP screen (menu 21) toggles to the
+        // inventory (menu 19). The port had tested `current_menu_id == 19`, so it
+        // wrongly took the `else if (menu_flags & 1)` arm and re-opened menu 21.
+        //
+        // set_menu_state assigns current_menu_id BEFORE (re)building the row model,
+        // so the target id is observable even though the rebuild needs real content
+        // (build_menu_strings panics on a bare Game); catch that and read the id.
+        let target = |menu: i16| -> i16 {
+            let mut g = fresh();
+            g.shell.menu_selected_index = -1; // skip the directional-nav preamble
+            let row109 = action_row_index(&g, 109) as usize;
+            g.canvas.action_state[row109] = 5; // arm a(109) as a fresh edge
+            g.shell.current_menu_id = menu;
+            g.shell.menu_flags = 1; // a HUD flag set (the &&-guard passes)
+            let prev = std::panic::take_hook();
+            std::panic::set_hook(Box::new(|_| {})); // silence the rebuild panic
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                menu_input_arm(&mut g, &gothic_jvm::VirtualClock::new(0));
+            }));
+            std::panic::set_hook(prev);
+            g.shell.current_menu_id
+        };
+        // On the container/shop screen (21): the fixed guard toggles to inventory 19.
+        assert_eq!(
+            target(21),
+            19,
+            "a(109) on the container screen (21) must set_menu_state(19)"
+        );
+        // Control — any other screen with (menu_flags & 1) takes the else arm to 21.
+        assert_eq!(
+            target(23),
+            21,
+            "a(109) off the container screen takes the else arm to set_menu_state(21)"
+        );
     }
 
     /// Drive a device key through the edge machine into an armed action, then run
