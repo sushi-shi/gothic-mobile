@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 227
+crosswalk_migrated_body_count = 228
 
 [policy]
 blanket_max_span = 48
@@ -3371,8 +3371,73 @@ reason = "The outer collision mover, crosswalked against the bytecode (the G-19 
 semantic_status = "crosswalked"
 java_node_count = 792
 rust_node_counts = [1054, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the whole outer mover: guards, unlink, the single-axis sweep with edge-slide and neighbour steering, the redirect pair, the map clamp, the per-axis moves, the packed-tile refresh, relink, and the blocker/wall/clear verdict (the 0xFFFF0000 scan-chain mask bound)", java_node_ranges = [[0, 791]], rust_node_ranges = [{ target = 0, start = 0, end = 1053 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "enter the mover; an immobile entity (col3 bit 8 clear) returns -2", java_node_ranges = [[0, 0], [4, 16]], rust_node_ranges = [{ target = 0, start = 0, end = 18 }] },
+  { semantic = "old_x = entity col 4", java_node_ranges = [[17, 22]], rust_node_ranges = [{ target = 0, start = 19, end = 28 }] },
+  { semantic = "old_y = entity col 5", java_node_ranges = [[23, 28]], rust_node_ranges = [{ target = 0, start = 29, end = 38 }] },
+  { semantic = "a no-op move (same tile) returns -2", java_node_ranges = [[29, 40]], rust_node_ranges = [{ target = 0, start = 39, end = 54 }] },
+  { semantic = "wall flag = false (Rust z2)", java_node_ranges = [[41, 44]], rust_node_ranges = [{ target = 0, start = 55, end = 56 }] },
+  { semantic = "blocker = -1 (Rust i7)", java_node_ranges = [[45, 48]], rust_node_ranges = [{ target = 0, start = 57, end = 59 }] },
+  { semantic = "unlink the entity from the spatial grid", java_node_ranges = [[49, 52]], rust_node_ranges = [{ target = 0, start = 60, end = 66 }] },
+  { semantic = "move_x = false (Rust z3)", java_node_ranges = [[53, 56]], rust_node_ranges = [{ target = 0, start = 67, end = 68 }] },
+  { semantic = "move_y = false (Rust z4)", java_node_ranges = [[57, 60]], rust_node_ranges = [{ target = 0, start = 69, end = 70 }] },
+  { semantic = "branch on diagonal vs single-axis (De Morgan: Java `old_x!=x && old_y!=y` <-> Rust `i5==i2 || i6==i3`, with the two arms swapped)", java_node_ranges = [[61, 70]], rust_node_ranges = [{ target = 0, start = 71, end = 82 }] },
+  { semantic = "diagonal move: set both axis flags (Java then-arm; Rust else-arm)", java_node_ranges = [[71, 78]], rust_node_ranges = [{ target = 0, start = 845, end = 854 }] },
+  { semantic = "single-axis setup: result=1, slide_pos=true, redirect=false", java_node_ranges = [[79, 79], [83, 94]], rust_node_ranges = [{ target = 0, start = 83, end = 89 }], literal_note = "Rust tracks Java's `int result` as the bool z5 (result != 0): `result = 1` becomes `z5 = true`, so the int literal 1 has no Rust node; slide_pos/redirect map to z6/z7." },
+  { semantic = "declare the edge-slide verdict (Java `int slide` / Rust `let ia`)", java_node_ranges = [[80, 82]], rust_node_ranges = [{ target = 0, start = 228, end = 228 }] },
+  { semantic = "build the sweep box via entity_bbox into scratch_s (R4: scratch_s is a field; entity_bbox returns [i32;4])", java_node_ranges = [[95, 99]], rust_node_ranges = [{ target = 0, start = 90, end = 108 }] },
+  { semantic = "scan the box for overlapping neighbours (walk = scan_entities)", java_node_ranges = [[100, 106]], rust_node_ranges = [{ target = 0, start = 109, end = 124 }] },
+  { semantic = "pre-flag each overlapping neighbour 0x200000 via the scan chain", java_node_ranges = [[107, 129]], rust_node_ranges = [{ target = 0, start = 125, end = 149 }], literal_note = "Rust's compound `entity_row_mut(..)[3] |= 2097152` names the index 3 once where Java's `flagged[3] = flagged[3] | 0x200000` names it twice." },
+  { semantic = "advance walk to the next chain link ((entities[walk][1] & 0xFFFF0000) >> 16, realized as `& MASK_HI >> 16` with `as i16 as i32` for the (short) cast)", java_node_ranges = [[130, 145]], rust_node_ranges = [{ target = 0, start = 150, end = 183 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "sweep centre X = (scratch_s[0] + scratch_s[2]) >> 1 (signed shift, not /2)", java_node_ranges = [[146, 159]], rust_node_ranges = [{ target = 0, start = 184, end = 205 }] },
+  { semantic = "sweep centre Y = (scratch_s[1] + scratch_s[3]) >> 1 (signed shift, not /2)", java_node_ranges = [[160, 173]], rust_node_ranges = [{ target = 0, start = 206, end = 227 }] },
+  { semantic = "if the X axis moves (x != old_x)", java_node_ranges = [[174, 178]], rust_node_ranges = [{ target = 0, start = 229, end = 234 }] },
+  { semantic = "if moving in the negative X direction (x < old_x)", java_node_ranges = [[179, 185]], rust_node_ranges = [{ target = 0, start = 235, end = 242 }] },
+  { semantic = "grow the box's left edge by (x - old_x)", java_node_ranges = [[186, 198]], rust_node_ranges = [{ target = 0, start = 243, end = 261 }] },
+  { semantic = "probe the left edge: slide = edge_slide(scratch_s, true, false)", java_node_ranges = [[199, 206]], rust_node_ranges = [{ target = 0, start = 262, end = 276 }] },
+  { semantic = "else grow the box's right edge by (x - old_x)", java_node_ranges = [[207, 220]], rust_node_ranges = [{ target = 0, start = 277, end = 297 }] },
+  { semantic = "probe the right edge: slide = edge_slide(scratch_s, true, true)", java_node_ranges = [[221, 228]], rust_node_ranges = [{ target = 0, start = 298, end = 312 }] },
+  { semantic = "mark move_x (Rust z3 = true)", java_node_ranges = [[229, 232]], rust_node_ranges = [{ target = 0, start = 313, end = 316 }] },
+  { semantic = "else the Y axis moves: if moving in the negative Y direction (y < old_y)", java_node_ranges = [[233, 239]], rust_node_ranges = [{ target = 0, start = 317, end = 325 }] },
+  { semantic = "grow the box's top edge by (y - old_y)", java_node_ranges = [[240, 252]], rust_node_ranges = [{ target = 0, start = 326, end = 344 }] },
+  { semantic = "probe the top edge: slide = edge_slide(scratch_s, false, false)", java_node_ranges = [[253, 260]], rust_node_ranges = [{ target = 0, start = 345, end = 359 }] },
+  { semantic = "else grow the box's bottom edge by (y - old_y)", java_node_ranges = [[261, 274]], rust_node_ranges = [{ target = 0, start = 360, end = 380 }] },
+  { semantic = "probe the bottom edge: slide = edge_slide(scratch_s, false, true)", java_node_ranges = [[275, 282]], rust_node_ranges = [{ target = 0, start = 381, end = 395 }] },
+  { semantic = "mark move_y (Rust z4 = true)", java_node_ranges = [[283, 286]], rust_node_ranges = [{ target = 0, start = 396, end = 399 }] },
+  { semantic = "dispatch the edge-slide verdict (0/1/2/default) into the redirect flags", java_node_ranges = [[287, 331]], rust_node_ranges = [{ target = 0, start = 400, end = 438 }], literal_note = "the switch/match arms carry the same 0/1/2 discriminants; Java's `result = 0` becomes Rust `z5 = false` (result != 0), so those int literals have no Rust node, and slide_pos/redirect map to z6/z7." },
+  { semantic = "re-scan the grown box for neighbours", java_node_ranges = [[332, 338]], rust_node_ranges = [{ target = 0, start = 439, end = 457 }] },
+  { semantic = "if any neighbour overlaps the grown box", java_node_ranges = [[339, 343]], rust_node_ranges = [{ target = 0, start = 458, end = 464 }] },
+  { semantic = "walk the grown box's neighbour chain", java_node_ranges = [[344, 350]], rust_node_ranges = [{ target = 0, start = 465, end = 471 }] },
+  { semantic = "a pre-flagged neighbour (row3 & 0x200000): unflag-and-skip", java_node_ranges = [[351, 362]], rust_node_ranges = [{ target = 0, start = 472, end = 500 }] },
+  { semantic = "clear the 0x200000 flag (& 0xFFDFFFFF) and advance to the next link", java_node_ranges = [[363, 397]], rust_node_ranges = [{ target = 0, start = 501, end = 535 }], literal_note = "Rust's compound `[3] &= -2097153` names index 3 once where Java names it twice; the high-word mask 0xFFFF0000 (-65536) is the MASK_HI associated const; the signed >>16 next-link shift is realized as Rust `>>` and `as i16 as i32` reproduces the `(short)` narrowing." },
+  { semantic = "a wall neighbour (row3 & 0x8000): skip and advance", java_node_ranges = [[398, 427]], rust_node_ranges = [{ target = 0, start = 536, end = 567 }], literal_note = "Rust reuses the hoisted `row3` (so no index-3 read node here); the high-word mask 0xFFFF0000 (-65536) is the MASK_HI associated const; the signed >>16 next-link shift is realized as Rust `>>` and `as i16 as i32` reproduces the `(short)` narrowing." },
+  { semantic = "the open-door guard (De Morgan: Java `door(0x1000) && open(col8>0)` skip <-> Rust `!door || !open` compare); the col-8 read stays behind the door short-circuit on both sides", java_node_ranges = [[428, 452]], rust_node_ranges = [{ target = 0, start = 568, end = 594 }], literal_note = "Rust reuses the hoisted `row3` for the 0x1000 test (no index-3 node), and the `<= 0` / `> 0` comparison is the De Morgan complement of the same predicate." },
+  { semantic = "open-door neighbour: skip and advance (Java if-body; Rust else-arm)", java_node_ranges = [[453, 470]], rust_node_ranges = [{ target = 0, start = 696, end = 720 }], literal_note = "the high-word mask 0xFFFF0000 (-65536) is the MASK_HI associated const; the signed >>16 next-link shift is realized as Rust `>>` and `as i16 as i32` reproduces the `(short)` narrowing." },
+  { semantic = "a blocking neighbour forces a redirect (redirect = true / z7)", java_node_ranges = [[471, 474]], rust_node_ranges = [{ target = 0, start = 595, end = 599 }] },
+  { semantic = "take the neighbour's centre via bbox_center into scratch_d (R4: scratch_f63d field)", java_node_ranges = [[475, 481]], rust_node_ranges = [{ target = 0, start = 600, end = 618 }] },
+  { semantic = "X-axis steer: neighbour past centre -> result=0 (z5=false), else slide back (slide_pos=false / z6)", java_node_ranges = [[482, 504]], rust_node_ranges = [{ target = 0, start = 619, end = 647 }], literal_note = "Java `result = 0` becomes Rust `z5 = false` (result != 0), so the int literal 0 has no Rust node." },
+  { semantic = "Y-axis steer: neighbour past centre -> result=0 (z5=false), else slide back (slide_pos=false / z6)", java_node_ranges = [[505, 523]], rust_node_ranges = [{ target = 0, start = 648, end = 672 }], literal_note = "Java `result = 0` becomes Rust `z5 = false` (result != 0), so the int literal 0 has no Rust node." },
+  { semantic = "advance to the next chain link", java_node_ranges = [[524, 539]], rust_node_ranges = [{ target = 0, start = 673, end = 695 }], literal_note = "the high-word mask 0xFFFF0000 (-65536) is the MASK_HI associated const; the signed >>16 next-link shift is realized as Rust `>>` and `as i16 as i32` reproduces the `(short)` narrowing." },
+  { semantic = "apply the redirect(s) (if redirect / if z7)", java_node_ranges = [[540, 543]], rust_node_ranges = [{ target = 0, start = 721, end = 724 }] },
+  { semantic = "if the result axis is still blocked (result != 0 / z5)", java_node_ranges = [[544, 549]], rust_node_ranges = [{ target = 0, start = 725, end = 728 }], literal_note = "Java's `result != 0` test is the Rust bool z5, so the int literal 0 has no Rust node." },
+  { semantic = "redirect the moving axis, re-aiming the other by +|delta| (positive)", java_node_ranges = [[550, 574]], rust_node_ranges = [{ target = 0, start = 729, end = 757 }] },
+  { semantic = "the mirror redirect (positive) when the Y axis was moving", java_node_ranges = [[575, 596]], rust_node_ranges = [{ target = 0, start = 758, end = 784 }] },
+  { semantic = "if the slide should go negative (slide_pos / z6)", java_node_ranges = [[597, 600]], rust_node_ranges = [{ target = 0, start = 785, end = 788 }] },
+  { semantic = "redirect the moving axis, re-aiming the other by -|delta| (negative)", java_node_ranges = [[601, 625]], rust_node_ranges = [{ target = 0, start = 789, end = 817 }] },
+  { semantic = "the mirror redirect (negative) when the Y axis was moving", java_node_ranges = [[626, 647]], rust_node_ranges = [{ target = 0, start = 818, end = 844 }] },
+  { semantic = "out of the map (x/y < 0 or >= dim * 4096): relink and return -1", java_node_ranges = [[648, 675]], rust_node_ranges = [{ target = 0, start = 855, end = 895 }] },
+  { semantic = "per-axis X move (col 4): -1 is a wall, >=0 is a blocker", java_node_ranges = [[676, 709]], rust_node_ranges = [{ target = 0, start = 896, end = 935 }] },
+  { semantic = "per-axis Y move (col 5): -1 is a wall, >=0 is a blocker", java_node_ranges = [[710, 743]], rust_node_ranges = [{ target = 0, start = 936, end = 975 }] },
+  { semantic = "refresh packed col 0 lo half: (short)(entity[4] >> 12) & 0xFFFF", java_node_ranges = [[750, 759]], rust_node_ranges = [{ target = 0, start = 976, end = 992 }], shape_note = "the signed >>12 tile shift is realized as Rust `>>`; the (short) narrowing is `as i16` and the & 0xFFFF mask lives inside pack_lo_hi." },
+  { semantic = "refresh packed col 0 hi half: (short)(entity[5] >> 12) << 16 & 0xFFFF0000", java_node_ranges = [[760, 771]], rust_node_ranges = [{ target = 0, start = 993, end = 1009 }], shape_note = "the signed >>12 tile shift is realized as Rust `>>`; the LEFT_SHIFT (<<16), the & 0xFFFF0000 mask, and the (short) narrowing live inside pack_lo_hi." },
+  { semantic = "store entity col 0 = lo | hi (pack_lo_hi)", java_node_ranges = [[744, 749]], rust_node_ranges = [{ target = 0, start = 1010, end = 1026 }] },
+  { semantic = "relink the entity into the spatial grid", java_node_ranges = [[772, 775]], rust_node_ranges = [{ target = 0, start = 1027, end = 1033 }] },
+  { semantic = "a blocker index (!= -1) is returned", java_node_ranges = [[776, 783]], rust_node_ranges = [{ target = 0, start = 1034, end = 1043 }] },
+  { semantic = "else a wall returns -1, a clear move returns -2", java_node_ranges = [[784, 791]], rust_node_ranges = [{ target = 0, start = 1044, end = 1053 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1, 3]], reason = "the `int result` declaration: Java's single reused local is split in Rust into the bool z5 (its `result != 0` uses) and the fresh locals ia4/ia5 (its axis_move results), so the declaration has no Rust node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:move_entity", ast_sha256 = "961ee91f0f441d59c71db2cf10862d52472b870341ab1c2ac5ed9e643966ab5e" },
