@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 332
+crosswalk_migrated_body_count = 333
 
 [policy]
 blanket_max_span = 48
@@ -791,9 +791,19 @@ java_ast_sha256 = "82a0f91ab4a639224963b3d905f4d3769818642f0fababc0485004edefd34
 classification = "adapted"
 reason = "Reviewed the null-code fallback (inert in the model: the code starts as the empty string — documented), the exact path composition, the null-stream/negative-size/short-read -1 paths (each nulling the decode buffer; the short-read one publishing new String[0]), the little-endian size minus 2, the count from body[1..2], and — finding G-8 — the PUBLISH-BEFORE-DECODE ordering: the bytecode aastores language_strings[table] = new String[count] before the loop and fills it in place, so a mid-loop decode throw leaves the decoded prefix for the outer catch (returns 0, buffer nulled). The Rust now publishes incrementally to the same owner; regression test a_malformed_lng_keeps_the_partially_decoded_table proven red on the pre-fix code."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 257
 rust_node_counts = [23, 232]
-operation = [{ semantic = "open the .lng, read size/body/count, publish the table then decode every string in place, nulling the buffer on every exit", java_node_ranges = [[0, 256]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }, { target = 1, start = 0, end = 231 }] }]
+operation = [
+  { semantic = "the null-code fallback and the .lng path composition, then open via getResourceAsStream", java_node_ranges = [[0, 41]], rust_node_ranges = [{ target = 1, start = 0, end = 25 }] },
+  { semantic = "a null stream closes and yields the -1 result code", java_node_ranges = [[42, 64]], rust_node_ranges = [{ target = 1, start = 26, end = 31 }] },
+  { semantic = "read the 4-byte header and assemble the little-endian size minus 2 (ishl realizes the << 8)", literal_note = "the Java `& 0xff` masks on the two signed byte reads are folded into the Rust u8b unsigned-byte accessor (a signed byte & 0xFF equals its unsigned value); the << 8 is ishl and the arithmetic is wrapping_sub; a read/index offset 0 differs in spelling", java_node_ranges = [[65, 100]], rust_node_ranges = [{ target = 1, start = 32, end = 68 }] },
+  { semantic = "a negative size closes and yields -1", java_node_ranges = [[101, 123]], rust_node_ranges = [{ target = 1, start = 69, end = 87 }] },
+  { semantic = "allocate the body buffer and read it; a short read publishes an empty table and yields -1", literal_note = "the short-read path publishes new String[0]; the Rust empty/checked-read publish realizes the size-0 structurally, so Java's index/length literal 0 has no matching Rust literal", java_node_ranges = [[124, 166]], rust_node_ranges = [{ target = 1, start = 88, end = 135 }] },
+  { semantic = "assemble the little-endian count (ishl) and publish language_strings[table] = new String[count] before decoding (G-8 publish-before-decode)", literal_note = "the Java `& 0xff` masks on the two signed byte reads are folded into the Rust u8b unsigned-byte accessor (a signed byte & 0xFF equals its unsigned value); the << 8 is ishl and the arithmetic is wrapping_sub; a read/index offset 0 differs in spelling", java_node_ranges = [[167, 197]], rust_node_ranges = [{ target = 1, start = 136, end = 182 }] },
+  { semantic = "decode every string in place via decode_lng_string, filling the published table", java_node_ranges = [[198, 219]], rust_node_ranges = [{ target = 1, start = 183, end = 228 }] },
+  { semantic = "close on success; the outer catch nulls the decode buffer and returns 0; the wrapper maps the inner Result to the returned int", literal_note = "the Rust success tail is Ok(0) and the wrapper maps a caught Err to 0; Java's return 0 is realized through that Result mapping", java_node_ranges = [[220, 256]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }, { target = 1, start = 229, end = 231 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_table", ast_sha256 = "167f782a9ab7c40942fc6cfbc1f6f1c2953f70700c9990be287f695d4a7f7b65" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_table_inner", ast_sha256 = "cc395b8feeea7f5ca5483672d623cfdffc888e00d4c795206b36a873209e7d26" },
