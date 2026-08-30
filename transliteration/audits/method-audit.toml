@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 417
+crosswalk_migrated_body_count = 418
 
 [policy]
 blanket_max_span = 48
@@ -6459,10 +6459,37 @@ java_ast_sha256 = "b201281f9d656912a7802df927187c7c02275ccf49b84022b1dd2431fdfb5
 classification = "adapted"
 reason = "The chest-door container sweep (a.b = jadx m47b; the second half of the container-compensation retirement), crosswalked against the bytecode: the shared once-only c.Q allocation, then for every exit row whose col-8 low byte is 4 or 8: the next slot into col-9 low, the head seeded -1, the door tile's spatial-grid chain swept for every item-category entity (col-3 flags 0x100/0x200/0x40/0x80/0x400/0x2000) - each hidden (0x10000), unlinked when placed, and prepended - and the collected count stamped into the slot high half. The Rust reads the chain next-pointer before mutating the row (the Java reads it from the aliased row after; the prepend rewrites col1 of the COLLECTED row only, so the value is identical)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 424
 rust_node_counts = [466, 3]
 operation = [
-  { semantic = "the alloc + the per-door slot assignment, chain sweep, collect, and count stamp (MASK_HI bound)", java_node_ranges = [[0, 423]], rust_node_ranges = [{ target = 0, start = 0, end = 465 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "the once-only door_stock alloc (container_contents = new int[tally_c]) + tally_c = 0 (restarts as the slot cursor)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 20 }] },
+  { semantic = "the FOR i over placement_exits + kind = (byte)(placement_exits[i][8] & 255)", java_node_ranges = [[19, 46]], rust_node_ranges = [{ target = 0, start = 21, end = 46 }] },
+  { semantic = "kind != 4 && kind != 8 -> continue (only doors)", java_node_ranges = [[47, 57]], rust_node_ranges = [{ target = 0, start = 47, end = 58 }] },
+  { semantic = "door[9] &= -65536 (clear the low short) -- the Rust inlines placement_exits[i][9] &= MASK_HI", java_node_ranges = [[58, 75]], rust_node_ranges = [{ target = 0, start = 59, end = 70 }, { target = 1, start = 0, end = 2 }], literal_note = "the Java int[] door = placement_exits[i]; door[9] = door[9] & -65536 reads the [9] index twice and spells -65536; the Rust compound placement_exits[i][9] &= MASK_HI names [9] once and the -65536 is the shared MASK_HI const (its literal claimed here once from the target-1 nodes)" },
+  { semantic = "door[9] |= (short)tally_c & 0xFFFF (write the slot cursor into the low short)", java_node_ranges = [[76, 97]], rust_node_ranges = [{ target = 0, start = 71, end = 91 }], literal_note = "the Java door[9] = door[9] | ... reads the [9] index twice; the Rust compound |= names it once" },
+  { semantic = "slot = (short)(placement_exits[i][9] & 0xFFFF) (the door's stock slot)", java_node_ranges = [[98, 111]], rust_node_ranges = [{ target = 0, start = 92, end = 110 }] },
+  { semantic = "container_contents[slot] &= -65536 (clear the low short)", java_node_ranges = [[112, 123]], rust_node_ranges = [{ target = 0, start = 111, end = 120 }], literal_note = "the -65536 mask is the shared MASK_HI const (claimed once above); the Java container_contents[slot] = container_contents[slot] & -65536 reads slot twice, the Rust compound &= once" },
+  { semantic = "container_contents[slot] |= (short)slot & 0xFFFF; ++tally_c", java_node_ranges = [[124, 138]], rust_node_ranges = [{ target = 0, start = 121, end = 140 }], literal_note = "the ++tally_c is the explicit Rust + 1 (one extra literal 1) and the Java compound |= reads slot twice vs the Rust once" },
+  { semantic = "walk = entity_spatial_grid[...][...] : the packed door word split into the hi/lo grid indices (the Rust binds tx=lo then ty=hi, a reorder of the Java [hi][lo] order; >> 16 and & MASK_HI)", java_node_ranges = [[145, 169]], rust_node_ranges = [{ target = 0, start = 141, end = 178 }], literal_note = "the -65536 hi-short mask is the shared MASK_HI const (claimed once above); the Rust binds the lo index (tx) before the hi index (ty), reordering the Java [hi][lo] index order" },
+  { semantic = "walk = entity_spatial_grid[tx][ty] (the grid lookup itself, i3)", java_node_ranges = [[139, 144]], rust_node_ranges = [{ target = 0, start = 179, end = 193 }] },
+  { semantic = "count = 0; the WHILE (walk != -1) header; next = (short)(entities[walk][1] & 0xFFFF)", java_node_ranges = [[170, 192]], rust_node_ranges = [{ target = 0, start = 194, end = 231 }] },
+  { semantic = "the door-flag OR guard, first arm: (entities[walk][3] & 0x100)!=0 || &0x200 || &0x40", java_node_ranges = [[193, 229]], rust_node_ranges = [{ target = 0, start = 232, end = 277 }], literal_note = "the Rust binds flags = entities[walk] and reads flags[3] for each flag test; the count of the [3] index differs from the Java entities[walk][3] repeated reads" },
+  { semantic = "the door-flag OR guard, second arm: &0x80 || &0x400 || &0x2000", java_node_ranges = [[230, 259]], rust_node_ranges = [{ target = 0, start = 278, end = 296 }], literal_note = "the Rust reads the bound flags[3]; the [3] index count differs from the Java entities[walk][3] repeated reads" },
+  { semantic = "taken = entities[walk]; taken[3] |= 0x10000 (65536)", java_node_ranges = [[260, 277]], rust_node_ranges = [{ target = 0, start = 297, end = 318 }], literal_note = "the Java taken[3] = taken[3] | 0x10000 reads [3] twice; the Rust compound |= once" },
+  { semantic = "(entities[walk][3] & 2) != 0 -> unlink_entity(entities[walk])", java_node_ranges = [[278, 296]], rust_node_ranges = [{ target = 0, start = 319, end = 340 }] },
+  { semantic = "at = (short)(placement_exits[i][9] & 0xFFFF)", java_node_ranges = [[297, 310]], rust_node_ranges = [{ target = 0, start = 341, end = 359 }] },
+  { semantic = "head = (short)(container_contents[at] & 0xFFFF)", java_node_ranges = [[311, 322]], rust_node_ranges = [{ target = 0, start = 360, end = 376 }] },
+  { semantic = "linked = entities[walk]; linked[1] &= -65536 (clear the low short of the walk link)", java_node_ranges = [[323, 339]], rust_node_ranges = [{ target = 0, start = 377, end = 391 }], literal_note = "the -65536 mask is the shared MASK_HI const (claimed above); the Java linked[1] = linked[1] & -65536 reads [1] twice, the Rust r[1] &= MASK_HI once" },
+  { semantic = "linked2[1] |= head & 0xFFFF (chain the old head into the walk link)", java_node_ranges = [[348, 358]], rust_node_ranges = [{ target = 0, start = 392, end = 400 }], literal_note = "the Java linked2[1] = linked2[1] | ... reads [1] twice; the Rust compound r[1] |= once" },
+  { semantic = "container_contents[at] &= -65536 (clear the head slot's low short)", java_node_ranges = [[359, 370]], rust_node_ranges = [{ target = 0, start = 401, end = 410 }], literal_note = "the -65536 mask is the shared MASK_HI const (claimed above); the Java reads [at] twice, the Rust compound &= once" },
+  { semantic = "container_contents[at] |= (short)walk & 0xFFFF (write walk as the new head)", java_node_ranges = [[371, 386]], rust_node_ranges = [{ target = 0, start = 411, end = 427 }] },
+  { semantic = "++count; walk = next (advance the chain)", java_node_ranges = [[387, 393]], rust_node_ranges = [{ target = 0, start = 428, end = 436 }], literal_note = "the ++count is the explicit Rust + 1 (one extra literal 1)" },
+  { semantic = "container_contents[slot] &= 0xFFFF (clear the high short before the count store)", java_node_ranges = [[394, 405]], rust_node_ranges = [{ target = 0, start = 437, end = 445 }] },
+  { semantic = "container_contents[slot] |= ((short)count << 16) & -65536 (write the door count into the high short)", java_node_ranges = [[406, 423]], rust_node_ranges = [{ target = 0, start = 446, end = 465 }], literal_note = "the -65536 hi mask is the shared MASK_HI const (claimed above); << 16 is realized via wrapping_shl and the Java reads [slot] twice vs the Rust once" },
+]
+adaptation = [
+  { side = "java", reason = "the redundant int[] linked2 = entities[walk] recompute: the Java rebinds the walk row for the |= store, while the Rust reuses the r local from the &= store above", java_node_ranges = [[340, 347]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_door_stock", ast_sha256 = "100394d7c3131155e312a67d716befec2f057f6c93cecd4c206033db815183fa" },
