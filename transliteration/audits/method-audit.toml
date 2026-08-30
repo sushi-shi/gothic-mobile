@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 225
+crosswalk_migrated_body_count = 226
 
 [policy]
 blanket_max_span = 48
@@ -3981,11 +3981,13 @@ reason = "The AI-link validity predicate, crosswalked against the bytecode: a pl
 semantic_status = "crosswalked"
 java_node_count = 89
 rust_node_counts = [96]
+crosswalk = "per-node"
 operation = [
   { semantic = "the method block", java_node_ranges = [[0, 0]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }] },
-  { semantic = "the player-target arm (not fleeing && player alive)", java_node_ranges = [[1, 33]], rust_node_ranges = [{ target = 0, start = 1, end = 41 }] },
-  { semantic = "the creature-target arm (the dead/hidden guard folded into the condition, De Morgan)", java_node_ranges = [[34, 86]], rust_node_ranges = [{ target = 0, start = 42, end = 94 }] },
-  { semantic = "the fall-through false", java_node_ranges = [[87, 88]], rust_node_ranges = [{ target = 0, start = 95, end = 95 }] },
+  { semantic = "player target (col3 & 0x10): holds while the AI holder is not fleeing (npc col13 & 0x80 clear) and the player HP low short is positive", java_node_ranges = [[1, 33]], rust_node_ranges = [{ target = 0, start = 1, end = 41 }] },
+  { semantic = "creature target (col3 & 0x20): enter only when not dead (col13 & 2) and not hidden (col3 & 0x10000) — Java's inner `if (col13&2 || col3&0x10000) return false` becomes Rust's `&& col13&2==0 && col3&0x10000==0` by De Morgan (pure restructure of pure reads; the col-13 read stays behind the col3&0x20 short-circuit)", java_node_ranges = [[34, 66]], rust_node_ranges = [{ target = 0, start = 42, end = 68 }], literal_note = "the folded arm pairs Java's outer col3&0x20 guard and the inner dead/hidden `return false` (BOOLEAN_LITERAL, uncounted) against Rust's three-way &&; the index/mask literals 3/32/13/2/0x10000/0 match on both sides." },
+  { semantic = "creature target holds when either combatant is not fleeing: (npc col13 & 0x80)==0 || (target col13 & 0x80)==0", java_node_ranges = [[67, 86]], rust_node_ranges = [{ target = 0, start = 69, end = 94 }] },
+  { semantic = "the fall-through false (non-player, non-creature)", java_node_ranges = [[87, 88]], rust_node_ranges = [{ target = 0, start = 95, end = 95 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:can_target", ast_sha256 = "deb587d7e6c884da305123e2f64c3a63aa083bc3809f8f695b95495b018757e3" },
