@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 210
+crosswalk_migrated_body_count = 212
 
 [policy]
 blanket_max_span = 48
@@ -6422,9 +6422,19 @@ java_ast_sha256 = "020e56111d5d68eff0f297adb3f25f6f1ca6d7999f0c61621d8ecaaedd501
 classification = "adapted"
 reason = "The kind-10 falling step (batch 7): the negative-height early return, the 2048 fall, and the zero-crossing directed kind-6 burst at the pre-fall point with the fall delta (wrapping subs)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 74
 rust_node_counts = [147]
-operation = [{ semantic = "the fall and the landing burst", java_node_ranges = [[0, 73]], rust_node_ranges = [{ target = 0, start = 0, end = 146 }] }]
+operation = [
+  { semantic = "negative-height early return (row[6] < 0; Java takes the row array, Rust re-reads table_o[i])", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "x = row[4] + (row[6] >> 1) (the pre-fall x, biased by half the height; arithmetic shift)", java_node_ranges = [[10, 22]], rust_node_ranges = [{ target = 0, start = 15, end = 36 }] },
+  { semantic = "y = row[5]", java_node_ranges = [[23, 28]], rust_node_ranges = [{ target = 0, start = 37, end = 46 }] },
+  { semantic = "z = row[6] (the current height)", java_node_ranges = [[29, 34]], rust_node_ranges = [{ target = 0, start = 47, end = 56 }] },
+  { semantic = "fall: row[6] = row[6] - 2048", java_node_ranges = [[35, 44]], rust_node_ranges = [{ target = 0, start = 57, end = 77 }] },
+  { semantic = "zero-crossing guard: the effect has landed (row[6] < 0)", java_node_ranges = [[45, 52]], rust_node_ranges = [{ target = 0, start = 78, end = 90 }] },
+  { semantic = "the fall delta (row[4]-x, row[5]-y, row[6]-z; Rust binds dx/dy/dz locals)", java_node_ranges = [[59, 73]], rust_node_ranges = [{ target = 0, start = 91, end = 129 }] },
+  { semantic = "fire the directed kind-6 burst at the pre-fall point (spawn_burst_effect(x, y, z, dx, dy, dz))", java_node_ranges = [[53, 58]], rust_node_ranges = [{ target = 0, start = 130, end = 146 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_falling_effect", ast_sha256 = "7956592bec36ab5f1edc3b20646b2c9ff6419e6e9c568d5d277af1800f3f3f77" },
 ]
@@ -6812,9 +6822,15 @@ java_ast_sha256 = "5e9ffcfb9bdb8a8e7e89d3e52df8d22a6bf90749a3ce03052a6fad7761a8c
 classification = "adapted"
 reason = "The 2048-normalized direction toward the slot's target ((delta * 2048) / (magnitude + 1), java_div) (batch 7)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 102
 rust_node_counts = [108]
-operation = [{ semantic = "the delta and the normalize", java_node_ranges = [[0, 101]], rust_node_ranges = [{ target = 0, start = 0, end = 107 }] }]
+operation = [
+  { semantic = "resolve the target point: an active spell target uses World.entity_point, else the slot's stored destination (table_v[i] cols 9, 10); Rust binds the local `d`", java_node_ranges = [[0, 37]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }], literal_note = "Java writes the global point-scratch by index ([0], [1]); Rust builds the local array `d = [.., ..]` positionally, so the scratch indices 0 and 1 have no Rust counterpart." },
+  { semantic = "delta = point - the slot position (delta[0] = point[0] - table_v[i][4], delta[1] = point[1] - table_v[i][5]); Rust local `b`", java_node_ranges = [[38, 65]], rust_node_ranges = [{ target = 0, start = 40, end = 69 }], literal_note = "Java writes the global delta-scratch by index ([0], [1]); Rust builds the local array `b = [.., ..]` positionally, so the write indices 0 and 1 have no Rust counterpart (the point/table_v read indices pair)." },
+  { semantic = "mag = vec_magnitude(delta)", java_node_ranges = [[66, 71]], rust_node_ranges = [{ target = 0, start = 70, end = 78 }] },
+  { semantic = "out = delta * 2048 / (mag + 1) per axis — the 2048-normalized direction (java_div; divisor mag+1 >= 1 so the unwrap never throws)", java_node_ranges = [[72, 101]], rust_node_ranges = [{ target = 0, start = 79, end = 107 }], literal_note = "Java writes out[0]/out[1] by index; Rust returns the array `[.., ..]` positionally, so the two output indices 0 and 1 have no Rust counterpart (the delta read indices, the 2048 scale and the +1 pair)." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spell_direction", ast_sha256 = "d18f1dea813874c7f00f6d1611282bba8fd7522d4842f46af6112bdc01daf811" },
 ]
