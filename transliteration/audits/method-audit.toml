@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 224
+crosswalk_migrated_body_count = 225
 
 [policy]
 blanket_max_span = 48
@@ -4703,8 +4703,33 @@ reason = "The 17-column item/weapon def reader, crosswalked against the bytecode
 semantic_status = "crosswalked"
 java_node_count = 314
 rust_node_counts = [286, 3]
+crosswalk = "per-node"
 operation = [
-  { semantic = "the once-only section decode (a re-read skips len - 2)", java_node_ranges = [[0, 313]], rust_node_ranges = [{ target = 0, start = 0, end = 285 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the record length", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "read the entry count n", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }] },
+  { semantic = "on the first read (def_e == null), allocate def_e as n rows of 17 ints", java_node_ranges = [[13, 27]], rust_node_ranges = [{ target = 0, start = 13, end = 26 }], literal_note = "vec![vec![0i32; 17]; n.max(0) as usize] realizes `new int[n][17]`; the col count 17 and the row count live inside the MACRO token." },
+  { semantic = "loop over each of the n entries", java_node_ranges = [[28, 39]], rust_node_ranges = [{ target = 0, start = 27, end = 34 }] },
+  { semantic = "bind the row and unpack col 0 = (readByte << 16) | readShort", java_node_ranges = [[40, 56]], rust_node_ranges = [{ target = 0, start = 35, end = 65 }] },
+  { semantic = "read col 15 (item class)", java_node_ranges = [[57, 67]], rust_node_ranges = [{ target = 0, start = 66, end = 76 }] },
+  { semantic = "read col 11 (damage)", java_node_ranges = [[68, 78]], rust_node_ranges = [{ target = 0, start = 77, end = 87 }] },
+  { semantic = "unpack col 10 (two signed bytes)", java_node_ranges = [[79, 103]], rust_node_ranges = [{ target = 0, start = 88, end = 107 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT (shift amount 16) and masks 65535/-65536 live inside the helper. The col index 10 matches." },
+  { semantic = "col 13 (range) = readByte * 4096 / 10 — confirmed imul then idiv in the bytecode (offset 117 sipush 4096, 120 imul, 121 bipush 10, 123 idiv), realized as wrapping_mul(4096) then java_div(_, 10)", java_node_ranges = [[104, 118]], rust_node_ranges = [{ target = 0, start = 108, end = 126 }] },
+  { semantic = "read col 12 (speed)", java_node_ranges = [[119, 129]], rust_node_ranges = [{ target = 0, start = 127, end = 137 }] },
+  { semantic = "read col 4 (sprite short)", java_node_ranges = [[130, 140]], rust_node_ranges = [{ target = 0, start = 138, end = 148 }] },
+  { semantic = "read col 14 (crit)", java_node_ranges = [[141, 151]], rust_node_ranges = [{ target = 0, start = 149, end = 159 }] },
+  { semantic = "seed the five affix columns (5..9) with -1", java_node_ranges = [[152, 174]], rust_node_ranges = [{ target = 0, start = 160, end = 174 }] },
+  { semantic = "read the affix count byte", java_node_ranges = [[175, 180]], rust_node_ranges = [{ target = 0, start = 175, end = 181 }] },
+  { semantic = "affixes present (>= 1): set col 3's presence bit (| 1)", java_node_ranges = [[181, 204]], rust_node_ranges = [{ target = 0, start = 182, end = 193 }], literal_note = "Rust's compound `row[3] |= 1` names the index 3 once and reuses the loop's `row` binding, where Java re-aliases `int[] row = def_e[i]` and writes `row[3] = row[3] | 1` naming index 3 twice." },
+  { semantic = "loop over each present affix (j < affixes)", java_node_ranges = [[205, 215]], rust_node_ranges = [{ target = 0, start = 194, end = 200 }] },
+  { semantic = "unpack each affix column (5+j) = pack(readByte, readByte)", java_node_ranges = [[216, 243]], rust_node_ranges = [{ target = 0, start = 201, end = 224 }], shape_note = "pack_lo_hi(lo, hi) realizes the `(short)a & 65535 | ((short)b << 16) & -65536` packing; the LEFT_SHIFT (shift amount 16) and masks 65535/-65536 live inside the helper. The 5+j column base literal 5 matches." },
+  { semantic = "clear col 1's high 16 bits (& MASK_HI)", java_node_ranges = [[244, 261]], rust_node_ranges = [{ target = 0, start = 225, end = 231 }, { target = 1, start = 0, end = 2 }], literal_note = "the high-word mask -65536 is the MASK_HI associated const (target 1, 0xFFFF0000); Rust's compound `row[1] &= MASK_HI` names index 1 once and reuses the loop's `row`, where Java re-aliases `int[] row = def_e[i]` and writes `row[1] = row[1] & -65536` naming index 1 twice." },
+  { semantic = "merge col 1's low 16 bits from the next short (& 65535)", java_node_ranges = [[262, 283]], rust_node_ranges = [{ target = 0, start = 232, end = 245 }], literal_note = "Rust's compound `row[1] |= (readShort & 0xFFFF)` names index 1 once and reuses the loop's `row`, where Java re-aliases `int[] row2 = def_e[i]` and writes `row2[1] = row2[1] | (readShort & 65535)` naming index 1 twice." },
+  { semantic = "read col 2", java_node_ranges = [[284, 294]], rust_node_ranges = [{ target = 0, start = 246, end = 256 }] },
+  { semantic = "read col 16", java_node_ranges = [[295, 305]], rust_node_ranges = [{ target = 0, start = 257, end = 267 }] },
+  { semantic = "skip to the next record (len - 2 bytes)", java_node_ranges = [[306, 313]], rust_node_ranges = [{ target = 0, start = 268, end = 281 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 282, end = 285 }], reason = "the JavaResult Ok(()) success wrapper: the reader threads IOException as io::Result; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_def_e", ast_sha256 = "6fad73911f288485a8d7cd0408f9be5c5efde219994909c505b98a41d8087282" },
