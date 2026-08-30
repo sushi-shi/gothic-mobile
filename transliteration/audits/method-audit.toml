@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 99
+crosswalk_migrated_body_count = 103
 
 [policy]
 blanket_max_span = 48
@@ -5801,9 +5801,13 @@ java_ast_sha256 = "2f610ba4dcbc5d2225aff05f265e02cfc50d69f7002078863ed85e1bd75ba
 classification = "adapted"
 reason = "The kind-8 glow step (batch 7): the guarded entity follow - entity_point + entity_depth_key + 1 re-anchor cols 4/5 (the D6 c.V scratch is the shared fn:effect_follow's locals; the Rust splits the follow into that helper, each stepper's call paired)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 54
 rust_node_counts = [8]
-operation = [{ semantic = "the ref-guarded follow", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the ref-guarded entity follow (guard row[12] != -1; entity_point + entity_depth_key + 1 re-anchor cols 4/5), realized wholesale by the shared fn:effect_follow(g, i) helper", java_node_ranges = [[1, 53]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }], blanket_ok = true, blanket_reason = "The entire inline follow is factored into the one shared Rust helper call effect_follow(g,i); there is no finer Rust granularity to pair against — the per-node follow logic (guard, entity_point, depth-key re-anchor) is crosswalked inside fn:effect_follow, which every stepper calls.", literal_note = "Java's follow constants (col ids 12/4/5, the entity-scratch indices 0/1, the -1 sentinel, the +1 depth bias) live inside fn:effect_follow; the caller's single call node carries no literal." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_glow_effect", ast_sha256 = "3c6924d6ae1c4a0490ddd3aa1b180ddf8eae51fb559716acdb31e0ec03044842" },
 ]
@@ -5909,9 +5913,17 @@ java_ast_sha256 = "c25dbbf396221483857897ab5805ce77761009b21b2c037f42ed979d89990
 classification = "adapted"
 reason = "The kind-4 flash spawner (batch 7): the shared row seed (dwell 15, the random_nonnegative paint phase in col 12; fn:seed_effect_row is the Rust factoring of the repeated fill+place+cursor block - a recorded structural split shared by five spawners); the (dx,dy,dz) triple dead-stores into the never-read c.r:[I - kept canonically, no Rust nodes (the write-only scratch)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 131
 rust_node_counts = [23]
-operation = [{ semantic = "the row seed with the random phase; the dead triple is one-sided", java_node_ranges = [[0, 130]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "compute the random paint phase (col 12) via random_nonnegative()", java_nodes = [90, 91, 92], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "seed the kind-4 flash row (dwell 15) — inline column writes incl col 12 = phase, the 0x10000 clear, place_entity(x>>12, y>>12), and the effect_cursor ++/%8 wrap — realized by the shared seed_effect_row(g, x, y, z, 0, 15, 4, phase) helper", java_node_ranges = [[1, 89], [111, 130]], rust_node_ranges = [{ target = 0, start = 7, end = 22 }], blanket_ok = true, blanket_reason = "The whole inline row-seed is factored into the one shared seed_effect_row call; the caller has no finer Rust node per column write.", shape_note = "place_entity's x >> 12 / y >> 12 shifts, the effect_cursor %= 8 wrap, and the column/dwell/kind literals are realized inside fn:seed_effect_row (verified in canvas.rs), not on the caller's call node." },
+]
+adaptation = [
+  { side = "java", reason = "the (dx,dy,dz) direction triple dead-stores into the never-read c.r:[I scratch (effect_color_scratch_r[0..2]); the Rust drops it (params _d0/_d1/_d2 unused) — a write-only scratch with no observable effect", java_node_ranges = [[93, 110]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_flash_effect", ast_sha256 = "25a53e4a09c19db57c55f82af6c31a759d9467a03b3f21567e498540b77306e0" },
 ]
@@ -5927,9 +5939,16 @@ java_ast_sha256 = "2aefcfb0d90913e503559f0c58c96c201be80a48e5d8a2fa6d1409f0e343b
 classification = "adapted"
 reason = "The kind-6 burst spawner (batch 7): dwell 24 through the shared seed; the triple dead-stores into c.U:[I (one-sided)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 129
 rust_node_counts = [16]
-operation = [{ semantic = "the row seed; the dead triple is one-sided", java_node_ranges = [[0, 128]], rust_node_ranges = [{ target = 0, start = 0, end = 15 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "seed the kind-6 burst row (dwell 24, col 12 = 0) — inline column writes, the 0x10000 clear, place_entity(x>>12, y>>12), and the effect_cursor ++/%8 wrap — realized by the shared seed_effect_row(g, x, y, z, 0, 24, 6, 0) helper", java_node_ranges = [[1, 90], [109, 128]], rust_node_ranges = [{ target = 0, start = 1, end = 15 }], blanket_ok = true, blanket_reason = "The whole inline row-seed is factored into the one shared seed_effect_row call; the caller has no finer Rust node per column write.", shape_note = "place_entity's x >> 12 / y >> 12 shifts, the effect_cursor %= 8 wrap, and the column/dwell/kind literals are realized inside fn:seed_effect_row (verified in canvas.rs), not on the caller's call node." },
+]
+adaptation = [
+  { side = "java", reason = "the (dx,dy,dz) direction triple dead-stores into the never-read c.U:[I scratch (effect_color_scratch_u[0..2]); the Rust drops it (unused params) — a write-only scratch with no observable effect", java_node_ranges = [[91, 108]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_burst_effect", ast_sha256 = "709c10e7c1adf5ced976520c131943d5f1690580df93522141177997b9c7d01e" },
 ]
@@ -5945,9 +5964,13 @@ java_ast_sha256 = "08ecc87d0e966e55f69a4a92bc5ca16da8e4472c3485defdf28ee87d776a4
 classification = "adapted"
 reason = "The kind-8 glow spawner (batch 7): dwell 16 following the ref, through the shared seed."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 111
 rust_node_counts = [17]
-operation = [{ semantic = "the row seed", java_node_ranges = [[0, 110]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "seed the kind-8 glow row (dwell 16) — the inline column writes, the 0x10000 clear, place_entity(x>>12, y>>12), and the effect_cursor ++/%8 wrap — realized wholesale by the shared seed_effect_row(g, x, y, z, 0, 16, 8, r) helper", java_node_ranges = [[1, 110]], rust_node_ranges = [{ target = 0, start = 1, end = 16 }], blanket_ok = true, blanket_reason = "The whole inline row-seed is factored into the one shared seed_effect_row call; the caller has no finer Rust node to pair each column write against.", shape_note = "The Java body's operators — place_entity's x >> 12 / y >> 12 and the effect_cursor %= 8 ring wrap — and its column-index/dwell/kind literals are realized inside fn:seed_effect_row (verified: table_o[w][3] &= !0x10000; cols 4..12; place_entity(g, ref, x >> 12, y >> 12); effect_cursor = (effect_cursor + 1) % 8), not on the single caller call node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_glow_effect", ast_sha256 = "44ece9a0fa21592e7b9c9d62d6d0f4a008abd5d97260cb45b03da8a86ad424ba" },
 ]
