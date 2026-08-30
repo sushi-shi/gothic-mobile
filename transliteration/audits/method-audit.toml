@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 415
+crosswalk_migrated_body_count = 416
 
 [policy]
 blanket_max_span = 48
@@ -4378,10 +4378,32 @@ java_ast_sha256 = "1a17b4a569d7d5d4321d15c8368b881aabe4c195dfa7b79f2698b75c63e18
 classification = "adapted"
 reason = "The per-axis mover, crosswalked against the bytecode: the old box into scratch_o, then the RETAIL SCRATCH-ALIAS QUIRK preserved on both sides - scratch_h is computed from the STALE scratch_p (the PREVIOUS axis_move call's post-move box) BEFORE the coordinate moves and scratch_p recomputes; the new box is rejected against the map bounds and every covered tile's walkability (restoring the coordinate, -1); the pre-move box's neighbours on the LEADING side (centre vs scratch_h along the axis, strict < and > with the equal case flagged from BOTH directions) are flagged 0x200000; a wall (0x8000) or flagged neighbour in the new box is skipped and the first OTHER entity blocks (the coordinate restored, its index returned); the pre-move set unflags; -2 clear. The Rust's (er, i2, i3: usize, i4, i5: usize) shape carries the Java's five ints with the column/axis as usize indexes - an arity-preserving cast, and the scratch statics stay fields (R4)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 364
 rust_node_counts = [591, 3]
 operation = [
-  { semantic = "the whole per-axis mover: the stale-scratch centre, the bounds/tile rejection, the leading-side flagging, the blocking-entity stop, and the unflag sweep (the scan-chain mask bound)", java_node_ranges = [[0, 363]], rust_node_ranges = [{ target = 0, start = 0, end = 590 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "walk/blocked/old_coord locals; old_coord = entity[coord_col]; entity_bbox(entity, scratch_o) the pre-move box", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 33 }] },
+  { semantic = "the RETAIL scratch-alias quirk: scratch_h is computed from the STALE scratch_p (the previous axis_move call's post-move box) BEFORE the coordinate moves (>> the box halves)", java_node_ranges = [[20, 47]], rust_node_ranges = [{ target = 0, start = 34, end = 77 }] },
+  { semantic = "entity[coord_col] = target; entity_bbox(entity, scratch_p) the new box", java_node_ranges = [[48, 57]], rust_node_ranges = [{ target = 0, start = 78, end = 109 }] },
+  { semantic = "the out-of-bounds guard: scratch_p[0]<0 || scratch_p[1]<0 || scratch_p[2] >= tile_grid_width*4096 || scratch_p[3] >= tile_grid_height*4096", java_node_ranges = [[58, 88]], rust_node_ranges = [{ target = 0, start = 110, end = 153 }] },
+  { semantic = "restore entity[coord_col] = old_coord and return (the new box is out of bounds)", java_node_ranges = [[89, 95]], rust_node_ranges = [{ target = 0, start = 154, end = 169 }] },
+  { semantic = "left/top/right/bottom = scratch_p[k] >> 12 (the tile bounds of the new box)", java_node_ranges = [[96, 127]], rust_node_ranges = [{ target = 0, start = 170, end = 197 }] },
+  { semantic = "the walkability FOR walk=left..right / cell=top..bottom headers", java_node_ranges = [[128, 151]], rust_node_ranges = [{ target = 0, start = 198, end = 217 }] },
+  { semantic = "!tile_walkable(walk, cell) -> restore entity[coord_col] = old_coord and return -1", java_node_ranges = [[152, 169]], rust_node_ranges = [{ target = 0, start = 218, end = 253 }], literal_note = "the Java for-loop ++walk / ++cell (iinc, +1 implicit) become explicit + 1 increments at the Rust while-loop body ends, so the Rust carries two extra literal 1s here" },
+  { semantic = "walk = scan_entities(scratch_o, mask); the pre-move-box neighbour WHILE header", java_node_ranges = [[170, 182]], rust_node_ranges = [{ target = 0, start = 254, end = 276 }] },
+  { semantic = "bbox_center(entities[walk], scratch_b)", java_node_ranges = [[183, 188]], rust_node_ranges = [{ target = 0, start = 277, end = 305 }] },
+  { semantic = "the leading-side compare, first arm: old_coord < target && scratch_b[axis] <= scratch_h[axis]", java_node_ranges = [[189, 202]], rust_node_ranges = [{ target = 0, start = 306, end = 329 }] },
+  { semantic = "the leading-side compare, second arm: old_coord > target && scratch_b[axis] >= scratch_h[axis] (the equal case flagged from both directions)", java_node_ranges = [[203, 214]], rust_node_ranges = [{ target = 0, start = 330, end = 352 }] },
+  { semantic = "flagged = entities[walk]; flagged[3] |= 0x200000 (2097152)", java_node_ranges = [[215, 232]], rust_node_ranges = [{ target = 0, start = 353, end = 363 }], literal_note = "the Java flagged[3] = flagged[3] | 0x200000 reads the [3] index twice; the Rust compound |= writes it once, so the Java carries one extra literal 3" },
+  { semantic = "walk = (entities[walk][1] & -65536) >> 16 (the next spatial-grid link)", java_node_ranges = [[233, 248]], rust_node_ranges = [{ target = 0, start = 364, end = 390 }, { target = 1, start = 0, end = 2 }], literal_note = "the -65536 high-short mask is the shared MASK_HI const (its literal is claimed here once from the target-1 nodes)" },
+  { semantic = "walk = scan_entities(scratch_p, mask); the blocker loop header + the walk == -1 break", java_node_ranges = [[249, 260]], rust_node_ranges = [{ target = 0, start = 391, end = 420 }] },
+  { semantic = "a wall (0x8000/32768) or a flagged (0x200000/2097152) neighbour in the new box is skipped", java_node_ranges = [[261, 284]], rust_node_ranges = [{ target = 0, start = 421, end = 457 }], literal_note = "the Java entities[walk][3] index is read twice (the wall and flag tests); the Rust binds row3 = entities[walk] and reads row3[3], so the Java carries one extra literal 3" },
+  { semantic = "walk = (entities[walk][1] & -65536) >> 16 (the next link)", java_node_ranges = [[285, 299]], rust_node_ranges = [{ target = 0, start = 458, end = 491 }], literal_note = "the -65536 high-short mask is the shared MASK_HI const (its literal is claimed once by the pre-move next-link op above)" },
+  { semantic = "walk != -1 -> blocked = walk; entity[coord_col] = old_coord (the first OTHER entity blocks, coordinate restored)", java_node_ranges = [[300, 316]], rust_node_ranges = [{ target = 0, start = 492, end = 516 }] },
+  { semantic = "walk = scan_entities(scratch_o, mask); the pre-move-box unflag loop header", java_node_ranges = [[317, 328]], rust_node_ranges = [{ target = 0, start = 517, end = 539 }] },
+  { semantic = "unflagged = entities[walk]; unflagged[3] &= -2097153 (clear the 0x200000 flag)", java_node_ranges = [[329, 346]], rust_node_ranges = [{ target = 0, start = 540, end = 561 }], literal_note = "the Java unflagged[3] = unflagged[3] & -2097153 reads the [3] index twice; the Rust compound &= writes it once, so the Java carries one extra literal 3" },
+  { semantic = "walk = (entities[walk][1] & -65536) >> 16 (the next link)", java_node_ranges = [[347, 361]], rust_node_ranges = [{ target = 0, start = 562, end = 580 }], literal_note = "the -65536 high-short mask is the shared MASK_HI const (its literal is claimed once by the pre-move next-link op above)" },
+  { semantic = "return blocked (-2 when clear)", java_node_ranges = [[362, 363]], rust_node_ranges = [{ target = 0, start = 581, end = 590 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:axis_move", ast_sha256 = "675a3e49b25cfb786534dc435f12d90fb954d4ae173061716b44db5b2e3ec844" },
