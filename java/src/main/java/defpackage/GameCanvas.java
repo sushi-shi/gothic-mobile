@@ -154,6 +154,10 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.n:I} — the conversation speaker's name text id; -1 at script end. */
     public static int conversation_name_id;
 
+    /** {@code c.an:I} — {@code conversation_speaker}: the speaker portrait sprite id
+     * (opcode 50's first operand), stashed when a dialogue line opens. */
+    public static int conversation_speaker;
+
     /** {@code c.n:Z} — the world redraw flag the door-consume opcode raises. */
     public static boolean world_flag_n;
 
@@ -1549,7 +1553,70 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.a:(IIIIIZ)Z} — {@code dispatch_trigger}: scan and arm matching triggers. */
     public static boolean dispatch_trigger(int type, int x, int y, int x2, int y2, boolean run_now) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(IIIIIZ)Z");
+        if ((player_state[3] & 0x800000) != 0 || (short) (player_state[12] & 0xFFFF) <= 0) {
+            return false;
+        }
+        boolean fired = false;
+        for (int i = triggers.length - 1; i >= 0; i--) {
+            int[] trigger = triggers[i];
+            boolean match;
+            if (trigger[0] == 13) {
+                match = trigger[0] == type
+                        && (x < trigger[2] || x > trigger[3] || y < trigger[4] || y > trigger[5])
+                        && x2 >= trigger[2]
+                        && x2 <= trigger[3]
+                        && y2 >= trigger[4]
+                        && y2 <= trigger[5]
+                        && trigger[1] == 1;
+            } else if (trigger[0] == 8) {
+                match = trigger[0] == type
+                        && x >= trigger[2]
+                        && x <= trigger[3]
+                        && y >= trigger[4]
+                        && y <= trigger[5]
+                        && (x2 < trigger[2] || x2 > trigger[3] || y2 < trigger[4] || y2 > trigger[5])
+                        && trigger[1] == 1;
+            } else if (trigger[0] == 18) {
+                match = trigger[0] == type
+                        && x >= trigger[2]
+                        && x <= trigger[3]
+                        && y >= trigger[4]
+                        && y <= trigger[5]
+                        && trigger[1] == 1;
+            } else {
+                match = trigger[0] == type
+                        && trigger[2] == x
+                        && trigger[3] == y
+                        && trigger[4] == x2
+                        && trigger[1] == 1;
+            }
+            if (match) {
+                int[] slot = null;
+                int slot_index = -1;
+                for (int s = 4 - 1; s >= 0; s--) {
+                    if (active_scripts[s][0] != 0) {
+                        continue;
+                    }
+                    slot = active_scripts[s];
+                    slot_index = s;
+                    break;
+                }
+                if (slot == null) {
+                    return fired;
+                }
+                slot[0] = 1;
+                slot[1] = i;
+                slot[2] = trigger[6];
+                slot[3] = 0;
+                slot[4] = 0;
+                slot[9] = 16;
+                if (run_now) {
+                    run_script_action(slot, slot_index);
+                }
+                fired = true;
+            }
+        }
+        return fired;
     }
 
     /** {@code c.c:(III)V} — {@code set_dialog_context}: stash the M/R/ag resume context. */
@@ -1587,7 +1654,51 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.a:(II[I)V} — {@code start_conversation}: open the scrolling dialogue. */
     public static void start_conversation(int source, int text_id, int[] slot_regs) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.a:(II[I)V");
+        set_font_slot(10, -2, 0);
+        if (conversation_name_id < 0) {
+            if (interaction_mode_b == 1 && interaction_target_id >= 0) {
+                int[] descriptor = entity_descriptor(World.entities[interaction_target_id]);
+                if (descriptor != null) {
+                    conversation_name_id = descriptor[0];
+                }
+            }
+            if (conversation_name_id < 0) {
+                conversation_name_id = 0;
+            }
+        }
+        javax.microedition.lcdui.Font font = fonts[2];
+        byte glyph_advance = (byte) ((font_metrics[2] >> 16) & 255);
+        conversation_text =
+                GameShell.word_wrap(dialogue_text(text_id), font, conversation_region_w, 0);
+        set_scroll_region_bounds(
+                9,
+                conversation_region_x,
+                conversation_region_y,
+                conversation_region_w,
+                conversation_region_h,
+                113);
+        set_font_slot(9, 0, -2);
+        set_scroll_region_pad(9, 15 + sprite_meta[1695]);
+        conversation_content_height = 0;
+        for (int i = 0; i < conversation_choices.size(); i++) {
+            String[] choice = (String[]) conversation_choices.elementAt(i);
+            conversation_content_height += glyph_advance * choice.length + 10;
+        }
+        conversation_choice_index = 0;
+        in_conversation = true;
+        conversation_script_row = slot_regs;
+        conversation_scroll_i = 0;
+        conversation_speaker = source;
+        if (conversation_script_row != null) {
+            conversation_script_row[0] = 2;
+        }
+        conversation_content_height += 10 + sprite_meta[1695];
+        conversation_choice_mode = false;
+        if (conversation_script_row != null && script_gate_o) {
+            conversation_advance_after = System.currentTimeMillis() + 500L;
+            return;
+        }
+        conversation_advance_after = -1L;
     }
 
     /**
@@ -3508,6 +3619,11 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
+
+    /** {@code c.b:I} — {@code interaction_mode_b}: the interaction mode the
+     * conversation setup consults ({@code == 1} plus an interaction target derives the
+     * speaker name); {@code 0} on the script path. Behavioral home (low). */
+    public static int interaction_mode_b;
 
     /** {@code c.i:Ljava/lang/String;} — {@code tooltip_text}: the interaction-prompt line (reset to "" when the probe re-arms). */
     public static String tooltip_text;
