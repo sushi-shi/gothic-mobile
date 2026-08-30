@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 331
+crosswalk_migrated_body_count = 332
 
 [policy]
 blanket_max_span = 48
@@ -709,9 +709,19 @@ java_ast_sha256 = "a6879c321631ea0cd8b098d837f69a047ac0ab96730496e1b7042b934b3d4
 classification = "adapted"
 reason = "Reviewed the /ldf sequence against the bytecode: the guarded getResourceAsStream (catch -> -1), the null-stream -1, the skipped byte, the (byte)-cast mode and name length, the length-prefixed default code, and the mode-3 map loop whose COUNT IS (byte)-CAST (i2b at offset 80 — CFR prints a bare int read; the bytecode overrules it, so a count byte 128..255 is a negative array size -> the catch -> -1 in retail AND here), and the close-failure -1 on both arms. Rust models new String(bytes) as Latin-1 (the device default charset assumption, R11) and the resource stream through the shell resource map."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 192
 rust_node_counts = [13, 223]
-operation = [{ semantic = "read /ldf: mode, default code, and the mode-3 locale map with byte-cast lengths; -1 on every failure arm", java_node_ranges = [[0, 191]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }, { target = 1, start = 0, end = 222 }] }]
+operation = [
+  { semantic = "open /ldf via getResourceAsStream inside the try; a caught open failure or a null stream yields the -1 result code (the wrapper maps the inner Result to the returned int)", literal_note = "the four Java `return -1` failure arms fold into the inner's Ok(-1)/Err mapped once by the wrapper; the null-stream -1 and the caught-open -1 are the two here", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 12 }, { target = 1, start = 0, end = 17 }] },
+  { semantic = "skip the leading byte, read language_mode, and read the (byte)-cast name_length (a negative length is a caught NegativeArraySize -> -1)", literal_note = "the Rust checked read_byte guards the (byte)-cast length against < 0 (the caught NegativeArraySize), carrying the guard literal 0 that Java's implicit newarray does not spell", java_node_ranges = [[33, 54]], rust_node_ranges = [{ target = 1, start = 18, end = 50 }] },
+  { semantic = "allocate and read the name buffer, then decode default_language_code as a Latin-1 String", literal_note = "the Rust read helper carries a length/index guard literal 0 with no Java counterpart", java_node_ranges = [[55, 72]], rust_node_ranges = [{ target = 1, start = 51, end = 75 }] },
+  { semantic = "the language_mode==3 gate and the (byte)-cast locale count (negative -> -1); allocate the count-entry locale map", literal_note = "the String[count][2] pair-width 2 is folded into the Rust Vec<Vec<Option<String>>> shape (no literal), and the checked negative-count guard carries a literal 0", java_node_ranges = [[73, 93]], rust_node_ranges = [{ target = 1, start = 76, end = 115 }] },
+  { semantic = "the per-locale loop head and the (byte)-cast locale length (negative -> -1); buffer and decode language_code_map[i][0]", literal_note = "the Rust checked read guards the (byte)-cast length against < 0, and the [i][0] element write is realized structurally; guard/index literals 0 differ in spelling", java_node_ranges = [[94, 135]], rust_node_ranges = [{ target = 1, start = 116, end = 162 }] },
+  { semantic = "the (byte)-cast code length (negative -> -1) and the code buffer read", literal_note = "the Rust checked read guards the (byte)-cast length against < 0, carrying the guard literal 0 with no Java counterpart", java_node_ranges = [[136, 155]], rust_node_ranges = [{ target = 1, start = 163, end = 196 }] },
+  { semantic = "decode language_code_map[i][1] and close the per-locale loop", literal_note = "the [i][1] element write is realized structurally on the Rust side, so the Java index literal 1 has no matching Rust literal", java_node_ranges = [[156, 166]], rust_node_ranges = [{ target = 1, start = 197, end = 219 }] },
+  { semantic = "close the stream and return; the success path returns 0, both the close-failure and outer catch arms return -1", literal_note = "the caught close/read failures fold into the inner Result mapped to -1 by the wrapper; the Rust success tail is Ok(0)", java_node_ranges = [[167, 191]], rust_node_ranges = [{ target = 1, start = 220, end = 222 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_descriptor", ast_sha256 = "0f55fc5f407657f331e0a6268d8bbee34e4afaf65002d69351485d26bc1d5323" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_localization.rs", item = "fn:load_language_descriptor_inner", ast_sha256 = "1238aba9b98cb73b51bf2b5a894ece538cd1c675a6f6acac9ead815957d483b6" },
