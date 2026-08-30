@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 447
-semantic_reviewed_body_count = 447
+reviewed_body_count = 448
+semantic_reviewed_body_count = 448
 semantic_reviewed_helper_count = 1
 total_field_count = 420
 semantic_reviewed_field_count = 340
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 409
+crosswalk_migrated_body_count = 410
 
 [policy]
 blanket_max_span = 48
@@ -5096,6 +5096,40 @@ adaptation = [
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:spawn_death_loot", ast_sha256 = "daaf2a7e61f1cc822b86db3365d4d65d0b4b9e43ea23e8b04d8a72c8a5e647ba" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "V"
+java_descriptor = "()V"
+java_item = "build_vertical_runs()"
+original_code_sha256 = "f5482c9052762859ce4cb9e8ba61e53e2319a4ab9f4ca78ec2cbcdbae8b07147"
+java_ast_sha256 = "b9130191c8730e1ac3e19e7f518102fe1dee5ee1742bbfec7b9663f4b53d2e74"
+classification = "adapted"
+reason = "The tile vertical-run / occlusion builder (c.V:()V), crosswalked against the bytecode: three passes over the level tile grid a.b (World.tile_map). Pass 1 clears each cell's top marker bit (& Integer.MAX_VALUE) and its 12-14 run bits (& -28673). Pass 2 walks each column upward (window 7) accumulating the length of the unobstructed run of matching floor tiles into bits 12-14 (the near cell) and bits 28-30 (the far cell, top-bit-tagged). Pass 3 caps every still-untagged cell at the max run (0x70000000) and clears the top marker bit. Pure a.b bit-manipulation. The Rust HOISTS the loop-invariant `cols`/`rows` (a.b[0].length / a.b.length, re-read each iteration in the bytecode) and a single `b = &mut tile_map` borrow reused across the three passes, and realizes the inner column scan as a `while` (the Java for-loop's ++i8 relocated to the body tail) — the structural transforms are marked shape_note; the arithmetic stores (the masks and the (i8&7)<<{12,28} / >>28 shifts) are verified per-node. Integer.MAX_VALUE/MIN_VALUE pair i32::MAX/MIN (non-literals). The pass-1 trailing `| 0` is a faithful identity dropped in Rust."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 360
+rust_node_counts = [360]
+operation = [
+  { semantic = "pass 1 setup + the column/row loops: Rust hoists cols/rows (a.b[0].length / a.b.length) and the b = &mut tile_map borrow the three passes reuse", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 32 }], shape_note = "the Rust cols/rows/b hoists have no Java node (Java re-reads a.b lengths / a.b inline each iteration); the loop bounds pair the inline length reads — a representation the tool cannot derive node-for-node." },
+  { semantic = "pass 1: clear the top marker bit (a.b[i3][i2] &= Integer.MAX_VALUE)", java_node_ranges = [[31, 47]], rust_node_ranges = [{ target = 0, start = 33, end = 43 }] },
+  { semantic = "pass 1: clear the 12-14 run bits (a.b[i3][i2] &= -28673); the trailing | 0 is a faithful identity", java_node_ranges = [[48, 65]], rust_node_ranges = [{ target = 0, start = 44, end = 54 }], literal_note = "the Java `| 0` identity (INT_LITERAL 0) is dropped in Rust (the & -28673 nets the same); -28673 matches by value." },
+  { semantic = "pass 2 column/row loops + i7 = -1 (the last-tagged offset)", java_node_ranges = [[66, 99]], rust_node_ranges = [{ target = 0, start = 55, end = 70 }], shape_note = "Rust reuses the hoisted cols/rows (the Java [0] length index is folded into cols); the loop scaffolding is not derivable node-for-node." },
+  { semantic = "pass 2 inner column scan header (window 7, i6 - i8 >= 0) + up = i6 - i8; the Java for-loop is a Rust while with ++i8 relocated to the body tail", java_node_ranges = [[100, 117]], rust_node_ranges = [{ target = 0, start = 71, end = 100 }, { target = 0, start = 229, end = 232 }], shape_note = "for -> while: the Java for-header's ++i8 update pairs the Rust `i8 += 1` at the loop-body tail (nodes 229-232); Rust also binds `up = (i6 - i8) as usize` once — a representation the tool cannot derive." },
+  { semantic = "pass 2 gate: an untagged cell (a.b[up][i5] & MIN == 0) whose far-run tag ((a.b[up][i5] >> 28) & 7) equals the current distance i8", java_node_ranges = [[118, 150]], rust_node_ranges = [{ target = 0, start = 101, end = 132 }] },
+  { semantic = "pass 2 first tag (i7 == -1): stamp the near cell's 12-14 run bits = (i8 & 7) << 12", java_node_ranges = [[151, 180]], rust_node_ranges = [{ target = 0, start = 133, end = 171 }] },
+  { semantic = "pass 2 later tag (else): stamp the far cell (i6 - i7)'s 28-30 run bits = (i8 & 7) << 28", java_node_ranges = [[181, 207]], rust_node_ranges = [{ target = 0, start = 172, end = 212 }] },
+  { semantic = "pass 2: set the far cell's top marker bit (|= MIN) and advance i7 = i8", java_node_ranges = [[208, 232]], rust_node_ranges = [{ target = 0, start = 213, end = 228 }] },
+  { semantic = "pass 2 tail, no tag seen (i7 == -1): cap the near cell's 12-14 bits at 28672", java_node_ranges = [[233, 257]], rust_node_ranges = [{ target = 0, start = 233, end = 264 }] },
+  { semantic = "pass 2 tail, else: cap the far cell's 28-30 bits at 1879048192 (0x70000000)", java_node_ranges = [[258, 279]], rust_node_ranges = [{ target = 0, start = 265, end = 298 }] },
+  { semantic = "pass 3 column/row loops", java_node_ranges = [[280, 309]], rust_node_ranges = [{ target = 0, start = 299, end = 310 }], shape_note = "Rust reuses the hoisted cols/rows (the Java [0] length index is folded into cols); the loop scaffolding is not derivable node-for-node." },
+  { semantic = "pass 3: cap every still-untagged cell (& MIN == 0) at the max far run (& -1879048193 | 1879048192)", java_node_ranges = [[310, 342]], rust_node_ranges = [{ target = 0, start = 311, end = 348 }] },
+  { semantic = "pass 3: clear the top marker bit (a.b[i11][i10] &= Integer.MAX_VALUE)", java_node_ranges = [[343, 359]], rust_node_ranges = [{ target = 0, start = 349, end = 359 }] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_vertical_runs", ast_sha256 = "c429b9c290e0e87e476da72f4a67d6a2b4262b7be7a1315f79e615fe93858792" },
 ]
 
 [[body]]

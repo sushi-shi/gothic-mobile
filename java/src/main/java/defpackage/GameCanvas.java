@@ -2469,9 +2469,63 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.y:Z} — the simulation pause flag the level build clears. */
     public static boolean paused;
 
-    /** {@code c.V:()V} — {@code build_vertical_runs}: the tile occlusion-run builder. */
+    /**
+     * {@code c.V:()V} — {@code build_vertical_runs}: the tile vertical-run / occlusion
+     * builder. Three passes over the level tile grid {@code World.tile_map} ({@code a.b}):
+     * pass 1 clears each cell's top marker bit ({@code & Integer.MAX_VALUE}) and its 12-14
+     * run bits ({@code & -28673}); pass 2 walks each column upward (window 7) accumulating
+     * the length of the unobstructed run of matching floor tiles into bits 12-14 (the near
+     * cell) and bits 28-30 (the far cell, top-bit-tagged); pass 3 caps every still-untagged
+     * cell at the max run ({@code 0x70000000}) and clears the top marker bit. Pure {@code a.b}
+     * bit-manipulation; the {@code (i8 & 7) << {12,28}} runs never touch bit 31. An empty
+     * {@code a.b} deref-NPEs (never on a real map, whose grid is non-empty).
+     */
     public static void build_vertical_runs() {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.V:()V");
+        // Pass 1: clear the top marker bit and the 12-14 run bits (the trailing `| 0` is an
+        // identity kept faithful to the bytecode).
+        for (int i2 = 0; i2 < World.tile_map[0].length; ++i2) {
+            for (int i3 = 0; i3 < World.tile_map.length; ++i3) {
+                World.tile_map[i3][i2] = World.tile_map[i3][i2] & Integer.MAX_VALUE;
+                World.tile_map[i3][i2] = World.tile_map[i3][i2] & -28673 | 0;
+            }
+        }
+        // Pass 2: accumulate the upward vertical run per cell.
+        for (int i5 = 0; i5 < World.tile_map[0].length; ++i5) {
+            for (int i6 = 0; i6 < World.tile_map.length; ++i6) {
+                int i7 = -1;
+                for (int i8 = 0; i8 < 7 && i6 - i8 >= 0; ++i8) {
+                    if ((World.tile_map[i6 - i8][i5] & Integer.MIN_VALUE) == 0
+                            && (World.tile_map[i6 - i8][i5] >> 28 & 7) == i8) {
+                        if (i7 == -1) {
+                            World.tile_map[i6][i5] =
+                                    World.tile_map[i6][i5] & -28673 | (i8 & 7) << 12;
+                        } else {
+                            World.tile_map[i6 - i7][i5] =
+                                    World.tile_map[i6 - i7][i5] & -1879048193 | (i8 & 7) << 28;
+                            World.tile_map[i6 - i7][i5] =
+                                    World.tile_map[i6 - i7][i5] | Integer.MIN_VALUE;
+                        }
+                        i7 = i8;
+                    }
+                }
+                if (i7 == -1) {
+                    World.tile_map[i6][i5] = World.tile_map[i6][i5] & -28673 | 28672;
+                } else {
+                    World.tile_map[i6 - i7][i5] =
+                            World.tile_map[i6 - i7][i5] & -1879048193 | 1879048192;
+                }
+            }
+        }
+        // Pass 3: cap untagged cells at the max run; clear the top marker bit.
+        for (int i10 = 0; i10 < World.tile_map[0].length; ++i10) {
+            for (int i11 = 0; i11 < World.tile_map.length; ++i11) {
+                if ((World.tile_map[i11][i10] & Integer.MIN_VALUE) == 0) {
+                    World.tile_map[i11][i10] =
+                            World.tile_map[i11][i10] & -1879048193 | 1879048192;
+                }
+                World.tile_map[i11][i10] = World.tile_map[i11][i10] & Integer.MAX_VALUE;
+            }
+        }
     }
 
     /** {@code c.X:I} — {@code cache_cols}: the tile-cache width in tiles ({@code screen/tile + 2}). */
