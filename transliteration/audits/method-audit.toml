@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 214
+crosswalk_migrated_body_count = 216
 
 [policy]
 blanket_max_span = 48
@@ -6364,9 +6364,22 @@ java_ast_sha256 = "c64c085042dc0f9167ae644395f1955667666a6c033c6f527d255bba0cddd
 classification = "adapted"
 reason = "The effect ticker (batch 7 - the per-kind boundary retired): skip the spent rows, decrement the dwell, run the col-11 per-kind step while alive (the Rust extracts the switch into fn:update_temp_effect_row - a structural split), and on expiry flag 0x10000 + place_entity(-1,-1) over the one owners."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 143
 rust_node_counts = [96]
-operation = [{ semantic = "the live-row scan: the dwell tick, the per-kind dispatch, and the expiry flag + unplace", java_node_ranges = [[0, 142]], rust_node_ranges = [{ target = 0, start = 0, end = 95 }] }]
+operation = [
+  { semantic = "scan every effect row (Java `for row`; Rust `for i in 0..table_o.len()`)", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 9 }] },
+  { semantic = "skip spent rows (col-3 flag 0x10000 set -> continue)", java_node_ranges = [[14, 27]], rust_node_ranges = [{ target = 0, start = 10, end = 25 }] },
+  { semantic = "decrement the dwell (col 10 = col 10 - 1)", java_node_ranges = [[28, 41]], rust_node_ranges = [{ target = 0, start = 26, end = 46 }] },
+  { semantic = "the dwell branch: Java `if (col10 > 0)` guards the alive step; Rust inverts it to `if col10 <= 0` guarding the expiry", java_node_ranges = [[42, 51]], rust_node_ranges = [{ target = 0, start = 47, end = 59 }] },
+  { semantic = "while alive, run the col-11 per-kind step (the tableswitch, extracted into fn:update_temp_effect_row)", java_node_ranges = [[52, 118]], rust_node_ranges = [{ target = 0, start = 89, end = 95 }], blanket_ok = true, blanket_reason = "the whole per-kind tableswitch is factored into the one update_temp_effect_row(g, i) call; the caller has no finer Rust node to pair each case against", shape_note = "the col-11 tableswitch (cases 8/9/10/11/13/14 -> step_glow/heal/falling/rising/levelup/ring) is realized inside fn:update_temp_effect_row, not on the single caller call node" },
+  { semantic = "on expiry (dwell reached 0), flag the row spent (col-3 |= 0x10000)", java_node_ranges = [[120, 133]], rust_node_ranges = [{ target = 0, start = 60, end = 70 }], literal_note = "Java reads table_o[row][3] on both sides of `x = x | 65536` (two col-3 literals); Rust's `|=` names col 3 once. 65536 == 0x10000." },
+  { semantic = "on expiry, unplace the entity (place_entity(row, -1, -1))", java_node_ranges = [[134, 142]], rust_node_ranges = [{ target = 0, start = 71, end = 87 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java's alive-path `continue` (after the switch, inside `if (col10 > 0)`): the Rust alive path falls through to the loop end after update_temp_effect_row with no explicit continue node", java_nodes = [119] },
+  { side = "rust", reason = "Rust's expiry-path `continue` (after the unplace, inside `if col10 <= 0`): the Java expiry path falls through to the loop end with no explicit continue node", rust_nodes = ["0:88"] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:update_particles", ast_sha256 = "4d8b9c3a00ea845fe5904a31f0f00a2c25e84d69bc840e5e4caa70768af4c3e5" },
 ]
@@ -6478,9 +6491,19 @@ java_ast_sha256 = "8b55e0386c03861da8c2221bb47dcd5a00d6974857b6f4ef554b5ea118687
 classification = "adapted"
 reason = "The kind-13 level-up step (batch 7): the heal stepper's twin - 1024 rise, 12288 wrap (the D6 c.u scratch via fn:effect_follow)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 135
 rust_node_counts = [117]
-operation = [{ semantic = "the ten-particle rise with the wrap, and the follow", java_node_ranges = [[0, 134]], rust_node_ranges = [{ target = 0, start = 0, end = 116 }] }]
+operation = [
+  { semantic = "slot = the particle-array index (the high short of row[2]: (row[2] & 0xFFFF0000) >> 16, arithmetic shift)", java_node_ranges = [[0, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 23 }] },
+  { semantic = "iterate the ten particles (Java `for i=0; i<60; i+=6`; Rust `(0..60).step_by(6)`)", java_node_ranges = [[15, 27]], rust_node_ranges = [{ target = 0, start = 24, end = 31 }] },
+  { semantic = "each particle rises: col (i+2) += 1024 (Java binds p; Rust binds v then stores)", java_node_ranges = [[35, 51]], rust_node_ranges = [{ target = 0, start = 32, end = 65 }] },
+  { semantic = "a particle past 12288 wraps to random_below(256)", java_node_ranges = [[52, 81]], rust_node_ranges = [{ target = 0, start = 66, end = 109 }], literal_note = "Java's `(short)(0 + random_below(256))` carries a dead `0 +` that Rust drops; the 256 and the (i+2) indices pair." },
+  { semantic = "the entity follow (the D6 global scratch rendered as locals, factored into fn:effect_follow)", java_node_ranges = [[82, 134]], rust_node_ranges = [{ target = 0, start = 110, end = 116 }], blanket_ok = true, blanket_reason = "the whole entity-follow block is factored into the one shared effect_follow(g, i) call; the caller has no finer Rust node to pair each scratch write against", shape_note = "effect_follow realizes the row[12] link guard, the entity_point/entity_depth_key reads and the col 4/5 writes (the D6 global scratch as locals), not on the single call node" },
+]
+adaptation = [
+  { side = "java", reason = "Java binds `p = effect_particles[slot]` as a convenience local (used only for the increment write); Rust indexes effect_particles[s2] directly, so the binding and its slot read have no Rust counterpart", java_node_ranges = [[28, 34]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:step_levelup_effect", ast_sha256 = "28fc282efeac3430710c0293de2456539a6496ae72428d27b6a5d0dfd3762bab" },
 ]
