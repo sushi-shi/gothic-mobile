@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 381
+crosswalk_migrated_body_count = 383
 
 [policy]
 blanket_max_span = 48
@@ -537,9 +537,21 @@ java_ast_sha256 = "b1514f158b1caddb8419fb8a789342ad9e70806ed35a57c7e26ddc3377b64
 classification = "adapted"
 reason = "The per-level sprite-request pass (nee the region-track collapse guess; the body is request_level_sprites), called from build_level's finish tail. Reviewed against the bytecode: both halves of the packed level_origin_id (a.N) marked as origin tile pages via mark_sprite_request (c.g), the exits loop reading each c.x[i][4] door id into c.w[id][1] (def_w) and marking the door sprite plus its highlight twin (sprite - 8 + 185), then the six def tables (def_e/def_p/def_h/def_r/def_u/def_c) each row's packed (short lo, short hi) marked. The bytecode stages the six tables through the static a.c:[[[I alias (re-pointed to the same six owners every call, carrying no state); the canonical iterates a local array of the six and the Rust matches the six owners directly (R4). The door sprite is read once and reused for both calls (the bytecode re-reads it; mark_sprite_request touches only sprite_load_flags, so the value is identical). MASK_HI (0xFFFF0000) is the shared world.rs const, bound here. The low/high halves are the (short) mask pair (0xFFFF and (& 0xFFFF0000) >> 16)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 156
 rust_node_counts = [222, 3]
-operation = [{ semantic = "mark the two origin pages, each exit's door + highlight twin, and every def-table row's packed sprite/frame pair into the request set", java_node_ranges = [[0, 155]], rust_node_ranges = [{ target = 0, start = 0, end = 221 }, { target = 1, start = 0, end = 2 }] }]
+operation = [
+  { semantic = "request the origin tile pages: both halves of level_origin_id via mark_sprite_request", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 39 }], literal_note = "the high mask -65536 is the shared world.rs const MASK_HI" },
+  { semantic = "the exits loop and the door sprite lookup def_w[placement_exits[i][4]][1]", java_node_ranges = [[26, 53]], rust_node_ranges = [{ target = 0, start = 40, end = 70 }] },
+  { semantic = "mark the door sprite and its highlight twin (sprite - 8 + 185)", java_node_ranges = [[54, 69]], rust_node_ranges = [{ target = 0, start = 71, end = 91 }] },
+  { semantic = "the six def tables (Java a local tables array; the Rust iterates t in 0..6 and matches each table's row length)", java_node_ranges = [[70, 101]], rust_node_ranges = [{ target = 0, start = 92, end = 130 }], literal_note = "the Rust for-loop bound 0..6usize counts the six def tables (the Java tables-array dimension is not a syn literal); the match selects each of def_e/p/h/r/u/c" },
+  { semantic = "the inner row loop over the selected def table", java_node_ranges = [[102, 116]], rust_node_ranges = [{ target = 0, start = 131, end = 136 }] },
+  { semantic = "read the packed (short lo, short hi) row value once (matched over the six tables)", java_node_ranges = [[124, 130], [141, 147]], rust_node_ranges = [{ target = 0, start = 137, end = 194 }], literal_note = "the Rust match reads def_X[i4][1] in all six arms (the [1] index six times) and caches it in v; the Java re-reads tables[i][j][1] for both lo and hi", blanket_ok = true, blanket_reason = "the six-arm match reading def_X[i4][1] is one indivisible expression (58 nodes)" },
+  { semantic = "extract the low/high halves and request the sprite (lo, hi)", java_node_ranges = [[117, 123], [131, 140], [148, 155]], rust_node_ranges = [{ target = 0, start = 195, end = 221 }], literal_note = "the high mask -65536 is the shared world.rs const MASK_HI" },
+]
+adaptation = [
+  { side = "rust", reason = "the MASK_HI (0xFFFF0000) high-word mask const, shared across world.rs; the Java inlines the -65536 literal", rust_node_ranges = [{ target = 1, start = 0, end = 2 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_region_track", ast_sha256 = "e93eda6a8fe3f818cbd1fafd5f5924e4374e8fd26d76c0018e50eaa83991fefb" },
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
@@ -9027,14 +9039,25 @@ java_ast_sha256 = "811d4c36c32da698d6cf2a2e2ab2c3b8c1c335d636ce46007cc5514af4556
 classification = "adapted"
 reason = "The bottom name plate shared by the conversation speaker bar and the info-plate action bar, crosswalked against the bytecode: the font-height byte from font_metrics[2] high ((byte)((f[2]>>16)&255)), the box geometry (x = b[1518]+b[1386]-1, w = aC-x-1, h = by+5+5, y = (l-h) - ((b[1387]+b[1607]-h)>>1) - the arithmetic shift after the parenthesized subtraction), the palette-8 fill with the 6/5 bevel rects, the two 152 corner sprites (identity + the transform-2 mirror), scroll region 10 bound over the inset box (flag 156), and the text line in region 10 font 2. The portrait arg (ax at the action-bar call site) is UNREAD in the retail body - the Rust keeps the _portrait parameter for the call-shape. The Rust hoists the two screen statics into the (ac, l) tuple local and extracts the shift operand as `inner` (the same expression)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 166
 rust_node_counts = [235]
 operation = [
-  { semantic = "the geometry locals: the font-height byte, x/w/h and the centered y (rust adds the (ac,l) static hoists and the `inner` extraction of the shift operand)", java_node_ranges = [[0, 66]], rust_node_ranges = [{ target = 0, start = 0, end = 100 }] },
-  { semantic = "the palette-8 fill and the palette-6 inner bevel", java_node_ranges = [[67, 102]], rust_node_ranges = [{ target = 0, start = 101, end = 146 }] },
-  { semantic = "the palette-5 outer bevel and the identity 152 corner", java_node_ranges = [[103, 129]], rust_node_ranges = [{ target = 0, start = 147, end = 183 }] },
-  { semantic = "the mirrored 152 corner (transform 2) and scroll region 10 bound over the inset box (flag 156)", java_node_ranges = [[130, 158]], rust_node_ranges = [{ target = 0, start = 184, end = 223 }] },
-  { semantic = "the name text in region 10, font 2", java_node_ranges = [[159, 165]], rust_node_ranges = [{ target = 0, start = 224, end = 234 }] },
+  { semantic = "the caption line-height byte from font_metrics[2] (Rust also hoists screen_width/height into (ac,l))", java_node_ranges = [[0, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 29 }] },
+  { semantic = "x = the left inset (sprite_meta[1518] + sprite_meta[1386] - 1)", java_node_ranges = [[15, 27]], rust_node_ranges = [{ target = 0, start = 30, end = 50 }] },
+  { semantic = "w = the header width (screen_width - x - 1)", java_node_ranges = [[28, 36]], rust_node_ranges = [{ target = 0, start = 51, end = 58 }] },
+  { semantic = "h = the header height (by + 5 + 5)", java_node_ranges = [[37, 44]], rust_node_ranges = [{ target = 0, start = 59, end = 65 }] },
+  { semantic = "y = the vertical center (screen_height - h - ((sprite_meta[1387]+sprite_meta[1607]-h) >> 1))", java_node_ranges = [[45, 66]], rust_node_ranges = [{ target = 0, start = 66, end = 100 }] },
+  { semantic = "setColor palette[8]", java_node_ranges = [[67, 73]], rust_node_ranges = [{ target = 0, start = 101, end = 109 }] },
+  { semantic = "fillRect the header background (x, y, w, h)", java_node_ranges = [[74, 81]], rust_node_ranges = [{ target = 0, start = 110, end = 120 }] },
+  { semantic = "setColor palette[6]", java_node_ranges = [[82, 88]], rust_node_ranges = [{ target = 0, start = 121, end = 129 }] },
+  { semantic = "drawRect the inner bevel (x, y+1, w-1, h-1)", java_node_ranges = [[89, 102]], rust_node_ranges = [{ target = 0, start = 130, end = 146 }] },
+  { semantic = "setColor palette[5]", java_node_ranges = [[103, 109]], rust_node_ranges = [{ target = 0, start = 147, end = 155 }] },
+  { semantic = "drawRect the outer bevel (x, y, w-1, h-1)", java_node_ranges = [[110, 121]], rust_node_ranges = [{ target = 0, start = 156, end = 170 }] },
+  { semantic = "draw the left cap sprite (frame 152) at (x,y)", java_node_ranges = [[122, 129]], rust_node_ranges = [{ target = 0, start = 171, end = 183 }] },
+  { semantic = "draw the mirrored right cap sprite at (screen_width-1, y)", java_node_ranges = [[130, 141]], rust_node_ranges = [{ target = 0, start = 184, end = 200 }] },
+  { semantic = "set the conversation scroll region (x+4, y+4, w-8, h-8)", java_node_ranges = [[142, 158]], rust_node_ranges = [{ target = 0, start = 201, end = 223 }] },
+  { semantic = "draw the header text at offset (10, 2)", java_node_ranges = [[159, 165]], rust_node_ranges = [{ target = 0, start = 224, end = 234 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:paint_conversation_header", ast_sha256 = "018166eb1fa89ff30594a6d52e181c014c245dd5a249ba7195e4ffe9b1d3c703" },
