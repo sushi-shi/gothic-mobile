@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 205
+crosswalk_migrated_body_count = 206
 
 [policy]
 blanket_max_span = 48
@@ -6578,9 +6578,23 @@ java_ast_sha256 = "0f7361cbcfa268a87e183cd07aee8f029d9841b20d4689cec037b945a22bb
 classification = "adapted"
 reason = "The kind-10 falling spawner (batch 7): the +-4096 seeded position at height 16384 - PLACED at the UNSHIFTED (x, y) tile (the retail arg-vs-stored split; the dedicated body keeps it exact rather than the shared seed)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 125
 rust_node_counts = [180]
-operation = [{ semantic = "the randomized seed with the unshifted placement", java_node_ranges = [[0, 124]], rust_node_ranges = [{ target = 0, start = 0, end = 179 }] }]
+operation = [
+  { semantic = "bind the effect_cursor row (Java `row = table_o[cursor]`; Rust `w = cursor as usize`) and clear its 0x10000 bit (row[3] &= ~0x10000)", java_node_ranges = [[0, 18]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }], literal_note = "Java reads row[3] on both sides of `row[3] = row[3] & ~65536` (two col-3 literals); Rust's `&=` compound assignment names col 3 once. 65536 == 0x10000." },
+  { semantic = "col 4 = x + random_below(8192) - 4096 (the jittered x; Rust binds it to a local sx first)", java_node_ranges = [[19, 33]], rust_node_ranges = [{ target = 0, start = 20, end = 31 }, { target = 0, start = 44, end = 55 }] },
+  { semantic = "col 5 = y + random_below(8192) - 4096 (the jittered y; Rust local sy)", java_node_ranges = [[34, 48]], rust_node_ranges = [{ target = 0, start = 32, end = 43 }, { target = 0, start = 56, end = 67 }] },
+  { semantic = "col 6 = 16384 (the falling start height)", java_node_ranges = [[49, 56]], rust_node_ranges = [{ target = 0, start = 68, end = 78 }] },
+  { semantic = "col 7 = 0", java_node_ranges = [[57, 64]], rust_node_ranges = [{ target = 0, start = 79, end = 89 }] },
+  { semantic = "col 8 = 0", java_node_ranges = [[65, 72]], rust_node_ranges = [{ target = 0, start = 90, end = 100 }] },
+  { semantic = "col 9 = 0", java_node_ranges = [[73, 80]], rust_node_ranges = [{ target = 0, start = 101, end = 111 }] },
+  { semantic = "col 10 = 40 (dwell frames)", java_node_ranges = [[81, 88]], rust_node_ranges = [{ target = 0, start = 112, end = 122 }] },
+  { semantic = "col 11 = 10 (the falling effect kind)", java_node_ranges = [[89, 96]], rust_node_ranges = [{ target = 0, start = 123, end = 133 }] },
+  { semantic = "col 12 = 0", java_node_ranges = [[97, 104]], rust_node_ranges = [{ target = 0, start = 134, end = 144 }] },
+  { semantic = "place the entity at the raw tile (x >> 12, y >> 12)", java_node_ranges = [[105, 117]], rust_node_ranges = [{ target = 0, start = 145, end = 165 }] },
+  { semantic = "advance the ring cursor: ++effect_cursor then effect_cursor %= 8", java_node_ranges = [[118, 124]], rust_node_ranges = [{ target = 0, start = 166, end = 179 }], literal_note = "Rust's `(effect_cursor + 1) % 8` spells the +1 that Java's `++effect_cursor` prefix-increment does not; the %= 8 modulus pairs." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_falling_effect", ast_sha256 = "84ed8a9b4065170594122792a1725c02f905ca6a0a1bc59bff4389e73ea073b0" },
 ]
