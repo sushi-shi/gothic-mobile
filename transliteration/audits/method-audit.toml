@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 378
+crosswalk_migrated_body_count = 380
 
 [policy]
 blanket_max_span = 48
@@ -9807,11 +9807,22 @@ java_ast_sha256 = "4b4a657c1850303fb17f87c6af998e48cd97d51d425ccb20f737859de0f3c
 classification = "adapted"
 reason = "the fixpoint erosion: while any i3 cell's edge form maps to neighbor-map slot 3 (a dangling edge), rewrite to i2 and rescan. Full-range 1:1; the rust hoists the dims."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 90
 rust_node_counts = [125, 93, 133]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 89]], rust_node_ranges = [{ target = 0, start = 0, end = 124 }] }]
+operation = [
+  { semantic = "changed = true (the fixpoint flag)", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 2 }] },
+  { semantic = "the erosion fixpoint loop: rescan while any cell changed (clear the flag each pass)", java_node_ranges = [[5, 12]], rust_node_ranges = [{ target = 0, start = 3, end = 10 }] },
+  { semantic = "the y row loop (Rust hoists gen_cells.length into h)", java_node_ranges = [[13, 25]], rust_node_ranges = [{ target = 0, start = 11, end = 16 }, { target = 0, start = 25, end = 30 }] },
+  { semantic = "the x column loop (Rust hoists gen_cells[0].length into w)", java_node_ranges = [[26, 40]], rust_node_ranges = [{ target = 0, start = 17, end = 24 }, { target = 0, start = 31, end = 36 }] },
+  { semantic = "value = cell_at(x, y)", java_node_ranges = [[41, 47]], rust_node_ranges = [{ target = 0, start = 37, end = 50 }] },
+  { semantic = "the erodible-value gate (value==from) and the variant LUT row = autotile_variants[value*6+4]", java_node_ranges = [[48, 53], [58, 64]], rust_node_ranges = [{ target = 0, start = 51, end = 72 }] },
+  { semantic = "the cell's edge form and the dangling-edge test (neighbor-map slot 3)", java_node_ranges = [[54, 57], [65, 74]], rust_node_ranges = [{ target = 0, start = 73, end = 104 }] },
+  { semantic = "rewrite the dangling cell to the target value", java_node_ranges = [[75, 85]], rust_node_ranges = [{ target = 0, start = 105, end = 120 }] },
+  { semantic = "flag the pass as changed", java_node_ranges = [[86, 89]], rust_node_ranges = [{ target = 0, start = 121, end = 124 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 92 }, { target = 2, start = 0, end = 132 }], reason = "the a.<clinit> literal consts (the F185D pattern) - their java homes are the <clinit> initializers." },
+  { side = "rust", reason = "the a.<clinit> literal consts (the F185D pattern) - their java homes are the <clinit> initializers.", rust_node_ranges = [{ target = 1, start = 0, end = 92 }, { target = 2, start = 0, end = 132 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:erode_edges", ast_sha256 = "c58e62537811c74d0595c60d14ee5a64c09a4519f9d99af06174fe84434918c5" },
@@ -13160,11 +13171,23 @@ java_ast_sha256 = "a48e72838393dd3674a5c904987dd15c47b270b16367cd30ba7cf8aff736a
 classification = "adapted"
 reason = "the shared f198a out scratch collapses to the owned [i16; 4] Option return (D6, A-1 - the zeroed-scratch-plus-null non-model arm returns None); the f196a null test models the unloaded slot through the Model struct (R4); the F186A part remap, the run pin, and the frame/state clamps are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 174
 rust_node_counts = [197, 22]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 173]], rust_node_ranges = [{ target = 0, start = 0, end = 196 }] }]
+operation = [
+  { semantic = "guard: no mascot part flag (entity[3]&4==0) -> return null/None", java_node_ranges = [[0, 11], [36, 37]], rust_node_ranges = [{ target = 0, start = 0, end = 14 }] },
+  { semantic = "slot = the model IQ index for the entity", java_node_ranges = [[38, 43]], rust_node_ranges = [{ target = 0, start = 15, end = 22 }] },
+  { semantic = "no model for this slot -> return null (slot==-1, or the model page is unloaded via the ? on the Model)", java_node_ranges = [[44, 57]], rust_node_ranges = [{ target = 0, start = 23, end = 44 }] },
+  { semantic = "read the frame/state/part/run indices", java_node_ranges = [[58, 83]], rust_node_ranges = [{ target = 0, start = 45, end = 68 }] },
+  { semantic = "full-model remap: apply the part remap (F186A) and pin the stream cursor to 0", java_node_ranges = [[84, 103]], rust_node_ranges = [{ target = 0, start = 69, end = 100 }] },
+  { semantic = "clamp the frame index into the anchor table", java_node_ranges = [[104, 120]], rust_node_ranges = [{ target = 0, start = 101, end = 120 }] },
+  { semantic = "clamp the state index", java_node_ranges = [[121, 139]], rust_node_ranges = [{ target = 0, start = 121, end = 148 }] },
+  { semantic = "copy the 4 anchor components (Rust: an owned [i16;4] out array)", java_node_ranges = [[140, 171]], rust_node_ranges = [{ target = 0, start = 149, end = 191 }] },
+  { semantic = "return the anchor scratch (Rust: Some(out))", java_node_ranges = [[172, 173]], rust_node_ranges = [{ target = 0, start = 192, end = 196 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 21 }], reason = "the F186A (f186a part-remap) const - the F185D-pattern clinit literal, paired java-side on the GameCanvas <clinit>." },
+  { side = "java", reason = "the no-part arm zeroes the shared mascot_anchor_scratch[0..3] before returning null; the Rust returns None (owned Option), so the four zero writes have no Rust node", java_node_ranges = [[12, 35]] },
+  { side = "rust", reason = "the F186A (f186a part-remap) const - the F185D-pattern clinit literal, paired java-side on the GameCanvas <clinit>.", rust_node_ranges = [{ target = 1, start = 0, end = 21 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/model.rs", item = "fn:mascot_frame_anchor", ast_sha256 = "d85d3d0d3845532b03c90219cf187611fdf74aec0d411d5ccf5e00262731a10f" },
