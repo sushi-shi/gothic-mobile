@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 221
+crosswalk_migrated_body_count = 222
 
 [policy]
 blanket_max_span = 48
@@ -6730,9 +6730,19 @@ java_ast_sha256 = "8dc60c107b2128f1f64d1f857cf31e5ff8e8d825070aa288ff2707dca916c
 classification = "adapted"
 reason = "The kind-13 level-up spawner (batch 7): the heal spawner's twin with the 12288 height range and dwell 20. Its live caller is the player level-up (player_move_tick)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 208
 rust_node_counts = [134]
-operation = [{ semantic = "the row seed and the particle fill", java_node_ranges = [[0, 207]], rust_node_ranges = [{ target = 0, start = 0, end = 133 }] }]
+operation = [
+  { semantic = "seed the kind-13 level-up row (dwell 20) — the 0x10000 clear, cols 4..12, place_entity(x>>12, y>>12), and the effect_cursor ++/%8 wrap — realized wholesale by seed_effect_row(g, x, y, 0, 0, 20, 13, ref)", java_node_ranges = [[0, 90], [188, 207]], rust_node_ranges = [{ target = 0, start = 0, end = 16 }], blanket_ok = true, blanket_reason = "the whole inline row-seed, the place_entity and the cursor wrap are factored into the one seed_effect_row call; the caller has no finer Rust node to pair each column write against", shape_note = "seed_effect_row realizes table_o[w][3] &= !0x10000, cols 4..12, place_entity(g, ref, x >> 12, y >> 12) and effect_cursor = (effect_cursor + 1) % 8 (its RIGHT_SHIFT and REMAINDER and column/dwell/kind literals), and returns the seeded row w; the Java place_entity + cursor run after the fill loop in the source, but seed_effect_row runs them before, and the fill writes the same row w while place_entity draws no RNG, so the RNG sequence is preserved (benign reorder)" },
+  { semantic = "iterate the ten particles (Java `for i=0; i<60; i+=6`; Rust `(0..60).step_by(6)`)", java_node_ranges = [[91, 103]], rust_node_ranges = [{ target = 0, start = 17, end = 24 }] },
+  { semantic = "particle x jitter = random_below(4096) - 2048 (cell i+0)", java_node_ranges = [[104, 121]], rust_node_ranges = [{ target = 0, start = 25, end = 46 }], literal_note = "Java's `[i + 0]` index carries a dead `+ 0` (literal 0) that Rust's `[w][i5]` drops; the 4096/2048 pair." },
+  { semantic = "particle y jitter = random_below(4096) - 2048 (cell i+1)", java_node_ranges = [[122, 139]], rust_node_ranges = [{ target = 0, start = 47, end = 70 }] },
+  { semantic = "particle height = random_below(12288) (cell i+2)", java_node_ranges = [[140, 157]], rust_node_ranges = [{ target = 0, start = 71, end = 91 }], literal_note = "Java's `(short)(0 + random_below(12288))` carries a dead `0 +` (literal 0) that Rust drops; the cell index 2 and 12288 pair." },
+  { semantic = "cell i+3 = 0", java_node_ranges = [[158, 167]], rust_node_ranges = [{ target = 0, start = 92, end = 105 }] },
+  { semantic = "cell i+4 = 0", java_node_ranges = [[168, 177]], rust_node_ranges = [{ target = 0, start = 106, end = 119 }] },
+  { semantic = "cell i+5 = 0", java_node_ranges = [[178, 187]], rust_node_ranges = [{ target = 0, start = 120, end = 133 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:spawn_levelup_effect", ast_sha256 = "957879dd20c1f08e69031e078fb3cafaf13328710ab2a9fed0a9b9a9eef1476e" },
 ]
