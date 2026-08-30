@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 191
+crosswalk_migrated_body_count = 194
 
 [policy]
 blanket_max_span = 48
@@ -5542,9 +5542,45 @@ java_ast_sha256 = "4184cf08ea28e3f9c83b9ba1eb89f6e8623e44b2d9685b670dfbb4ee37983
 classification = "adapted"
 reason = "The pickup router (batch 6): six arms keyed on the entity's col-3 kind flag (0x40->cat 0/bitmask t, 0x80->1/m, 0x100->2/o, 0x2000->3/j, 0x200->5/k, 0x400->4/p), each add_inventory_item success setting the entity's persistent per-level pickup bit (its col-2 HIGH master index) unless no level is loaded (player_state[11] < 0); the fall-through shows the localized 241 box and returns false. Expanded arm for arm in the Rust (a macro fold was rejected - opaque token nodes defeat the node pairing); the per-arm fresh entity_row reads mirror the Java's repeated World.entities[i] loads; the 1 << bit is wrapping_shl per the JVM shift-masking; the final arm's inverted guard (== 0 || !add) matches the bytecode's else-shape."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 407
 rust_node_counts = [544]
-operation = [{ semantic = "the six kind-flag arms with their per-level pickup-bit stamps, and the full-inventory 241 fall-through", java_node_ranges = [[0, 406]], rust_node_ranges = [{ target = 0, start = 0, end = 543 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "if ((entities[entity_index][3] & 64) != 0 && add_inventory_item(0, entities[entity_index])) { — cat t (flag 0x40, slot 0)", java_node_ranges = [[1, 22]], rust_node_ranges = [{ target = 0, start = 11, end = 37 }] },
+  { semantic = "short bit = (short)((entities[entity_index][2] & -65536) >> 16) — cat t (flag 0x40, slot 0) (>> is a bare i32 shift)", java_node_ranges = [[23, 39]], rust_node_ranges = [{ target = 0, start = 38, end = 60 }] },
+  { semantic = "if (player_state[11] < 0) return true — cat t (flag 0x40, slot 0)", java_node_ranges = [[40, 48]], rust_node_ranges = [{ target = 0, start = 61, end = 72 }] },
+  { semantic = "level_bitmask_t[player_state[11]] |= (1 << bit) — cat t (flag 0x40, slot 0) (<< via wrapping_shl)", java_node_ranges = [[49, 64]], rust_node_ranges = [{ target = 0, start = 73, end = 95 }], literal_note = "Java re-reads player_state[11] as both level-array indices (index literal 11 twice); Rust binds `map = player_state[11] as usize` once, so it carries a single literal 11." },
+  { semantic = "return true — cat t (flag 0x40, slot 0)", java_node_ranges = [[65, 66]], rust_node_ranges = [{ target = 0, start = 96, end = 97 }] },
+  { semantic = "if ((entities[entity_index][3] & 128) != 0 && add_inventory_item(1, entities[entity_index])) { — cat m (flag 0x80, slot 1)", java_node_ranges = [[67, 88]], rust_node_ranges = [{ target = 0, start = 98, end = 124 }] },
+  { semantic = "short bit = (short)((entities[entity_index][2] & -65536) >> 16) — cat m (flag 0x80, slot 1) (>> is a bare i32 shift)", java_node_ranges = [[89, 105]], rust_node_ranges = [{ target = 0, start = 125, end = 147 }] },
+  { semantic = "if (player_state[11] < 0) return true — cat m (flag 0x80, slot 1)", java_node_ranges = [[106, 114]], rust_node_ranges = [{ target = 0, start = 148, end = 159 }] },
+  { semantic = "level_bitmask_m[player_state[11]] |= (1 << bit) — cat m (flag 0x80, slot 1) (<< via wrapping_shl)", java_node_ranges = [[115, 130]], rust_node_ranges = [{ target = 0, start = 160, end = 182 }], literal_note = "Java re-reads player_state[11] as both level-array indices (index literal 11 twice); Rust binds `map = player_state[11] as usize` once, so it carries a single literal 11." },
+  { semantic = "return true — cat m (flag 0x80, slot 1)", java_node_ranges = [[131, 132]], rust_node_ranges = [{ target = 0, start = 183, end = 184 }] },
+  { semantic = "if ((entities[entity_index][3] & 256) != 0 && add_inventory_item(2, entities[entity_index])) { — cat o (flag 0x100, slot 2)", java_node_ranges = [[133, 154]], rust_node_ranges = [{ target = 0, start = 185, end = 211 }] },
+  { semantic = "short bit = (short)((entities[entity_index][2] & -65536) >> 16) — cat o (flag 0x100, slot 2) (>> is a bare i32 shift)", java_node_ranges = [[155, 171]], rust_node_ranges = [{ target = 0, start = 212, end = 234 }] },
+  { semantic = "if (player_state[11] < 0) return true — cat o (flag 0x100, slot 2)", java_node_ranges = [[172, 180]], rust_node_ranges = [{ target = 0, start = 235, end = 246 }] },
+  { semantic = "level_bitmask_o[player_state[11]] |= (1 << bit) — cat o (flag 0x100, slot 2) (<< via wrapping_shl)", java_node_ranges = [[181, 196]], rust_node_ranges = [{ target = 0, start = 247, end = 269 }], literal_note = "Java re-reads player_state[11] as both level-array indices (index literal 11 twice); Rust binds `map = player_state[11] as usize` once, so it carries a single literal 11." },
+  { semantic = "return true — cat o (flag 0x100, slot 2)", java_node_ranges = [[197, 198]], rust_node_ranges = [{ target = 0, start = 270, end = 271 }] },
+  { semantic = "if ((entities[entity_index][3] & 8192) != 0 && add_inventory_item(3, entities[entity_index])) { — cat j (flag 0x2000, slot 3)", java_node_ranges = [[199, 220]], rust_node_ranges = [{ target = 0, start = 272, end = 298 }] },
+  { semantic = "short bit = (short)((entities[entity_index][2] & -65536) >> 16) — cat j (flag 0x2000, slot 3) (>> is a bare i32 shift)", java_node_ranges = [[221, 237]], rust_node_ranges = [{ target = 0, start = 299, end = 321 }] },
+  { semantic = "if (player_state[11] < 0) return true — cat j (flag 0x2000, slot 3)", java_node_ranges = [[238, 246]], rust_node_ranges = [{ target = 0, start = 322, end = 333 }] },
+  { semantic = "level_bitmask_j[player_state[11]] |= (1 << bit) — cat j (flag 0x2000, slot 3) (<< via wrapping_shl)", java_node_ranges = [[247, 262]], rust_node_ranges = [{ target = 0, start = 334, end = 356 }], literal_note = "Java re-reads player_state[11] as both level-array indices (index literal 11 twice); Rust binds `map = player_state[11] as usize` once, so it carries a single literal 11." },
+  { semantic = "return true — cat j (flag 0x2000, slot 3)", java_node_ranges = [[263, 264]], rust_node_ranges = [{ target = 0, start = 357, end = 358 }] },
+  { semantic = "if ((entities[entity_index][3] & 512) != 0 && add_inventory_item(5, entities[entity_index])) { — cat k (flag 0x200, slot 5)", java_node_ranges = [[265, 286]], rust_node_ranges = [{ target = 0, start = 359, end = 385 }] },
+  { semantic = "short bit = (short)((entities[entity_index][2] & -65536) >> 16) — cat k (flag 0x200, slot 5) (>> is a bare i32 shift)", java_node_ranges = [[287, 303]], rust_node_ranges = [{ target = 0, start = 386, end = 408 }] },
+  { semantic = "if (player_state[11] < 0) return true — cat k (flag 0x200, slot 5)", java_node_ranges = [[304, 312]], rust_node_ranges = [{ target = 0, start = 409, end = 420 }] },
+  { semantic = "level_bitmask_k[player_state[11]] |= (1 << bit) — cat k (flag 0x200, slot 5) (<< via wrapping_shl)", java_node_ranges = [[313, 328]], rust_node_ranges = [{ target = 0, start = 421, end = 443 }], literal_note = "Java re-reads player_state[11] as both level-array indices (index literal 11 twice); Rust binds `map = player_state[11] as usize` once, so it carries a single literal 11." },
+  { semantic = "return true — cat k (flag 0x200, slot 5)", java_node_ranges = [[329, 330]], rust_node_ranges = [{ target = 0, start = 444, end = 445 }] },
+  { semantic = "if ((entities[entity_index][3] & 1024) == 0 || !add_inventory_item(4, entities[entity_index])) { show_message_box_localized(241,230,101,106); return false; } — the mandatory-quest gate", java_node_ranges = [[331, 362]], rust_node_ranges = [{ target = 0, start = 446, end = 484 }] },
+  { semantic = "short bit = (short)((entities[entity_index][2] & -65536) >> 16) — the fall-through bitmask_p path", java_node_ranges = [[363, 379]], rust_node_ranges = [{ target = 0, start = 485, end = 507 }] },
+  { semantic = "if (player_state[11] < 0) return true — bitmask_p path", java_node_ranges = [[380, 388]], rust_node_ranges = [{ target = 0, start = 508, end = 519 }] },
+  { semantic = "level_bitmask_p[player_state[11]] |= (1 << bit) — bitmask_p path (<< via wrapping_shl)", java_node_ranges = [[389, 404]], rust_node_ranges = [{ target = 0, start = 520, end = 542 }], literal_note = "Java re-reads player_state[11] as both level-array indices (index literal 11 twice); Rust binds `map = player_state[11] as usize` once, so it carries a single literal 11." },
+  { semantic = "return true (the Rust tail expression)", java_node_ranges = [[405, 406]], rust_node_ranges = [{ target = 0, start = 543, end = 543 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 10 }], reason = "the `let er = &g.world.entities[entity_index as usize]` CSE hoist: Java re-reads `entities[entity_index]` in every category block (the flag test and the add_inventory_item arg); the Rust binds the row-index once into `er`. A Rust-only representation-adapter (common-subexpression elimination), cf. A-4." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:pick_up_object", ast_sha256 = "2c985aa4acb4bfeffe9e3419e1529aab85283d0ad228294062303d27bb36e1d2" },
 ]
@@ -5593,9 +5629,56 @@ java_ast_sha256 = "39bb7315f6c5a88912e1b2fb834e1452fc12839f26a9b077322910dbdd048
 classification = "adapted"
 reason = "The container/shop TAKE-or-BUY commit (batch 6) — the (Z)Z overload G-17 separated from give_transfer (Z)V. The chain walk to the shop_row_B-th row tracks the predecessor for the unlink; a BUY debits entity_value (x spinner_value for a stackable whose col 6 is pre-stamped with the bought count, cols 4/6 saved) via add_gold(-price) with the 240 failure box + stackable-count restore; the pick_up_object intake re-stamps a bought-stack remainder, unlinks an emptied row (head or predecessor), decrements the Q slot count, clears an emptied area-less holder's col 8, and rebuilds via build_dialogue_menu(21); a missing row on a BUY runs the retail no-op add_gold(0). Returns buy || the-tab-still-holds-items. The Java short locals walk/prev/found narrow via the as-i16 cast pairs; the price negation is wrapping_neg (JVM ineg); the entity rows resolve through EntityRef + the one owner (D27/R4); the discarded bool results take let _. Gated by the live buy-back round trip shop_buy_back_debits_gold_and_returns_the_weapon_over_the_one_owner (drop_trade.rs) with both negative controls verified."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 409
 rust_node_counts = [567]
-operation = [{ semantic = "the chain walk, the buy debit with the stackable pre-stamp/restore, the intake with the remainder re-stamp and the chain unlink + count decrement + col-8 clear, the rebuild, and the buy-or-stocked return", java_node_ranges = [[0, 408]], rust_node_ranges = [{ target = 0, start = 0, end = 566 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "base = resolve_container_slot_base(interaction_target_id, null) + container_tab (cast usize); walk = (short)(container_contents[base] & 65535)", java_node_ranges = [[1, 22]], rust_node_ranges = [{ target = 0, start = 1, end = 35 }] },
+  { semantic = "the loop-state locals prev=-1, row=0, found=-1", java_node_ranges = [[23, 34]], rust_node_ranges = [{ target = 0, start = 36, end = 43 }] },
+  { semantic = "while (walk != -1) {", java_node_ranges = [[35, 40]], rust_node_ranges = [{ target = 0, start = 44, end = 50 }] },
+  { semantic = "if (shop_row_B == row) { found = (short)(entities[walk][2] & 65535); break; }", java_node_ranges = [[41, 62]], rust_node_ranges = [{ target = 0, start = 51, end = 86 }] },
+  { semantic = "++row; prev = walk; walk = (short)(entities[walk][1] & 65535)", java_node_ranges = [[63, 83]], rust_node_ranges = [{ target = 0, start = 87, end = 121 }], literal_note = "Java `++row` (PREFIX_INCREMENT, no literal) is Rust `i2 += 1`; the implicit +1 is an explicit literal 1 on the Rust side." },
+  { semantic = "if (found >= 0) {", java_node_ranges = [[84, 89]], rust_node_ranges = [{ target = 0, start = 122, end = 127 }] },
+  { semantic = "int saved_count = 0; int saved_def = -1", java_node_ranges = [[90, 97]], rust_node_ranges = [{ target = 0, start = 138, end = 142 }] },
+  { semantic = "stackable = (entities[found][3] & 256) != 0", java_node_ranges = [[98, 111]], rust_node_ranges = [{ target = 0, start = 143, end = 157 }] },
+  { semantic = "if (buy) {", java_node_ranges = [[112, 115]], rust_node_ranges = [{ target = 0, start = 158, end = 161 }] },
+  { semantic = "int price = entity_value(entities[found])", java_node_ranges = [[116, 125]], rust_node_ranges = [{ target = 0, start = 162, end = 179 }] },
+  { semantic = "if (stackable) {", java_node_ranges = [[126, 129]], rust_node_ranges = [{ target = 0, start = 180, end = 183 }] },
+  { semantic = "price *= spinner_value (JVM imul, Rust wrapping_mul)", java_node_ranges = [[130, 133]], rust_node_ranges = [{ target = 0, start = 184, end = 193 }] },
+  { semantic = "saved_count = entities[found][6]", java_node_ranges = [[134, 142]], rust_node_ranges = [{ target = 0, start = 194, end = 205 }] },
+  { semantic = "saved_def = entities[found][4]", java_node_ranges = [[143, 151]], rust_node_ranges = [{ target = 0, start = 206, end = 217 }] },
+  { semantic = "entities[found][6] = spinner_value (pre-stamp the bought count)", java_node_ranges = [[152, 160]], rust_node_ranges = [{ target = 0, start = 218, end = 231 }] },
+  { semantic = "if (!add_gold(-price)) { — the buy debit (Rust wrapping_neg for the ineg)", java_node_ranges = [[161, 168]], rust_node_ranges = [{ target = 0, start = 232, end = 242 }] },
+  { semantic = "show_message_box_localized(240, 230, 101, 106) — the insufficient-gold box", java_node_ranges = [[169, 175]], rust_node_ranges = [{ target = 0, start = 243, end = 251 }] },
+  { semantic = "if (!stackable) return true", java_node_ranges = [[176, 182]], rust_node_ranges = [{ target = 0, start = 252, end = 258 }] },
+  { semantic = "entities[found][6] = saved_count (restore); return true", java_node_ranges = [[183, 193]], rust_node_ranges = [{ target = 0, start = 259, end = 272 }] },
+  { semantic = "if (pick_up_object(found)) { — the intake", java_node_ranges = [[194, 199]], rust_node_ranges = [{ target = 0, start = 273, end = 283 }] },
+  { semantic = "if (buy && stackable) {", java_node_ranges = [[200, 205]], rust_node_ranges = [{ target = 0, start = 284, end = 290 }] },
+  { semantic = "saved_count -= spinner_value (the bought-stack remainder)", java_node_ranges = [[206, 209]], rust_node_ranges = [{ target = 0, start = 291, end = 297 }] },
+  { semantic = "if (saved_count > 0) {", java_node_ranges = [[210, 215]], rust_node_ranges = [{ target = 0, start = 298, end = 303 }] },
+  { semantic = "entities[found][4] = saved_def (re-stamp the remainder def)", java_node_ranges = [[216, 224]], rust_node_ranges = [{ target = 0, start = 304, end = 315 }] },
+  { semantic = "entities[found][6] = saved_count (re-stamp the remainder count)", java_node_ranges = [[225, 233]], rust_node_ranges = [{ target = 0, start = 316, end = 327 }] },
+  { semantic = "if (saved_count == 0) { — the empty-row unlink path", java_node_ranges = [[234, 239]], rust_node_ranges = [{ target = 0, start = 328, end = 333 }] },
+  { semantic = "short next = (short)(entities[walk][1] & 65535) — the successor slot", java_node_ranges = [[240, 253]], rust_node_ranges = [{ target = 0, start = 334, end = 357 }] },
+  { semantic = "if (prev == -1) { — unlink the HEAD", java_node_ranges = [[254, 259]], rust_node_ranges = [{ target = 0, start = 358, end = 364 }] },
+  { semantic = "container_contents[base] = container_contents[base] & -65536 (clear low half)", java_node_ranges = [[260, 269]], rust_node_ranges = [{ target = 0, start = 365, end = 375 }] },
+  { semantic = "container_contents[base] |= next & 65535 (splice successor into the head)", java_node_ranges = [[270, 281]], rust_node_ranges = [{ target = 0, start = 376, end = 387 }] },
+  { semantic = "} else { entities[prev][1] = entities[prev][1] & -65536 (clear the predecessor's next-low)", java_node_ranges = [[282, 298]], rust_node_ranges = [{ target = 0, start = 388, end = 389 }, { target = 0, start = 400, end = 412 }], literal_note = "Java re-reads `entities[prev][1]` on both sides of the assignment (index literal 1 twice); Rust's compound `&=` names it once, so Rust carries a single literal 1." },
+  { semantic = "entities[prev][1] |= next & 65535 (splice successor after the predecessor)", java_node_ranges = [[299, 316]], rust_node_ranges = [{ target = 0, start = 413, end = 426 }], literal_note = "Java re-reads `entities[prev][1]` on both sides of the assignment (index literal 1 twice); Rust's compound `|=` names it once, so Rust carries a single literal 1." },
+  { semantic = "int count = (short)((container_contents[base] & -65536) >> 16) - 1 (the >> realizes via ishr; -1 via wrapping_sub)", java_node_ranges = [[317, 332]], rust_node_ranges = [{ target = 0, start = 427, end = 455 }] },
+  { semantic = "container_contents[base] = container_contents[base] & 65535 (clear the count half)", java_node_ranges = [[333, 342]], rust_node_ranges = [{ target = 0, start = 456, end = 464 }] },
+  { semantic = "container_contents[base] |= (short)(count << 16) & -65536 (re-pack the decremented count; << via ishl)", java_node_ranges = [[343, 358]], rust_node_ranges = [{ target = 0, start = 465, end = 483 }] },
+  { semantic = "if (count == 0 && player_state[11] == -1) { — the emptied area-less holder", java_node_ranges = [[359, 370]], rust_node_ranges = [{ target = 0, start = 484, end = 499 }] },
+  { semantic = "entities[interaction_target_id][8] = 0 (clear the holder's col 8)", java_node_ranges = [[371, 379]], rust_node_ranges = [{ target = 0, start = 500, end = 522 }] },
+  { semantic = "GameShell.build_dialogue_menu(21) — rebuild the container menu", java_node_ranges = [[380, 384]], rust_node_ranges = [{ target = 0, start = 523, end = 529 }] },
+  { semantic = "if (buy) add_gold(0) — the retail no-op on a BUY", java_node_ranges = [[385, 392]], rust_node_ranges = [{ target = 0, start = 530, end = 540 }] },
+  { semantic = "return buy || (short)((container_contents[base] & -65536) >> 16) > 0 (the tab still holds items; >> via ishr)", java_node_ranges = [[393, 408]], rust_node_ranges = [{ target = 0, start = 541, end = 566 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 128, end = 137 }], reason = "the `let er4 = &g.world.entities[found as usize]` CSE hoist: Java re-reads `entities[found]` roughly eight times (stackable, entity_value, cols 6/4, the stamps/restores); the Rust binds the row-index once into `er4` and reuses it via entity_row/entity_row_mut. A Rust-only representation-adapter (common-subexpression elimination), cf. A-4." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 390, end = 399 }], reason = "the `let er3 = &g.world.entities[prev as usize]` CSE hoist: Java re-reads `entities[prev]` for the &= and the |= of col 1; the Rust binds the row-index once into `er3`. A Rust-only representation-adapter (common-subexpression elimination), cf. A-4." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:take_or_buy_container_item", ast_sha256 = "7c41e1c5a8237c5b8b8c27d2df960c511f19c2df92abe6d8e77bbb9ff56e5829" },
 ]
@@ -8277,9 +8360,22 @@ java_ast_sha256 = "80308a6c6b73db1429b35ffe7c774ff28102523145ffd3d47786ee53aaf1e
 classification = "adapted"
 reason = "the a.d row aliases resolve through the one Game owner as EntityRef + entity_row (R4); the nullable item row becomes Option (A-1); the placement_exits/npc_entities derefs stay unguarded exactly as the Java AIOOBEs (R8); the high-short source index is an ishr + i2s narrow (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 120
 rust_node_counts = [145]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 119]], rust_node_ranges = [{ target = 0, start = 0, end = 144 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "source = (short)((entities[entity_index][2] & -65536) >> 16) — the high-short DEF/source index (the >> realizes via ishr, i2s narrow)", java_node_ranges = [[1, 16]], rust_node_ranges = [{ target = 0, start = 16, end = 33 }] },
+  { semantic = "if ((entities[ei][3] & 4096) != 0) return (short)(placement_exits[source][9] & 65535) — the door/exit slot", java_node_ranges = [[17, 41]], rust_node_ranges = [{ target = 0, start = 34, end = 63 }] },
+  { semantic = "if ((entities[ei][3] & 32) != 0) { int base = npc_entities[source][17] & 65535 — the built container slot of the DEF/source row (NOT the entity's own col 17: the G-43 authority)", java_node_ranges = [[42, 65]], rust_node_ranges = [{ target = 0, start = 64, end = 88 }] },
+  { semantic = "if (item != null) and the 0x80 flag adds 1 to base (Java base++ vs Rust n2 += 1)", java_node_ranges = [[66, 85]], rust_node_ranges = [{ target = 0, start = 89, end = 109 }], literal_note = "Java `base++` (POSTFIX_INCREMENT, no literal) is Rust `n2 += 1`; the implicit +1 is an explicit literal 1 on the Rust side." },
+  { semantic = "the 0x100 flag adds 2 to base", java_node_ranges = [[86, 100]], rust_node_ranges = [{ target = 0, start = 110, end = 124 }] },
+  { semantic = "the 0x2000 flag adds 3 to base; return base", java_node_ranges = [[101, 117]], rust_node_ranges = [{ target = 0, start = 125, end = 142 }] },
+  { semantic = "the fallthrough return -1", java_node_ranges = [[118, 119]], rust_node_ranges = [{ target = 0, start = 143, end = 144 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 15 }], reason = "the `let dn = entity_row(g, ...)` CSE hoist: Java re-reads `entities[entity_index]` three times (source [2], the 4096 test [3], the 32 test [3]); the Rust binds the row once into `dn` and reuses it. A Rust-only representation-adapter (common-subexpression elimination), cf. A-4." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:resolve_container_slot_base", ast_sha256 = "5e51104b9023727e6eb74b418158ee4cc1c9408db3cc2e6b7952e6f93c5fe31e" },
 ]
