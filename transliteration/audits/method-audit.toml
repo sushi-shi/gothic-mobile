@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 333
+crosswalk_migrated_body_count = 334
 
 [policy]
 blanket_max_span = 48
@@ -6385,10 +6385,33 @@ java_ast_sha256 = "3e68ff22700b1417f7833885782f7470c98c7e6e8188d1e5699373fd3eed3
 classification = "adapted"
 reason = "The quickslot overlay text builder (batch 6), crosswalked against the bytecode: an unassigned slot (w[39] bit w[40] clear) shows the localized 429 line; otherwise the slot's packed (category, index) from w[31 + slot] names inventory[cat][idx], the category-0 affix prefix/suffix names come from def_g rows keyed by the item's col-6/7 HIGH shorts (col-1 picks prefix vs suffix, col-0 the text id), and the base name is the category def table's col-0 text (0 def_e, 1 def_p, 2 def_r, 3 def_h, 4 def_u; the unreachable-category null falls to 0 in Rust where Java would NPE). The result lands in the one quickslot_info_text owner (Option-String)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 286
 rust_node_counts = [314]
 operation = [
-  { semantic = "the unassigned gate, the slot decode, the affix scan, the def-table pick, and the three-part name build", java_node_ranges = [[0, 285]], rust_node_ranges = [{ target = 0, start = 0, end = 313 }] },
+  { semantic = "method body; slot = player_state[40] (the active quickslot)", java_node_ranges = [ [0, 6] ], rust_node_ranges = [ { target = 0, start = 0, end = 7 } ] },
+  { semantic = "unbound guard: if (player_state[39] & 1<<slot)==0 -> localized_text(429) placeholder, return", java_node_ranges = [ [7, 28] ], rust_node_ranges = [ { target = 0, start = 8, end = 40 } ] },
+  { semantic = "cat = (short)(player_state[31+slot] & 0xFFFF) — the item category", java_node_ranges = [ [29, 41] ], rust_node_ranges = [ { target = 0, start = 54, end = 63 } ], literal_note = "the player_state[31+slot] word (index 31) is the hoisted packed local; its 31 literal lives in that def" },
+  { semantic = "idx = (short)((player_state[31+slot] & 0xFFFF0000) >> 16) — the inventory row (signed >>16)", java_node_ranges = [ [42, 57] ], rust_node_ranges = [ { target = 0, start = 64, end = 79 } ], literal_note = "the player_state[31+slot] word (index 31) is the hoisted packed local" },
+  { semantic = "prefix = -1", java_node_ranges = [ [72, 75] ], rust_node_ranges = [ { target = 0, start = 80, end = 82 } ] },
+  { semantic = "suffix = -1", java_node_ranges = [ [76, 79] ], rust_node_ranges = [ { target = 0, start = 83, end = 85 } ] },
+  { semantic = "category 0 (weapons): scan the two affix cols 6..7 (Java switch case 0 -> Rust if s2==0 + for i5 in 6..=7)", java_node_ranges = [ [83, 85], [90, 101] ], rust_node_ranges = [ { target = 0, start = 86, end = 96 } ] },
+  { semantic = "affix present? items[idx][affix] > 0 (Rust hoists v)", java_node_ranges = [ [102, 110] ], rust_node_ranges = [ { target = 0, start = 97, end = 119 } ] },
+  { semantic = "gi = (short)((items[idx][affix] & 0xFFFF0000) >> 16); is def_g[gi][1] == 0 a prefix?", java_node_ranges = [ [111, 132] ], rust_node_ranges = [ { target = 0, start = 120, end = 150 } ] },
+  { semantic = "prefix = def_g[gi][0]", java_node_ranges = [ [133, 153] ], rust_node_ranges = [ { target = 0, start = 151, end = 163 } ], shape_note = "the affix hi index (short)((items[idx][affix]&0xFFFF0000)>>16) is the hoisted gi local (its RIGHT_SHIFT + 0xFFFF0000/16 realized in op 9); this arm references gi" },
+  { semantic = "else suffix = def_g[gi][0]; break", java_node_ranges = [ [154, 175] ], rust_node_ranges = [ { target = 0, start = 164, end = 177 } ], shape_note = "the affix hi index is the hoisted gi local (see op 9); the Java break has no Rust node (for-loop tail)" },
+  { semantic = "category dispatch (I): switch case0/1 select def_e/def_p; Rust folds def4 = items[idx][4] and match arms 0/1 = def_X[def4][0]", java_node_ranges = [ [80, 82], [86, 89], [176, 183], [252, 260] ], rust_node_ranges = [ { target = 0, start = 178, end = 196 }, { target = 0, start = 197, end = 218 } ], literal_note = "the case-1 label (1) is a match-arm pattern drop (Java-only); the Java single defs index [0] read is replicated per Rust arm (0 Rust-only); def4 = items[idx][4] carries the 4" },
+  { semantic = "category dispatch (II): switch case2/3/4 select def_r/def_h/def_u; Rust match arms 2/3/4 + the _ default 0", java_node_ranges = [ [184, 207] ], rust_node_ranges = [ { target = 0, start = 219, end = 246 } ], literal_note = "the case-2/3/4 labels (2,3,4) are match-arm pattern drops (Java-only); the [0] index is replicated per arm and the _ default adds a 0 (Rust-only 0s)" },
+  { semantic = "quickslot_info_text = empty string -> t = String::new()", java_node_ranges = [ [208, 211] ], rust_node_ranges = [ { target = 0, start = 247, end = 250 } ] },
+  { semantic = "if prefix >= 0: prepend localized_text(prefix) + a space", java_node_ranges = [ [212, 236] ], rust_node_ranges = [ { target = 0, start = 251, end = 271 } ], literal_note = "the Java append of the space String literal is uncounted; the Rust t.push of a space char is value 32 (Rust-only)" },
+  { semantic = "append the base item name localized_text(defs[items[idx][4]][0]) (value from the def4/match)", java_node_ranges = [ [237, 251] ], rust_node_ranges = [ { target = 0, start = 272, end = 282 } ] },
+  { semantic = "if suffix >= 0: append a space + localized_text(suffix)", java_node_ranges = [ [261, 285] ], rust_node_ranges = [ { target = 0, start = 283, end = 303 } ], literal_note = "the Java append of the space String vs the Rust t.push of a space char (32, Rust-only)" },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 41, end = 53 } ], reason = "packed = player_state[(31 + slot) as usize] hoisted once; the Java recomputes player_state[31+slot] inline in both cat and idx (index 31 lives here)." },
+  { side = "java", java_node_ranges = [ [58, 65] ], reason = "the int[][] items = inventory[cat] alias binding; the Rust indexes g.canvas.inventory[s2][s3][..] directly with no alias local." },
+  { side = "java", java_node_ranges = [ [66, 71] ], reason = "the int[][] defs = null declaration; the Rust has no defs table pointer — the switch per-case def_X selection is folded into the base_id match arms." },
+  { side = "rust", rust_node_ranges = [ { target = 0, start = 304, end = 313 } ], reason = "the final g.canvas.quickslot_info_text = Some(t) commit of the locally-built String; the Java writes the quickslot_info_text global incrementally at each StringBuffer step instead of committing once." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:build_quickslot_name", ast_sha256 = "1432142cd0b6f333c7c6fcab2d97dd514942748038efb35f89a61d29e23cdf1d" },
