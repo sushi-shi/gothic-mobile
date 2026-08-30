@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 384
+crosswalk_migrated_body_count = 386
 
 [policy]
 blanket_max_span = 48
@@ -4246,10 +4246,25 @@ java_ast_sha256 = "a0ef187a98bd6524eae458b79dcb18419cd570e6b34e162358a5919954888
 classification = "adapted"
 reason = "The wall-slide edge probe, crosswalked against the bytecode: the box centre (pre-clamp), the tile-space corners clamped into the grid, the leading edge picked by the two booleans (horizontal picks a COLUMN, positive the far one), and per cell along the edge - a blocked cell whose span centre lies before the cell midpoint sets bit 1 when the PREVIOUS cell is clear, else bit 2 when the NEXT cell is clear; a clear cell contributes nothing. The vertical arm mirrors with rows. Bits combine over the whole edge (the caller's 0/1/2/default dispatch)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 258
 rust_node_counts = [283]
 operation = [
-  { semantic = "the leading-edge walkability probe with the midpoint-split slide bits", java_node_ranges = [[0, 257]], rust_node_ranges = [{ target = 0, start = 0, end = 282 }] },
+  { semantic = "slide = 0; the box center (x,y) via >> 1", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 26 }] },
+  { semantic = "the box edges left/top/right/bottom via >> 12", java_node_ranges = [[29, 60]], rust_node_ranges = [{ target = 0, start = 27, end = 54 }] },
+  { semantic = "clamp left/top to >= 0", java_node_ranges = [[61, 80]], rust_node_ranges = [{ target = 0, start = 55, end = 74 }] },
+  { semantic = "clamp right/bottom to the grid dims (tile_grid_width/height - 1)", java_node_ranges = [[81, 104]], rust_node_ranges = [{ target = 0, start = 75, end = 110 }] },
+  { semantic = "horizontal branch: edge = positive ? right : left", java_node_ranges = [[109, 119]], rust_node_ranges = [{ target = 0, start = 111, end = 125 }] },
+  { semantic = "horizontal: scan the vertical edge cells top..bottom", java_node_ranges = [[120, 131]], rust_node_ranges = [{ target = 0, start = 126, end = 135 }] },
+  { semantic = "horizontal: skip walkable edge cells; above-center split and the near-side slide (|=1)", java_node_ranges = [[132, 166]], rust_node_ranges = [{ target = 0, start = 136, end = 175 }] },
+  { semantic = "horizontal: the far-side slide (|=2) and the loop step", java_node_ranges = [[167, 183]], rust_node_ranges = [{ target = 0, start = 176, end = 196 }], literal_note = "the Rust while-loop tail cursor += 1 realizes the Java for-header ++cell (the extra literal 1)" },
+  { semantic = "vertical branch: edge = positive ? bottom : top", java_node_ranges = [[184, 191]], rust_node_ranges = [{ target = 0, start = 197, end = 209 }] },
+  { semantic = "vertical: scan the horizontal edge cells left..right", java_node_ranges = [[192, 203]], rust_node_ranges = [{ target = 0, start = 210, end = 219 }] },
+  { semantic = "vertical: skip walkable cells; left-of-center split and the near-side slide (|=1)", java_node_ranges = [[204, 238]], rust_node_ranges = [{ target = 0, start = 220, end = 259 }] },
+  { semantic = "vertical: the far-side slide (|=2), the loop step, and return slide", java_node_ranges = [[239, 257]], rust_node_ranges = [{ target = 0, start = 260, end = 282 }], literal_note = "the Rust while-loop tail cursor += 1 realizes the Java for-header ++cell (the extra literal 1)" },
+]
+adaptation = [
+  { side = "java", reason = "the edge scratch declared 0 then reassigned in each branch; the Rust binds i9/i11 per branch (no shared 0-init decl)", java_node_ranges = [[105, 108]] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:edge_slide", ast_sha256 = "d032aaa1c0536ec5875126272b34b70ec1934cdf8e69ff849139428695114fa2" },
@@ -7611,9 +7626,31 @@ java_ast_sha256 = "9d4965fddbd35c7c76ec7c1b6284064065ec57bb150d9f7ffadc5e8316c29
 classification = "adapted"
 reason = "The 2x4 quickslot grid layout (batch 6): the horizontal gap from the screen width minus the 126-sprite margins and four 150-cells (java_div, min 4), the vertical gap from the 1530/1607 metrics minus two 150-heights (min 4), the centred bottom-anchored origin (the y cap), the per-row x reset (the bytecode's saved local 4 - jadx mangles it to `i3 = i3`; the canonical and Rust restore the reset), the caption box under the grid (width = four cells + three gaps; height = the slot-1 font byte + 4), and the scroll-region-5 + font-slot-5 arm. The sprite-region reads expect the 126/150 frames resident (the load_flagged_sprites pass at progress 75 guarantees them; a missing region panics where Java NPEs)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 277
 rust_node_counts = [388]
-operation = [{ semantic = "the gaps, the grid fill with the row reset, the caption box, and the region/font arm", java_node_ranges = [[0, 276]], rust_node_ranges = [{ target = 0, start = 0, end = 387 }] }]
+operation = [
+  { semantic = "cell = 0", java_node_ranges = [[0, 4]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 1, end = 2 }] },
+  { semantic = "the horizontal gap: (screen_width - 2*region126_w - 4*region150_w) / 5, floored at 4; publish quickslot_gap_x", java_node_ranges = [[5, 39]], rust_node_ranges = [{ target = 0, start = 45, end = 87 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "the vertical gap: ((meta1530 + meta1607) - 2*region150_h) >> 1, floored at 4; publish quickslot_gap_y", java_node_ranges = [[40, 71]], rust_node_ranges = [{ target = 0, start = 88, end = 132 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "the grid origin x = (screen_width - 4*region150_w - 3*gap_x) >> 1", java_node_ranges = [[72, 90]], rust_node_ranges = [{ target = 0, start = 133, end = 150 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "the grid origin y = screen_height - meta1530", java_node_ranges = [[91, 98]], rust_node_ranges = [{ target = 0, start = 151, end = 164 }] },
+  { semantic = "the y cap = screen_height - 2*(region150_h + gap_y)", java_node_ranges = [[99, 113]], rust_node_ranges = [{ target = 0, start = 165, end = 178 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "clamp y to the cap and snapshot top/x0", java_node_ranges = [[114, 131]], rust_node_ranges = [{ target = 0, start = 179, end = 196 }] },
+  { semantic = "the 2x4 quickslot grid loops", java_node_ranges = [[132, 155]], rust_node_ranges = [{ target = 0, start = 197, end = 206 }] },
+  { semantic = "place the slot at (x,y) and advance the cell", java_node_ranges = [[156, 184]], rust_node_ranges = [{ target = 0, start = 207, end = 241 }], literal_note = "Java's quickslot_slot_pos[(cell<<1)+0] keeps a +0 the Rust drops; Java's ++cell is Rust cell += 1 (literal 1)" },
+  { semantic = "advance x by a slot pitch; reset x to the row origin at column end", java_node_ranges = [[185, 198]], rust_node_ranges = [{ target = 0, start = 242, end = 254 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "advance y by a row pitch", java_node_ranges = [[199, 208]], rust_node_ranges = [{ target = 0, start = 255, end = 262 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "the caption width = 4*(region150_w + gap_x) - gap_x", java_node_ranges = [[209, 226]], rust_node_ranges = [{ target = 0, start = 263, end = 281 }], literal_note = "the inline sprite_regions[.][.] index literals (126/150 and 3/4) are hoisted into w126/w150/h150 on the Rust side" },
+  { semantic = "the caption height = the font line height + 4", java_node_ranges = [[227, 244]], rust_node_ranges = [{ target = 0, start = 282, end = 308 }] },
+  { semantic = "the caption x = the grid x", java_node_ranges = [[245, 250]], rust_node_ranges = [{ target = 0, start = 309, end = 317 }] },
+  { semantic = "the caption y = top - caption_h - gap_y", java_node_ranges = [[251, 261]], rust_node_ranges = [{ target = 0, start = 318, end = 337 }] },
+  { semantic = "set the quickslot caption scroll region (Rust hoists the box into (cx,cy,cw,ch))", java_node_ranges = [[262, 270]], rust_node_ranges = [{ target = 0, start = 338, end = 378 }] },
+  { semantic = "set the caption font slot (5, -2, 0)", java_node_ranges = [[271, 276]], rust_node_ranges = [{ target = 0, start = 379, end = 387 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the sprite region reads hoisted into w126/w150/h150 (sprite_regions[126][3], [150][3], [150][4]); Java reads them inline several times", rust_node_ranges = [{ target = 0, start = 3, end = 44 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_quickslot_layout", ast_sha256 = "1fb26a96338eabc805b239c0176a10e8874899c3adcd04e42630a82babbb4610" },
 ]
