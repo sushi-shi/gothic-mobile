@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 210
+crosswalk_migrated_body_count = 212
 
 [policy]
 blanket_max_span = 48
@@ -6310,9 +6310,19 @@ java_ast_sha256 = "1d2360d5b8159604866bfb0030022ad20be14431636eae6ff63aa9776c822
 classification = "adapted"
 reason = "The status-effect table (re)init (c.j), one of build_level's terrain builders: on the first build only (table_v == null -> the A-1 is_empty() check) allocate table_v = new int[10][11] and the companion spell_targets = new int[10][] (null rows -> the int[][] to Vec<Option<EntityRef>> representation, the reviewed spell_targets type_override; None per null row); every build re-seeds cols 6/0/4/5 = -1 and col 3 = 0. All five seed stores are distinct (no redundancy) and pair 1:1 with the Rust loop."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 74
 rust_node_counts = [63]
-operation = [{ semantic = "first-build alloc of the 10x11 table and the companion spell-target rows, then re-seed cols 6/0/4/5 = -1 and col 3 = 0 every build", java_node_ranges = [[0, 73]], rust_node_ranges = [{ target = 0, start = 0, end = 62 }] }]
+operation = [
+  { semantic = "only on the first build (table_v unallocated)", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "allocate table_v as 10 rows of 11 zero-filled ints", java_node_ranges = [[7, 13]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }], literal_note = "vec![vec![0i32; 11]; 10] realizes `new int[10][11]`; the dims 10/11 and the zero default live inside the MACRO token." },
+  { semantic = "allocate the 10 companion spell-target slots (int[][] -> Vec<Option<EntityRef>>, None per null row)", java_node_ranges = [[14, 20]], rust_node_ranges = [{ target = 0, start = 15, end = 21 }], literal_note = "vec![None; 10] realizes `new int[10][]`; the length 10 lives inside the MACRO token." },
+  { semantic = "loop over each table_v row (every build)", java_node_ranges = [[21, 21], [33, 33]], rust_node_ranges = [{ target = 0, start = 22, end = 28 }] },
+  { semantic = "re-seed control columns 6/0/4/5 = -1 and column 3 = 0", java_node_ranges = [[34, 73]], rust_node_ranges = [{ target = 0, start = 29, end = 62 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[22, 32]], reason = "the C-style index-loop counter (int i=0; i<table_v.length; ++i, incl. init literal 0 and the .length read) has no Rust node under `for row in table_v.iter_mut()`." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_table_v", ast_sha256 = "2befd6b1cf5557f4603dc98754f3e32cfa43936f9eda21f2ae698258506d1086" },
 ]
@@ -8836,7 +8846,19 @@ reason = "the cache dims/origins/flag write the one Game owner (R4); Image.creat
 semantic_status = "crosswalked"
 java_node_count = 55
 rust_node_counts = [103]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 54]], rust_node_ranges = [{ target = 0, start = 0, end = 102 }] }]
+crosswalk = "per-node"
+operation = [
+  { semantic = "cache_cols = screen_width / tile_w + 2 (hoisted into cols)", java_node_ranges = [[0, 9]], rust_node_ranges = [{ target = 0, start = 0, end = 15 }, { target = 0, start = 31, end = 37 }] },
+  { semantic = "cache_rows = screen_height / tile_h + 2 (hoisted into rows)", java_node_ranges = [[10, 18]], rust_node_ranges = [{ target = 0, start = 16, end = 30 }, { target = 0, start = 38, end = 44 }] },
+  { semantic = "allocate the tile buffer image sized cols*tile_w by rows*tile_h", java_node_ranges = [[19, 32]], rust_node_ranges = [{ target = 0, start = 45, end = 60 }, { target = 0, start = 61, end = 75 }] },
+  { semantic = "set the tile buffer graphics field (retail caches getGraphics; the port drops the handle and draws through a transient Graphics, storing None)", java_node_ranges = [[33, 38]], rust_node_ranges = [{ target = 0, start = 76, end = 82 }] },
+  { semantic = "reset the cache column origin to -1", java_node_ranges = [[39, 42]], rust_node_ranges = [{ target = 0, start = 83, end = 89 }] },
+  { semantic = "reset the cache row origin to -1", java_node_ranges = [[43, 46]], rust_node_ranges = [{ target = 0, start = 90, end = 96 }] },
+  { semantic = "mark the whole tile cache dirty", java_node_ranges = [[47, 50]], rust_node_ranges = [{ target = 0, start = 97, end = 102 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[51, 54]], reason = "System.gc() is a no-op in the port (D7): Rust has no forced-GC call, so this statement has no Rust node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:alloc_camera_tile_buffer", ast_sha256 = "4ecdae3c8009ff0cddbf99c69a8375a995743be5faa70db10c2db918f633cd0f" },
 ]
