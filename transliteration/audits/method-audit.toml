@@ -13,8 +13,8 @@
 version = 1
 build = "handygames_en_v10"
 total_body_count = 515
-reviewed_body_count = 432
-semantic_reviewed_body_count = 432
+reviewed_body_count = 433
+semantic_reviewed_body_count = 433
 semantic_reviewed_helper_count = 1
 total_field_count = 416
 semantic_reviewed_field_count = 336
@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 224
+crosswalk_migrated_body_count = 225
 
 [policy]
 blanket_max_span = 48
@@ -9770,6 +9770,45 @@ adaptation = [
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:probe_interaction", ast_sha256 = "3125af94d11e7946fbe03a1524e3f11bb31503be2eab181da9e6fa7b1601c24c" },
+]
+
+[[body]]
+java_class = "GameCanvas"
+java_raw_class = "c"
+java_method = "g"
+java_descriptor = "([I)V"
+java_item = "anim_advance(int[])"
+original_code_sha256 = "0319114be9b455f6dba6576a5bb61ec9771a3c79d1fcd96803bfb192bda4f43b"
+java_ast_sha256 = "6c6de722cdaaba84c448fe988394f3f46e7c0fd914458daf779b42060ca4486b"
+classification = "adapted"
+reason = "Recovered from the bytecode and crosswalked node-for-node. Returns early unless the animation is armed (col10 & 0x10000). While the start-up phase counter (bits 24-31) is below 2 it bumps that counter into the phase byte; once playing (>= 2) it advances the frame index (bits 0-15, ++), and at the last frame (n2 >= s, the frame count read from sprite_meta[def_w[col4][1]*11+5]) either loops the frame to 0 (0x20000 set) or clears the playing bit, then stamps the redraw phase (bits 24-31 = 1). Faithful representation (R4/R8): the Rust CSEs the read col10, threads the writes through the EntityRef borrows entity_row/entity_row_mut (the `let r` bindings, one per branch, are the one-sided mutable-borrow adaptations), lifts the 0xFFFF0000 high mask to the shared MASK_HI const (literal_note where it is used), and hoists the (byte)-cast increment into `np`. The bytecode's read-side (short)/(byte) casts (inert: the frame index and phase counter are always small) and the `|= 0` no-op in the loop-reset branch are faithful details the Rust omits (the |= 0 is a Java-only adaptation). Shape all iand/ior/ishl/ishr/i2s/i2b."
+semantic_status = "crosswalked"
+crosswalk = "per-node"
+java_node_count = 149
+rust_node_counts = [200, 3]
+operation = [
+  { semantic = "the method body; bind the packed animation word col10 = entity[10]", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 10 }] },
+  { semantic = "no-op unless the animation is armed (col10 & 0x10000)", java_node_ranges = [[7, 16]], rust_node_ranges = [{ target = 0, start = 11, end = 20 }] },
+  { semantic = "read the start-up phase counter n = (byte)((col10 >> 24) & 0xFF)", java_node_ranges = [[17, 28]], rust_node_ranges = [{ target = 0, start = 21, end = 29 }] },
+  { semantic = "the playing gate: the counter has reached 2", java_node_ranges = [[29, 34]], rust_node_ranges = [{ target = 0, start = 30, end = 35 }] },
+  { semantic = "the played sprite's frame count s = sprite_meta[def_w[entity[4]][1] * 11 + 5]", java_node_ranges = [[35, 50]], rust_node_ranges = [{ target = 0, start = 36, end = 74 }] },
+  { semantic = "the incremented frame index n2 = (col10 & 0xFFFF) + 1", java_node_ranges = [[51, 61]], rust_node_ranges = [{ target = 0, start = 75, end = 82 }] },
+  { semantic = "at the last frame (n2 >= s), branch on the loop flag", java_node_ranges = [[62, 67]], rust_node_ranges = [{ target = 0, start = 91, end = 97 }] },
+  { semantic = "looping (0x20000 set): reset the frame index to 0 (& 0xFFFF0000); binds the shared MASK_HI const", java_node_ranges = [[68, 84]], rust_node_ranges = [{ target = 0, start = 98, end = 115 }, { target = 1, start = 0, end = 2 }], literal_note = "the 0xFFFF0000 high mask is syn's named const MASK_HI (a path, not a literal)" },
+  { semantic = "not looping: clear the playing bit (& 0xFFFEFFFF)", java_node_ranges = [[91, 97]], rust_node_ranges = [{ target = 0, start = 116, end = 125 }] },
+  { semantic = "advancing (n2 < s): keep the high bits (& 0xFFFF0000) and set the new frame index (| (short)n2 & 0xFFFF)", java_node_ranges = [[98, 114]], rust_node_ranges = [{ target = 0, start = 126, end = 148 }], literal_note = "the 0xFFFF0000 high mask is syn's named const MASK_HI (a path, not a literal)" },
+  { semantic = "clear the phase byte (& 0xFFFFFF)", java_node_ranges = [[115, 120]], rust_node_ranges = [{ target = 0, start = 149, end = 154 }] },
+  { semantic = "stamp the redraw phase = 1 (| 0x1000000) and return", java_node_ranges = [[121, 127]], rust_node_ranges = [{ target = 0, start = 155, end = 161 }] },
+  { semantic = "n < 2: bump the start-up phase counter and stamp (byte)n into the phase byte", java_node_ranges = [[128, 148]], rust_node_ranges = [{ target = 0, start = 170, end = 199 }], literal_note = "Java's postfix n++ has no literal; syn's np = (n + 1) as i8 carries the literal 1" },
+]
+adaptation = [
+  { side = "rust", reason = "`let r = entity_row_mut(g, er)`: the playing-branch mutable borrow of the entity row; the Java writes the `entity` int[] param in place", rust_node_ranges = [{ target = 0, start = 83, end = 90 }] },
+  { side = "rust", reason = "`let r = entity_row_mut(g, er)`: the start-up-branch mutable borrow of the entity row; the Java writes the `entity` int[] param in place", rust_node_ranges = [{ target = 0, start = 162, end = 169 }] },
+  { side = "java", reason = "the `entity[10] |= 0` no-op the bytecode emits after the loop-reset (a dead ior 0); the Rust drops it", java_node_ranges = [[85, 90]] },
+]
+rust = [
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "fn:anim_advance", ast_sha256 = "cbd29426f75a8716bcc1d63f1794e461241efdffb0ee090df83987dd60922d7f" },
+  { file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs", item = "const:MASK_HI", ast_sha256 = "cfa9552ebcafa68942f03ed2d4bb79cf370322900342b0c7a2bee81c82a56e3f" },
 ]
 
 [[body]]

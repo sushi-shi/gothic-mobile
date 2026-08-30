@@ -6024,9 +6024,41 @@ public final class GameCanvas extends FullCanvas implements Runnable {
 
     // Render callees — separate original bodies, pending recovery.
 
-    /** {@code c.g:([I)V} — {@code anim_advance}. NOT YET RECOVERED. */
+    /**
+     * {@code c.g:([I)V} — {@code anim_advance}: step an entity's packed col-10
+     * animation state. No-op unless the animation is armed ({@code 0x10000}). While
+     * the start-up phase counter (bits 24-31) is below 2 it bumps that counter;
+     * once playing it advances the frame index (bits 0-15) and, at the last frame,
+     * either loops to 0 ({@code 0x20000} set) or clears the playing bit, then stamps
+     * the redraw phase (bits 24-31 = 1).
+     */
     public static void anim_advance(int[] entity) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: c.g:([I)V");
+        int col10 = entity[10];
+        if ((col10 & 0x10000) == 0) {
+            return;
+        }
+        int n = (byte) ((col10 >> 24) & 0xFF);
+        if (n >= 2) {
+            int s = sprite_meta[def_w[entity[4]][1] * 11 + 5];
+            int n2 = (short) (col10 & 0xFFFF) + 1;
+            if (n2 >= s) {
+                if ((entity[10] & 0x20000) != 0) {
+                    entity[10] &= 0xFFFF0000;
+                    entity[10] |= 0;
+                } else {
+                    entity[10] &= 0xFFFEFFFF;
+                }
+            } else {
+                entity[10] &= 0xFFFF0000;
+                entity[10] |= (short) n2 & 0xFFFF;
+            }
+            entity[10] &= 0xFFFFFF;
+            entity[10] |= 0x1000000;
+            return;
+        }
+        n++;
+        entity[10] &= 0xFFFFFF;
+        entity[10] |= (byte) n << 24 & 0xFF000000;
     }
 
     /**
