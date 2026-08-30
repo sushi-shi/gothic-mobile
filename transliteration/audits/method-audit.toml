@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 196
+crosswalk_migrated_body_count = 197
 
 [policy]
 blanket_max_span = 48
@@ -3147,10 +3147,22 @@ java_ast_sha256 = "91947966b818c1da1150a557ee3f2927ef1cd88a326a28ed78957ff7c96c2
 classification = "adapted"
 reason = "Reviewed against the bytecode's three-case switch: state 1 loads the master data (result discarded), state 5 builds the main menu (HG.g(0)) and warms the loading sprite (c.l(159), the (I)Z overload with the result discarded - since batch 7 the REAL sprite.rs loader, retiring the canvas.rs boundary stub: a missing page fails soft, meta bit 1), state 2 clears the splash/menu surface, resets the key edges, and starts the menu music; states 3/4/6 and the rest have no case - the load transitions are pure game_state writes. The g:(I)V / g:()V overload pair pinned per the G-17 descriptor discipline."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 54
 rust_node_counts = [70]
 operation = [
-  { semantic = "the three state-enter arms and the silent default", java_node_ranges = [[0, 53]], rust_node_ranges = [{ target = 0, start = 0, end = 69 }] },
+  { semantic = "the method body block and the dispatch selector: switch(game_state) -> match g.canvas.game_state", java_node_ranges = [[0, 3]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "state 1: load the master data (result discarded), then return", java_node_ranges = [[4, 10]], rust_node_ranges = [{ target = 0, start = 6, end = 12 }], literal_note = "the case label 1 is Java-only (the Rust match arm pattern is not emitted as a LITERAL node); the load_master_data call carries no numeric argument." },
+  { semantic = "state 5: build the main menu (set_menu_state 0) and warm the loading sprite (load_sprite_frame_default 159), then return", java_node_ranges = [[11, 23]], rust_node_ranges = [{ target = 0, start = 54, end = 67 }], literal_note = "the case label 5 is Java-only (match arm pattern not a LITERAL node); the set_menu_state arg 0 and load_sprite_frame_default arg 159 pair." },
+  { semantic = "state 2, statement 1: clear the splash image (splash_image = null -> None)", java_node_ranges = [[24, 30]], rust_node_ranges = [{ target = 0, start = 13, end = 21 }], literal_note = "the case label 2 is Java-only (match arm pattern not a LITERAL node); null/None carry no integer literal." },
+  { semantic = "state 2, statement 2: hud_overlay_active = false", java_node_ranges = [[31, 35]], rust_node_ranges = [{ target = 0, start = 22, end = 27 }] },
+  { semantic = "state 2, statement 3: menu_flags = 0", java_node_ranges = [[36, 40]], rust_node_ranges = [{ target = 0, start = 28, end = 33 }] },
+  { semantic = "state 2, statement 4: menu_selected_index = -1", java_node_ranges = [[41, 45]], rust_node_ranges = [{ target = 0, start = 34, end = 40 }] },
+  { semantic = "state 2, statement 5: reset the key-release edges", java_node_ranges = [[46, 48]], rust_node_ranges = [{ target = 0, start = 41, end = 45 }] },
+  { semantic = "state 2, statement 6: start the menu music (request_sound 0)", java_node_ranges = [[49, 53]], rust_node_ranges = [{ target = 0, start = 46, end = 53 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 68, end = 69 }], reason = "the explicit `_ => {}` wildcard arm for the states with no case (3/4/6 and out-of-range); the Java switch has no default node (the G-5 pattern)." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:dispatch_state", ast_sha256 = "d6cbfad6e8ea91c33a6537aced40d516a8fc345f0887fbc63ea7203d52f014b6" },
