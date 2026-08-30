@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 422
+crosswalk_migrated_body_count = 423
 
 [policy]
 blanket_max_span = 48
@@ -512,12 +512,47 @@ java_ast_sha256 = "8a35ee7222c0474c7fc4054424bcb68564da1e8cd3e5ac56b44d20e4ea1e7
 classification = "adapted"
 reason = "The level-build driver, reviewed call for call against the bytecode: the progress-percent stores (including the doubled 50/75 stores and the dead re-store of the switch operand, both kept in the canonical Java), the conditional render-grid allocation with every third cell's low short preset to -1 (exact & 0xFFFF0000 then | 0xFFFF pair), the c.V/c.K/c.n/c.T/c.j terrain builders, a.f/a.o entity build, the spawn/NPC/render/sim tail in exact order, the whole-grid occupancy staging over the ARRAY dims (b[0].length*2 x b.length*2, not a.r/a.F), the region-music switch on the level origin's high short (3|5->4, 4|6->5, 7->6, else 3), the Q=-1 and paused=false tail stores, and System.gc. The Rust splits the tail into finish_build_level (the seam call carries n2/n3); the still-collapsed builder callees (a.l, c.a(ZII), c.m/v/q, c.ad, a.b()V, a.p) are separate bodies (c.R and c.q graduated batch 6: init_quickslot_layout nee build_projectiles, init_target_plate_layout nee build_scripts) — their CALLS are paired here, their bodies are documented no-op collapses pending their subsystems. This crosswalk surfaced G-6 (the ONE c.Q:I split into hud_action_id + pending_teleport, an R4 violation — merged) and G-7 (the c.r() step collapsed to a no-op while compute_conversation_region sat ported but orphaned — wired); System.gc is the documented D7 no-op."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 304
 rust_node_counts = [120, 220, 6, 3]
 operation = [
-  { semantic = "progress 25 and the conditional render-grid allocation: len = F*2 * (r*2) * 3, every third cell's low short preset to -1 with the exact mask pair", java_node_ranges = [[0, 64]], rust_node_ranges = [{ target = 0, start = 0, end = 75 }] },
-  { semantic = "the terrain/collision/entity builders in exact retail order: c.V, c.K, c.n, c.T, c.j, a.f, a.o", java_node_ranges = [[65, 90]], rust_node_ranges = [{ target = 0, start = 76, end = 110 }] },
-  { semantic = "the finish tail: the progress ladder 50..100 (doubled stores kept), spawn/NPC-init/region-track/sprite/sim/render builders, the whole-grid occupancy staging, the region-music switch on the level origin's high short, Q=-1, paused=false, and the D7 System.gc no-op — the 0xFFFF0000 high-word mask literal is the shared MASK_HI constant, bound here so its value is part of this review", java_node_ranges = [[91, 303]], rust_node_ranges = [{ target = 0, start = 111, end = 119 }, { target = 1, start = 0, end = 219 }, { target = 2, start = 0, end = 5 }, { target = 3, start = 0, end = 2 }] },
+  { semantic = "progress = 25; if rebuild_tiles: tile_render = new int[tile_grid_h*2 * (tile_grid_w*2) * 3]", java_node_ranges = [[0, 25]], rust_node_ranges = [{ target = 0, start = 0, end = 35 }], literal_note = "Rust clamps the computed length with .max(0) before the alloc; Java's `new int[...]` carries no such literal." },
+  { semantic = "the every-third-cell preset loop: for i in 0..len step 3: tile_render[i] = (tile_render[i] & 0xFFFF0000) | 0xFFFF; then store the buffer", java_node_ranges = [[26, 64]], rust_node_ranges = [{ target = 0, start = 36, end = 75 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted MASK_HI const in Rust; Rust references the MASK_HI path, not the literal." },
+  { semantic = "the terrain/collision/entity builders in retail order: build_vertical_runs, alloc_camera_tile_buffer, build_table_j/o/v, alloc_entity_spatial_grid, build_entity_table", java_node_ranges = [[65, 90]], rust_node_ranges = [{ target = 0, start = 76, end = 110 }] },
+  { semantic = "progress = 50 (stored twice in retail; Rust keeps one)", java_node_ranges = [[91, 100]], rust_node_ranges = [{ target = 1, start = 0, end = 6 }], literal_note = "Java stores PROGRESS_PERCENT = 50 twice (the retail dead re-store); Rust keeps one, so the extra Java 50 has no Rust counterpart." },
+  { semantic = "teleport_player(spawn_x, spawn_y)", java_node_ranges = [[101, 106]], rust_node_ranges = [{ target = 1, start = 7, end = 15 }] },
+  { semantic = "init_entities_after_load (Rust build_npc_states)", java_node_ranges = [[107, 110]], rust_node_ranges = [{ target = 1, start = 16, end = 20 }] },
+  { semantic = "build_region_track", java_node_ranges = [[111, 113]], rust_node_ranges = [{ target = 1, start = 21, end = 25 }] },
+  { semantic = "load_flagged_sprites(true, 50, 75) (Rust build_render_progress wrapper)", java_node_ranges = [[114, 120]], rust_node_ranges = [{ target = 1, start = 26, end = 30 }], literal_note = "the load_flagged_sprites(true, 50, 75) arguments live inside the Rust build_render_progress wrapper; the 50/75 have no Rust literal at this call." },
+  { semantic = "progress = 75 (twice) then 77", java_node_ranges = [[121, 135]], rust_node_ranges = [{ target = 1, start = 31, end = 42 }], literal_note = "Java stores PROGRESS_PERCENT = 75 twice; Rust keeps one, so the extra Java 75 has no Rust counterpart." },
+  { semantic = "build_particles", java_node_ranges = [[136, 139]], rust_node_ranges = [{ target = 1, start = 43, end = 47 }] },
+  { semantic = "progress = 79", java_node_ranges = [[140, 144]], rust_node_ranges = [{ target = 1, start = 48, end = 53 }] },
+  { semantic = "init_quickslot_layout", java_node_ranges = [[145, 148]], rust_node_ranges = [{ target = 1, start = 54, end = 58 }] },
+  { semantic = "progress = 81", java_node_ranges = [[149, 153]], rust_node_ranges = [{ target = 1, start = 59, end = 64 }] },
+  { semantic = "build_spells", java_node_ranges = [[154, 157]], rust_node_ranges = [{ target = 1, start = 65, end = 69 }] },
+  { semantic = "progress = 84", java_node_ranges = [[158, 162]], rust_node_ranges = [{ target = 1, start = 70, end = 75 }] },
+  { semantic = "init_target_plate_layout", java_node_ranges = [[163, 166]], rust_node_ranges = [{ target = 1, start = 76, end = 80 }] },
+  { semantic = "progress = 86", java_node_ranges = [[167, 171]], rust_node_ranges = [{ target = 1, start = 81, end = 86 }] },
+  { semantic = "compute_conversation_region", java_node_ranges = [[172, 175]], rust_node_ranges = [{ target = 1, start = 87, end = 91 }] },
+  { semantic = "progress = 88", java_node_ranges = [[176, 180]], rust_node_ranges = [{ target = 1, start = 92, end = 97 }] },
+  { semantic = "snap_camera_to_player (Rust center_camera)", java_node_ranges = [[181, 184]], rust_node_ranges = [{ target = 1, start = 98, end = 102 }] },
+  { semantic = "progress = 90", java_node_ranges = [[185, 189]], rust_node_ranges = [{ target = 1, start = 103, end = 108 }] },
+  { semantic = "build_door_stock", java_node_ranges = [[190, 192]], rust_node_ranges = [{ target = 1, start = 109, end = 113 }] },
+  { semantic = "progress = 93", java_node_ranges = [[193, 197]], rust_node_ranges = [{ target = 1, start = 114, end = 119 }] },
+  { semantic = "build_container_stock", java_node_ranges = [[198, 200]], rust_node_ranges = [{ target = 1, start = 120, end = 124 }] },
+  { semantic = "progress = 95", java_node_ranges = [[201, 205]], rust_node_ranges = [{ target = 1, start = 125, end = 130 }] },
+  { semantic = "rebuild_occupancy_region(0, 0, tile_map[0].length*2, tile_map.length*2, true)", java_node_ranges = [[206, 222]], rust_node_ranges = [{ target = 1, start = 131, end = 166 }] },
+  { semantic = "progress = 97", java_node_ranges = [[223, 227]], rust_node_ranges = [{ target = 1, start = 167, end = 172 }] },
+  { semantic = "progress = 100", java_node_ranges = [[228, 232]], rust_node_ranges = [{ target = 1, start = 173, end = 178 }] },
+  { semantic = "zone = (short)((level_origin_id & 0xFFFF0000) >> 16); the dead zone_copy re-store (Java-only)", java_node_ranges = [[233, 248]], rust_node_ranges = [{ target = 1, start = 179, end = 194 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted MASK_HI const in Rust; Rust references the MASK_HI path, not the literal." },
+  { semantic = "the region-music switch on zone: 3|5 -> 4, 4|6 -> 5, 7 -> 6, else 3", java_node_ranges = [[249, 289]], rust_node_ranges = [{ target = 1, start = 195, end = 206 }], literal_note = "the Rust match patterns (3|5, 4|6, 7) are pattern nodes, not literal expressions, so the Java case labels 3/5/4/6/7 have no counted Rust literal; only the arm result values 3/4/5/6 pair." },
+  { semantic = "hud_action_id = -1", java_node_ranges = [[290, 294]], rust_node_ranges = [{ target = 1, start = 207, end = 213 }] },
+  { semantic = "paused = false; System.gc() (Java-only D7 no-op)", java_node_ranges = [[295, 303]], rust_node_ranges = [{ target = 1, start = 214, end = 219 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the Rust seam call finish_build_level(g, n2, n3) that carries the level-build tail; the tail body is target 1.", rust_node_ranges = [{ target = 0, start = 111, end = 119 }], category = "representation-adapter" },
+  { side = "rust", reason = "the build_npc_states fn (Rust init_entities_after_load) factored out of finish_build_level; its call is crosswalked in the init_entities op.", rust_node_ranges = [{ target = 2, start = 0, end = 5 }], category = "representation-adapter" },
+  { side = "rust", reason = "the module const:MASK_HI (0xFFFF0000) lifts the render-grid/zone high-word mask the Java writes inline.", rust_node_ranges = [{ target = 3, start = 0, end = 2 }], category = "representation-adapter" },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:build_level", ast_sha256 = "e69545c507f645112282380271097538b457ee459dd319aa04183bdc9ca0ad3b" },
