@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 186
+crosswalk_migrated_body_count = 187
 
 [policy]
 blanket_max_span = 48
@@ -5637,9 +5637,20 @@ java_ast_sha256 = "83ca197110fb26569d23412a51dc72a17e6949096bdde6a3cd416fef40557
 classification = "adapted"
 reason = "The settings-radio tail (batch 6): map the activated radio row's field-1 to its context write, gated on value == 1 in every live arm - rows 0/1/2 arm context slots 0/1/2, row 8 arms slot 6, row 9 CLEARS slot 6; rows 3..7 and other arguments are no-ops. The Java break-vs-return arms fold to the Rust early-return + match fall-through (the same reachable writes); the explicit empty wildcard renders the absent default. Descriptor-disambiguated from persist_context_register (HG.c:()V) and the other same-letter HG.c members (R10)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 83
 rust_node_counts = [86]
-operation = [{ semantic = "the five gated context writes over the one register owner", java_node_ranges = [[0, 82]], rust_node_ranges = [{ target = 0, start = 0, end = 85 }] }]
+operation = [
+  { semantic = "dispatch on the row_arg selector: the switch head and the five case labels (0/1/2/8/9) that pick the Rust match arms", java_nodes = [0, 1, 2, 3, 4, 5, 20, 21, 36, 37, 52, 53, 68, 69], rust_node_ranges = [{ target = 0, start = 0, end = 3 }], literal_note = "the five case-label constants 0/1/2/8/9 select the Rust match arms as patterns; syn emits an arm pattern as a Pat, not a LITERAL body node, so these dispatch constants are Java-only here." },
+  { semantic = "arm 0: unless value!=1 bails, persist context register 0 = 1", java_node_ranges = [[6, 19]], rust_node_ranges = [{ target = 0, start = 4, end = 19 }] },
+  { semantic = "arm 1: unless value!=1 bails, persist context register 1 = 1", java_node_ranges = [[22, 35]], rust_node_ranges = [{ target = 0, start = 20, end = 35 }] },
+  { semantic = "arm 2: unless value!=1 bails, persist context register 2 = 1", java_node_ranges = [[38, 51]], rust_node_ranges = [{ target = 0, start = 36, end = 51 }] },
+  { semantic = "arm 8: unless value!=1 bails, persist context register 6 = 1", java_node_ranges = [[54, 67]], rust_node_ranges = [{ target = 0, start = 52, end = 67 }] },
+  { semantic = "arm 9: unless value!=1 bails, persist context register 6 = 0", java_node_ranges = [[70, 82]], rust_node_ranges = [{ target = 0, start = 68, end = 83 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 84, end = 85 }], reason = "the explicit `_ => {}` exhaustiveness default; the retail tableswitch has no default case, so Java needs no node." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:apply_context_choice", ast_sha256 = "8a941c8e7c840ac3eecfc3ca8a4f0136058a05b73272436776264711ae2468e1" },
 ]
