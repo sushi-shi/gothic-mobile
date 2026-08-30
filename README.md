@@ -13,7 +13,9 @@ Two implementations, in order:
 This repository is **resource-free** and dedicated to the public domain (CC0): it
 contains only recovered-by-hand reconstruction and our own code. The original
 game binaries are never committed; they live in a private `gothic-resources`
-repository and are materialized locally by an explicit fetch.
+repository and are materialized locally by an explicit fetch. Those original
+works remain the property of their respective rights holders and are **not**
+covered by the CC0 dedication.
 
 ## Getting started
 
