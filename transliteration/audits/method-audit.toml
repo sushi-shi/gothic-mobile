@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 420
+crosswalk_migrated_body_count = 421
 
 [policy]
 blanket_max_span = 48
@@ -10902,11 +10902,53 @@ java_ast_sha256 = "b090f17e6d400e2b5ad23b9bf15eea8d5bd072130e2c31d60130015472693
 classification = "adapted"
 reason = "the template stitcher, crosswalked whole: the family/column walk (column 0 = the town template, gated on family^1 == the town terrain; the do/while runs non-town columns once per template pick), the random template + the modular anchor scan for a uniform footprint (the family^1 parity picks exact-vs-masked matching), the town anchor shortcut, the tile blit (the 0x8000-clear, the -1-transparent byte merges, the block bit, the cell-14 flatten), the exit re-base (+2/+2/+5/+2 capacity bumps for kinds 4/8), and the c.f118x commit + f82f null. The rust labeled breaks render the Java break-out flags; the Option clone renders the null template NPE arm as the loop break (the preload always fills them)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 834
 rust_node_counts = [932, 61]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 833]], rust_node_ranges = [{ target = 0, start = 0, end = 931 }] }]
+operation = [
+  { semantic = "null guard: if template_grids or template_exits is empty, placement_exits = [] and return", java_node_ranges = [[0, 19]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }], literal_note = "Java `new int[0][0]` (two 0 dimension literals) becomes Rust `Vec::new()`; the empty-array dimensions have no Rust literal counterpart." },
+  { semantic = "base = 0; the Rust also lifts the 0xFFFF0000 high-word mask into the `hi` local here", java_node_ranges = [[20, 23]], rust_node_ranges = [{ target = 0, start = 23, end = 28 }], literal_note = "Rust hoists the packing high-word mask 0xFFFF0000 into `hi` once; that Rust-only literal has no Java counterpart in this op (Java writes the mask inline at each packing site)." },
+  { semantic = "for family in 0..template_counts.length", java_node_ranges = [[24, 36]], rust_node_ranges = [{ target = 0, start = 29, end = 37 }] },
+  { semantic = "for column in 0..template_counts[family].length", java_node_ranges = [[37, 51]], rust_node_ranges = [{ target = 0, start = 38, end = 64 }] },
+  { semantic = "if column==0 && (family^1)!=gen_town_terrain: base += template_counts[family][column]", java_node_ranges = [[52, 72]], rust_node_ranges = [{ target = 0, start = 65, end = 86 }] },
+  { semantic = "else if template_counts[family][column] != 0", java_node_ranges = [[73, 82]], rust_node_ranges = [{ target = 0, start = 87, end = 92 }] },
+  { semantic = "open the do/while (Rust loop) and pick = base + random_below(template_counts[family][column])", java_node_ranges = [[83, 97]], rust_node_ranges = [{ target = 0, start = 93, end = 105 }] },
+  { semantic = "if pick<0 || pick>=template_grids.length: break", java_node_ranges = [[98, 109]], rust_node_ranges = [{ target = 0, start = 106, end = 125 }] },
+  { semantic = "tpl = template_grids[pick] (Rust clone; None->break NPE arm); tw = grid[0].length; th = grid.length", java_node_ranges = [[110, 125]], rust_node_ranges = [{ target = 0, start = 126, end = 155 }] },
+  { semantic = "ax = random_below(gen_cells[0].length - tw); ay = random_below(gen_cells.length - th); anchors = 0", java_node_ranges = [[126, 151]], rust_node_ranges = [{ target = 0, start = 156, end = 195 }] },
+  { semantic = "if column != 0: the outer sx scan and inner sy scan loop headers", java_node_ranges = [[152, 179]], rust_node_ranges = [{ target = 0, start = 196, end = 210 }], literal_note = "Java's redundant `anchors = 0` re-assignment and its re-read of `gen_cells[0].length` in the loop bound have no Rust literal counterpart (Rust hoisted `gw`/`gh` in the prior op and does not re-zero `i5`)." },
+  { semantic = "the inner sy loop and uniform = true", java_node_ranges = [[180, 199]], rust_node_ranges = [{ target = 0, start = 211, end = 221 }] },
+  { semantic = "the scan dx/dy loops and value = cell_at(ax+dx, ay+dy)", java_node_ranges = [[200, 234]], rust_node_ranges = [{ target = 0, start = 222, end = 249 }] },
+  { semantic = "the uniform test: fam = family^1; ((fam&1)!=0 && value!=fam) || ((fam&1)==0 && (value&-2)!=fam); on mismatch uniform=false, break scan", java_node_ranges = [[235, 280]], rust_node_ranges = [{ target = 0, start = 250, end = 294 }], literal_note = "Java recomputes (family^1) at each of its four uses; Rust hoists it into `fam` once, so the extra `1` xor literals on the Java side are that CSE, not a divergent constant." },
+  { semantic = "uniform found: gen_pick_scratch[anchors] = (ax & 0xFFFF) | (ay << 16 & 0xFFFF0000); ++anchors; break outer", java_node_ranges = [[281, 306]], rust_node_ranges = [{ target = 0, start = 295, end = 337 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted `hi` const in Rust (hoisted once at the top); Rust references the `hi` path, not the literal." },
+  { semantic = "ay = (ay+1) % (gen_cells.length - th); ax = (ax+1) % (gen_cells[0].length - tw)", java_node_ranges = [[307, 334]], rust_node_ranges = [{ target = 0, start = 338, end = 367 }], literal_note = "Java re-reads `gen_cells[0].length` (index 0) in the modulo bound; Rust uses the hoisted `gw` local, so that 0 index has no Rust counterpart." },
+  { semantic = "else if gen_town_x!=-1 && gen_town_y!=-1: the town-anchor shortcut condition", java_node_ranges = [[335, 344]], rust_node_ranges = [{ target = 0, start = 368, end = 388 }] },
+  { semantic = "gen_pick_scratch[0] = (gen_town_x & 0xFFFF) | (gen_town_y << 16 & 0xFFFF0000); anchors = 1", java_node_ranges = [[345, 366]], rust_node_ranges = [{ target = 0, start = 389, end = 423 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted `hi` const in Rust (hoisted once at the top); Rust references the `hi` path, not the literal." },
+  { semantic = "if anchors==0: break", java_node_ranges = [[367, 373]], rust_node_ranges = [{ target = 0, start = 424, end = 430 }] },
+  { semantic = "at = gen_pick_scratch[random_below(anchors)]; bx = (short)(at & 0xFFFF); by = (short)((at & 0xFFFF0000) >> 16)", java_node_ranges = [[374, 403]], rust_node_ranges = [{ target = 0, start = 431, end = 472 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted `hi` const in Rust (hoisted once at the top); Rust references the `hi` path, not the literal." },
+  { semantic = "for dx/dy over the template; px = bx+dx; py = by+dy", java_node_ranges = [[404, 439]], rust_node_ranges = [{ target = 0, start = 473, end = 502 }] },
+  { semantic = "t = template_grids[pick][dy][dx]; if (t & 0x8000)==0: clear bit 0x8000 in gen_tiles[py][px]", java_node_ranges = [[440, 471]], rust_node_ranges = [{ target = 0, start = 503, end = 537 }], literal_note = "Java `& 0xFFFF7FFF` (-32769) clears bit 0x8000; Rust spells the same clear as `&= !0x8000`, so the Java-only -32769 and Rust-only 0x8000 name the one masked bit." },
+  { semantic = "over=false; low = (short)(gen_tiles[py][px] & 0xFFFF); high = (short)((gen_tiles[py][px] & 0xFFFF0000) >> 16)", java_node_ranges = [[472, 504]], rust_node_ranges = [{ target = 0, start = 538, end = 579 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted `hi` const in Rust (hoisted once at the top); Rust references the `hi` path, not the literal." },
+  { semantic = "if (byte)(t & 0xFF)!=-1: low = t & 0xFFFF; over=true", java_node_ranges = [[505, 537]], rust_node_ranges = [{ target = 0, start = 580, end = 602 }] },
+  { semantic = "if (byte)((t>>16) & 0xFF)!=-1: high = t>>16; over=true", java_node_ranges = [[538, 573]], rust_node_ranges = [{ target = 0, start = 603, end = 628 }] },
+  { semantic = "if over: gen_tiles[py][px] = (short)low & 0xFFFF | ... (the low word half)", java_node_ranges = [[574, 591]], rust_node_ranges = [{ target = 0, start = 629, end = 654 }] },
+  { semantic = "... | (short)high << 16 & 0xFFFF0000; gen_tiles[py][px] |= Integer.MIN_VALUE", java_node_ranges = [[592, 615]], rust_node_ranges = [{ target = 0, start = 655, end = 680 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted `hi` const in Rust (hoisted once at the top); Rust references the `hi` path, not the literal." },
+  { semantic = "gen_cells[py][px] = 14", java_node_ranges = [[616, 623]], rust_node_ranges = [{ target = 0, start = 681, end = 692 }] },
+  { semantic = "exits = template_exits[pick] (Rust clone/unwrap_or_default); for i while gen_exit_count != gen_exit_rows.length; if full break", java_node_ranges = [[624, 643]], rust_node_ranges = [{ target = 0, start = 693, end = 731 }], literal_note = "Java's index-for `int i=0` becomes a Rust `for row in exits.iter()`; the 0 init has no Rust literal counterpart." },
+  { semantic = "the inner copy loop: gen_exit_rows[gen_exit_count][k] = template_exits[pick][i][k]", java_node_ranges = [[644, 674]], rust_node_ranges = [{ target = 0, start = 732, end = 751 }], literal_note = "Java's index-for `int k=0` becomes a Rust `for (i17, v) in row.iter().enumerate()`; the 0 init has no Rust literal counterpart." },
+  { semantic = "the exit re-base low word: gen_exit_rows[count][0] = (short)((short)(row[0] & 0xFFFF)+bx) & 0xFFFF | ...", java_node_ranges = [[675, 701]], rust_node_ranges = [{ target = 0, start = 752, end = 785 }] },
+  { semantic = "... | (short)((short)((row[0] & 0xFFFF0000)>>16)+by) << 16 & 0xFFFF0000", java_node_ranges = [[702, 725]], rust_node_ranges = [{ target = 0, start = 786, end = 815 }], literal_note = "the Java high-word mask 0xFFFF0000 (-65536) is the lifted `hi` const in Rust (hoisted once at the top); Rust references the `hi` path, not the literal." },
+  { semantic = "kind = (byte)(gen_exit_rows[count][8] & 0xFF); if kind==4 || kind==8", java_node_ranges = [[726, 752]], rust_node_ranges = [{ target = 0, start = 816, end = 840 }], literal_note = "Java re-reads (row[8] & 0xFF) for both == comparisons; Rust hoists it into `kind` (one [8], one 0xFF), so the extra index-8 and mask-255 literals on the Java side are that CSE." },
+  { semantic = "the four capacity bumps: gen_cap_cat0+=2; gen_cap_cat1+=2; gen_cap_objects+=5; gen_cap_cat2+=2", java_node_ranges = [[753, 769]], rust_node_ranges = [{ target = 0, start = 841, end = 865 }] },
+  { semantic = "++gen_exit_count", java_node_ranges = [[770, 773]], rust_node_ranges = [{ target = 0, start = 866, end = 871 }], literal_note = "Rust `gen_exit_count += 1` realizes Java `++gen_exit_count`; the literal 1 has no Java counterpart." },
+  { semantic = "the do/while test `while(column != 0)` -> Rust `if i4==0 { break }` at the loop end", java_node_ranges = [[774, 776]], rust_node_ranges = [{ target = 0, start = 872, end = 878 }] },
+  { semantic = "base += template_counts[family][column] (Rust i2 += cnt)", java_node_ranges = [[777, 784]], rust_node_ranges = [{ target = 0, start = 879, end = 883 }] },
+  { semantic = "placement_exits = new int[gen_exit_count][11] (Rust let m; vec![vec![0i32;11]; m])", java_node_ranges = [[785, 792]], rust_node_ranges = [{ target = 0, start = 884, end = 893 }], literal_note = "the Rust vec! zero-init 0i32 has no Java counterpart (Java `new int[n][11]` zero-fills implicitly)." },
+  { semantic = "copy gen_exit_rows[0..count][0..11] into placement_exits (Rust copy_from_slice + assign)", java_node_ranges = [[793, 829]], rust_node_ranges = [{ target = 0, start = 894, end = 923 }], literal_note = "Java's nested index-for `i=0,k=0..11` becomes a Rust `copy_from_slice(&..[..11])`; the two `11` slice bounds replace the Java `0` inits and `11` bound." },
+  { semantic = "gen_exit_rows = null (Rust Vec::new())", java_node_ranges = [[830, 833]], rust_node_ranges = [{ target = 0, start = 924, end = 931 }] },
+]
 adaptation = [
-  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 60 }], reason = "the a.<clinit> literal consts (the F185D pattern) - their java homes are the <clinit> initializers." },
+  { side = "rust", reason = "the a.<clinit> literal consts (the F185D pattern) - their java homes are the <clinit> initializers.", rust_node_ranges = [{ target = 1, start = 0, end = 60 }] },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/worldgen.rs", item = "fn:stitch_templates", ast_sha256 = "cbd70d3527b42401be201300775cf09892ac21d622be78bc4fd584ca46116cb3" },
