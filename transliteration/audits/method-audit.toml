@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 275
+crosswalk_migrated_body_count = 276
 
 [policy]
 blanket_max_span = 48
@@ -1395,9 +1395,20 @@ java_ast_sha256 = "3cbaeadd9ac7f1db310f768039d1812cae7abcbec55a3868bbfc0b70033ce
 classification = "adapted"
 reason = "Reviewed the A()/P() prologue, the full 19-case Nokia-code switch (softkeys -7/-6, arrows -1..-4, fire -5, digits, star/pound), the dead boolean local (kept), the b2 >= 0 guard, the boot/intro attract-timer reset with its early return, the map-load ignore, and the 20/0 edge stamps. An unmapped code leaves -1 and is dropped."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 208
 rust_node_counts = [93]
-operation = [{ semantic = "reconcile the prior edges, map the Nokia code to a button, and stamp the fresh press (boot/intro reset the attract timer; map-load ignores)", java_node_ranges = [[0, 207]], rust_node_ranges = [{ target = 0, start = 0, end = 92 }] }]
+operation = [
+  { semantic = "reconcile the prior key edges: reset_key_release_state() then process_key_edges()", java_node_ranges = [[0,0],[5,10]], rust_node_ranges = [{target=0,start=0,end=10}] },
+  { semantic = "int button = -1 (Rust folds the -1 default into the match's `_ => -1` arm)", java_node_ranges = [[11,14]], rust_node_ranges = [{target=0,start=11,end=12},{target=0,start=35,end=36}] },
+  { semantic = "map the Nokia key code to a button index via the switch (Rust `match i2 { keycode => idx }`); the 19 button indices 0..18 pair as the arm-value multiset", java_node_ranges = [[15,17],[24,24],[32,32],[40,40],[48,48],[56,56],[64,64],[72,72],[80,80],[88,88],[96,96],[104,104],[112,112],[120,120],[128,128],[136,136],[144,144],[152,152],[160,160],[168,168]], rust_node_ranges = [{target=0,start=13,end=34}], literal_note = "the case labels (the key codes) are Rust match-arm PATTERNS, not emitted as syn literal nodes (known audit limitation); only the button-index values 0..18 pair" },
+  { semantic = "if (button >= 0): on the intro/attract states (game_state == 2 || == 1) reset attract_timer_ms = 0 and return (Rust hoists game_state into local i)", java_node_ranges = [[169,189]], rust_node_ranges = [{target=0,start=37,end=64}] },
+  { semantic = "stamp the fresh press: when not map-loading (game_state != 3) key_down_state[button] = 20; then key_up_state[button] = 0", java_node_ranges = [[190,207]], rust_node_ranges = [{target=0,start=65,end=92}] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[1,4]], reason = "the dead `boolean unused = false` local (the obfuscated method opens with a never-read boolean); no Rust counterpart" },
+  { side = "java", java_node_ranges = [[18,23],[25,31],[33,39],[41,47],[49,55],[57,63],[65,71],[73,79],[81,87],[89,95],[97,103],[105,111],[113,119],[121,127],[129,135],[137,143],[145,151],[153,159],[161,167]], reason = "the 19 switch cases' per-case scaffolding (CASE label + keycode + BLOCK + `button = idx` assignment machinery + BREAK, all but each case's button-index literal paired in op2) is the switch structure the Rust factors into the `match`-selected button" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:key_pressed", ast_sha256 = "649ac1c2924a207834d3e7d91c34a4721ddbfbcf03a1058d23ec54edbf9010dc" },
 ]
