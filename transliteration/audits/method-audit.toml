@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 335
+crosswalk_migrated_body_count = 336
 
 [policy]
 blanket_max_span = 48
@@ -6505,10 +6505,52 @@ java_ast_sha256 = "0d47825dc4fccca3b22adb83dfeab5f0fd7af006e15efb30a9e3fd79921e3
 classification = "adapted"
 reason = "The menu-20 item-action builder (batch 6), crosswalked against the bytecode: the title from the subject row's display name, tabs off; the first action row seeds EQUIP (217/14/109/40) and flips to UNEQUIP (222) when the selected slot matches the worn weapon/armor/rune-pair-or-44/spell/ammo player slots (w[42]/w[41]/w[43] both halves + w[44]/w[45] by category), stays 217 for the plain categories, or - a consumable/spell - blanks for category 5 or an unusable def_r (col 3 == 0) else USE (251); the second row blanks for spells/ammo/map 0, shows the shop-context 223-or-248/22 pair under the shop flag (v & 1, the 223 pick on a dead-or-noncreature interaction target - the Rust guards ai >= 0 where Java would AIOOBE on -1, a recorded leniency), else DROP 226/13; the third row blanks for armor/spells/the shop flag/an unusable consumable, else 246/15/109/47. The short-circuit order of every def_r read matches (no read for the categories that never reach it)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 417
 rust_node_counts = [548]
 operation = [
-  { semantic = "the title/tabs, the equipped/usable/shop predicates, and the three action-row builds", java_node_ranges = [[0, 416]], rust_node_ranges = [{ target = 0, start = 0, end = 547 }] },
+  { semantic = "info_title = World.entity_display_name(info_subject_item) (Rust reads the cloned subject and passes g)", java_node_ranges = [[0, 0], [8, 14]], rust_node_ranges = [{ target = 0, start = 0, end = 0 }, { target = 0, start = 8, end = 20 }] },
+  { semantic = "bind the working row buffer: Java rows = menus[menu_id]; Rust row = &mut menus[i2] (the exclusive borrow used for every rows[..] write)", java_node_ranges = [[1, 7]], rust_node_ranges = [{ target = 0, start = 262, end = 270 }] },
+  { semantic = "screen_tabs_visible = false", java_node_ranges = [[15, 18]], rust_node_ranges = [{ target = 0, start = 21, end = 26 }] },
+  { semantic = "rows[4] = 217 (default EQUIP action id)", java_node_ranges = [[19, 24]], rust_node_ranges = [{ target = 0, start = 271, end = 276 }] },
+  { semantic = "rows[5] = 14 (icon)", java_node_ranges = [[25, 30]], rust_node_ranges = [{ target = 0, start = 277, end = 282 }] },
+  { semantic = "rows[6] = 109 (row type)", java_node_ranges = [[31, 36]], rust_node_ranges = [{ target = 0, start = 283, end = 288 }] },
+  { semantic = "rows[7] = 40 (action)", java_node_ranges = [[37, 42]], rust_node_ranges = [{ target = 0, start = 289, end = 294 }] },
+  { semantic = "equipped predicate term 1: inventory_category == 0 && selected_item_ref == player_state[42] (the OR-chain head; Rust hoists into the equipped local)", java_node_ranges = [[44, 58]], rust_node_ranges = [{ target = 0, start = 43, end = 59 }] },
+  { semantic = "equipped term 2: inventory_category == 1 && selected_item_ref == player_state[41]", java_node_ranges = [[59, 69]], rust_node_ranges = [{ target = 0, start = 60, end = 72 }] },
+  { semantic = "equipped term 3a: inventory_category == 3 && ( selected_item_ref == (short)(player_state[43] & 0xFFFF) ...", java_node_ranges = [[70, 88]], rust_node_ranges = [{ target = 0, start = 73, end = 95 }] },
+  { semantic = "equipped term 3b: ... || selected_item_ref == (short)((player_state[43] & 0xFFFF0000) >> 16) (the rune-pack high half; >>16 realized as a signed i32 shift)", java_node_ranges = [[89, 102]], rust_node_ranges = [{ target = 0, start = 96, end = 115 }] },
+  { semantic = "equipped term 3c: ... || selected_item_ref == player_state[44] )", java_node_ranges = [[103, 108]], rust_node_ranges = [{ target = 0, start = 116, end = 122 }] },
+  { semantic = "equipped term 4: inventory_category == 4 && selected_item_ref == player_state[45]", java_node_ranges = [[109, 119]], rust_node_ranges = [{ target = 0, start = 123, end = 135 }] },
+  { semantic = "if (equipped) rows[4] = 222 (UNEQUIP) — the branch consuming the hoisted equipped predicate", java_node_ranges = [[43, 43], [120, 126]], rust_node_ranges = [{ target = 0, start = 295, end = 304 }] },
+  { semantic = "else if (inventory_category != 2 && inventory_category != 5) rows[4] = 217 (the plain non-consumable categories keep EQUIP)", java_node_ranges = [[127, 142]], rust_node_ranges = [{ target = 0, start = 305, end = 321 }] },
+  { semantic = "else if (inventory_category == 2 || inventory_category == 5): the consumable/spell branch guard", java_node_ranges = [[143, 152]], rust_node_ranges = [{ target = 0, start = 322, end = 332 }] },
+  { semantic = "the inner blank test: if (the use-blank predicate) — Java's inline `if`, Rust's `if use_blanks`", java_node_ranges = [[153, 154]], rust_node_ranges = [{ target = 0, start = 333, end = 335 }] },
+  { semantic = "the use-blank predicate value: inventory_category == 5 || def_r[info_subject_item[4]][3] == 0 (a spell category or an unusable consumable; Rust's use_blanks then-value)", java_node_ranges = [[155, 168]], rust_node_ranges = [{ target = 0, start = 148, end = 167 }] },
+  { semantic = "the blank USE row: rows[4] = -1, rows[5] = -1, rows[6] = 4, rows[7] = -1", java_node_ranges = [[169, 193]], rust_node_ranges = [{ target = 0, start = 336, end = 363 }] },
+  { semantic = "else rows[4] = 251 (USE)", java_node_ranges = [[194, 200]], rust_node_ranges = [{ target = 0, start = 364, end = 371 }] },
+  { semantic = "second block guard + blank: if (inventory_category == 5 || inventory_category == 4 || player_state[11] == 0) rows[12]=-1/13=-1/14=4/15=-1 (map 0 / spell / ammo blank the second row); Rust's third OR term is the hoisted map0 local", literal_note = "the player_state[11] == 0 term is hoisted into the Rust map0 local (paired in its own op), so the Rust condition's third term is a bare `map0` use carrying no literal; the 5/4 category constants and the blank-row constants balance.", java_node_ranges = [[201, 210], [217, 241]], rust_node_ranges = [{ target = 0, start = 372, end = 412 }] },
+  { semantic = "the map0 predicate value: player_state[11] == 0 (the no-map guard; Rust's hoisted map0 local)", java_node_ranges = [[211, 216]], rust_node_ranges = [{ target = 0, start = 202, end = 210 }] },
+  { semantic = "else if ((menu_flags & 1) != 0): the shop-context branch guard consuming the hoisted v1 predicate", java_node_ranges = [[242, 242], [250, 250]], rust_node_ranges = [{ target = 0, start = 413, end = 416 }] },
+  { semantic = "the v1 predicate value: (menu_flags & 1) != 0 (the shop-context flag; Rust's hoisted v1 local, paired at its first Java occurrence)", java_node_ranges = [[243, 249]], rust_node_ranges = [{ target = 0, start = 192, end = 201 }] },
+  { semantic = "the target-dead branch: if (target dead) rows[12] = 223 else rows[12] = 248 (Rust's `if ai_target_dead`)", java_node_ranges = [[251, 251], [278, 291]], rust_node_ranges = [{ target = 0, start = 417, end = 434 }] },
+  { semantic = "the target-dead predicate value: (entities[interaction_target_id][3] & 0x20) == 0 || (entities[interaction_target_id][13] & 2) != 0 (Rust reads the entity row once into t)", java_node_ranges = [[252, 277]], rust_node_ranges = [{ target = 0, start = 240, end = 258 }] },
+  { semantic = "the shop-branch tail: rows[13] = 22, rows[14] = 109, rows[15] = 44", java_node_ranges = [[292, 309]], rust_node_ranges = [{ target = 0, start = 435, end = 452 }] },
+  { semantic = "else (no shop context): rows[12] = 226 (DROP), rows[13] = 13, rows[14] = 109, rows[15] = 44", java_node_ranges = [[310, 334]], rust_node_ranges = [{ target = 0, start = 453, end = 478 }] },
+  { semantic = "third block guard head: if (inventory_category == 1 || inventory_category == 5 || ...", java_node_ranges = [[335, 345]], rust_node_ranges = [{ target = 0, start = 479, end = 490 }] },
+  { semantic = "third block guard, the v1 term: ... || (menu_flags & 1) != 0 ... (Rust's second use of the hoisted v1 local)", literal_note = "this is Java's SECOND (menu_flags & 1) != 0 read; the Rust folds both into the single v1 local (whose value is paired at the first occurrence), so this term's 1/0 literals have no Rust node here.", java_node_ranges = [[346, 351]], rust_node_ranges = [{ target = 0, start = 491, end = 492 }] },
+  { semantic = "third block guard, the unusable2 term: ... || (inventory_category == 2 && def_r[info_subject_item[4]][3] == 0) (Rust's hoisted unusable2 local value)", java_node_ranges = [[352, 366]], rust_node_ranges = [{ target = 0, start = 171, end = 191 }] },
+  { semantic = "third block blank + return: rows[16] = -1, rows[17] = -1, rows[18] = 4, rows[19] = -1; return", java_node_ranges = [[367, 392]], rust_node_ranges = [{ target = 0, start = 495, end = 523 }] },
+  { semantic = "the third action row: rows[16] = 246 (SELL), rows[17] = 15, rows[18] = 109, rows[19] = 47", java_node_ranges = [[393, 416]], rust_node_ranges = [{ target = 0, start = 524, end = 547 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 1, end = 7 }], reason = "`let subject = info_subject_item.clone().unwrap_or_default()` clones the Option row into an owned local so the borrow can be split for the def_r reads; every Java info_subject_item read pairs inline with a Rust subject use." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 27, end = 31 }], reason = "`let f35a = inventory_category` — a CSE hoist; every Java inventory_category comparand pairs inline with the Rust f35a use." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 32, end = 36 }], reason = "`let f36c = selected_item_ref` — a CSE hoist; every Java selected_item_ref comparand pairs inline with the Rust f36c use." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 37, end = 42 }], reason = "`let w = &player_state` — a shared-borrow hoist; every Java player_state[..] read pairs inline with a Rust w[..] use." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 136, end = 147 }, { target = 0, start = 168, end = 170 }], reason = "the use_blanks hoist scaffolding: `let use_blanks = if (f35a == 2 || f35a == 5) { <value> } else { false }`. Java reaches the inner blank test only inside the `else if (cat==2||cat==5)` branch, so the Rust guard recomputes that same f35a==2||f35a==5 to keep the def_r read from firing (and to default false) outside category 2/5 — faithful short-circuit reachability; the guard's f35a==2||f35a==5 duplicates the else-if guard already paired, so only this scaffolding is Rust-only." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 211, end = 239 }, { target = 0, start = 259, end = 261 }], reason = "the ai_target_dead hoist scaffolding: `let ai = interaction_target_id; if ai >= 0 { let t = entity_row(entities[ai]); <predicate> } else { true }`. The ai>=0 guard is a recorded leniency (Java would AIOOBE on interaction_target_id == -1), and entity_row is the host row accessor that CSEs the two Java entities[interaction_target_id] reads into the single t; the predicate itself pairs node-for-node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 493, end = 494 }], reason = "the `unusable2` bare-local use in the third-block guard — Java computes (cat==2 && def_r==0) inline exactly once, paired to the unusable2 hoist VALUE; this reference to the hoisted local has no distinct Java node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs", item = "fn:build_item_info_menu", ast_sha256 = "2cd881d5a02a36b055d454aee69da84c7ca417b61ccc9bbb0bb6b96c529894c4" },
