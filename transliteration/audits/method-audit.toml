@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 109
+crosswalk_migrated_body_count = 112
 
 [policy]
 blanket_max_span = 48
@@ -821,9 +821,16 @@ java_ast_sha256 = "3e6fdeff28639b8d36d5b8e8ddd19a6051dd21525ce8283cddcd978eafe1d
 classification = "adapted"
 reason = "Reviewed the id guard, the (flags>>2&1) async test, the in-game OR, and both routes (d.b vs t). A -1 channel makes the bank read crash exactly as retail's array access."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 48
 rust_node_counts = [56]
-operation = [{ semantic = "route the stop through the ticker (async bit or in-game) or stop directly", java_node_ranges = [[0, 47]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "the id guard (Java `if (id >= 0)` wraps the body; Rust the inverted early return `if id < 0 return`)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 7 }] },
+  { semantic = "channel = channel_for_sound(id)", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 8, end = 15 }] },
+  { semantic = "route through the ticker when the async bit (sound_bank[channel][4] >> 2 & 1) == 1 or in_game (Java binds int flags / boolean async locals; Rust inlines them into the || condition), running stop_track(id) and returning", java_node_ranges = [[13, 43]], rust_node_ranges = [{ target = 0, start = 16, end = 46 }] },
+  { semantic = "otherwise stop the player directly: stop_player(id)", java_node_ranges = [[44, 47]], rust_node_ranges = [{ target = 0, start = 47, end = 55 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_sound.rs", item = "fn:stop_sound", ast_sha256 = "c1c4fe71c780684aab012c1c8568adfff01cd91834954e6d7c6cac1295e370cb" },
 ]
@@ -2267,10 +2274,16 @@ java_ast_sha256 = "68566810b82a9d02e4d9c6fb78b6561596e4ac26a631325b7852dc9ce0a0b
 classification = "adapted"
 reason = "Reviewed against the bytecode: the row count is menus[i].length/4 accumulated one (short)(s+1) per iteration. The bytecode carries two VESTIGIAL locals (iconst_0 istore 4 before the loop, iconst_0 istore 6 each iteration) - this is count_selectable_rows' source with the type filter deleted and the offset-cursor/kind locals left behind; the canonical Java keeps them, the Rust omits them (one-sided). The Rust also re-evaluates len/4 in the loop condition where the bytecode hoists it - value-identical (len is loop-invariant)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 50
 rust_node_counts = [54]
 operation = [
-  { semantic = "count the 4-short rows with short narrowing", java_node_ranges = [[0, 18], [23, 34], [39, 49]], rust_node_ranges = [{ target = 0, start = 0, end = 53 }] },
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "count = 0 (short accumulator)", java_node_ranges = [[1, 4]], rust_node_ranges = [{ target = 0, start = 1, end = 3 }] },
+  { semantic = "bind the menu's row array (Java short[] rows = menus[menu]; Rust the menus[menu] length read)", java_node_ranges = [[5, 11]], rust_node_ranges = [{ target = 0, start = 4, end = 16 }] },
+  { semantic = "the counting loop: Java `int total = rows.length/4; for(row=0; row<total; ++row)` -> Rust `let i3=0; while i3 < java_div(len,4) { ...; i3 += 1 }` (the /4 is java_div; Rust re-divides in the guard, value-identical since len is loop-invariant)", java_node_ranges = [[12, 18], [23, 34]], rust_node_ranges = [{ target = 0, start = 17, end = 30 }, { target = 0, start = 43, end = 49 }], literal_note = "Java's for-init literal 0 and the /4 pair to Rust's i3=0 and java_div(len,4); the extra Rust 1 is the i3 = i3.wrapping_add(1) increment idiom (Java's ++row carries no literal)." },
+  { semantic = "count = (short)(count + 1) per row", java_node_ranges = [[39, 47]], rust_node_ranges = [{ target = 0, start = 31, end = 42 }] },
+  { semantic = "return count", java_node_ranges = [[48, 49]], rust_node_ranges = [{ target = 0, start = 50, end = 53 }] },
 ]
 adaptation = [
   { side = "java", java_node_ranges = [[19, 22]], reason = "the vestigial offset cursor (iconst_0 istore 4) - never read; the Rust has no counterpart." },
@@ -7911,9 +7924,16 @@ java_ast_sha256 = "33ea1e10c75285db74b9963f2bc4f2be1b61fbcb5881c6a932d3897fc7631
 classification = "adapted"
 reason = "the selector switch becomes a match with an early-true default exactly as the Java default arm; the player_stat read goes through the one player_state owner (R4); the col-8 short unpacks are iand/ishr + i2s narrows (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 59
 rust_node_counts = [56]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 58]], rust_node_ranges = [{ target = 0, start = 0, end = 55 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "kind = (short)(slot[8] & 65535) — the low-16 requirement kind", java_node_ranges = [[1, 11]], rust_node_ranges = [{ target = 0, start = 1, end = 12 }] },
+  { semantic = "required = (short)((slot[8] & -65536) >> 16) — the high-16 required amount (>>16 realized as ishr; -65536 == 0xFFFF0000)", java_node_ranges = [[12, 25]], rust_node_ranges = [{ target = 0, start = 13, end = 30 }] },
+  { semantic = "have = switch(kind): case 0 -> player_stat(4,false), case 1 -> player_stat(5,false), default -> return true (Rust match with an early-true wildcard arm)", java_node_ranges = [[26, 54]], rust_node_ranges = [{ target = 0, start = 31, end = 50 }], literal_note = "The switch case labels 0/1 are the Rust match arm patterns; syn does not emit match patterns as LITERAL nodes, so they carry no Rust literal — the player_stat args 4/5 pair exactly." },
+  { semantic = "return have >= required", java_node_ranges = [[55, 58]], rust_node_ranges = [{ target = 0, start = 51, end = 55 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:item_requirement_met", ast_sha256 = "06d742fccf820a5edb1a63f98aab79adcbcc31745cd981c8c3b5d7982dd9a8a7" },
 ]
