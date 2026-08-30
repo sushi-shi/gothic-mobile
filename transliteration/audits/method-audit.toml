@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 276
+crosswalk_migrated_body_count = 277
 
 [policy]
 blanket_max_span = 48
@@ -7824,14 +7824,34 @@ java_ast_sha256 = "64d3f31520b46cba26e1e7ed91b14619cfefa59f7b3ff8b6498817ed6a3c9
 classification = "adapted"
 reason = "The pack-aggro propagation (jadx m83a), crosswalked against the bytecode: the caller's descriptor (faction col 1, radius col 11 - imul 4096, ishl 1), the +-2r alert box (the retail a.f60a scratch is a rust call-scoped local, D6 - the canonical keeps World.scratch_a), the (box>>1)-2048 override, the scan_entities(32) chain walk (col-1 HIGH), the live/non-friendly filter (col3 0x10000, col13 2), the story-hostile suppressor (c.j over the member's col-2-HIGH q index) and the same-def-or-same-faction gate, the saved/temporarily-overridden/restored col 29 (the override feeds the flee_reposition radius through the ONE aliased row - the alarm variant stamps the CALLER's col 26 = 10 instead, re-stamped per member as in retail), and the differing-target retarget: the 0x8000 alerted flag, the caller's target id into col 20 low, and the flee_reposition (c.m79f, result popped). This was the LAST blocker of the z8 approach-anim arm (its boundary retires with this port) and is fired by the projectile hit handler too. Gated by aggro_pack_alerts_a_same_def_packmate."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 336
 rust_node_counts = [394]
 operation = [
-  { semantic = "the caller prologue: the descriptor faction/radius, the +-2r alert box (rust local vs retail scratch, D6), the col-29 override value, the scan_entities(32) head", java_node_ranges = [[0, 104]], rust_node_ranges = [{ target = 0, start = 0, end = 127 }] },
-  { semantic = "the chain-walk head, the live/non-friendly filter, the member descriptor, and the story-hostile + same-def-or-faction gate", java_node_ranges = [[105, 188]], rust_node_ranges = [{ target = 0, start = 128, end = 246 }] },
-  { semantic = "the saved col 29 and the alarm-vs-override branch (caller col 26 = 10 / the temporary member radius)", java_node_ranges = [[189, 219]], rust_node_ranges = [{ target = 0, start = 247, end = 287 }] },
-  { semantic = "the differing-target retarget: the 0x8000 alerted flag, the caller's target id into col 20 low, the flee_reposition (result popped)", java_node_ranges = [[220, 309]], rust_node_ranges = [{ target = 0, start = 288, end = 356 }] },
-  { semantic = "the col-29 restore and the col-1-HIGH chain step", java_node_ranges = [[310, 335]], rust_node_ranges = [{ target = 0, start = 357, end = 393 }] },
+  { semantic = "the caller's descriptor row desc = entity_descriptor(npc_entities[index]) (Rust destructures it into desc_a1/desc_a11 locals; the d[1]/d[11] extracts pair in the range/faction ops)", java_node_ranges = [[0,9]], rust_node_ranges = [{target=0,start=0,end=26}] },
+  { semantic = "int x = npc_entities[index][4]", java_node_ranges = [[10,17]], rust_node_ranges = [{target=0,start=35,end=46}] },
+  { semantic = "int y = npc_entities[index][5]", java_node_ranges = [[18,25]], rust_node_ranges = [{target=0,start=47,end=58}] },
+  { semantic = "int range = desc[11] * 4096 (the aggro radius; Rust i5 = desc_a11.wrapping_mul(4096) + the hoisted d[11] extract)", java_node_ranges = [[26,33]], rust_node_ranges = [{target=0,start=59,end=63},{target=0,start=31,end=34}] },
+  { semantic = "short target = (short)(npc_entities[index][20] & 0xFFFF) (the caller's current target id)", java_node_ranges = [[34,46]], rust_node_ranges = [{target=0,start=64,end=82}] },
+  { semantic = "range <<= 1 (the +-2r box half-extent; Rust i6 = i5.wrapping_shl(1))", java_node_ranges = [[47,50]], rust_node_ranges = [{target=0,start=83,end=87}] },
+  { semantic = "the +-2r alert box scratch_a[0/2/1/3] = x-r / x+r / y-r / y+r (D6: retail World.scratch_a is the Rust call-scoped bbox local)", java_node_ranges = [[51,86]], rust_node_ranges = [{target=0,start=88,end=109}], literal_note = "the scratch_a box indices 0/2/1/3 are ARRAY positions in the Rust bbox literal, not literal nodes (D6 scratch->local)" },
+  { semantic = "int override = (range >> 1) - 2048 (the temporary member radius; Rust i7 = (i6 >> 1).wrapping_sub(2048))", java_node_ranges = [[87,95]], rust_node_ranges = [{target=0,start=110,end=117}] },
+  { semantic = "int member = World.scan_entities(scratch_a, 32) (the chain head)", java_node_ranges = [[96,104]], rust_node_ranges = [{target=0,start=118,end=127}] },
+  { semantic = "while (member != -1)", java_node_ranges = [[105,110]], rust_node_ranges = [{target=0,start=128,end=134}] },
+  { semantic = "the live/non-friendly filter: (entities[member][3] & 0x10000) == 0 && (entities[member][13] & 2) == 0 (Rust hoists er and the row clone)", java_node_ranges = [[111,135]], rust_node_ranges = [{target=0,start=135,end=173}] },
+  { semantic = "the member descriptor member_desc = entity_descriptor(entities[member]) (Rust keeps only desc2_faction = descriptor.map(|d| d[1]))", java_node_ranges = [[136,146]], rust_node_ranges = [{target=0,start=174,end=174},{target=0,start=193,end=203}] },
+  { semantic = "q_idx = (short)((entities[member][2] & 0xFFFF0000) >> 16) (the member's col-2 HIGH half, its def/source index)", java_node_ranges = [[153,166]], rust_node_ranges = [{target=0,start=175,end=192}] },
+  { semantic = "the gate: !entity_def_type_is_hostile(q_idx) && (entities[member][11] == npc_entities[index][11] || member_desc[1] == desc[1]) (the story-hostile suppressor + same-def-or-faction; the two faction reads pair the hoisted desc_a1 and the descriptor map's d[1])", java_node_ranges = [[147,152],[167,188]], rust_node_ranges = [{target=0,start=208,end=246},{target=0,start=27,end=30},{target=0,start=204,end=207}] },
+  { semantic = "int saved = entities[member][29] (save the member's col-29 attack range)", java_node_ranges = [[189,197]], rust_node_ranges = [{target=0,start=247,end=256}] },
+  { semantic = "if (alarm) npc_entities[index][26] = 10; else entities[member][29] = override (the alarm variant stamps the CALLER col 26; else the temporary member radius)", java_node_ranges = [[198,219]], rust_node_ranges = [{target=0,start=257,end=287}] },
+  { semantic = "if ((short)(entities[member][20] & 0xFFFF) != target) (only retarget a member whose current link differs from the caller's)", java_node_ranges = [[220,234]], rust_node_ranges = [{target=0,start=288,end=308}] },
+  { semantic = "set the alerted flag entities[member][13] |= 0x8000 and rewrite col-20 low to the caller's target: entities[member][20] = (entities[member][20] & 0xFFFF0000) | (target & 0xFFFF)", java_node_ranges = [[235,253],[262,271],[280,292]], rust_node_ranges = [{target=0,start=309,end=346}], literal_note = "the decompiled Java reads col 13 twice (`alerted[13] = alerted[13] | 32768`) and col 20 four times (the &=-65536 then |= statements over temp aliases); the Rust `r[13] |= 0x8000` compound-assign and single `r[20] = (r[20] & mask) | (..)` statement carry each index once (A-4 CSE / read-modify-write fold)" },
+  { semantic = "flee_reposition(q_idx) - the retarget reposition, result popped (Rust m79f(g, q_idx))", java_node_ranges = [[293,309]], rust_node_ranges = [{target=0,start=347,end=356}], shape_note = "Java recomputes (short)((entities[member][2] & 0xFFFF0000) >> 16) as the flee_reposition argument; the Rust reuses the q_idx local already computed in op12 (CSE), so this second shift+mask has no re-realized Rust node here" },
+  { semantic = "entities[member][29] = saved (restore the member's col-29)", java_node_ranges = [[310,318]], rust_node_ranges = [{target=0,start=357,end=368}] },
+  { semantic = "member = (short)((entities[member][1] & 0xFFFF0000) >> 16) (the scan-chain link, col-1 HIGH)", java_node_ranges = [[319,335]], rust_node_ranges = [{target=0,start=369,end=393}] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[254,261],[272,279]], reason = "the decompiler materialized THREE `int[] x = entities[member]` row aliases (alerted, retarget, retarget2) for one mutable row; the Rust binds one `let r = entity_row_mut(g, er)` (paired via the alerted alias in op17), so the extra two alias declarations are Java-only" },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:aggro_pack", ast_sha256 = "a2f6a9696b78e865b79b07f1ecf0c867cf9d84c0629113f47fd3011ac4914cd8" },
