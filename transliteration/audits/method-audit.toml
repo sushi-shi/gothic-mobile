@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 332
+crosswalk_migrated_body_count = 333
 
 [policy]
 blanket_max_span = 48
@@ -5297,10 +5297,31 @@ java_ast_sha256 = "fd7561d6070691bf4f38e5448b84ef05ed2bfaa03144559a3b3377678a360
 classification = "adapted"
 reason = "The category-section parser, crosswalked against the bytecode: the three category tables (0: c.i 9-col sized + tally_b + 15, type bit 6, bitmask t; 1: c.n 9-col + tally_l + 15, bit 7, bitmask m; 2: c.y 8-col + tally_k + 15, bit 13, bitmask j), the clear seed, per row the id + two packed byte-pairs + the 0x20000 flag byte + the type bit + the apply_placement_category_def seed + the consumed flag. The Rust selects the table by a category handle where Java aliases the array reference (the borrow split) - the paired shapes are identical."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 295
 rust_node_counts = [267]
 operation = [
-  { semantic = "the per-category table select + alloc + clear + the row decode with the def seed and consumed flags", java_node_ranges = [[0, 294]], rust_node_ranges = [{ target = 0, start = 0, end = 266 }] },
+  { semantic = "read the record count", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "dispatch on the category: Java's one switch becomes three parallel Rust matches (config tuple, per-iteration bitmask, end field-store); the impossible category is unreachable!()", java_node_ranges = [[22, 24]], rust_node_ranges = [{ target = 0, start = 8, end = 11 }, { target = 0, start = 48, end = 49 }, { target = 0, start = 182, end = 185 }, { target = 0, start = 239, end = 241 }] },
+  { semantic = "category 0: a 9-col table sized count+tally_b+15, type bit 6, backed by level_bitmask_t and stored to placement_category_0", java_node_ranges = [[25, 54]], rust_node_ranges = [{ target = 0, start = 12, end = 23 }, { target = 0, start = 186, end = 190 }, { target = 0, start = 242, end = 248 }], literal_note = "the Java case label has no Rust match-pattern node (the audit does not emit match-arm literals); the field-write, table alias and bitmask assignment are reorganized to the Rust end-of-function field-store match and the per-iteration bitmask match." },
+  { semantic = "category 1: a 9-col table sized count+tally_l+15, type bit 7, backed by level_bitmask_m and stored to placement_category_1", java_node_ranges = [[55, 84]], rust_node_ranges = [{ target = 0, start = 24, end = 35 }, { target = 0, start = 191, end = 195 }, { target = 0, start = 249, end = 255 }], literal_note = "the Java case label has no Rust match-pattern node (the audit does not emit match-arm literals); the field-write, table alias and bitmask assignment are reorganized to the Rust end-of-function field-store match and the per-iteration bitmask match." },
+  { semantic = "category 2: an 8-col table sized count+tally_k+15, type bit 13, backed by level_bitmask_j and stored to placement_category_2", java_node_ranges = [[85, 113]], rust_node_ranges = [{ target = 0, start = 36, end = 47 }, { target = 0, start = 196, end = 200 }, { target = 0, start = 256, end = 262 }], literal_note = "the Java case label has no Rust match-pattern node (the audit does not emit match-arm literals); the field-write, table alias and bitmask assignment are reorganized to the Rust end-of-function field-store match and the per-iteration bitmask match." },
+  { semantic = "materialise the table from the matched dims and clear it (Java builds it in the switch and clears the global; Rust builds a local from cols/rows and clears it)", java_node_ranges = [[114, 118]], rust_node_ranges = [{ target = 0, start = 50, end = 58 }] },
+  { semantic = "loop over each record (the index also drives the per-level bitmask bit)", java_node_ranges = [[119, 130]], rust_node_ranges = [{ target = 0, start = 66, end = 74 }] },
+  { semantic = "take the row out for mutation (borrow adapter) and read the category id into col 4", java_node_ranges = [[131, 140]], rust_node_ranges = [{ target = 0, start = 75, end = 95 }] },
+  { semantic = "col 0 = the packed tile position (two signed bytes)", java_node_ranges = [[141, 164]], rust_node_ranges = [{ target = 0, start = 96, end = 115 }], shape_note = "pack_lo_hi(readByte, readByte) realizes `(short)a & 65535 | ((short)b << 16) & -65536`; the LEFT_SHIFT, shift 16 and masks live inside the helper." },
+  { semantic = "col 5 = the packed secondary field (two signed bytes)", java_node_ranges = [[165, 188]], rust_node_ranges = [{ target = 0, start = 116, end = 135 }], shape_note = "pack_lo_hi(readByte, readByte) realizes the same lo/hi packing as col 0." },
+  { semantic = "a set descriptor byte marks the row as pre-linked (col 3 |= 0x20000)", java_node_ranges = [[189, 213]], rust_node_ranges = [{ target = 0, start = 136, end = 151 }], literal_note = "Java's `row[3]=row[3]|0x20000` (via a CFR row alias off table[i]) names col 3 twice; Rust's compound `[3] |= 131072` names it once (0x20000 == 131072)." },
+  { semantic = "stamp the category type bit into col 3 (1 << type_bit)", java_node_ranges = [[214, 232]], rust_node_ranges = [{ target = 0, start = 152, end = 160 }], literal_note = "Rust realizes the LEFT_SHIFT via `1i32.wrapping_shl(cat_bit)`; the compound `[3] |= ..` folds Java's `row[3]=row[3]|..` doubled col-3 read (CFR alias)." },
+  { semantic = "resolve the row's def fields from its id and the pre-linked flag", java_node_ranges = [[233, 253]], rust_node_ranges = [{ target = 0, start = 161, end = 181 }] },
+  { semantic = "a record present on the current map (via the per-level bitmask bit) is kept, else skipped", java_node_ranges = [[254, 277]], rust_node_ranges = [{ target = 0, start = 201, end = 223 }], shape_note = "`1 << i` is realized by `1i32.wrapping_shl(i4 as u32)`; enemies-bitmask indexing uses the cached `map` (player_state[11]); Java's `if (ps<0 || (mask & bit)==0) continue;` inverts to Rust's `if map>=0 && (mask & bit)!=0 { keep }` (De Morgan)." },
+  { semantic = "a kept record is marked visible on this map (col 3 |= 0x10000)", java_node_ranges = [[278, 294]], rust_node_ranges = [{ target = 0, start = 224, end = 230 }], literal_note = "Java's `row2[3]=row2[3]|0x10000` (CFR alias) names col 3 twice; Rust's compound `[3] |= 0x10000` names it once." },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[7, 21]], reason = "the pre-switch `int[][] table = null; int[] bitmask = null; int type_bit = 0;` scaffolding locals: Rust computes the table from the config match, looks up the bitmask per iteration, and takes the type bit from the match tuple, so these defensive null/0 initialisers have no Rust node (their only role is the impossible default-category path Rust answers with unreachable!())." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 59, end = 65 }], reason = "CSE hoist of player_state[11] into `map`, reused by the per-record visibility test where Java re-reads player_state[11] twice." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 231, end = 238 }], reason = "the borrow-checker put-back `table[i4] = row`: the row was std::mem::take-n out for mutation; Java mutates table[i] in place, so the write-back has no Java node." },
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 263, end = 266 }], reason = "the JavaResult Ok(()) success wrapper; Java's void method has no return-value node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_placement_category", ast_sha256 = "cad1312b1a9f5868e4f701ba9438bdf4328f6fccfdeb0750db9ba4d84709ea66" },
