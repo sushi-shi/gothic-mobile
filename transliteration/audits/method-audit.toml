@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 197
+crosswalk_migrated_body_count = 200
 
 [policy]
 blanket_max_span = 48
@@ -6174,9 +6174,18 @@ java_ast_sha256 = "9c196249c4af8f49738bec13d2237c606735f68ef5f6473e2bbd6de730e7b
 classification = "adapted"
 reason = "The action-key manual target CYCLE (batch 7): probe from combat_target + 1, take the first validate_combat_target slot (clearing auto_target_suppressed); reaching the table end inside the probe loop SUPPRESSES auto-targeting and leaves ae = -1. The empty-table early clear is first. Gated by auto_target_self_acquires_and_the_cycle_wrap_suppresses."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 71
 rust_node_counts = [97]
-operation = [{ semantic = "the empty-table clear, the probe cycle with the wrap-suppress, and the first-valid take", java_node_ranges = [[0, 70]], rust_node_ranges = [{ target = 0, start = 0, end = 96 }] }]
+operation = [
+  { semantic = "an empty NPC table clears combat_target to -1 and returns (Java `.length == 0`, Rust `.is_empty()`)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 15 }], literal_note = "Java's `npc_entities.length == 0` carries a 0 that Rust's `.is_empty()` does not spell; the -1 store pairs." },
+  { semantic = "probe init: combat_target + 1, or 0 when combat_target is unset (-1)", java_node_ranges = [[13, 23]], rust_node_ranges = [{ target = 0, start = 16, end = 34 }] },
+  { semantic = "reset combat_target to -1 before the scan", java_node_ranges = [[24, 27]], rust_node_ranges = [{ target = 0, start = 35, end = 41 }] },
+  { semantic = "scan up to npc_entities.length slots (Java C-style `for i` counter; Rust `for _ in 0..len()`)", java_node_ranges = [[28, 40]], rust_node_ranges = [{ target = 0, start = 42, end = 50 }] },
+  { semantic = "reaching the table end (probe == length) suppresses auto-targeting and returns with combat_target left -1", java_node_ranges = [[41, 52]], rust_node_ranges = [{ target = 0, start = 51, end = 69 }] },
+  { semantic = "the first slot validate_combat_target accepts becomes combat_target, clears auto_target_suppressed, and returns", java_node_ranges = [[53, 67]], rust_node_ranges = [{ target = 0, start = 70, end = 92 }] },
+  { semantic = "advance the probe to the next slot", java_node_ranges = [[68, 70]], rust_node_ranges = [{ target = 0, start = 93, end = 96 }], literal_note = "Rust's `probe += 1` carries a 1 literal that Java's prefix-increment (++probe) does not spell." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:acquire_action_target", ast_sha256 = "2f54904cddae01ab9858b43320414369ce91217f9d5540b770db7e06f54ef396" },
 ]
@@ -6208,9 +6217,20 @@ java_ast_sha256 = "f0e48d26e36e0b00c3a3143c1a155195feb3a4436d9e849070f86cfd6a6f3
 classification = "adapted"
 reason = "The target-link validation (batch 7): table range, def-linked (col 11 != -1), not dead/gone (col-13 bit 2), not hidden (col-3 0x10000), not entity_def_type_is_hostile (classes 6..9 are never auto-locked - the reject short-circuits BEFORE the def read can see a -1 col 11, the order kept), and ON SCREEN (the camera-relative a.i-scaled position within [0, aC] x [0, l])."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 96
 rust_node_counts = [154]
-operation = [{ semantic = "the six-clause reject and the viewport check", java_node_ranges = [[0, 95]], rust_node_ranges = [{ target = 0, start = 0, end = 153 }] }]
+operation = [
+  { semantic = "the reject-guard head (a `||` chain returning false) and clause 1: target < 0", java_node_ranges = [[0, 10]], rust_node_ranges = [{ target = 0, start = 0, end = 10 }] },
+  { semantic = "clause 2: target >= npc_entities.length (out of range)", java_node_ranges = [[11, 14]], rust_node_ranges = [{ target = 0, start = 11, end = 20 }] },
+  { semantic = "clause 3: the entity has no def link (col 11 == -1)", java_node_ranges = [[15, 21]], rust_node_ranges = [{ target = 0, start = 21, end = 34 }] },
+  { semantic = "clause 4: the entity is dead/gone (col-13 bit 2 set)", java_node_ranges = [[22, 31]], rust_node_ranges = [{ target = 0, start = 35, end = 50 }] },
+  { semantic = "clause 5: the entity is hidden (col-3 flag 0x10000 set)", java_node_ranges = [[32, 41]], rust_node_ranges = [{ target = 0, start = 51, end = 66 }] },
+  { semantic = "clause 6: the def type is inherently hostile (never auto-locked); any reject returns false", java_node_ranges = [[42, 47]], rust_node_ranges = [{ target = 0, start = 67, end = 78 }] },
+  { semantic = "sx: the target's screen-x = (col-4 * tile_cell_width >> 12) - camera_x", java_node_ranges = [[48, 63]], rust_node_ranges = [{ target = 0, start = 79, end = 103 }] },
+  { semantic = "sy: the target's screen-y = (col-5 * tile_cell_width >> 12) - camera_y", java_node_ranges = [[64, 79]], rust_node_ranges = [{ target = 0, start = 104, end = 128 }] },
+  { semantic = "on screen: return sx within [0, screen_width] and sy within [0, screen_height]", java_node_ranges = [[80, 95]], rust_node_ranges = [{ target = 0, start = 129, end = 153 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:validate_combat_target", ast_sha256 = "fb409a57d62729fd97a0b205139de5245bbb4f19f903888aa8bcbe353b5e0234" },
 ]
@@ -6225,9 +6245,20 @@ java_ast_sha256 = "a8666bea53f8d73e9227ee20afc5f21f20a3618909b6ca22e1c70389d3590
 classification = "adapted"
 reason = "The attackability check (batch 7): reach = weapon_range(equipped_weapon()) overridden by an equipped offensive spell (def_u col-6 > 0) to col-7 * 4096 / 10 (java_div), then reachable_within (the widened-bbox intersect) && has_clear_shot (the 4144-flag LOS walk). The upper guard is target > q.length - the retail off-by-one kept (== length panics on the row index exactly as the Java throws, R8). The player/target row clones feed the two world checks (the D27 borrow split - both are pure reads)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 91
 rust_node_counts = [152]
-operation = [{ semantic = "the off-by-one guard, the reach resolve with the spell override, and the range + LOS pair", java_node_ranges = [[0, 90]], rust_node_ranges = [{ target = 0, start = 0, end = 151 }] }]
+operation = [
+  { semantic = "range guard: target outside [0, length] returns false (the retail `> length` off-by-one kept, R8: == length panics on the row index exactly as Java throws)", java_node_ranges = [[0, 13]], rust_node_ranges = [{ target = 0, start = 0, end = 19 }] },
+  { semantic = "reach = weapon_range(equipped_weapon()) (Rust binds the Option weapon to a local, then passes it as_deref)", java_node_ranges = [[14, 20]], rust_node_ranges = [{ target = 0, start = 20, end = 34 }] },
+  { semantic = "the equipped-spell override guard: player_state[45] set (Rust hoists w45) AND its inventory[4] slot filled (col 4 != -1)", java_node_ranges = [[21, 34], [38, 40]], rust_node_ranges = [{ target = 0, start = 35, end = 65 }] },
+  { semantic = "bind the equipped spell's def row: spell = def_u[inventory[4][player_state[45]][4]]", java_node_ranges = [[41, 51], [55, 55]], rust_node_ranges = [{ target = 0, start = 66, end = 87 }] },
+  { semantic = "an offensive spell (col-6 > 0) overrides reach to col-7 * 4096 / 10 (java_div; divisor 10 so the unwrap never throws)", java_node_ranges = [[56, 73]], rust_node_ranges = [{ target = 0, start = 88, end = 109 }] },
+  { semantic = "return reachable_within(range) AND has_clear_shot(LOS) over the player and target rows (Rust clones both rows out of g for the borrow split)", java_node_ranges = [[74, 90]], rust_node_ranges = [{ target = 0, start = 110, end = 151 }] },
+]
+adaptation = [
+  { side = "java", reason = "CSE: Java re-reads player_state[45] inside the inventory index (nodes 35-37) and again inside the def_u index (52-54); Rust reuses the hoisted w45, so these two re-reads (each incl. its literal 45) have no Rust counterpart", java_node_ranges = [[35, 37], [52, 54]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:target_attackable", ast_sha256 = "bba38724bea9f91d7b094cde1348ccd1cd70c14cb8141f2e705fe61f4da97e12" },
 ]
