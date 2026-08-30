@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 118
+crosswalk_migrated_body_count = 121
 
 [policy]
 blanket_max_span = 48
@@ -1360,9 +1360,20 @@ java_ast_sha256 = "9078b51dce02d3b005ec8b9daa0e55b2dce50bde8796361533b27059a930f
 classification = "adapted"
 reason = "Dismiss the current dialogue line, reviewed against the bytecode: if the owning conversation script row is set, re-arm its opcode-0 flag (conversation_script_row[0] = 1, so run_scripts advances next frame); close the conversation (in_conversation = false); clear the choices (removeAllElements); drop the row alias (= null); when the line came from a world interaction (dialogue_from_world_e) reset the speaker name id to -1; then clear the world-talk flag. Representation adaptation: the Java c.c:[I holds a direct int[] reference to the active_scripts row while the Rust holds its index (conversation_slot, Option<usize>) - c.c[0]=1 becomes active_scripts[slot][0]=1 and c=null becomes conversation_slot=None. The if(e) tail is the retired D36 dormant-false (batch 6 gave dialogue_from_world_e its Rust home), so it runs live; this crosswalk corrected the stale 'omitted' claim in the Rust doc comment (confirming crosswalk - the code was already faithful)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 37
 rust_node_counts = [57]
-operation = [{ semantic = "re-arm the owning script row, close the conversation, clear the choices, drop the row alias, and reset the world-talk speaker name", java_node_ranges = [[0, 36]], rust_node_ranges = [{ target = 0, start = 0, end = 56 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "if the owning conversation script row is set (Java conversation_script_row != null; Rust if let Some(slot) = conversation_slot — the alias-vs-index representation)", java_node_ranges = [[1, 6]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "re-arm the row's opcode-0 flag: conversation_script_row[0] = 1 (Rust active_scripts[slot][0] = 1) so run_scripts advances next frame", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 9, end = 19 }] },
+  { semantic = "close the conversation: in_conversation = false", java_node_ranges = [[13, 16]], rust_node_ranges = [{ target = 0, start = 20, end = 25 }] },
+  { semantic = "clear the choices: removeAllElements() -> clear()", java_node_ranges = [[17, 20]], rust_node_ranges = [{ target = 0, start = 26, end = 30 }] },
+  { semantic = "drop the row alias: conversation_script_row = null (Rust conversation_slot = None)", java_node_ranges = [[21, 24]], rust_node_ranges = [{ target = 0, start = 31, end = 37 }] },
+  { semantic = "if the line came from a world interaction (dialogue_from_world_e)", java_node_ranges = [[25, 28]], rust_node_ranges = [{ target = 0, start = 38, end = 43 }] },
+  { semantic = "reset the speaker name id: conversation_name_id = -1", java_node_ranges = [[29, 32]], rust_node_ranges = [{ target = 0, start = 44, end = 50 }] },
+  { semantic = "clear the world-talk flag: dialogue_from_world_e = false", java_node_ranges = [[33, 36]], rust_node_ranges = [{ target = 0, start = 51, end = 56 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:conversation_advance", ast_sha256 = "1438f41d09e39375fc9e503fb9211a2276cc31d5517cb934e5273a38746a7ee8" },
 ]
@@ -8166,9 +8177,18 @@ java_ast_sha256 = "77d0aafe9f4e794cd36f246e0340b58ea3d1358869463caa89e58512c9239
 classification = "adapted"
 reason = "the three i2s stores into font_offset_table go through the one Game owner (R4); the index arithmetic is wrapping (R8); the constant-0 third store is verbatim"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 35
 rust_node_counts = [55]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 34]], rust_node_ranges = [{ target = 0, start = 0, end = 54 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "font_offset_table[slot*3 + 0] = (short)dx (wrapping index arithmetic)", java_node_ranges = [[1, 12]], rust_node_ranges = [{ target = 0, start = 7, end = 23 }] },
+  { semantic = "font_offset_table[slot*3 + 1] = (short)dy", java_node_ranges = [[13, 24]], rust_node_ranges = [{ target = 0, start = 24, end = 40 }] },
+  { semantic = "font_offset_table[slot*3 + 2] = 0 (the verbatim constant-0 third store)", java_node_ranges = [[25, 34]], rust_node_ranges = [{ target = 0, start = 41, end = 54 }] },
+]
+adaptation = [
+  { side = "rust", reason = "the font_offset_table owner is hoisted once into a mutable local `t` (&mut g.canvas.font_offset_table); Java re-reads the static at each of the three stores", rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:set_font_slot", ast_sha256 = "878bb9175b628b564568dc456e79eb795286980957a22c6d6e0b68038720445d" },
 ]
@@ -8499,9 +8519,17 @@ java_ast_sha256 = "d6a9ac1ad26ee3f2d39a20e392ac2b99c140d14fb6a4a08853533110795e3
 classification = "adapted"
 reason = "getResourceAsStream is modeled as the shell resources map (path -> bytes, the recorded classloader modeling choice - get_resource_stream is that surface); the inert catch around the map lookup erases; the explicit missing-resource NullPointerException throw returns as JavaError::NullPointer for the callers' guards (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 50
 rust_node_counts = [23, 16]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 49]], rust_node_ranges = [{ target = 0, start = 0, end = 22 }, { target = 1, start = 0, end = 15 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "resolve the resource stream (Java DataInputStream dis = null; instance.getClass().getResourceAsStream(path) wrapped in a DataInputStream when non-null; Rust models getResourceAsStream as the shell resources map via fn:get_resource_stream(g, path) -> Option<ByteSource>)", java_node_ranges = [[1, 6], [9, 33]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }, { target = 1, start = 0, end = 15 }] },
+  { semantic = "the missing-resource guard (Java `if (dis == null) throw new NullPointerException(); return dis`; Rust the match None => Err(JavaError::NullPointer), Some(s) => Ok(s))", java_node_ranges = [[39, 49]], rust_node_ranges = [{ target = 0, start = 9, end = 22 }] },
+]
+adaptation = [
+  { side = "java", reason = "the inert try/catch(Exception) around the map lookup erases: get_resource_stream's map lookup raises none of the caught exceptions (the recorded classloader modeling choice), so the try scaffold and catch arm have no Rust node", java_node_ranges = [[7, 8], [34, 38]] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_resource.rs", item = "fn:open_resource_stream", ast_sha256 = "753a60159fcbcdfdd92d6a99d188f4d9f330abde60d1a610a1f2ba0dadecdb0a" },
   { file = "transliteration/crates/gothic-game-xlat/src/shell_resource.rs", item = "fn:get_resource_stream", ast_sha256 = "dc3c015ce23afd5209b01f09cbca53240f3c2662589a752abb708f6ba2b6b858" },
