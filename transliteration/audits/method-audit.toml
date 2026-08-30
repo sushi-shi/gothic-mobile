@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 333
+crosswalk_migrated_body_count = 334
 
 [policy]
 blanket_max_span = 48
@@ -5111,10 +5111,32 @@ java_ast_sha256 = "414ee747c23fb1a971f5f275ab7623cafb864a38e58d89c0cd1da680d83c1
 classification = "adapted"
 reason = "The 16-bit plane decoder, crosswalked against the bytecode: the w/h/origin header, the map-0 cell size (8, else 16) read off the player's current map (c.w[11]), the optional level-origin half stamp (plane 0 -> low short, else high), then the two encodings - 0: raw little-endian byte pairs OR-folded into the plane's half of each int; 1: RLE (a negative run emits -1 halves, a positive one literal pairs), both wrapping columns manually - and the closed-set IOException default (R10: the Rust returns Err, no panic). The half fold is (lo | hi << 8) << 16*plane masked 65535 << 16*plane on both sides."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 368
 rust_node_counts = [412, 3]
 operation = [
-  { semantic = "the header, the cell size, the origin stamp (MASK_HI bound), the raw and RLE decoders, and the closed-set error", java_node_ranges = [[0, 367]], rust_node_ranges = [{ target = 0, start = 0, end = 411 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "read the plane width", java_node_ranges = [[0, 6]], rust_node_ranges = [{ target = 0, start = 0, end = 7 }] },
+  { semantic = "read the plane height", java_node_ranges = [[7, 12]], rust_node_ranges = [{ target = 0, start = 8, end = 14 }] },
+  { semantic = "read the origin byte", java_node_ranges = [[13, 18]], rust_node_ranges = [{ target = 0, start = 15, end = 21 }] },
+  { semantic = "map 0 uses 8px tile cells, every other map 16px", java_node_ranges = [[19, 44]], rust_node_ranges = [{ target = 0, start = 22, end = 57 }] },
+  { semantic = "stamp_origin, plane 0: set the level-origin low half from the origin byte", java_node_ranges = [[45, 66]], rust_node_ranges = [{ target = 0, start = 58, end = 88 }, { target = 1, start = 0, end = 2 }] },
+  { semantic = "stamp_origin, plane != 0: set the level-origin high half (origin << 16)", java_node_ranges = [[67, 81]], rust_node_ranges = [{ target = 0, start = 89, end = 113 }], shape_note = "wrapping_shl realizes the `(short)origin << 16`; the -65536 high mask is the module constant MASK_HI (defined in the plane-0 branch)." },
+  { semantic = "read the encoding byte and dispatch on it (Java switch -> Rust match); the 16*plane shift and 65535<<16*plane mask are hoisted once (adaptation)", java_node_ranges = [[82, 90]], rust_node_ranges = [{ target = 0, start = 127, end = 137 }] },
+  { semantic = "encoding 0 (raw): allocate the grid if absent (Java grid==null / Rust unwrap_or_else)", java_node_ranges = [[91, 106]], rust_node_ranges = [{ target = 0, start = 138, end = 146 }], literal_note = "the case label 0 has no Rust match-pattern node; the `if (grid==null) grid = new int[h][w]` becomes `grid.unwrap_or_else(|| vec![..])` whose dims live in the MACRO token." },
+  { semantic = "encoding 0: the row/column loops and the two cell bytes", java_node_ranges = [[107, 140]], rust_node_ranges = [{ target = 0, start = 147, end = 181 }] },
+  { semantic = "encoding 0: pack the two bytes and OR the plane's half-word into the cell", java_node_ranges = [[141, 182]], rust_node_ranges = [{ target = 0, start = 182, end = 219 }], shape_note = "`<< 16 * plane` is realized by wrapping_shl(shift) with shift = 16*n (the hoisted CSE); the value pack's `hi << 8` and the `65535 << 16*plane` mask (the hoisted `mask`) live in the shifts; the CFR `int[] row = grid[i]` alias + `col++` fold into the Rust two-index store and n+=1." },
+  { semantic = "encoding 1 (RLE): allocate the grid if absent and seed the column/row cursors", java_node_ranges = [[183, 206]], rust_node_ranges = [{ target = 0, start = 220, end = 232 }], literal_note = "the case label 1 has no Rust match-pattern node; the null-check/alloc becomes unwrap_or_else." },
+  { semantic = "encoding 1: the row loop, the run byte, and the fill-vs-literal split (run < 0)", java_node_ranges = [[207, 227]], rust_node_ranges = [{ target = 0, start = 233, end = 255 }] },
+  { semantic = "encoding 1 fill run (++run<=0): the -1 fill value OR-folded into the cell", java_node_ranges = [[228, 270]], rust_node_ranges = [{ target = 0, start = 256, end = 292 }], shape_note = "the `while (++run<=0)` becomes `loop { n10 = wrapping_add(1); if n10>0 break; .. }`; the fill `-1 << 16*plane` and `65535<<16*plane` mask use wrapping_shl(shift)/mask; the CFR row alias + col++ fold into the two-index store." },
+  { semantic = "encoding 1 fill run: advance the column, wrapping to the next row at the edge", java_node_ranges = [[271, 285]], rust_node_ranges = [{ target = 0, start = 293, end = 316 }], literal_note = "Java's `col++` (folded into the store's `at=col++`) and `++rowAt` are prefix/postfix increments; Rust spells the column/row advance as explicit `+= 1`." },
+  { semantic = "encoding 1 literal run (--run>=0): read the run length's cell bytes", java_node_ranges = [[286, 307]], rust_node_ranges = [{ target = 0, start = 317, end = 346 }], literal_note = "the `while (--run>=0)` becomes `loop { n10 = wrapping_sub(1); if n10<0 break; .. }`; the `--run` prefix decrement is Rust's explicit `-= 1`." },
+  { semantic = "encoding 1 literal run: pack the two bytes and OR the plane's half-word into the cell", java_node_ranges = [[308, 345]], rust_node_ranges = [{ target = 0, start = 347, end = 372 }], shape_note = "`<< 16 * plane` is realized by wrapping_shl(shift) with shift = 16*n (the hoisted CSE); the value pack's `hi << 8` and the `65535 << 16*plane` mask (the hoisted `mask`) live in the shifts; the CFR `int[] row = grid[i]` alias + `col++` fold into the Rust two-index store and n+=1." },
+  { semantic = "encoding 1 literal run: advance the column, wrapping to the next row; the arm yields the grid", java_node_ranges = [[346, 360]], rust_node_ranges = [{ target = 0, start = 373, end = 397 }], literal_note = "Java's `col++`/`++rowAt` are folded increments; Rust spells them `+= 1`. The Java `break` falls to the shared `return grid`; the Rust match arm yields grid." },
+  { semantic = "an unknown encoding is an IOException (the closed encoding set)", java_node_ranges = [[361, 365]], rust_node_ranges = [{ target = 0, start = 398, end = 406 }] },
+  { semantic = "return the decoded grid", java_node_ranges = [[366, 367]], rust_node_ranges = [{ target = 0, start = 407, end = 411 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 0, start = 114, end = 126 }], reason = "CSE hoist: `shift = 16*n` and `mask = 65535 << shift` cache the `16 * plane` and `65535 << 16*plane` sub-expressions Java recomputes inline at every cell store; the Rust `shift`/`mask` uses inside the loops pair to those inline Java sub-expressions." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:read_packed_int_table", ast_sha256 = "6482ae43bb57080943b4976c4b1e22bb5096e9c2f738dfb1751307a3cac716a0" },
