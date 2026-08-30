@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 281
+crosswalk_migrated_body_count = 282
 
 [policy]
 blanket_max_span = 48
@@ -10444,9 +10444,32 @@ java_ast_sha256 = "2bc5b003ff1a70822fd1f6fee6e3004d6366608f280dca8b2ae3f655c6844
 classification = "adapted"
 reason = "the budget unpack, the 15-slot walk, the underflow clamp stores, the G-34-corrected both-paths budget-zero + touched-flag tails, the excess take_item(ref | 0x20000) removal, and the untouched-half resets - all over the one player_state/inventory owner (R4); the entity_descriptor NPE surface is an expect at the same point; short narrows and wrapping adds are faithful (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 270
 rust_node_counts = [317]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 269]], rust_node_ranges = [{ target = 0, start = 0, end = 316 }] }]
+operation = [
+  { semantic = "budget26 = (short)(player_state[53] & 0xFFFF) - the low-half stack budget", java_node_ranges = [[0,11]], rust_node_ranges = [{target=0,start=0,end=14}] },
+  { semantic = "budget27 = (short)((player_state[53] & 0xFFFF0000) >> 16) - the high-half budget", java_node_ranges = [[12,25]], rust_node_ranges = [{target=0,start=15,end=34}] },
+  { semantic = "touched27 = false; touched26 = false", java_node_ranges = [[26,33]], rust_node_ranges = [{target=0,start=35,end=38}] },
+  { semantic = "for (i = 0; i < 15; ...) - scan the 15 category-2 inventory slots (Rust `while i5 < 15`)", java_node_ranges = [[34,41],[45,45]], rust_node_ranges = [{target=0,start=39,end=46}] },
+  { semantic = "the loop increment ++i (Rust i5 = i5.wrapping_add(1) at the while body end)", java_node_ranges = [[42,44]], rust_node_ranges = [{target=0,start=282,end=288}], literal_note = "Java `++i` (postfix increment, no literal); the Rust while carries the increment as `i5.wrapping_add(1)` with the literal 1" },
+  { semantic = "if (inventory[2][i][4] >= 0) - an occupied slot", java_node_ranges = [[46,57]], rust_node_ranges = [{target=0,start=47,end=63}] },
+  { semantic = "def[6] = entity_descriptor(inventory[2][i])[6] - the stack-family byte", java_node_ranges = [[58,68],[77,78],[138,139]], rust_node_ranges = [{target=0,start=64,end=90}], literal_note = "the Rust hoists def[6] into `def6` (CSE), read once (R0:90); Java reads inventory[2][i]'s def[6] twice - once in the ==26 check and once in the ==27 check" },
+  { semantic = "int excess = 0", java_node_ranges = [[69,72]], rust_node_ranges = [{target=0,start=91,end=92}] },
+  { semantic = "if (def[6] == 26) - a low-half (budget26) stack", java_node_ranges = [[73,76],[79,80]], rust_node_ranges = [{target=0,start=93,end=98}] },
+  { semantic = "excess = inventory[2][i][6] - budget26 - the count minus the granted budget", java_node_ranges = [[81,92]], rust_node_ranges = [{target=0,start=99,end=117}] },
+  { semantic = "if (excess < 0) - under budget", java_node_ranges = [[93,98]], rust_node_ranges = [{target=0,start=118,end=123}] },
+  { semantic = "grant the remaining budget into col-53 low: player_state[53] = (player_state[53] & 0xFFFF0000) | ((short)(budget26 + excess) & 0xFFFF)", java_node_ranges = [[99,125]], rust_node_ranges = [{target=0,start=124,end=157}], literal_note = "the decompiled Java `player_state[53] = player_state[53] & ..` / `.. | ..` reads col 53 twice per statement; the Rust `&=`/`|=` compound assigns carry the index once (A-4)" },
+  { semantic = "budget26 = 0; touched26 = true - consume the low-half budget on ANY matching slot (G-34: the fall-through writes run on both the under-budget and at-budget paths)", java_node_ranges = [[126,133]], rust_node_ranges = [{target=0,start=158,end=165}] },
+  { semantic = "if (def[6] == 27) - a high-half (budget27) stack", java_node_ranges = [[134,137],[140,141]], rust_node_ranges = [{target=0,start=166,end=171}] },
+  { semantic = "excess = inventory[2][i][6] - budget27", java_node_ranges = [[142,153]], rust_node_ranges = [{target=0,start=172,end=190}] },
+  { semantic = "if (excess < 0)", java_node_ranges = [[154,159]], rust_node_ranges = [{target=0,start=191,end=196}] },
+  { semantic = "grant the remaining budget into col-53 high: player_state[53] = (player_state[53] & 0xFFFF) | (((short)(budget27 + excess) << 16) & 0xFFFF0000)", java_node_ranges = [[160,188]], rust_node_ranges = [{target=0,start=197,end=234}], literal_note = "the Java read-modify-write reads col 53 twice per statement; the Rust `&=`/`|=` carry the index once (A-4)" },
+  { semantic = "budget27 = 0; touched27 = true - consume the high-half budget on ANY matching slot (G-34 fall-through)", java_node_ranges = [[189,196]], rust_node_ranges = [{target=0,start=235,end=242}] },
+  { semantic = "if (excess > 0) take_item((short)(inventory[2][i][4] & 0xFFFF) | 131072, excess) - strip the over-budget count", java_node_ranges = [[197,219]], rust_node_ranges = [{target=0,start=243,end=281}] },
+  { semantic = "if (!touched27) player_state[53] = (player_state[53] & 0xFFFF) | 0 - re-zero the untouched high half", java_node_ranges = [[220,244]], rust_node_ranges = [{target=0,start=289,end=301}], literal_note = "the Java read-modify-write reads col 53 twice per statement and includes the redundant `| 0` no-op; the Rust `player_state[53] &= 0xFFFF` compound assign carries the index once and drops the `| 0` (A-4)" },
+  { semantic = "if (touched26) return; else player_state[53] = (player_state[53] & 0xFFFF0000) | 0 - re-zero the untouched low half", java_node_ranges = [[245,269]], rust_node_ranges = [{target=0,start=302,end=316}], literal_note = "the Java `if (touched26) return; else clear-low` is realized as the Rust `if (!z4) player_state[53] &= 0xFFFF0000` (negated guard, no early return); the redundant `| 0` no-op is dropped and the compound `&=` carries col 53 once (A-4)" },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/canvas.rs", item = "fn:reconcile_category2_stacks", ast_sha256 = "ce3654f0d9a4ae266567e68f667732471e5bdb4e09495fac6ebe337965ee74c9" },
 ]
