@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 330
+crosswalk_migrated_body_count = 331
 
 [policy]
 blanket_max_span = 48
@@ -3591,13 +3591,34 @@ java_ast_sha256 = "3ed37e76fbcad685771f57f6ceb53197f817f8e1558d9bd6806e7f7366546
 classification = "adapted"
 reason = "Reviewed against the bytecode: the full-screen palette-8 fill, the triple 3/6/5 border with the corner sprites (158 frames 0/1), the main menu's logo (159) advancing the pen by sprite_meta[1750]+5, then the shared content panel (fill 3, double 6-border, 5-border, the 152 frame sprites with the transformed twins). The titled-submenu header (the 157 banner + the title bar) is recovered in canonical Java against the loud Rust boundary. The Rust reads every sprite_meta cell through the shared sm (i*11+k) and pal helpers - both bound and fully covered here; the canonical indexes the flat cells (1738 = 158*11+0 etc.) directly."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 467
 rust_node_counts = [574, 18, 10]
 operation = [
-  { semantic = "the backdrop, frame, corners, and the id-0 gate", java_node_ranges = [[0, 185]], rust_node_ranges = [{ target = 0, start = 0, end = 218 }, { target = 1, start = 0, end = 17 }, { target = 2, start = 0, end = 9 }] },
-  { semantic = "the main-menu logo branch", java_node_ranges = [[186, 209]], rust_node_ranges = [{ target = 0, start = 219, end = 256 }] },
-  { semantic = "the titled-submenu header (batch 9): the sprite-157 crest, the F[4] title band with the 6/6/5 bevels, and the i5 re-base to l - 10 for the body box", java_node_ranges = [[210, 333]], rust_node_ranges = [{ target = 0, start = 257, end = 405 }] },
-  { semantic = "the content panel and its frame sprites", java_node_ranges = [[334, 466]], rust_node_ranges = [{ target = 0, start = 406, end = 573 }] },
+  { semantic = "setClip full screen and the palette-8 backdrop fillRect", java_node_ranges = [[0, 28]], rust_node_ranges = [{ target = 0, start = 0, end = 37 }] },
+  { semantic = "corner_w = sprite_meta[1738] / sprite_meta[1743] and the frame_w/frame_h/center_x/frame_y locals", literal_note = "Rust addresses sprite_meta through the sm(i,k) accessor computing the flat cell index i*11+k, so it carries the (i,k) pair where the canonical Java uses the pre-multiplied flat literal (1738=158*11+0, 1728=157*11+1, 1750=159*11+1, 1486=135*11+1); the sprite id literal matches on both sides", java_node_ranges = [[29, 66]], rust_node_ranges = [{ target = 0, start = 38, end = 68 }] },
+  { semantic = "the frame_y >> adjustment guarded by the id check (ishr realizes the signed shift)", literal_note = "Rust addresses sprite_meta through the sm(i,k) accessor computing the flat cell index i*11+k, so it carries the (i,k) pair where the canonical Java uses the pre-multiplied flat literal (1738=158*11+0, 1728=157*11+1, 1750=159*11+1, 1486=135*11+1); the sprite id literal matches on both sides", java_node_ranges = [[67, 90]], rust_node_ranges = [{ target = 0, start = 69, end = 100 }] },
+  { semantic = "the outer border: setColor(palette 3) then drawRect (the 3-wide border)", java_node_ranges = [[91, 112]], rust_node_ranges = [{ target = 0, start = 101, end = 125 }] },
+  { semantic = "the middle border: setColor(palette 6) then drawRect (the 6-wide border)", java_node_ranges = [[113, 134]], rust_node_ranges = [{ target = 0, start = 126, end = 150 }] },
+  { semantic = "the inner border: setColor(palette 5) then drawRect (the 5-wide border)", java_node_ranges = [[135, 154]], rust_node_ranges = [{ target = 0, start = 151, end = 174 }] },
+  { semantic = "the two corner sprites: draw_sprite_frame(158, frame 0) and draw_sprite_frame(158, frame 1)", java_node_ranges = [[155, 176]], rust_node_ranges = [{ target = 0, start = 175, end = 204 }] },
+  { semantic = "the pen advance and the current_menu_id==0 gate opening the main-menu branch", java_node_ranges = [[177, 185]], rust_node_ranges = [{ target = 0, start = 205, end = 218 }] },
+  { semantic = "the main-menu logo: draw_sprite_frame(159) centred by the >> offset (ishr), advancing the pen by sprite_meta[1750]+5", literal_note = "Rust addresses sprite_meta through the sm(i,k) accessor computing the flat cell index i*11+k, so it carries the (i,k) pair where the canonical Java uses the pre-multiplied flat literal (1738=158*11+0, 1728=157*11+1, 1750=159*11+1, 1486=135*11+1); the sprite id literal matches on both sides", java_node_ranges = [[186, 209]], rust_node_ranges = [{ target = 0, start = 219, end = 256 }] },
+  { semantic = "the titled-submenu header setup expressions and the i9/i10 pen locals", literal_note = "Rust addresses sprite_meta through the sm(i,k) accessor computing the flat cell index i*11+k, so it carries the (i,k) pair where the canonical Java uses the pre-multiplied flat literal (1738=158*11+0, 1728=157*11+1, 1750=159*11+1, 1486=135*11+1); the sprite id literal matches on both sides", java_node_ranges = [[210, 233]], rust_node_ranges = [{ target = 0, start = 257, end = 281 }] },
+  { semantic = "the sprite-157 crest drawn via draw_sprite_frame centred by the >> offset (ishr)", java_node_ranges = [[234, 245]], rust_node_ranges = [{ target = 0, start = 282, end = 296 }] },
+  { semantic = "the title band colour and title_h = ... >> ... (ishr realizes the signed shift)", java_node_ranges = [[246, 269]], rust_node_ranges = [{ target = 0, start = 297, end = 327 }] },
+  { semantic = "the title band fillRect, then setColor and the first bevel drawRect", java_node_ranges = [[270, 293]], rust_node_ranges = [{ target = 0, start = 328, end = 356 }] },
+  { semantic = "the second bevel drawRect and the setColor for the inner title box", java_node_ranges = [[294, 315]], rust_node_ranges = [{ target = 0, start = 357, end = 381 }] },
+  { semantic = "the inner title box drawRect and the i5 re-base to l - 10 for the body box", java_node_ranges = [[316, 333]], rust_node_ranges = [{ target = 0, start = 382, end = 405 }] },
+  { semantic = "the shared content panel setup and the palette-3 fillRect", literal_note = "Rust addresses sprite_meta through the sm(i,k) accessor computing the flat cell index i*11+k, so it carries the (i,k) pair where the canonical Java uses the pre-multiplied flat literal (1738=158*11+0, 1728=157*11+1, 1750=159*11+1, 1486=135*11+1); the sprite id literal matches on both sides", java_node_ranges = [[334, 365]], rust_node_ranges = [{ target = 0, start = 406, end = 445 }] },
+  { semantic = "the content panel double 6-border: setColor then the two drawRects", java_node_ranges = [[366, 395]], rust_node_ranges = [{ target = 0, start = 446, end = 480 }] },
+  { semantic = "the content panel 5-border: setColor then drawRect", java_node_ranges = [[396, 415]], rust_node_ranges = [{ target = 0, start = 481, end = 504 }] },
+  { semantic = "the 152 corner sprite and its transformed twin (draw_sprite_frame + draw_sprite_frame_transformed)", java_node_ranges = [[416, 437]], rust_node_ranges = [{ target = 0, start = 505, end = 532 }] },
+  { semantic = "the >> pen adjust (ishr) then the second 152 sprite and its transformed twin", java_node_ranges = [[438, 466]], rust_node_ranges = [{ target = 0, start = 533, end = 573 }] },
+]
+adaptation = [
+  { side = "rust", rust_node_ranges = [{ target = 1, start = 0, end = 17 }], reason = "the sm(i,k) accessor computes the flat sprite_meta cell index i*11+k that the canonical Java writes as a pre-multiplied literal (1738 = 158*11+0); a shared representation adapter with no per-call Java node." },
+  { side = "rust", rust_node_ranges = [{ target = 2, start = 0, end = 9 }], reason = "the pal(i) accessor indexes color_palette[i]; a shared representation adapter with no per-call Java node." },
 ]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/shell_paint.rs", item = "fn:paint_menu_background", ast_sha256 = "c9bca553dcd87edea33a691f3663398cabc67de423893f1837a300f4326f22ea" },
