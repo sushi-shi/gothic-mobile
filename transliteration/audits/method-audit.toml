@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 127
+crosswalk_migrated_body_count = 130
 
 [policy]
 blanket_max_span = 48
@@ -7449,9 +7449,18 @@ java_ast_sha256 = "1cd2e4241b412637546e78ab9627225295033f80d6c46aa8bd637b5260042
 classification = "adapted"
 reason = "the static box scratch a.k and the out array become a value-returning [i32; 2] with locals (D6); the midpoint adds are wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 34
 rust_node_counts = [32]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 33]], rust_node_ranges = [{ target = 0, start = 0, end = 31 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "entity_bbox(entity, scratch_k) fills the box (Rust: k = entity_bbox(g, row), the returned box)", java_node_ranges = [[1, 5]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "out[0] = (scratch_k[2] + scratch_k[0]) >> 1: the x midpoint (>> realizes the RIGHT_SHIFT, + is wrapping_add)", java_nodes = [6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19], rust_node_ranges = [{ target = 0, start = 9, end = 20 }] },
+  { semantic = "out[1] = (scratch_k[3] + scratch_k[1]) >> 1: the y midpoint", java_nodes = [20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33], rust_node_ranges = [{ target = 0, start = 21, end = 31 }] },
+]
+adaptation = [
+  { side = "java", reason = "D6 out-param->return: the out[0]/out[1] index literals (0, 1) are explicit array indices; Rust's array-literal element positions are implicit, so they have no Rust node", java_nodes = [10, 24] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:bbox_center", ast_sha256 = "98cf218043e2474a8ae281e63a6e9be04ef22664a1b2edb7477f489275236239" },
 ]
@@ -7485,9 +7494,19 @@ java_ast_sha256 = "e4babe82b4f73f6de63ffc6a8cee6df45d45b4d6adba8dfa7115b9b6a8512
 classification = "adapted"
 reason = "the out array becomes a value-returning [i32; 3] (D6); the 0x1000 elevation multiply is wrapping (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 33
 rust_node_counts = [41]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 32]], rust_node_ranges = [{ target = 0, start = 0, end = 40 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "entity_point(entity, out) fills the x/y (Rust: p = entity_point(row), the returned point)", java_node_ranges = [[1, 5]], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "the third component defaults to 0 (Java out[2] = 0; Rust the e = [.., .., 0] array-literal third element)", java_nodes = [6, 7, 8, 9, 11], rust_nodes = ["0:7", "0:8", "0:17"] },
+  { semantic = "elevation: if ((entity[3] & 4096) != 0) out[2] = entity[6] * 4096 (wrapping_mul)", java_node_ranges = [[12, 32]], rust_node_ranges = [{ target = 0, start = 18, end = 38 }] },
+]
+adaptation = [
+  { side = "java", reason = "D6 out-param->return: the out[2] index literal 2 is the explicit array index; Rust's array-literal third position is implicit, so it has no Rust node", java_nodes = [10] },
+  { side = "rust", reason = "D6 out-param->return: the out array becomes a value-returning [i32; 3]. Rust builds e = [p[0], p[1], ..] from the returned point (nodes 9-16, incl. its 0/1 indices - Java's entity_point wrote out[0]/out[1] via the out-param internally) and returns e (nodes 39-40); no Java counterpart", rust_node_ranges = [{ target = 0, start = 9, end = 16 }, { target = 0, start = 39, end = 40 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:entity_project", ast_sha256 = "f7dc688707d8855da4e136e2fa0c12c389a3e00bd1b830ea6ad6bac184fb236c" },
 ]
@@ -8326,9 +8345,18 @@ java_ast_sha256 = "9c25935d98977feecb1fbd24bbd59ac14c82ef127f23683e2b6dc93f3ef0c
 classification = "adapted"
 reason = "the out array becomes a value return over the fixed [i32; 2] pair (D6, same length evidence as normalize_vec); the wrapping multiply and arithmetic >> 8 are verbatim (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 31
 rust_node_counts = [28]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 30]], rust_node_ranges = [{ target = 0, start = 0, end = 27 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "normalize_vec(delta, out) fills the unit vector (Rust: n = normalize_vec(g, v))", java_node_ranges = [[1, 5]], rust_node_ranges = [{ target = 0, start = 1, end = 8 }] },
+  { semantic = "scale each component: out[i] = (out[i] * speed) >> 8 (>> realizes the RIGHT_SHIFT, * is wrapping_mul); Rust unrolls the fixed 2-vector into the first array element", java_node_ranges = [[18, 30]], rust_nodes = ["0:9", "0:10", "0:11", "0:12", "0:13", "0:14", "0:16", "0:17", "0:18"] },
+]
+adaptation = [
+  { side = "java", reason = "loop unrolled: Java's `for (int i = 0; i < out.length; ++i)` counter/bound/increment (out.length is the fixed 2) is replaced by Rust's array literal, so the loop machinery has no Rust counterpart", java_node_ranges = [[6, 17]] },
+  { side = "rust", reason = "loop unrolled: Rust emits the fixed [i32; 2] pair, so the unrolled first-element index (0, node 15) and the whole second element (n[1] * mag) >> 8 (nodes 19-27, incl. its index 1 and second >> 8) re-run Java's single loop body and have no distinct Java node", rust_nodes = ["0:15"], rust_node_ranges = [{ target = 0, start = 19, end = 27 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:normalize_step", ast_sha256 = "f7eaf6726ffa3a555b439f28841cf10736849b9fef89269d064eb5cd35c26dc2" },
 ]
