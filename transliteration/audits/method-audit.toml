@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 223
+crosswalk_migrated_body_count = 224
 
 [policy]
 blanket_max_span = 48
@@ -1329,9 +1329,28 @@ java_ast_sha256 = "f69b13f4b7c1cc5bf287de83a87eaa825a2066633ef2aef1aa57488eb9636
 classification = "adapted"
 reason = "Reviewed all three passes and the exact sentinels {0,10,20,30,40}: the retire condition (down 30 with up 10 or 40), the per-row fold through action_row_index with its dead locals (kept in the canonical Java), the ternary fold (now with the (byte) narrow after action_state's width fix to the bytecode's byte[] - the canonical had mirrored it as int[]), and the 20->30 promotion. The al row count is the derived fn:action_row_count view of the one action_key_map owner (R4)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 183
 rust_node_counts = [226, 8]
-operation = [{ semantic = "retire consumed press-release pairs, fold each action row's buttons into action_state (fresh 5 / held 10 / else 0, byte-narrowed), promote fresh to held", java_node_ranges = [[0, 182]], rust_node_ranges = [{ target = 0, start = 0, end = 225 }, { target = 1, start = 0, end = 7 }] }]
+operation = [
+  { semantic = "pass 1: scan the 20 key slots (Java `for i<20`; Rust `for i in 0..20`)", java_node_ranges = [[0, 12]], rust_node_ranges = [{ target = 0, start = 0, end = 5 }] },
+  { semantic = "retire only a consumed press-release pair: down 30 with up 10 or up 40 (Java `!= 30 || (up != 10 && up != 40)` continue; Rust the equivalent `== 30 && (up == 10 || up == 40)` guard)", java_node_ranges = [[13, 33]], rust_node_ranges = [{ target = 0, start = 6, end = 37 }] },
+  { semantic = "retire the pair: key_down_state[i] = 10, key_up_state[i] = 0", java_node_ranges = [[34, 45]], rust_node_ranges = [{ target = 0, start = 38, end = 55 }] },
+  { semantic = "pass 2: fold each action row (Java `for row < action_row_count_al`; Rust `for i3 in 0..action_row_count(g)`, whose body is action_key_map.len())", java_node_ranges = [[46, 57]], rust_node_ranges = [{ target = 0, start = 56, end = 67 }, { target = 1, start = 0, end = 7 }] },
+  { semantic = "the row's action_id = action_key_map[row][0] and its action_state index = action_row_index(action_id)", java_node_ranges = [[58, 76]], rust_node_ranges = [{ target = 0, start = 68, end = 89 }] },
+  { semantic = "the button-scan length (map_row.length) and the held/fresh flags (any_held = z2, any_fresh = z3 = false)", java_node_ranges = [[81, 85], [90, 97]], rust_node_ranges = [{ target = 0, start = 90, end = 104 }] },
+  { semantic = "scan the row's buttons from index 2 (Java `for i=2; i<length`; Rust `for i4 in 2..length`)", java_node_ranges = [[98, 109]], rust_node_ranges = [{ target = 0, start = 105, end = 110 }] },
+  { semantic = "button = map_row[i]", java_node_ranges = [[110, 115]], rust_node_ranges = [{ target = 0, start = 111, end = 123 }] },
+  { semantic = "a fresh press (key_down_state[button] == 20) marks any_fresh (Java sets it and continues; Rust the equivalent separate if)", java_node_ranges = [[116, 128]], rust_node_ranges = [{ target = 0, start = 124, end = 140 }] },
+  { semantic = "a held press (key_down_state[button] == 30) marks any_held (Java `!= 30` continue; Rust `== 30`)", java_node_ranges = [[129, 140]], rust_node_ranges = [{ target = 0, start = 141, end = 157 }] },
+  { semantic = "fold into action_state[index]: any_fresh -> 5, else any_held -> 10, else 0 (byte-narrowed; Java ternary, Rust if/else-if/else)", java_node_ranges = [[141, 156]], rust_node_ranges = [{ target = 0, start = 158, end = 200 }] },
+  { semantic = "pass 3: scan the 20 key slots to promote fresh presses (Java `for i<20`; Rust `for i in 0..20`)", java_node_ranges = [[157, 168]], rust_node_ranges = [{ target = 0, start = 201, end = 205 }] },
+  { semantic = "skip non-fresh keys (key_down_state[i] != 20 -> continue; Rust the equivalent `== 20` guard)", java_node_ranges = [[169, 176]], rust_node_ranges = [{ target = 0, start = 206, end = 216 }] },
+  { semantic = "promote the fresh press to held (key_down_state[i] = 30)", java_node_ranges = [[177, 182]], rust_node_ranges = [{ target = 0, start = 217, end = 225 }] },
+]
+adaptation = [
+  { side = "java", java_node_ranges = [[77, 80], [86, 89]], reason = "two dead scratch booleans (unused/unused2 = false) kept in the canonical Java; never read, no Rust counterpart." },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:process_key_edges", ast_sha256 = "4be1d64eb1a56c68e75dfda616c2a8b5bf28a7d20be38ebebe55dac71282bca2" },
   { file = "transliteration/crates/gothic-game-xlat/src/input.rs", item = "fn:action_row_count", ast_sha256 = "9cd81f86f4984711f8dbdcff9e5ac84d442f62af779c11ce620511bb7683d8ef" },
