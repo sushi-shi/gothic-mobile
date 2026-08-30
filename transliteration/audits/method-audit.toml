@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 137
+crosswalk_migrated_body_count = 138
 
 [policy]
 blanket_max_span = 48
@@ -7660,9 +7660,20 @@ java_ast_sha256 = "7eeed8ebc3eb085002d39b99f2dd2b89ae35d92dd54dd7a17336e96b8fbee
 classification = "adapted"
 reason = "the static point scratches a.n/a.g and the los out scratch a.c become locals via the value-returning entity_point (D6); the raycast call and the -2 / target-id acceptance are verbatim; the short cast is an as-i16 narrow (R8)"
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 46
 rust_node_counts = [67]
-operation = [{ semantic = "the whole body (reviewed as one isomorphic operation)", java_node_ranges = [[0, 45]], rust_node_ranges = [{ target = 0, start = 0, end = 66 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "entity_point(attacker, scratch_n) (Rust: n = entity_point(a_row), D6 local)", java_node_ranges = [[1, 5]], rust_node_ranges = [{ target = 0, start = 1, end = 6 }] },
+  { semantic = "entity_point(target, scratch_g) (Rust: gv = entity_point(b_row), D6 local)", java_node_ranges = [[6, 10]], rust_node_ranges = [{ target = 0, start = 7, end = 12 }] },
+  { semantic = "hit = los_clear(n[0], n[1], g[0], g[1], 4144, scratch_c, true): the raycast", java_node_ranges = [[11, 30]], rust_node_ranges = [{ target = 0, start = 17, end = 43 }] },
+  { semantic = "the target-id acceptance value (short)(target[2] & 65535) (Rust hoists it into s)", java_node_ranges = [[38, 45]], rust_node_ranges = [{ target = 0, start = 44, end = 55 }] },
+  { semantic = "return hit == -2 || hit == (that target id)", java_node_ranges = [[31, 37]], rust_node_ranges = [{ target = 0, start = 56, end = 66 }] },
+]
+adaptation = [
+  { side = "rust", reason = "D6: the los out-scratch a.c (a static array) becomes a local `let mut c = [0i32; 2]`; the [0i32; 2] initializer (nodes 13-16, incl. its 0 and length 2) has no Java counterpart (Java reuses the persistent static scratch, uninitialized here)", rust_node_ranges = [{ target = 0, start = 13, end = 16 }] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/world.rs", item = "fn:has_clear_shot", ast_sha256 = "431a09f256c4479c385c6f0c396a4e10da122499ac4430807f9087bebb5369bd" },
 ]
