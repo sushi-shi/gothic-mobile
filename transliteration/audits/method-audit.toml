@@ -29,7 +29,7 @@ reviewed_rust_only_count = 0
 # rise: `just port-method-audit-coverage` prints the live burn-down. The
 # remaining coarse bodies still pass their exhaustive-coverage + hash locks, so
 # `just check` stays green while the burn-down proceeds.
-crosswalk_migrated_body_count = 114
+crosswalk_migrated_body_count = 116
 
 [policy]
 blanket_max_span = 48
@@ -3361,9 +3361,33 @@ java_ast_sha256 = "c81a829b1245f506eedc665120878368e8272f95935bcdf28d18cfefa614f
 classification = "adapted"
 reason = "Reviewed against the bytecode: the player arm: w[20..24] low short + w[51] per damage type, 10 + w[51] for unarmed type 5; the creature arm: def cols 17..20, 0 for type 4, 10 for type 5; every unmatched path 0. Verified the case table against the tableswitch on both arms."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 172
 rust_node_counts = [157]
-operation = [{ semantic = "the per-type offence over the player/creature arms", java_node_ranges = [[0, 171]], rust_node_ranges = [{ target = 0, start = 0, end = 156 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "player-bit gate: (attacker[3] & 16) != 0 (0x10)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 10 }] },
+  { semantic = "player arm: switch(type) header + the &player_state borrow + `return match n`", java_node_ranges = [[11, 14]], rust_node_ranges = [{ target = 0, start = 11, end = 21 }] },
+  { semantic = "player case 0: (short)(player_state[20] & 0xFFFF) + player_state[51]", java_node_ranges = [[17, 30]], rust_node_ranges = [{ target = 0, start = 22, end = 37 }] },
+  { semantic = "player case 1: col-21 low + player_state[51]", java_node_ranges = [[33, 46]], rust_node_ranges = [{ target = 0, start = 38, end = 53 }] },
+  { semantic = "player case 2: col-22 low + player_state[51]", java_node_ranges = [[49, 62]], rust_node_ranges = [{ target = 0, start = 54, end = 69 }] },
+  { semantic = "player case 3: col-23 low + player_state[51]", java_node_ranges = [[65, 78]], rust_node_ranges = [{ target = 0, start = 70, end = 85 }] },
+  { semantic = "player case 4: col-24 low + player_state[51]", java_node_ranges = [[81, 94]], rust_node_ranges = [{ target = 0, start = 86, end = 101 }] },
+  { semantic = "player case 5 (unarmed): 10 + player_state[51]", java_node_ranges = [[97, 103]], rust_node_ranges = [{ target = 0, start = 102, end = 107 }] },
+  { semantic = "creature-bit gate: (attacker[3] & 32) != 0 (0x20)", java_node_ranges = [[104, 113]], rust_node_ranges = [{ target = 0, start = 109, end = 118 }] },
+  { semantic = "creature arm: def = attacker[11] + switch(type) header + `return match n` (Rust borrows d = &npc_defs[row[11]])", java_node_ranges = [[114, 123]], rust_node_ranges = [{ target = 0, start = 119, end = 136 }] },
+  { semantic = "creature case 0: npc_defs[def][17]", java_node_ranges = [[126, 132]], rust_node_ranges = [{ target = 0, start = 137, end = 140 }] },
+  { semantic = "creature case 1: def col 18", java_node_ranges = [[135, 141]], rust_node_ranges = [{ target = 0, start = 141, end = 144 }] },
+  { semantic = "creature case 2: def col 19", java_node_ranges = [[144, 150]], rust_node_ranges = [{ target = 0, start = 145, end = 148 }] },
+  { semantic = "creature case 3: def col 20", java_node_ranges = [[153, 159]], rust_node_ranges = [{ target = 0, start = 149, end = 152 }] },
+  { semantic = "creature case 4: return 0", java_node_ranges = [[162, 164]], rust_node_ranges = [{ target = 0, start = 153, end = 153 }] },
+  { semantic = "creature case 5: return 10", java_node_ranges = [[167, 169]], rust_node_ranges = [{ target = 0, start = 154, end = 154 }] },
+  { semantic = "no matching bit -> return 0", java_node_ranges = [[170, 171]], rust_node_ranges = [{ target = 0, start = 156, end = 156 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java switch case labels (CASE node + its INT_LITERAL 0..5 in both switches); Rust's match arm patterns route the same values but are not emitted as literal nodes by the syn audit, so the case-label literals have no Rust counterpart", java_node_ranges = [[15, 16], [31, 32], [47, 48], [63, 64], [79, 80], [95, 96], [124, 125], [133, 134], [142, 143], [151, 152], [160, 161], [165, 166]] },
+  { side = "rust", reason = "the Rust match's exhaustive `_ => 0` default arm (player and creature matches); Java's switch has no default and falls through (unmatched type -> the next gate -> return 0), so the two representations agree on 0 but the wildcard arm has no Java node", rust_nodes = ["0:108", "0:155"] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:offense_by_type", ast_sha256 = "ac264e77caa93c72ac9db7412b882507eb770df00cce8aff56d9e7896182f9d4" },
 ]
@@ -3378,9 +3402,31 @@ java_ast_sha256 = "66700c284cbc9d9150db9302f80b1193df4af51b70abcf67c63bcea82f00e
 classification = "adapted"
 reason = "Reviewed against the bytecode: the player arm: w[27]/w[28]/w[29] over the 0-1-5 / 2-3 / 4 type groups; the creature arm: def cols 14..16 plus the worn-equipment bonus (def_p cols 11..13 through placement_category_1[col16][4]) when col 16 is equipped. Batch 7 (the G-28 sweep) PORTS the worn bonus - both tables were already modeled (def_p is the entity_descriptor flag-128 home; c.n is placement_category_1), so the former hoisted boundary was a stale unmodeled label. The Rust renders the three per-case `if (col16 != -1) i4 = ...` reads through one worn_bonus(col) closure over the same expression; iadd is wrapping_add (R8)."
 semantic_status = "crosswalked"
+crosswalk = "per-node"
 java_node_count = 173
 rust_node_counts = [133]
-operation = [{ semantic = "the per-type armour with the worn-equipment bonus (the rust worn_bonus closure renders the three per-case conditional reads)", java_node_ranges = [[0, 172]], rust_node_ranges = [{ target = 0, start = 0, end = 132 }] }]
+operation = [
+  { semantic = "the method body block", java_nodes = [0], rust_nodes = ["0:0"] },
+  { semantic = "player-bit gate: (target[3] & 16) != 0 (0x10)", java_node_ranges = [[1, 10]], rust_node_ranges = [{ target = 0, start = 1, end = 10 }] },
+  { semantic = "player arm: switch(type) header + the &player_state borrow + `return match n`", java_node_ranges = [[11, 14]], rust_node_ranges = [{ target = 0, start = 11, end = 21 }] },
+  { semantic = "player cases 0/1/5 -> player_state[27]", java_node_ranges = [[21, 25]], rust_node_ranges = [{ target = 0, start = 22, end = 25 }] },
+  { semantic = "player cases 2/3 -> player_state[28]", java_node_ranges = [[30, 34]], rust_node_ranges = [{ target = 0, start = 26, end = 29 }] },
+  { semantic = "player case 4 -> player_state[29]", java_node_ranges = [[37, 41]], rust_node_ranges = [{ target = 0, start = 30, end = 33 }] },
+  { semantic = "creature-bit gate: (target[3] & 32) != 0 (0x20)", java_node_ranges = [[42, 51]], rust_node_ranges = [{ target = 0, start = 35, end = 44 }] },
+  { semantic = "creature setup: def = target[11] (Rust borrows d = &npc_defs[row[11]])", java_node_ranges = [[52, 58]], rust_node_ranges = [{ target = 0, start = 45, end = 58 }] },
+  { semantic = "bonus defaults to 0: Java `int bonus = 0`, Rust the worn_bonus closure's else `{ 0 }`", java_node_ranges = [[59, 62]], rust_node_ranges = [{ target = 0, start = 97, end = 99 }] },
+  { semantic = "the worn-equipment bonus read def_p[placement_category_1[target[16]][4]][col] guarded by target[16] != -1 (Rust factors this into the worn_bonus closure; paired against Java's first inline copy sans its col)", java_nodes = [72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93], rust_node_ranges = [{ target = 0, start = 59, end = 96 }] },
+  { semantic = "creature switch(type) header + `return match n`", java_node_ranges = [[63, 65]], rust_node_ranges = [{ target = 0, start = 100, end = 103 }] },
+  { semantic = "creature cases 0/1/5 -> npc_defs[def][14] + worn_bonus(col 11)", java_nodes = [94, 95, 96, 97, 98, 99, 100, 101, 102], rust_node_ranges = [{ target = 0, start = 104, end = 112 }] },
+  { semantic = "creature cases 2/3 -> npc_defs[def][15] + worn_bonus(col 12)", java_nodes = [129, 130, 131, 132, 133, 134, 135, 136, 137], rust_node_ranges = [{ target = 0, start = 113, end = 121 }] },
+  { semantic = "creature case 4 -> npc_defs[def][16] + worn_bonus(col 13)", java_nodes = [162, 163, 164, 165, 166, 167, 168, 169, 170], rust_node_ranges = [{ target = 0, start = 122, end = 130 }] },
+  { semantic = "no matching bit -> return 0", java_node_ranges = [[171, 172]], rust_node_ranges = [{ target = 0, start = 132, end = 132 }] },
+]
+adaptation = [
+  { side = "java", reason = "Java switch case labels (CASE node + INT_LITERAL 0/1/5/2/3/4 in both grouped switches); Rust's match arm patterns route the same values but are not literal nodes in the syn audit", java_node_ranges = [[15, 20], [26, 29], [35, 36], [66, 71], [103, 106], [138, 139]] },
+  { side = "java", reason = "CSE into the worn_bonus closure: Java inlines the `if (target[16] != -1) bonus = def_p[placement_category_1[target[16]][4]][col]` block once per case group; the closure is defined once (paired above), so the cases-2/3 and case-4 copies (each with its own BLOCK, incl. their 16/-1/16/4 literals but excluding the col that pairs with the closure call) have no Rust counterpart", java_node_ranges = [[107, 128], [140, 161]] },
+  { side = "rust", reason = "the Rust match's exhaustive `_ => 0` default arm (player match node 34, creature match node 131); Java's grouped switches have no default and fall through to `return 0`, agreeing on 0", rust_nodes = ["0:34", "0:131"] },
+]
 rust = [
   { file = "transliteration/crates/gothic-game-xlat/src/npc.rs", item = "fn:armor_by_type", ast_sha256 = "3aea9e794ddd4e0bb4fbf9116402ee76b712192c9d215ca0f7a47f6fec31ada1" },
 ]
