@@ -35,8 +35,8 @@ use gothic_game_xlat::shell_paint::load_palette;
 use gothic_game_xlat::shell_text::build_font_metrics;
 use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame_default};
 use gothic_game_xlat::world::{
-    alloc_camera_tile_buffer, alloc_entity_spatial_grid, build_entity_table, read_map_section,
-    read_pack_header,
+    alloc_camera_tile_buffer, alloc_entity_spatial_grid, build_entity_table,
+    prefetch_dialogue_texts, read_map_section, read_pack_header,
 };
 use gothic_game_xlat::world_paint::render_frame;
 use gothic_game_xlat::Game;
@@ -122,6 +122,9 @@ fn boot_ingame(jar: &Path) -> Game {
 
 fn build_map71(g: &mut Game, d_i8: &[i8]) {
     g.canvas.player_state = vec![0i32; 55];
+    // This direct map fixture bypasses retail's new-game reset.
+    g.canvas.player_state[42] = -1;
+    g.canvas.player_state[45] = -1;
     g.canvas.player_state[11] = 71;
     let mut dis = ByteSource::new(d_i8.to_vec());
     read_pack_header(g, &mut dis).expect("read_pack_header over real /d");
@@ -151,6 +154,7 @@ fn load_dialogue_misc(g: &mut Game, jar: &Path) -> i32 {
     );
     let rc = load_language_table(g, table);
     assert_eq!(rc, 0, "load_language_table(DIALOGUE_MISC) returned {rc}");
+    prefetch_dialogue_texts(g);
     table
 }
 
@@ -161,6 +165,7 @@ fn ingame_world(jar: &Path) -> Game {
     alloc_camera_tile_buffer(&mut g);
     g.canvas.game_state = 6;
     g.shell.hud_overlay_active = false;
+    g.canvas.combat_target = -1; // the synthetic build skips teleport_player's target reset
     g.canvas.lockpick_open = false;
     g.canvas.in_message_box = false;
     g.canvas.in_conversation = false;
@@ -304,6 +309,7 @@ fn setup_choice_conversation(jar: &Path, clock: &VirtualClock) -> Game {
     }
     let script_id = g.canvas.placement_blobs.len() as i32;
     g.canvas.placement_blobs.push(script);
+    prefetch_dialogue_texts(&mut g);
     g.canvas.active_scripts[0] = vec![0i32; 20];
     g.canvas.active_scripts[0][0] = 1; // armed
     g.canvas.active_scripts[0][1] = 0; // trigger row 0

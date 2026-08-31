@@ -2152,9 +2152,49 @@ public final class World {
         }
     }
 
-    /** {@code a.c:(III)V} — {@code load_map}: open + parse + build the map. NOT YET RECOVERED. */
+    /** {@code a.c:(III)V} — {@code load_map}: open + parse + build the map. */
     public static void load_map(int map, int x, int y) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.c:(III)V");
+        if ((short) (GameCanvas.player_state[12] & 0xFFFF) <= 0) {
+            return;
+        }
+        if (GameCanvas.player_state[11] != map) {
+            if (map == 14) {
+                GameCanvas.player_state[0] = 2031633;
+            }
+            GameCanvas.save_game(3);
+        }
+        reset_world_nav_caches();
+        unload_world();
+        LevelLoadTask.PROGRESS_PERCENT = 0;
+        GameCanvas.player_state[11] = map;
+        DataInputStream dis = null;
+        try {
+            dis = new DataInputStream(
+                    GameShell.instance.getClass().getResourceAsStream("d"));
+            read_pack_header(dis);
+            tile_map = read_map_section(map, dis);
+            try {
+                dis.close();
+            } catch (Exception ignored) {
+            }
+            System.gc();
+            LevelLoadTask.PROGRESS_PERCENT = 25;
+            GameCanvas.prefetch_dialogue_texts();
+            build_level(x, y);
+            GameCanvas.dispatch_trigger(2, 0, 0, 0, 0, true);
+            GameCanvas.dispatch_trigger(18, x, y, 0, 0, false);
+        } catch (Exception ignored) {
+            try {
+                dis.close();
+            } catch (Exception ignored_close) {
+            }
+        } catch (Throwable thrown) {
+            try {
+                dis.close();
+            } catch (Exception ignored_close) {
+            }
+            throw thrown;
+        }
     }
 
     /** {@code a.a:[[I} — the entity spatial grid: per-tile linked-list heads into {@code entities}. */
@@ -2184,6 +2224,9 @@ public final class World {
 
     /** {@code a.d:[I} (1-D) — {@code scratch_d}: the blocking-neighbour center scratch. */
     public static int[] scratch_d = new int[2];
+
+    /** {@code a.e:[I} — the half-tile occupancy-cell bounding-box scratch. */
+    public static int[] scratch_e = new int[4];
 
     /** {@code a.t:[I} — {@code scratch_t}: a shared geometry scratch (D6 locals in Rust). */
     public static int[] scratch_t = new int[2];
@@ -2378,10 +2421,128 @@ public final class World {
     /**
      * {@code a.a:(IIIII[IZ)I} — {@code los_clear}: the path-clearance raycast from
      * {@code (x0, y0)} to {@code (x1, y1)}: -2 clear, -1 tile-walled, else the blocking
-     * entity index; {@code out} takes the hit point. NOT YET RECOVERED.
+     * entity index; {@code out} takes the hit point.
      */
     public static int los_clear(int x0, int y0, int x1, int y1, int mask, int[] out, boolean scan) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: a.a:(IIIII[IZ)I");
+        boolean hit_wall = false;
+        boolean hit_entity = false;
+        int hit = -2;
+        if (y1 - y0 > 0) {
+            int y_cursor = y0;
+            int y_step = 4096 - (y0 % 4096);
+            while (true) {
+                int y = y_cursor + y_step;
+                if (y >= y1) {
+                    break;
+                }
+                int x = x0 + (int) ((long) (x1 - x0) * (long) (y - y0) / (long) (y1 - y0));
+                if (!GameCanvas.tile_walkable(x >> 12, y >> 12)) {
+                    x1 = x;
+                    y1 = y;
+                    hit_wall = true;
+                    break;
+                }
+                y_cursor = y;
+                y_step = 4096;
+            }
+        }
+        if (y1 - y0 < 0) {
+            int y_cursor = y0 - (y0 % 4096);
+            int y_step = 1;
+            while (true) {
+                int y = y_cursor - y_step;
+                if (y <= y1) {
+                    break;
+                }
+                int x = x0 + (int) ((long) (x1 - x0) * (long) (y - y0) / (long) (y1 - y0));
+                if (!GameCanvas.tile_walkable(x >> 12, y >> 12)) {
+                    x1 = x;
+                    y1 = y;
+                    hit_wall = true;
+                    break;
+                }
+                y_cursor = y;
+                y_step = 4096;
+            }
+        }
+        if (x1 - x0 > 0) {
+            int x_cursor = x0;
+            int x_step = 4096 - (x0 % 4096);
+            while (true) {
+                int x = x_cursor + x_step;
+                if (x >= x1) {
+                    break;
+                }
+                int y = y0 + (int) ((long) (y1 - y0) * (long) (x - x0) / (long) (x1 - x0));
+                if (!GameCanvas.tile_walkable(x >> 12, y >> 12)) {
+                    x1 = x;
+                    y1 = y;
+                    hit_wall = true;
+                    break;
+                }
+                x_cursor = x;
+                x_step = 4096;
+            }
+        }
+        if (x1 - x0 < 0) {
+            int x_cursor = x0 - (x0 % 4096);
+            int x_step = 1;
+            while (true) {
+                int x = x_cursor - x_step;
+                if (x <= x1) {
+                    break;
+                }
+                int y = y0 + (int) ((long) (y1 - y0) * (long) (x - x0) / (long) (x1 - x0));
+                if (!GameCanvas.tile_walkable(x >> 12, y >> 12)) {
+                    x1 = x;
+                    y1 = y;
+                    hit_wall = true;
+                    break;
+                }
+                x_cursor = x;
+                x_step = 4096;
+            }
+        }
+        if (x0 < x1) {
+            scratch_f[0] = x0;
+            scratch_f[2] = x1;
+        } else {
+            scratch_f[0] = x1;
+            scratch_f[2] = x0;
+        }
+        if (y0 < y1) {
+            scratch_f[1] = y0;
+            scratch_f[3] = y1;
+        } else {
+            scratch_f[1] = y1;
+            scratch_f[3] = y0;
+        }
+        int entity = scan_entities(scratch_f, mask);
+        out[0] = x1;
+        out[1] = y1;
+        while (entity != -1) {
+            if ((entities[entity][3] & 32768) != 0) {
+                entity = (short) ((entities[entity][1] & 0xFFFF0000) >> 16);
+            } else if (!scan
+                    || (entities[entity][3] & 4096) == 0
+                    || GameCanvas.def_w[entities[entity][4]][5] == 0) {
+                entity_bbox(entities[entity], scratch_f);
+                if (segment_clip(x0, y0, out[0], out[1], scratch_f, out)) {
+                    hit_entity = true;
+                    hit = entity;
+                }
+                entity = (short) ((entities[entity][1] & 0xFFFF0000) >> 16);
+            } else {
+                entity = (short) ((entities[entity][1] & 0xFFFF0000) >> 16);
+            }
+        }
+        if (!hit_wall && !hit_entity) {
+            return -2;
+        }
+        if (hit_wall) {
+            return -1;
+        }
+        return hit;
     }
 
     /**
@@ -3537,6 +3698,120 @@ public final class World {
     }
 
     /**
+     * {@code a.b:(I)V} — {@code equipment_roll}: materialize a creature's packed
+     * weapon, secondary, carried-object, quest-item, and counted-object slots into
+     * their runtime placement tables.
+     */
+    public static void equipment_roll(int npc) {
+        int[] entity = GameCanvas.npc_entities[npc];
+        int[] def = GameCanvas.npc_defs[entity[11]];
+        if ((short) (entity[12] & 0xFFFF) > 0) {
+            for (int hand = 0; hand < 2; ++hand) {
+                int slot = GameCanvas.free_instance_row(GameCanvas.placement_category_0);
+                if (entity[14 + hand] >= 0) {
+                    apply_placement_category_def(
+                            entity[14 + hand],
+                            (entity[13] & 1 << 10 + hand) != 0,
+                            GameCanvas.placement_category_0[slot]);
+                } else if (def[23 + hand] >= 0 && entity[14 + hand] != -2) {
+                    if (!roll_worn_item(
+                            npc,
+                            def[23 + hand],
+                            (entity[13] & 1 << 10 + hand) != 0,
+                            slot)) {
+                        slot = -1;
+                    }
+                } else {
+                    slot = -1;
+                }
+                if (slot >= 0
+                        && (GameCanvas.def_e[GameCanvas.placement_category_0[slot][4]][15] == 2
+                                || GameCanvas.def_e[GameCanvas.placement_category_0[slot][4]][15]
+                                        == 3)) {
+                    entity[28] = 20;
+                }
+                entity[14 + hand] = slot;
+            }
+            if (def[26] >= 0) {
+                int slot = GameCanvas.free_instance_row(GameCanvas.placement_category_1);
+                apply_placement_category_def(
+                        def[26],
+                        (entity[13] & 0x1000) != 0,
+                        GameCanvas.placement_category_1[slot]);
+                entity[16] = slot;
+            }
+        }
+        for (int carried = 0; carried < 2; ++carried) {
+            if (entity[17 + carried] >= 0) {
+                int kind = (short) (entity[17 + carried] & 0xFFFF);
+                short linkedDef = (short) ((entity[17 + carried] & 0xFFFF0000) >> 16);
+                if (kind == 3) {
+                    materialize_npc_category2(npc, 17 + carried, linkedDef);
+                    continue;
+                }
+                if (kind == 2) {
+                    materialize_npc_object(npc, 17 + carried, linkedDef, 1);
+                    continue;
+                }
+                if (kind != 5) continue;
+                int slot = GameCanvas.free_instance_row(GameCanvas.placement_items);
+                GameCanvas.placement_items[slot][4] = linkedDef;
+                int column = 17 + carried;
+                entity[column] = entity[column] & 0xFFFF;
+                int column2 = 17 + carried;
+                entity[column2] = entity[column2] | (short) slot << 16 & 0xFFFF0000;
+                continue;
+            }
+            if ((short) (entity[12] & 0xFFFF) <= 0 || entity[17 + carried] == -2) continue;
+            if (def[21 + carried] >= 0) {
+                materialize_npc_object(npc, 17 + carried, def[21 + carried], 1);
+                continue;
+            }
+            if (def[21 + carried] != -2) continue;
+            int allowCategory2 = (def[13] & 0x400) != 0 ? 1 : 0;
+            short allowObject = (def[13] & 0x200) != 0 ? (short) 1 : 0;
+            if (allowObject != 0 && allowCategory2 != 0) {
+                int roll = GameShell.random_below(100);
+                if (roll >= 70) {
+                    materialize_npc_category2(
+                            npc, 17 + carried, GameShell.random_below(GameCanvas.def_h.length - 1));
+                    continue;
+                }
+                if (roll >= 40) {
+                    materialize_npc_object(
+                            npc,
+                            17 + carried,
+                            GameShell.random_in_range(3, GameCanvas.def_r.length - 1),
+                            1);
+                    continue;
+                }
+                entity[17 + carried] = -1;
+                continue;
+            }
+            if (allowObject != 0) {
+                materialize_npc_object(
+                        npc,
+                        17 + carried,
+                        GameShell.random_in_range(3, GameCanvas.def_r.length - 1),
+                        1);
+                continue;
+            }
+            if (allowCategory2 == 0) continue;
+            int bound = 0;
+            for (int candidate = GameCanvas.def_h.length - 1; candidate >= 0; --candidate) {
+                if ((GameCanvas.def_h[candidate][3] & 1) != 0) continue;
+                bound = candidate;
+                break;
+            }
+            materialize_npc_category2(npc, 17 + carried, GameShell.random_below(bound));
+        }
+        if (GameCanvas.npc_entities[npc][19] > 0 && (short) (entity[12] & 0xFFFF) > 0) {
+            GameCanvas.npc_entities[npc][19] =
+                    materialize_npc_object(npc, 19, 0, GameCanvas.npc_entities[npc][19]);
+        }
+    }
+
+    /**
      * {@code a.a:(IIZI)Z} — {@code roll_worn_item}: roll creature {@code who} a random
      * eligible {@code def_e} weapon of class {@code weaponClass} (col 15) into the free
      * {@code placement_category_0} instance row {@code slot}. First counts the wieldable
@@ -3611,6 +3886,44 @@ public final class World {
             }
         }
         return true;
+    }
+
+    /**
+     * {@code a.b:(IIII)I} — {@code materialize_npc_object}: claim an object row,
+     * stamp its definition/count, and rewrite an NPC column as a kind-2 link.
+     */
+    public static int materialize_npc_object(int npc, int column, int def, int count) {
+        int slot = GameCanvas.free_instance_row(GameCanvas.placement_objects);
+        GameCanvas.placement_objects[slot][4] = def;
+        GameCanvas.placement_objects[slot][6] = count;
+        int[] row = GameCanvas.npc_entities[npc];
+        row[column] = row[column] & 0xFFFF;
+        int[] row2 = GameCanvas.npc_entities[npc];
+        row2[column] = row2[column] | (short) slot << 16 & 0xFFFF0000;
+        int[] row3 = GameCanvas.npc_entities[npc];
+        row3[column] = row3[column] & 0xFFFF0000;
+        int[] row4 = GameCanvas.npc_entities[npc];
+        row4[column] = row4[column] | 2;
+        return slot;
+    }
+
+    /**
+     * {@code a.b:(III)V} — {@code materialize_npc_category2}: claim a category-2
+     * row, stamp its definition, link it from the NPC, and optionally roll loot.
+     */
+    public static void materialize_npc_category2(int npc, int column, int def) {
+        int slot = GameCanvas.free_instance_row(GameCanvas.placement_category_2);
+        GameCanvas.placement_category_2[slot][4] = def;
+        GameCanvas.placement_category_2[slot][6] = -1;
+        GameCanvas.placement_category_2[slot][7] = -1;
+        int[] row = GameCanvas.npc_entities[npc];
+        row[column] = row[column] & 0xFFFF;
+        int[] row2 = GameCanvas.npc_entities[npc];
+        row2[column] = row2[column] | (short) slot << 16 & 0xFFFF0000;
+        if (GameShell.random_below(100)
+                <= GameCanvas.npc_defs[GameCanvas.npc_entities[npc][11]][25]) {
+            roll_placement_loot(GameCanvas.placement_category_2[slot]);
+        }
     }
 
     /**

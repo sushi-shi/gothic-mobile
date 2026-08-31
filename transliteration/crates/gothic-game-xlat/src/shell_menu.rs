@@ -1187,8 +1187,7 @@ pub fn build_item_detail_page(g: &mut Game, _i2: i32) {
 
 /// `HG.a:(S)Z` (jadx `a(short)`) — `menu_layout`. Compute the menu's content
 /// rectangle (`menu_layout_x/y/w/h`) into the canvas scroll regions, then run the
-/// per-menu-id content builder (a recorded boundary for the screens that reach
-/// deeper subsystems). Returns whether the caller should keep the current
+/// per-menu-id content builder. Returns whether the caller should keep the current
 /// selection (true) rather than reset it to the default. Shape (all branches)
 /// `[idiv,iadd,idiv,idiv,iadd,isub,iadd,iadd,idiv,iadd,iadd,iadd,iadd,isub,idiv,
 /// iadd,iadd,iadd,iadd,iadd,imul,isub,isub,isub,isub,isub,iadd,isub,ishr,iand,
@@ -1962,9 +1961,8 @@ pub fn navigate_up(g: &mut Game) {
 /// and enters the target submenu (`set_menu_state(field-1)`); an out-of-range
 /// selection is a no-op. Shape `[imul, iadd]`.
 ///
-/// The action rows (101/105/106/109 → `menu_action`) and the settings-radio row
-/// (102) reach the unported menu-action dispatch (`HG.q:(I)V`) and the context
-/// register — recorded boundaries (D26/increment-8 menu-action path).
+/// Action rows (101/105/106/109) dispatch through [`menu_action`]; a settings-radio
+/// row (102) writes its selected value into the matching context-register slot.
 pub fn select_menu_row(g: &mut Game, clock: &dyn Clock) {
     let cur = g.shell.current_menu_id as i32;
     let length = java_div(g.shell.menus[cur as usize].len() as i32, 4).unwrap();
@@ -2098,17 +2096,10 @@ pub fn menu_back(g: &mut Game) {
 /// (Java `new Thread(c.a).start()`), which [`crate::canvas::main_loop_tick`] pumps to
 /// completion (D6). The back / close arms (`6`/`11`) are ported too.
 ///
-/// **Ported arms:** New Game (`1`), Play (`31`), USE item (`14`), EXAMINE item
-/// (`27` → open the menu-24 item-detail screen, increment 36-A), back/close (`6`/`11`),
-/// the message-box dialogue resume (`103`/`104`/`105`, increment 32), and — increment 34 —
-/// the TRAVEL-CONFIRM box arms `100` (OK: resume the blocked slot + fire the map-teleport)
-/// and `101` (Cancel: free the slot, no teleport, dismiss).
-///
-/// Every other arm — Continue / map-change (`30`/`39`, saved-spawn), the settings /
-/// inventory / container / other confirm actions (incl. the sibling confirm OK `102`), the
-/// exit (`2`) — reaches the unported `c` world/inventory simulation or a screen this
-/// increment does not model, so it stays a precise boundary. Reached only by an action row
-/// (101/105/106/109) or a soft key.
+/// All retail arms are represented, including new/load/continue, item and container
+/// operations, confirmations, settings, navigation, promotion, and Exit (`2`, which
+/// raises the host destroy request after entering state 4). Reached only by an action
+/// row (101/105/106/109) or a soft key.
 pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
     match i2 {
         // case 14 — USE the selected item (over the one owner). c.d applies the
@@ -2192,8 +2183,8 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
         // case 101 — the travel-confirm Cancel arm (opcode 41's box, RIGHT soft key). If a
         // resume is pending, FREE the blocked slot (`[0]=0` — no resume) and clear the
         // pending-resume owner; then dismiss the box. NO teleport. Java
-        // `if (c.z != null) { c.z[0]=0; c.z=null; c.g=-1; } c.t = false;`. (Case 102, the
-        // sibling confirm's OK arm, stays a boundary — a different box arms it.)
+        // `if (c.z != null) { c.z[0]=0; c.z=null; c.g=-1; } c.t = false;`. Case 102 is
+        // the separately implemented sibling confirmation's OK arm.
         101 => {
             if g.canvas.travel_resume_slot != -1 {
                 let slot = g.canvas.travel_resume_slot as usize;
@@ -2291,7 +2282,7 @@ pub fn menu_action(g: &mut Game, i2: i32, clock: &dyn Clock) {
             g.shell.hud_overlay_active = false; // HG.l = false
             g.shell.menu_flags = 0; // HG.v = 0
             g.shell.menu_selected_index = -1; // HG.j = -1
-            build_quickslot_name(g); // c.f()
+            crate::canvas::build_quickslot_name(g); // c.f()
             g.canvas.quickslot_assign_open = true; // c.f137r = true
         }
         // case 22 — the soft EQUIP-key TRADE (`menu_flags & 1` set): SELL / GIVE the selected
@@ -2746,75 +2737,6 @@ fn request_promo_url(g: &mut Game) -> bool {
 }
 
 // menu_action_boundary retired batch 9 — every retail arm is ported.
-
-/// `c.f:()V` — `build_quickslot_name`. Rebuild the ACTIVE-quickslot info text
-/// (`quickslot_info_text`, `f145a`): the display name of the item bound to the active
-/// quickslot (`player_state[40]`, `w[40]`). When that slot is unbound (its bit is
-/// clear in the occupancy mask `player_state[39]`, `w[39]`) the text is the localized
-/// `429` "empty" line. Otherwise the binding `player_state[31 + slot]` packs the item
-/// CATEGORY (low short) + REF (high short); the name is `localized(def_table[row[4]][0])`
-/// for that category's def table (0 `def_e`, 1 `def_p`, 2 `def_r`, 3 `def_h`, 4
-/// `def_u`), wrapped for weapons (category 0) with the affix prefix / suffix words
-/// (`localized(def_g[gi][0])`, keyed by columns 6/7's high short; `def_g[gi][1] == 0`
-/// ⇒ prefix, else suffix). A category outside 0..=4 is a Java NPE (the switch leaves
-/// the def table null), mirrored as a panic — the active quickslot never binds a
-/// container. Reached from `menu_action(15)`. Numeric shape (R8)
-/// `[ishl, iand, iadd, iand, i2s, iadd, iand, ishr, i2s, (iand ishr i2s)×3, iinc]`:
-/// the `1 << slot` mask, the `31 + slot` offset, the two `(short)` field unpacks, the
-/// affix high-short unpacks, and the `i5++` loop counter.
-fn build_quickslot_name(g: &mut Game) {
-    let i2 = g.canvas.player_state[40]; // int i2 = w[40]
-                                        // if ((w[39] & (1 << i2)) == 0) { f145a = HG.m9a(429); return; }
-    if (g.canvas.player_state[39] & ishl(1, i2)) == 0 {
-        g.canvas.quickslot_info_text = Some(crate::shell_localization::localized_text(g, 429));
-        return;
-    }
-    let binding = g.canvas.player_state[(31 + i2) as usize]; // w[31 + i2]
-    let s2 = (binding & 0xFFFF) as i16 as i32; // short s2 = (short)(w[31+i2] & 65535) — category
-    let s3 = (((binding & (0xFFFF0000u32 as i32)) >> 16) as i16) as i32; // short s3 = (short)((w[31+i2] & -65536) >> 16) — ref
-    let mut i3 = -1i32; // prefix name id
-    let mut i4 = -1i32; // suffix name id
-                        // switch (s2): a weapon (category 0) resolves its affix prefix/suffix from def_g,
-                        // keyed by columns 6/7's high short; the other categories carry no affix.
-    if s2 == 0 {
-        for i5 in 6..=7usize {
-            let col = g.canvas.inventory[s2 as usize][s3 as usize][i5]; // iArr[s3][i5]
-            if col > 0 {
-                // gi = (short)((iArr[s3][i5] & -65536) >> 16)
-                let gi = ((((col & (0xFFFF0000u32 as i32)) >> 16) as i16) as i32) as usize;
-                if g.canvas.def_g[gi][1] == 0 {
-                    i3 = g.canvas.def_g[gi][0]; // f120g[gi][0] — prefix word id
-                } else {
-                    i4 = g.canvas.def_g[gi][0]; // f120g[gi][0] — suffix word id
-                }
-            }
-        }
-    }
-    // f145a = ("" [+ prefix + " "]) + name [+ " " + suffix]
-    let col4 = g.canvas.inventory[s2 as usize][s3 as usize][4]; // iArr[s3][4]
-    let base_id = match s2 {
-        0 => g.canvas.def_e[col4 as usize][0],
-        1 => g.canvas.def_p[col4 as usize][0],
-        2 => g.canvas.def_r[col4 as usize][0],
-        3 => g.canvas.def_h[col4 as usize][0],
-        4 => g.canvas.def_u[col4 as usize][0],
-        _ => panic!(
-            "build_quickslot_name: category {s2} not in the c.f switch (Java NPE on the null def table)"
-        ),
-    }; // iArr2[iArr[s3][4]][0]
-    let mut name = String::new(); // f145a = ""
-    if i3 >= 0 {
-        let prefix = crate::shell_localization::localized_text(g, i3);
-        name = format!("{name}{prefix} "); // f145a + HG.m9a(i3) + " "
-    }
-    let base = crate::shell_localization::localized_text(g, base_id);
-    name = format!("{name}{base}"); // f145a + HG.m9a(iArr2[iArr[s3][4]][0])
-    if i4 >= 0 {
-        let suffix = crate::shell_localization::localized_text(g, i4);
-        name = format!("{name} {suffix}"); // f145a + " " + HG.m9a(i4)
-    }
-    g.canvas.quickslot_info_text = Some(name);
-}
 
 #[cfg(test)]
 mod tests {

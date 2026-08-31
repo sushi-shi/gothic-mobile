@@ -178,6 +178,10 @@ pub struct GameShell {
     /// `javax.microedition.media` runtime: the `Player` arena + the single
     /// host-operation sink the sound engine drives (device surface, R10/R9).
     pub media: MediaRuntime,
+    /// `com.nokia.mid.ui.DeviceControl` runtime: the vibration state and ordered
+    /// host-operation sink used by player death, critical hits, and cheat feedback.
+    /// This is a host capability owner rather than a Java game static (R9).
+    pub device_control: gothic_me::DeviceControl,
 
     // --- HUD / menu / dialogue presentation (skeleton) ---
     /// `HG.l: Z` (jadx `f39l`, init true) — HUD/menu overlay draw flag: `paint`
@@ -295,8 +299,9 @@ pub struct GameShell {
     /// `HG.f: Z` audio flag `audio_ready`.
     pub menu_layout_h: i32,
     /// `HG.t: I` / `HG.s: I` / `HG.r: I` (init -1) — field 0/1/3 of the FIRST
-    /// type-2 decorative menu row (`build_menu_strings` case 2). Roles unresolved
-    /// (consumed only by the unported paint); reset to -1 each build. Low.
+    /// type-2 decorative menu row (`build_menu_strings` case 2). The paint footer
+    /// uses fields 0/3 for its back indicator and input uses field 1 as the
+    /// soft-key action override; reset to -1 each build.
     pub menu_row2_f0: i32,
     pub menu_row2_f1: i32,
     pub menu_row2_f3: i32,
@@ -307,8 +312,8 @@ pub struct GameShell {
     pub menu_row3_f1: i32,
     pub menu_row3_f3: i32,
     /// `HG.i: Z` (jadx `f48i`) — the menu paint found a row below the selection
-    /// (a down-scroll is possible). Written by `paint_menu`; consumed by the
-    /// not-yet-ported scroll nav. Behavioral home (D24). Distinct from the
+    /// (a down-scroll is possible). Written by `paint_menu`; consumed by
+    /// `navigate_down`. Distinct from the
     /// `HG.i: Z` in_game flag? No — `f48i` is the paint's own bool.
     pub paint_can_scroll_down: bool,
     /// `HG.n: Z` (jadx `f49n`) — a list row scrolled above the selection (an
@@ -331,9 +336,8 @@ pub struct GameShell {
     /// the tab dividers `160` and offsets the scroll region by the tab width). A
     /// DISTINCT field from the `HG.d: I` paint cursor `paint_last_drawn_row` above
     /// (same obfuscated letter — Java `if (HG.d)` forces the boolean identity, D49).
-    /// Written by the unported screen-setup (`build_menu_strings` for the tabbed
-    /// screens); `false` at `<clinit>`, so the base chrome renders untabbed.
-    /// Behavioral home (D49), not yet `symbols.toml`.
+    /// Written by `build_menu_strings` and its tabbed-screen builders; `false` at
+    /// `<clinit>`, so the base chrome renders untabbed.
     pub screen_tabs_visible: bool,
 
     // --- platform + context register + singletons ---
@@ -781,6 +785,13 @@ pub struct GameCanvas {
     /// `c.f199b: [[B` — the raw placement blob list filled by `read_placement_blobs`
     /// (`a.j`): `count` length-prefixed byte arrays read verbatim.
     pub placement_blobs: Vec<Vec<i8>>,
+    /// `c.a: Ljava/util/Hashtable;` (jadx `f237a`) — raw dialogue-string bytes,
+    /// keyed by the packed 24-bit text id. `prefetch_dialogue_texts` rebuilds it
+    /// from the references in `placement_blobs`; `dialogue_text` decodes entries.
+    pub text_cache: HashMap<i32, Vec<i8>>,
+    /// `c.a: B` — encoding selector read from byte 2 of the most recently opened
+    /// dialogue `.lng` header: 0 Latin-1, 1 UTF-16LE, 2 modified UTF-8.
+    pub text_encoding_mode: i8,
     /// `c.f115l: [[I` (7 cols) — the object placement table filled by
     /// `read_placement_objects` (`a.g`). Sized `count + tally_j + 15` (the tail
     /// rows are reserved runtime slots). Distinct from the def table `c.p`.
@@ -818,21 +829,17 @@ pub struct GameCanvas {
     /// home like the placement tallies); its full read semantics are a `c`-sim
     /// boundary. Low confidence.
     pub world_flag_n: bool,
-    /// `c.j: [[I` (init null) — a level-build entity table appended to the master
-    /// table `a.d` by `build_entity_table` (`a.o`) after the placement tables.
-    /// NOT filled by the placement decode; its builder (one of `build_level`'s
-    /// `c.*` terrain/sim builders) is a recorded boundary this increment, so it is
-    /// empty on the tested New-Game path (contributing zero rows). Distinct from
-    /// the `c.j: Z` input flag ([`lockpick_open`](Self::lockpick_open)).
-    /// (G-16: ONE static — after the build these rows are ALSO the live
-    /// projectile records the sim ticks; the dormant split `projectiles` owner
-    /// is deleted.)
+    /// `c.j: [[I` (init null) — the level-build projectile table allocated by
+    /// `build_table_j`, appended to the master table `a.d` by
+    /// `build_entity_table` (`a.o`), and ticked by the projectile simulation.
+    /// Distinct from the `c.j: Z` input flag
+    /// ([`lockpick_open`](Self::lockpick_open)); G-16 establishes this as the one
+    /// owner rather than a separate `projectiles` table.
     pub table_j: Vec<Vec<i32>>,
-    /// `c.o: [[I` (init null) — a level-build entity table appended to `a.d` after
-    /// `table_j`. Not filled by the placement decode (boundary builder); empty on
-    /// the tested path. Its `a.o` rows carry flags `0x40000|8|0x8000|0x10000`.
-    /// (G-16: ONE static — also the live particle-FX records; the dormant split
-    /// `particles` owner is deleted.)
+    /// `c.o: [[I` (init null) — the eight-row effect arena allocated by
+    /// `build_table_o` and appended to `a.d` after `table_j`. Its `a.o` rows carry
+    /// flags `0x40000|8|0x8000|0x10000`; G-16 establishes this as the one owner
+    /// rather than a separate `particles` table.
     pub table_o: Vec<Vec<i32>>,
     /// `c.m: [[I` (jadx `f245m`, init null rows) — `spell_targets`: the per-slot
     /// spell TARGET reference (`w`, a `q` row, or a master row the bolt locks) —
@@ -845,11 +852,10 @@ pub struct GameCanvas {
     /// `c.w: I` (jadx `f250w`, `<clinit>` 0) — `effect_cursor`: the round-robin
     /// slot cursor of the eight-row effect arena (`++ % 8` per spawn).
     pub effect_cursor: i32,
-    /// `c.f244v: [[I` (init null) — a level-build entity table appended to `a.d`
-    /// after `table_o`. Not filled by the placement decode (boundary builder);
-    /// empty on the tested path. Its `a.o` rows carry flags `0x4000|8`.
-    /// (G-16: ONE static — also the active spell/ability casts; the dormant
-    /// split `active_spells` owner is deleted.)
+    /// `c.f244v: [[I` (init null) — the ten-row spell table allocated by
+    /// `build_table_v` and appended to `a.d` after `table_o`. Its `a.o` rows carry
+    /// flags `0x4000|8`; G-16 establishes this as the one owner rather than a
+    /// separate `active_spells` table.
     pub table_v: Vec<Vec<i32>>,
     /// `c.S: [I` (init null) — the tile render / occupancy grid, allocated by
     /// `build_level` as `new int[dim1*2 * dim0*2 * 3]` when `a.rebuild_tiles`. Each
@@ -1000,6 +1006,15 @@ pub struct GameCanvas {
     /// skips a re-read when `last_loaded_sprite == i2`). `init_sprite_atlas` sets
     /// it to -1.
     pub last_loaded_sprite: i32,
+    /// `c.f: [B` (jadx `f183f`) — a packed or standalone `/NNN.png` staged for
+    /// `load_png_asset`/`load_model` when `read_packed_sprite` is called with
+    /// destination `-1`. An empty zero-capacity Vec is Java `null`; an allocated
+    /// zero-length byte array retains positive capacity.
+    pub loose_png_bytes: Vec<i8>,
+    /// `c.b: [B` (jadx `f184b`) — the matching loose `.off` payload, excluding
+    /// its leading frame-count byte. An empty zero-capacity Vec is Java `null`;
+    /// an allocated zero-length byte array retains positive capacity.
+    pub loose_off_bytes: Vec<i8>,
 
     /// The 8 composed-character model slots (`f188b`/`f189a`/`f190c`/`f192a`/
     /// `f193b`/`f194a`/`f195c`/`f196a` collapsed into one owner per slot, R4). A
@@ -1072,7 +1087,7 @@ pub struct GameCanvas {
     pub quickslot_assign_open: bool,
     /// `c.a: Ljava/lang/String;` (jadx `f145a`, init null) — the ACTIVE-QUICKSLOT info
     /// text: the display name (optional affix prefix + item name + affix suffix, or the
-    /// localized `429` "empty" line) built by [`crate::shell_menu::build_quickslot_name`]
+    /// localized `429` "empty" line) built by [`crate::canvas::build_quickslot_name`]
     /// (`c.f:()V`) when `menu_action(15)` opens the quickslot info overlay
     /// (`quickslot_assign_open`). `None` until first built (the boundaried `c.i` info painter
     /// is its only reader). Distinct from the many other `c.a` homes — same obf letter,
@@ -1151,7 +1166,7 @@ pub struct GameCanvas {
     // owned by `pick_object_kind` / `pick_object_style` (below), NOT split off as a
     // second mirror here (R4, increment 39-B; retires the former `interact_substate` /
     // `sim_scratch_v` copies).
-    /// `c.C: I` (init 0) — the combat-lock target `Z` records for the current melee
+    /// `c.C: I` (init -1) — the combat-lock target `Z` records for the current melee
     /// swing (`C = combat_target` on commit; read after the melee boundary).
     /// Behavioral home (low). Distinct from the method `c.C:()V`
     /// (`clear_action_state`).
@@ -1394,9 +1409,23 @@ pub struct GameCanvas {
     pub dialogue_from_world_e: bool,
     /// `c.ah: I` — a script scratch the interpreter's operand-decode writes for the
     /// LP-training opcode 54 (`ah = pc - 1`, the restart address opcode 55 jumps to).
-    /// Both 54 and 55 are recorded boundaries; the decode write is ported for
-    /// faithful PC bookkeeping. Behavioral home (low).
     pub script_scratch_ah: i32,
+    /// `c.at: I` — training-menu outcome: -1 pending, 0 repeat/done, 1 no LP,
+    /// or 2 no cost item.
+    pub training_outcome_at: i32,
+    /// `c.av: I` — stat selector being trained.
+    pub training_stat_av: i32,
+    /// `c.aq: I` — per-tier item/gold cost factor.
+    pub training_item_factor_aq: i32,
+    /// `c.ac: I` — current training tier (1 through 4).
+    pub training_tier_ac: i32,
+    /// `c.m: I` — number of affordable training choices appended by opcode 54.
+    pub training_option_count_m: i32,
+    /// `c.v: I` — cost item id; a non-positive id selects the gold pool.
+    pub training_cost_item_v: i32,
+    /// `c.w: Z` — whether opcode 55 just charged a step, selecting prompt 472
+    /// when opcode 54 immediately reopens the trainer conversation.
+    pub training_just_paid_w: bool,
 
     // --- the CONVERSATION screen (the scrolling dialogue: c.a(II[I) start /
     //     c.u/c.t paint / the c.Y `U` handler / c.H advance, increment 29). The

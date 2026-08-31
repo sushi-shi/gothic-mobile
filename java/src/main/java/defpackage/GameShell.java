@@ -1403,6 +1403,9 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
     /** {@code HG.b:[I} — the item/entity row the info/detail screen shows. */
     public static int[] info_subject_item;
 
+    /** {@code HG.c:[I} — the seven-row item-detail modifier scratch, fully reset per use. */
+    public static int[] item_compare_scratch = new int[7];
+
     /** {@code HG.d:Ljava/lang/String;} — the info/detail screen's title text. */
     public static String info_title;
 
@@ -3348,9 +3351,208 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
         menus[menu_id] = rows;
     }
 
-    /** {@code HG.f:(I)V} — {@code build_item_detail_page}. NOT YET RECOVERED. */
+    /** {@code HG.a:([I[I)V} — {@code build_item_compare_lines}. */
+    public static void build_item_compare_lines(int[] item, int[] def) {
+        boolean requirement_met = true;
+        if ((item[3] & 64) != 0 || (item[3] & 128) != 0) {
+            requirement_met = GameCanvas.item_requirement_met(item);
+            if (!requirement_met) {
+                append_info_lines("\n" + localized_text(292), "", false);
+                append_info_lines(
+                        localized_text(64 + (short) (def[10] & 0xFFFF)),
+                        "" + (short) ((def[10] & 0xFFFF0000) >> 16),
+                        true);
+            }
+        }
+        int modifier_count = 0;
+        for (int i = 0; i < item_compare_scratch.length; ++i) {
+            item_compare_scratch[i] = -1;
+        }
+        for (int i = 0; i < 2; ++i) {
+            if (item[6 + i] != -1) {
+                item_compare_scratch[i] =
+                        (short) GameCanvas.def_g[(short) ((item[6 + i] & 0xFFFF0000) >> 16)][3]
+                                        & 0xFFFF
+                                | (short) (item[6 + i] & 0xFFFF) << 16 & 0xFFFF0000;
+                ++modifier_count;
+            }
+        }
+        for (int i = 0; i < 5; ++i) {
+            if (def[5 + i] != -1) {
+                item_compare_scratch[2 + i] = def[5 + i];
+                ++modifier_count;
+            }
+        }
+        if (modifier_count != 0) {
+            append_info_lines("\n" + localized_text(60), "", false);
+            for (int i = 0; i < item_compare_scratch.length; ++i) {
+                if (item_compare_scratch[i] != -1) {
+                    short stat = (short) (item_compare_scratch[i] & 0xFFFF);
+                    short magnitude =
+                            (short) ((item_compare_scratch[i] & 0xFFFF0000) >> 16);
+                    if (magnitude < 0) {
+                        append_info_lines(localized_text(29 + stat), "" + magnitude, false);
+                    } else {
+                        append_info_lines(localized_text(29 + stat), "+" + magnitude, false);
+                    }
+                }
+            }
+        }
+        if ((item[3] & 64) != 0) {
+            GameCanvas.apply_equip_effect(0, GameCanvas.player_state[42], false);
+            GameCanvas.apply_item_stat_effect(item, true);
+            int item_class = GameCanvas.weapon_class(item);
+            int item_offense = GameCanvas.offense_by_type(item_class, GameCanvas.player_state);
+            int item_max =
+                    GameCanvas.damage_max(
+                            (short) (GameCanvas.player_state[14] & 0xFFFF),
+                            GameCanvas.offense_by_type(item_class, GameCanvas.player_state),
+                            GameCanvas.weapon_damage(item));
+            int item_min =
+                    GameCanvas.damage_min(
+                            (short) (GameCanvas.player_state[14] & 0xFFFF),
+                            GameCanvas.offense_by_type(item_class, GameCanvas.player_state),
+                            GameCanvas.weapon_damage(item));
+            int item_speed = GameCanvas.weapon_speed(item);
+            int item_hit =
+                    GameCanvas.hit_chance(
+                            item_offense, (short) (GameCanvas.player_state[15] & 0xFFFF));
+            int item_crit =
+                    GameCanvas.crit_chance(
+                            GameCanvas.weapon_crit_bonus(item)
+                                    + (short) (GameCanvas.player_state[26] & 0xFFFF),
+                            (short) (GameCanvas.player_state[14] & 0xFFFF),
+                            (short) (GameCanvas.player_state[15] & 0xFFFF),
+                            item_offense);
+            int item_range = GameCanvas.weapon_range(item) * 10 / 4096;
+            GameCanvas.apply_item_stat_effect(item, false);
+            GameCanvas.apply_equip_effect(0, GameCanvas.player_state[42], true);
+
+            int equipped_class = GameCanvas.weapon_class(GameCanvas.equipped_weapon());
+            int equipped_offense =
+                    GameCanvas.offense_by_type(equipped_class, GameCanvas.player_state);
+            int equipped_max =
+                    GameCanvas.damage_max(
+                            (short) (GameCanvas.player_state[14] & 0xFFFF),
+                            GameCanvas.offense_by_type(item_class, GameCanvas.player_state),
+                            GameCanvas.weapon_damage(GameCanvas.equipped_weapon()));
+            int equipped_min =
+                    GameCanvas.damage_min(
+                            (short) (GameCanvas.player_state[14] & 0xFFFF),
+                            GameCanvas.offense_by_type(item_class, GameCanvas.player_state),
+                            GameCanvas.weapon_damage(GameCanvas.equipped_weapon()));
+            int equipped_speed = GameCanvas.weapon_speed(GameCanvas.equipped_weapon());
+            int equipped_hit =
+                    GameCanvas.hit_chance(
+                            equipped_offense,
+                            (short) (GameCanvas.player_state[15] & 0xFFFF));
+            int equipped_crit =
+                    GameCanvas.crit_chance(
+                            GameCanvas.weapon_crit_bonus(GameCanvas.equipped_weapon())
+                                    + (short) (GameCanvas.player_state[26] & 0xFFFF),
+                            (short) (GameCanvas.player_state[14] & 0xFFFF),
+                            (short) (GameCanvas.player_state[15] & 0xFFFF),
+                            equipped_offense);
+            int equipped_range = GameCanvas.weapon_range(GameCanvas.equipped_weapon()) * 10 / 4096;
+
+            append_info_lines(
+                    "\n" + localized_text(290),
+                    "" + item_max + format_signed_delta(item_max - equipped_max),
+                    false);
+            append_info_lines(
+                    localized_text(291),
+                    "" + item_min + format_signed_delta(item_min - equipped_min),
+                    false);
+            append_info_lines(
+                    localized_text(289),
+                    "" + item_hit + format_signed_delta(item_hit - equipped_hit),
+                    false);
+            append_info_lines(
+                    localized_text(287),
+                    "" + item_speed + format_signed_delta(item_speed - equipped_speed),
+                    false);
+            append_info_lines(
+                    localized_text(69),
+                    "" + item_range + format_signed_delta(item_range - equipped_range),
+                    false);
+            append_info_lines(
+                    localized_text(288),
+                    "" + item_crit + format_signed_delta(item_crit - equipped_crit),
+                    false);
+            if (requirement_met) {
+                append_info_lines(
+                        "\n" + localized_text(64 + (short) (def[10] & 0xFFFF)),
+                        "" + (short) ((def[10] & 0xFFFF0000) >> 16),
+                        false);
+            }
+        }
+        if ((item[3] & 128) != 0) {
+            GameCanvas.apply_equip_effect(1, GameCanvas.player_state[41], false);
+            GameCanvas.apply_item_stat_effect(item, true);
+            int item_armor = GameCanvas.player_state[27];
+            int item_protection = GameCanvas.player_state[28];
+            GameCanvas.apply_item_stat_effect(item, false);
+            GameCanvas.apply_equip_effect(1, GameCanvas.player_state[41], true);
+            int equipped_armor = GameCanvas.player_state[27];
+            int equipped_protection = GameCanvas.player_state[28];
+            append_info_lines("\n" + localized_text(68), "", false);
+            append_info_lines(
+                    localized_text(47),
+                    "" + item_armor + format_signed_delta(item_armor - equipped_armor),
+                    false);
+            append_info_lines(
+                    localized_text(70),
+                    "" + item_protection
+                            + format_signed_delta(item_protection - equipped_protection),
+                    false);
+            if (requirement_met) {
+                append_info_lines(
+                        "\n" + localized_text(64 + (short) (def[10] & 0xFFFF)),
+                        "" + (short) ((def[10] & 0xFFFF0000) >> 16),
+                        false);
+            }
+        }
+    }
+
+    /** {@code HG.f:(I)V} — {@code build_item_detail_page}. */
     public static void build_item_detail_page(int menu_id) {
-        throw new UnsupportedOperationException("NOT YET RECOVERED: HG.f:(I)V");
+        info_lines.removeAllElements();
+        info_values.removeAllElements();
+        info_title = World.entity_display_name(info_subject_item);
+        info_value_cursor = -1;
+        screen_tabs_visible = false;
+        int[] def = GameCanvas.entity_descriptor(info_subject_item);
+        if ((info_subject_item[3] & 64) != 0) {
+            append_info_lines(localized_text(def[15] + 73), "", false);
+            append_info_lines(localized_text(252), "" + World.entity_value(info_subject_item), false);
+            build_item_compare_lines(info_subject_item, def);
+            return;
+        }
+        if ((info_subject_item[3] & 128) != 0) {
+            append_info_lines(localized_text(252), "" + World.entity_value(info_subject_item), false);
+            build_item_compare_lines(info_subject_item, def);
+            return;
+        }
+        if ((info_subject_item[3] & 8192) != 0) {
+            append_info_lines(localized_text(77 + def[10]), "", false);
+            append_info_lines(localized_text(252), "" + World.entity_value(info_subject_item), false);
+            build_item_compare_lines(info_subject_item, def);
+        } else if ((info_subject_item[3] & 256) != 0) {
+            append_info_lines(localized_text(def[0] + 1), "", false);
+            if (def[3] != 0) {
+                if (def[3] > 0) {
+                    append_info_lines(localized_text(29 + def[6]), "+" + def[3], false);
+                } else {
+                    append_info_lines(localized_text(29 + def[6]), "" + def[3], false);
+                }
+            }
+            append_info_lines(localized_text(252), "" + World.entity_value(info_subject_item), false);
+            return;
+        } else if ((info_subject_item[3] & 1024) != 0) {
+            append_info_lines(localized_text(def[10]), "", false);
+        } else if ((info_subject_item[3] & 512) != 0) {
+            append_info_lines(localized_text(def[3]), "", false);
+        }
     }
 
     /**
@@ -3899,12 +4101,143 @@ public final class GameShell extends MIDlet implements CommandListener, PlayerLi
 
     /**
      * {@code HG.a:(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;}
-     * — {@code word_wrap}. NOT YET RECOVERED.
+     * — {@code word_wrap}.
      */
     public static String[] word_wrap(
             String text, javax.microedition.lcdui.Font font, int width, int mode) {
-        throw new UnsupportedOperationException(
-                "NOT YET RECOVERED: HG.a:(Ljava/lang/String;Ljavax/microedition/lcdui/Font;II)[Ljava/lang/String;");
+        String token;
+        text.length();
+        int line_width = 0;
+        int line_count = 0;
+        String line = "";
+        String output = "";
+        if (mode > 0) {
+            width -= mode * font.charWidth(' ');
+        }
+        while (text.length() > 0) {
+            int cut = text.length();
+            for (int i = 0; i < TEXT_BREAK_CHARS.length; ++i) {
+                int found = text.indexOf(TEXT_BREAK_CHARS[i]);
+                if (found < cut && found != -1) {
+                    cut = found;
+                }
+            }
+            if (cut == text.length()) {
+                token = text.substring(0, cut);
+                text = "";
+            } else {
+                token = text.substring(0, cut + 1);
+                text = text.substring(cut + 1, text.length());
+            }
+            int token_width =
+                    token.length() <= 1
+                            ? font.charsWidth(token.toCharArray(), 0, token.length())
+                            : font.charsWidth(token.trim().toCharArray(), 0, token.trim().length());
+            int trailing_space =
+                    token.trim().length() != token.length() ? font.charWidth(' ') : 0;
+            if (line_width + token_width >= width || line.indexOf(10) != -1) {
+                int at = 0;
+                if (token_width > width) {
+                    while (at < token.length()) {
+                        if (line_width + font.charWidth(token.charAt(at)) < width) {
+                            line_width += font.charWidth(token.charAt(at));
+                            ++at;
+                        } else {
+                            if (at > 1) {
+                                line = line + token.substring(0, at - 1);
+                                token = token.substring(at - 1, token.length());
+                                token_width =
+                                        font.charsWidth(
+                                                token.trim().toCharArray(),
+                                                0,
+                                                token.trim().length());
+                            }
+                            if (token_width < width) {
+                                if (line.indexOf(10) == 0) {
+                                    ++line_count;
+                                }
+                                output = output + line;
+                                if (line.indexOf(10) == -1 || line.indexOf(10) == 0) {
+                                    output = output + '\n';
+                                }
+                                line = token;
+                                line_width = token_width + trailing_space;
+                                ++line_count;
+                                break;
+                            }
+                            if (line.indexOf(10) == 0) {
+                                ++line_count;
+                            }
+                            output = output + line;
+                            if (line.indexOf("\n") == -1 || line.indexOf(10) == 0) {
+                                output = output + '\n';
+                            }
+                            line = "";
+                            ++line_count;
+                            line_width = 0;
+                            at = 0;
+                        }
+                    }
+                } else {
+                    if (line.length() > 0) {
+                        if (line.indexOf(10) == -1 && token.indexOf(10) != 0) {
+                            line = line + '\n';
+                        }
+                        output = output + line;
+                        if (token.indexOf(10) != 0
+                                || ((text.indexOf(10) == 0 && token.indexOf(10) == 0)
+                                        || line.indexOf(10) != -1)) {
+                            if (token.indexOf(10) != -1 && line.indexOf(10) == -1) {
+                                --line_count;
+                            }
+                            ++line_count;
+                        }
+                    }
+                    line = token;
+                    line_width = token_width + trailing_space;
+                }
+            } else {
+                line = line + token;
+                line_width += token_width + trailing_space;
+            }
+            if (text.length() == 0 && token.length() > 0) {
+                output = output + line;
+            }
+        }
+        String[] lines = new String[line_count + 1];
+        String prefix = "";
+        if (mode > 0) {
+            for (int i = 0; i < mode; ++i) {
+                prefix = prefix + ' ';
+            }
+        }
+        int newline = 0;
+        int row = 0;
+        while (newline != -1 && line_count + 1 != row) {
+            newline = output.indexOf("\n");
+            lines[row] =
+                    (newline == -1
+                                    ? output.substring(0, output.length())
+                                    : output.substring(0, newline))
+                            .trim();
+            if (mode > 0) {
+                lines[row] = prefix + lines[row];
+            }
+            if (newline >= output.length() || newline == -1) {
+                output = "";
+                break;
+            }
+            output = output.substring(newline + 1, output.length());
+            ++row;
+        }
+        if (line_count > 0 && output.length() > 0) {
+            if (mode > 0) {
+                lines[row] = prefix + output;
+            } else {
+                lines[row] = output;
+            }
+        }
+        return lines;
     }
 
     /**

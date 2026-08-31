@@ -242,7 +242,14 @@ fn drop_materializes_the_item_into_the_world_at_the_player() {
     );
     let (px, py) = (2i32, 2i32);
     g.canvas.player_state[0] = (px & 0xFFFF) | (py << 16); // w[0] — the player packed tile
+    g.canvas.player_state[30] = 0;
     let player_pos = g.canvas.player_state[0];
+    // Make the dropped weapon the only pickable object in the retail 3x3 re-probe window.
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            g.world.entity_spatial_grid[(py + dy) as usize][(px + dx) as usize] = -1;
+        }
+    }
 
     // Give the player a real category-0 weapon (def_e) in slot 0. The flag bit 0x40 is the
     // Cat0 category bit the drop stamps and `alloc_master_slot` (`c.e`) partitions on.
@@ -303,6 +310,10 @@ fn drop_materializes_the_item_into_the_world_at_the_player() {
     assert_eq!(
         g.world.entity_spatial_grid[py as usize][px as usize], running,
         "the dropped entity does not head the player tile's spatial-grid list"
+    );
+    assert_eq!(
+        g.canvas.interaction_target_id, running,
+        "remove_item_slot did not run retail's final interaction re-probe"
     );
 }
 

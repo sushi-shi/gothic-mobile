@@ -24,22 +24,20 @@
 //!   point `render_model` projects (`(col * a.i) >> 12`), distinct from the
 //!   sprite-path `entity_project`.
 //!
-//! The eight-way image sharing (`c.e:(II)Z` cross-model dedup via `f197a` and the
-//! final "same file id" slot-copy loop in `m97c`) is a memory-sharing collapse
-//! (R4): each model here owns its decoded images, an observable-identical result.
-//! The per-frame bounding boxes `m97c` derives into `f191a` feed the entity bbox
-//! `m96a`, not the paint, and are a recorded boundary (see [`crate::model`] docs
-//! and `PORT_PROGRESS.md`).
+//! The eight-way image-sharing scan (`c.e:(II)Z`) and the final same-file-id slot
+//! propagation in `m97c` are both ported. Rust clones immutable Image/Model handles
+//! where Java aliases array references (R4). The complete per-frame bounding-box
+//! table `f191a`, consumed by `m96a`, is also derived during [`load_model`].
 
 use gothic_jvm::ishr;
 
+use gothic_me::create_image_region;
 use gothic_me::graphics::{Graphics, TOP_LEFT};
-use gothic_me::{create_image, create_image_region};
 
 use crate::game::{EntityRef, Game, Model};
 use crate::jio::ByteSource;
 use crate::shell_resource::get_resource_stream;
-use crate::sprite::read_packed_sprite;
+use crate::sprite::{close_sprite_index, ensure_sprite_index_open, load_png_asset};
 use crate::world::{entity_row, entity_row_mut};
 
 /// `c.s:()V` — `alloc_model_slots`: (re)allocate the eight composed-character
@@ -60,8 +58,9 @@ pub const F185D: [i16; 16] = [
 
 /// `c.f187a: [[B` — the per-model-slot animation-state map (8 slots × 7 columns; each
 /// column a direction/state → frame index). Verbatim from the recovered `c.<clinit>`
-/// literal. Read by the spawn-init `set_ie(row, f187a[0][0])` (= 0, the ported path) and
-/// by `m76b` (`f187a[iQ][0..4]`, the armed-weapon anim — a recorded boundary).
+/// literal. Read by spawn-init's `set_ie(row, f187a[0][0])` (= 0) and by the ported
+/// [`weapon_anim_select`] (`m76b`, `f187a[iQ][0..4]`). The selector is wired both in
+/// spawn initialization and in the two armed attack commits.
 pub const F187A: [[i8; 7]; 8] = [
     [0, 1, 1, 3, 3, 2, 0],
     [0, 0, 0, 0, 0, 0, 0],
@@ -119,6 +118,23 @@ fn model_iq(g: &Game, row: &[i32]) -> i32 {
         }
     }
     -1
+}
+
+/// `c.c:([I)I` — number of frames in the entity's selected model slot, or -1
+/// off-model / outside the slot arena.
+pub(crate) fn model_frame_count(g: &Game, row: &[i32]) -> i32 {
+    if (row[3] & 4) == 0 {
+        return -1;
+    }
+    let iq = model_iq(g, row);
+    if iq == -1 {
+        return -1;
+    }
+    g.canvas.models[iq as usize]
+        .as_ref()
+        .expect("model slot populated")
+        .streams
+        .len() as i32
 }
 
 /// `c.e:([I)I` — the frame index `iE` (`col8` low). `-1` off-model.
@@ -246,6 +262,131 @@ fn set_is(row: &mut [i32], i2: i32) {
     }
     row[8] &= 0xFFFF;
     row[8] |= ((i2 as i16 as i32) << 16) & MASK_HI;
+}
+
+/// `c.d:([I)I` — number of animation states for the entity's selected frame,
+/// or -1 when its model slot/frame is invalid.
+pub(crate) fn model_state_count(g: &Game, row: &[i32]) -> i32 {
+    let iq = model_iq(g, row);
+    if iq == -1 {
+        return -1;
+    }
+    let ie = model_ie(row);
+    let model = g.canvas.models[iq as usize]
+        .as_ref()
+        .expect("model slot populated");
+    if ie < 0 || ie as usize >= model.attach.len() {
+        return -1;
+    }
+    model.attach[ie as usize].len() as i32
+}
+
+/// `c.b:(I[I)V` — select a creature's model frame/state for its weapon class.
+/// A null weapon definition is a no-op; class 1 additionally validates its
+/// requested state against the mapped frame before the common frame/state clamps.
+pub(crate) fn weapon_anim_select(g: &mut Game, index: usize, weapon_def: Option<&[i32]>) {
+    let Some(weapon_def) = weapon_def else {
+        return;
+    };
+    let iq = model_iq(g, &g.canvas.npc_entities[index]);
+    let mut frame = F187A[iq as usize][0] as i32;
+    match weapon_def[15] {
+        0 => frame = F187A[iq as usize][1] as i32,
+        1 => {
+            let mut state_count = 0i32;
+            let mapped = F187A[iq as usize][2] as i32;
+            let model = g.canvas.models[iq as usize]
+                .as_ref()
+                .expect("model slot populated");
+            if mapped < model.attach.len() as i32 {
+                state_count = model.attach[mapped as usize].len() as i32;
+            }
+            if weapon_def[16] > state_count {
+                frame = F187A[iq as usize][1] as i32;
+            } else {
+                frame = F187A[iq as usize][2] as i32;
+            }
+        }
+        2 => frame = F187A[iq as usize][3] as i32,
+        3 => frame = F187A[iq as usize][4] as i32,
+        _ => {}
+    }
+    let mut state = weapon_def[16];
+    let row_snapshot = g.canvas.npc_entities[index].clone();
+    if frame >= model_frame_count(g, &row_snapshot) {
+        frame = 0;
+    }
+    set_ie(&mut g.canvas.npc_entities[index], frame);
+    let row_snapshot = g.canvas.npc_entities[index].clone();
+    if state >= model_state_count(g, &row_snapshot) {
+        state = 0;
+    }
+    set_is(&mut g.canvas.npc_entities[index], state);
+}
+
+/// `c.X:()V` — select the player's composed-model frame/state from the equipped
+/// weapon class, with the active spell slot forcing the casting page. This is
+/// the player counterpart of [`weapon_anim_select`], but retail uses the fixed
+/// slot-0 animation map and the player inventory/state owners.
+#[allow(unused_assignments)] // retail seeds frame=0 before an exhaustive switch overwrites it
+pub(crate) fn update_player_pose(g: &mut Game) {
+    let weapon = crate::npc::equipped_weapon(g);
+    let class = crate::npc::weapon_class(g, weapon.as_deref());
+    let slot = g.canvas.player_state[42];
+    let mut frame = 0i32;
+    let mut state = 0i32;
+    match class {
+        0 => {
+            frame = F187A[0][1] as i32;
+            state = crate::world::entity_descriptor(g, &g.canvas.inventory[0][slot as usize])
+                .unwrap()[16];
+        }
+        1 => {
+            state = crate::world::entity_descriptor(g, &g.canvas.inventory[0][slot as usize])
+                .unwrap()[16];
+            let iq = model_iq(g, &g.canvas.player_state);
+            let mut state_count = 0i32;
+            let mapped = F187A[0][2] as i32;
+            let model = g.canvas.models[iq as usize].as_ref().unwrap();
+            if mapped < model.attach.len() as i32 {
+                state_count = model.attach[mapped as usize].len() as i32;
+            }
+            if state > state_count {
+                frame = F187A[0][1] as i32;
+            } else {
+                frame = mapped;
+            }
+        }
+        2 => {
+            frame = F187A[0][3] as i32;
+            state = crate::world::entity_descriptor(g, &g.canvas.inventory[0][slot as usize])
+                .unwrap()[16];
+        }
+        3 => {
+            frame = F187A[0][4] as i32;
+            state = crate::world::entity_descriptor(g, &g.canvas.inventory[0][slot as usize])
+                .unwrap()[16];
+        }
+        4 => frame = F187A[0][5] as i32,
+        _ => frame = F187A[0][0] as i32,
+    }
+    if g.canvas.player_state[45] != -1 {
+        frame = F187A[0][5] as i32;
+        state = 0;
+    }
+    let player = g.canvas.player_state.clone();
+    if frame < 0 || frame >= model_frame_count(g, &player) {
+        frame = 0;
+    }
+    if state < 0 || state >= model_state_count(g, &player) {
+        state = 0;
+    }
+    if model_ie(&g.canvas.player_state) != frame {
+        set_ie(&mut g.canvas.player_state, frame);
+    }
+    if model_is(&g.canvas.player_state) != state {
+        set_is(&mut g.canvas.player_state, state);
+    }
 }
 
 /// The model at slot `iq`, or `None` (Java `f188b[iQ] == null`).
@@ -544,9 +685,8 @@ fn chan_c_set(g: &mut Game, er: EntityRef, i2: i32, i3: i32) {
 /// def row `def` (`f112a[col11]`): bind the model slot (`(1 + def[1].lo) - 134`), seed the
 /// frame/state (`iE = f187a[0][0] = 0`, `iS = 0`), and write the group-A/B/C variant
 /// channels from `def[1].hi`/`def[4]`. The equipment roll (`a.b`), the armed-weapon range
-/// override + `m76b` (both over the unmodeled `f113e`/`c.i` weapon tables), and the final
-/// walk-pose `set_anim` are handled by the caller — the first two collapsed (D29), the pose
-/// visible. Faithful to c.java 11352–11380. Numeric shape `[iand, i2s, iand, ishr, i2s,
+/// override + `m76b`, and the final walk-pose `set_anim` are handled by the caller.
+/// Faithful to c.java 11352–11380. Numeric shape `[iand, i2s, iand, ishr, i2s,
 /// iand, i2b, ishr, iand, i2b, ishr, iand, i2b, iadd, isub, imul, isub]` (the def unpack +
 /// the model-slot `(1+s3)-134` + the `i8 = (i8*-1)-1` negate).
 pub fn init_model_entity(g: &mut Game, er: EntityRef, def: &[i32]) {
@@ -582,6 +722,28 @@ pub fn init_model_entity(g: &mut Game, er: EntityRef, def: &[i32]) {
     }
 }
 
+/// The model-state/channel reset in `c.f:(II)V` (`teleport_player`) after binding
+/// the hero model: state zero, every A/B/C channel zero, then animation part zero.
+pub(crate) fn reset_model_pose(g: &mut Game, er: EntityRef) {
+    set_is(entity_row_mut(g, er), 0); // c.i(w, 0)
+    let mut i = 0i32;
+    while i < model_h(g, entity_row(g, er)) {
+        chan_a_set(g, er, i, 0); // c.b(w, i, 0)
+        i = i.wrapping_add(1);
+    }
+    i = 0;
+    while i < model_j(g, entity_row(g, er)) {
+        chan_b_set(g, er, i, 0); // c.d(w, i, 0)
+        i = i.wrapping_add(1);
+    }
+    i = 0;
+    while i < model_m93a(g, entity_row(g, er)) {
+        chan_c_set(g, er, i, 0); // c.a(w, i, 0)
+        i = i.wrapping_add(1);
+    }
+    set_anim(entity_row_mut(g, er), 0); // c.f(w, 0)
+}
+
 // ===========================================================================
 // load_model (m97c) + set_model (d)
 // ===========================================================================
@@ -603,20 +765,18 @@ pub fn set_model(g: &mut Game, row_read: EntityRef, i2: i32) {
     row[7] |= ((i2 as i16 as i32) << 16) & MASK_HI;
 }
 
-/// `c.c:(I)V` (`m97c`) — `load_model`. Decode the `.mdl` for model slot `i2` into
-/// [`Model`] and store it, or leave the slot `None` on a bad magic / truncation /
-/// image-decode failure (Java catches the exception and nulls `f188b[i2]`). A
-/// strict transliteration of `m97c`'s `DataInputStream` read sequence (R10) — it
-/// does NOT use the `gothic_formats::mdl` oracle parser (that is a test-only
-/// cross-check). The eight `.mdl` sections map onto the [`Model`] fields; see the
-/// module docs. The cross-slot image sharing (`e(i2,i24)` and the trailing
-/// "same file id" copy loop) is a memory collapse (R4) and the per-frame bbox
-/// derive into `f191a` is a recorded boundary — both omitted here.
+/// `c.c:(I)V` (`m97c`) — `load_model`. Decode the `.mdl` for model slot `i2`,
+/// resolve each part image through cross-model reuse, embedded PNG bytes, or the
+/// packed-first [`load_png_asset`] path, clamp its regions, derive its complete
+/// Mascot anchor table, and publish the result to every slot naming the same mdl
+/// file. Any caught read/decode/index failure leaves the requested slot `None`.
+/// The nine Java per-slot arrays are one [`Model`] owner here (R4); sharing those
+/// arrays therefore clones an immutable model value/Image handle.
 pub fn load_model(g: &mut Game, i2: i32) {
-    if i2 < 0 || i2 as usize >= g.canvas.models.len() {
-        return;
-    }
-    if g.canvas.models[i2 as usize].is_some() {
+    // Retail's first f188b[i2] access is outside its try/catch. Keep that invalid
+    // slot failure surface instead of silently returning.
+    let slot = i2 as usize;
+    if g.canvas.models[slot].is_some() {
         return; // Java: if (f188b[i2] != null) return;
     }
     // s2 = f185d[i2*2] — the /0NN.mdl file id; build the padded resource path.
@@ -631,71 +791,50 @@ pub fn load_model(g: &mut Game, i2: i32) {
     }
     let path = format!("{prefix}{file_id}.mdl");
 
-    let mut dis = match get_resource_stream(g, &path) {
-        Some(s) => s,
-        None => return, // getResourceAsStream(path) == null — the model stays null.
+    let loaded = (|| -> Option<Model> {
+        let mut dis = get_resource_stream(g, &path)?;
+        let mut model = parse_model(g, i2, &mut dis)?;
+
+        // Retail closes the shared /i index immediately after the image/region
+        // section, before the clamp and anchor derivation. Keep that lifetime even
+        // when one of the following derived passes fails.
+        close_sprite_index(g);
+        clamp_model_regions(&mut model)?;
+        model.anchors = derive_model_anchors(&model)?;
+        Some(model)
+    })();
+
+    let model = match loaded {
+        Some(model) => model,
+        None => {
+            g.canvas.models[slot] = None; // catch(Exception): f188b[i2] = null
+            return;
+        }
     };
-    let mut model = match parse_model(&mut dis) {
-        Some(m) => m,
-        None => return, // A decode failure leaves the slot None (Java's catch).
-    };
+    g.canvas.models[slot] = Some(model);
 
-    // Resolve every atlas-referenced part image (the length-0 sprites): the model
-    // sprite `meta[i*6+0]` is the /i atlas page (Java `n(meta0)` → `m86b(-1,meta0)`
-    // copies the atlas PNG into `f183f`, then `createImage` decodes it). Model
-    // sprites are NOT flagged loadable in the normal sprite cache, so pull the PNG
-    // straight from the atlas into the shared image buffer (`read_packed_sprite`)
-    // and decode it — the same bytes `m86b` copies. An atlas miss or decode failure
-    // leaves that part imageless (it will not paint) — more lenient than Java's
-    // throw-and-null, and identical pixels for a resolvable model (D40).
-    let sprite_count = model.images.len();
-    for i in 0..sprite_count {
-        if model.images[i].first().map(|o| o.is_some()) == Some(true) {
-            continue; // an own-PNG part, already decoded.
+    // The original aliases all nine array owners into every other slot with the
+    // same file id. Model/Image values are immutable after publication, so Clone
+    // is the R4 value-owner equivalent of those shared Java references.
+    let shared = g.canvas.models[slot]
+        .as_ref()
+        .expect("model was just published")
+        .clone();
+    let mut i34 = 0i32;
+    while i34 < 8 {
+        if i34 != i2
+            && F185D[(i34.wrapping_mul(2)) as usize] == F185D[(i2.wrapping_mul(2)) as usize]
+        {
+            g.canvas.models[i34 as usize] = Some(shared.clone());
         }
-        let sprite_id = model.meta[i * 6] as i32;
-        if sprite_id >= 0 && read_packed_sprite(g, sprite_id, sprite_id) {
-            let len = g.canvas.image_read_len;
-            if let Ok(img) = create_image_region(&g.canvas.image_read_buffer, 0, len) {
-                model.images[i] = vec![Some(img)];
-            }
-        }
+        i34 = i34.wrapping_add(1);
     }
-
-    // Region clamp (m97c post-pass): pin each 7-byte record's anchor/size inside
-    // the resolved image so a bad clip degrades to a 1-px cell, never past bounds.
-    for i in 0..sprite_count {
-        if let Some(img) = model.images[i].first().and_then(|v| v.as_ref()) {
-            let width = img.width();
-            let height = img.height();
-            let region = &mut model.regions[i];
-            let mut i27 = 0usize;
-            while i27 + 6 < region.len() {
-                if (region[i27 + 1] as i32) < 0 || region[i27 + 1] as i32 >= width {
-                    region[i27 + 1] = 0;
-                }
-                if (region[i27 + 2] as i32) < 0 || region[i27 + 2] as i32 >= height {
-                    region[i27 + 2] = 0;
-                }
-                if region[i27 + 1] as i32 + region[i27 + 3] as i32 > width {
-                    region[i27 + 3] = 1;
-                }
-                if region[i27 + 2] as i32 + region[i27 + 4] as i32 > height {
-                    region[i27 + 4] = 1;
-                }
-                i27 += 7;
-            }
-        }
-    }
-
-    g.canvas.models[i2 as usize] = Some(model);
 }
 
 /// Read one `.mdl` body from `dis` into a [`Model`], reproducing `m97c`'s section
-/// order exactly. Returns `None` on any would-be exception (bad magic, truncation,
-/// a negative array size, or an image-decode failure) — the observable of Java's
-/// enclosing `try/catch` that nulls the model.
-fn parse_model(dis: &mut ByteSource) -> Option<Model> {
+/// order exactly. The owner stays local until success (the R4 collapse of Java's
+/// nine incrementally-published arrays); `None` enters the outer catch.
+fn parse_model(g: &mut Game, i2: i32, dis: &mut ByteSource) -> Option<Model> {
     // Header: readInt() (lead+element_count), 3 magic bytes, the part/frame count.
     dis.read_int().ok()?;
     let b2 = dis.read_i8().ok()?;
@@ -705,15 +844,18 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
         return None; // Java: sets f188b[i2] = null and returns.
     }
     let i3 = dis.read_i8().ok()? as i32; // frame count (sections 1/2 outer dim)
+    if i3 < 0 {
+        return None; // new byte[i3][][] -> NegativeArraySizeException
+    }
 
     // Section 1 (streams): i3 frames × 17 parts × [u8 m][m*5 bytes].
-    let mut streams: Vec<Vec<Vec<i8>>> = Vec::with_capacity(i3.max(0) as usize);
+    let mut streams: Vec<Vec<Vec<i8>>> = Vec::with_capacity(i3 as usize);
     for _ in 0..i3 {
         let mut parts = Vec::with_capacity(17);
         for _ in 0..17 {
             let m = dis.read_i8().ok()? as i32;
             let len = m.wrapping_mul(5);
-            parts.push(read_bytes(dis, len)?);
+            parts.push(read_bytes_ordinary(dis, len)?);
         }
         streams.push(parts);
     }
@@ -744,7 +886,11 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
     if i11 < 0 {
         return None;
     }
-    let mut meta = vec![0i16; (i11 * 6) as usize];
+    let meta_len = i11.wrapping_mul(6);
+    if meta_len < 0 {
+        return None;
+    }
+    let mut meta = vec![0i16; meta_len as usize];
     for i12 in 0..i11 {
         for i13 in 0..6 {
             meta[((i12 * 6) + i13) as usize] = dis.read_short().ok()?;
@@ -757,10 +903,10 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
     if i14 < 0 {
         return None;
     }
-    let mut blobs: Vec<Vec<i8>> = Vec::with_capacity(i14.min(1 << 16) as usize);
+    let mut blobs: Vec<Vec<i8>> = Vec::with_capacity(i14 as usize);
     for _ in 0..i14 {
         let len = dis.read_i8().ok()? as i32;
-        blobs.push(read_bytes(dis, len)?);
+        blobs.push(read_bytes_ordinary(dis, len)?);
     }
 
     // Section 5 (int matrices): [u8 count][count × [u8 rows][u8 cols][rows*cols i32]].
@@ -788,50 +934,169 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
 
     // Section 6 (trailing): [u8 len][len bytes].
     let i22 = dis.read_i8().ok()? as i32;
-    let tail = read_bytes(dis, i22)?;
+    if i22 < 0 {
+        return None;
+    }
+    let mut tail = Vec::with_capacity(i22 as usize);
+    for _ in 0..i22 {
+        tail.push(dis.read_i8().ok()?);
+    }
 
     // Section 7 (payloads + regions): [i32 reserved][sprite_count × entry].
     dis.read_int().ok()?;
+    ensure_sprite_index_open(g); // c.h(), once for the whole part-image loop
     let mut images: Vec<Vec<Option<gothic_me::Image>>> = Vec::with_capacity(i11 as usize);
     let mut regions: Vec<Vec<i8>> = Vec::with_capacity(i11 as usize);
-    for _i24 in 0..i11 {
+    for i24 in 0..i11 {
         dis.read_int().ok()?; // per-entry reserved
-        let length = dis.read_int().ok()?; // payload_len
+        let mut length = dis.read_int().ok()?; // payload_len
         let region_len = dis.read_int().ok()?; // region_len
-        if length < 0 || region_len < 0 {
-            return None;
+
+        // c.e(i2,i24): share an already-decoded image with any loaded model entry
+        // carrying the same sprite id and the original -1 variant marker.
+        if let Some(shared) = find_shared_model_image(g, i2, &meta, i24)? {
+            dis.skip(length as i64);
+            regions.push(read_bytes_ordinary(dis, region_len)?);
+            images.push(vec![shared]);
+            continue;
         }
-        // e(i2,i24) (cross-model image share) is false for an independent load; s3
-        // = meta[i24*6+1] is -1 (forced above), so the own-image branch runs. A
-        // non-zero `length` = a PNG embedded in the .mdl → decode it here; a zero
-        // `length` = the sprite is the /i atlas page named by meta[i24*6+0], which
-        // `load_model` resolves after this (Java's `n(meta0)` → `m86b` → `f183f`).
-        let image = if length != 0 {
-            let bytes = read_bytes(dis, length)?;
-            match create_image(&bytes) {
-                Ok(img) => Some(img),
-                Err(_) => return None, // createImage would throw → catch nulls the model.
+
+        let s3 = meta[(i24.wrapping_mul(6).wrapping_add(1)) as usize] as i32;
+        let payload = if s3 == -1 {
+            if length == 0 {
+                let sprite_id = meta[(i24.wrapping_mul(6)) as usize] as i32;
+                if !load_png_asset(g, sprite_id) || g.canvas.loose_off_bytes.capacity() != 0 {
+                    return None;
+                }
+                let bytes = g.canvas.loose_png_bytes.clone();
+                length = bytes.len() as i32;
+                bytes
+            } else {
+                read_bytes_ordinary(dis, length)?
             }
         } else {
-            None
+            dis.skip(length as i64);
+            Vec::new()
         };
-        let region = read_bytes(dis, region_len)?;
-        images.push(vec![image]);
-        regions.push(region);
+
+        regions.push(read_bytes_ordinary(dis, region_len)?);
+        if s3 == -1 {
+            let image = create_image_region(&payload, 0, length).ok()?;
+            images.push(vec![Some(image)]);
+        } else {
+            let variants = matrices.get(s3 as usize)?.len();
+            images.push(vec![None; variants]);
+        }
     }
 
-    // The f191a DERIVE (the m97c tail, batch 8): per [frame][state][part], walk the
-    // part stream's runs and box the up-to-four attached sprites' region rects
-    // (regions cols 3..6; a negative stream slot mirrors: i33 = -i33 - 1 flips X
-    // as `-x - w`). An all-empty run leaves the MAX/MIN sentinels, as in retail.
-    let mut anchors: Vec<Vec<Vec<Vec<i16>>>> = Vec::with_capacity(attach.len());
-    for i28 in 0..attach.len() {
-        let mut per_state: Vec<Vec<Vec<i16>>> = Vec::with_capacity(attach[i28].len());
-        #[allow(clippy::needless_range_loop)] // the retail i29 index loop kept verbatim
-        for i29 in 0..attach[i28].len() {
+    Some(Model {
+        streams,
+        attach,
+        meta,
+        blobs,
+        matrices,
+        tail,
+        regions,
+        images,
+        anchors: Vec::new(),
+    })
+}
+
+/// Java `new byte[len]; dis.read(buf,0,len)`: negative allocation enters the
+/// catch, while an ordinary short read is ignored and leaves the unread tail zero.
+fn read_bytes_ordinary(dis: &mut ByteSource, len: i32) -> Option<Vec<i8>> {
+    if len < 0 {
+        return None;
+    }
+    let mut buf = vec![0i8; len as usize];
+    dis.read(&mut buf, 0, len as usize);
+    Some(buf)
+}
+
+/// `c.e:(II)Z` folded into the loader: find a loaded model entry with the same
+/// sprite id and both variant markers -1, then clone its immutable image handle.
+/// `Some(Some(None))` is a successful share of Java null, `Some(None)` means no
+/// match, and outer `None` is an array/index failure caught by `load_model`.
+fn find_shared_model_image(
+    g: &Game,
+    target_slot: i32,
+    target_meta: &[i16],
+    target_image: i32,
+) -> Option<Option<Option<gothic_me::Image>>> {
+    let target_base = target_image.wrapping_mul(6);
+    let sprite_id = *target_meta.get(target_base as usize)?;
+    let target_variant = *target_meta.get(target_base.wrapping_add(1) as usize)?;
+    let mut slot = 0i32;
+    while slot < 8 {
+        if slot != target_slot {
+            if let Some(model) = g.canvas.models.get(slot as usize)?.as_ref() {
+                let mut image = 0i32;
+                while image < model.images.len() as i32 {
+                    let base = image.wrapping_mul(6);
+                    if sprite_id == *model.meta.get(base as usize)?
+                        && *model.meta.get(base.wrapping_add(1) as usize)? == -1
+                        && target_variant == -1
+                    {
+                        return Some(Some(model.images.get(image as usize)?.first()?.clone()));
+                    }
+                    image = image.wrapping_add(1);
+                }
+            }
+        }
+        slot = slot.wrapping_add(1);
+    }
+    Some(None)
+}
+
+/// The post-image region clamp. A non-multiple-of-seven region tail reaches the
+/// same caught array failure as Java's `for (i < length; i += 7)` accesses.
+fn clamp_model_regions(model: &mut Model) -> Option<()> {
+    let mut image = 0usize;
+    while image < model.images.len() {
+        let first = model.images.get(image)?.first()?;
+        if let Some(img) = first {
+            let width = img.width();
+            let height = img.height();
+            let region = model.regions.get_mut(image)?;
+            let mut i27 = 0usize;
+            while i27 < region.len() {
+                if i27.wrapping_add(4) >= region.len() {
+                    return None;
+                }
+                if region[i27 + 1] < 0 || region[i27 + 1] as i32 >= width {
+                    region[i27 + 1] = 0;
+                }
+                if region[i27 + 2] < 0 || region[i27 + 2] as i32 >= height {
+                    region[i27 + 2] = 0;
+                }
+                if region[i27 + 1] as i32 + region[i27 + 3] as i32 > width {
+                    region[i27 + 3] = 1;
+                }
+                if region[i27 + 2] as i32 + region[i27 + 4] as i32 > height {
+                    region[i27 + 4] = 1;
+                }
+                i27 = i27.wrapping_add(7);
+            }
+        }
+        image += 1;
+    }
+    Some(())
+}
+
+/// Derive `f191a`: for every frame/state/part run, box the up-to-four attached
+/// sprite regions. Array failures return `None` into `load_model`'s catch.
+fn derive_model_anchors(model: &Model) -> Option<Vec<Vec<Vec<Vec<i16>>>>> {
+    let mut anchors: Vec<Vec<Vec<Vec<i16>>>> = Vec::with_capacity(model.attach.len());
+    for i28 in 0..model.attach.len() {
+        let attach_frame = model.attach.get(i28)?;
+        let stream_frame = model.streams.get(i28)?;
+        let mut per_state: Vec<Vec<Vec<i16>>> = Vec::with_capacity(attach_frame.len());
+        for i29 in 0..attach_frame.len() {
+            let attach_state = attach_frame.get(i29)?;
             let mut per_part: Vec<Vec<i16>> = Vec::with_capacity(17);
-            for i30 in 0..17 {
-                let runs = streams[i28][i30].len() / 5;
+            for i30 in 0..17usize {
+                let stream = stream_frame.get(i30)?;
+                let runs = stream.len() / 5;
                 let mut out = vec![0i16; runs * 4];
                 for i31 in 0..runs {
                     let mut s4 = i16::MAX;
@@ -839,21 +1104,22 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
                     let mut s6 = i16::MAX;
                     let mut s7 = i16::MIN;
                     for i32x in 0..4usize {
-                        let b5 = attach[i28][i29][i30 * 4 + i32x];
-                        let mut i33 = streams[i28][i30][5 * i31 + i32x + 1] as i32;
+                        let b5 = *attach_state.get(i30 * 4 + i32x)?;
+                        let mut i33 = *stream.get(5 * i31 + i32x + 1)? as i32;
                         if b5 != -1 {
-                            let mut z2 = false;
+                            let mut mirrored = false;
                             if i33 < 0 {
                                 i33 = i33.wrapping_mul(-1).wrapping_sub(1);
-                                z2 = true;
+                                mirrored = true;
                             }
-                            let base = (i33 as usize) * 7;
-                            let mut s8 = regions[b5 as usize][base + 5] as i16;
-                            let s9 = regions[b5 as usize][base + 6] as i16;
-                            let s10 = regions[b5 as usize][base + 3] as i16;
-                            let s11 = regions[b5 as usize][base + 4] as i16;
-                            if z2 {
-                                s8 = (s8.wrapping_mul(-1)).wrapping_sub(s10);
+                            let region = model.regions.get(b5 as usize)?;
+                            let base = i33.wrapping_mul(7) as usize;
+                            let mut s8 = *region.get(base + 5)? as i16;
+                            let s9 = *region.get(base + 6)? as i16;
+                            let s10 = *region.get(base + 3)? as i16;
+                            let s11 = *region.get(base + 4)? as i16;
+                            if mirrored {
+                                s8 = s8.wrapping_mul(-1).wrapping_sub(s10);
                             }
                             if s4 > s8 {
                                 s4 = s8;
@@ -880,33 +1146,7 @@ fn parse_model(dis: &mut ByteSource) -> Option<Model> {
         }
         anchors.push(per_state);
     }
-
-    Some(Model {
-        streams,
-        attach,
-        meta,
-        blobs,
-        matrices,
-        tail,
-        regions,
-        images,
-        anchors,
-    })
-}
-
-/// Read exactly `len` bytes (a Java `new byte[len]; read(buf, 0, len)`), rejecting
-/// a negative size (`NegativeArraySizeException`) or a short read (truncation) as
-/// `None`.
-fn read_bytes(dis: &mut ByteSource, len: i32) -> Option<Vec<i8>> {
-    if len < 0 {
-        return None;
-    }
-    let mut buf = vec![0i8; len as usize];
-    let n = dis.read(&mut buf, 0, len as usize);
-    if n < len {
-        return None; // truncated stream — the read ran off the end.
-    }
-    Some(buf)
+    Some(anchors)
 }
 
 // ===========================================================================
@@ -932,24 +1172,38 @@ fn read_bytes(dis: &mut ByteSource, len: i32) -> Option<Vec<i8>> {
 /// shared `draw_image_flipped`. Numeric shape `[imul, iadd, imul, ishr,
 /// isub, imul, imul, iadd, …]` (the `iU*5` stream index, the `b3*6` meta stride,
 /// the `b4*7 + i4*s3*7` region stride, the `(col*a.i)>>12` projection).
-pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
-    let row = entity_row(g, er);
+pub fn render_model(g: &mut Game, gfx: &mut Graphics, er: EntityRef) {
+    // Every direct entity access below is inside Java's catch(Exception). Columns
+    // 3..8 are unconditional; a shorter synthetic/corrupt row therefore exits at
+    // the first read instead of panicking in Rust.
+    if entity_row(g, er).len() < 9 {
+        return;
+    }
     let a_i = g.world.tile_w; // a.i
     let cam_x = g.canvas.camera_x; // f166q
     let cam_y = g.canvas.camera_y; // f167c
 
-    let iu = model_iu(row);
-    let ip = model_ip(row);
-    let iq = model_iq(g, row);
-    let mut ie = model_ie(row);
-    let mut is = model_is(row);
+    let (iu, ip, iq, mut ie, mut is, flags) = {
+        let row = entity_row(g, er);
+        (
+            model_iu(row),
+            model_ip(row),
+            model_iq(g, row),
+            model_ie(row),
+            model_is(row),
+            row[3],
+        )
+    };
 
     // Gate: MODEL flag + a loaded, in-range model slot.
-    if (row[3] & 4) == 0 || iq == -1 {
+    if (flags & 4) == 0 || iq == -1 {
         return;
     }
+    // Java keeps the model tables separate from the mutable entity row. Clone
+    // the collapsed Rust owner so the null-image recovery write can mutate the
+    // row without holding a shared borrow of Game.
     let model = match model_of(g, iq) {
-        Some(m) => m,
+        Some(m) => m.clone(),
         None => return,
     };
 
@@ -1004,7 +1258,11 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
             (Some(s2), Some(v3), Some(v5)) => {
                 // i4 = the animation-frame multiplier (group-B channel s2).
                 let i4 = if s2 != -1 {
-                    let v = chan_b(g, row, s2 as i32);
+                    let packed_channel = (model.matrices.len() as i32).wrapping_add(s2 as i32);
+                    if !model_channel_word_present(entity_row(g, er), packed_channel) {
+                        return;
+                    }
+                    let v = chan_b(g, entity_row(g, er), s2 as i32);
                     if v == -1 {
                         0
                     } else {
@@ -1019,7 +1277,13 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
                 // Part substitution: b3 = blobs[s4][i5] (group-C channel s4).
                 if s4 != -1 {
                     let i5 = {
-                        let v = chan_c(g, row, s4);
+                        let packed_channel = (model.matrices.len() as i32)
+                            .wrapping_add(model.tail.len() as i32)
+                            .wrapping_add(s4);
+                        if !model_channel_word_present(entity_row(g, er), packed_channel) {
+                            return;
+                        }
+                        let v = chan_c(g, entity_row(g, er), s4);
                         if v == -1 {
                             0
                         } else {
@@ -1044,8 +1308,11 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
                     Some(v) => v as i32,
                     None => return,
                 };
-                let i6 = if s5 != -1 {
-                    let v = chan_a(g, row, s5);
+                let mut i6 = if s5 != -1 {
+                    if !model_channel_word_present(entity_row(g, er), s5) {
+                        return;
+                    }
+                    let v = chan_a(g, entity_row(g, er), s5);
                     if v == -1 {
                         0
                     } else {
@@ -1061,21 +1328,41 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
                     None => return,
                 };
 
-                // The decoded image (variant i6 == 0). A missing image ends the
-                // method (Java would NPE past the `b(iArr,s5,i6)` no-op reload).
-                let img = match model
-                    .images
-                    .get(b3 as usize)
-                    .and_then(|variants| variants.get(i6 as usize))
-                    .and_then(|slot| slot.as_ref())
-                {
-                    Some(im) => im,
+                // Retail clamps an over-high variant to zero, probes the slot,
+                // stamps the group-A channel when it is null, then probes again.
+                // The setter does not load an image, but its packed-row mutation is
+                // observable and later part slots read the updated channel.
+                let variants = match model.images.get(b3 as usize) {
+                    Some(variants) => variants,
+                    None => return,
+                };
+                if i6 >= variants.len() as i32 {
+                    i6 = 0;
+                }
+                if i6 < 0 || i6 as usize >= variants.len() {
+                    return;
+                }
+                let mut img = variants[i6 as usize].clone();
+                if img.is_none() {
+                    if !model_channel_word_present(entity_row(g, er), s5) {
+                        return;
+                    }
+                    chan_a_set(g, er, s5, i6);
+                    img = variants[i6 as usize].clone();
+                }
+                let img = match img.as_ref() {
+                    Some(img) => img,
                     None => return,
                 };
 
                 // Project the entity point (cols 4/5) to screen, camera-offset.
-                let i9 = ishr(row[4].wrapping_mul(a_i), 12).wrapping_sub(cam_x);
-                let i10 = ishr(row[5].wrapping_mul(a_i), 12).wrapping_sub(cam_y);
+                let (i9, i10) = {
+                    let row = entity_row(g, er);
+                    (
+                        ishr(row[4].wrapping_mul(a_i), 12).wrapping_sub(cam_x),
+                        ishr(row[5].wrapping_mul(a_i), 12).wrapping_sub(cam_y),
+                    )
+                };
 
                 let region = match model.regions.get(b3 as usize) {
                     Some(r) => r,
@@ -1115,6 +1402,8 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
                         clip_w,
                         clip_h,
                     );
+                    let _ = img.width();
+                    let _ = img.height();
                     gfx.draw_image(
                         img,
                         i9.wrapping_add(off_x).wrapping_sub(b5),
@@ -1152,6 +1441,7 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
                     let off_x = region[i12u + 5] as i32;
                     let off_y = region[i12u + 6] as i32;
                     let img_w = img.width(); // n23
+                    let _ = img.height();
 
                     // n8 = i9 - frame_w - off_x; n7 = i10 + off_y.
                     let dest_x = i9.wrapping_sub(frame_w).wrapping_sub(off_x);
@@ -1175,6 +1465,15 @@ pub fn render_model(g: &Game, gfx: &mut Graphics, er: EntityRef) {
             _ => return,
         }
     }
+}
+
+/// Whether Java's packed-channel access can reach its backing entity word.
+/// Out-of-range channels are handled by `model_channel_get/set` without touching
+/// the row, while channels 0..7 require columns 9 or 10. `render_model` uses this
+/// before every channel helper because its Java body catches a short-row AIOOBE.
+#[inline]
+fn model_channel_word_present(row: &[i32], channel: i32) -> bool {
+    !(0..8).contains(&channel) || row.len() > 9 + ((channel as usize) >> 2)
 }
 
 /// Read `meta[b3*6 + k]` with the Java-exception→bail contract: `None` if the
@@ -1248,6 +1547,72 @@ mod tests {
         }
     }
 
+    #[test]
+    fn model_image_dedup_finds_the_same_minus_one_variant_in_another_slot() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.models[1] = Some(one_part_model(0));
+        let target_meta = vec![0, -1, 0, 0, 0, 0];
+
+        let shared = find_shared_model_image(&g, 0, &target_meta, 0)
+            .expect("valid target metadata")
+            .expect("matching loaded model entry")
+            .expect("the source image is resident");
+
+        assert_eq!(shared.width(), 16);
+        assert_eq!(shared.height(), 16);
+        assert_eq!(count(&shared, GREEN), 16 * 16);
+    }
+
+    #[test]
+    fn region_clamp_preserves_retail_failure_on_a_partial_record_tail() {
+        let mut model = one_part_model(0);
+        model.regions[0].push(0);
+        assert!(clamp_model_regions(&mut model).is_none());
+    }
+
+    #[test]
+    fn truncated_channel_bound_table_preserves_read_byte_failure() {
+        // Header + zero streams/sprites/blobs/matrices, followed by a declared
+        // one-byte channel-bound table whose sole readByte is missing.
+        let bytes = vec![0, 0, 0, 0, 4, 17, 7, 0, 0, 0, 0, 0, 0, 0, 1];
+        let mut source = ByteSource::new(bytes);
+        let mut g = Game::default();
+
+        assert!(parse_model(&mut g, 0, &mut source).is_none());
+    }
+
+    #[test]
+    fn negative_shared_payload_length_skips_nothing_like_input_stream() {
+        fn push_i32(bytes: &mut Vec<i8>, value: i32) {
+            bytes.extend(value.to_be_bytes().map(|byte| byte as i8));
+        }
+
+        let mut bytes = Vec::new();
+        push_i32(&mut bytes, 0); // header word
+        bytes.extend([4, 17, 7, 0, 1]); // magic, zero frames, one sprite
+        for value in [0i16, -1, 0, 0, 0, 0] {
+            bytes.extend(value.to_be_bytes().map(|byte| byte as i8));
+        }
+        push_i32(&mut bytes, 0); // zero blobs
+        bytes.extend([0, 0]); // zero matrices and channel bounds
+        push_i32(&mut bytes, 0); // section-7 reserved word
+        push_i32(&mut bytes, 0); // entry reserved word
+        push_i32(&mut bytes, -1); // InputStream.skip(-1) must skip nothing
+        push_i32(&mut bytes, 0); // empty region table
+
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.models[1] = Some(one_part_model(0));
+        let mut source = ByteSource::new(bytes);
+        let model = parse_model(&mut g, 0, &mut source)
+            .expect("a shared page accepts a negative skip count");
+
+        assert_eq!(model.images.len(), 1);
+        assert!(model.images[0][0].is_some());
+        assert!(model.regions[0].is_empty());
+    }
+
     /// A one-frame, one-state, one-part model whose part 0 slot 0 has a TWO-entry frame
     /// stream (durations `[1, 1]`) selecting region record 0 (an 8×8 green sub-rect) on
     /// stream entry `iU = 0` and record 1 (a 4×4 sub-rect) on `iU = 1` — so advancing the
@@ -1314,11 +1679,11 @@ mod tests {
 
     #[test]
     fn render_model_paints_one_part() {
-        let (g, er) = model_world(0x10 | 4, one_part_model(0));
+        let (mut g, er) = model_world(0x10 | 4, one_part_model(0));
         let mut fb = Image::create_mutable(240, 320);
         {
             let mut gfx = Graphics::new(&mut fb);
-            render_model(&g, &mut gfx, er);
+            render_model(&mut g, &mut gfx, er);
         }
         let painted = count(&fb, GREEN);
         assert!(painted > 0, "the composed model part painted no pixels");
@@ -1331,11 +1696,11 @@ mod tests {
     #[test]
     fn render_model_gated_by_model_flag() {
         // col3 without bit 4: q(iArr) == -1 → the whole render is a no-op.
-        let (g, er) = model_world(0x10, one_part_model(0));
+        let (mut g, er) = model_world(0x10, one_part_model(0));
         let mut fb = Image::create_mutable(240, 320);
         {
             let mut gfx = Graphics::new(&mut fb);
-            render_model(&g, &mut gfx, er);
+            render_model(&mut g, &mut gfx, er);
         }
         assert_eq!(
             count(&fb, GREEN),
@@ -1392,11 +1757,11 @@ mod tests {
         }
 
         let render = |b4: i8| -> Image {
-            let (g, er) = model_world(0x10 | 4, make(b4));
+            let (mut g, er) = model_world(0x10 | 4, make(b4));
             let mut fb = Image::create_mutable(240, 320);
             {
                 let mut gfx = Graphics::new(&mut fb);
-                render_model(&g, &mut gfx, er);
+                render_model(&mut g, &mut gfx, er);
             }
             fb
         };
@@ -1441,6 +1806,66 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn render_model_clamps_an_over_high_image_variant_to_zero() {
+        let mut model = one_part_model(0);
+        model.meta[1] = 0; // sprite-0 variant comes from group-A channel 0
+        model.matrices = vec![vec![Vec::new(), Vec::new()]]; // values 0 and 1 valid
+        let (mut g, er) = model_world(0x10 | 4, model);
+        g.canvas.placement_objects[0][9] = 1; // selected variant 1; only variant 0 exists
+
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_model(&mut g, &mut gfx, er);
+        }
+
+        assert!(
+            count(&fb, GREEN) > 0,
+            "retail clamps an over-high model image variant back to variant zero"
+        );
+        assert_eq!(
+            g.canvas.placement_objects[0][9] & 0xFF,
+            1,
+            "a resident clamped variant does not rewrite the source channel"
+        );
+    }
+
+    #[test]
+    fn render_model_null_variant_stamps_the_group_a_channel_before_returning() {
+        let mut model = one_part_model(0);
+        model.meta[1] = 0; // sprite-0 variant comes from group-A channel 0
+        model.matrices = vec![vec![Vec::new()]]; // only channel value 0 is valid
+        model.images[0][0] = None;
+        let (mut g, er) = model_world(0x10 | 4, model);
+        g.canvas.placement_objects[0][9] = 5; // invalid -> model_channel_a returns -1 -> i6=0
+
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            render_model(&mut g, &mut gfx, er);
+        }
+
+        assert_eq!(
+            g.canvas.placement_objects[0][9] & 0xFF,
+            0,
+            "the first null probe must execute retail's set_model_channel_a write"
+        );
+        assert_eq!(count(&fb, GREEN), 0, "the second null probe returns");
+    }
+
+    #[test]
+    fn render_model_short_entity_row_returns_like_the_java_catch() {
+        let (mut g, er) = model_world(0x10 | 4, one_part_model(0));
+        g.canvas.placement_objects[0].truncate(8);
+        let mut fb = Image::create_mutable(240, 320);
+        let mut gfx = Graphics::new(&mut fb);
+
+        render_model(&mut g, &mut gfx, er);
+
+        assert_eq!(count(&fb, WHITE), 240 * 320);
     }
 
     #[test]
@@ -1492,7 +1917,7 @@ mod tests {
     #[test]
     fn walking_character_animates_the_walk_cycle() {
         // Render helper: paint the entity's current model pose and count green pixels.
-        fn frame_pixels(g: &Game, er: EntityRef) -> usize {
+        fn frame_pixels(g: &mut Game, er: EntityRef) -> usize {
             let mut fb = Image::create_mutable(240, 320);
             {
                 let mut gfx = Graphics::new(&mut fb);
@@ -1503,9 +1928,9 @@ mod tests {
 
         // --- control: a character that never steps its anim paints the SAME frame ---
         {
-            let (g, er) = model_world(0x10 | 4, two_frame_model());
-            let a = frame_pixels(&g, er);
-            let b = frame_pixels(&g, er);
+            let (mut g, er) = model_world(0x10 | 4, two_frame_model());
+            let a = frame_pixels(&mut g, er);
+            let b = frame_pixels(&mut g, er);
             assert_eq!(a, 64, "the iU=0 pose paints the 8×8 (64 px) frame");
             assert_eq!(a, b, "without stepping, the painted frame must not change");
         }
@@ -1517,7 +1942,7 @@ mod tests {
             0,
             "starts at iU=0"
         );
-        let before = frame_pixels(&g, er);
+        let before = frame_pixels(&mut g, er);
         assert_eq!(before, 64, "the walk starts on the iU=0 (8×8) pose");
 
         // Advance the walk cycle each tick until iU leaves 0 (the durations [1,1] flip it
@@ -1533,7 +1958,7 @@ mod tests {
             "the stepper must advance iU to the next walk frame (col7 low = 1)"
         );
 
-        let after = frame_pixels(&g, er);
+        let after = frame_pixels(&mut g, er);
         assert_eq!(after, 16, "the iU=1 pose paints the 4×4 (16 px) frame");
         assert_ne!(
             before, after,
@@ -1622,6 +2047,69 @@ mod tests {
             "off-model advance reports end-of-cycle (Java `return true`)"
         );
         assert_eq!(row, saved, "off-model advance must not mutate the row");
+    }
+
+    #[test]
+    fn weapon_anim_select_sets_and_clamps_the_model_frame_and_state() {
+        let mut g = Game::default();
+        g.canvas.models = vec![None; 8];
+        g.canvas.models[0] = Some(Model {
+            streams: vec![Vec::new(); 4],
+            attach: vec![vec![Vec::new(), Vec::new()]; 4],
+            ..Model::default()
+        });
+        let mut npc = vec![0i32; 32];
+        npc[3] = 4;
+        npc[7] = 0; // model slot 0 in the high half
+        g.canvas.npc_entities = vec![npc];
+
+        let mut weapon = vec![0i32; 17];
+        weapon[15] = 2; // F187A[0][3] -> frame 3
+        weapon[16] = 1;
+        weapon_anim_select(&mut g, 0, Some(&weapon));
+        assert_eq!(g.canvas.npc_entities[0][8] & 0xFFFF, 3);
+        assert_eq!((g.canvas.npc_entities[0][8] & MASK_HI) >> 16, 1);
+
+        weapon[16] = 2; // state_count is 2, and retail clamps on >=
+        weapon_anim_select(&mut g, 0, Some(&weapon));
+        assert_eq!((g.canvas.npc_entities[0][8] & MASK_HI) >> 16, 0);
+    }
+
+    #[test]
+    fn update_player_pose_tracks_weapon_and_spell_pages() {
+        let mut g = Game::default();
+        g.canvas.models = vec![None; 8];
+        g.canvas.models[0] = Some(Model {
+            streams: vec![Vec::new(); 6],
+            attach: vec![vec![Vec::new(), Vec::new()]; 6],
+            ..Model::default()
+        });
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[3] = 4;
+        g.canvas.player_state[7] = 0;
+        g.canvas.player_state[42] = 0;
+        g.canvas.player_state[45] = -1;
+        g.canvas.inventory = vec![vec![vec![0i32; 17]; 15]; 6];
+        g.canvas.inventory[0][0][3] = 64;
+        g.canvas.inventory[0][0][4] = 0;
+        g.canvas.def_e = vec![vec![0i32; 17]];
+        g.canvas.def_e[0][15] = 2;
+        g.canvas.def_e[0][16] = 1;
+
+        update_player_pose(&mut g);
+        assert_eq!(g.canvas.player_state[8] & 0xFFFF, 3);
+        assert_eq!((g.canvas.player_state[8] & MASK_HI) >> 16, 1);
+
+        g.canvas.player_state[45] = 0;
+        update_player_pose(&mut g);
+        assert_eq!(g.canvas.player_state[8] & 0xFFFF, 2);
+        assert_eq!((g.canvas.player_state[8] & MASK_HI) >> 16, 0);
+
+        g.canvas.player_state[45] = -1;
+        g.canvas.player_state[42] = -1;
+        update_player_pose(&mut g);
+        assert_eq!(g.canvas.player_state[8] & 0xFFFF, 0);
+        assert_eq!((g.canvas.player_state[8] & MASK_HI) >> 16, 0);
     }
 }
 

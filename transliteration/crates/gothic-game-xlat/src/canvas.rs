@@ -15,9 +15,8 @@
 //!   the real `sprite.rs` loader (a missing `/i` page fails soft: `meta[9] |= 1`,
 //!   `false`). The tested load path (states 3/6) never dispatches.
 //!
-//! It also retires the `boot_engine` stub (`c.i:(I)V`): its language/version-string
-//! prefix is transliterated here, with `HG.g()` onward (menu setup + engine build)
-//! a recorded boundary.
+//! It also includes `boot_engine` (`c.i:(I)V`): language selection, localized boot
+//! strings, menu setup, save timestamps, and the case-1 engine build.
 //!
 //! `set_state`/`enter_state` take a `&dyn Clock`: state 2's `request_sound`
 //! reaches `System.currentTimeMillis()` (D9), the same host clock `b.run`/`d.run`
@@ -28,7 +27,7 @@ use gothic_jvm::{ishl, ishr, java_div, Clock, JavaError};
 use gothic_me::graphics::Graphics;
 
 use crate::game::{EntityRef, EntitySource, Game};
-use crate::jio::ByteSource;
+use crate::jio::{read_utf, string_latin1, ByteSource};
 use crate::world::iabs;
 
 // The boundary! macro retired batch 9 — zero boundaries remain in the crate.
@@ -165,13 +164,10 @@ pub fn load_master_data(g: &mut Game) -> bool {
 /// then (`HG.g()` onward) enter the menu/engine build. Shape `[]` (this method's
 /// own body has no arithmetic; the string ids are constants).
 ///
-/// The linear prefix is transliterated (every leaf is an already-ported HG
-/// primitive). Increment 5 ports the tail's menu setup + save-times too:
+/// The linear prefix and tail are transliterated:
 /// `HG.g()` (`load_promo_url` — the `/mi` promo string + the `insert_menu_row` /
-/// `find_menu_row_by_arg0` main-menu patch) and `c.ac()` (`load_save_times`). Only
-/// the switch **case 1** engine build remains a boundary (`c.S()` first, reaching
-/// the `c` simulation; `c.s()` / ported `init_audio` / `load_sprite_frame(159)`
-/// follow behind it). Off the tested load path (`deferred_op = -1`).
+/// `find_menu_row_by_arg0` main-menu patch), `c.ac()` (`load_save_times`), and the
+/// switch **case 1** engine build (`c.S()`/`c.s()`/`HG.l()`/`c.l(159)`).
 pub fn boot_engine(g: &mut Game, i2: i32) {
     // Runtime.getRuntime(); — no-op (result discarded).
     crate::shell_localization::load_language_descriptor(g); // HG.m4b() — int discarded
@@ -202,6 +198,11 @@ pub fn boot_engine(g: &mut Game, i2: i32) {
     if i2 == 1 {
         engine_build(g); // case 1: S(); s(); HG.l(); l(159); — the engine build
     }
+}
+
+/// `c.a:(III)Z` — the shared half-open range predicate: `lo <= value < hi`.
+pub fn in_range(lo: i32, hi: i32, value: i32) -> bool {
+    value >= lo && value < hi
 }
 
 /// `boot_engine`'s case-1 ENGINE BUILD (the four-call sequence, G-29): the sprite
@@ -378,39 +379,57 @@ pub fn compute_conversation_region(g: &mut Game) {
     g.canvas.conversation_name_id = -1; // n = -1
 }
 
-/// `c.a:(I)Ljava/lang/String;` — `dialogue_text`, the DIALOGUE-table text lookup. For
-/// a dialogue-table id (table selector `((n>>16)&0xFF)-1` ∈ {0,1,2}) the original
-/// decodes the raw `.lng` bytes from a lazy per-id byte cache; otherwise it falls
-/// back to [`localized_text`](crate::shell_localization::localized_text) (`HG.a`).
-/// The decoded dialogue string equals the pre-decoded `language_strings[table][index]`
-/// that `localized_text` already returns, so this is modeled as `localized_text` with
-/// the dialogue path's `"lol :D"` missing-slot sentinel (D-note: the lazy byte cache
-/// is the eager pre-decoded table; observable string identical for a present slot).
+/// `c.a:(I)Ljava/lang/String;` — `dialogue_text`, the DIALOGUE-table text lookup.
+/// Dialogue ids decode the raw per-id bytes staged by `c.o:()V`; ids outside tables
+/// 1..3 fall back to [`localized_text`](crate::shell_localization::localized_text).
 pub fn dialogue_text(g: &mut Game, n: i32) -> String {
     let n2 = ishr(n & 0xFF_0000, 16).wrapping_sub(1); // ((n & 0xFF0000) >> 16) - 1
-    if (0..3).contains(&n2) {
-        let s = crate::shell_localization::localized_text(g, n);
-        if s.is_empty() {
-            "lol :D".to_string()
-        } else {
-            s
+    if !(0..3).contains(&n2) {
+        return crate::shell_localization::localized_text(g, n);
+    }
+    let Some(raw) = g.canvas.text_cache.get(&n).cloned() else {
+        return "lol :D".to_string();
+    };
+    match g.canvas.text_encoding_mode {
+        0 => string_latin1(&raw).replace('\r', "\n"),
+        1 => {
+            let mut units = Vec::with_capacity(raw.len() / 2);
+            let mut i2 = 0i32;
+            while i2 < raw.len() as i32 - 1 {
+                let hi = (raw[i2.wrapping_add(1) as usize] as i32) & 0xFF;
+                let lo = (raw[i2 as usize] as i32) & 0xFF;
+                units.push((ishl(hi, 8) | lo) as u16);
+                i2 = i2.wrapping_add(2);
+            }
+            String::from_utf16_lossy(&units).replace('\r', "\n")
         }
-    } else {
-        crate::shell_localization::localized_text(g, n)
+        2 => {
+            let len = raw.len() as i32;
+            let mut framed = Vec::with_capacity(raw.len() + 2);
+            framed.push(((len as u32) >> 8) as i8);
+            framed.push(len as i8);
+            framed.extend_from_slice(&raw);
+            read_utf(&framed)
+                .map(|s| s.replace('\r', "\n"))
+                .expect("Java null dialogue text after caught readUTF failure")
+        }
+        _ => panic!("Java null dialogue text for an unknown encoding mode"),
     }
 }
 
-/// The interaction-initiated conversation derives its speaker name from the object
-/// under the interaction cursor (`c.a(a.d[ai])[0]`, the entity descriptor's name id).
-/// Reached only when the setup runs with the interaction mode armed
-/// (`interaction_mode_b == 1` + a target) AND no speaker name preset — never on the
-/// script path (opcode 53 presets `conversation_name_id`, opcode 50 leaves the
-/// interaction mode 0). A precise recorded boundary until the interaction subsystem
-/// lands.
-fn conversation_interaction_speaker_boundary() -> ! {
-    unimplemented!(
-        "boundary: interaction-initiated conversation speaker name (c.a(a.d[ai])[0], the interaction subsystem)"
-    )
+/// The interaction-initiated speaker-name block from `c.a:(II[I)V`: resolve the
+/// target's aliased master-table row, select its descriptor, and use descriptor
+/// column 0 when one exists. Direct indexing retains retail's throwing behavior for
+/// a stale target or malformed descriptor.
+fn resolve_interaction_conversation_speaker(g: &mut Game) {
+    let name = {
+        let er = g.world.entities[g.canvas.interaction_target_id as usize];
+        crate::world::entity_descriptor(g, crate::world::entity_row(g, er))
+            .map(|descriptor| descriptor[0])
+    };
+    if let Some(name) = name {
+        g.canvas.conversation_name_id = name;
+    }
 }
 
 /// `c.a:(II[I)V` — `start_conversation`. Open (or advance to) a scrolling dialogue
@@ -426,7 +445,7 @@ pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: Option<usize>, cl
     set_font_slot(g, 10, -2, 0); // c.f(10, -2, 0)
     if g.canvas.conversation_name_id < 0 {
         if g.canvas.interaction_mode_b == 1 && g.canvas.interaction_target_id >= 0 {
-            conversation_interaction_speaker_boundary();
+            resolve_interaction_conversation_speaker(g);
         }
         if g.canvas.conversation_name_id < 0 {
             g.canvas.conversation_name_id = 0;
@@ -701,9 +720,8 @@ pub fn resume(g: &mut Game, clock: &dyn Clock) {
 /// those flags via `world_step`), then the tail: the deferred-sound flush
 /// (`if (HG.f22b) HG.a()`) and the owed paint (`repaint(); serviceRepaints()` ⇒ the
 /// composed canvas [`crate::world_paint::paint`], serviced synchronously under the
-/// single-threaded serial model, R9). The 110 ms frame pacing and the `frame_counter`
-/// wrap are host concerns with no game-state dependency (the `d.run`
-/// sleep-is-a-host-capability pattern) — host no-ops here, not a boundary.
+/// single-threaded serial model, R9). After paint, the retail loop advances and wraps
+/// `frame_counter`; the native shell owns only the 110 ms wall-clock pacing.
 ///
 /// **Load-thread pump (D6).** Java spawns the level load off-thread
 /// (`new Thread(c.a).start()` in the New-Game / map-change [`crate::shell_menu::menu_action`]
@@ -741,9 +759,18 @@ pub fn main_loop_tick(g: &mut Game, gfx: &mut Graphics, clock: &dyn Clock) {
         crate::shell_sound::flush_deferred_sound(g, clock); // HG.a()
     }
     // this.repaint(); this.serviceRepaints(); — the owed paint, serviced synchronously
-    // (R9). The 110 ms pacing (`Thread.sleep`) + the `frame_counter` wrap are host
-    // no-ops (the d.run host-capability pattern); no game state reads them here.
+    // (R9). The 110 ms Thread.sleep remains native-shell pacing.
     crate::world_paint::paint(g, gfx);
+    advance_frame_counter(g);
+}
+
+/// The observable per-frame tail of `c.run`: advance the animation/simulation counter
+/// after paint and wrap 100000 to zero. The host owns the surrounding loop and sleep.
+fn advance_frame_counter(g: &mut Game) {
+    g.canvas.frame_counter = g.canvas.frame_counter.wrapping_add(1);
+    if g.canvas.frame_counter == 100000 {
+        g.canvas.frame_counter = 0;
+    }
 }
 
 /// `c.ag:()V` — `update_by_state`. The run-loop state-update step. Dispatches on
@@ -876,7 +903,7 @@ fn world_step(g: &mut Game, clock: &dyn Clock) {
 /// `c.k`) top-down (`for n = 4; --n >= 0`) and run the trigger byte-script
 /// ([`run_script_action`], `c.g([I,I)`) for every armed slot (`col0 != 0`). A fresh
 /// world arms no slot, so nothing runs. Shape `[]` (the driver; the interpreter's
-/// arithmetic is behind the boundary). `pub` so the conversation/script headline gate
+/// arithmetic lives in [`run_script_action`]). `pub` so the conversation/script headline gate
 /// can drive the true dispatch (`c.L`) directly, the way `world_step` (`c.ag`) does.
 pub fn run_scripts(g: &mut Game, clock: &dyn Clock) {
     if !g.canvas.trigger_table.is_empty() {
@@ -888,15 +915,171 @@ pub fn run_scripts(g: &mut Game, clock: &dyn Clock) {
     }
 }
 
-/// A trigger-script opcode whose action reaches an unmodeled subsystem (the
-/// inventory/reward tables, the entity spawn/despawn sim, the quest table, the
-/// menu/HUD screens). A precise recorded boundary (R10) — panics if a real script
-/// executes it, naming the opcode, so nothing is silently dropped.
-fn script_opcode_boundary(opcode: i32) -> ! {
-    unimplemented!(
-        "boundary: c.g([I,I) trigger-script opcode {} reaches an unmodeled subsystem (a later increment)",
-        opcode
-    )
+/// Opcode 55: charge the selected LP-training step, choose the next script PC, and
+/// clear the transient menu inputs. Integer arithmetic is explicitly wrapping to
+/// retain JVM `int` behavior on malformed scripts/state.
+fn script_training_commit(g: &mut Game, pc: &mut i32, op1: i32, op2: i32, op3: i32) {
+    if g.canvas.conversation_choice_index < g.canvas.training_option_count_m
+        && g.canvas.training_outcome_at == -1
+    {
+        let gain_scale = if g.canvas.training_stat_av == 2 || g.canvas.training_stat_av == 3 {
+            2
+        } else {
+            1
+        };
+        let mut lp_cost = 1i32;
+        let mut index = 0i32;
+        while index < g.canvas.conversation_choice_index {
+            if lp_cost == 1 {
+                lp_cost = 5;
+            } else {
+                lp_cost = lp_cost.wrapping_add(5);
+            }
+            index = index.wrapping_add(1);
+        }
+        let lp_paid = lp_cost.wrapping_mul(g.canvas.training_tier_ac);
+        let item_paid = lp_cost
+            .wrapping_mul(g.canvas.training_item_factor_aq)
+            .wrapping_mul(g.canvas.training_tier_ac);
+        let god_mode = g.canvas.god_mode;
+        crate::world::apply_stat_delta(
+            g.canvas.training_stat_av,
+            lp_cost.wrapping_mul(gain_scale),
+            true,
+            false,
+            &mut g.canvas.player_state,
+            god_mode,
+        );
+        crate::world::apply_stat_delta(
+            24,
+            lp_paid.wrapping_neg(),
+            true,
+            false,
+            &mut g.canvas.player_state,
+            god_mode,
+        );
+        if g.canvas.training_item_factor_aq > 0 {
+            if g.canvas.training_cost_item_v > 0 {
+                let packed = ((g.canvas.training_cost_item_v as i16 as i32) & 0xFFFF) | 0x20000;
+                take_item(g, packed, item_paid);
+            } else {
+                let _ = add_gold(g, item_paid.wrapping_neg());
+            }
+        }
+        g.canvas.training_just_paid_w = true;
+    }
+
+    if g.canvas.training_outcome_at == 1 {
+        *pc = op2;
+        g.canvas.training_just_paid_w = false;
+    } else if g.canvas.training_outcome_at == 2 {
+        *pc = op3;
+        g.canvas.training_just_paid_w = false;
+    } else if g.canvas.conversation_choice_index >= g.canvas.training_option_count_m
+        || g.canvas.training_outcome_at == 0
+    {
+        *pc = op1;
+        g.canvas.training_just_paid_w = false;
+    } else {
+        *pc = g.canvas.script_scratch_ah;
+    }
+    g.canvas.training_outcome_at = -1;
+    g.canvas.training_stat_av = -1;
+    g.canvas.training_cost_item_v = -1;
+    g.canvas.training_item_factor_aq = 0;
+}
+
+/// Opcode 54: derive the current training tier, append every affordable 1/5/10
+/// step, and open prompt 471 (or 472 after a successful purchase). `false` means
+/// the no-LP/no-cost result was recorded and the interpreter should continue in
+/// the same tick; `true` means a conversation now blocks the script slot.
+fn script_training_menu(
+    g: &mut Game,
+    slot: usize,
+    stat: i32,
+    cost_item: i32,
+    item_factor: i32,
+    clock: &dyn Clock,
+) -> bool {
+    g.canvas.training_stat_av = stat;
+    g.canvas.training_cost_item_v = cost_item;
+    g.canvas.training_item_factor_aq = item_factor;
+    let stat_now = player_stat(g, stat, true);
+    let stat_scale = if stat == 2 || stat == 3 { 2 } else { 1 };
+    let base = if stat == 2 {
+        50i32.wrapping_add(g.canvas.player_state[18].wrapping_mul(10))
+    } else {
+        0
+    };
+    let delta = stat_now.wrapping_sub(base);
+    let tier = if delta >= 80i32.wrapping_mul(stat_scale) {
+        4
+    } else if delta >= 65i32.wrapping_mul(stat_scale) {
+        3
+    } else if delta >= 50i32.wrapping_mul(stat_scale) {
+        2
+    } else {
+        1
+    };
+    g.canvas.training_tier_ac = tier;
+    if g.canvas.player_state[19] < tier {
+        g.canvas.training_outcome_at = if g.canvas.training_just_paid_w { 0 } else { 1 };
+        return false;
+    }
+
+    let mut held = 0i32;
+    if item_factor > 0 {
+        held = if cost_item > 0 {
+            item_count(g, 2, cost_item)
+        } else {
+            g.canvas.player_state[46]
+        };
+        if held < item_factor {
+            g.canvas.training_outcome_at = if g.canvas.training_just_paid_w { 0 } else { 2 };
+            return false;
+        }
+    }
+
+    let cost_name = if item_factor > 0 {
+        let text_id = g.canvas.def_r[cost_item as usize][0];
+        crate::shell_localization::localized_text(g, text_id)
+    } else {
+        String::new()
+    };
+    let mut step = 1i32;
+    g.canvas.training_option_count_m = 0;
+    for _ in 0..3 {
+        let lp_cost = step.wrapping_mul(tier);
+        let item_cost = step.wrapping_mul(item_factor).wrapping_mul(tier);
+        if g.canvas.player_state[19] < lp_cost || held < item_cost {
+            break;
+        }
+        let stat_name = crate::shell_localization::localized_text(g, stat.wrapping_add(29));
+        let mut option = format!(
+            "{} +{}\n(LP: {}",
+            stat_name,
+            step.wrapping_mul(stat_scale),
+            lp_cost
+        );
+        if item_factor > 0 {
+            option.push_str(&format!(" {}: {}", cost_name, item_cost));
+        }
+        option.push_str(" )");
+        choice_append_string(g, &option);
+        g.canvas.training_option_count_m = g.canvas.training_option_count_m.wrapping_add(1);
+        if step == 1 {
+            step = 5;
+        } else {
+            step = step.wrapping_add(5);
+        }
+    }
+    choice_append(g, 83);
+    let speaker = g.canvas.conversation_speaker;
+    start_conversation(g, speaker, 471, Some(slot), clock);
+    if g.canvas.training_just_paid_w {
+        start_conversation(g, speaker, 472, Some(slot), clock);
+    }
+    true
 }
 
 /// `c.a:(II)I` — `item_count`. Count how many of item `item_id` the player holds in
@@ -1255,7 +1438,9 @@ pub fn build_quickslot_name(g: &mut Game) {
         2 => g.canvas.def_r[def4][0],
         3 => g.canvas.def_h[def4][0],
         4 => g.canvas.def_u[def4][0],
-        _ => 0, // the Java would NPE on a null iArr2; unreachable categories
+        _ => panic!(
+            "build_quickslot_name: category {s2} not in the c.f switch (Java NPE on the null def table)"
+        ),
     };
     let mut t = String::new();
     if i3 >= 0 {
@@ -1368,14 +1553,19 @@ fn materialize_into(
     {
         let dst = crate::world::entity_row_mut(g, er);
         dst[..item.len()].copy_from_slice(&item); // System.arraycopy(a[n][n2], 0, tbl[n6], 0, len)
-                                                  // col-2 = (short)n7 low | (short)n6 high — the Java clear-low/set-low/clear-high/
-                                                  // set-high sequence overwrites the field wholesale, netting to this pack.
+    }
+    // Java rebinds a.d[n7] immediately after arraycopy, before any of the row stamps. Keep
+    // that partial-state order as well as the normal one-owner alias.
+    g.world.entities[n7 as usize] = er; // a.d[n7] = tbl[n6]
+    {
+        let dst = crate::world::entity_row_mut(g, er);
+        // col-2 = (short)n7 low | (short)n6 high — the Java clear-low/set-low/clear-high/
+        // set-high sequence overwrites the field wholesale, netting to this pack.
         dst[2] =
             ((n7 as i16 as i32) & 0xFFFF) | (ishl(n6 as i16 as i32, 16) & (0xFFFF0000u32 as i32));
         dst[1] = -1;
         dst[3] |= flag;
     }
-    g.world.entities[n7 as usize] = er; // a.d[n7] = tbl[n6]
     er
 }
 
@@ -1397,17 +1587,18 @@ fn place_at_player(g: &mut Game, er: EntityRef) {
 /// stamped, and (when `bl2`) the entity placed at the player ([`place_at_player`] →
 /// [`crate::world::place_entity`], `a.a:([III)V`). An equipped drop is unequipped first
 /// ([`apply_equip_effect`], `c.a:(IIZ)V`) and its slot (`w[41]`/`w[42]`/`w[43]`/`w[44]`)
-/// cleared; a STACKABLE drop (category 2) moves `n3` units into the world row and keeps the
+/// cleared (except category 3 on the `bl = true` path, where retail skips that case's entire
+/// body); a STACKABLE drop (category 2) moves `n3` units into the world row and keeps the
 /// remainder in the source. Finally any quickslot bound to the vacated `(n | n2<<16)` is
 /// retagged with the item id and the inventory slot cleared (`col-4 = -1`). The trailing 3×3
-/// interaction re-probe (`c.c:(II)V`) is COLLAPSED — the HUD interaction target is an
-/// unlanded subsystem (same treatment as the player-sim tail in `world.rs`).
+/// interaction re-probe (`c.c:(II)V`) refreshes the live HUD target after a placed drop.
 ///
 /// `bl = true` (from [`take_item`]) is the pure-removal path: the whole materialize block is
 /// skipped, only the unequip + quickslot-clear + slot-vacate run. Returns the Java int (`n7`,
 /// the materialized entity's master-list (`a.d`) slot, or `-1` on the pure-removal / no-free-
 /// slot paths): [`give_transfer`] (`c.a:(Z)V`) links that slot into the target's container
 /// list; [`take_item`] and the `menu_action` DROP arms ignore it.
+#[allow(clippy::collapsible_match)] // Preserve retail's case-3-only `!bl` scope (G-199).
 pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool, bl2: bool) -> i32 {
     let mut n7 = -1i32; // the allocated master-list (a.d) slot
     let mut n8 = -1i32; // stackable: remaining count sentinel (<= 0 ⇒ vacate the slot)
@@ -1469,21 +1660,23 @@ pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool,
                         place_at_player(g, er);
                     }
                 }
-            }
-            // The spell/quest equip slots: the two halves of w[43], then w[44].
-            let w43lo = (g.canvas.player_state[43] & 0xFFFF) as i16 as i32;
-            let w43hi = ishr(g.canvas.player_state[43] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
-            if w43lo == n2 {
-                apply_equip_effect(g, n, w43lo, false);
-                g.canvas.player_state[43] &= 0xFFFF0000u32 as i32;
-                g.canvas.player_state[43] |= 0xFFFF;
-            } else if w43hi == n2 {
-                apply_equip_effect(g, n, w43hi, false);
-                g.canvas.player_state[43] &= 0xFFFF;
-                g.canvas.player_state[43] |= 0xFFFF0000u32 as i32;
-            } else if g.canvas.player_state[44] == n2 {
-                apply_equip_effect(g, n, g.canvas.player_state[44], false);
-                g.canvas.player_state[44] = -1;
+                // Unlike cases 0/1, retail nests the category-3 equip cleanup inside
+                // `!bl`: a pure take/vacate does not touch either w[43] half or w[44].
+                let w43lo = (g.canvas.player_state[43] & 0xFFFF) as i16 as i32;
+                let w43hi =
+                    ishr(g.canvas.player_state[43] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+                if w43lo == n2 {
+                    apply_equip_effect(g, n, w43lo, false);
+                    g.canvas.player_state[43] &= 0xFFFF0000u32 as i32;
+                    g.canvas.player_state[43] |= 0xFFFF;
+                } else if w43hi == n2 {
+                    apply_equip_effect(g, n, w43hi, false);
+                    g.canvas.player_state[43] &= 0xFFFF;
+                    g.canvas.player_state[43] |= 0xFFFF0000u32 as i32;
+                } else if g.canvas.player_state[44] == n2 {
+                    apply_equip_effect(g, n, g.canvas.player_state[44], false);
+                    g.canvas.player_state[44] = -1;
+                }
             }
         }
         _ => {}
@@ -1526,10 +1719,7 @@ pub(crate) fn remove_item_slot(g: &mut Game, n: i32, n2: i32, n3: i32, bl: bool,
             r[3] |= 0x80000;
             r[3] |= 0x100000;
         }
-        // c.c((short)(w[0]&0xFFFF), (short)((w[0]&0xFFFF0000)>>16)) — the 3×3 interaction
-        // re-probe that refreshes the HUD object under the cursor — COLLAPSED (the HUD
-        // interaction target is an unlanded subsystem; the same treatment the ported
-        // player-sim tail gives this call in `world.rs`).
+        crate::world::probe_interaction(g, px, py);
     }
     n7 // the materialized master-list slot (give_transfer links it; take_item/DROP ignore it)
 }
@@ -1770,9 +1960,10 @@ pub(crate) fn take_or_buy_container_item(
 /// A STACKABLE category (`2`) with more held than taken (`count > amount`) decrements the
 /// stack count (col 6) IN PLACE — the fully-ported path, one owner, no mirror. An exact
 /// take (`count == amount`) drops the whole slot via the deep [`remove_item_slot`]
-/// (`c.a:(IIIZZ)`) on its pure-removal path (`bl = true`: unequip + quickslot-clear +
-/// slot-vacate, no world materialize). A non-stackable category removes each matching row via
-/// the same deep path. Shape `[i2s,iand,ishr,isub]`.
+/// (`c.a:(IIIZZ)`) on its pure-removal path (`bl = true`: no world materialize; categories
+/// 0/1 still unequip, while retail's category-3 arm skips equip cleanup; all categories run
+/// quickslot-clear + slot-vacate). A non-stackable category removes each matching row via the
+/// same deep path. Shape `[i2s,iand,ishr,isub]`.
 pub(crate) fn take_item(g: &mut Game, n: i32, amount: i32) {
     let s = ishr(n & (0xFFFF0000u32 as i32), 16) as i16 as i32; // (short)((n & 0xFFFF0000) >> 16)
     let s2 = (n & 0xFFFF) as i16 as i32; // (short)(n & 0xFFFF)
@@ -2246,17 +2437,16 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// [`item_count`]), 72 (player stat via [`player_stat`]), 70/71 (weapon/off-hand equip
 /// checks over `player_state`) — and the TAKE 69 ([`take_item`]): a stackable partial take
 /// decrements the count in place; the full-stack / non-stackable drop runs the deep
-/// [`remove_item_slot`] (ported inc-38-A, the pure-removal `bl = true` path). The GIVE/reward
-/// opcodes 64/65 (reward table, D42) and 66/67
-/// (give / has-item via the per-category runtime instance tables + the `a.d` world link)
-/// stay precise [`script_opcode_boundary`]s.
+/// [`remove_item_slot`] (ported inc-38-A, the pure-removal `bl = true` path). The
+/// reward/debit 64/65 and give/has-room 66/67 arms operate over those same owners.
 ///
 /// **Dialogue-choice + message-box opcodes ported (increment 32):** 49 appends a choice
 /// option ([`choice_append`]); 51 branches on the selection (`if az == n4 goto n5`, over
 /// the one [`Game::conversation_choice_index`] owner); 2 pops a message-box dialogue line
 /// and blocks the slot ([`set_dialog_context`] + [`show_message_box_localized`]) — the
-/// `menu_action` soft-key arms (103/104/105) resume it. Opcode 55 (LP-training) stays a
-/// boundary.
+/// `menu_action` soft-key arms (103/104/105) resume it. The LP-training 54/55 pair
+/// builds the affordable 1/5/10 menu, charges the chosen tier, and loops through
+/// prompts 471/472 over the shared conversation screen.
 ///
 /// **Travel-confirm ported (increment 34):** 41 opens the TRAVEL-CONFIRM box — stash the
 /// teleport target into the one M/R/ag owner ([`set_dialog_context`]), build the confirm
@@ -2283,14 +2473,8 @@ fn script_rd_i24(b: &[i8], pc: &mut i32) -> i32 {
 /// teleport spawn (`Y`/`aw`) over their one owners, resetting text-region 10's scroll
 /// ([`set_font_slot`], `c.f(10, -2, 0)`) when the destination area changes.
 ///
-/// The remaining `run_script_action` opcodes are precise, documented boundaries (R10)
-/// whose action reaches a still-unported subsystem: the LP-TRAINING pair 54/55 (the
-/// training-menu interaction — the `c.a(an, 471/472, nArray)` menu open, `c.f(83)`, and
-/// the `w`/`at`/`av`/`v`/`aq`/`ac`/`m`/`ah`/`an` training statics), and the GIVE-ITEM
-/// commit 66 (the collected path needs the unported marker-direction `c.c:(I[I)V`; the
-/// inventory-full path drops the entity into the world via the ported `a.a` after the
-/// `HG.a(227/230)` box). The `_` catch-all names the opcode at runtime so nothing is
-/// silently dropped.
+/// Every opcode present in retail's dispatch table is implemented. As in retail, an
+/// unknown opcode is consumed as a one-byte silent no-op by the `_` arm.
 pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
     let slot = n as usize;
     // int[] nArray2 = t[nArray[1]];  byte[] byArray = b[nArray[2]];
@@ -2536,8 +2720,7 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 // choice branch: if the selected choice (az) == n4, jump to PC n5.
                 // `conversation_choice_index` (`az`) is the ONE owner the choice nav
                 // (c.U) writes, the choice paint (c.s) highlights, and this compare
-                // reads — R4. (Opcode 55, the LP-training reposition that also reads
-                // `az`, stays a boundary.)
+                // reads — R4. Opcode 55's LP-training commit reads the same owner.
                 if g.canvas.conversation_choice_index == n4 {
                     n2 = n5;
                 }
@@ -2888,17 +3071,6 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                 g.canvas.quest_marker_spawn_x = n6; // Y = n6
                 g.canvas.quest_marker_spawn_y = n7; // aw = n7
             }
-            // Precise, documented boundaries (R10) — the `run_script_action` opcodes
-            // that EXIST in the original dispatch but reach a still-unported
-            // subsystem:
-            //   52 — the party/info menu open (`HG.G = a.a()`, the info-line clear,
-            //     `HG.g(21)`, `HG.l = true`).
-            //   54/55 — LP (learning-point) TRAINING: the training-menu interaction
-            //     (`c.a(an, 471/472, nArray)` menu open, `c.f(83)`, the `w`/`at`/`av`/
-            //     `v`/`aq`/`ac`/`m`/`ah`/`an` training statics, the `c.k` gold path).
-            //   76 — the info-overlay close (`p = true`, the info-line clear,
-            //     `HG.l = false`, `HG.v = 0`, `HG.j = -1`).
-            // Each is named loudly at runtime so nothing is silently dropped.
             76 => {
                 // INFO-OVERLAY CLOSE (the finale/despawn epilogue's screen dismiss):
                 // raise the scripted input lock, clear the info lines, and drop the
@@ -2949,11 +3121,14 @@ pub(crate) fn run_script_action(g: &mut Game, n: i32, clock: &dyn Clock) {
                     );
                 }
             }
-            54 | 55 => script_opcode_boundary(n3),
+            54 => {
+                bl2 = script_training_menu(g, slot, n4, n5, n6, clock);
+            }
+            55 => script_training_commit(g, &mut n2, n4, n5, n6),
             // Any OTHER opcode has no arm in the original dispatch tableswitch
             // (default -> the loop tail): retail consumes the byte and does nothing
-            // (crosswalk finding G-5 — a panicking catch-all here conflated the
-            // unported-subsystem boundaries above with this real retail no-op).
+            // (crosswalk finding G-5 — a panicking catch-all here had conflated
+            // earlier incomplete arms with this real retail no-op).
             _ => {}
         }
         if bl3 {
@@ -3827,11 +4002,11 @@ pub(crate) fn spawn_ring_effect(g: &mut Game, x: i32, y: i32, r: i32) {
 
 /// `c.p:()V` — `update_spells`. Advance every active spell row of
 /// `table_v` (`c.f244v`), skipping the inactive rows (`col6 == -1`). A fresh world
-/// builds `table_v` with every row inactive, so nothing advances; the per-spell body —
-/// the damage/heal application (`c.a`), the range check (`a.a`), and the reads over
-/// `def_u`/`player_state[13]` — is a recorded boundary reached only for a live status
-/// effect. Shape `[]` (the driver). (`table_v` is the `c.f244v` build table `build_table_v`
-/// seeds `col6 == -1`; distinct from the `c.v` active-spell table, same obfuscated letter.)
+/// builds `table_v` with every row inactive, so nothing advances until a cast arms
+/// a row; live rows run the complete per-slot spell machine in
+/// [`update_status_effect_row`]. Shape `[]` (the driver). (`table_v` is the
+/// `c.f244v` build table `build_table_v` seeds `col6 == -1`; distinct from the
+/// `c.v` active-spell table, same obfuscated letter.)
 fn update_spells(g: &mut Game, clock: &dyn Clock) {
     for i in 0..g.canvas.table_v.len() {
         if g.canvas.table_v[i][6] == -1 {
@@ -4319,14 +4494,17 @@ fn apply_spell_effect(
                 let self_id = (g.canvas.player_state[2] & 0xFFFF) as i16 as i32;
                 let w = g.canvas.player_state.clone();
                 let combat_tile = crate::world::entity_combat_tile(g, &w);
-                if (g.canvas.npc_defs[trow[11] as usize][13] & 0x80) != 0 {
-                    // c.a(hi(trow[2]), true) — the pack alarm (the recorded collapse).
+                let alarm_pack = (g.canvas.npc_defs[trow[11] as usize][13] & 0x80) != 0;
+                {
+                    let tr = crate::world::entity_row_mut(g, t);
+                    tr[20] &= 0xFFFF0000u32 as i32;
+                    tr[20] |= self_id & 0xFFFF;
+                    tr[22] = combat_tile;
+                    tr[26] = 10;
                 }
-                let tr = crate::world::entity_row_mut(g, t);
-                tr[20] &= 0xFFFF0000u32 as i32;
-                tr[20] |= self_id & 0xFFFF;
-                tr[22] = combat_tile;
-                tr[26] = 10;
+                if alarm_pack {
+                    crate::npc::aggro_pack(g, tq, true);
+                }
             }
             let w = g.canvas.player_state.clone();
             let _ = crate::npc::apply_hp_damage(g, i9, t, &w);
@@ -4395,7 +4573,7 @@ fn apply_spell_effect(
                 tr[20] |= self_id & 0xFFFF;
             }
             if (g.canvas.npc_defs[trow[11] as usize][13] & 0x80) != 0 {
-                // the pack alarm (the recorded collapse)
+                crate::npc::aggro_pack(g, tq, true);
             }
             true
         }
@@ -4790,6 +4968,31 @@ mod tests {
     use super::*;
     use crate::class_init::class_init_all;
     use gothic_jvm::VirtualClock;
+
+    #[test]
+    fn main_loop_tail_advances_and_wraps_the_frame_counter() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.frame_counter = 99999;
+
+        advance_frame_counter(&mut g);
+
+        assert_eq!(g.canvas.frame_counter, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "not in the c.f switch (Java NPE on the null def table)")]
+    fn quickslot_name_preserves_the_retail_invalid_category_failure() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.player_state = vec![0; 55];
+        g.canvas.inventory = vec![vec![vec![0; 9]]; 6];
+        g.canvas.player_state[39] = 1;
+        g.canvas.player_state[40] = 0;
+        g.canvas.player_state[31] = 5;
+
+        build_quickslot_name(&mut g);
+    }
 
     #[test]
     fn set_state_writes_game_state_for_the_load_task_transitions() {
@@ -5296,6 +5499,95 @@ mod tests {
     }
 
     #[test]
+    fn direct_damage_spell_alerts_the_targets_pack() {
+        use crate::game::{EntityRef, EntitySource};
+
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.dim0 = 8;
+        g.world.dim1 = 8;
+        g.world.entity_spatial_grid = vec![vec![-1; 8]; 8];
+        g.canvas.tile_render = vec![0; 8 * 2 * 8 * 2 * 3];
+
+        let mut def = vec![0i32; 30];
+        def[1] = 7; // faction shared by the pack
+        def[11] = 1; // pack-alert radius
+        def[13] = 0x80; // alert the pack when struck
+        g.canvas.npc_defs = vec![def];
+
+        let mut target = vec![0i32; 32];
+        target[1] = -1;
+        target[2] = 0; // running id 0, NPC-table id 0
+        target[3] = 0x20 | 8;
+        target[4] = 2 << 12;
+        target[5] = 2 << 12;
+        target[11] = 0;
+        target[12] = 1000 | (1000 << 16);
+        target[14] = -1;
+        target[15] = -1;
+        target[16] = -1;
+        target[20] = -1;
+
+        let mut member = target.clone();
+        member[1] = 0xFFFF0000u32 as i32; // spatial-chain next = running id 0
+        member[2] = 1 | (1 << 16); // running id 1, NPC-table id 1
+        member[4] = 3 << 12;
+        member[20] = -1;
+        g.canvas.npc_entities = vec![target, member];
+
+        g.canvas.player_state = vec![0i32; 56];
+        g.canvas.player_state[2] = 2; // running id 2
+        g.canvas.player_state[3] = 0x10 | 8;
+        g.canvas.player_state[4] = 4 << 12;
+        g.canvas.player_state[5] = 2 << 12;
+        g.canvas.player_state[12] = 1000 | (1000 << 16);
+        g.canvas.player_state[13] = 100 | (100 << 16);
+
+        g.world.entities = vec![
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            },
+            EntityRef {
+                src: EntitySource::Npc,
+                row: 1,
+            },
+            crate::world::PLAYER,
+        ];
+        g.world.entity_spatial_grid[2][2] = 1;
+
+        let mut spell = vec![0i32; 10];
+        spell[3] = 1;
+        spell[4] = 100;
+        spell[5] = -1;
+        spell[6] = 1; // creature-targeting class
+        spell[8] = 1; // direct damage
+        g.canvas.def_u = vec![spell];
+        g.canvas.table_v = vec![vec![0i32; 11]];
+        g.canvas.combat_target = -1;
+
+        assert!(apply_spell_effect(
+            &mut g,
+            0,
+            1,
+            Some(EntityRef {
+                src: EntitySource::Npc,
+                row: 0,
+            }),
+        ));
+        assert_ne!(
+            g.canvas.npc_entities[1][13] & 0x8000,
+            0,
+            "a same-faction pack member is alerted"
+        );
+        assert_eq!(
+            (g.canvas.npc_entities[1][20] & 0xFFFF) as i16 as i32,
+            2,
+            "the pack member adopts the player's running id"
+        );
+    }
+
+    #[test]
     fn run_active_triggers_noop_without_triggers() {
         // Even with an armed script slot, an empty trigger table means the driver
         // does nothing (the `t.length > 0` guard).
@@ -5317,6 +5609,27 @@ mod tests {
         g.canvas.active_scripts[0][2] = 0; // script id 0
         g.canvas.active_scripts[0][9] = 16; // stack base (as dispatch_trigger arms it)
         run_scripts(g, &VirtualClock::new(0));
+    }
+
+    /// Minimum real conversation/text surface needed by opcode 54 and
+    /// `start_conversation`, without loading the retail resource archive.
+    fn setup_conversation_harness(g: &mut Game) {
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+        g.canvas.conversation_region_x = 10;
+        g.canvas.conversation_region_y = 20;
+        g.canvas.conversation_region_w = 200;
+        g.canvas.conversation_region_h = 100;
+        g.canvas.sprite_meta = vec![0i16; 1700];
+        g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
+        g.canvas.font_metrics = vec![0, 0, 8 << 16];
+        let mut main = vec![Some(String::new()); 500];
+        main[33] = Some("Strength".to_string()); // stat selector 4 + 29
+        main[34] = Some("Gold".to_string());
+        main[83] = Some("Done".to_string());
+        main[471] = Some("Train".to_string());
+        main[472] = Some("Paid".to_string());
+        g.shell.language_strings[0] = Some(main);
     }
 
     #[test]
@@ -5486,18 +5799,126 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "boundary")]
-    fn interpreter_reaches_a_precise_boundary_for_an_unmodeled_opcode() {
-        // Opcode 54 (LP-training menu build) decodes its operands but stays a
-        // precise boundary — the training subsystem is unported — so it reaches
-        // `script_opcode_boundary`, proving a still-unported opcode panics precisely
-        // rather than being silently dropped (R10). (Sound 73, has-item 67, and the
-        // quest-marker 75 landed in increment 41-A; the container open 52 and the
-        // give-item 66 landed in batch 6 — G-25; 54/55 are the last opcode
-        // boundaries.)
+    fn interpreter_training_menu_commits_and_reopens_with_the_paid_prompt() {
+        // The true 54 -> conversation -> 55 -> 54 loop. The first menu offers the
+        // 1/5/10 LP choices, dismissing it with choice 0 re-arms the script, 55
+        // charges one LP/stat point and jumps to opcode 54's saved address, and the
+        // reopened conversation uses prompt 472 because a payment just occurred.
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        setup_conversation_harness(&mut g);
+        g.canvas.player_state[19] = 10; // learning points
+        g.canvas.conversation_speaker = 7; // the one retail c.an:I owner
+        g.canvas.conversation_name_id = -1;
+        g.canvas.def_r = vec![vec![34]]; // cost item 0 names the gold pool
+        let stat_before = player_stat(&g, 4, true);
+        let gold_before = g.canvas.player_state[46];
+
+        // 54(stat=4, cost item=0 => gold, factor=2), then 55(jump PCs all zero). The
+        // successful choice takes 55's fall-through back to script_scratch_ah=0.
+        run_one_script(&mut g, &[54, 4, 0, 0, 0, 2, 55, 0, 0, 0, 0, 0, 0]);
+        assert!(g.canvas.in_conversation);
+        assert_eq!(g.canvas.active_scripts[0][0], 2, "54 blocked the script");
+        assert_eq!(g.canvas.training_option_count_m, 3, "1/5/10 choices");
+        assert_eq!(g.canvas.conversation_choices.len(), 4, "three steps + Done");
+        assert_eq!(g.canvas.conversation_speaker, 7);
+
+        conversation_advance(&mut g); // choice index 0; re-arm slot 0
+        run_scripts(&mut g, &VirtualClock::new(0));
+
+        assert_eq!(player_stat(&g, 4, true), stat_before + 1);
+        assert_eq!(g.canvas.player_state[19], 9, "55 charged one LP");
+        assert_eq!(
+            g.canvas.player_state[46],
+            gold_before - 2,
+            "55 charged gold"
+        );
+        assert!(g.canvas.training_just_paid_w);
+        assert!(g.canvas.in_conversation, "54 reopened after the commit");
+        assert_eq!(g.canvas.active_scripts[0][0], 2);
+        assert_eq!(g.canvas.conversation_text.concat(), "Paid");
+    }
+
+    #[test]
+    fn training_refusals_and_item_charge_follow_the_retail_outcomes() {
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        setup_conversation_harness(&mut g);
+        g.canvas.conversation_name_id = -1;
+
+        // No LP records outcome 1 and does not open/block a conversation.
+        assert!(!script_training_menu(
+            &mut g,
+            0,
+            4,
+            0,
+            0,
+            &VirtualClock::new(0)
+        ));
+        assert_eq!(g.canvas.training_outcome_at, 1);
+        assert!(!g.canvas.in_conversation);
+
+        // Enough LP but no required item records outcome 2.
+        g.canvas.player_state[19] = 10;
+        assert!(!script_training_menu(
+            &mut g,
+            0,
+            4,
+            7,
+            2,
+            &VirtualClock::new(0)
+        ));
+        assert_eq!(g.canvas.training_outcome_at, 2);
+
+        // Commit choice zero against a real category-2 stack: +1 stat, -1 LP,
+        // and `factor * tier == 2` items, then loop to script_scratch_ah.
+        g.canvas.inventory[2][0][4] = 7;
+        g.canvas.inventory[2][0][6] = 10;
+        g.canvas.training_outcome_at = -1;
+        g.canvas.training_stat_av = 4;
+        g.canvas.training_cost_item_v = 7;
+        g.canvas.training_item_factor_aq = 2;
+        g.canvas.training_tier_ac = 1;
+        g.canvas.training_option_count_m = 3;
+        g.canvas.conversation_choice_index = 0;
+        g.canvas.script_scratch_ah = 123;
+        let stat_before = player_stat(&g, 4, true);
+        let mut pc = 999;
+        script_training_commit(&mut g, &mut pc, 10, 20, 30);
+        assert_eq!(pc, 123);
+        assert_eq!(player_stat(&g, 4, true), stat_before + 1);
+        assert_eq!(g.canvas.player_state[19], 9);
+        assert_eq!(g.canvas.inventory[2][0][6], 8);
+        assert!(g.canvas.training_just_paid_w);
+    }
+
+    #[test]
+    fn interaction_conversation_uses_the_target_descriptor_name() {
+        // `start_conversation` with the interaction mode armed derives `n` from
+        // entity_descriptor(World.entities[target])[0] rather than defaulting to 0.
         let mut g = Game::default();
         class_init_all(&mut g);
-        run_one_script(&mut g, &[54, 0, 0, 0, 0, 0, 0, 0]); // decode → boundary(54)
+        setup_conversation_harness(&mut g);
+        let mut descriptor = vec![0i32; 30];
+        descriptor[0] = 321;
+        g.canvas.npc_defs = vec![descriptor];
+        let mut npc = vec![0i32; 32];
+        npc[3] = 0x20;
+        npc[11] = 0;
+        g.canvas.npc_entities = vec![npc];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.canvas.interaction_mode_b = 1;
+        g.canvas.interaction_target_id = 0;
+        g.canvas.conversation_name_id = -1;
+
+        start_conversation(&mut g, 7, 471, None, &VirtualClock::new(0));
+
+        assert_eq!(g.canvas.conversation_name_id, 321);
+        assert_eq!(g.canvas.conversation_speaker, 7);
+        assert!(g.canvas.in_conversation);
     }
 
     /// A creature row (category 6) with 32 columns, initialized alive and unlinked.
@@ -5773,6 +6194,29 @@ mod tests {
             item_count(&g, 2, 7),
             0,
             "the one-owner count still reports the vacated item"
+        );
+    }
+
+    #[test]
+    fn category_three_pure_removal_preserves_retail_equip_slots() {
+        let mut g = Game::default();
+        new_game_char(&mut g);
+        g.canvas.inventory[3][0][4] = 7;
+        g.canvas.player_state[43] = 0xFFFF_0000u32 as i32; // low slot 0, high slot -1
+        g.canvas.player_state[44] = 0;
+
+        let w43 = g.canvas.player_state[43];
+        let w44 = g.canvas.player_state[44];
+        assert_eq!(remove_item_slot(&mut g, 3, 0, 1, true, false), -1);
+
+        assert_eq!(g.canvas.inventory[3][0][4], -1, "the item is vacated");
+        assert_eq!(
+            g.canvas.player_state[43], w43,
+            "retail skips category-3 equip cleanup when bl=true"
+        );
+        assert_eq!(
+            g.canvas.player_state[44], w44,
+            "the standalone category-3 slot must also remain untouched"
         );
     }
 

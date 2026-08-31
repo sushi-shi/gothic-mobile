@@ -50,16 +50,18 @@ the goal.
 
 **Divergences surfaced by the oracle** (see `docs/CROSSWALK_FINDINGS.md`, frame-oracle
 section): **G-35** the main-menu list drawn over the logo (RESOLVED); **G-36** New
-Game skipped the opening narrative (RESOLVED); **G-37** the conversation speaker
-portrait differs / is missing for some speakers (OPEN, root located); **G-38** a
-fresh in-game menu offered non-existent Load rows because the two save-slot timestamp
-`<clinit>` sentinels were omitted (RESOLVED — `class_init_c`).
+Game skipped the opening narrative (RESOLVED); **G-37** missing conversation
+portraits because `load_sprite_frame` omitted retail's metadata-alias fallback
+(RESOLVED); **G-38** a fresh in-game menu offered non-existent Load rows because
+the two save-slot timestamp `<clinit>` sentinels were omitted (RESOLVED —
+`class_init_c`).
 
-**Current suite:** 7 routes, 17 labels, all compared (ratcheted); both sides stable
+**Current suite:** 8 routes, 18 labels, all compared (ratcheted); both sides stable
 across 2 passes. The routes drive the game from boot through the main menu, New Game,
 the multi-line opening cut-scene (`03-narrative`), a dialogue BRANCH (`04-dialogue-choice`,
 the tutorial choice), into the WALKABLE world + the in-game system menu
-(`05-ingame-menu`), and the main-menu Help submenu (`06-help-menu`). Conversation and full-screen-menu frames are static, so they
+(`05-ingame-menu`), the main-menu Help submenu (`06-help-menu`), and Settings
+(`07-settings`). Conversation and full-screen-menu frames are static, so they
 compare under wall-clock pacing; the port crosses time gates (the 500 ms conversation
 grace) via a VirtualClock advanced by each command's ms budget. The live world's
 per-frame animation (torch/idle) and the boot-divergent loop counter make in-world
@@ -67,6 +69,12 @@ frames with visible world content unstable on the free-running emulator, so thos
 not yet captured pixel-exact (they would need whole-route deterministic frame-stepping
 `fps` with aligned loop counters — a later increment); the static overlays reachable
 in-world (the system menu, and via it save/settings) are the current in-world frontier.
+
+The 2026-08-31 G-37 fix was reviewed across a fresh two-pass capture. Seven
+portrait-bearing labels improved with no regressions: `newgame-opening` and
+`narrative-ghost` 4369→3171, `narrative-buthomar` 5505→4307,
+`narrative-xardas` 3417→3257, and all three dialogue-choice labels by 160 pixels.
+The remaining nonzero agreement is the recorded system-font/layout difference.
 
 ## Finding (2026-08-27)
 

@@ -111,6 +111,16 @@ fn boot_to_main_menu(jar: &Path) -> Game {
             .resources
             .insert(format!("/{m}"), to_i8(&read_member(jar, m)));
     }
+    // The live player/NPC initialization binds composed-character slots 0..7
+    // to these resources.  Keep this end-to-end bootstrap genuinely complete:
+    // update_player_pose and weapon_anim_select must observe populated models,
+    // just as they do after the device resource loader runs.
+    for id in 100..=107 {
+        let member = format!("{id}.mdl");
+        g.shell
+            .resources
+            .insert(format!("/{member}"), to_i8(&read_member(jar, &member)));
+    }
     // The `d` map/level pack the load task reads — under the bare key `"d"`
     // (`getResourceAsStream("d")`, no leading slash, unlike the others).
     g.shell

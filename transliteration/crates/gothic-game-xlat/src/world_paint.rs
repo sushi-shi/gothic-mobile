@@ -12,15 +12,15 @@
 //! Implementation #1: strict transliteration (docs/TRANSLITERATION.md) — provably
 //! the same program as the recovered Java, NOT idiomatic Rust; do not refactor.
 //!
-//! ## What this increment (20) paints and what is a boundary
+//! ## Paint coverage
 //! - **Tile background (`c.p`/`c.E`/`c.c`):** ported. The visible tile grid is
 //!   drawn into a mutable `gothic-me` Image cache from the tile map (`a.b`), the
 //!   tile sprite base (`a.N`), and the sprite atlas (`f177a`/`f175b`), then blitted
 //!   to the screen toroidally with the camera offset. All eight DirectGraphics
 //!   tile orientations (`b3` 0–7: identity + the flip/rotate manipulations) are
 //!   painted through the shared [`blit_tile_oriented`] (the rotation half retires
-//!   the D38 boundary). The animated-tile page-column selector `a.f56b` is an unmodeled
-//!   season/variant global, treated as its init `0` (D36 dormant-global pattern).
+//!   the D38 boundary). The animated-tile page-column selector `a.f56b` remains its
+//!   retail default `0`; no retail bytecode writes the field after class init.
 //! - **Foreground SPRITE entities (`c.d` visible block + `c.a([IZ)`):** ported
 //!   (increment 20). `render_world` walks the `a.f59a` spatial grid, threads the
 //!   visible entities into two depth-sorted lists (the `c.b`/`c.d` z-sort), and
@@ -30,15 +30,14 @@
 //!   elevated-tile pass `render_tile` (`c.a(III)`). The per-entity animation stepper
 //!   `c.g` (`m99g`) advances a creature's frame. A creature's facing (`col7`)
 //!   selects a blit transform that is reference-gated inside the blit (R10/D23).
-//! - **MODEL-path entities (`c.d([I,Graphics)`):** boundary. The player (`0x10`)
+//! - **MODEL-path entities (`c.d([I,Graphics)`):** ported. The player (`0x10`)
 //!   and creatures/NPCs (`0x20`) render through the composed M3G/Mascot character
-//!   render, which is unmodeled — `render_entity` collapses that arm to a documented
-//!   no-op (D6/D28), a distinct boundary from the sprite path above.
+//!   renderer [`crate::model::render_model`].
 //! - **Player (`c.q`):** ported. On the `w[11] == 0` path the player is drawn at its
 //!   projected world position as sprite `134`, the identity form of the world blit.
-//! - **HUD (`c.a(Graphics)`) and the overlay chrome (`c.b(Graphics,I)`/`c.i`/`c.l`
-//!   /`c.u`):** collapsed no-ops (the D6/D28 subsystem-collapse pattern) — reached
-//!   on the live path but unmodeled; nothing ported reads their output.
+//! - **HUD (`c.a(Graphics)`) and overlay chrome (`c.b(Graphics,I)`/`c.i`/`c.l`
+//!   /`c.u`):** ported, including status bars, portraits, target/quickslot plates,
+//!   dialogue choices, and message boxes.
 
 use gothic_jvm::{ishr, java_div, java_rem};
 
@@ -47,10 +46,12 @@ use gothic_me::graphics::{Graphics, TOP_LEFT};
 use crate::canvas::{menu_header_height, set_scroll_region_bounds};
 use crate::game::{EntityRef, Game};
 use crate::sprite::{
-    draw_sprite_frame, draw_sprite_frame_t, draw_sprite_frame_world, load_sprite_frame_default,
+    draw_sprite_frame, draw_sprite_frame_sheared, draw_sprite_frame_t, draw_sprite_frame_world,
+    load_sprite_frame_default,
 };
 use crate::world::{
     entity_depth_key, entity_descriptor, entity_point, entity_project, entity_row, entity_row_mut,
+    iabs,
 };
 
 /// The high 16 bits of an `int` (`0xFFFF0000`) — the mask the world reuses for the
@@ -65,9 +66,8 @@ fn sm(g: &Game, i: i32, k: i32) -> i32 {
     g.canvas.sprite_meta[(i.wrapping_mul(11).wrapping_add(k)) as usize] as i32
 }
 
-/// `a.f56b` — the animated-tile page-column selector. An unmodeled
-/// season/environment global (`a.java` static, init `0`, set only by the unported
-/// environment setup); treated as its dormant init value (D36).
+/// `a.f56b` — the animated-tile page-column selector. Retail initializes it to
+/// zero and never writes it again, so the transliteration uses that constant value.
 const A_F56B: i32 = 0;
 
 /// `c.h:(Ljavax/microedition/lcdui/Graphics;)V` — `render_splash` (batch 9): the
@@ -99,8 +99,9 @@ fn render_splash(g: &mut Game, gfx: &mut Graphics) {
 /// the in-world arm (`game_state == 6`); batch 9 lands the loading arms: state 2
 /// paints the splash ([`render_splash`]), states 1/3 the boot slide/progress render
 /// (a missing slide on state 1 falls back to the splash; state 3 without one paints
-/// nothing past the black clear, as retail). Java's `synchronized (a.a)` world lock
-/// is a no-op under the single-threaded serial model (R9).
+/// nothing past the black clear, as retail). Java's
+/// `synchronized (load_task.load_lock)` monitor is a no-op under the single-threaded
+/// serial model (R9).
 pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {
         paint_pause_overlay(g, gfx); // if (y) { c.n(graphics); return; }
@@ -149,10 +150,10 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
                     g.canvas.screen_height / 2,
                     3,
                 );
-                gfx.set_color(pick(g, 3));
+                gfx.set_color(g.canvas.color_palette[3]);
                 i2 = g.canvas.screen_height.wrapping_sub(b2).wrapping_sub(20); // (l - b2) - 20 + 0
             } else {
-                gfx.set_color(pick(g, 5));
+                gfx.set_color(g.canvas.color_palette[5]);
                 i2 = ishr(g.canvas.screen_height, 1); // l >> 1
             }
             // try { drawString(e, i3 + f[1] dx, (i2 - b2) + f[1] dy, 17) } catch {}
@@ -183,7 +184,8 @@ pub fn render_frame(g: &mut Game, gfx: &mut Graphics) {
             );
         }
         6 => {
-            // synchronized (a.a) — the single-threaded serial model needs no lock.
+            // synchronized (load_task.load_lock) — the single-threaded serial model
+            // needs no monitor around its one Game owner.
             if g.canvas.player_state[11] != 0 {
                 render_world(g, gfx); // c.d(graphics)
             } else {
@@ -230,9 +232,8 @@ pub(crate) fn paint_pause_overlay(g: &mut Game, gfx: &mut Graphics) {
 /// `HG.l`) — the menu overlay [`crate::shell_paint::paint_menu`] (`HG.a`) on top, and
 /// (when not paused) the quick-menu / message-box overlays. So one call paints the
 /// main menu (state 5, a black frame under the menu) and the in-world HUD frame
-/// (state 6, the world under any overlay) uniformly. The overlay sub-paints
-/// (`c.u`/`c.l`) reach unported screens — recorded boundaries, unreached on the
-/// common walk/menu path.
+/// (state 6, the world under any overlay) uniformly. The conversation and
+/// message-box sub-paints (`c.u`/`c.l`) are composed here as in retail.
 pub fn paint(g: &mut Game, gfx: &mut Graphics) {
     render_frame(g, gfx); // c.f(graphics)
     if g.shell.hud_overlay_active {
@@ -417,11 +418,9 @@ fn substitute_spinner_placeholder(line: &str, marker: &str, value: i32) -> Strin
 /// gameplay map paints its foreground SPRITE entities (objects/items/markers/exit-class
 /// rows) and raised terrain on top of the tiles, through the true `paint` entry.
 ///
-/// The MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) render
-/// via `c.d([I,Graphics)` (the composed M3G/Mascot character), which is unmodeled;
-/// [`render_entity`] collapses that arm to a documented no-op (the D6/D28 pattern),
-/// so the model characters do not paint yet (a distinct recorded boundary from the
-/// sprite path this increment retires).
+/// MODEL-path entities — the player (`0x10`) and creatures/NPCs (`0x20`) — render
+/// through the composed M3G/Mascot implementation in
+/// [`crate::model::render_model`].
 ///
 /// The guard (jadx-exact): `((HG.f39l && HG.f40a > 17) || !HG.f39l) && !f221q &&
 /// HG.v == 0` — draw the world unless a fullscreen menu (`hud_overlay_active` with
@@ -749,9 +748,10 @@ fn paint_conversation_choices(g: &mut Game, gfx: &mut Graphics) {
 /// ([`paint_conversation_header`], `c.a(G,int,String)` with the name
 /// `localized_text(conversation_name_id)`), and the scroll indicators (sprites
 /// 160/136/149). The choice-list mode (`conversation_choice_mode`, `B`) paints the
-/// selectable choices (`c.s`) — a recorded boundary until the choice subsystem lands
-/// (a narration line never enters it). The decorative backdrop (`c.a(Graphics,ZZZI)`)
-/// is collapsed. Shape (R8): the `(n - s) >> 1` chevron y, the two `idiv` sprite gaps.
+/// selectable choices (`c.s`). The decorative backdrop is the fully ported shared
+/// [`paint_screen_chrome`] owner (`c.a(Graphics,ZZZI)`). Shape (R8): the `(n - s) >> 1`
+/// chevron y and the two `idiv` sprite gaps. The complete caller and choice painter
+/// are strict per-node crosswalks.
 fn paint_conversation(g: &mut Game, gfx: &mut Graphics) {
     let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
     gfx.set_clip(0, 0, ac, l);
@@ -1014,9 +1014,9 @@ pub fn render_entity(g: &mut Game, gfx: &mut Graphics, er: EntityRef, bl: bool) 
             );
         } else {
             // n5 == -1: the dev name-label path (setColor(0xFF0000); drawString(
-            // HG.a(desc[0]), n3 - q, n4 - c, 20)). Needs the localization table + the
-            // font glyphs; a recorded boundary — a real sprite-bearing entity (a valid
-            // descriptor[1]) never takes it.
+            // HG.a(desc[0]), n3 - q, n4 - c, 20)). This development-only fallback is
+            // unreachable for shipped sprite-bearing definitions; the reviewed
+            // localization/font diagnostic draw is intentionally omitted.
         }
     }
 
@@ -1028,8 +1028,365 @@ pub fn render_entity(g: &mut Game, gfx: &mut Graphics, er: EntityRef, bl: bool) 
         crate::model::render_model(g, gfx, er);
     }
 
-    // The blob/effect overlays (c.c/c.e/c.l for 0x800 / 0x4000 / 0x40000, only when
-    // !bl): collapsed no-ops (unmodeled; nothing ported reads them).
+    if (flags & 0x800) != 0 && !bl {
+        // Java passes the aliased entity row. The painter is read-only; cloning
+        // releases the immutable Game borrow before the mutable paint call.
+        let row = entity_row(g, er).clone();
+        paint_entity_blob(g, gfx, &row);
+    }
+    if (flags & 0x4000) != 0 && !bl {
+        let row = entity_row(g, er).clone();
+        paint_entity_effect(g, gfx, &row);
+    }
+    if (flags & 0x40000) != 0 && !bl {
+        let row = entity_row(g, er).clone();
+        paint_entity_overlay(g, gfx, &row);
+    }
+}
+
+/// `c.e:([ILjavax/microedition/lcdui/Graphics;)V` — paint the three directed
+/// flying-spell visuals. Retail's fall-through switch resolves definition names
+/// 452/458/448 to sprites 173/180/181; phase two then shears the sprite from the
+/// slot's current point toward its live target (or its stored endpoint).
+fn paint_entity_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let def = (row[6] & 0xFF) as i8 as i32;
+    let name = g.canvas.def_u[def as usize][0];
+    let slot = ((row[2] & MASK_HI) >> 16) as i16 as i32;
+    let (sprite, sprite_frame, height): (i32, i32, i32) = match name {
+        452 => (173, 0, 4096),
+        458 => (180, 0, 4096),
+        448 => (181, 0, 4096),
+        _ => return,
+    };
+    if ((row[6] >> 16) & 0xFF) as i8 != 2 {
+        return;
+    }
+    let target = match g.canvas.spell_targets[slot as usize] {
+        Some(er) => entity_point(entity_row(g, er)),
+        None => [row[9], row[10]],
+    };
+    let shear_x = target[0].wrapping_sub(row[4]);
+    let shear_y = target[1].wrapping_sub(row[5]);
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(g.canvas.camera_y)
+        .wrapping_sub(ishr(height.wrapping_mul(g.world.tile_w), 12));
+    if crate::sprite::load_sprite_frame(g, sprite, sprite_frame) {
+        draw_sprite_frame_sheared(g, gfx, x, y, sprite, sprite_frame, 0, shear_x, shear_y);
+    }
+}
+
+/// `c.l:([ILjavax/microedition/lcdui/Graphics;)V` — dispatch a live row from the
+/// eight-slot `table_o` effect arena to its kind-specific painter.
+fn paint_entity_overlay(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    match row[11] {
+        4 => paint_flash_effect(g, gfx, row),
+        6 => paint_burst_effect(g, gfx, row),
+        8 => paint_glow_effect(g, gfx, row),
+        9 => paint_heal_effect(g, gfx, row),
+        10 => paint_falling_effect(g, gfx, row),
+        11 => paint_rising_effect(g, gfx, row),
+        13 => paint_levelup_effect(g, gfx, row),
+        14 => paint_ring_effect(g, gfx, row),
+        _ => {}
+    }
+}
+
+/// `c.k:([ILjavax/microedition/lcdui/Graphics;)V` — kind 14: sprite 184 at the
+/// followed entity's projected height, rotated in four two-tick phases.
+fn paint_ring_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    let transform = match ishr(g.canvas.frame_counter, 1) & 3 {
+        0 => 0,
+        1 => 5,
+        2 => 3,
+        _ => 6,
+    };
+    if load_sprite_frame_default(g, 184) {
+        draw_sprite_frame_t(g, gfx, x, y, 184, 0, 0, transform);
+    }
+}
+
+/// `c.j:([ILjavax/microedition/lcdui/Graphics;)V` — kind 4: the 15-tick
+/// sprite-182 flash, with the current age as its frame.
+fn paint_flash_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    let frame = 15i32.wrapping_sub(row[10]);
+    if !load_sprite_frame_default(g, 182) || frame >= sm(g, 182, 2) {
+        return;
+    }
+    draw_sprite_frame_t(g, gfx, x, y, 182, 0, frame, 0);
+}
+
+/// `c.g:([ILjavax/microedition/lcdui/Graphics;)V` — kind 6: the 24-tick
+/// sprite-174 burst, with the current age as its frame.
+fn paint_burst_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    let frame = 24i32.wrapping_sub(row[10]);
+    if !load_sprite_frame_default(g, 174) || frame >= sm(g, 174, 2) {
+        return;
+    }
+    draw_sprite_frame_t(g, gfx, x, y, 174, 0, frame, 0);
+}
+
+/// `c.b:([ILjavax/microedition/lcdui/Graphics;)V` — kind 8: the 16-tick
+/// sprite-183 glow, with the current age as its frame.
+fn paint_glow_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    let frame = 16i32.wrapping_sub(row[10]);
+    if !load_sprite_frame_default(g, 183) || frame >= sm(g, 183, 2) {
+        return;
+    }
+    draw_sprite_frame_t(g, gfx, x, y, 183, 0, frame, 0);
+}
+
+/// `c.h:([ILjavax/microedition/lcdui/Graphics;)V` — kind 9: ten teal-to-salmon
+/// one-by-eight particle streaks rising around the followed entity.
+fn paint_heal_effect(g: &Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    let slot = ((row[2] & MASK_HI) >> 16) as i16 as i32;
+    let particles = &g.canvas.effect_particles[slot as usize];
+    let mut i = 0i32;
+    while i < 60 {
+        let z = particles[(i + 2) as usize] as i32;
+        let weight = 8192i32.wrapping_sub(z).wrapping_mul(row[10]);
+        let color = java_div(
+            210i32
+                .wrapping_mul(weight)
+                .wrapping_add(113i32.wrapping_mul(196608i32.wrapping_sub(weight))),
+            196608,
+        )
+        .unwrap()
+        .wrapping_shl(16)
+            | java_div(
+                255i32
+                    .wrapping_mul(weight)
+                    .wrapping_add(141i32.wrapping_mul(196608i32.wrapping_sub(weight))),
+                196608,
+            )
+            .unwrap()
+            .wrapping_shl(8)
+            | java_div(
+                253i32
+                    .wrapping_mul(weight)
+                    .wrapping_add(140i32.wrapping_mul(196608i32.wrapping_sub(weight))),
+                196608,
+            )
+            .unwrap();
+        gfx.set_color(color);
+        gfx.fill_rect(
+            x.wrapping_add(ishr(
+                (particles[i as usize] as i32).wrapping_mul(g.world.tile_w),
+                12,
+            )),
+            y.wrapping_add(ishr(
+                (particles[(i + 1) as usize] as i32).wrapping_mul(g.world.tile_w),
+                12,
+            ))
+            .wrapping_sub(ishr(z.wrapping_mul(g.world.tile_w), 12)),
+            1,
+            8,
+        );
+        i = i.wrapping_add(6);
+    }
+}
+
+/// `c.a:([ILjavax/microedition/lcdui/Graphics;)V` — kind 10: sprite 173 at the
+/// falling point, sheared along the next `-2048` height step.
+fn paint_falling_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let scaled_z = ishr(row[6].wrapping_mul(g.world.tile_w), 12);
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_add(ishr(scaled_z, 1))
+        .wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(scaled_z)
+        .wrapping_sub(g.canvas.camera_y);
+    if row[6] < 0 {
+        return;
+    }
+    let step = ishr((-2048i32).wrapping_mul(g.world.tile_w), 12);
+    let next_x = x.wrapping_add(ishr(step, 1));
+    let next_y = y.wrapping_sub(step);
+    if load_sprite_frame_default(g, 173) {
+        draw_sprite_frame_sheared(
+            g,
+            gfx,
+            x,
+            y,
+            173,
+            0,
+            0,
+            next_x.wrapping_sub(x),
+            next_y.wrapping_sub(y),
+        );
+    }
+}
+
+/// `c.f:([ILjavax/microedition/lcdui/Graphics;)V` — kind 11: sprite 178 at the
+/// rising point plus its horizontal wobble.
+fn paint_rising_effect(g: &mut Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_add(ishr(row[7].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    if load_sprite_frame_default(g, 178) {
+        draw_sprite_frame(g, gfx, x, y, 178, 0);
+    }
+}
+
+/// `c.i:([ILjavax/microedition/lcdui/Graphics;)V` — kind 13: ten yellow-to-gray
+/// one-by-eight particle streaks rising around the followed entity.
+fn paint_levelup_effect(g: &Game, gfx: &mut Graphics, row: &[i32]) {
+    let x = ishr(row[4].wrapping_mul(g.world.tile_w), 12).wrapping_sub(g.canvas.camera_x);
+    let y = ishr(row[5].wrapping_mul(g.world.tile_w), 12)
+        .wrapping_sub(ishr(row[6].wrapping_mul(g.world.tile_w), 12))
+        .wrapping_sub(g.canvas.camera_y);
+    let slot = ((row[2] & MASK_HI) >> 16) as i16 as i32;
+    let particles = &g.canvas.effect_particles[slot as usize];
+    let mut i = 0i32;
+    while i < 60 {
+        let z = particles[(i + 2) as usize] as i32;
+        let weight = 12288i32.wrapping_sub(z).wrapping_mul(row[10]);
+        let color = java_div(
+            255i32
+                .wrapping_mul(weight)
+                .wrapping_add(128i32.wrapping_mul(245760i32.wrapping_sub(weight))),
+            245760,
+        )
+        .unwrap()
+        .wrapping_shl(16)
+            | java_div(
+                255i32
+                    .wrapping_mul(weight)
+                    .wrapping_add(128i32.wrapping_mul(245760i32.wrapping_sub(weight))),
+                245760,
+            )
+            .unwrap()
+            .wrapping_shl(8)
+            | java_div(
+                0i32.wrapping_mul(weight)
+                    .wrapping_add(0i32.wrapping_mul(245760i32.wrapping_sub(weight))),
+                245760,
+            )
+            .unwrap();
+        gfx.set_color(color);
+        gfx.fill_rect(
+            x.wrapping_add(ishr(
+                (particles[i as usize] as i32).wrapping_mul(g.world.tile_w),
+                12,
+            )),
+            y.wrapping_add(ishr(
+                (particles[(i + 1) as usize] as i32).wrapping_mul(g.world.tile_w),
+                12,
+            ))
+            .wrapping_sub(ishr(z.wrapping_mul(g.world.tile_w), 12)),
+            1,
+            8,
+        );
+        i = i.wrapping_add(6);
+    }
+}
+
+/// `c.c:([ILjavax/microedition/lcdui/Graphics;)V` — dispatch the 0x800 entity
+/// overlay from the low short of column 14. Style 0 is the tapered four-colour
+/// line; style 1 is the two-colour doubled line. Other values paint nothing.
+fn paint_entity_blob(g: &Game, gfx: &mut Graphics, row: &[i32]) {
+    match (row[14] & 0xFFFF) as i16 {
+        0 => paint_entity_tapered_line(g, gfx, row[4], row[5], row[6], row[7], row[8]),
+        1 => paint_entity_double_line(g, gfx, row[4], row[5], row[6], row[7], row[8]),
+        _ => {}
+    }
+}
+
+/// `c.a:(IIIIILjavax/microedition/lcdui/Graphics;)V` — project two fixed-point
+/// endpoints, draw their base and independently elevated top, then add the
+/// palette-2/3 tapered segments at the ends.
+fn paint_entity_tapered_line(
+    g: &Game,
+    gfx: &mut Graphics,
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    packed_height: i32,
+) {
+    let tw = g.world.tile_w;
+    let sx0 = ishr(x0.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_x);
+    let mut sy0 = ishr(y0.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_y);
+    let sx1 = ishr(x1.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_x);
+    let mut sy1 = ishr(y1.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_y);
+    gfx.set_color(g.canvas.color_palette[1]);
+    gfx.draw_line(sx0, sy0, sx1, sy1);
+    let h0 = (packed_height & 0xFFFF) as i16 as i32;
+    let h1 = ((packed_height & MASK_HI) >> 16) as i16 as i32;
+    sy0 = sy0.wrapping_sub(ishr(h0.wrapping_mul(tw), 12));
+    sy1 = sy1.wrapping_sub(ishr(h1.wrapping_mul(tw), 12));
+    gfx.set_color(g.canvas.color_palette[0]);
+    gfx.draw_line(sx0, sy0, sx1, sy1);
+    let x26 = java_div(sx0.wrapping_mul(26).wrapping_add(sx1.wrapping_mul(6)), 32).unwrap();
+    let y26 = java_div(sy0.wrapping_mul(26).wrapping_add(sy1.wrapping_mul(6)), 32).unwrap();
+    let x28 = java_div(sx0.wrapping_mul(28).wrapping_add(sx1.wrapping_mul(4)), 32).unwrap();
+    let y28 = java_div(sy0.wrapping_mul(28).wrapping_add(sy1.wrapping_mul(4)), 32).unwrap();
+    let x30 = java_div(sx0.wrapping_mul(30).wrapping_add(sx1.wrapping_mul(2)), 32).unwrap();
+    let y30 = java_div(sy0.wrapping_mul(30).wrapping_add(sy1.wrapping_mul(2)), 32).unwrap();
+    gfx.set_color(g.canvas.color_palette[2]);
+    gfx.draw_line(
+        java_div(sx0.wrapping_mul(2).wrapping_add(sx1.wrapping_mul(30)), 32).unwrap(),
+        java_div(sy0.wrapping_mul(2).wrapping_add(sy1.wrapping_mul(30)), 32).unwrap(),
+        sx1,
+        sy1,
+    );
+    gfx.set_color(g.canvas.color_palette[3]);
+    gfx.draw_line(x26, y26, x28, y28);
+    gfx.draw_line(x30, y30, sx0, sy0);
+}
+
+/// `c.b:(IIIIILjavax/microedition/lcdui/Graphics;)V` — project the same two
+/// endpoint heights and thicken the top line by one pixel on its minor axis.
+fn paint_entity_double_line(
+    g: &Game,
+    gfx: &mut Graphics,
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    packed_height: i32,
+) {
+    let tw = g.world.tile_w;
+    let sx0 = ishr(x0.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_x);
+    let mut sy0 = ishr(y0.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_y);
+    let sx1 = ishr(x1.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_x);
+    let mut sy1 = ishr(y1.wrapping_mul(tw), 12).wrapping_sub(g.canvas.camera_y);
+    gfx.set_color(g.canvas.color_palette[8]);
+    gfx.draw_line(sx0, sy0, sx1, sy1);
+    let h0 = (packed_height & 0xFFFF) as i16 as i32;
+    let h1 = ((packed_height & MASK_HI) >> 16) as i16 as i32;
+    sy0 = sy0.wrapping_sub(ishr(h0.wrapping_mul(tw), 12));
+    sy1 = sy1.wrapping_sub(ishr(h1.wrapping_mul(tw), 12));
+    gfx.set_color(g.canvas.color_palette[7]);
+    gfx.draw_line(sx0, sy0, sx1, sy1);
+    if iabs(sx0.wrapping_sub(sx1)) > iabs(iabs(sy0.wrapping_sub(sy1))) {
+        gfx.draw_line(sx0, sy0.wrapping_add(1), sx1, sy1.wrapping_add(1));
+    } else {
+        gfx.draw_line(sx0.wrapping_add(1), sy0, sx1.wrapping_add(1), sy1);
+    }
 }
 
 /// The `by2`/`b3` orientation blit shared by the two tile painters — the switch
@@ -1227,9 +1584,8 @@ pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32)
     // nothing where retail crashes). An out-of-range `s` / a short row is the
     // faithful AIOOBE panic; a NULL slot returns. RECORDED COMPENSATION: a
     // still-absent row (`a[s]` null) also returns — retail never reaches that
-    // state here because the map loader's mark+load pass creates the row, and
-    // that marking still lives in unported loader arms; retail's own reaction
-    // would be the NPE crash.
+    // state here because the ported map loader's mark+load pass creates the row;
+    // retail's own reaction to such an impossible state would be the NPE crash.
     let page = match g.canvas.sprite_frames[s as usize].as_ref() {
         Some(row) => match row[n4 as usize].as_ref() {
             Some(img) => img,
@@ -1303,15 +1659,15 @@ fn anim_advance(g: &mut Game, er: EntityRef) {
 /// HG.v == 0`. True when the world (not a fullscreen menu/overlay) should paint.
 fn world_render_guard(g: &Game) -> bool {
     ((g.shell.hud_overlay_active && g.shell.current_menu_id > 17) || !g.shell.hud_overlay_active)
-        && !g.canvas.lockpick_open
+        && !g.canvas.in_conversation
         && g.shell.menu_flags == 0
 }
 
 /// `c.q:(Ljavax/microedition/lcdui/Graphics;)V` — `render_overworld`, the
 /// in-world render taken when `w[11] == 0`. Draw the tile background (`c.p`),
 /// project the player's reference point and draw it as sprite `134` (`c.b`), then
-/// the HUD. The HUD (`c.a(Graphics)`) and its overlay chrome are collapsed no-ops
-/// (unmodeled; the D6/D28 pattern), so nothing after the player is painted.
+/// the info plate. With the shell/menu overlay down, the quickslot modal additionally
+/// paints its status frame + eight-slot bar, and a message box paints last.
 /// Numeric shape `[imul, ishr, imul, ishr]` (the player-point projection).
 pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
     blit_tile_buffer(g, gfx); // c.p(graphics)
@@ -1326,8 +1682,15 @@ pub fn render_overworld(g: &mut Game, gfx: &mut Graphics) {
         draw_sprite_frame_world(g, gfx, n, n2, 134, 0, 0, 0);
     }
     paint_info_plate(g, gfx); // c.a(graphics)
-                              // if (!HG.l) { if (h || r) { c.b(graphics,0); c.i(graphics); } if (t) c.l(graphics); }
-                              // — the in-world HUD overlays; collapsed with c.a above.
+    if !g.shell.hud_overlay_active {
+        if g.canvas.quickslot_use_open || g.canvas.quickslot_assign_open {
+            paint_status_bars(g, gfx, 0); // c.b(graphics, 0)
+            paint_quickslot_bar(g, gfx); // c.i(graphics)
+        }
+        if g.canvas.in_message_box {
+            paint_message_box(g, gfx); // c.l(graphics)
+        }
+    }
     gfx.set_clip(0, 0, g.canvas.screen_width, g.canvas.screen_height);
 }
 
@@ -1466,19 +1829,59 @@ fn hud_target_marker(g: &mut Game, gfx: &mut Graphics) {
     draw_sprite_frame_world(g, gfx, n2, n3.wrapping_sub(n), 137, 0, v, 0);
 }
 
-/// `c.e:(Ljavax/microedition/lcdui/Graphics;)V` — the combat-target RETICLE: the four
-/// sprite-151 corner brackets (Nokia orientations) around the locked target
-/// `combat_target` (`ae`). Early-returns when nothing is locked (`ae == -1`, the
-/// common frame); the drawn body needs the target bbox (`m96a`, still unmodeled) —
-/// recorded as a boundary, reached only with a live lock.
-fn hud_target_reticle(g: &mut Game, _gfx: &mut Graphics) {
-    // The four sprite-151 corner brackets around the locked target are an unmodeled
-    // VISUAL overlay whose body needs the target bbox (`m96a`). Locking a target
-    // (`combat_target != -1`) is a NORMAL gameplay state, so this is SKIPPED, not
-    // panicked: drawing no reticle is observably safe — a later increment lands the
-    // bbox (the mirror corner flips the brackets need are now ported in
-    // `draw_sprite`; any rotation orientation stays gated).
-    let _ = g.canvas.combat_target;
+/// `c.e:(Ljavax/microedition/lcdui/Graphics;)V` — the combat-target RETICLE: four
+/// sprite-151 corner brackets around the locked target's Mascot-frame bounds.
+fn hud_target_reticle(g: &mut Game, gfx: &mut Graphics) {
+    if g.canvas.combat_target == -1 {
+        return;
+    }
+    let row = entity_row(g, g.world.entities[g.canvas.combat_target as usize]).clone();
+    let tile_w = g.world.tile_w;
+    let x = ishr(row[4].wrapping_mul(tile_w), 12);
+    let y = ishr(row[5].wrapping_mul(tile_w), 12);
+    let frame = if g.canvas.has_combat_target { 1 } else { 0 };
+    let bounds = crate::model::mascot_frame_anchor(g, &row, true)
+        .expect("combat reticle target resolves a Mascot frame (retail NPEs on null)");
+    draw_sprite_frame_world(
+        g,
+        gfx,
+        x.wrapping_add(bounds[0] as i32),
+        y.wrapping_add(bounds[1] as i32),
+        151,
+        0,
+        frame,
+        0,
+    );
+    draw_sprite_frame_world(
+        g,
+        gfx,
+        x.wrapping_add(bounds[2] as i32),
+        y.wrapping_add(bounds[1] as i32),
+        151,
+        0,
+        frame,
+        2,
+    );
+    draw_sprite_frame_world(
+        g,
+        gfx,
+        x.wrapping_add(bounds[2] as i32),
+        y.wrapping_add(bounds[3] as i32),
+        151,
+        0,
+        frame,
+        3,
+    );
+    draw_sprite_frame_world(
+        g,
+        gfx,
+        x.wrapping_add(bounds[0] as i32),
+        y.wrapping_add(bounds[3] as i32),
+        151,
+        0,
+        frame,
+        1,
+    );
 }
 
 /// `c.c:(Ljavax/microedition/lcdui/Graphics;)V` — the GAMEPLAY HUD chrome: the
@@ -1736,28 +2139,83 @@ pub(crate) fn paint_quickslot_caption(g: &mut Game, gfx: &mut Graphics) {
 }
 
 /// `c.j:(Ljavax/microedition/lcdui/Graphics;)V` — the interaction PROMPT box (the
-/// "press to use" tooltip `f150i` in a bevelled panel). Early-returns when no probe is
-/// active (`f148b < 0` or the tooltip is empty). Reads the SAME probe key
-/// [`pick_object_kind`](Game) (`c.b`, jadx `f148b`) the marker `c.o` gates on — the
-/// ONE owner (R4), not the former `interact_substate` mirror.
-///
-/// The drawn body (the bevel `fillRect`/`drawLine` chrome + the atlas tooltip text
-/// `c.a(f150i, 6, 1, graphics)`, D25) is a SEPARATE unported reader. With the probe
-/// key consolidated the gate is now reachable (a probed object with a tooltip), so
-/// this is a documented SKIP rather than a panic — the prompt box is pure decoration;
-/// drawing nothing is observably safe (the marker's prior philosophy / the reticle /
-/// D47/D50 pattern). A later increment ports the D25 tooltip text + bevel.
-fn hud_interaction_prompt(g: &mut Game, _gfx: &mut Graphics) {
-    if g.canvas.pick_object_kind >= 0
-        && g.canvas
-            .tooltip_text
-            .as_deref()
-            .is_some_and(|s| !s.is_empty())
-    {
-        // Documented no-op: the bevel box + D25 tooltip text are unported (a later
-        // increment). Reading the key here keeps c.o and c.j on the ONE owner.
-        let _ = g.canvas.pick_object_kind;
+/// `f150i` tooltip in a palette-5/6/7/8 bevelled panel above the bottom chrome).
+fn hud_interaction_prompt(g: &mut Game, gfx: &mut Graphics) {
+    if g.canvas.pick_object_kind < 0 {
+        return;
     }
+    let tooltip = g
+        .canvas
+        .tooltip_text
+        .clone()
+        .expect("an active interaction probe has a tooltip String (retail NPEs on null)");
+    if tooltip.is_empty() {
+        return;
+    }
+    let (ac, l) = (g.canvas.screen_width, g.canvas.screen_height);
+    gfx.set_clip(0, 0, ac, l);
+    let n = (g.canvas.sprite_meta[1518] as i32)
+        .wrapping_add(g.canvas.sprite_meta[1386] as i32)
+        .wrapping_add(5);
+    let n2 = (((ishr(g.canvas.font_metrics[1], 16) & 0xFF) as i8) as i32)
+        .wrapping_add(4)
+        .wrapping_add(5)
+        .wrapping_sub(1);
+    let mut n3 = l.wrapping_sub(
+        (g.canvas.sprite_meta[1387] as i32)
+            .wrapping_add(g.canvas.sprite_meta[1607] as i32)
+            .wrapping_sub(7),
+    );
+    let n4 = ac.wrapping_sub(2i32.wrapping_mul(n)).wrapping_sub(1);
+    let n5 = l.wrapping_sub(n2.wrapping_add(5));
+    if n3 > n5 {
+        n3 = n5;
+    }
+    gfx.set_color(g.canvas.color_palette[8]);
+    gfx.fill_rect(n, n3, n4, n2);
+    gfx.set_color(g.canvas.color_palette[5]);
+    gfx.draw_line(n, n3, n.wrapping_add(n4), n3);
+    gfx.draw_line(n, n3, n, n3.wrapping_add(n2));
+    gfx.set_color(g.canvas.color_palette[6]);
+    gfx.draw_line(
+        n.wrapping_add(1),
+        n3.wrapping_add(1),
+        n.wrapping_add(n4),
+        n3.wrapping_add(1),
+    );
+    gfx.draw_line(
+        n.wrapping_add(1),
+        n3.wrapping_add(1),
+        n.wrapping_add(1),
+        n3.wrapping_add(n2).wrapping_sub(1),
+    );
+    gfx.draw_line(
+        n.wrapping_add(n4).wrapping_add(1),
+        n3,
+        n.wrapping_add(n4).wrapping_add(1),
+        n3.wrapping_add(n2).wrapping_add(1),
+    );
+    gfx.draw_line(
+        n,
+        n3.wrapping_add(n2).wrapping_add(1),
+        n.wrapping_add(n4).wrapping_add(1),
+        n3.wrapping_add(n2).wrapping_add(1),
+    );
+    gfx.set_color(g.canvas.color_palette[7]);
+    gfx.draw_line(
+        n.wrapping_add(1),
+        n3.wrapping_add(n2),
+        n.wrapping_add(n4),
+        n3.wrapping_add(n2),
+    );
+    gfx.draw_line(
+        n.wrapping_add(n4),
+        n3.wrapping_add(1),
+        n.wrapping_add(n4),
+        n3.wrapping_add(n2),
+    );
+    gfx.set_color(g.canvas.color_palette[5]);
+    crate::text::draw_text_line(g, gfx, &tooltip, 6, 1);
 }
 
 /// `c.k:(Ljavax/microedition/lcdui/Graphics;)V` — `paint_target_plate` (batch 6;
@@ -1796,10 +2254,8 @@ fn paint_target_plate(g: &mut Game, gfx: &mut Graphics) {
 /// ([`paint_health_bar`], `c.m`); the right panel draws its frame then the MANA bar
 /// ([`paint_mana_bar`], `c.a(graphics,0)`). The mirrored panel sprites (transform
 /// 2) now paint the ported Nokia horizontal-mirror blit (`draw_sprite`, D23/D38).
-/// The right-panel WEAPON-ICON selector (`switch(l(a()))`
-/// over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment/weapon-def tables (D29) —
-/// collapsed, so the icon is skipped while the mana bar still paints. Numeric shape is
-/// carried by the two bar methods; this frame is control flow + sprite blits.
+/// The right-panel weapon icon is selected from the equipped weapon class/ammunition,
+/// then overridden by an equipped spell's def-u kind.
 pub(crate) fn paint_status_bars(g: &mut Game, gfx: &mut Graphics, i2: i32) {
     let z2 = i2 == 0 || i2 == 1;
     let z3 = i2 == 0 || i2 == 2;
@@ -1807,33 +2263,54 @@ pub(crate) fn paint_status_bars(g: &mut Game, gfx: &mut Graphics, i2: i32) {
     let l = g.canvas.screen_height;
     let ac = g.canvas.screen_width;
     if z2 {
-        // a(0, l, 146, 0, g); a(0, l - f175b[1607], 138, 0, g); a(f175b[1518], .., 126, 0, g);
-        if load_sprite_frame_default(g, 146) {
-            draw_sprite_frame(g, gfx, 0, l, 146, 0);
-        }
+        draw_sprite_frame(g, gfx, 0, l, 146, 0);
         let i5 = l.wrapping_sub(sprite_meta_at(g, 1607));
-        if load_sprite_frame_default(g, 138) {
-            draw_sprite_frame(g, gfx, 0, i5, 138, 0);
-        }
+        draw_sprite_frame(g, gfx, 0, i5, 138, 0);
         let px = sprite_meta_at(g, 1518); // 0 + f175b[1518]
-        if load_sprite_frame_default(g, 126) {
-            draw_sprite_frame(g, gfx, px, i5, 126, 0);
-        }
+        draw_sprite_frame(g, gfx, px, i5, 126, 0);
         paint_health_bar(g, gfx); // c.m(graphics)
     }
     // a(aC, l, 146, 0, 0, 2, graphics); — the mirrored cap (transform 2 ⇒ ported horizontal flip).
-    if load_sprite_frame_default(g, 146) {
-        draw_sprite_frame_t(g, gfx, ac, l, 146, 0, 0, 2);
-    }
+    draw_sprite_frame_t(g, gfx, ac, l, 146, 0, 0, 2);
     if z3 {
         let i7 = l.wrapping_sub(sprite_meta_at(g, 1607));
         // a(aC, i7, 138, 0, 0, 2, graphics); — mirrored (transform 2 ⇒ ported horizontal flip).
-        if load_sprite_frame_default(g, 138) {
-            draw_sprite_frame_t(g, gfx, ac, i7, 138, 0, 0, 2);
+        draw_sprite_frame_t(g, gfx, ac, i7, 138, 0, 0, 2);
+        let i8 = ac.wrapping_sub(sprite_meta_at(g, 1518));
+        let weapon = crate::npc::equipped_weapon(g);
+        let weapon_class = crate::npc::weapon_class(g, weapon.as_deref());
+        let mut icon = match weapon_class {
+            0 | 1 => 140,
+            2 => {
+                let ammo = (g.canvas.player_state[53] & 0xFFFF) as i16 as i32;
+                if ammo == 0 {
+                    143
+                } else if ammo <= 10 {
+                    142
+                } else {
+                    141
+                }
+            }
+            3 => {
+                let ammo =
+                    ishr(g.canvas.player_state[53] & (0xFFFF0000u32 as i32), 16) as i16 as i32;
+                if ammo == 0 {
+                    143
+                } else if ammo <= 10 {
+                    142
+                } else {
+                    141
+                }
+            }
+            _ => 139,
+        };
+        if g.canvas.player_state[45] != -1 {
+            let spell_slot = g.canvas.player_state[45] as usize;
+            let descriptor = entity_descriptor(g, &g.canvas.inventory[4][spell_slot])
+                .expect("an equipped spell slot resolves a descriptor");
+            icon = if descriptor[8] == 0 { 145 } else { 144 };
         }
-        // switch (l(a())) { ... } the weapon-icon selector + a(i8, i7, i3, 0, graphics)
-        // over the unmodeled equipment tables (w[53]/w[45]/f111a, D29) — COLLAPSED: the
-        // weapon-slot icon is skipped this increment; the mana bar below still paints.
+        draw_sprite_frame(g, gfx, i8, i7, icon, 0);
         paint_mana_bar(g, gfx, 0); // a(graphics, 0)
     }
 }
@@ -1954,9 +2431,13 @@ pub fn blit_tile_buffer(g: &mut Game, gfx: &mut Graphics) {
         th.wrapping_add(java_rem(cam_y, th).unwrap())
     };
 
-    let (cache_w, cache_h) = match g.canvas.tile_buffer.as_ref() {
-        Some(img) => (img.width(), img.height()),
-        None => return, // f132a null (unallocated) — nothing to blit.
+    let (cache_w, cache_h) = {
+        let img = g
+            .canvas
+            .tile_buffer
+            .as_ref()
+            .expect("retail blit_tile_buffer dereferences an allocated tile buffer");
+        (img.width(), img.height())
     };
     let base_x = i2.wrapping_sub(i4);
     let base_y = i3.wrapping_sub(i5);
@@ -1996,10 +2477,11 @@ pub fn blit_tile_buffer(g: &mut Game, gfx: &mut Graphics) {
 /// `(x, y)`, `directGraphics.drawImage(f132a, x, y, TOP|LEFT, 0)`, restore the
 /// clip. Manipulation `0` = identity (no flip/rotate), so a plain `draw_image`.
 fn blit_cache(g: &Game, gfx: &mut Graphics, x: i32, y: i32, cache_w: i32, cache_h: i32) {
-    let cache = match g.canvas.tile_buffer.as_ref() {
-        Some(img) => img,
-        None => return,
-    };
+    let cache = g
+        .canvas
+        .tile_buffer
+        .as_ref()
+        .expect("blit_cache is called only after blit_tile_buffer resolves the cache");
     let (cx, cy, cw, ch) = (
         gfx.clip_x(),
         gfx.clip_y(),
@@ -2227,12 +2709,13 @@ fn paint_tile_cell(
 ///
 /// The `bl2` sub-chrome draws the panel TITLE ([`paint_scroll_tab_header`],
 /// `c.a(HG.f26d=info_title, 2, 2, graphics)` — ported, retires the D50 title boundary
-/// in increment 39-B). **Still-collapsed decorative sub-chrome (D50, the D47 pattern —
-/// fully-visible but reached only through deep unmodeled state; nothing ported reads
-/// their pixels):** the portrait `c.m(graphics)` (n == 126) and the character-screen
-/// item-slot indicator (`if n==126 && … (HG.a==19||20)` → the `7×34` slot rect + the
-/// mana bar `c.a(graphics,30)` — it needs the four sprite-load guards + `sprite_regions`,
-/// an inventory-screen sub-view). The FRAME + gold + scroll region paint.
+/// in increment 39-B). For the character header (`n == 126`), `c.m(graphics)` is the
+/// already-ported [`paint_health_bar`], not a distinct portrait painter: the overload
+/// identity is fixed by the original descriptor and call body. **The formerly collapsed
+/// decorative sub-chrome (D50) is retired too:** the character-screen item-slot
+/// indicator (`if n==126 && … (HG.a==19||20)`) draws the `7×34` slot rect and invokes
+/// the already-ported mana bar `c.a(graphics,30)`. The FRAME + gold + title + scroll
+/// region + character bars all paint through this one owner.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_screen_chrome(
     g: &mut Game,
@@ -2260,7 +2743,7 @@ pub fn paint_screen_chrome(
     n6 = b(g, 1518); // 0 + b[1518]
     draw_sprite_frame(g, gfx, n6, n7, n, 0); // header sprite `n`
     if n == 126 {
-        paint_character_portrait(g, gfx); // c.m(graphics) — collapsed (D50)
+        paint_health_bar(g, gfx); // c.m(graphics)
     }
     gfx.set_color(pal(g, 8)); // F[8]
     n6 = n6.wrapping_add(b(g, 1386)); // n6 += b[1386]
@@ -2396,18 +2879,23 @@ pub fn paint_screen_chrome(
         && !g.canvas.in_conversation
         && (g.shell.current_menu_id == 19 || g.shell.current_menu_id == 20)
     {
-        // The character-screen item-slot indicator (slot rect + the mana bar
-        // c.a(graphics,30)) — collapsed (D50): reached only inside the inventory
-        // sub-view, needs the four sprite-load guards + sprite_regions.
-        paint_character_item_slot(g, gfx);
+        gfx.set_clip(0, 0, ac, l);
+        gfx.set_color(pal(g, 5));
+        gfx.draw_rect(
+            ac.wrapping_sub(region_width(g, 138))
+                .wrapping_sub(region_width(g, 126))
+                .wrapping_add(2)
+                .wrapping_add(30)
+                .wrapping_sub(2),
+            l.wrapping_sub(region_height(g, 146))
+                .wrapping_sub(region_height(g, 139))
+                .wrapping_add(2)
+                .wrapping_sub(1),
+            7,
+            34,
+        );
+        paint_mana_bar(g, gfx, 30); // c.a(graphics, 30)
     }
-}
-
-/// `c.m:(Graphics)V` — the character-screen PORTRAIT. Collapsed to a documented no-op
-/// (D50): the composed-character portrait render is unmodeled HUD chrome whose pixels
-/// nothing ported reads (the D47 pattern). The frame + gold + content well still paint.
-fn paint_character_portrait(_g: &mut Game, _gfx: &mut Graphics) {
-    // boundary (collapsed): the portrait render, a later increment.
 }
 
 /// `c.a:(Ljava/lang/String;IILGraphics)V` — the collapsed-header TITLE render, the
@@ -2427,14 +2915,6 @@ fn paint_scroll_tab_header(g: &mut Game, gfx: &mut Graphics) {
     crate::text::draw_text_line(g, gfx, &title, 2, 2);
 }
 
-/// The character-screen item-slot indicator (the `7×34` slot rect + the mana bar
-/// `c.a:(Graphics,I)V`). Collapsed to a documented no-op (D50): it is reached only inside
-/// the inventory sub-view (`current_menu_id` 19/20) and needs the four sprite-load guards
-/// (`load_sprite_frame_default(138/126/146/139)`) + `sprite_regions` geometry.
-fn paint_character_item_slot(_g: &mut Game, _gfx: &mut Graphics) {
-    // boundary (collapsed): the item-slot indicator, a later increment.
-}
-
 #[cfg(test)]
 mod tests {
     //! Hermetic proofs (R3) for the increment-20 render port: the z-sort orders
@@ -2446,7 +2926,7 @@ mod tests {
 
     use super::*;
     use crate::class_init_all;
-    use crate::game::EntitySource;
+    use crate::game::{EntitySource, Model};
     use gothic_me::Image;
 
     const GREEN: u32 = 0xFF00_FF00;
@@ -2484,6 +2964,18 @@ mod tests {
         g.canvas.sprite_regions[sprite as usize] =
             Some(vec![sprite as i16, 0, 0, w as i16, h as i16, 0, 0]);
         g
+    }
+
+    fn install_solid_sprite(g: &mut Game, sprite: usize, frames: usize, w: i32, h: i32) {
+        g.canvas.sprite_meta[sprite * 11 + 2] = frames as i16;
+        g.canvas.sprite_meta[sprite * 11 + 5] = 1;
+        g.canvas.sprite_meta[sprite * 11 + 6] = 1;
+        g.canvas.sprite_frames[sprite] = Some(vec![Some(green_sprite(w, h))]);
+        let mut regions = Vec::with_capacity(frames * 7);
+        for _ in 0..frames {
+            regions.extend_from_slice(&[sprite as i16, 0, 0, w as i16, h as i16, 0, 0]);
+        }
+        g.canvas.sprite_regions[sprite] = Some(regions);
     }
 
     fn count(img: &Image, c: u32) -> usize {
@@ -2623,6 +3115,220 @@ mod tests {
         assert!(
             flip_painted <= 16 * 16,
             "the flipped entity painted {flip_painted} pixels — more than its 16×16 frame"
+        );
+    }
+
+    #[test]
+    fn render_entity_paints_both_endpoint_line_overlay_styles() {
+        let paint = |style: i32, hidden: bool| {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.world.tile_w = 16;
+            g.canvas.camera_x = 0;
+            g.canvas.camera_y = 0;
+            g.canvas.color_palette = (0..9).map(|i| 0x010101 * (i + 1)).collect();
+
+            let mut row = vec![0i32; 15];
+            row[3] = 0x800 | if hidden { 0x100000 } else { 0 };
+            row[4] = 4096; // first endpoint projects to (16, 48)
+            row[5] = 3 * 4096;
+            row[6] = 3 * 4096; // second endpoint projects to (48, 48)
+            row[7] = 3 * 4096;
+            row[8] = 4096 | (4096 << 16); // independently elevate both tops to y=32
+            row[14] = style;
+            g.canvas.placement_objects = vec![row];
+            let er = EntityRef {
+                src: EntitySource::Object,
+                row: 0,
+            };
+            let mut fb = Image::create_mutable(64, 64);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                render_entity(&mut g, &mut gfx, er, false);
+            }
+            fb
+        };
+
+        let tapered = paint(0, false);
+        assert!(
+            count(&tapered, 0xFF02_0202) > 0,
+            "style 0 lost its base line"
+        );
+        assert!(
+            count(&tapered, 0xFF01_0101) > 0,
+            "style 0 lost its elevated line"
+        );
+        assert!(
+            count(&tapered, 0xFF03_0303) > 0,
+            "style 0 lost its tapered tip"
+        );
+        assert!(
+            count(&tapered, 0xFF04_0404) > 0,
+            "style 0 lost its tapered tail"
+        );
+
+        let doubled = paint(1, false);
+        assert!(
+            count(&doubled, 0xFF09_0909) > 0,
+            "style 1 lost its base line"
+        );
+        assert!(
+            count(&doubled, 0xFF08_0808) > 32,
+            "style 1 did not double its top line"
+        );
+
+        let hidden = paint(0, true);
+        assert_eq!(
+            count(&hidden, WHITE),
+            64 * 64,
+            "hidden entities must skip overlays"
+        );
+    }
+
+    #[test]
+    fn effect_overlay_dispatch_paints_all_eight_live_kinds() {
+        let make_game = || {
+            let mut g = world_with_sprite(173, 3, 3);
+            install_solid_sprite(&mut g, 173, 4, 3, 3);
+            install_solid_sprite(&mut g, 174, 24, 3, 3);
+            install_solid_sprite(&mut g, 178, 1, 3, 3);
+            install_solid_sprite(&mut g, 182, 16, 3, 3);
+            install_solid_sprite(&mut g, 183, 17, 3, 3);
+            install_solid_sprite(&mut g, 184, 1, 3, 3);
+            g.canvas.effect_particles = vec![vec![0i16; 60]];
+            g
+        };
+
+        let paint = |kind: i32, dwell: i32| {
+            let mut g = make_game();
+            let mut row = vec![0i32; 13];
+            row[2] = 0; // particle-table slot 0 in the high short
+            row[4] = 10 << 12;
+            row[5] = 12 << 12;
+            row[6] = 1 << 12;
+            row[7] = 1 << 11;
+            row[10] = dwell;
+            row[11] = kind;
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                paint_entity_overlay(&mut g, &mut gfx, &row);
+            }
+            fb.pixels().iter().filter(|&&p| p != WHITE).count()
+        };
+
+        for (kind, dwell) in [
+            (4, 14),
+            (6, 23),
+            (8, 15),
+            (9, 24),
+            (10, 40),
+            (11, 20),
+            (13, 20),
+            (14, 20),
+        ] {
+            assert!(
+                paint(kind, dwell) > 0,
+                "effect kind {kind} painted no pixels"
+            );
+        }
+        assert_eq!(paint(12, 20), 0, "an unknown effect kind must be ignored");
+    }
+
+    #[test]
+    fn render_entity_routes_effect_arena_rows_only_in_the_main_visible_pass() {
+        let paint = |hidden: bool, behind: bool| {
+            let mut g = world_with_sprite(178, 3, 3);
+            let mut row = vec![0i32; 13];
+            row[3] = 0x40000 | if hidden { 0x100000 } else { 0 };
+            row[4] = 10 << 12;
+            row[5] = 12 << 12;
+            row[6] = 1 << 12;
+            row[10] = 20;
+            row[11] = 11;
+            g.canvas.table_o = vec![row];
+            let er = EntityRef {
+                src: EntitySource::TableO,
+                row: 0,
+            };
+            g.world.entities = vec![er];
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                render_entity(&mut g, &mut gfx, er, behind);
+            }
+            count(&fb, GREEN)
+        };
+
+        assert!(paint(false, false) > 0, "the main pass lost the effect row");
+        assert_eq!(paint(false, true), 0, "the behind pass painted an effect");
+        assert_eq!(paint(true, false), 0, "a hidden effect row painted");
+    }
+
+    #[test]
+    fn render_entity_paints_all_three_phase_two_flying_spell_shears() {
+        let paint = |name: i32, phase: i32, targeted: bool, behind: bool| {
+            let mut g = world_with_sprite(173, 3, 3);
+            install_solid_sprite(&mut g, 173, 4, 3, 3);
+            install_solid_sprite(&mut g, 180, 4, 3, 3);
+            install_solid_sprite(&mut g, 181, 4, 3, 3);
+            g.canvas.def_u = vec![vec![name]];
+            g.canvas.spell_targets = vec![None];
+
+            let mut row = vec![0i32; 13];
+            row[2] = 0; // spell slot 0 in the high short
+            row[3] = 0x4000;
+            row[4] = 10 << 12;
+            row[5] = 12 << 12;
+            row[6] = phase << 16; // definition 0 in low byte, phase in byte 2
+            row[9] = 12 << 12;
+            row[10] = 9 << 12;
+            g.canvas.table_v = vec![row];
+            let spell = EntityRef {
+                src: EntitySource::TableV,
+                row: 0,
+            };
+
+            if targeted {
+                let mut target = vec![0i32; 12];
+                target[3] = 8;
+                target[4] = 8 << 12;
+                target[5] = 10 << 12;
+                g.canvas.placement_objects = vec![target];
+                g.canvas.spell_targets[0] = Some(EntityRef {
+                    src: EntitySource::Object,
+                    row: 0,
+                });
+            }
+
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                render_entity(&mut g, &mut gfx, spell, behind);
+            }
+            count(&fb, GREEN)
+        };
+
+        for name in [448, 452, 458] {
+            assert!(
+                paint(name, 2, false, false) > 0,
+                "flying-spell visual {name} painted no pixels"
+            );
+        }
+        assert!(
+            paint(452, 2, true, false) > 0,
+            "the live-target direction branch painted no pixels"
+        );
+        assert_eq!(paint(452, 1, false, false), 0, "phase one painted early");
+        assert_eq!(
+            paint(450, 2, false, false),
+            0,
+            "an unrelated visual painted"
+        );
+        assert_eq!(
+            paint(452, 2, false, true),
+            0,
+            "the behind pass painted a spell"
         );
     }
 
@@ -2799,6 +3505,122 @@ mod tests {
         );
     }
 
+    #[test]
+    fn character_screen_chrome_paints_the_portrait_adjacent_health_bar() {
+        const HEALTH_RED: u32 = 0xFFFF_0000;
+
+        fn paint(header_sprite: i32) -> usize {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.canvas.screen_width = 176;
+            g.canvas.screen_height = 208;
+            g.canvas.color_palette = (0..24).map(|i| 0x10 * (i + 1)).collect();
+            g.canvas.sprite_meta = vec![0i16; 2000];
+            g.canvas.sprite_meta[1518] = 50; // keep the content fill right of x=33
+            g.canvas.sprite_meta[1607] = 80;
+            g.canvas.sprite_meta[1617] = 100;
+            g.canvas.sprite_meta[1618] = 20;
+            g.canvas.sprite_meta[1622] = 1;
+            g.canvas.sprite_meta[1623] = 1;
+            g.canvas.sprite_meta[1644] = 1;
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g.canvas.sprite_frames = vec![None; 273];
+            g.canvas.sprite_regions = vec![None; 273];
+            g.canvas.player_state = vec![0i32; 55];
+            g.canvas.player_state[12] = 32 | (32 << 16); // current/max HP
+
+            // c.m reads frame heights from sprites 146 and 139 after loading them.
+            // Forty-pixel synthetic tracks put the 32-pixel bar visibly on-screen.
+            for sprite in [146usize, 139usize] {
+                g.canvas.sprite_frames[sprite] =
+                    Some(vec![Some(Image::from_argb(1, 40, vec![0xFF00_00FF; 40]))]);
+                g.canvas.sprite_regions[sprite] = Some(vec![sprite as i16, 0, 0, 1, 40, 0, 0]);
+            }
+
+            let mut img = Image::create_mutable(176, 208);
+            {
+                let mut gfx = Graphics::new(&mut img);
+                paint_screen_chrome(&mut g, &mut gfx, false, false, false, header_sprite);
+            }
+            count(&img, HEALTH_RED)
+        }
+
+        assert_eq!(
+            paint(126),
+            5 * 32,
+            "the character header must call c.m(Graphics), the matched HP bar"
+        );
+        assert_eq!(
+            paint(0),
+            0,
+            "the c.m(Graphics) call is gated on the character header id"
+        );
+    }
+
+    #[test]
+    fn active_character_menu_paints_the_item_slot_and_shifted_mana_bar() {
+        const MANA_BLUE: u32 = 0xFF80_80FF;
+
+        fn paint(menu: i16) -> usize {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.canvas.screen_width = 176;
+            g.canvas.screen_height = 208;
+            g.canvas.color_palette = (0..24).map(|i| 0x10 * (i + 1)).collect();
+            g.canvas.sprite_meta = vec![0i16; 2000];
+            g.canvas.sprite_meta[1518] = 50;
+            g.canvas.sprite_meta[1607] = 80;
+            g.canvas.sprite_meta[1617] = 100;
+            g.canvas.sprite_meta[1618] = 20;
+            g.canvas.sprite_meta[1622] = 1;
+            g.canvas.sprite_meta[1623] = 1;
+            g.canvas.sprite_meta[1644] = 1;
+            g.canvas.fonts = vec![None, None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.font_metrics = vec![0, 0, 0];
+            g.canvas.sprite_frames = vec![None; 273];
+            g.canvas.sprite_regions = vec![None; 273];
+            g.canvas.player_state = vec![0i32; 55];
+            g.canvas.player_state[12] = 32 | (32 << 16);
+            g.canvas.player_state[13] = 32 | (32 << 16);
+            g.shell.hud_overlay_active = true;
+            g.shell.current_menu_id = menu;
+
+            for (sprite, width, height) in [
+                (138usize, 50, 1),
+                (126usize, 50, 1),
+                (146usize, 1, 40),
+                (139usize, 1, 40),
+            ] {
+                g.canvas.sprite_frames[sprite] = Some(vec![Some(Image::from_argb(
+                    width,
+                    height,
+                    vec![0xFF00_00FF; (width * height) as usize],
+                ))]);
+                g.canvas.sprite_regions[sprite] =
+                    Some(vec![sprite as i16, 0, 0, width as i16, height as i16, 0, 0]);
+            }
+
+            let mut img = Image::create_mutable(176, 208);
+            {
+                let mut gfx = Graphics::new(&mut img);
+                paint_screen_chrome(&mut g, &mut gfx, false, false, false, 126);
+            }
+            count(&img, MANA_BLUE)
+        }
+
+        assert_eq!(
+            paint(19),
+            5 * 32,
+            "menu 19 must invoke c.a(Graphics,30), the shifted mana bar"
+        );
+        assert_eq!(
+            paint(18),
+            0,
+            "the character item-slot/mana tail is limited to menus 19 and 20"
+        );
+    }
+
     /// The interaction MARKER (`c.o`, `hud_target_marker`) draws sprite 137 over the
     /// probed object when the probe key `pick_object_kind` (`c.b`, jadx `f148b`) is
     /// `>= 0`, in frame `pick_object_style` (`V`) — closing inc-38-B's write-only probe
@@ -2874,6 +3696,140 @@ mod tests {
         );
     }
 
+    #[test]
+    fn combat_target_reticle_paints_all_four_mascot_bounds_corners() {
+        fn paint(target: i32) -> Image {
+            let mut g = world_with_sprite(151, 16, 16);
+            let mut per_part: Vec<Vec<i16>> = vec![Vec::new(); 17];
+            per_part[4] = vec![0, 0, 40, 40];
+            g.canvas.models[0] = Some(Model {
+                anchors: vec![vec![per_part]],
+                ..Model::default()
+            });
+            let mut entity = vec![0i32; 12];
+            entity[3] = 4;
+            entity[4] = 5 << 12;
+            entity[5] = 7 << 12;
+            entity[6] = 0; // part 0 remaps to anchor part 4 under the `true` read
+            entity[7] = 0; // model slot 0, run 0
+            entity[8] = 0; // frame 0, state 0
+            g.canvas.placement_objects = vec![entity];
+            g.world.entities = vec![EntityRef {
+                src: EntitySource::Object,
+                row: 0,
+            }];
+            g.canvas.combat_target = target;
+            g.canvas.has_combat_target = false;
+
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                hud_target_reticle(&mut g, &mut gfx);
+            }
+            fb
+        }
+
+        assert_eq!(
+            count(&paint(0), GREEN),
+            4 * 16 * 16,
+            "the four transformed sprite-151 brackets must paint at the target bounds"
+        );
+        assert_eq!(
+            count(&paint(-1), GREEN),
+            0,
+            "the -1 combat-target sentinel keeps the reticle dormant"
+        );
+    }
+
+    #[test]
+    fn interaction_prompt_paints_its_bevel_and_load_bearing_tooltip() {
+        fn paint(kind: i32, tooltip: &str) -> Image {
+            let mut g = Game::default();
+            class_init_all(&mut g);
+            g.canvas.screen_width = 240;
+            g.canvas.screen_height = 320;
+            g.canvas.pick_object_kind = kind;
+            g.canvas.tooltip_text = Some(tooltip.to_string());
+            g.canvas.sprite_meta = vec![0i16; 1700];
+            g.canvas.sprite_meta[1518] = 20;
+            g.canvas.sprite_meta[1386] = 10;
+            g.canvas.sprite_meta[1387] = 20;
+            g.canvas.sprite_meta[1607] = 30;
+            g.canvas.font_metrics = vec![0, 8 << 16];
+            g.canvas.fonts = vec![None, Some(gothic_me::Font::get_default_font())];
+            g.canvas.color_palette = (0..9).map(|i| 0x10101 * (i + 1)).collect();
+            set_scroll_region_bounds(&mut g, 6, 39, 281, 161, 17, 532);
+
+            let mut fb = Image::create_mutable(240, 320);
+            {
+                let mut gfx = Graphics::new(&mut fb);
+                hud_interaction_prompt(&mut g, &mut gfx);
+            }
+            fb
+        }
+
+        let text = paint(0, "USE");
+        let spaces = paint(0, "   ");
+        let empty = paint(0, "");
+        let dormant = paint(-1, "USE");
+        assert!(
+            count(&text, WHITE) < (240 * 320) as usize,
+            "an active prompt must paint its bevel panel"
+        );
+        assert!(
+            text.pixels()
+                .iter()
+                .zip(spaces.pixels())
+                .any(|(a, b)| a != b),
+            "replacing the tooltip with spaces must remove load-bearing glyph pixels"
+        );
+        assert_eq!(count(&empty, WHITE), (240 * 320) as usize);
+        assert_eq!(count(&dormant, WHITE), (240 * 320) as usize);
+    }
+
+    #[test]
+    #[should_panic(expected = "an active interaction probe has a tooltip String")]
+    fn interaction_prompt_with_active_probe_preserves_retail_null_failure() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.pick_object_kind = 0;
+        g.canvas.tooltip_text = None;
+        let mut fb = Image::create_mutable(1, 1);
+        let mut gfx = Graphics::new(&mut fb);
+        hud_interaction_prompt(&mut g, &mut gfx);
+    }
+
+    #[test]
+    fn status_bars_paint_the_weapon_icon_without_force_loading_the_frame_cap() {
+        let mut g = world_with_sprite(140, 16, 16);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[42] = 0;
+        g.canvas.player_state[45] = -1;
+        g.canvas.inventory = vec![Vec::new(); 6];
+        g.canvas.inventory[0] = vec![vec![0i32; 12]];
+        g.canvas.inventory[0][0][4] = 0;
+        g.canvas.def_e = vec![vec![0i32; 16]];
+        g.canvas.def_e[0][15] = 0; // weapon class 0 -> sprite 140
+        g.canvas.sprite_meta[1518] = 16;
+        g.canvas.sprite_meta[1607] = 16;
+
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            paint_status_bars(&mut g, &mut gfx, 2);
+        }
+        assert_eq!(
+            count(&fb, GREEN),
+            16 * 16,
+            "the class-0 weapon icon must paint in the right status panel"
+        );
+        assert_eq!(
+            g.canvas.sprite_meta[146 * 11 + 9] & 1,
+            0,
+            "retail draws the frame-146 cap without force-loading it at this call site"
+        );
+    }
+
     /// The EXAMINE/inventory panel TITLE chrome (`paint_scroll_tab_header`,
     /// `c.a(HG.f26d, 2, 2, graphics)`) draws `info_title` (`f26d`) into scroll region 2
     /// with font 2 — the reader the D50 collapse left write-only. R3: a set title paints
@@ -2939,6 +3895,10 @@ mod tests {
         g.canvas.sprite_regions = vec![None; 200];
         g.canvas.sprite_frames = vec![None; 200];
         g.canvas.player_state = vec![0i32; 64];
+        // This synthetic state bypasses retail's reset, which installs -1 for
+        // both equipped slots before the HUD can inspect them.
+        g.canvas.player_state[42] = -1;
+        g.canvas.player_state[45] = -1;
         g.canvas.combat_target = -1; // the else arm (hud_interaction_prompt, a safe no-op)
         let mut img = Image::create_mutable(176, 208);
         {
@@ -2949,6 +3909,45 @@ mod tests {
             g.canvas.sprite_frames[136].is_none(),
             "paint_gameplay_hud must not force-load sprite 136 — the bottom caps draw \
              unconditionally and draw_sprite no-ops an unloaded sprite (G-180)"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "retail blit_tile_buffer dereferences an allocated tile buffer")]
+    fn blit_tile_buffer_without_its_allocated_cache_reaches_the_retail_null_failure() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.world.tile_w = 16;
+        g.world.tile_h = 16;
+        g.canvas.cache_cols = 2;
+        g.canvas.cache_rows = 2;
+        g.canvas.cache_col_origin = 0;
+        g.canvas.cache_row_origin = 0;
+        g.canvas.cache_dirty_full = false;
+        g.canvas.tile_buffer = None;
+        let mut image = Image::create_mutable(32, 32);
+        let mut gfx = Graphics::new(&mut image);
+        blit_tile_buffer(&mut g, &mut gfx);
+    }
+
+    #[test]
+    fn world_render_guard_suppresses_conversation_but_not_lockpick() {
+        let mut g = Game::default();
+        g.shell.hud_overlay_active = false;
+        g.shell.menu_flags = 0;
+
+        g.canvas.lockpick_open = true;
+        g.canvas.in_conversation = false;
+        assert!(
+            world_render_guard(&g),
+            "retail keeps painting the world behind the lockpick overlay"
+        );
+
+        g.canvas.lockpick_open = false;
+        g.canvas.in_conversation = true;
+        assert!(
+            !world_render_guard(&g),
+            "retail suppresses the world pass while a conversation is open"
         );
     }
 }

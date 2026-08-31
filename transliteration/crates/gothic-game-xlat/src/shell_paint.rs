@@ -142,9 +142,9 @@ pub fn paint_menu_item(
 /// shown as a leading `"<count>x"`. The equip-highlight colors
 /// (`color_palette[11]/[12]`) light the currently-equipped weapon/off-hand/ammo/
 /// spell slots (`player_state[42]/[41]/[45]/[44]/[43]`). A null graphics or label is
-/// the MEASURE path (`measure_menu_height`) — returns the height only. The menu-21
-/// master-list arm (`a.d`, the unmodeled runtime instance list) is a recorded
-/// boundary. Shape `[ishr, iand, i2b, iand, ishr, idiv, idiv, iand, ishr, i2s]`.
+/// the MEASURE path (`measure_menu_height`) — returns the height only. Menu 21
+/// resolves its row through the live master entity table `a.d`. Shape
+/// `[ishr, iand, i2b, iand, ishr, idiv, idiv, iand, ishr, i2s]`.
 // The equip-highlight arms all set `color_palette[11]/[12]` but on DISTINCT
 // conditions (weapon / off-hand / ammo / spell slots); they are separate Java
 // `else if` arms, kept 1:1 (a strict transliteration, not folded).
@@ -840,8 +840,8 @@ fn paint_icon_grid_item(
 /// its type, then the footer. Every row arm is ported (the label/radio default,
 /// the decorative 2/3/4 no-ops, the titled label 1, the status bars 5, the
 /// framed chrome 6, the list arms 50/103/104, the item row 105, the icon grid
-/// 106/107 with its column counter, the detail block 108, the icon-label row
-/// 109); only the pause overlay (`c.n`) stays a recorded boundary. Shape `[ishl,
+/// 106/107 with its column counter, the detail block 108, and the icon-label row
+/// 109), plus the shared pause overlay (`c.n`). Shape `[ishl,
 /// iadd, ishl, iadd, iadd, iadd, iinc]` (the running-y and per-row index math).
 pub fn paint_menu(g: &mut Game, gfx: &mut Graphics) {
     if g.canvas.paused {

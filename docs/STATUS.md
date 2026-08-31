@@ -2,6 +2,153 @@
 
 Living record of what is recovered and what is verified. Newest first.
 
+## 2026-08-31 — post-closure semantic classification sweep
+
+- Three classifications that were structurally complete but semantically stale were
+  corrected. `load_fonts` now decodes the retail `f` descriptor instead of giving all
+  three slots the same host default; `frame_counter` advances at retail's post-paint
+  position; and all eleven gameplay `DeviceControl.startVibra` sites now emit typed host
+  operations with their exact context gates, strengths, and durations.
+- Focused regressions cover font flag decoding and caught partial loads, counter ordering
+  and wrap, the nine cheat paths, the critical-hit buzz, and the once-only death buzz.
+- Stale records were reconciled: G-162 is closed because equipment materialization and
+  every corpse-loot linking arm are live and tested; obsolete model, font, paint, and
+  initializer collapse notes no longer describe implemented code as absent.
+- Current ledger: **515/515** strict bodies, **431/431** canonical declarations,
+  **240,423/240,423** selected semantic nodes, and **663/663** reverse production
+  functions accounted (**601 semantic + 62 reviewed adapters; 0 partial, 0 unmapped**).
+
+## 2026-08-31 — exhaustive declaration and reverse-candidate closure
+
+- The canonical declaration denominator is now **431/431**. Immutable retail
+  tables are paired with their Rust constants, the nine parallel `.mdl` owners
+  are paired with the corresponding `Model` members, cross-owner singleton/task
+  handles are paired with the sole `Game` members, and 40 intentionally erased
+  declarations are hash-locked in nine categorized canonical-only entries.
+- The reverse production inventory is now **660/660 accounted**:
+  **598** functions are semantic targets of canonical bodies and **62** are
+  hash-locked Java/Java-ME, host, ownership, or extracted-helper adapters. There
+  are **0 partial and 0 unmapped** production functions. A test accidentally
+  placed outside the `cfg(test)` module was moved back under the test gate.
+- **Quickslot name divergence (G-208).** Reverse inventory found two Rust
+  implementations of the single retail `c.f:()V`. Keyboard input used the older
+  copy, whose impossible category default invented localized id zero instead of
+  preserving Java's null-table failure. All callers now use one audited function.
+- **Action-row initializer hole (G-209).** `javap` proves retail `<clinit>` stores
+  `c.al = c.d.length`; readable Java declared the field without that assignment.
+  The canonical initializer is restored and crosswalked to Rust's derived
+  `action_row_count(action_key_map.len())` view.
+- Final live ledger: **515/515** strict bodies, **431/431** canonical
+  declarations, **239,242/239,242** selected semantic nodes, and **660/660**
+  reverse production functions accounted.
+
+## 2026-08-31 — final recorded behavior boundaries retired
+
+- **LP training (G-206).** Script opcodes 54/55 no longer terminate in a
+  boundary panic. The port now derives the 1–4 stat tier, builds the affordable
+  1/5/10 LP choices, handles item/gold pricing and refusal jumps, commits the
+  stat/LP/currency changes, and loops through prompts 471/472. A real-dispatch
+  regression drives 54 → conversation → 55 → 54 and proves the stat/LP debit
+  and paid prompt.
+- The same bytecode review found a canonical-source ghost: retail declares one
+  `c.an:I`, shared by ordinary conversation and training, while the readable
+  Java had invented `training_speaker_an` beside `conversation_speaker`.
+  The duplicate is removed. All eight explicit retail training initializer
+  stores are also restored in canonical Java and `class_init_c`.
+- **Interaction speaker (G-207).** `start_conversation` now resolves
+  `entity_descriptor(World.entities[interaction_target_id])[0]` when a world
+  interaction opens a line without a preset name. Direct indexing preserves
+  retail failure behavior; a null descriptor still falls through to name zero.
+- The strict ledger remains **515/515 bodies**, **0 pending**, now
+  **239,231/239,231** selected semantic nodes. Declaration closure improved to
+  **362/431** (69 remaining), and reverse production-Rust coverage is
+  **598/662** (64 remaining). No explicitly recorded production behavior
+  boundary remains in these two formerly open sites.
+
+## 2026-08-31 — reported UI/quit defects audited and closed; all 58 pending bodies promoted
+
+- **Character health (G-181).** The health-bar body was already exhaustively
+  matched; its still-pending caller was not. `paint_screen_chrome` had
+  misidentified `c.m(Graphics)` as a portrait painter and replaced it with a
+  no-op. The real health call and the final character item-slot/mana tail now
+  paint; the complete 883-node caller is a strict per-node crosswalk (D50 retired).
+- **Speaker portraits (G-37).** The pending `load_sprite_frame` omitted retail's
+  metadata-field-10 alias fallback. Ghost slot 115 fails primary page 502 and
+  aliases slot 114, so the port previously latched failure and drew no face. The
+  full alias/copy/restore tail and Java exception paths are now ported; all 926
+  Java nodes are crosswalked against the loader and four helpers. Two-pass frame
+  oracle is stable across 8 routes / 18 labels; seven portrait-bearing labels
+  improved with no regression.
+- **Quit (G-182).** `menu_action(2)` already set retail state 4 and the translated
+  destroy flag. The native winit loop now consumes `GameHost::exit_requested()`
+  after redraw and exits; a headless test walks the real menu to Quit and asserts
+  both signals.
+- **Top-level paint closure (G-184/G-185).** Promoting `render_frame` and its
+  splash/overworld callees found another real caller omission: `render_overworld`
+  stopped before the no-menu status/quickslot and message-box tail. Those calls
+  now paint, with a real-pack pixel regression. The same review narrowed the boot
+  palette catch back to retail's slots 27/8; slots 3/5 again fail normally.
+- **Tile-cache failure parity (G-186).** Exhausting `blit_tile_buffer` verified
+  all four toroidal placements and found that an absent allocated cache returned
+  silently in Rust where retail dereferences and throws. The port now preserves
+  that invariant and a negative-path regression pins it.
+- **Combat reticle (G-187).** The adjacent interaction-marker body was confirmed
+  faithful, but the still-pending combat reticle was a real no-op boundary.
+  Retail's four transformed sprite-151 corner brackets are now restored from the
+  target's Mascot bounds, with active and dormant pixel controls.
+- **Interaction prompt (G-188).** The reachable tooltip painter was also still a
+  deliberate no-op. Its clamped palette bevel and region-6 text are restored;
+  pixel controls prove both chrome and glyphs, plus retail null behavior.
+- **Status-bar equipment icon (G-189).** The pending caller had collapsed the
+  complete weapon/ammo/spell icon selector and added eager frame loads that
+  retail never performs. The selector and retail draw order are restored; a
+  regression pins both a class-0 icon and the absence of a frame-146 request.
+- **Entity endpoint overlays (G-190).** The reviewed entity renderer still
+  grouped all three overlay calls into one no-op boundary. Its live 0x800 arm
+  and both leaf painters are restored: the four-colour tapered style and the
+  two-colour doubled style, including independent endpoint heights.
+- The continuing method audit has moved **457→515 / 515 reviewed**, pending
+  **58→0**, and the strict per-node floor **439→515**. In addition to the defect-bearing bodies,
+  the complete conversation overlay and choice-list painter (`c.u`/`c.s`) were
+  recovered into canonical Java and promoted, verifying the portrait fix through
+  the real reading/choice call chain. Focused regressions cover alias/no-alias,
+  malformed `.off`/grid failures, health, item-slot/mana, the overworld quickslot
+  tail, both endpoint-overlay styles, and native Quit.
+- **Selective dialogue cache (G-198).** The final `c.o:()V` node audit rejected
+  the earlier eager whole-table shortcut: it could fail on an unrelated malformed
+  string retail never decodes. The raw per-ID cache, opcode scan, offset slicing,
+  encoding selector, lookup decoder, and unload clear are now restored.
+- **Deep item removal (G-199/G-200/G-201).** Exhausting `remove_item_slot`
+  restored retail's category-3 pure-removal guard, the final interaction re-probe,
+  and the master-row rebind's partial-state order. Focused tests pin both live
+  behavioral differences; all 1,344 Java nodes are now accounted for.
+- **Multi-line text painter.** The complete `draw_text_lines` body is now a strict
+  per-node crosswalk: all 758 Java nodes are accounted for against the 870-node
+  Rust body and its two offset-index helpers. No production hole was found;
+  focused tests pin both vertical clamp directions and horizontal advancement.
+- **Inventory use dispatcher.** All 787 Java nodes of `use_inventory_item` are
+  accounted for against its 1,027-node Rust body, covering all five category
+  arms and the post-equip requirement loop. No production hole was found; the
+  existing real-content consumable/armor/weapon regressions cover its main paths.
+- **Composed-model renderer (G-202/G-203).** The last pending body exposed two
+  real omissions: an over-high image variant did not clamp to zero, and a null
+  variant skipped retail's observable group-A channel write. Both are restored;
+  explicit packed-channel word checks also preserve the whole-body Java catch on
+  malformed short rows. All 915 Java nodes are now paired against the 1,176-node
+  renderer and its 25-node catch-parity helper, with focused behavioral tests.
+- **Final strict closure (G-204/G-205).** The last three coarse bodies
+  (`pathfind_divert`, `player_move_tick`, and `run_script_action`) are now strict
+  per-node crosswalks. The pass restored `melee_lock_target = -1` in `c.<clinit>`
+  and corrected the world-render guard from `!lockpick_open` to
+  `!in_conversation`. The script VM itself had no new production defect; its
+  3,573 Java nodes and every selected Rust target node are individually owned.
+- **Body-audit denominator closed.** The validator now counts only the selected
+  semantic slice of a shared Rust target, rather than charging one Java body for
+  nodes owned by another body. The live result is **515/515** strict bodies,
+  **0 pending**, and **238,400/238,400** selected semantic AST nodes decided
+  (**100.0%**). Declaration and reverse-Rust closure remain separate axes:
+  **355/432** canonical declarations and **596/661** production Rust functions.
+
 ## 2026-08-30 — Phase-3 polish: four playtest defects fixed + Settings oracle route
 
 Four defects from a live human playtest, all fixed (see `docs/CROSSWALK_FINDINGS.md`):

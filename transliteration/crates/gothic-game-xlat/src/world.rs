@@ -5,7 +5,7 @@
 //! Source: class `a` (jadx/cfr `a.java`), the resource-`"d"` reader driven by
 //! `load_map` (`a.c:(III)V`) and `try_load_map` (`a.a:(III)Z`).
 //!
-//! ## What this increment ports (the pure `d`-pack parse surface)
+//! ## `d`-pack and level-build coverage
 //!
 //! `read_pack_header` (`a.o:(DIS)V`) → the nine header definition parsers
 //! (`read_entity_defs` = `a.i`, and `a.q/d/c/l/p/r/e/m`); then `read_map_section`
@@ -17,33 +17,18 @@
 //! (`tests/dpack_oracle.rs`) proves they agree (map count, section counts, tile
 //! grids).
 //!
-//! ## The placement decode (increment 8 — retiring D16 in part)
+//! ## Placement decode
 //!
 //! `read_placement_tables` (`a.b:(DIS)V`) sequences ten per-map sub-parsers over
-//! the map body after the tile table. Increment 8 ports the six that do not reach
-//! the `c` simulation's spatial/def-lookup layer: `read_placement_creatures`
+//! the map body after the tile table: `read_placement_creatures`
 //! (`a.f`, with its one helper `creature_init` = `c.c:(I)I`),
 //! `read_placement_objects` (`a.g`), `read_placement_items` (`a.a:(DIS)V`),
 //! `read_placement_markers` (`a.n`), `read_placement_triggers` (`a.k`), and
-//! `read_placement_blobs` (`a.j`). They fill the runtime placement tables and the
-//! tallies that size them. The `level_build` oracle drives the ported prefix over
-//! the real `"d"` pack (`tests/level_build.rs`).
-//!
-//! ## Recorded boundaries (increment 9+ — the `c` simulation)
-//!
-//! - `read_placement_tables` (`a.b:(DIS)V`) is **not yet wired**: its 4th–7th
-//!   callees — `read_placement_category` (`a.a:(DIS,I)V`, needs the per-record
-//!   helper `a.a:(IZ[I)V` → `c.a([I)[I` + `c.m49c`) and `read_placement_exits`
-//!   (`a.h`, needs `c.m98a`/`c.m114h`/`HG.e` + the sprite-meta table) — are
-//!   unported and interleave between the ported ones in stream order, so the full
-//!   sequence cannot run byte-exactly until they land. It stays the D16 no-op, so
-//!   `read_map_section` returns its tile table unchanged; the ported sub-parsers
-//!   are called directly by the oracle. Increment 9 ports category + exits, wires
-//!   `read_placement_tables`, and asserts whole-body byte-exact consumption.
-//! - `build_entity_table` (`a.o:()V`), `build_level` (`a.c:(II)V`), the level-
-//!   build tail of `load_map`, `try_load_map` (the procedural generator, which
-//!   never opens `"d"`), and `map_exists` (`a.a:(I)Z`) call deep into `c` (the
-//!   spatial grid `c.b:([IZ)V`, ~20 `c.*` builders); recorded boundaries (D17).
+//! `read_placement_blobs` (`a.j`), the two category tables, and exits. The full
+//! stream-order sequence is wired and byte-exact against the real `"d"` pack in
+//! `tests/level_build.rs`. `build_entity_table`, `build_level`, the `load_map`
+//! tail, procedural `try_load_map`, and `map_exists` are likewise represented,
+//! including their spatial-grid and runtime-table builders.
 
 use crate::game::{EntityRef, EntitySource, Game};
 use crate::jio::ByteSource;
@@ -1810,8 +1795,7 @@ pub(crate) fn resolve_instance(category: i32, id: i32) -> Option<EntityRef> {
 /// [`link_entity`]'d back at the new tile; otherwise the columns are written in
 /// place with no world relink. For a `0x20` movable actor it then clears the col-13
 /// patrol bits (`0x40`, `0x200`), zeroes the col-24 patrol cursor, and re-evaluates
-/// the waypoint path (`m81b`) — the patrol-path commit over the unmodeled `f123b`
-/// patrol table, an increment-17 boundary. R8: the sub-tile arithmetic is
+/// the waypoint path (`m81b`) through [`commit_patrol_path`]. R8: the sub-tile arithmetic is
 /// `wrapping_mul`/`wrapping_add` on `int`, and col 0 is the `(short)`-narrowed
 /// [`pack_lo_hi`]. Reached by script opcodes 42/43/74 (the `S == null` off-map path
 /// of 42/74; opcode 43 unconditionally). Increment 37-B.
@@ -2339,7 +2323,7 @@ fn bbox_intersect(a: &[i32; 4], b: &[i32; 4]) -> bool {
 /// attacker's bounding box (`a.d(nArray)`), expanded by `n` on every side, overlap the
 /// target's (`a.d(nArray2)`)? Faithful `wrapping_*` (R8) over [`entity_bbox`] +
 /// [`bbox_intersect`]. Used by the melee damage method (`c.a:([I[I[I)`) as the hit-reach
-/// gate and (recorded boundary) by the z8 approach arm.
+/// gate and by the z8 approach arm.
 pub(crate) fn reachable_within(g: &Game, attacker: &[i32], target: &[i32], n: i32) -> bool {
     let mut r = entity_bbox(g, attacker);
     let l = entity_bbox(g, target);
@@ -3144,9 +3128,9 @@ pub(crate) fn normalize_step(g: &Game, v: [i32; 2], mag: i32) -> [i32; 2] {
 /// entity's `col 24` order) is faithful but only reached with `z3 = true`; the NPC move
 /// calls it `z3 = false`, so a walkable tile with a clear footprint returns `true`.
 ///
-/// The Java `a.c(q[i2], a.q)` scratch write (an [`entity_point`] into the shared `a.q`) is
-/// omitted: it is a pure computation whose result is not read on this path (an inert
-/// scratch, D6). R8: `occupancy_index` is the faithful `i5*dim0*2*3 + i4*3 + 2`; the
+/// The Java `a.c(q[i2], a.q)` scratch write is evaluated through [`entity_point`]
+/// (its returned point is discarded because the shared scratch is not read here).
+/// R8: `occupancy_index` is the faithful `i5*dim0*2*3 + i4*3 + 2`; the
 /// bbox spans use `>> 11`; the resident-entity byte reads sign-extend (`as i8`).
 pub(crate) fn can_occupy_tile(
     g: &mut Game,
@@ -3167,8 +3151,9 @@ pub(crate) fn can_occupy_tile(
         return false;
     }
     if z2 {
-        // a.c(q[i2], a.q): entity_point into the shared scratch — inert here (omitted).
-        let desc = entity_descriptor(g, &g.canvas.npc_entities[i2].clone())
+        let row = g.canvas.npc_entities[i2].clone();
+        let _ = entity_point(&row); // a.c(q[i2], a.q), scratch value unused here
+        let desc = entity_descriptor(g, &row)
             .expect("can_occupy_tile: a def-linked NPC has a descriptor")
             .clone();
         let bx = (desc[3] & 0xFFFF) as i16 as i32 - (desc[2] & 0xFFFF) as i16 as i32;
@@ -4110,12 +4095,15 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
         // the death trigger burst + sound 30 + the modal/target sweeps; when the
         // death animation completes and fire is pressed, the continue box (the
         // newer save slot picks arm 39/30, no saves arm 1); the intents clear;
-        // return. The Nokia DeviceControl vibra under test_context(3) is a host
-        // device effect — one-sided (the D35 vibra precedent).
+        // return. The Nokia DeviceControl vibra under test_context(3) emits the
+        // corresponding host operation through the Java-ME device adapter.
         crate::model::set_anim(&mut g.canvas.player_state, 16);
         if (g.canvas.player_state[3] & 0x800000) == 0 {
             let _ = crate::canvas::dispatch_trigger(g, 17, 0, 0, 0, 0, true, clock);
             crate::shell_sound::request_sound(g, 30, clock); // HG.m(30)
+            if crate::shell_sound::test_context(g, 3) {
+                let _ = g.shell.device_control.start_vibra(50, 1000);
+            }
             g.canvas.player_state[3] |= 0x800000;
             g.canvas.player_state[3] |= 0x8000;
             register_in_occupancy_grid(g, PLAYER, true);
@@ -4398,8 +4386,8 @@ pub fn player_move_tick(g: &mut Game, clock: &dyn Clock) {
         }
         crate::model::advance_model_anim(&g.canvas.models, &mut g.canvas.player_state, true);
     }
-    // 4654: `c.X()` — the equipment/anim-page selector over the `a[0]` item-model
-    // table — COLLAPSED (unmodeled equipment/item-model tables; extends D29/D40).
+    // 4654: `c.X()` — the equipment/anim-page selector over the slot-0 player model.
+    crate::model::update_player_pose(g);
     // 4655: `c.c(x, y)` — the 3×3 interaction probe at the player's tile. The
     // collapse is RETIRED (batch 4): probe_interaction is ported, so the tooltip /
     // HUD target refreshes after the move exactly as retail.
@@ -4434,10 +4422,9 @@ pub fn alloc_entity_spatial_grid(g: &mut Game) {
 /// `a.o` ([`build_vertical_runs`] `c.V`, [`alloc_camera_tile_buffer`] `c.K`,
 /// [`build_table_j`] `c.n`, [`build_table_o`] `c.T`, [`build_table_v`] `c.j`), the
 /// entity-grid allocation ([`alloc_entity_spatial_grid`] `a.f`) and the master
-/// entity table ([`build_entity_table`] `a.o`) are ported. Only the tail after
-/// `a.o` ([`finish_build_level`] — `c.m71f`/`c.m75e`/`a.l`/… + region track) is a
-/// recorded boundary, so a live `build_level` constructs the full world (tiles,
-/// occupancy, entities in the spatial grid) and then reaches that tail.
+/// entity table ([`build_entity_table`] `a.o`) are ported. The tail after `a.o`
+/// ([`finish_build_level`] — `c.m71f`/`c.m75e`/`a.l`/… + region track) completes
+/// the live world, sprite staging, HUD layout, occupancy, and camera setup.
 pub fn build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 25; // b.f96a = 25
                                              // if (a) { c.S = new int[F*2 * r*2 * 3]; each (i += 3): S[i] = (S[i] & -65536) | 65535 }
@@ -4458,13 +4445,13 @@ pub fn build_level(g: &mut Game, n2: i32, n3: i32) {
         g.canvas.tile_render = s;
     }
     build_vertical_runs(g); // c.V()
-    alloc_camera_tile_buffer(g); // c.K() — collapsed (D28)
+    alloc_camera_tile_buffer(g); // c.K()
     build_table_j(g); // c.n()
     build_table_o(g); // c.T()
     build_table_v(g); // c.j()
     alloc_entity_spatial_grid(g); // f();  — a.f()
     build_entity_table(g); // o();  — a.o()
-    finish_build_level(g, n2, n3); // b.f96a = 50 … region track — boundary
+    finish_build_level(g, n2, n3); // b.f96a = 50 … region track
 }
 
 /// `c.V:()V` — the tile vertical-run / occlusion builder. Three passes over the
@@ -4586,8 +4573,8 @@ pub(crate) fn build_table_o(g: &mut Game) {
 }
 
 /// `c.j:()V` — (re)initialize the `table_v` build table. Allocates `c.f244v`
-/// (`new int[10][11]`, all 0) on the first build only (`f244v == null`; the
-/// companion `f245m` is unmodeled, D28), then on every build re-seeds cols 6/0/4/5
+/// (`new int[10][11]`, all 0) and companion target table `f245m` on the first
+/// build only, then on every build re-seeds cols 6/0/4/5
 /// = -1 and col 3 = 0 (the other cols stay 0). shape `[iinc]`.
 fn build_table_v(g: &mut Game) {
     if g.canvas.table_v.is_empty() {
@@ -4609,20 +4596,10 @@ fn build_table_v(g: &mut Game) {
 /// the whole `build_level` returns, so a live `b.run` runs on into the music tail and
 /// `set_state(6)` — the load task **completes** instead of stopping at a boundary.
 ///
-/// The deep builders are recorded as documented **no-op collapses** (D29): each is
-/// the player-spawn / NPC-AI / render / camera init subsystem, which either targets
-/// unmodeled state or reaches the `c` simulation not yet ported. Collapsing them lets
-/// the load complete without a partial guess (R10); their modeled effects (the
-/// player spawn position, NPC combat state, and — the one observable here —
-/// `active_enemy_count`, which the b.run music tail reads to pick combat-vs-region
-/// music) are deferred to their own increments. The modeled scalars (progress, the
-/// region-music zone, `hud_action_id`, `paused`) are ported.
-///
-/// **Retired from the collapse (increment 40-B):** the progress-95 TERRAIN staging
-/// `c.a(0, 0, b[0].length*2, b.length*2, true)` is now the ported
-/// [`rebuild_occupancy_region`] — the live build stamps the real terrain walls +
-/// entity footprints into the ONE `c.S` occupancy grid. (Increment 16 had already
-/// restored the NPC-init columns of `c.m75e`; increment 22 its model tail.)
+/// Every builder in the tail is represented: player/NPC initialization, sprite
+/// staging, HUD layouts, camera centering, stock generation, and the final full-map
+/// [`rebuild_occupancy_region`] pass. Remaining JVM/MIDP differences inside callees
+/// are explicit host or representation decisions in the audit, not skipped calls.
 fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
     g.level_load_task.progress_percent = 50; // b.f96a = 50 (twice)
     teleport_player(g, n2, n3); // c.m71f(i2, i3)
@@ -4671,24 +4648,17 @@ fn finish_build_level(g: &mut Game, n2: i32, n3: i32) {
                              // System.gc() — a no-op (D7).
 }
 
-// The `finish_build_level` deep builders, collapsed to documented no-ops (D29). Each
-// names its recovered method and the subsystem it initializes; ported when that
-// subsystem lands (the player spawn / NPC-AI / render / world-nav increments).
+// The `finish_build_level` builders retain their recovered method identities so the
+// Java call sequence stays directly traceable.
 
-/// `c.m71f:(II)V` — the **player spawn**: set `w[4]/w[5]` to `(tile<<12)+2048`, the
-/// facing `w[30]`, reset the combat locks, run the per-entity animation/inventory
-/// setters, and `a.a(w, i2, i3)` (place the player at the spawn tile). Collapsed:
-/// the movement path positions the player explicitly; the setter block is unmodeled.
 /// `c.m71f:(II)V` — `teleport_player`. Position the player at the map spawn tile
-/// `(n2, n3)` and (re)link it into the entity grid there. Ported slice: the pixel
+/// `(n2, n3)` and (re)link it into the entity grid there. It sets the pixel
 /// position `w[4]/w[5] = (tile << 12) + 2048`, the combat/target resets (`ae`/`C` = -1,
 /// `attack_cooldown` = -1, `auto_target_suppressed` = true), and the `place_entity`
 /// (`a.a(w, n2, n3)`) that moves the player from its `build_entity_table` link to the
-/// spawn tile. **Collapsed (D28):** the facing-override block (`if (a.e >= 0) w[30] =
-/// a.e`) — `a.e` is the unmodeled door/teleport facing global, dormant `-1` on the
-/// New-Game path, so the block is inert — and the composed-character model init
-/// (`c.d/e/i/b/a` setters + the equipment loops + the walk-anim `m95f`), which reads
-/// the unmodeled model tables. Numeric shape `[ishl, iadd, ishl, iadd]`.
+/// spawn tile. The door-facing override and complete composed-character model
+/// reset (frame, state, all channels, and walk animation) are included. Numeric
+/// shape `[ishl, iadd, ishl, iadd]`.
 fn teleport_player(g: &mut Game, n2: i32, n3: i32) {
     g.canvas.player_state[4] = (n2.wrapping_shl(12)).wrapping_add(2048); // w[4] = (i2 << 12) + 2048
     g.canvas.player_state[5] = (n3.wrapping_shl(12)).wrapping_add(2048); // w[5] = (i3 << 12) + 2048
@@ -4705,24 +4675,20 @@ fn teleport_player(g: &mut Game, n2: i32, n3: i32) {
     g.canvas.auto_target_suppressed = true; // f160m = true
                                             // c.d(w,0) + c.e(w,0): BIND the player to model slot 0 (the hero, 100.mdl) and set
                                             // its initial entity/anim state, so the composed-character render (`render_model`)
-                                            // has a loaded model + a valid pose and actually DRAWS the player. Previously the
-                                            // whole `c.d/e/i(w,0)` + equipment/anim block was collapsed (D28) on "nothing
-                                            // downstream reads the model columns" — false for the RENDER: the player was
-                                            // invisible in-world (human playtest). The equipment rolls (`c.i`/`h`/`j`/`m93a`,
-                                            // which draw the shell RNG) and the walk-anim `m95f` stay collapsed boundaries.
+                                            // has a loaded model and valid pose.
     let player = EntityRef {
         src: EntitySource::Player,
         row: 0,
     };
     crate::model::set_model(g, player, 0); // c.d(w, 0)
     crate::model::set_ie(&mut g.canvas.player_state, 0); // c.e(w, 0)
+    crate::model::reset_model_pose(g, player); // c.i + channel loops + c.f(w, 0)
     place_entity(g, player, n2, n3); // a.a(w, i2, i3)
 }
 /// `c.m75e:()V` — **NPC/AI init** ([`crate::npc::init_entities_after_load`]). The init
-/// columns (`col20/col22 = -1`, timers, base attack range, combat tile), the killed-spawn
-/// mask, and the `active_enemy_count` count are now ported (increment 16, D29 resolved for
-/// the init columns); the per-creature model/equipment/animation tail stays collapsed
-/// (extends D29). Its `active_enemy_count` now correctly steers the b.run music branch.
+/// columns (`col20/col22 = -1`, timers, base attack range, combat tile), killed-spawn
+/// mask, `active_enemy_count`, and the complete per-creature model/equipment/animation
+/// tail are ported. Its `active_enemy_count` correctly steers the b.run music branch.
 fn build_npc_states(g: &mut Game) {
     crate::npc::init_entities_after_load(g);
 }
@@ -5295,13 +5261,11 @@ pub fn build_container_stock(g: &mut Game) {
 /// (voided, skipped by the `>= 0` guard). The `||` short-circuit preserves the RNG draw
 /// count exactly (`HG.e(100)` is drawn only when both flags are clear).
 ///
-/// **Still collapsed (G-162 boundary, extends D29):** cols 17/18 (the two equipped-item
-/// references, table-selected by type 2/3/5), col 19 (a carried object) and col 28 (gold)
-/// prepend defs read from the `c.y`/`c.l`/`c.d` instance tables (`placement_category_2`,
-/// `placement_objects`, `placement_items`) that are ALLOCATED but never materialized on
-/// the New-Game path — no creature carries those refs there, so the sections are documented
-/// no-ops here (their loot never reaches this corpse). The full faithful body is recovered
-/// in the canonical Java (`GameCanvas.spawn_death_loot`).
+/// **Cols 17/18/19/28:** the remaining carried-item sections are live too. The two packed
+/// col-17/18 references select `placement_objects`, `placement_category_2`, or
+/// `placement_items` by kind 2/3/5; col 19 names a `placement_objects` row; and positive
+/// col-28 gold materializes a fresh object row whose def tier follows the first bow/arrow
+/// weapon class. Each resolved world-entity id is prepended to the same corpse chain.
 // The col 14/15/16 `if equipN >= 0 { if (affix gate) {` pairs keep the retail TWO nested
 // ifs verbatim (the outer `>= 0` guard and the inner affix/coin gate are distinct branches
 // in the bytecode); collapsing them to one `&&` would fuse two crosswalked operations.
@@ -5375,13 +5339,78 @@ pub(crate) fn spawn_death_loot(g: &mut Game, index: usize) {
         }
     }
 
-    // COLLAPSED (G-162 boundary): cols 17/18 (the two equipped-item references,
-    // type 2/3/5 selecting placement_objects/placement_category_2/placement_items),
-    // col 19 (a carried object → placement_objects) and col 28 (gold → a fresh
-    // placement_objects row) still link onto the un-modeled `c.y`/`c.l`/`c.d`
-    // instance tables (allocated but not materialized on the New-Game path). Left a
-    // documented no-op — those cols' loot never reaches this corpse. See
-    // docs/CROSSWALK_FINDINGS.md (G-162).
+    // cols 17/18 — the two packed carried-item references. The low short selects
+    // the instance table (2 objects, 3 category-2, 5 items); the high short is its row.
+    for j in 0..2usize {
+        let packed = g.canvas.npc_entities[index][17 + j];
+        let kind = (packed & 0xFFFF) as i16 as i32;
+        let item_ref = ((packed & MASK_HI) >> 16) as i16 as i32;
+        if kind < 0 || item_ref < 0 {
+            continue;
+        }
+        let def3 = if kind == 2 {
+            (g.canvas.placement_objects[item_ref as usize][2] & 0xFFFF) as i16 as i32
+        } else if kind == 3 {
+            (g.canvas.placement_category_2[item_ref as usize][2] & 0xFFFF) as i16 as i32
+        } else if kind == 5 {
+            (g.canvas.placement_items[item_ref as usize][2] & 0xFFFF) as i16 as i32
+        } else {
+            -1
+        };
+        if def3 < 0 {
+            continue;
+        }
+        let head = (g.canvas.container_contents[slot as usize] & 0xFFFF) as i16 as i32;
+        let er = g.world.entities[def3 as usize];
+        entity_row_mut(g, er)[1] &= MASK_HI;
+        entity_row_mut(g, er)[1] |= head & 0xFFFF;
+        g.canvas.container_contents[slot as usize] &= MASK_HI;
+        g.canvas.container_contents[slot as usize] |= (def3 as i16 as i32) & 0xFFFF;
+        count += 1;
+    }
+
+    // col 19 — a carried placement-object row.
+    if g.canvas.npc_entities[index][19] > 0 {
+        let object = g.canvas.npc_entities[index][19] as usize;
+        let def4 = (g.canvas.placement_objects[object][2] & 0xFFFF) as i16 as i32;
+        let head = (g.canvas.container_contents[slot as usize] & 0xFFFF) as i16 as i32;
+        let er = g.world.entities[def4 as usize];
+        entity_row_mut(g, er)[1] &= MASK_HI;
+        entity_row_mut(g, er)[1] |= head & 0xFFFF;
+        g.canvas.container_contents[slot as usize] &= MASK_HI;
+        g.canvas.container_contents[slot as usize] |= def4 & 0xFFFF;
+        count += 1;
+    }
+
+    // col 28 — materialize the creature's gold as a fresh placement-object row.
+    if g.canvas.npc_entities[index][28] > 0 {
+        let row = crate::canvas::free_instance_row(&g.canvas.placement_objects);
+        g.canvas.placement_objects[row as usize][6] = g.canvas.npc_entities[index][28];
+        for k in 0..2usize {
+            let equip = g.canvas.npc_entities[index][14 + k];
+            if equip >= 0 {
+                let class = crate::npc::weapon_class(
+                    g,
+                    Some(&g.canvas.placement_category_0[equip as usize]),
+                );
+                if class == 2 {
+                    g.canvas.placement_objects[row as usize][4] = 1;
+                    break;
+                } else if class == 3 {
+                    g.canvas.placement_objects[row as usize][4] = 2;
+                    break;
+                }
+            }
+        }
+        let def5 = (g.canvas.placement_objects[row as usize][2] & 0xFFFF) as i16 as i32;
+        let head = (g.canvas.container_contents[slot as usize] & 0xFFFF) as i16 as i32;
+        let er = g.world.entities[def5 as usize];
+        entity_row_mut(g, er)[1] &= MASK_HI;
+        entity_row_mut(g, er)[1] |= head & 0xFFFF;
+        g.canvas.container_contents[slot as usize] &= MASK_HI;
+        g.canvas.container_contents[slot as usize] |= def5 & 0xFFFF;
+        count += 1;
+    }
 
     g.canvas.npc_entities[index][17] &= MASK_HI;
     g.canvas.npc_entities[index][17] |= (slot as i16 as i32) & 0xFFFF;
@@ -5523,7 +5552,7 @@ pub fn load_map(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn Clock) {
 /// `load_map`'s `try { … } catch (Exception) { close }` body — RUNTIME-LIVE. Opens
 /// the `"d"` pack from the resources map (D1: `getResourceAsStream("d")`), runs the
 /// oracle-verified [`read_pack_header`] + [`read_map_section`] into `tile_map`
-/// (`b = a(i2, dis)`), the collapsed blob-event rebuild ([`rebuild_blob_events`],
+/// (`b = a(i2, dis)`), the selective dialogue cache ([`prefetch_dialogue_texts`],
 /// `c.o`), and [`build_level`]. Any [`JavaError`] (missing `"d"` ⇒ the swallowed
 /// `getResourceAsStream` NPE; a truncated pack ⇒ EOF; map not found ⇒ null grid)
 /// models the Java `catch (Exception)`: the stream is closed (a no-op here) and the
@@ -5546,43 +5575,132 @@ fn load_map_read_and_build(g: &mut Game, n: i32, n2: i32, n3: i32, clock: &dyn C
         Err(_) => return,                          // caught
     }
     g.level_load_task.progress_percent = 25; // b.f96a = 25
-    rebuild_blob_events(g); // c.o() — collapsed (D28)
+    prefetch_dialogue_texts(g); // c.o() — cache dialogue text referenced by scripts
     build_level(g, n2, n3); // c(i3, i4) -> reaches finish_build_level (tail boundary)
     load_map_enqueue(g, n2, n3, clock); // c.a(2,…); c.a(18,…) — the map-entry triggers
 }
 
-/// `c.o:()V` — `prefetch_dialogue_texts` (batch 9; nee "rebuild_blob_events"):
-/// walk the script blobs (`placement_blobs`, `f199b`) with the opcode-length
-/// switch, collect every dialogue text id (opcode 2's two packed ids et al.),
-/// and load their raw `.lng` bytes into the `text_cache` Hashtable (`f237a`)
-/// that [`crate::canvas::dialogue_text`] decodes from.
-///
-/// The Rust models that per-id byte cache as the eager pre-decoded
-/// `language_strings` table (the D28 fold recorded on `dialogue_text` and
-/// `clear_text_cache`): `dialogue_text` reads `language_strings[table][index]`, so
-/// for the equivalence to hold the DIALOGUE tables the map's dialogue references
-/// (`(id>>16)&0xFF ∈ {1,2,3}` — DIALOGUE_INITRIA / _KHORINIS / _MISC) must be
-/// present. The recovered `c.o` stages exactly those strings at THIS point in the
-/// load (after progress=25, before `build_level`); the whole-table load here is a
-/// faithful superset — the referenced ids resolve to the identical string, the rest
-/// sit unused. Previously a no-op, which left the tables `None` and made the opening
-/// conversation (and every scripted dialogue line) paint the `"lol :D"` missing-slot
-/// sentinel instead of its text (frame-oracle finding G-36). Each table is loaded
-/// once (skipped if already decoded, or if its `.lng` resource is absent from the
-/// build — the same soft-miss the real `getResourceAsStream` takes).
-fn rebuild_blob_events(g: &mut Game) {
-    for table in 1..=3i32 {
-        if g.shell.language_strings[table as usize].is_none() {
-            let _ = crate::shell_localization::load_language_table(g, table);
+/// `c.o:()V` — `prefetch_dialogue_texts`: scan every placement script with the
+/// retail opcode-width switch, insertion-sort its referenced packed text ids by
+/// low-16 index, and cache only those raw slices from dialogue tables 1..3.
+pub fn prefetch_dialogue_texts(g: &mut Game) {
+    g.canvas.text_cache.clear();
+    let mut ids = Vec::<i32>::new();
+    for script in &g.canvas.placement_blobs {
+        let mut cursor = 0i32;
+        while cursor < script.len() as i32 {
+            let opcode = script[cursor as usize];
+            cursor = cursor.wrapping_add(1);
+            match opcode {
+                1 | 4 | 5 | 33 | 46 | 72 | 73 | 48 => {
+                    cursor = cursor.wrapping_add(1);
+                }
+                2 => {
+                    ids.push(read_dialogue_id(script, &mut cursor));
+                    ids.push(read_dialogue_id(script, &mut cursor));
+                    cursor = cursor.wrapping_add(1);
+                }
+                17 | 18 | 19 | 27 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 47 | 66 | 67 => {
+                    cursor = cursor.wrapping_add(2);
+                }
+                20 | 21 | 22 | 41 | 44 | 45 | 81 => {
+                    cursor = cursor.wrapping_add(4);
+                }
+                42 | 43 | 51 | 64 | 65 | 68 | 69 | 74 => {
+                    cursor = cursor.wrapping_add(3);
+                }
+                49 | 53 => ids.push(read_dialogue_id(script, &mut cursor)),
+                50 => {
+                    cursor = cursor.wrapping_add(2);
+                    ids.push(read_dialogue_id(script, &mut cursor));
+                }
+                54 | 75 => cursor = cursor.wrapping_add(5),
+                55 => cursor = cursor.wrapping_add(6),
+                80 => cursor = cursor.wrapping_add(8),
+                _ => {}
+            }
         }
+    }
+
+    let mut sort = 1i32;
+    loop {
+        if sort == 0 {
+            sort = sort.wrapping_add(1);
+        } else if sort >= ids.len() as i32 {
+            break;
+        } else {
+            let current = ids[sort as usize];
+            let previous = ids[sort.wrapping_sub(1) as usize];
+            if current & 0xFFFF < previous & 0xFFFF {
+                ids[sort.wrapping_sub(1) as usize] = current;
+                ids[sort as usize] = previous;
+                sort = sort.wrapping_sub(1);
+            } else {
+                sort = sort.wrapping_add(1);
+            }
+        }
+    }
+
+    for table in 0..3i32 {
+        let _ = prefetch_dialogue_table(g, &ids, table);
     }
 }
 
-/// `a.a:()V` — reset the World's tile-navigation / collision scratch caches
-/// (`f72a`/`f73b`/`f74e`/`w`/`f75a`/`f76b`/`f91j`/`f92i`/`f93m`/`f94g`). Every
-/// target is an unmodeled pathfinding/collision cache, so this is the collapsed
-/// no-op (D28) — no modeled state changes; the trailing `System.gc()` is a no-op
-/// (D7). Runs first in `load_map`.
+/// Read the next big-endian packed 24-bit text id from a script row.
+fn read_dialogue_id(script: &[i8], cursor: &mut i32) -> i32 {
+    let b0 = script[*cursor as usize] as i32;
+    *cursor = cursor.wrapping_add(1);
+    let b1 = script[*cursor as usize] as i32;
+    *cursor = cursor.wrapping_add(1);
+    let b2 = script[*cursor as usize] as i32;
+    *cursor = cursor.wrapping_add(1);
+    (b0.wrapping_shl(16) & 0xFF_0000)
+        | (((b1.wrapping_shl(8) & 0xFF00) | (b2 & 0xFF)) as i16 as i32)
+}
+
+/// One iteration of `c.o`'s caught dialogue-table loader.
+fn prefetch_dialogue_table(g: &mut Game, ids: &[i32], table: i32) -> Result<(), JavaError> {
+    let path = format!(
+        "/{}.{}.lng",
+        g.shell.current_language_code,
+        g.shell.language_table_names[table.wrapping_add(1) as usize]
+    );
+    let Some(mut stream) = crate::shell_resource::get_resource_stream(g, &path) else {
+        return Ok(()); // println + continue; no state mutation
+    };
+    let available = stream.buf.len() as i32;
+    let mut header = [0i8; 5];
+    stream.read(&mut header, 0, 5); // ordinary read; count ignored
+    g.canvas.text_encoding_mode = header[2];
+    let count = ishl((header[4] as i32) & 0xFF, 8) | ((header[3] as i32) & 0xFF);
+    let mut offsets = vec![0i32; count.wrapping_add(1) as usize];
+    for index in 0..count.wrapping_add(1) {
+        stream.read(&mut header, 0, 2); // ordinary read; count ignored
+        offsets[index as usize] =
+            (ishl((header[1] as i32) & 0xFF, 8) | ((header[0] as i32) & 0xFF)).wrapping_add(2);
+    }
+    let mut position = 5i32.wrapping_add(2i32.wrapping_mul(count.wrapping_add(1)));
+    for &id in ids {
+        let index = id & 0xFFFF;
+        if ishr(id & 0xFF_0000, 16).wrapping_sub(1) == table && index >= 0 && index < count {
+            let start = offsets[index as usize];
+            let end = offsets[index.wrapping_add(1) as usize];
+            if start >= position && end >= start && start >= 0 && end <= available {
+                let mut raw = vec![0i8; end.wrapping_sub(start) as usize];
+                stream.skip(start.wrapping_sub(position) as i64);
+                stream.read(&mut raw, 0, end.wrapping_sub(start) as usize);
+                position = end;
+                g.canvas.text_cache.insert(id, raw);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `a.a:()V` — reset all ten World tile-navigation, generator, template, and
+/// wilderness-party caches (`f72a`/`f73b`/`f74e`/`w`/`f75a`/`f76b`/`f91j`/
+/// `f92i`/`f93m`/`f94g`). The trailing `System.gc()` is a host no-op (D7).
+/// Runs first in `load_map`.
 pub(crate) fn reset_world_nav_caches(g: &mut Game) {
     // Batch 9 completes the body: ALL ten targets are modeled now — the
     // generator grids/scratch (f72a/f73b/f74e/w), the d-pack templates
@@ -5709,7 +5827,7 @@ pub fn roll_wilderness_party(g: &mut Game) {
 /// unload_transient_sprites (`c.G`), free_model_pages (`c.ab` — every model
 /// slot whose F185D flag bit-1 is clear; the player slot 0 survives),
 /// clear_target_plate (`c.O`), free_tile_buffer (`c.D`), and the text-cache
-/// clear (`c.aa` — the packed-string cache is unmodeled, a D28 no-op) — then
+/// clear (`c.aa`, the packed-id/raw-byte cache) — then
 /// the field-by-field nulls and flag resets. `System.gc()` is a no-op (D7).
 pub(crate) fn unload_world(g: &mut Game) {
     clear_location_banner(g); // c.J()
@@ -5791,8 +5909,7 @@ fn free_entity_table(g: &mut Game) {
 /// non-persistent sprite: `f175b[(i*11)+9] & 2` (a `sprite_meta` keep bit) marks
 /// a persistent sprite; the rest have their `sprite_frames` (`f177a`) and
 /// `sprite_regions` (`f176c`) nulled. The tail nulls the loose-resource fallback
-/// scratches `loose_png_bytes`/`loose_off_bytes` (`f183f`/`f184b`) — unmodeled
-/// in Rust: the loader reads loose resources without a persistent scratch (D6).
+/// scratches `loose_png_bytes`/`loose_off_bytes` (`f183f`/`f184b`).
 fn unload_transient_sprites(g: &mut Game) {
     for i3 in 0..g.canvas.sprite_load_flags.len() {
         g.canvas.sprite_load_flags[i3] = 0; // j[i3] = 0
@@ -5803,7 +5920,8 @@ fn unload_transient_sprites(g: &mut Game) {
             g.canvas.sprite_regions[i3] = None; // f176c[i3] = null
         }
     }
-    // f183f = null; f184b = null; — the loose-resource scratches (D6, see above).
+    g.canvas.loose_png_bytes = Vec::new(); // f183f = null (zero-capacity Vec tag)
+    g.canvas.loose_off_bytes = Vec::new(); // f184b = null
 }
 
 /// `c.ab:()V` — `free_model_pages`: for each model slot whose `F185D` flag
@@ -5831,10 +5949,10 @@ fn free_tile_buffer(g: &mut Game) {
     g.canvas.tile_buffer_gfx = None; // a (Graphics) = null
 }
 
-/// `c.aa:()V` — `clear_text_cache`: `text_cache.clear()`. The packed-string
-/// cache (`c.a: Hashtable`, jadx `f237a`) is unmodeled in Rust — the text
-/// table decodes on demand without a cache — so the clear is a no-op (D28).
-fn clear_text_cache(_g: &mut Game) {}
+/// `c.aa:()V` — `clear_text_cache`: `text_cache.clear()`.
+fn clear_text_cache(g: &mut Game) {
+    g.canvas.text_cache.clear();
+}
 
 /// `load_map`'s two post-build canvas ops `c.a(2,…)` / `c.a(18,…)` —
 /// [`crate::canvas::dispatch_trigger`] (`c.a:(IIIIIZ)Z`), the trigger-fire scan over
@@ -5903,6 +6021,103 @@ mod tests {
         // zero count and builds no records), consumed to the section boundary.
         body.extend_from_slice(&[0i8; 10]);
         body
+    }
+
+    /// Build the resource layout consumed by `c.o`: two-byte file size, mode,
+    /// little-endian count, count+1 little-endian absolute-minus-two offsets,
+    /// then the raw string payloads.
+    fn dialogue_lng(mode: i8, strings: &[&[i8]]) -> Vec<i8> {
+        let data_start = 5usize + 2 * (strings.len() + 1);
+        let total = data_start + strings.iter().map(|s| s.len()).sum::<usize>();
+        let mut out = Vec::with_capacity(total);
+        out.push(total as i8);
+        out.push((total >> 8) as i8);
+        out.push(mode);
+        out.push(strings.len() as i8);
+        out.push((strings.len() >> 8) as i8);
+        let mut position = data_start;
+        for raw in strings {
+            let stored = position - 2;
+            out.push(stored as i8);
+            out.push((stored >> 8) as i8);
+            position += raw.len();
+        }
+        let stored = position - 2;
+        out.push(stored as i8);
+        out.push((stored >> 8) as i8);
+        for raw in strings {
+            out.extend_from_slice(raw);
+        }
+        out
+    }
+
+    #[test]
+    fn dialogue_prefetch_caches_only_referenced_raw_strings() {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.shell.current_language_code = "EN".to_string();
+        // opcode 49 carries one packed id: table selector 1, string index 1.
+        g.canvas.placement_blobs = vec![vec![49, 1, 0, 1]];
+        g.shell.resources.insert(
+            "/EN.DIALOGUE_INITRIA.lng".to_string(),
+            dialogue_lng(2, &[&[-64i8], &[b'O' as i8, b'K' as i8]]),
+        );
+
+        prefetch_dialogue_texts(&mut g);
+
+        assert!(!g.canvas.text_cache.contains_key(&0x01_0000));
+        assert_eq!(
+            g.canvas.text_cache.get(&0x01_0001),
+            Some(&vec![b'O' as i8, b'K' as i8])
+        );
+        assert_eq!(crate::canvas::dialogue_text(&mut g, 0x01_0001), "OK");
+    }
+
+    fn occupancy_probe_game() -> Game {
+        let mut g = Game::default();
+        g.world.dim0 = 2;
+        g.world.dim1 = 2;
+        g.canvas.tile_render = vec![0i32; 2 * 2 * 2 * 2 * 3];
+        g.canvas.npc_entities = vec![vec![0i32; 25], vec![0i32; 25]];
+        g
+    }
+
+    #[test]
+    fn can_occupy_tile_rejects_bounds_and_both_blocker_classes() {
+        let mut g = occupancy_probe_game();
+        assert!(!can_occupy_tile(&mut g, 0, 0, -1, 0, false, false));
+        assert!(can_occupy_tile(&mut g, 0, 0, 0, 0, false, false));
+        let idx = occupancy_index(0, 0, g.world.dim0);
+        g.canvas.tile_render[idx] = 0x8000;
+        assert!(!can_occupy_tile(&mut g, 0, 0, 0, 0, false, false));
+        g.canvas.tile_render[idx] = 0x4000;
+        assert!(!can_occupy_tile(&mut g, 0, 0, 0, 0, false, false));
+    }
+
+    #[test]
+    fn can_occupy_tile_strictly_sweeps_the_descriptor_footprint() {
+        let mut g = occupancy_probe_game();
+        g.canvas.npc_entities[0][3] = 32;
+        g.canvas.npc_entities[0][11] = 0;
+        // bbox low-x span = (2048-0)>>11 = one extra half-tile cell.
+        g.canvas.npc_defs = vec![vec![0, 0, 0, 2048]];
+        let adjacent = occupancy_index(0, 1, g.world.dim0);
+        g.canvas.tile_render[adjacent] = 0x8000;
+        assert!(!can_occupy_tile(&mut g, 0, 0, 0, 0, true, false));
+        g.canvas.tile_render[adjacent] = 0;
+        assert!(can_occupy_tile(&mut g, 0, 0, 0, 0, true, false));
+    }
+
+    #[test]
+    fn can_occupy_tile_preserves_the_resident_priority_tie_rule() {
+        let mut g = occupancy_probe_game();
+        g.canvas.npc_entities[1][24] = 2;
+        // resident id 1 in bits 16..23; order byte 5 in bits 24..31 => priority 3.
+        let idx = occupancy_index(0, 0, g.world.dim0);
+        g.canvas.tile_render[idx] = (5 << 24) | (1 << 16);
+        assert!(!can_occupy_tile(&mut g, 0, 3, 0, 0, false, true));
+        assert!(can_occupy_tile(&mut g, 0, 4, 0, 0, false, true));
+        assert!(can_occupy_tile(&mut g, 1, 3, 0, 0, false, true));
     }
 
     #[test]
@@ -6851,6 +7066,8 @@ mod tests {
         g.canvas.sprite_frames = vec![Some(vec![None]), Some(vec![None])];
         g.canvas.sprite_regions = vec![Some(vec![0i16]), Some(vec![0i16])];
         g.canvas.sprite_load_flags = vec![0x5, 0x9]; // pending load requests
+        g.canvas.loose_png_bytes = vec![1];
+        g.canvas.loose_off_bytes = vec![2];
 
         unload_transient_sprites(&mut g);
         assert!(g.canvas.sprite_frames[0].is_some()); // persistent kept
@@ -6858,6 +7075,8 @@ mod tests {
         assert!(g.canvas.sprite_frames[1].is_none()); // evicted
         assert!(g.canvas.sprite_regions[1].is_none());
         assert_eq!(g.canvas.sprite_load_flags, vec![0, 0]); // f178j zeroed first
+        assert_eq!(g.canvas.loose_png_bytes.capacity(), 0);
+        assert_eq!(g.canvas.loose_off_bytes.capacity(), 0);
     }
 
     #[test]
@@ -7215,6 +7434,21 @@ mod tests {
 
     // --- movement / player-walk slice (increment 12) ---
 
+    /// Minimal but structurally valid slot-0 player model for movement/combat
+    /// fixtures.  The live game always loads this model before `player_move_tick`;
+    /// a model-flagged test player must therefore provide the same owner rather
+    /// than relying on the old, pre-`update_player_pose` model-less shortcut.
+    fn player_tick_model() -> crate::game::Model {
+        crate::game::Model {
+            // Slot 0's pose map can select frames 0..=3.  Empty part streams are
+            // sufficient here: `advance_model_anim` treats them as an immediate
+            // end, while pose selection still observes a populated model slot.
+            streams: vec![vec![Vec::new(); 17]; 4],
+            attach: vec![Vec::new(); 4],
+            ..crate::game::Model::default()
+        }
+    }
+
     /// An 8×8 all-walkable hermetic world with a single movable player at tile
     /// (2, 2), linked into `f59a`, ready for a movement tick. `player_state` is set
     /// so the pre-move boundary branches are all skipped: a live map (`w[12] = 1`),
@@ -7246,6 +7480,8 @@ mod tests {
         w[2] = pack_lo_hi(0, 0); // running index 0
         w[1] = -1;
         g.canvas.player_state = w;
+        g.canvas.models = vec![None; 8];
+        g.canvas.models[0] = Some(player_tick_model());
         g.canvas.frame_counter = 1;
         g.canvas.game_state = 6;
         g.shell.hud_overlay_active = false;
@@ -7276,6 +7512,7 @@ mod tests {
         g.canvas.font_metrics = vec![0i32; 3];
         g.canvas.sprite_meta = vec![0i16; 1624];
         g.canvas.player_state[12] = 0; // dead (low HP short 0)
+        g.shell.context_register[3] = 1; // vibration enabled
         g.canvas.combat_target = 3;
         g.canvas.quickslot_use_open = true;
         g.canvas.move_intent_right = true;
@@ -7296,9 +7533,21 @@ mod tests {
             "the quickslot USE overlay did not close (G-26: the real c.h flag)"
         );
         assert!(!g.canvas.move_intent_right, "the intents did not clear");
+        assert_eq!(
+            g.shell.device_control.ops(),
+            &[gothic_me::HostDeviceOp::StartVibra {
+                freq: 50,
+                duration_ms: 1000,
+            }]
+        );
         let pos = g.canvas.player_state[4];
         run_move_tick(&mut g); // the latch holds; still no movement
         assert_eq!(g.canvas.player_state[4], pos, "a dead player must not move");
+        assert_eq!(
+            g.shell.device_control.ops().len(),
+            1,
+            "the one-time death latch must also suppress a second buzz"
+        );
         // The death anim is complete on the model-less test player, so FIRE offers
         // the continue box — no saves exist, so the New-Game arm (1) is wired.
         g.canvas.move_intent_walk = true;
@@ -7313,8 +7562,7 @@ mod tests {
     #[test]
     fn player_level_up_grants_the_stats_once_the_threshold_is_met() {
         // Batch 6: XP (w[17]) at the level-0 threshold bumps w[18], grants +10 LP
-        // (stat 24) and +10 to the HP pair (stat 2). (The particle burst is the
-        // recorded one-sided collapse.)
+        // (stat 24) and +10 to the HP pair (stat 2), plus the live particle burst.
         let mut g = setup_walk_world();
         crate::world::build_table_o(&mut g); // the effect arena (the burst writes it)
                                              // The harness player is level 1 (threshold 60); grant exactly enough XP.
@@ -7517,6 +7765,8 @@ mod tests {
         w[42] = -1; // unarmed (c.a() weapon == null)
         w[45] = -1; // no equipped spell
         g.canvas.player_state = w;
+        g.canvas.models = vec![None; 8];
+        g.canvas.models[0] = Some(player_tick_model());
 
         // The target creature (npc 0 = a.d[1]) at the same tile, ~700 units east
         // (well inside the player's 1024 unarmed reach), 20 HP.
@@ -7579,7 +7829,7 @@ mod tests {
         let mut g = game_player_attacks_target();
         crate::world::build_table_o(&mut g); // the effect arena
                                              // A def_e weapon: class 0 melee, reach 1024, damage cols, speed 100.
-        let mut we = vec![0i32; 16];
+        let mut we = vec![0i32; 17];
         we[11] = 6; // n (the damage variance)
         we[12] = 100; // v (the cooldown base)
         we[13] = 1024; // k (the reach)
@@ -7635,7 +7885,7 @@ mod tests {
         g.canvas.npc_entities[0][4] = 7 * 4096 + 2048;
         g.canvas.npc_entities[0][0] = pack_lo_hi(7, 5);
         // A def_e BOW: range 8192, class 3; modest damage columns.
-        let mut we = vec![0i32; 16];
+        let mut we = vec![0i32; 17];
         we[11] = 6; // n (the damage variance)
         we[12] = 100; // v (the cooldown base)
         we[13] = 8192; // k (the range — the launch speed divisor)

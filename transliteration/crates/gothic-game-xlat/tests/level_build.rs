@@ -709,20 +709,13 @@ fn move_tick_catching(g: &mut Game) {
 #[test]
 fn live_player_walks_on_the_real_world() {
     require_unzip();
-    let d_i8 = to_i8(&d_pack_bytes());
-    let a_i8 = to_i8(&a_pack_bytes());
+    let jar = en_jar();
     let k: u16 = 71;
 
-    let mut g = fresh_game();
-    load_a_pack(&mut g, &a_i8);
-    init_audio(&mut g);
-    g.shell.resources.insert("d".to_string(), d_i8);
-    g.canvas.player_state[12] = 1;
-    g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
-    g.canvas.player_state[45] = -1; // no equipped spell
-    g.canvas.player_state[11] = k as i32;
-    configure_map_load(&mut g, k as i32, 10, 20, false);
-    run(&mut g, &VirtualClock::new(0));
+    // Use the complete render/gameplay bootstrap: player_move_tick now reaches
+    // the live pose selector, so a model-flagged player must retain the slot-0
+    // model loaded by the normal map-entry path.
+    let mut g = build_real_world_with_models(&jar, k);
     assert_eq!(
         g.canvas.game_state, 6,
         "the world must build + the load complete"
@@ -1652,7 +1645,7 @@ fn live_creature_is_a_model_entity_and_walks_on_the_real_world() {
     g.canvas.camera_x = (wx.wrapping_mul(g.world.tile_w) >> 12) - 120;
     g.canvas.camera_y = (wy.wrapping_mul(g.world.tile_w) >> 12) - 160;
 
-    let render_px = |g: &Game| -> usize {
+    let render_px = |g: &mut Game| -> usize {
         let mut fb = Image::create_mutable(240, 320);
         {
             let mut gfx = Graphics::new(&mut fb);
@@ -1666,7 +1659,7 @@ fn live_creature_is_a_model_entity_and_walks_on_the_real_world() {
     };
 
     // (B) The composed character paints straight off the real build.
-    let before = render_px(&g);
+    let before = render_px(&mut g);
     assert!(
         before > 0,
         "the real build's model creature painted no pixels"
@@ -1688,7 +1681,7 @@ fn live_creature_is_a_model_entity_and_walks_on_the_real_world() {
     );
 
     // (D) The rendered pose changed as the cycle advanced.
-    let after = render_px(&g);
+    let after = render_px(&mut g);
     assert_ne!(
         before, after,
         "the rendered walk frame did not change as the stepper advanced the cycle"
@@ -1787,29 +1780,12 @@ fn place_target_and_attacking_player(g: &mut Game, px: i32, py: i32, dim0: i32, 
 #[test]
 fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
     require_unzip();
-    let d_i8 = to_i8(&d_pack_bytes());
-    let a_i8 = to_i8(&a_pack_bytes());
+    let jar = en_jar();
     let k: u16 = 71;
 
-    let build = |d_i8: &[i8], a_i8: &[i8]| -> Game {
-        let mut g = fresh_game();
-        load_a_pack(&mut g, a_i8);
-        init_audio(&mut g);
-        g.shell.resources.insert("d".to_string(), d_i8.to_vec());
-        g.canvas.player_state[12] = 1;
-        g.canvas.player_state[42] = -1; // unarmed (the live auto-target arm, batch 7)
-        g.canvas.player_state[45] = -1; // no equipped spell
-        g.canvas.player_state[11] = k as i32;
-        configure_map_load(&mut g, k as i32, 10, 20, false);
-        run(&mut g, &VirtualClock::new(0));
-        assert_eq!(
-            g.canvas.game_state, 6,
-            "the world must build + the load complete"
-        );
-        g
-    };
+    let build = || build_real_world_with_models(&jar, k);
 
-    let mut g = build(&d_i8, &a_i8);
+    let mut g = build();
     let (dim0, dim1) = (g.world.dim0, g.world.dim1);
 
     // A walkable off-border tile to stand the fight on.
@@ -1874,7 +1850,7 @@ fn live_player_attacks_and_kills_an_npc_on_the_real_world() {
     );
 
     // R3 caused-by control: an identical build with NO fire leaves the target untouched.
-    let mut g2 = build(&d_i8, &a_i8);
+    let mut g2 = build();
     place_target_and_attacking_player(&mut g2, px, py, dim0, dim1);
     for _ in 0..150 {
         player_move_tick(&mut g2, &VirtualClock::new(0)); // move_intent_walk never set — no fire

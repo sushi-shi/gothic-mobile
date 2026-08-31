@@ -74,6 +74,17 @@ and/or the reviewed decompiled Java (open decision #4).
 
 ## The AST-crosswalk method audit
 
+There are two independent Java-side questions. `just named-java-ast-check`
+asks whether the readable Java is the same javac AST as the freshly decompiled
+obfuscated body modulo class/member/local relabeling and import qualification.
+Its two-sided set ratchet currently proves 122/515 audited bodies exact and
+keeps the 393 structurally changed bodies visible through `just
+named-java-ast-report`; `just named-java-ast-require-all` is the terminal,
+currently-red source-trust gate. This check catches a wrong call target as well
+as an operator/literal/control-flow edit. It does not promote JADX above the
+bytecode: a real decompiler correction must be modeled explicitly and derived
+into both named and obfuscated views before it can count as an exact relabeling.
+
 Every reviewed transliterated body is locked three ways by
 `just port-method-audit-check` (manifest:
 `transliteration/audits/method-audit.toml`):

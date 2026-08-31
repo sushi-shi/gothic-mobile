@@ -20,17 +20,75 @@
 //! `Vec<char>` (one Unicode scalar per UTF-16 unit) is a faithful proxy: `length`,
 //! `indexOf`, `substring`, and `charAt` all agree with Java's per-`char` semantics.
 
-use gothic_jvm::java_div;
+use gothic_jvm::{java_div, JavaError};
 
+use gothic_me::font::{
+    FACE_MONOSPACE, FACE_PROPORTIONAL, FACE_SYSTEM, SIZE_LARGE, SIZE_MEDIUM, SIZE_SMALL,
+    STYLE_BOLD, STYLE_ITALIC, STYLE_PLAIN, STYLE_UNDERLINED,
+};
 use gothic_me::graphics::Graphics;
 use gothic_me::Font;
 use gothic_me::Image;
 
 use crate::game::Game;
+use crate::shell_resource::open_resource_stream;
 
 /// `HG.a: [C` — the word-break separator characters (`HG.java:49`), in order.
 /// `word_wrap` cuts the string at the earliest occurrence of any of these.
 const SEPARATORS: [char; 10] = ['\n', ' ', ',', '?', '-', ':', ';', '/', '.', '!'];
+
+/// `HG.a:()[Ljavax/microedition/lcdui/Font;` — `load_fonts`.
+///
+/// Start with three default device fonts, then decode the optional bare `"f"`
+/// resource as a signed-short record count followed by one signed-short flag
+/// word per slot. Retail catches every exception around the resource/decode
+/// loop, so a missing, short, invalid, or overlong descriptor retains the
+/// defaults and any earlier successfully decoded slots.
+#[allow(clippy::identity_op)] // Keep retail's uniform `(flags >> bit) & 1` decoder shape.
+pub fn load_fonts(g: &Game) -> Vec<Option<Font>> {
+    let mut fonts = vec![Some(Font::get_default_font()); 3];
+    let _ = (|| -> Result<(), JavaError> {
+        let mut input = open_resource_stream(g, "f")?;
+        let count = input.read_short()? as i32;
+        let mut i = 0i32;
+        while i < count {
+            let flags = input.read_short()? as i32;
+            let mut face = FACE_SYSTEM;
+            let mut size = SIZE_MEDIUM;
+            let mut style = STYLE_PLAIN;
+            if ((flags >> 0) & 1) == 1 {
+                face = FACE_MONOSPACE;
+            } else if ((flags >> 2) & 1) == 1 {
+                face = FACE_PROPORTIONAL;
+            }
+            if ((flags >> 4) & 1) == 1 {
+                size = SIZE_SMALL;
+            } else if ((flags >> 5) & 1) == 1 {
+                size = SIZE_LARGE;
+            }
+            if ((flags >> 6) & 1) == 1 {
+                style = STYLE_BOLD;
+            }
+            if ((flags >> 7) & 1) == 1 {
+                style |= STYLE_ITALIC;
+            }
+            if ((flags >> 8) & 1) == 1 {
+                style |= STYLE_UNDERLINED;
+            }
+            let font = Font::get_font(face, style, size)?;
+            let Some(slot) = fonts.get_mut(i as usize) else {
+                return Err(JavaError::ArrayIndexOutOfBounds {
+                    index: i,
+                    length: 3,
+                });
+            };
+            *slot = Some(font);
+            i = i.wrapping_add(1);
+        }
+        Ok(())
+    })();
+    fonts
+}
 
 // --- Java String helpers over a `Vec<char>` (UTF-16-unit proxy) ---------------
 
@@ -330,6 +388,57 @@ mod tests {
 
     fn medium() -> Font {
         Font::get_font(FACE_MONOSPACE, STYLE_PLAIN, SIZE_MEDIUM).unwrap()
+    }
+
+    #[test]
+    fn load_fonts_decodes_face_size_and_style_flags() {
+        let mut g = Game::default();
+        g.shell.resources.insert(
+            "f".to_string(),
+            vec![
+                0,
+                3, // record count
+                0,
+                0x51, // monospace + small + bold
+                1,
+                0xA4u8 as i8, // proportional + large + italic + underlined
+                0,
+                0, // system + medium + plain
+            ],
+        );
+
+        let fonts = load_fonts(&g);
+        let f0 = fonts[0].unwrap();
+        assert_eq!(f0.get_face(), FACE_MONOSPACE);
+        assert_eq!(f0.get_size(), SIZE_SMALL);
+        assert_eq!(f0.get_style(), STYLE_BOLD);
+        let f1 = fonts[1].unwrap();
+        assert_eq!(f1.get_face(), FACE_PROPORTIONAL);
+        assert_eq!(f1.get_size(), SIZE_LARGE);
+        assert_eq!(f1.get_style(), STYLE_ITALIC | STYLE_UNDERLINED);
+        let f2 = fonts[2].unwrap();
+        assert_eq!(f2.get_face(), FACE_SYSTEM);
+        assert_eq!(f2.get_size(), SIZE_MEDIUM);
+        assert_eq!(f2.get_style(), STYLE_PLAIN);
+    }
+
+    #[test]
+    fn load_fonts_keeps_defaults_and_partial_results_after_a_caught_failure() {
+        let mut missing = Game::default();
+        let defaults = load_fonts(&missing);
+        assert_eq!(defaults, vec![Some(Font::get_default_font()); 3]);
+
+        // Three records are promised, but only the first is present. Retail's
+        // catch retains slot 0 and leaves the remaining defaults intact.
+        missing
+            .shell
+            .resources
+            .insert("f".to_string(), vec![0, 3, 0, 0x51]);
+        let partial = load_fonts(&missing);
+        assert_eq!(partial[0].unwrap().get_face(), FACE_MONOSPACE);
+        assert_eq!(partial[0].unwrap().get_size(), SIZE_SMALL);
+        assert_eq!(partial[1], Some(Font::get_default_font()));
+        assert_eq!(partial[2], Some(Font::get_default_font()));
     }
 
     #[test]

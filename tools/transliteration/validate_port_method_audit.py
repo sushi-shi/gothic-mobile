@@ -77,6 +77,16 @@ RUST_ONLY_CATEGORIES = frozenset(
     }
 )
 
+JAVA_ONLY_FIELD_CATEGORIES = frozenset(
+    {
+        "call-local-scratch",
+        "dead-storage",
+        "derived-view",
+        "host-erasure",
+        "representation-collapse",
+    }
+)
+
 RUST_VALUE_DECLARATION_PREFIXES = ("const:", "field:", "variant:")
 
 # ===========================================================================
@@ -378,7 +388,9 @@ def _adapt_node_count(adaptation: dict) -> int:
 
 
 def _atomic_node_tally(
-    body: dict, rust_evidence: list, blanket_max_span: int
+    body: dict,
+    selected_semantic_nodes: set[tuple[int, int]],
+    blanket_max_span: int,
 ) -> tuple[int, int]:
     """(atomic-decided nodes, total nodes) for the burn-down.
 
@@ -389,9 +401,13 @@ def _atomic_node_tally(
     remaining work.
     """
 
-    total = (body.get("java_node_count") or 0) + sum(
-        body.get("rust_node_counts") or []
-    )
+    # A body can deliberately claim only a semantic slice of a shared Rust
+    # target (for example Java write_node_parent is folded into the tail of
+    # Rust write_node).  rust_node_counts hash-locks the complete target AST,
+    # but the burn-down denominator must count only the selected semantic
+    # nodes; otherwise all unselected nodes are reported as undecided here
+    # even though their owning Java body crosswalks them separately.
+    total = (body.get("java_node_count") or 0) + len(selected_semantic_nodes)
     atomic = 0
     for op in body.get("operation", []):
         java_refs, rust_refs = expand_op_refs(op)
@@ -827,6 +843,11 @@ def list_unmapped_java_fields(data: dict) -> int:
     reviewed = {
         (entry["java_class"], entry["java_item"]) for entry in data.get("field", [])
     }
+    for entry in data.get("java_only_field", []):
+        targets = entry.get("java", [entry])
+        reviewed.update(
+            (target["java_class"], target["java_item"]) for target in targets
+        )
     for group in data.get("declaration_group", []):
         java_class = group.get("java_class")
         excluded = set(group.get("exclude", []))
@@ -1126,6 +1147,7 @@ def validate(
     bodies = data.get("body", [])
     helpers = data.get("helper", [])
     rust_only = data.get("rust_only", [])
+    java_only_fields = data.get("java_only_field", [])
     original = inventory(data["build"])
     errors: list[str] = []
 
@@ -1182,6 +1204,12 @@ def validate(
             "reviewed-Rust-only ratchet says "
             f"{data.get('reviewed_rust_only_count', 0)}, manifest has "
             f"{len(rust_only)} entries"
+        )
+    if data.get("reviewed_java_only_field_count", 0) != len(java_only_fields):
+        errors.append(
+            "reviewed-Java-only-field ratchet says "
+            f"{data.get('reviewed_java_only_field_count', 0)}, manifest has "
+            f"{len(java_only_fields)} entries"
         )
 
     java = java_asts()
@@ -1311,7 +1339,7 @@ def validate(
                 if per_node:
                     errors.extend(findings)
                 atomic, total = _atomic_node_tally(
-                    body, semantic_target_evidence, blanket_max_span
+                    body, selected_semantic_nodes, blanket_max_span
                 )
                 coverage_rows.append(
                     (
@@ -1411,6 +1439,54 @@ def validate(
             )
 
     reviewed_fields: set[tuple[str, str]] = set()
+    reviewed_java_only_field_ids: set[str] = set()
+    for field in java_only_fields:
+        entry_id = field.get("id")
+        label = f"Java-only declaration entry {entry_id!r}"
+        if not isinstance(entry_id, str) or not entry_id:
+            errors.append("Java-only declaration entry needs a non-empty id")
+        elif entry_id in reviewed_java_only_field_ids:
+            errors.append(f"duplicate {label}")
+        else:
+            reviewed_java_only_field_ids.add(entry_id)
+        if field.get("category") not in JAVA_ONLY_FIELD_CATEGORIES:
+            errors.append(
+                f"{label}: category must be one of "
+                f"{', '.join(sorted(JAVA_ONLY_FIELD_CATEGORIES))}"
+            )
+        if not field.get("reason"):
+            errors.append(f"{label}: manual classification requires a reason")
+        targets = field.get("java", [field])
+        if not isinstance(targets, list) or not targets:
+            errors.append(f"{label}: no canonical Java declaration targets")
+            continue
+        for target in targets:
+            java_class = target.get("java_class")
+            java_item = target.get("java_item")
+            java_key = (java_class, java_item)
+            declaration_label = f"{java_class}.{java_item}"
+            if java_key in reviewed_fields:
+                errors.append(f"duplicate reviewed Java declaration {declaration_label}")
+                continue
+            reviewed_fields.add(java_key)
+            if java_key not in java_field_keys:
+                errors.append(f"unknown canonical Java declaration {declaration_label}")
+                continue
+            java_evidence = java.get(java_key)
+            if java_evidence is None:
+                errors.append(f"missing Java AST {declaration_label}")
+                continue
+            if digest(java_evidence.ast) != target.get("java_ast_sha256"):
+                errors.append(
+                    f"canonical Java field AST changed for {declaration_label}"
+                )
+            if target.get("java_node_count") != len(java_evidence.nodes):
+                errors.append(
+                    f"{label} target {declaration_label}: java_node_count says "
+                    f"{target.get('java_node_count')}, AST has "
+                    f"{len(java_evidence.nodes)}"
+                )
+
     for field in fields:
         java_key = (field["java_class"], field["java_item"])
         label = f"{java_key[0]}.{java_key[1]}"
@@ -1622,6 +1698,10 @@ def validate(
     print(
         "exhaustive Java/Rust declaration AST crosswalk: "
         f"{len(reviewed_fields)}/{len(java_field_keys)} fields, globals, and constants"
+    )
+    print(
+        "reviewed canonical-only declaration classifications: "
+        f"{len(reviewed_java_only_field_ids)} entries"
     )
     print(
         "reviewed candidate-only Rust classifications: "

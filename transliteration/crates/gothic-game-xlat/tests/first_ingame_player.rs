@@ -114,6 +114,8 @@ fn boot_ingame(jar: &Path) -> Game {
 
 fn build_map(g: &mut Game, d_i8: &[i8]) {
     g.canvas.player_state = vec![0i32; 55];
+    g.canvas.player_state[42] = -1;
+    g.canvas.player_state[45] = -1;
     g.canvas.player_state[11] = MAP;
     let mut dis = ByteSource::new(d_i8.to_vec());
     read_pack_header(g, &mut dis).expect("read_pack_header over real /d");

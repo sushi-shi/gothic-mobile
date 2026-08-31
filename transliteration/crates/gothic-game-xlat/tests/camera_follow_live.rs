@@ -154,7 +154,10 @@ fn build_walkable_world(jar: &Path) -> Game {
 
     // A movable player, mid-map, level 1, full HP, no lock-on.
     g.canvas.player_state[2] = 0;
-    g.canvas.player_state[3] |= 16 | 8; // player marker | movable
+    // This camera fixture intentionally uses a model-less player.  Assign the
+    // exact flags after build_entity_table instead of preserving its transient
+    // composed-model bit without a populated model slot.
+    g.canvas.player_state[3] = 16 | 8; // player marker | movable
     g.canvas.player_state[4] = 5 * 4096 + 2048; // tile x = 5
     g.canvas.player_state[5] = 10 * 4096 + 2048; // tile y = 10
     g.canvas.player_state[12] = (200 & 0xFFFF) | (200 << 16); // HP 200/200

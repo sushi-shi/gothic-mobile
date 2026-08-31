@@ -131,6 +131,9 @@ paint **before** routing the key (R9).
 - a **New Game** reaches the in-world state through the loop, paints a real world,
   and — with a movement key HELD — the world **advances across frames** (the painted
   frame changes AND the player's world-X moves) with no panic;
+- the real main-menu **Quit** row drives `menu_action(2)` to retail state 4,
+  raises `app_destroy_requested`, and the native redraw loop consumes that signal
+  with `event_loop.exit()` (G-182);
 - the `--exit-after-frames` binary runs the headless loop for both `--scene menu`
   and `--scene ingame` and exits **0**.
 

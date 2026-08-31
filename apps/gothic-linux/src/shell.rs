@@ -129,7 +129,12 @@ impl ApplicationHandler for App {
                 }
             }
 
-            WindowEvent::RedrawRequested => self.render(),
+            WindowEvent::RedrawRequested => {
+                self.render();
+                if self.host.exit_requested() {
+                    event_loop.exit();
+                }
+            }
 
             _ => {}
         }

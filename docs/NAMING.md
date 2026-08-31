@@ -130,8 +130,9 @@ Port bottom-up so a callee is always already ported; consult
   (`c.T`), `build_table_v` (`c.j`, distinct from the FIELD `c.j`). The `load_map`
   resets `a.a`/`a.q` and the sub-clears `c.F`/`c.W`/`c.G`/`c.o`/`a.i`/`a.e` are ported
   (Rust helpers `reset_world_nav_caches`/`reset_level_tables`/`reset_sprite_caches`/
-  `rebuild_blob_events`/`load_map_read_and_build`; the unmodeled render/nav caches
-  collapse, D28). Increment 12 ported `unlink_entity` (`a.b:([I)V`) and collapsed
+  `prefetch_dialogue_texts` (originally misnamed/collapsed as `rebuild_blob_events`,
+  now restored by G-198)/`load_map_read_and_build`; the remaining unmodeled
+  render/nav caches collapse, D28). Increment 12 ported `unlink_entity` (`a.b:([I)V`) and collapsed
   `finish_build_level` + `load_map_enqueue` (the enqueues `c.a:(IIIIIZ)Z`) to no-ops
   (D29) so the load COMPLETES. Surviving boundaries: `load_map_enter_loading_state`
   (`c.m133e`), the `c.a:(IIIIIZ)Z` trigger-fire sim proper (`f201k`/`c.m101g`), and
@@ -518,8 +519,9 @@ Port bottom-up so a callee is always already ported; consult
   tables the drop copies into (`c.i`=`Cat0`, `c.n`=`Cat1`, `c.f115l`=`Object`,
   `c.f121y`=`Cat2` — the same `resolve_instance` categories), so the port reuses
   `place_entity`/`link_entity`/`apply_equip_effect` with no duplicate entity table. The
-  trailing 3×3 interaction re-probe `c.c:(II)V` is COLLAPSED (the unlanded HUD interaction
-  target, matching the player-sim tail). `validate_symbols --check` = **553** named members
+  trailing 3×3 interaction re-probe `c.c:(II)V` was collapsed at this historical point;
+  it is now live after the probe landed, and the complete body is per-node certified
+  (G-199/G-200/G-201). `validate_symbols --check` = **553** named members
   (551 after inc-37, +2 here). **Still boundaries:** the DROP-key `menu_action(15)` (`c.f:()V`
   active-quickslot use) and the TRADE `menu_action(22)` (blocked on the interaction target
   `c.ai` = the unported probe `c.c:(II)V`, plus the give-transfer `c.a:(Z)V` + the
@@ -727,9 +729,9 @@ Port bottom-up so a callee is always already ported; consult
   `Graphics.drawString` over the system fonts, NOT a `.lng` glyph atlas (the `.lng`
   files are plain string tables); the device-ROM glyph bitmaps are unrecoverable,
   so `gothic-me` supplies a substitute 5×7 bitmap face (`font_glyphs.rs`) whose
-  char→glyph map refuses non-ASCII (R11). Boundaries: the word-wrap
-  `HG.a:(LString;LFont;II)[LString;` (multi-line regions) and the `z6`
-  vertical-marquee cursor (`f109c`, scrolling-text regions).
+  char→glyph map refuses non-ASCII (R11). At increment 26 the word-wrap and
+  `z6` vertical-marquee cursor were still boundaries; increment 27 and the later
+  strict `draw_text_lines` audit retired both.
 - **`HG`/`c` TEXT infra completed** (increment 27): the two `HG` text-layout
   helpers are named and ported — `word_wrap`
   (`HG.a:(LString;LFont;II)[LString;`, the greedy multi-line line-breaker; retires

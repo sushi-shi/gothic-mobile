@@ -443,7 +443,7 @@ the `c.S` `init_sprite_atlas` half of the engine-build boundary.
 | Source | Semantic | Status | Notes / numeric shape (R8) |
 | --- | --- | --- | --- |
 | `c.S:()V` | `init_sprite_atlas` | ported | Opens `/i`, sizes `image_read_buffer`, flags present pages (`\|= 4`), schedules persistent preloads. Retires the `c.S` init boundary. |
-| `c.b:(II)Z` | `read_packed_sprite` | ported | The stateful forward-seek over the `/i` cursor (`ByteSource` on `Game`); copies a page's PNG into the buffer. Preload path (`dest == -1`) is a boundary. shape `[isub,imul,iadd,i2s,imul,imul,i2s,iinc,i2l,iadd,i2l]`. |
+| `c.b:(II)Z` | `read_packed_sprite` | ported | The stateful forward-seek over the `/i` cursor (`ByteSource` on `Game`); copies a page's PNG into the buffer. The `dest == -1` packed PNG/`.off` staging path is also ported and strictly crosswalked (G-194). shape `[isub,imul,iadd,i2s,imul,imul,i2s,iinc,i2l,iadd,i2l]`. |
 | `c.c:(II)Z` | `load_sprite_frame` | ported | `createImage(buf,0,len)` decode + `.off`/synthesized-grid region table. Retires D22's sprite-atlas boundary. |
 | `c.l:(I)Z` | `load_sprite_frame_default` | ported | Thin `load_sprite_frame(i2,0)`. |
 | `c.g:(II)V` | `mark_sprite_request` | ported | Sets `sprite_load_flags` bits (preload bookkeeping). |
@@ -467,7 +467,7 @@ the `c.S` `init_sprite_atlas` half of the engine-build boundary.
 | --- | --- | --- | --- |
 | `c.a:(…)V` transforms 1–7 / scale | sprite flip/rotate/scale | reference-gated (D23) | Nokia `DirectGraphics` manipulated blit — pixel order pinned against the reference before implementation, never guessed. Omitted (menu-frame mirrored dividers). |
 | `c.a:(String,…)` / `c.r` | atlas text | text-metrics (D22/D25) | The word-wrap/glyph-atlas renderer; label positions computed, glyphs deferred (same discipline as system-font `drawString`). |
-| `c.n:(I)Z` (`load_png_asset`) | standalone `.png` | render | Splash/loading-image loader; not on the menu path. |
+| `c.n:(I)Z` (`load_png_asset`) | standalone `.png` | **ported** | Packed-first `/NNN.png` + optional `.off` staging is now a strict per-node crosswalk, including catch/return and zero-length-array semantics (G-195). |
 
 ### New owner fields (R4)
 
@@ -837,8 +837,8 @@ this increment retires all three, so the constructed world is now proven from a 
 | `a.a:()V` | `reset_world_nav_caches` | ported | All nine targets are unmodeled nav/collision caches → collapsed no-op (D28). |
 | `a.q:()V` | `reset_level_tables` | ported | Clears every MODELED world-construction table field-by-field (the `c.F`/`c.W`/`a.i`/`a.e` sub-clears + the direct nulls: dims, tile_map, tile_render, the eight placement + three level tables, tallies, player map slot, `region_music_track=3`, `scripted_input_lock`). The unmodeled clears collapse (D28). |
 | `c.G:()V` | `reset_sprite_caches` | ported (modeled part) | Evicts non-persistent `sprite_frames`/`sprite_regions` (keep bit `sprite_meta[i*11+9] & 2`); the `f178j`/`f183f`/`f184b` scratch collapses (D28). |
-| `a.c:(III)V` (try body) | `load_map_read_and_build` | ported (RUNTIME-LIVE) | The `try { … } catch (Exception) { close }` body: open `"d"` from the resources map (D1), the oracle-verified `read_pack_header` + `read_map_section` → `tile_map`, the collapsed `c.o` (`rebuild_blob_events`, D28), and `build_level`. Any `JavaError` (missing `"d"` NPE, EOF, map-not-found) is swallowed leaving the partial state (R10). |
-| `c.o:()V` | `rebuild_blob_events` | ported (collapsed, D28) | Rebuilds the unmodeled `f237a` event Vector from `placement_blobs`; the bytes are already parsed byte-exactly by `read_placement_blobs`. No-op. |
+| `a.c:(III)V` (try body) | `load_map_read_and_build` | ported (RUNTIME-LIVE) | The `try { … } catch (Exception) { close }` body: open `"d"` from the resources map (D1), the oracle-verified `read_pack_header` + `read_map_section` → `tile_map`, `prefetch_dialogue_texts`, and `build_level`. Any `JavaError` (missing `"d"` NPE, EOF, map-not-found) is swallowed leaving the partial state (R10). |
+| `c.o:()V` | `prefetch_dialogue_texts` | **ported (RUNTIME-LIVE, G-198)** | Scans every placement-script opcode with retail widths, collects the 2/49/50/53 packed text ids, stable-sorts by low-16 index, then ordinary-reads and caches only their raw slices from dialogue `.lng` tables 1–3. The 969 Java nodes are exhaustively paired with the Rust method and its two helpers; malformed-unreferenced-string regression included. |
 
 ### a/c — `build_level` terrain builders (`world.rs`)
 
@@ -1274,7 +1274,7 @@ over multiple tiles, and diverts around a blocked path — all on the real tile/
 | --- | --- | --- | --- |
 | `c.m77e` FAR branch | `move_toward_target` (rewrite) | ported | The `dist_sq > speed²` branch: `normalize_step` the delta to one speed-length step, advance `col4/5`, update `col0`, gate the tile on `can_occupy_tile`; on success re-`link_entity`, latch `facing` (`m87b`) into `col27`, `set_anim` (`m95f`) the walk frame; keeps `col22` (pursues on). On a blocked step: revert, re-`acquire_target`, `m80g`. |
 | `c.r:([I)I` / `c.m56a` / `c.a:([II[I)V` | `vec_magnitude`/`normalize_vec`/`normalize_step` | ported | The step-clamp chain via `msqrt` (`c.m58g`); `java_div` by the non-negative magnitude; `wrapping_mul`/`>>8` scale. |
-| `c.a:(IIIIZZ)Z` | `can_occupy_tile` | ported | The occupancy move-check over `c.S`: bounds + wall/blocker bits, the def-bbox footprint recursion, the `z3` blocker-priority tail. The `a.c(q[i2], a.q)` scratch write is inert (omitted, D6). |
+| `c.a:(IIIIZZ)Z` | `can_occupy_tile` | ported, per-node | The occupancy move-check over `c.S`: bounds + wall/blocker bits, the def-bbox footprint recursion, and the `z3` blocker-priority tail. The result of `a.c(q[i2], a.q)` remains inert, but the call itself is now evaluated to preserve retail's complete read/evaluation sequence (D6); 309 Java nodes are crosswalked against the Rust body, `occupancy_index`, and `MASK_HI`. |
 | `c.m87b`/`c.m57a` | `facing`/`iabs` | ported | Four-way facing from the move delta. |
 | `c.m95f`/`c.p` | `set_anim`/`anim_frame` | ported | `col6/col7` frame counters only (no model-page table); a no-op for a model-less row. |
 | `c.g:(I)Z` (jadx `m80g`) | `pathfind_divert` | ported (A\* + clean give-ups) + boundary | Manhattan-heuristic A\* over `c.S` from the mover's combat tile to the `col22` target: `write_node`/`mark_node`/`node_parent` (`c.a(IIIIIIII)`/`c.e(III)`/`a.b(II)`), the `m79f` flee/reposition, and every clean give-up (unlinked `col20<0`, m79f-fail, already-at-target, exhaustion/250-cap → flee flags `col13` `0x100`→`0x200`, `col30=20`). Wired into both `move_toward_target` divert sites. |
@@ -1290,17 +1290,16 @@ over multiple tiles, and diverts around a blocked path — all on the real tile/
 | `c.m80g`/`c.m77e` give-up | trigger 14 (`c.a(14,…)`) | boundary | The reached-target/give-up trigger scan. |
 | `c.m77e` patrol branch | `col13 & 64` path | boundary | Reads `f123b[i2][col24]` patrol-waypoint arrays. |
 | `c.c` dead-despawn (D32) | `handle_entity_death` | should-panic | Drives `active_enemy_count`, `m82a` loot, triggers. Unreached on a fresh new-game. |
-| `c.e` model/equipment tail | `init_entities_after_load` | collapsed no-op (D29) | The `c.d/e/i/h/a.b(i)/k/m95f` over `f187a`/`f113e` unmodeled tables. |
+| `c.e` model/equipment tail | `init_entities_after_load` | historical D29 boundary; later resolved | The later strict sweep ports and crosswalks `c.d/e/i/h/a.b(i)/k/m95f` over the model/equipment tables. |
 
 ### Deviations this increment
 
-- **D29 — RESOLVED for the init columns (increment 16).** `init_entities_after_load` (`c.e`)
+- **D29 — PARTIALLY RESOLVED at increment 16; fully resolved by the later strict sweep.** `init_entities_after_load` (`c.e`)
   is wired into `build_npc_states`, so every `b.run` load runs it: real NPCs now start idle
   (`col20/col22 = -1`) with a correct `active_enemy_count` — the whole-map tests no longer need
-  the `col22 = -1` init workaround. The per-creature model/equipment/anim tail stays collapsed
-  (a refinement of D29, not a new deviation): it reaches the unmodeled creature-model metadata
-  (`f187a`/`f188b`/…) and weapon/item tables (`f113e`, `c.i` instances), and nothing between it
-  and the AI observable or the `b.run` music tail reads the columns it would set. **One new
+  the `col22 = -1` init workaround. At this historical point the per-creature
+  model/equipment/anim tail remained deferred; it was subsequently restored after its
+  renderer, equipment, and AI consumers made the state observable. **One new
   observable consequence:** the ported `c.f129e` tally now correctly steers the `b.run` music
   branch (a hostile-bearing map takes the combat-music branch instead of always region-music).
   The skipped equipment-roll RNG draws leave the post-init RNG sequence divergent — unobserved.
@@ -1469,10 +1468,11 @@ VISIBLE through the true `paint` entry, and the player draws on the `c.q` path.
 
 | Source | Semantic (Rust) | Status | Notes |
 | --- | --- | --- | --- |
-| `c.f:(Graphics)V` | `render_frame` | ported (case 6) + boundary | Clear to black, then dispatch on `game_state` (`c.I`). Case 6: `synchronized(a.a)` (a no-op serial lock, R9) then `w[11] != 0 ? c.d : c.q`. Loading cases 1/2/3 (`c.h`/progress) and the paused overlay (`c.n`) are recorded boundaries. |
+| `c.f:(Graphics)V` | `render_frame` | ported; per-node crosswalk | Complete pause/black-clear/state dispatch. States 1/3 paint the boot version + progress, state 2 the splash, and state 6 uses the erased `synchronized(load_task.load_lock)` monitor then `w[11] != 0 ? c.d : c.q`. |
+| `c.h:(Graphics)V` | `render_splash` | ported; per-node crosswalk | Guarded `F[27+slide_index-1]` wash (bad index → white), full-screen fill, optional centered splash image. |
 | `c.d:(Graphics)V` | `render_world` | ported (guard + tile bg) + boundary | The entry guard `((HG.f39l && HG.f40a>17) \|\| !HG.f39l) && !f221q && HG.v==0` (jadx-exact) then the shared `c.p` tile background. The viewport-culled depth-sorted entity render (`a.f59a`/`a.d` + `c.a([IZ)`) + the interleaved elevated-tile pass (`c.a(III)`) are the D37 boundary. |
-| `c.q:(Graphics)V` | `render_overworld` | ported | `c.p` tile background, then `a.c(w,m)` (`entity_point`) projects the player and `c.b(...,134,...)` draws it as sprite 134. HUD (`c.a(Graphics)`) + overlay chrome collapsed no-ops. |
-| `c.p:(Graphics)V` | `blit_tile_buffer` | ported | `c.E` refresh, then the tile cache Image blitted toroidally (4 placements) at the camera-fraction offset, each an identity `DirectGraphics.drawImage(f132a, x, y, TOP\|LEFT, 0)`. |
+| `c.q:(Graphics)V` | `render_overworld` | ported; per-node crosswalk | `c.p` tile background, player projection + sprite 134, info plate, and under `!hud_overlay_active` the status/quickslot modal plus message-box tail (G-184). |
+| `c.p:(Graphics)V` | `blit_tile_buffer` | ported; per-node crosswalk | `c.E` refresh, then the tile cache Image blitted toroidally (4 placements) at the camera-fraction offset, each an identity `DirectGraphics.drawImage(f132a, x, y, TOP\|LEFT, 0)`. An absent cache preserves retail's dereference failure instead of silently skipping the frame (G-186). |
 | `c.E:()V` | `scroll_tile_cache` | ported | Floor-divides the camera into the cache tile origin (`H`/`af`), then the full-redraw (`f135a`) or the incremental exposed-strip repaint via `c.c`. |
 | `c.c:(IIII)V` | `render_tiles_to_buffer` | ported (identity) + boundary | Paints tile cells into the cache (a transient Graphics over `f132a`): black the cell, then per layer (2 when `w[11]==0`, else 1) blit the tile atlas page. Identity orientation `b3==0` only; the seven flip/rotate orientations (`b3` 1–7) are the D38 reference-gated boundary. |
 | `c.K:()V` | `alloc_camera_tile_buffer` | ported (was D28) | `X`/`s` = `screen/tile + 2` (`java_div`), a mutable `gothic-me` Image `X*tile_w × s*tile_h`, `H`/`af`=-1, `f135a`=true. |
@@ -1485,7 +1485,7 @@ VISIBLE through the true `paint` entry, and the player draws on the `c.q` path.
 | --- | --- | --- | --- |
 | `c.d` visible-entity block | the depth-sorted per-entity render + elevated tiles | **D37** | The `a.f59a`/`a.d` z-sort + `c.a([IZ)` (`render_entity`) select frames from the unmodeled per-type sprite-descriptor/animation tables (`f119w`/`f113e`/…); the elevated-tile pass `c.a(III)` (`render_tile`) draws raised terrain. Collapsed to a no-op inside the guard (D6/D28 pattern) — the tile background paints, the foreground entities do not yet. Increment 20. |
 | `c.c` `b3` 1–7 | the DirectGraphics flip/rotate tile blit | **D38** | The seven Nokia manipulations (8372/8192/180/16474/270/90/16654). Reference-gated (R10/D23) — omitted, not guessed. Only identity tiles paint. |
-| `c.q`/`c.d` HUD tail | `c.a(Graphics)` HUD + `c.o`/`c.e`/`c.c(G)`/`c.u`/`c.b(G,I)`/`c.i`/`c.l(G)` | boundary | The HUD (health/radar/item bars) + overlays: collapsed no-ops (unmodeled; nothing ported reads their pixels). |
+| `c.q`/`c.d` HUD tail | `c.a(Graphics)` HUD + `c.o`/`c.e`/`c.c(G)`/`c.u`/`c.b(G,I)`/`c.i`/`c.l(G)` | RETIRED in later increments | The gameplay HUD, info plate, conversation, quickslot, lockpick, and message-box routes are now live. G-184 restored `c.q`'s final status/quickslot and message-box calls. |
 | `a.f56b` | animated-tile page-column selector | boundary | An unmodeled season/environment global; modeled as its dormant init `0` (D36 pattern) — animated tiles use base variant 0. |
 
 ### Deviations this increment
@@ -1530,7 +1530,7 @@ tiles. **D37 is retired for the sprite path.**
 | Source | Semantic (Rust) | Status | Notes |
 | --- | --- | --- | --- |
 | `c.d:(Graphics)V` | `render_world` | ported (full visible block) + boundary | Retires the D37 collapse: the cull (`n6..n13`), the `a.f59a` grid walk threading two depth lists, pass 1 (behind), pass 2 (main entities interleaved with the elevated-tile pass by depth `<= (n3+1)*4096`), and the elevated list. The MODEL-path arm (`render_model`) is D39; the HUD tail stays a no-op. |
-| `c.a:([IZLGraphics)V` | `render_entity` | ported (sprite path) + boundary | Flag-dispatch to the `def_*` cache (`0x40/0x80/0x100/0x2000/0x400/0x1000/0x200`), project (`a.a`), pick sprite `desc[1]&0xFFFF` (or 112 for `0x80000`), and blit via `draw_sprite_frame_world`. `bl` = the behind pass (creature shadow `id-8+185`, else early return). `0x1000` reads/advances the anim (`c.g`). The `0x10`/`0x20` `render_model` arm and the `n5==-1` dev name-label are D39 no-ops. |
+| `c.a:([IZLGraphics)V` | `render_entity` | ported + remaining overlay boundaries | Flag-dispatch to the `def_*` cache (`0x40/0x80/0x100/0x2000/0x400/0x1000/0x200`), project (`a.a`), pick sprite `desc[1]&0xFFFF` (or 112 for `0x80000`), and blit via `draw_sprite_frame_world`. `bl` = the behind pass (creature shadow `id-8+185`, else early return). `0x1000` reads/advances the anim (`c.g`); the model arm was subsequently restored. The `0x800` endpoint overlay and both leaves are restored in G-190; `0x4000`/`0x40000` remain pending. The `n5==-1` dev label remains the documented dead-by-mask adaptation. |
 | `c.a:(IIILGraphics)V` | `render_tile` | ported (identity) + boundary | The elevated identity-tile blit (`by2==0`); the seven flip/rotate orientations (`by2` 1–7) are the D38 reference-gated boundary. |
 | `c.b:(III)Z` | `zsort_try_insert` | ported | The depth-list insert with a prev-hint; dispatches to `zsort_link`. Numeric shape `[]`. |
 | `c.d:(II)Z` | `zsort_link` | ported | The sorted insert keyed by `entity_depth_key`, threading the next link in the high 16 bits of `a.d[node][1]`. `[iand,ishr,i2s,…]`. |
@@ -1588,8 +1588,8 @@ eight `.mdl` body sections collapse into one owner per model slot (`Model`, R4).
 
 | Source | Semantic (Rust) | Status | Notes |
 | --- | --- | --- | --- |
-| `c.d:([I,Graphics)V` | `render_model` | ported (identity) + boundary | Up to four layered parts: the attach row (`col8` state) names each part's sprite `b3`, the frame-meta table routes it through the per-part channels (`chan_a`/`chan_b`/`chan_c`) — the anim-frame multiplier `i4`, the part substitution `b3`, the image variant `i6` — and the region table gives the sub-rect `[srcX,srcY,w,h]` + anchor. Only the identity part orientation (`b4 >= 0`) paints; the mirrored one (`b4 < 0`, Nokia `8192`/FLIP_HORIZONTAL) stays reference-gated (D23/D38). Java's `try/catch` → return-early on any would-be OOB index (R10, no panic). |
-| `c.c:(I)V` (`m97c`) | `load_model` | ported + boundary | A strict transliteration of the `DataInputStream` read of the eight `.mdl` sections (NOT the `gothic_formats::mdl` oracle parser). Own-PNG part payloads decode inline; the atlas-referenced parts (`length == 0`) resolve their `/i` page by frame-meta slot 0 via `read_packed_sprite` + `create_image_region` (the bytes Java's `n(meta0)`→`m86b(-1,meta0)` copies into `f183f`); the region clamp pins each record inside its image. |
+| `c.d:([I,Graphics)V` | `render_model` | **ported, strict per-node** | Up to four layered parts: the attach row (`col8` state) names each part's sprite `b3`, the frame-meta table routes it through `chan_a`/`chan_b`/`chan_c`, and the region table supplies clip geometry and anchors. Identity and Nokia `8192`/FLIP_HORIZONTAL orientations both paint. The final 915-node audit restored the over-high image-variant clamp, null-slot group-A stamp, and caught malformed-row failures (G-202/G-203); focused tests pin each behavior. |
+| `c.c:(I)V` (`m97c`) | `load_model` | **ported, strict per-node** | The complete `DataInputStream` `.mdl` decoder (NOT the `gothic_formats::mdl` oracle parser): all structural tables, cross-model page reuse, packed-first `load_png_asset` fallback for zero-length payloads, image decode, region clamp, full `f191a` anchor derivation, same-file slot propagation, and caught/finally failure surfaces. G-196/G-197 pin strict bound-table EOF and non-positive shared-payload skip behavior. |
 | `c.d:([II)V` | `set_model` | ported | Bind an entity to a model slot (lazy-loading the `.mdl`), stamping `iQ` into `col7` high. Gated on `col3 & 4`. |
 | `c.f:([II)V` (`m95f`) | `set_anim` / `set_anim_entity` | ported | The walk/idle animation selector: reset the anim time (`col6` high) + stream index (`col7` low), set the part (`col6` low). Consumed by `render_model`. The MODEL animation state — separate from the SPRITE-path `col10`/`anim_advance` wired in inc-20. |
 | `c.{p,u,q,e,s}:([I)I`, `c.{a,b,c}:([II)V`, `c.m89d`, `c.{h,j,m93a,m90e,f,m94a}`, `c.{m91c,m92b,g}:([II)I` | the model-state accessors + channel readers | ported | The `col6`/`col7`/`col8` packed model fields (part/time/stream-index/model/frame/state) and the `col9`/`col10` packed channel bytes; the three bounded channel groups feed `render_model`. |
@@ -1599,19 +1599,18 @@ eight `.mdl` body sections collapse into one owner per model slot (`Model`, R4).
 | Source | Semantic | Boundary | Notes |
 | --- | --- | --- | --- |
 | `c.d`/`c.a` `b4 < 0` part | the mirrored (FLIP_HORIZONTAL `8192`) model part | **D23/D38** | The reference-gated Nokia flip family; the identity part paints, the mirrored one is skipped (never guessed). |
-| `m97c` `f191a` derive | the per-frame model bounding boxes (`m96a`) | boundary | Derived from the region table for the entity bbox, not the paint; not ported (the render needs only the regions). |
-| `m97c` `e(i2,i24)`/`f197a` share + same-file-id slot copy | cross-model image sharing | boundary/collapse (R4) | A memory collapse — each slot owns its images (observable-identical; all EN model files map to distinct `.mdl`, so the copy is a no-op). |
+| `m97c` `f191a` derive | the per-frame model bounding boxes (`m96a`) | **ported** | The full frame/state/part/run table is derived from attachment and 7-byte region rows, including mirrored anchors and Java failure boundaries. |
+| `m97c` `e(i2,i24)`/`f197a` share + same-file-id slot copy | cross-model image sharing | **ported (R4 adaptation)** | The eight-slot/page probe reuses the immutable Image handle; same-file slots receive cloned immutable Model values where Java aliases ten parallel arrays. |
 | the model anim STEPPER (`c.a:([IZ)Z`, `g(iArr)`, the channel writers) | per-frame walk-cycle advance | boundary | `set_anim` selects the pose; the per-tick advance of `iU`/the channels lands with the player-sim/AI tick (shares the `c` setters). |
 
 ### Deviations this increment
 
-- **D39 — RESOLVED; D40 — NEW.** `render_model` paints the composed character; a model-part sprite
-  the `/i` atlas cannot resolve leaves that part imageless rather than nulling the whole model
-  (Java throws) — more lenient, identical pixels for a resolvable model (D40).
-- **The model image is decoded independently of the sprite cache** — `read_packed_sprite` pulls the
-  atlas PNG into the shared buffer and `create_image_region` decodes it (mirroring `m86b(-1)` →
-  `f183f` → `createImage`), because model sprites are not flagged loadable in the normal
-  `load_sprite_frame` path.
+- **D39 and D40 are resolved.** `render_model` paints the composed character, and an unresolved
+  zero-length model payload now fails `load_png_asset`/decode into the same caught whole-model null
+  result as Java.
+- **The model image is decoded independently of the sprite cache** — `load_png_asset` stages the
+  packed-first PNG bytes and `create_image_region` decodes them (mirroring `n(meta0)` → `f183f` →
+  `createImage`), because model sprites are not flagged loadable in the normal sprite-frame path.
 
 ### Increment 21 verification
 
@@ -1896,19 +1895,19 @@ other sub-plates early-return on their dormant guards.
 | --- | --- | --- | --- |
 | `c.m:(Graphics)V` | `paint_health_bar` | ported | The HEALTH bar: a 5-px red (`0xFF0000`) `fillRect` whose height is the player's HP (`w[12]` low/high shorts) over a 32-px track, positioned by the frame sprite heights (`f176c[146][4]`/`[139][4]`). Numeric shape exact (R8). |
 | `c.a:(Graphics,I)V` | `paint_mana_bar` | ported | The MANA bar: a 5-px blue (`0x8080FF`) `fillRect` scaled from `w[13]`, offset by the arg, positioned by the frame sprite dims. Numeric shape exact. |
-| `c.b:(Graphics,I)V` | `paint_status_bars` | ported + collapse | The bar FRAME: the left/right panels (`z2`/`z3`), the identity frame sprites (146/138/126, via `draw_sprite_frame`), the mirrored panels (Nokia flips → D38 no-op via `draw_sprite_frame_t`), and the two bars. The right-panel WEAPON-ICON selector (`switch(l(a()))` over `w[53]`/`w[45]`/`f111a`) is the unmodeled equipment tables (D29) — collapsed (the icon is skipped; the mana bar still paints). |
-| `c.c:(Graphics)V` | `paint_gameplay_hud` | ported + boundaries | `paint_status_bars(0)`, the `c.i`/`c.j` sub-plates (guarded), `c.k` (dormant), and the two identity sprite-136 bottom caps. |
-| `c.o:(Graphics)V` | `hud_target_marker` | **ported (inc-39-B)** | The sprite-137 probe pointer; reads the probe key `pick_object_kind`/`pick_object_style` (dormant at `f148b < 0`, init -1). See increment 39-B. |
-| `c.e:(Graphics)V` | `hud_target_reticle` | guarded boundary | The four sprite-151 corner brackets around the lock (`ae`); early-returns when `ae == -1` (the common frame). |
-| `c.j:(Graphics)V` | `hud_interaction_prompt` | documented skip (inc-39-B) | The tooltip bevel box; gates on the SAME `pick_object_kind` owner as the marker (`f148b < 0` / empty tooltip). Its bevel + D25 tooltip text stay unported — a safe skip (decoration), the gate now reachable after the R4 consolidation. |
-| `c.k:(Graphics)V` | `hud_status_plate` | dormant no-op | The transient label plate; `f146c == null` returns (unmodeled plate-timer state, D28). |
+| `c.b:(Graphics,I)V` | `paint_status_bars` | **ported; per-node crosswalk** | The complete left/right frame, health/mana calls, mirrored panels, and right-side equipment selector: melee sprite 140; ranged ammo sprites 143/142/141; fallback 139; spell sprites 145/144. Direct frame draws preserve retail's load/request ordering (G-189). |
+| `c.c:(Graphics)V` | `paint_gameplay_hud` | **ported; per-node crosswalk** | `paint_status_bars(0)`, quickslot/interaction dispatch, `paint_target_plate`, and the two transformed sprite-136 bottom caps. |
+| `c.o:(Graphics)V` | `hud_target_marker` | **ported; per-node crosswalk** | The sprite-137 probe pointer; reads the probe key `pick_object_kind`/`pick_object_style` (dormant at `f148b < 0`, init -1). Exhaustive review confirmed the live body faithful. |
+| `c.e:(Graphics)V` | `hud_target_reticle` | **ported; per-node crosswalk** | The four transformed sprite-151 corner brackets around the locked target's Mascot frame bounds; early-returns when `ae == -1`. Retires the former guarded no-op boundary (G-187). |
+| `c.j:(Graphics)V` | `hud_interaction_prompt` | **ported; per-node crosswalk** | The bottom-clamped palette-8 tooltip panel, palette-5/6/7 bevel, and region-6/font-1 text. It gates on the SAME `pick_object_kind` owner as the marker and preserves null-String failure (G-188). |
+| `c.k:(Graphics)V` | `paint_target_plate` | **ported; per-node crosswalk** | Early-return with no target label; otherwise paints the double border, background, proportional HP fill, and target name in scroll region 4. The earlier channel/cast-readout guess is retired. |
 
 `f175b` (the HUD layout table) is the already-modeled `sprite_meta`; `f176c` is `sprite_regions`;
 the screen-space HUD blits reuse `draw_sprite_frame` (`c.a:(IIIILGraphics)V`) and
 `draw_sprite_frame_t` (`c.a:(IIIIIILGraphics)V`, flips → D38). The OVERWORLD info-plate
-(`c.a:(Graphics)V`, `render_overworld`'s `hud_render`) stays a documented no-op: its plate
-height (`hud_top_margin`, `f252u`) needs the font-metrics plate builder `c.m:()V` + the level-name
-string, the D22/D25 text layer.
+(`c.a:(Graphics)V`, `render_overworld`'s former `hud_render` no-op) was subsequently
+ported with its layout/text state and action bar; `c.q` now also carries the
+no-menu quickslot/message tail (G-184).
 
 Eight HUD methods promoted to `symbols.toml` (`paint_health_bar`/`paint_mana_bar`/
 `paint_status_bars`/`paint_gameplay_hud`/`hud_target_marker`/`hud_target_reticle`/
@@ -1936,9 +1935,8 @@ Eight HUD methods promoted to `symbols.toml` (`paint_health_bar`/`paint_mana_bar
 
 - **The camera-follow (`c.k`) retires D40** — no new deviation; the faithful follow replaces the
   inc-24 collapse.
-- **HUD weapon-icon collapse (D29):** `paint_status_bars`' right-panel weapon-slot icon selector
-  reads the unmodeled equipment/weapon-def tables (`w[53]`/`w[45]`/`f111a`) — collapsed (skipped);
-  the mana bar still paints.
+- **HUD weapon-icon collapse (D29): RETIRED (G-189).** `paint_status_bars` now
+  carries the complete weapon/ammo/spell selector and its retail draw ordering.
 - **HUD sprite 139 (engine_build boundary):** the health/mana bars gate on a flag-2 HUD frame
   sprite the collapsed boot renderer build would load; unloaded in the ported state (the panels
   still paint). Recorded, not guessed (R10).
@@ -1973,34 +1971,34 @@ from the bitmap glyph atlas" notes in `font.rs` / `DEVICE_RUNTIME.md` / `NAMING.
 
 | Source | Semantic | Status | Notes / numeric shape (R8) |
 | --- | --- | --- | --- |
-| `c.a:(String,II,Graphics)V` (c.java:1010) | `draw_text_line` | ported (+1 boundary) | The region+font entry: if the region is active, single-line (`f110a[0]=str`, a local scratch) then `draw_text_lines`; the `& 32` word-wrap arm (`HG.a(String,Font,int)`) is a boundary. |
-| `c.a:([String,II,Graphics)V` (c.java:1024) | `draw_text_lines` | ported (+1 boundary) | Alignment (left/right/centre from flag bits 1/2/4), the horizontal-marquee scroll setup writing `font_offset_table[region*3+2]`, per-line `draw_string_clipped`. The `z6` vertical-marquee cursor `f109c` (flag 64) is a boundary. Shape `[imul,iadd,idiv,ishr,isub,iadd,…]`. |
+| `c.a:(String,II,Graphics)V` (c.java:1010) | `draw_text_line` | ported, per-node | The active-region entry takes either the already-ported `HG.word_wrap` arm (flag 32) or a one-line local array, then calls `draw_text_lines`; all nodes are crosswalked. |
+| `c.a:([String,II,Graphics)V` (c.java:1024) | `draw_text_lines` | ported, per-node | Complete alignment plus horizontal/vertical marquee behavior: setup and clamping of `font_offset_table[region*3+2]`, write-only direction cursor `marquee_direction`/`f109c`, per-row clipped drawing, repeat drawing, and final horizontal offset advancement. All 758 Java nodes are crosswalked against 870 Rust body nodes plus the 18/21-node `fo`/`set_fo` helpers. |
 | `c.a:(String,IIII,Graphics)V` (c.java:915) | `draw_string_clipped` | ported | The primitive: per-font pen offset (`font_metrics[i5]` bytes 0/1), clip to the region rect (contracted when flag 256 set), `drawString` (plus the flag-128/512 shadow/outline passes — not taken by the menu). Shape `[ishr,iand,i2b,iadd,iadd]`. |
 
 **Wired consumer.** `paint_menu_item` (`shell_paint.rs`) now calls `draw_text_line(str, region, 2)`
 for the 100/101 label rows (was the deferred no-op). The main menu takes the single-line,
-no-shadow, centre-aligned path (region flags `284`), so the two recorded boundaries are never
-reached by a fitting label — faithful. HUD numbers / the interaction tooltip / the overworld
-info-plate all draw via the SAME `drawString` primitive; once their (deeper, unported) paint
-methods land they render text with no further glyph work — recorded as the next-increment target.
+no-shadow, centre-aligned path (region flags `284`). Word wrapping and both marquee modes are
+also now ported; HUD numbers, the interaction tooltip, and the overworld info-plate draw through
+the same `drawString` primitive.
 
 ### D25 retired (menu labels)
 
-The **D25 bitmap-atlas text boundary** (inc-6) is RETIRED for the main-menu label rows: they now
-paint real glyphs. The remaining text-metrics work is the word-wrap `HG.a(String,Font,int)` (the
-multi-line list/dialogue regions) and the deeper HUD/info-plate text, both recorded boundaries.
+The **D25 bitmap-atlas text boundary** (inc-6) is RETIRED: labels, word wrapping,
+multi-line layout, and both marquee modes are ported. The remaining presentation deviation is
+the substitute device-font face and its deliberately blank non-ASCII cells (R11).
 
 ### New owner fields (R4)
 
 None. The chain reuses `scroll_region_table` (`c.f:[S`, f107f), `font_offset_table` (`c.g:[S`,
 f108g), `font_metrics` (`c.f:[I`), and `fonts` (`c.a:[Font`). `f110a` (the 1-slot line scratch)
-is a call-local; `f109c` (write-only marquee cursor, read nowhere) is a boundary, not modeled.
+is a call-local; `f109c` is modeled as `marquee_direction` and retains retail's write-only
+0/1/2 clamp-direction behavior.
 
 ### symbols.toml
 
 The three text methods were already named (`draw_string_clipped`, `draw_text_line`,
 `draw_text_lines`); the two medium-confidence entries are promoted to **high** with the ported
-evidence. No new symbols — `validate_symbols --check` = **493**.
+evidence. The later strict audit expands the marquee evidence without changing those names.
 
 ### Increment 26 verification
 
@@ -2047,7 +2045,7 @@ inc-26 TOP-anchored placement).
 | --- | --- | --- | --- |
 | `c.a:(Graphics)V` (c.java:10927) | info-plate paint (`hud_render`) | ported (+2 boundaries) | The plate bevel/fill rects (`F[21]/F[20]/F[19]`) + the level-name TEXT `draw_text_line(location_banner, region 11, font 2)` render; the identity corner sprites (`152`@`(1,1)`, `155`) paint, the two mirrored corners (transforms 2/3) are D38 flips (skipped). Replaces the inc-25 `hud_render` no-op in `render_overworld`. Boundaries: the `Q>=0 && !r && !h` action bar (`hud_action_id` init -1), and the plate LAYOUT builder `c.m:()V` (below). Degenerate on the common frame (`hud_top_margin==0`, region 11 inactive) — no regression. |
 | `c.m:()V` (c.java:10889) | `build_info_plate` | boundary | Sets `location_banner = localized_text(315)` and computes `hud_top_margin` (`c.u`) + activates region 11 (`set_scroll_region_bounds`/`set_font_slot`) from the plate sprite dims + `font_metrics[2]`. One of `finish_build_level`'s ~12 collapsed builders (called from `a.m` @ a.java:422) — recorded, wired when that boundary lands. The headline test drives its ported primitives directly. |
-| `c.j:(Graphics)V` | interaction tooltip | boundary (unchanged) | The bevel box + tooltip text; needs the unmodeled interaction-probe state (`f148b`/`f150i`). Recorded (already guarded in `paint_gameplay_hud`). |
+| `c.j:(Graphics)V` | interaction tooltip | **RETIRED (G-188)** | The interaction-probe state, full bevel box, and tooltip text are now live and exhaustively crosswalked. |
 
 ### HUD number (int→string)
 
@@ -2216,10 +2214,10 @@ decodes correctly before the panic.
 | Source | Semantic | Status | Notes |
 | --- | --- | --- | --- |
 | `c.a:(II[I)V` | `start_conversation` | ported (+1 boundary) | Word-wraps `dialogue_text(n2)` into `conversation_text` (`c.b:[String`), configures the text region (9), opens `in_conversation` (`c.q`), blocks the slot (`[0]=2`), sets the speaker (`an`), arms the grace timer. The interaction-initiated speaker-name branch (`c.a(a.d[ai])[0]`, `b==1`) is a boundary — never on the script path (opcode 53 presets the name). |
-| `c.a:(I)Ljava/lang/String;` | `dialogue_text` | ported | The DIALOGUE-table lookup; modeled via `localized_text` (D46). |
+| `c.a:(I)Ljava/lang/String;` | `dialogue_text` | **ported (G-198)** | Exact packed-id raw-cache lookup and 0/1/2 encoding decode; out-of-dialogue ids fall back to `localized_text`, and a missing cached slot returns `"lol :D"`. The former D46 eager-table fold is retired. |
 | `c.r:()V` | `compute_conversation_region` | ported | The text region from the portrait-frame sprites + margins. |
 | `c.H:()V` | `conversation_advance` | ported | Re-arm the slot (`[0]=1`), close the conversation, clear the choices. The `if(e)` interaction tail is dormant (`e` constant-false). |
-| `c.u:(Graphics)V` | `paint_conversation` | ported (+1 boundary) | Reading mode: `c.t` + the speaker name bar + the scroll chevrons (160/136/149). Choice mode (`B`) → `c.s` boundary. The backdrop `c.a(Graphics,ZZZI)` is collapsed (D47). |
+| `c.u:(Graphics)V` | `paint_conversation` | **ported, per-node crosswalk** | Reading mode: `c.t` + speaker name bar + scroll chevrons; choice mode: the fully ported `c.s`; backdrop: the fully ported shared `paint_screen_chrome`. The complete caller was promoted on 2026-08-31, verifying the portrait alias fix through both branches. |
 | `c.t:(Graphics)V` | `paint_conversation_reading` | ported | The wrapped line in region 9 (font 2) + the continuation chevron (154). |
 | `c.a:(Graphics,ILjava/lang/String;)V` | `paint_conversation_header` | ported | The speaker name bar (F[8]/F[6]/F[5], corners 152, name in region 10). |
 | `c.U:()V` | `conversation_input` | ported (+2 boundaries) | FIRE/soft → `c.H`; UP/DOWN scroll `g[29]`; RIGHT enters the (boundaried) choice list. The choice-mode scroll arms are boundaries. |
@@ -2299,19 +2297,18 @@ increment 31.
 | `c.a:(II)I` | `item_count` | ported | Held count over the one owner: stackable category `2` sums the stack col (6), else counts matching rows (key col 4). shape `[iadd]`/`[iinc]`. |
 | `c.a:(IZ)I` | `player_stat` | ported | The `player_state` attribute getter (0..=25); the boolean picks the high short of a two-value pack. Default 0. shape `[i2s,iand,ishr]`. |
 | `c.a:(II)V` | `take_item` | ported (+deep boundary) | Removes N of a packed item over the one owner. The stackable PARTIAL take (`count > N`) decrements the stack col in place; the exact / non-stackable take drops via the deep [`remove_item_slot`]. shape `[i2s,iand,ishr,isub]`. |
-| `c.a:(IIIZZ)I` | `remove_item_slot` | **ported (inc-38-A)** | The deep item-drop / unequip — materializes the slot as a world entity in `a.d` (the per-category instance tables `c.i/n/l/y` = `Cat0/Cat1/Object/Cat2` + [`alloc_master_slot`] `c.e:(I)I` + [`free_instance_row`] `c.a:([[I)I` + [`place_entity`] `a.a`). `bl=true` (take_item) is the pure-removal path (no materialize); the trailing `c.c:(II)V` reprobe is collapsed. |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | **ported, per-node** | The deep item-drop / unequip — materializes the slot as a world entity in `a.d` (the per-category instance tables `c.i/n/l/y` = `Cat0/Cat1/Object/Cat2` + [`alloc_master_slot`] `c.e:(I)I` + [`free_instance_row`] `c.a:([[I)I` + [`place_entity`] `a.a`). `bl=true` (take_item) is the pure-removal path; retail's category-3 case uniquely skips its equip cleanup on that path. The final `c.c:(II)V` interaction reprobe is live (G-199/G-200/G-201). |
 
 ### c — the SCREEN chrome (`world_paint.rs`)
 
 | Source | Semantic | Status | Notes |
 | --- | --- | --- | --- |
-| `c.a:(Graphics,ZZZI)V` | `paint_screen_chrome` | ported (+3 collapses) | The shared inventory/character/settings/container FRAME: border/corner sprites (146/138/147), the bevelled outer panel + inner content well, the scroll arrows/region (149/160), and — for `bl` — the **gold panel** (coin icon 148 + `"" + w[46]` via `drawString`). `n` = header sprite id (126 = character). **Retires the inc-27 `w[46]` boundary.** |
+| `c.a:(Graphics,ZZZI)V` | `paint_screen_chrome` | **ported, per-node crosswalk (D50 retired)** | The shared inventory/character/settings/container FRAME: border/corner sprites (146/138/147), bevelled panel/content well, scroll arrows/tabs/region/title, gold panel (`w[46]`), the `n==126` portrait-adjacent health call, and the active character-menu `7×34` item-slot outline + shifted mana bar. |
 
-**Collapsed decorative sub-chrome (D50, the D47 pattern — reached only through deep
-unmodeled state; nothing ported reads their pixels):** the portrait `c.m(Graphics)`
-(n == 126), the scroll-tab header `c.a:(Z,I,I,Graphics)V`, and the character-screen
-item-slot indicator (the `7×34` slot rect + the mana bar `c.a:(Graphics,I)V` — needs the
-four sprite-load guards + `sprite_regions`). The frame + gold + content well paint.
+The former D50 collapse is fully retired. The supposed portrait call
+`c.m(Graphics)` was a misidentification: descriptor/body resolution proves it is
+the already-ported health bar (G-181). The title and character item-slot/mana tail
+are now live too, and the entire 883-node caller is exhaustively crosswalked.
 
 ### Recorded boundaries (the item LIST render + nav — increment 31)
 
@@ -2391,7 +2388,7 @@ So the `c.Y` inventory arm's category scalar is `HG.a:I` (the `int`), NOT `menus
 | --- | --- | --- | --- |
 | `c.Y` id-19 arm | `inventory_input_arm` | **ported** | LEFT/RIGHT (`a(61)`/`a(62)`) cycle `inventory_category` + rebuild; the four soft actions (USE 110 / EQUIP 111 / EXAMINE 112 / DROP 114), gated on `test_context(6)` (`HG.b(6)`), resolve the row's item (`selected_item_ref` = `HG.c:I`, `info_subject_item` = `HG.b:[I`) and dispatch `menu_action`. |
 | `HG.q:(I)V` case 14 | `menu_action` USE | **ported** | `use_inventory_item(category, ref)` + rebuild. A clock is threaded through `menu_action`/`select_menu_row`/`menu_input_arm`/`message_box_input` (D40 — the consumable effect reaches `request_sound`). |
-| `c.d:(II)V` | `use_inventory_item` | **ported (+equip boundary)** | Category 2 (consumable) applies `apply_consumable_effect` (`c.d:([I)V`, ported) then decrements the stack (or drops the slot + fixes the quickslot). Categories 0/1/3/4 (EQUIP) reach the unported `c.a:(IIZ)Z`/`c.a:(IIZ)V` equip subsystem — a boundary. |
+| `c.d:(II)V` | `use_inventory_item` | **ported, per-node** | Complete category dispatch: weapon/off-hand toggle with effects/sounds, consumable effect plus stack/quickslot cleanup, standalone/packed spell slots, ammo toggle, and the post-use requirement revalidation/warning loop. All 787 Java nodes are crosswalked against the 1,027-node Rust body; no production omission was found. |
 
 ### Recorded boundaries (increment 32)
 
@@ -2457,7 +2454,7 @@ still decodes correctly before the panic.
 | --- | --- | --- | --- |
 | `c.f:(I)V` | `choice_append` | **ported** | opcode 49: `choice_append_string(dialogue_text(n))`. |
 | `c.a:(String)V` | `choice_append_string` | **ported** | word-wrap (font 2, `r - (b[1683]+16)`) into a `String[]` block, `addElement` to `conversation_choices` (D45). |
-| `c.s:(Graphics)V` | `paint_conversation_choices` | **ported** | each block's bullet (153) + text (region 10, font 2), the `F[13]` highlight on `az`, the trailing 154 chevrons. Wired into `paint_conversation` (`c.u`) B branch (portrait 126 header + `localized_text(174)` + scroll indicators). |
+| `c.s:(Graphics)V` | `paint_conversation_choices` | **ported, per-node crosswalk** | each block's bullet (153) + text (region 10, font 2), the `F[13]` highlight on `az`, the trailing 154 chevrons. Wired into `paint_conversation` (`c.u`) B branch (portrait 126 header + `localized_text(174)` + scroll indicators). |
 | `c.U:()V` choice arms | `conversation_choice_up`/`_down` | **ported** | the `a(55)`/`a(60)` B-mode arms: move `az` with the faithful scroll bookkeeping (`i`, `G`, `z`, `au`), wrap at the ends. Retires the two `c.U` choice-scroll boundaries. |
 
 ### The message-box dialogue resume (`canvas.rs`, `shell_menu.rs`)
@@ -3007,9 +3004,9 @@ protection value + delta vs the worn armour, over the one owner via `apply_equip
 `apply_item_stat_effect`). The WEAPON (`0x40`) half — the combat-math cluster
 (`c.l`/`m102a`/`c(III)`/`m104a`/`v`/`m107c`/`o`/`n`/`k`/`a(IIII)`) — was a `boundary!` inside
 the weapon arm through inc-36-A; **increment 37 ported it end to end** (see below). (The
-**title render** — `f26d` painted by `paint_screen_chrome`'s `c.a(HG.d,2,2,graphics)` — rides
-the inc-30 collapsed header sub-chrome (D50); the name is resolved into `info_title` here, its
-chrome render is a separate pre-existing boundary.)
+**title render** — `f26d` painted by `paint_screen_chrome`'s `c.a(HG.d,2,2,graphics)` — was
+still on the inc-30 D50 boundary at this point; increment 39-B subsequently ported it and
+the 2026-08-31 caller recovery retired D50 completely.)
 
 ### Increment 36-A verification
 
@@ -3195,11 +3192,11 @@ values, emitting `value + format_signed_delta(value - equipped)` per line.
 ### Inc-38 recommendation
 
 `build_item_compare_lines` is now fully ported (armour + weapon). The nearest remaining
-menu-24 boundary is the **detail-panel title chrome** — `info_title` (`f26d`) is resolved
-here but painted by `paint_screen_chrome`'s collapsed-header sub-chrome (`c.a(HG.d,2,2,g)`,
-D50), a pre-existing boundary. Recommended inc-38: port that header render so the EXAMINE
-panel title paints, then any remaining `menu_layout` content-builder boundary (cases 1/14/
-20/21/22/23/25/26).
+menu-24 boundary was then the **detail-panel title chrome** — `info_title` (`f26d`) was
+resolved here but painted by `paint_screen_chrome`'s collapsed-header sub-chrome
+(`c.a(HG.d,2,2,g)`, D50). Increment 39-B ported that header render; the remaining D50
+health/item-slot tail was retired on 2026-08-31. The remaining `menu_layout`
+content-builder boundaries were the next frontier at this historical point.
 
 ## Increment 38-A (Phase 3)
 
@@ -3221,7 +3218,7 @@ inventory owner, retiring the `remove_item_slot` boundary.
 
 | Source | Semantic | Status | Notes / numeric shape (R8) |
 | --- | --- | --- | --- |
-| `c.a:(IIIZZ)I` | `remove_item_slot` | **ported** | Materializes inventory slot `(n, n2)` as a world entity: a free row of the matching runtime instance table (under R4 the placement tables ARE the instance tables — `c.i`=`Cat0`, `c.n`=`Cat1`, `c.f115l`=`Object`, `c.f121y`=`Cat2`), a free master-list slot, the item's columns copied across (`System.arraycopy`), the category flag stamped, and — when `bl2` — placed at the player. An equipped drop is unequipped (`apply_equip_effect`) and `w[41..44]` cleared; a stackable (cat 2) drop moves `n3` units and keeps the remainder; the quickslot binding is retagged and the slot vacated (`col-4 = -1`). `bl=true` (`take_item`) is the pure-removal path. The trailing `c.c:(II)V` reprobe is collapsed. |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | **ported, per-node** | Materializes inventory slot `(n, n2)` as a world entity: a free row of the matching runtime instance table (under R4 the placement tables ARE the instance tables — `c.i`=`Cat0`, `c.n`=`Cat1`, `c.f115l`=`Object`, `c.f121y`=`Cat2`), a free master-list slot, the item's columns copied across (`System.arraycopy`), the category flag stamped, and — when `bl2` — placed at the player. Equipped category-0/1 drops are unequipped; category-3 cleanup occurs only inside retail's `!bl` arm. A stackable (cat 2) drop moves `n3` units and keeps the remainder; quickslots are retagged and the source slot vacated. The final `c.c:(II)V` reprobe is live. All 1,344 Java nodes are paired with the Rust body and two extracted helpers (G-199/G-200/G-201). |
 | `c.e:(I)I` | `alloc_master_slot` | **ported** | The def-flag selects the partition base (the start of that category's block in `a.d`, in the `build_entity_table` append order — `0x20` npc, `0x1000` exit, `0x40` cat0, `0x80` cat1, `0x100` object, `0x200` item, `0x2000` cat2, `0x400` marker, each `1 + Σ table.length`), then the first free (`col-4 < 0`) slot from there. shape `[iadd]`. |
 | `c.a:([[I)I` | `free_instance_row` | **ported** | The first row of a runtime instance table whose key `col-4` is free (`< 0`), else `-1`. |
 
@@ -3440,7 +3437,7 @@ probe-resolved target — plus the stackable-DROP count prompt, over the ONE inv
 | `c.a:(String,String,IIIII)V` | `show_quantity_box` | **ported** | Opens the plain box ([`show_message_box`], R9), raises `pause_key_armed` (`f207A`) and seeds `spinner_value = i4` (the minimum). The range/base latches (`ar`/`K:I`/`W:I`) + `@1`/`@x` placeholder scan (`T`/`ay`) have no ported reader (the `+`/`-` entry + `f207A` `@x` render stay boundaries) and are collapsed to that one write — same treatment `show_message_box` already gives its `ay`/`T` resets. shape `[]`. |
 | `a.a:(I[I)I` | `resolve_container_slot_base` | **ported** | Target `n` → its `Q` base via col-2 high `s`: a door reads `placement_exits[s][9]` (`c.x`), a creature `npc_entities[s][17]` (`c.q`) + the item-category offset (`0x80` +1 / `0x100` +2 / `0x2000` +3). shape `[i2s, ishr, iand, iadd]`. |
 | `c.k:(I)Z` | `add_gold` | **ported** | `w[46] += n` clamped ≥ 0 (reject → false). shape `[iadd]`. |
-| `c.a:(IIIZZ)I` | `remove_item_slot` | **updated** | Now RETURNS the materialized master slot `n7` (was `()`) — `give_transfer` links it; `take_item` / the DROP arms ignore it. |
+| `c.a:(IIIZZ)I` | `remove_item_slot` | **updated, per-node** | Returns the materialized master slot `n7` for `give_transfer`; `take_item` / DROP ignore it. The terminal interaction reprobe and exact category-3 guard are now restored (G-199/G-200/G-201). |
 
 **One owner / one Q (R4/R5):** the transfer mutates the ONE inventory owner and the ONE
 `container_contents` (`c.Q`) list; the materialized entity reuses the existing instance /
@@ -3492,7 +3489,7 @@ painted.
 
 | Source | Semantic | Status | Notes |
 | --- | --- | --- | --- |
-| `c.o:(Graphics)V` | `hud_target_marker` | **ported** | The sprite-137 pointer over the probed object `ai` (`interaction_target_id`). Gates on `f148b >= 0` (the probe KIND `pick_object_kind`, `c.b:I`), draws frame `V` (`pick_object_style`, `c.V:I`). The common branch projects the target ([`entity_project`] = `a.a(nArray,E)`), offsets by the descriptor's sprite-meta anchor (`f175b[(c.a(nArray)[1]&0xFFFF)*11+1]+5`) and — for a non-door (`col3 & 0x1000 == 0`) — the entity's packed col-5 anchor, then world-space-blits sprite 137 (`c.b`, camera-relative). Numeric shape exact (R8). |
+| `c.o:(Graphics)V` | `hud_target_marker` | **ported; per-node crosswalk** | The sprite-137 pointer over the probed object `ai` (`interaction_target_id`). Gates on `f148b >= 0` (the probe KIND `pick_object_kind`, `c.b:I`), draws frame `V` (`pick_object_style`, `c.V:I`). The common branch projects the target ([`entity_project`] = `a.a(nArray,E)`), offsets by the descriptor's sprite-meta anchor (`f175b[(c.a(nArray)[1]&0xFFFF)*11+1]+5`) and — for a non-door (`col3 & 0x1000 == 0`) — the entity's packed col-5 anchor, then world-space-blits sprite 137 (`c.b`, camera-relative). Numeric shape exact (R8); exhaustive review confirmed the implementation. |
 
 **Gate identity (jadx-resolved R10):** CFR renders the gate `if (b >= 0)` (the `c.b:I`
 scalar), which jadx confirms is `f148b` — declared `/* renamed from: b */ public static int
@@ -3500,10 +3497,10 @@ f148b = -1`. So the marker gate IS `pick_object_kind` (the probe writes it 0/1/4
 the older `interact_substate` behavioral-home name, which was a SPLIT MIRROR of the same
 `c.b:I` (see R4 below).
 
-**Mascot-anchor sub-boundary (unreached):** the `col3 & 4` branch anchors the pointer via
-`m96a` (`c.a:([IZ)[S`, the unmodeled Mascot frame tables). `pick_object_at_tile` never
-stamps a `0x4` target, so this branch is a documented no-op (the D47/D50 pattern), not a
-mispaint.
+**Mascot-anchor branch:** the `col3 & 4` branch anchors the pointer via the now-ported
+`m96a` (`c.a:([IZ)[S`) Mascot frame table. `pick_object_at_tile` does not normally
+stamp a `0x4` interaction target, but the branch is implemented and its null failure
+is preserved; the same anchor reader now drives the restored combat reticle (G-187).
 
 ### The EXAMINE title chrome (D50 retired) — `paint_scroll_tab_header` (`world_paint.rs`)
 
@@ -3511,8 +3508,9 @@ mispaint.
 | --- | --- | --- | --- |
 | `c.a:(Ljava/lang/String;IILGraphics)V` | `paint_scroll_tab_header` | **ported** | The `bl2` sub-chrome CFR renders as `c.a(HG.d, 2, 2, graphics)`. The `HG.d` R10 collision resolves via jadx to `a(HG.f26d, 2, 2, graphics)`: `f26d` is `info_title` (the `HG.d:String`), NOT the `HG.d:Z` tab flag — so this draws the panel TITLE via [`draw_text_line`] into scroll region 2, font 2 (the same path the pause overlay uses). Was mis-typed `c.a:(Z,I,I,Graphics)V` (a boolean tab strip) and collapsed to a no-op. |
 
-The remaining D50 sub-chrome (the portrait `c.m` and the character-screen item-slot
-indicator) stays collapsed.
+The remaining D50 sub-chrome was retired on 2026-08-31: `c.m(Graphics)` resolves
+to the portrait-adjacent health bar (not a portrait renderer), and the
+character-screen item-slot outline + shifted mana bar are now ported (G-181).
 
 ### R4 — the probe-key/style mirror consolidation (no second copy)
 
@@ -3524,9 +3522,9 @@ were stamped onto the mirrors while the probe/marker used the other copies — s
 `pick_object_kind` defaulted to `0` (`>= 0`), which would have fired the marker before any
 probe. **Both mirrors removed; the `<clinit>` -1 now inits `pick_object_kind` /
 `pick_object_style`.** `hud_interaction_prompt` (`c.j`, `f148b < 0 || f150i empty` gate) now
-reads the same `pick_object_kind` owner; its bevel-box + D25 tooltip-text render is a
-documented SKIP (consolidation makes the gate reachable, so a panic would regress — the box
-is decoration). No `symbols.toml` change (`pick_object_kind`/`_style` already named
+reads the same `pick_object_kind` owner. Its formerly skipped bevel and tooltip text were
+subsequently restored and exhaustively crosswalked in G-188, including the active-null
+failure semantics. No `symbols.toml` change (`pick_object_kind`/`_style` already named
 inc-38-B); `validate_symbols --check` = **559**.
 
 ### Increment 39-B verification
@@ -3918,9 +3916,9 @@ observable result is unchanged for valid inputs.
   `draw_string_clipped`) is ported and wired into `paint_menu_item`, so a decoded
   label renders a real glyph run. NOTE the premise correction: text is drawn with
   `Graphics.drawString` over `Font.getFont` system fonts, NOT a `.lng` glyph
-  atlas (the `.lng` are plain string tables). Remaining as boundaries: the
-  multi-line word-wrap `HG.a(String,Font,int)` and the non-ASCII glyph cells
-  (skipped, R11).
+  atlas (the `.lng` are plain string tables). The later increment 27 and strict
+  `draw_text_lines` audit retired the word-wrap/marquee boundaries; non-ASCII
+  substitute-font cells remain skipped (R11).
 - **D26 — input controller guard flags as behavioral homes (increment 7).**
   `process_input_actions` (`c.Y`) nests five modal-lock booleans around the input
   arm — `quick_menu_open` (`c.j:Z`, `f242j`), `info_overlay_open` (`c.r:Z`),
@@ -3954,14 +3952,13 @@ observable result is unchanged for valid inputs.
   collapsed set: `a.a`'s nine tile-nav/collision scratch caches
   (`f72a/f73b/f74e/w/f75a/f76b/f91j/f92i/f93m/f94g`); `a.q`'s tooltip/scratch strings
   (`c.J`/`c.c`/`c.O` = `f251d`/`f145a`/`f146c`), the model/animation page caches
-  (`c.ab`), the camera tile buffer (`c.D` = `f132a`/`f133a`), the blob-event Vector
-  (`c.aa` = `f237a`), the `c.Q` table, and the `f221q`/`f206t`/`f201k`/`f246s` flags;
+  (`c.ab`), the camera tile buffer (`c.D` = `f132a`/`f133a`), the `c.Q` table,
+  and the `f221q`/`f206t`/`f201k`/`f246s` flags;
   `c.G`'s `f178j` load-request bitmask + `f183f`/`f184b` (its `sprite_frames`/
   `sprite_regions` eviction IS modeled); `c.K`'s entire camera tile-cache Image +
   dims (unmodeled — gothic-me has no mutable `Image.createImage(w,h)`); `c.T`'s
-  `f127b`/`f250w`; `c.j`'s `f245m`; and `c.o` (`rebuild_blob_events`) which rebuilds
-  the unmodeled `f237a` event Vector from `placement_blobs` (already parsed
-  byte-exactly). None affect the constructed world (tiles, occupancy, the entity
+  `f127b`/`f250w`; and `c.j`'s `f245m`. The former `c.o`/packed-dialogue-cache
+  collapse is retired by G-198. None affect the constructed world (tiles, occupancy, the entity
   spatial grid) the level build produces; each is restored when its subsystem (the
   render/model increment, the AI/nav sim) is modeled. `System.gc()` is a no-op (D7).
 - **D29 — collapsed `build_level` tail + map-entry enqueues (increment 12).** So the
@@ -4056,15 +4053,13 @@ observable result is unchanged for valid inputs.
   character through the true `c.f` entry). The model anim STEPPER (`advance_model_anim` — the per-tick
   `iU` advance) **landed in increment 22**, so a moving character now cycles its walk animation. What
   remains split off: the mirrored part orientation (`b4 < 0`, the D23/D38 flip family) and the
-  per-frame model bbox `f191a`/`m96a`. The `n5 == -1` dev name-label fallback inside `render_entity`
+  The mirrored orientation and per-frame model bbox `f191a`/`m96a` have since landed. The `n5 == -1` dev name-label fallback inside `render_entity`
   (`drawString(HG.a(desc[0]), …)`, the localization table + font) stays a boundary.
-- **D40 — an unresolvable model-part sprite is imageless, not fatal (increment 21).** `load_model`
-  resolves each atlas-referenced part image via `read_packed_sprite` + `create_image_region` (the
-  `m86b(-1,meta0)`→`f183f`→`createImage` bytes). Java throws and nulls the whole model when a part
-  sprite will not resolve; the port instead leaves that one part imageless (it will not paint) and
-  keeps the rest of the model — more lenient, and identical pixels for a resolvable model. The
-  cross-model image sharing (`e(i2,i24)`/`f197a` + the same-file-id slot copy) is a memory collapse
-  (R4): each slot owns its images (observable-identical; all EN model files map to distinct `.mdl`).
+- **D40 — RESOLVED (G-195/load-model closure).** `load_model` now resolves a zero-length payload
+  through the exact packed-first `load_png_asset` scratch contract and requires successful image
+  decode; failure returns through the caught arm and leaves the whole model slot `None`, as Java.
+  Cross-model `e(i2,i24)` sharing is live, and same-file slots clone the immutable one-owner Model
+  where Java aliases its ten parallel arrays (R4).
 - **D41 — the player auto-target acquisition is collapsed (increment 23).** The `c.Z`
   arm at CFR 4588–4617 (`if (c.a())`) maintains the player's `combat_target` (`ae`),
   `has_combat_target` (`g`), and `auto_target_suppressed` (`m`) through the combat-target
@@ -4121,12 +4116,11 @@ observable result is unchanged for valid inputs.
   stay `info_lines`. The two are never live at once (a conversation vs a menu screen), so the
   split is observably safe; it is empty for a choiceless narration line (the headline path).
   Same necessity as D27's `EntityRef` (Rust cannot express the Java aliasing directly).
-- **D46 — `dialogue_text` modeled via `localized_text` (increment 29).** `c.a:(I)Ljava/lang/String;`
-  decodes a dialogue string from a lazy per-id byte cache for a dialogue-table id (selector
-  1..3), else falls back to `HG.a` (`localized_text`). The lazily-decoded bytes are the SAME
-  `.lng` bytes the eager `language_strings` table already holds decoded, so `dialogue_text(n)`
-  returns `localized_text(g, n)` (with the dialogue path's `"lol :D"` missing-slot sentinel).
-  Observable string identical for a present slot; the lazy Hashtable cache is the eager table.
+- **D46 — dialogue-cache fold (RETIRED by G-198).** The earlier implementation
+  routed dialogue ids through eager `language_strings`. The exhaustive `c.o:()V`
+  audit proved that non-equivalent on malformed unreferenced rows. Rust now owns
+  the real per-ID raw `text_cache` and `text_encoding_mode`; `dialogue_text` performs
+  the retail Latin-1/UTF-16LE/readUTF decode and preserves the `"lol :D"` miss.
 - **D47 — the conversation backdrop (RETIRED increment 30).** `c.a:(Graphics,ZZZI)V` — the
   full-screen decorative frame the conversation paints behind its text (`c.u` calls
   `c.a(graphics,false,false,false,portrait)`) — was a documented no-op in increment 29
@@ -4140,18 +4134,14 @@ observable result is unchanged for valid inputs.
   `paint_last_drawn_row` (same obfuscated letter; Java `if (HG.d)` forces the boolean identity).
   Written by the unported tabbed-screen setup; `false` at `<clinit>`, so the base chrome renders
   untabbed. Behavioral home, not yet `symbols.toml` (the obf letter is shared).
-- **D50 — the character-screen decorative sub-chrome is collapsed (increment 30; the TITLE
-  half retired increment 39-B).** Inside `paint_screen_chrome`, the `bl2` sub-chrome renders
-  the panel TITLE (`paint_scroll_tab_header`): **ported (inc-39-B)** — the CFR `c.a(HG.d, 2,
-  2, graphics)` is jadx `a(HG.f26d, 2, 2, graphics)`, i.e. `info_title` (the `HG.d:String`,
-  the R10 collision with the `HG.d:Z` tab flag) drawn via `draw_text_line`; the "scroll-tab
-  header" name + the `c.a:(Z,I,I,Graphics)V` descriptor were a MISIDENTIFICATION. The two
-  remaining sub-paints stay documented no-ops (the D47 pattern — reached only through
-  unmodeled state, nothing ported reads their pixels): the portrait `c.m(Graphics)`
-  (n == 126) and the character-screen item-slot indicator (`if n==126 && hud_overlay_active
-  && !in_conversation && current_menu_id∈{19,20}` → the `7×34` slot rect + the mana bar
-  `c.a:(Graphics,I)V`, which needs the four sprite-load guards + `sprite_regions`). The frame
-  + gold panel + title + scroll region paint.
+- **D50 — the character-screen sub-chrome is RETIRED (title increment 39-B; remainder
+  2026-08-31).** `paint_screen_chrome` paints the panel title through
+  `paint_scroll_tab_header`. The supposed portrait `c.m(Graphics)` no-op was a
+  descriptor-level misidentification: it is `paint_health_bar`, now called for header
+  126 (G-181). The final `n==126 && hud_overlay_active && !in_conversation &&
+  current_menu_id∈{19,20}` tail now draws its `7×34` item-slot outline and invokes the
+  already-ported shifted mana bar. The whole caller is a strict per-node crosswalk;
+  focused tests cover the health call and menu-gated mana tail.
 - **D51 — the equip-effect scratch is call-local (increment 35-A).** `apply_item_stat_effect`
   (`c.c:([IZ)V`) fills the item's stat contributions into a seven-entry scratch buffer — the
   `c` static `int[7]` (jadx `f151h`) — which the bytecode CLEARS to `-1` at the top of every
@@ -4309,8 +4299,9 @@ The earlier plan, for reference (step 1 = inc-31, step 2 = inc-32):
    category scalar vs the `menus:[[S`/`current_menu_id:S` fields against the bytecode**, an R10
    blocker), and `menu_action`'s (`HG.q`) use/drop/examine/equip dispatch (14/15/27/13/22). This
    completes the "give items → open the inventory → the list paints → nav moves the selection →
-   use/drop updates the one owner" headline through the real paint/input path. The `D50` character
-   sub-chrome (portrait, mana bar, tab header) lands here too.
+   use/drop updates the one owner" headline through the real paint/input path. The associated
+   D50 character sub-chrome was subsequently completed (tab header, health bar, item-slot/mana
+   tail); the old "portrait" label was the G-181 callee misidentification.
 2. **The dialogue CHOICE list (D48)** — the choice paint `c.s`, the `c.U` choice-mode
    scroll/select arms, the choice-append opcode 49 (`c.f`, `c.a(String)`), and the message-box
    dialogue opcodes 2/41 (with the `menu_action` 103/104/105 resume that re-arms a blocked
@@ -4322,8 +4313,9 @@ The earlier plan, for reference (step 1 = inc-31, step 2 = inc-32):
    instance tables + `a.d` link), and the quest table 75/80/81. Each retires a
    `script_opcode_boundary` as its subsystem lands.
 4. **The info-plate LAYOUT builder `c.m:()V`** (`build_info_plate`, an inc-27 boundary), and
-   **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) + the HUD **weapon-icon** +
-   **auto-target** (D41), after the screens.
+   **RANGED / armed player combat** (`c.Z`'s `w[45]`/`w[42]` arms) +
+   **auto-target** (D41), after the screens. The HUD weapon icon itself was
+   subsequently restored and exhaustively crosswalked in G-189.
 
 Increment 23 landed PLAYER FIRING/COMBAT + the player walk anim: the tail of `c.Z`
 (`player_move_tick`) now animates the player's own model and lands a melee swing on an NPC
@@ -4404,3 +4396,62 @@ increment 19 landed the tile world + player; increments 13–18 built the AI/NPC
 
 `try_load_map` (the procedural generator) and `map_exists` are their own larger
 subsystems; sequence them after `c`'s core so their `c.*` callees already exist.
+
+## 2026-08-31 — strict method-body audit closed
+
+The bytecode-body denominator is exhausted: **515/515** bodies reviewed,
+**515/515** strict per-node crosswalks, **0 pending**, and
+**238,400/238,400** selected semantic Java/Rust AST nodes decided. The final
+promotions were `pathfind_divert`, `player_move_tick`, and
+`run_script_action`; the interpreter accounts for all 3,573 Java nodes and its
+selected Rust helper targets.
+
+The closure pass found and fixed G-204 (`c.C` / `melee_lock_target` missing its
+`-1` class-initializer store) and G-205 (`render_world` checked
+`!lockpick_open` where retail checks `!in_conversation`). It also corrected the
+old `player_move_tick` coarse ledger ownership and the selected-slice coverage
+denominator; neither ledger correction changed production behavior.
+
+This closes the method-body axis, not the entire transliteration. The remaining
+auditable inventories are **77/432** unmapped canonical declarations and
+**65/661** reverse production Rust functions, plus the explicitly recorded
+interaction-speaker and script-opcode 54/55 behavior boundaries.
+
+## 2026-08-31 — final recorded interaction/training boundaries closed
+
+The two explicit behavior boundaries named above are now gone. Script opcodes
+54/55 implement the complete LP-training loop (tiering, affordable options,
+item/gold and LP charging, refusal/done routing, restart PC, prompts 471/472),
+and `start_conversation` resolves a world-interaction speaker through the target
+entity descriptor rather than panicking.
+
+The bytecode proof also rejected `training_speaker_an`: retail contains one
+`c.an:I`, shared with `conversation_speaker`. Removing that canonical ghost and
+adding the seven real Rust training owners changes the live declaration ledger
+to **362/431**. Restoring the eight explicit class-initializer values and adding
+the three extracted behavior helpers raises the fully decided semantic-node
+ledger to **239,231/239,231**. The reverse inventory is now **598/662**, leaving
+**64** production Rust functions to classify; canonical declarations leave
+**69** to crosswalk/classify.
+
+## 2026-08-31 — declaration and reverse-production inventories closed
+
+The final two audit axes are exhausted. Canonical declarations are
+**431/431**: live constants and the collapsed `.mdl` section owners have direct
+AST crosswalks, while 40 declarations with no independent Rust owner are
+hash-locked in nine explicit categories (call-local scratch, dead storage,
+representation collapse, and host erasure). Candidate production functions are
+**660/660 accounted**: 598 semantic body targets and 62 reviewed Java-runtime,
+Java-ME host, ownership, or extracted-helper adapters; zero are partial or
+unmapped.
+
+This pass found two real holes. G-208 removed a second quickslot-name
+implementation whose invalid-category arm disagreed with Java, consolidating
+all callers on the audited function. G-209 restored the retail
+`action_row_count_al = action_key_map.length` store that canonical Java had
+omitted; Rust continues to derive that immutable count from the one map owner.
+After the post-closure semantic classification sweep, the strict ledger is
+**515/515 bodies**, **431/431 declarations**, **240,423/240,423 selected semantic
+nodes**, and **663/663 reverse production functions accounted** (601 semantic
+targets plus 62 reviewed adapters). The sweep restored retail font selection,
+post-paint frame-counter ordering, and all gameplay vibration call sites.

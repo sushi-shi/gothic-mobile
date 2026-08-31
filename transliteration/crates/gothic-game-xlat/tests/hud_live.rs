@@ -114,6 +114,9 @@ fn build(jar: &Path, hp_cur: i32, hp_max: i32, inject_frame_139: bool) -> Game {
     g.canvas.screen_height = H;
 
     g.canvas.player_state = vec![0i32; 55];
+    // This direct map fixture bypasses retail's new-game reset.
+    g.canvas.player_state[42] = -1;
+    g.canvas.player_state[45] = -1;
     g.canvas.player_state[11] = MAP;
     let mut dis = ByteSource::new(to_i8(&read_member(jar, "d")));
     read_pack_header(&mut g, &mut dis).expect("read_pack_header");

@@ -287,6 +287,43 @@ fn menu_scene_drives_a_real_nonblank_frame() {
     );
 }
 
+/// The main-menu Quit row reaches the matched `menu_action(2)` through real input and
+/// exposes its `destroyApp(false)` request to the native window loop. The window loop
+/// consumes this predicate after every rendered frame and exits its `winit` event loop.
+#[test]
+fn main_menu_quit_raises_the_native_host_exit_request() {
+    let jar = baseline_jar();
+    let mut host = GameHost::with_clock(&jar, Scene::Menu, Box::new(VirtualClock::new(0)))
+        .expect("construct the menu host");
+    assert!(!host.exit_requested(), "a fresh menu must not request exit");
+
+    // Start / Settings / Help / About / Quit: move from the default Start row to Quit.
+    for _ in 0..4 {
+        host.tick(&[InputEvent::Press(KEY_DOWN)]);
+        host.tick(&[]);
+        host.tick(&[InputEvent::Release(KEY_DOWN)]);
+        host.tick(&[]);
+    }
+    assert!(
+        !host.exit_requested(),
+        "navigation alone must not request application exit"
+    );
+
+    host.tick(&[InputEvent::Press(KEY_FIRE)]);
+    for _ in 0..4 {
+        if host.exit_requested() {
+            break;
+        }
+        host.tick(&[]);
+    }
+    host.tick(&[InputEvent::Release(KEY_FIRE)]);
+    assert!(
+        host.exit_requested(),
+        "Quit did not surface menu_action(2)'s destroyApp(false) request to the host"
+    );
+    assert_eq!(host.game_state(), 4, "Quit enters the retail exit state");
+}
+
 /// R3 proven-red: a blank framebuffer FAILS the same `is_real_frame` predicate the
 /// live frame passes — so the gate genuinely rejects a blank frame.
 #[test]

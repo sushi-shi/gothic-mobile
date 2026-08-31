@@ -59,6 +59,26 @@ java-typecheck:
 java-build:
     python3 tools/java/compile_named_java.py --jar target/java/gothic-java.jar
 
+# Prove that every currently exact named body remains an alpha-renaming of the
+# freshly regenerated obfuscated JADX AST. The two-sided set ratchet is the
+# honest 122/505 burn-down; `named-java-ast-require-all` is the terminal gate.
+named-java-ast-check:
+    python3 tools/java/validate_named_ast.py
+
+# Print the first structural/name divergence in every body not yet exact.
+named-java-ast-report:
+    python3 tools/java/validate_named_ast.py --report-different
+
+# Terminal source-trust gate: intentionally red until all audited bodies are
+# pure relabelings or bytecode corrections derive through one explicit owner.
+named-java-ast-require-all:
+    python3 tools/java/validate_named_ast.py --require-all
+
+# R3: mutate an operator and a call target in the live AST evidence, and prove
+# the exact-body set ratchet cannot lose a member silently.
+named-java-ast-canfail:
+    python3 tools/java/validate_named_ast.py --self-test
+
 # --- AST-crosswalk method audit (Phase 3) -------------------------------------
 
 # Compare reviewed Java/Rust bodies through complete AST node crosswalks:
@@ -257,6 +277,8 @@ check:
     just symbols
     just symbols-canfail
     just java-typecheck
+    just named-java-ast-check
+    just named-java-ast-canfail
     just port-method-audit-check
     just port-method-audit-canfail
     just crosswalk-selftest-check

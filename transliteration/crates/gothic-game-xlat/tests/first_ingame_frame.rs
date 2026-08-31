@@ -127,6 +127,9 @@ fn boot_ingame(jar: &Path) -> Game {
 /// supplied (its `w[11]` carries the map id `load_map` sets).
 fn build_map71(g: &mut Game, d_i8: &[i8]) {
     g.canvas.player_state = vec![0i32; 55];
+    // This direct map fixture bypasses retail's new-game reset.
+    g.canvas.player_state[42] = -1;
+    g.canvas.player_state[45] = -1;
     g.canvas.player_state[11] = 71; // load_map: c.w[11] = map
     let mut dis = ByteSource::new(d_i8.to_vec());
     read_pack_header(g, &mut dis).expect("read_pack_header over real /d");
@@ -323,6 +326,67 @@ fn simple_render_path_paints_the_player() {
     assert!(
         changed < (W * H) as usize,
         "the player 'sprite' repainted the whole frame — not a sprite region"
+    );
+}
+
+/// The remainder of retail `c.q(Graphics)`: with the shell/menu overlay down,
+/// either quickslot modal paints the status frame and eight-slot bar after the
+/// overworld player. This is deliberately gated through `render_overworld`, not
+/// the already-tested leaf painter, so dropping the caller tail makes it fail.
+#[test]
+fn overworld_no_menu_tail_paints_the_quickslot_overlay() {
+    require_unzip();
+    let jar = en_jar();
+    let mut g = boot_ingame(&jar);
+    build_map71(&mut g, &to_i8(&read_member(&jar, "d")));
+    preload_world_sprites(&mut g);
+    alloc_camera_tile_buffer(&mut g);
+
+    g.canvas.player_state[3] = 0;
+    g.canvas.player_state[0] = 5 | (7 << 16);
+    g.canvas.player_state[11] = 0;
+    g.canvas.player_state[39] = 0; // no bound quickslot cells
+    g.canvas.player_state[40] = 0; // active cell 0
+    for slot in 31..39 {
+        g.canvas.player_state[slot] = -1;
+    }
+    g.shell.hud_overlay_active = false;
+    g.canvas.quickslot_use_open = false;
+    g.canvas.quickslot_assign_open = false;
+    g.canvas.in_message_box = false;
+
+    // The level-layout tail is a separate recovery boundary in some synthetic
+    // boots; pin a visible 2x4 grid here while keeping the retail 16-short shape.
+    g.canvas.quickslot_slot_pos = vec![
+        24, 210, 52, 210, 80, 210, 108, 210, 24, 238, 52, 238, 80, 238, 108, 238,
+    ];
+    assert!(
+        load_sprite_frame_default(&mut g, 150),
+        "the real quickslot-cell sprite must load"
+    );
+
+    let mut plain = Image::create_mutable(W, H);
+    {
+        let mut gfx = Graphics::new(&mut plain);
+        render_overworld(&mut g, &mut gfx);
+    }
+
+    g.canvas.quickslot_use_open = true;
+    let mut modal = Image::create_mutable(W, H);
+    {
+        let mut gfx = Graphics::new(&mut modal);
+        render_overworld(&mut g, &mut gfx);
+    }
+
+    let changed = plain
+        .pixels()
+        .iter()
+        .zip(modal.pixels())
+        .filter(|(before, after)| before != after)
+        .count();
+    assert!(
+        changed > 0,
+        "the c.q no-menu quickslot tail painted no pixels; its two caller calls were skipped"
     );
 }
 

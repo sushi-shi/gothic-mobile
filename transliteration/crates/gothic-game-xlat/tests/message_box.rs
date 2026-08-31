@@ -116,6 +116,9 @@ fn boot_ingame(jar: &Path) -> Game {
 /// the real `/d`, the spatial grid, and the entity table.
 fn build_map71(g: &mut Game, d_i8: &[i8]) {
     g.canvas.player_state = vec![0i32; 55];
+    // This direct map fixture bypasses retail's new-game reset.
+    g.canvas.player_state[42] = -1;
+    g.canvas.player_state[45] = -1;
     g.canvas.player_state[11] = 71;
     let mut dis = ByteSource::new(d_i8.to_vec());
     read_pack_header(g, &mut dis).expect("read_pack_header over real /d");
@@ -153,6 +156,7 @@ fn ingame_world(jar: &Path) -> Game {
     alloc_camera_tile_buffer(&mut g);
     g.canvas.game_state = 6;
     g.shell.hud_overlay_active = false; // the c.d HUD-tail overlay path
+    g.canvas.combat_target = -1; // the synthetic build skips teleport_player's target reset
     g.canvas.lockpick_open = false;
     g.canvas.in_message_box = false;
     g

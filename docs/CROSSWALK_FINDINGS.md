@@ -1015,9 +1015,11 @@ it from ever firing:
    `language_strings[table][index]` (table `(id>>16)&0xFF`; the opening line is
    `0x301C9` → table 3 DIALOGUE_MISC, index 457), but only MAIN was ever loaded, and
    the DIALOGUE tables' load policy (2, not 4) blocks `localized_text`'s lazy reload.
-   The recovered `c.o` (`prefetch_dialogue_texts`, modeled as the `rebuild_blob_events`
-   no-op) is exactly the map-load step that stages the dialogue text; it now loads the
-   DIALOGUE tables (1/2/3) so the line resolves to "Xardas!... Xardas!! Help me!!!".
+   The recovered `c.o` (`prefetch_dialogue_texts`, then modeled as the
+   `rebuild_blob_events` no-op) is exactly the map-load step that stages the dialogue
+   text. G-36 initially repaired this by loading DIALOGUE tables 1/2/3; G-198 later
+   restored retail's selective raw-cache implementation. The line resolves to
+   "Xardas!... Xardas!! Help me!!!".
    The host boot also registers every shipped `.lng`, not just MAIN.
 
 **Oracle evidence.** `02-new-game/newgame-opening` moved from `port-unreachable`
@@ -1039,47 +1041,41 @@ collapsed, the question is not "does this method's return matter" but "does anyt
 the game runs AFTER this depend on the state it would have set". A frame oracle
 driven through real input is what catches the second kind.
 
-**Follow-on (open):** the speaker portrait differs from the emulator's (part of the
-4369-px residual) — logged as **G-37**.
+**Follow-on:** the speaker portrait difference was logged as **G-37** and is now
+resolved; `newgame-opening` improved from 4369 to **3171** differing pixels.
 
-## G-37 — the conversation speaker portrait differs from the emulator's — OPEN
+## G-37 — missing conversation portraits: `load_sprite_frame` omitted the original alias fallback — RESOLVED (2026-08-31)
 
-**What the oracle shows.** With G-36 resolved, the `02-new-game/newgame-opening`
-frames now agree on the framed narrative page, the "Xardas!… Help me!!!" text, the
-divider, and the "Ghost" speaker NAME — but the small speaker PORTRAIT at the
-bottom-left differs between the two runtimes (visible in
-`_reference/java-me-captures/diff/02-new-game/newgame-opening.diff.png`, and a
-component of the recorded 4369-px residual alongside the substituted font).
+**What the oracle showed.** `newgame-opening`, `narrative-ghost`, and
+`narrative-buthomar` agreed on the framed text and speaker name but the port drew no
+small face at bottom-left. Xardas drew, leaving only the normal font/one-pixel
+residual. The shared `paint_screen_chrome` was already trying to blit the correct
+speaker sprite slot; the slot simply was not resident.
 
-**Root (LOCATED, 2026-08-29; fix still open).** The portrait is NOT drawn by
-`paint_conversation_header` (whose `_portrait` arg is genuinely ignored — it draws
-only the name bar + corner sprites). It is drawn by the shared screen chrome
-`paint_screen_chrome` (`c.a:(Graphics,ZZZI)V`, `world_paint.rs` ~line 2258):
-`draw_sprite_frame(g, gfx, n6, n7, n, 0)` blits **sprite slot `n` frame 0**, where
-`n = conversation_speaker` (the speaker id doubles as a portrait sprite slot; the
-choice-list header uses the fixed slot 126). Crucially `draw_sprite_frame` does
-**not** lazy-load — it blits only frames already resident — and nothing in the
-conversation-open path (`start_conversation`, script opcodes 50/53) or the paint
-loads the speaker slot. So a speaker whose portrait slot the map load did not
-preload paints **no portrait at all** in the port, while the emulator shows one.
+**Root cause.** The still-pending `c.c:(II)Z` `load_sprite_frame` translation stopped
+after the primary page's try/catch. Retail continues after a failed primary load:
+it reads sprite metadata field 10, recursively loads that alias, shares the alias
+image and region table, copies all eleven metadata shorts, restores the target's
+model/alias fields, clears failed bit 0, and returns true. Speaker slot 115 (Ghost)
+has missing primary page 502 and alias 114. The port latched the failed bit and
+returned false, so the later chrome blit correctly no-op'd an unloaded portrait.
 
-**New multi-line evidence (route `03-narrative`).** The opening cut-scene is a long
-Ghost/Buthomar/Xardas exchange, and the three captured lines show the pattern
-directly: `narrative-ghost` and `narrative-buthomar` — the emulator draws a speaker
-face bottom-left, the port draws **none** (the slot is unloaded); `narrative-xardas`
-— BOTH draw a portrait but they differ slightly (the port's Xardas slot *is*
-resident, so this line is the "different frame/region/substitution" sub-case, not a
-missing one). So G-37 is really two things: (a) missing portraits for speakers whose
-slot the port never loads, and (b) a residual difference on the one that is loaded.
+**Fix and proof.** `sprite::load_sprite_frame` now carries the entire alias tail.
+`failed_primary_sprite_load_falls_back_to_its_alias` proves image/regions are shared,
+the target model and alias survive, and the failed bit is cleared; the no-alias
+control remains false/failed. While crosswalking the whole loader, two adjacent
+exception holes were also fixed: synthesized-grid division uses `java_div`, and a
+negative `count*7` from either grid or signed `.off` count enters the loader catch as
+Java's ArithmeticException/NegativeArraySizeException would (G-183).
 
-**Fix direction (open).** Determine how the original makes speaker portrait slots
-resident — most likely map 13's `load_flagged_sprites` preload set (the `sprite_meta[i*11+9] & 4`
-flags) covers the opening speakers, and the port's flagged-preload either does not
-run for these slots or reads different flags; a per-conversation `load_sprite_frame_default(n)`
-on open is the other candidate. Needs the real map-13 flagged-sprite set vs the port's
-resident slots at the narrative frame. Low priority next to extending route coverage.
-Recorded so the ~1600–2100-px-per-line residual (font + this portrait gap) is
-accounted for by the ratchet rather than assumed to be font alone.
+The body is no longer pending: all **926 Java AST nodes** are exhaustively paired
+against the loader plus its four Rust helpers. Two-pass oracle capture is stable
+across all 18 labels. The seven portrait-bearing shots all improved, with no other
+shot changing: `newgame-opening`/`narrative-ghost` 4369→3171,
+`narrative-buthomar` 5505→4307, `narrative-xardas` 3417→3257, and the three
+dialogue-choice shots each by 160 pixels. Every reviewed diff shows the expected
+face restored; the remaining pixels are the already-recorded system-font/layout
+residuals.
 
 ## G-38 — a fresh in-game menu offered "Load manual save"/"Load autosave" that do not exist — RESOLVED (2026-08-29)
 
@@ -1222,12 +1218,11 @@ the player in the same room position the emulator does. Neither `teleport_player
 `init_entities_after_load` is crosswalked, so no audit changed. `set_ie` was made
 `pub(crate)`.
 
-**Still collapsed (recorded, follow-on).** The equipment rolls (`c.i`/`h`/`j`/`m93a`,
-which draw the shell RNG), the walk-anim `m95f`, and the per-NPC model-bind in
-`init_entities_after_load` remain boundaries — so combat-map NPCs are still invisible and
-the weapon/quest-marker HUD is absent. Un-collapsing the NPC bind is the same one-line
-`set_model`/`set_ie` per creature, but it draws the equipment RNG, which shifts the
-post-spawn RNG sequence — a larger, separately-verified increment.
+**Follow-on closure (2026-08-31).** The equipment rolls (`c.i`/`h`/`j`/`m93a`), walk
+animation selection, and per-NPC model bind in `init_entities_after_load` are now fully
+ported and exhaustively crosswalked. Combat-map NPCs materialize their equipment, bind
+their composed model, and select the weapon-derived spawn pose in retail order; G-193
+records the final missed call edge.
 
 **Why it matters / lesson.** Same shape as G-36: a load-time side effect ("bind the
 model") collapsed under "nothing reads this" is true for the unit and false once the real
@@ -1513,36 +1508,28 @@ the slot reservation + col-17 stamp: `pick_object_at_tile` now reads a valid slo
 that `pick_object_at_tile` does NOT panic, and that a stocked slot returns the corpse; the
 real-world `boss_death_arms_and_completes_the_campaign_ending` +
 `live_player_attacks_and_kills_an_npc_on_the_real_world` drive the same live path. The
-item-linking specifically is a documented collapse (G-162 below).
+later G-162 regressions drive every item-linking arm as well.
 
-## G-162 — `spawn_death_loot`'s item-linking depends on the collapsed D29 equipment materialization; live it is a no-op (count 0) — OPEN
+## G-162 — `spawn_death_loot` item-linking was collapsed behind missing equipment materialization — RESOLVED (2026-08-31)
 
-Faithfully porting m82a's item-linking (the cols 14/15/16/17/18/19/28 sections between
-the seed and the tail) into the LIVE path would relocate the G-160/G-161 crash to
-death-time. Those sections read the equipment-instance tables
-(`placement_category_0/1/2`, `placement_objects`, `placement_items`): col 14/15/16 index a
-row and dereference `def_e[row[4]]` / `def_p[row[4]]`; cols 17/18/19/28 dereference
-`World.entities[row[2] & 0xFFFF]`. In retail those rows are MATERIALIZED by the D29
-equipment roll `a.b(i3)` (`init_entities_after_load`'s collapsed tail), which sets each
-instance row's col-4 (the `def_*` link) and col-2 (the `entities` link) and repoints the
-creature's col 14-19 at the materialized instance. In the port that roll is collapsed, so
-the referenced rows are still FREE (`col-4 == -1`, `col-2 == -1`) and the creature's cols
-hold raw pre-materialization values — a state retail never presents to this method.
-Evidence: on real map 40, only the boss (npc 0) carries weapon refs (col14=8 → free
-`placement_category_0[8]`, col-4 = -1 → `def_e[-1]`); regular creatures have col 14/15 =
--1 but `init_entities_after_load` leaves/reset col 16 = -1 too, so their equipment branches
-are skipped. A full live port therefore reads `def_e[-1]` on the boss's death (crashing
-the ending) and, for any equipped creature, at death-time.
+The original partial fix reserved a corpse container but deliberately left its count at
+zero because `init_entities_after_load` had not materialized the creature's raw equipment
+references. That dependency is now restored: the equipment roll claims and stamps the
+category/object/item instance rows before combat, so death-time code sees the same state
+retail does.
 
-The port keeps the FULL faithful body in the canonical Java (`GameCanvas.spawn_death_loot`,
-the behavioural authority) and, in the Rust, ports the crash-fixing seed + col-17 tail
-while treating the item-linking as a one-sided collapse that EXTENDS the D29 equipment
-roll it depends on. `count` stays 0, so `pick_object_at_tile` reads a valid-but-empty
-container (`Q[slot] hi == 0`) and skips it — no `c.Q[-1]`, and no relocated crash. The
-crosswalk (`method-audit.toml`, `GameCanvas.a:(I)V`) records the linking as a Java-side
-adaptation (Java nodes 66-957) against the seed/tail operations. Closing G-162 requires
-porting the equipment materialization (`a.b(i3)`); once the instance tables are
-materialized, the linking sections can be un-collapsed and the corpse will open stocked.
+`spawn_death_loot` now implements the complete retail body. Its col-14/15/16 arms prepend
+worn gear, cols 17/18 link carried object/item references, col 19 links counted objects,
+and col 28 materializes gold; it preserves the original affix/RNG gates, linked-list head
+updates, item count, and corpse col-17 stamp. The former Java-side nodes 66–957 are now
+paired with Rust rather than classified as an adaptation.
+
+Focused regressions cover worn gear, carried references and gold, and kind-5 carried
+items (`spawn_death_loot_links_worn_gear_into_the_corpse`,
+`spawn_death_loot_links_carried_refs_objects_and_gold`, and
+`spawn_death_loot_resolves_kind_five_carried_items`). The live boss-death path therefore
+opens a stocked corpse without either the old `container_contents[-1]` failure or the
+intermediate `def_e[-1]` failure.
 
 ## G-100 — `c.b:(I)V` `commit_patrol_path`: the named Java drops the bytecode's `i2s` on the waypoint `wx` (the Rust port is faithful)
 
@@ -1650,6 +1637,168 @@ control flow — it injects a resource-loading side effect on the hot paint path
 silently diverges whenever the sprite is momentarily unloaded. The faithful port
 trusts the blit's own null-guard rather than pre-loading.
 
+## G-181 — character health was absent because a pending caller misidentified `c.m(Graphics)` as a portrait painter — RESOLVED (2026-08-31)
+
+The health-bar method itself (`c.m:(Graphics)V`, `paint_health_bar`) was already an
+exhaustive per-node match. The omission lived one level up in still-pending
+`paint_screen_chrome` (`c.a:(Graphics,ZZZI)V`): its `if (header == 126)
+c.m(graphics)` call had been replaced by a fake `paint_character_portrait` no-op.
+The original descriptor and callee body prove that call is the red HP bar beside
+the character portrait, not another portrait renderer.
+
+The caller now invokes `paint_health_bar`; its final character-menu `7x34` item-slot
+outline and shifted mana-bar call are ported too, retiring D50 completely. The
+883-node Java body is now a strict per-node crosswalk rather than pending.
+`character_screen_chrome_paints_the_portrait_adjacent_health_bar` proves the
+126-only HP call, and `active_character_menu_paints_the_item_slot_and_shifted_mana_bar`
+proves the menu-19 tail plus an off-menu control.
+
+**Answer to the audit question:** this was not a hole *inside an exhaustively
+matched health-bar body*. It was missed because the caller had not yet been
+matched/verified. After promoting the caller, both the call edge and callee are
+covered.
+
+## G-182 — the Quit menu action set the MIDlet destroy flag, but the native loop ignored it — RESOLVED (2026-08-31)
+
+`HG.q:(I)V` action 2 was already faithful: it moves to game state 4 and calls the
+translated `destroyApp`, represented by `app_destroy_requested = true`. The defect
+was outside that matched game method, at the native-host seam. `gothic-linux` kept
+requesting redraws without consuming the flag, so choosing Quit appeared to do
+nothing.
+
+`GameHost::exit_requested` now exposes the signal, and the winit redraw handler
+calls `event_loop.exit()` immediately after rendering the final requested frame.
+`main_menu_quit_raises_the_native_host_exit_request` drives the real main menu from
+Start through Quit, fires it, and asserts both the native exit request and retail
+state 4. This is a host-adapter omission, not evidence that `menu_action` was
+unmatched incorrectly.
+
+## G-183 — malformed sprite-region resources bypassed Java's caught arithmetic/allocation failures — RESOLVED (2026-08-31)
+
+The full `load_sprite_frame` crosswalk exposed two failure-shape differences next
+to G-37. Synthesized grid-region division used `.unwrap()`, panicking instead of
+returning `JavaError::Arithmetic` into the loader's catch. A negative signed `.off`
+count (or wrapped grid count) used a non-negative allocation shortcut rather than
+Java's `NegativeArraySizeException`, likewise changing whether alias fallback ran.
+
+Both helpers now return `JavaResult`, use `java_div`, and explicitly reject a
+negative `count*7`; the outer loader catch clears partial state, latches the failed
+bit, and tries the alias exactly as retail. Focused tests pin the negative `.off`
+count and divide-by-zero cases. This was found while exhausting a formerly pending
+body, reinforcing why leaf-method coverage alone is insufficient.
+
+## G-184 — the overworld renderer dropped its no-menu quickslot and message-box tail — RESOLVED (2026-08-31)
+
+`c.q:(Graphics)V` (`render_overworld`) was live but still pending review. Its Rust
+body painted the tile buffer, player sprite, and info plate, then returned. Retail
+continues under `!HG.f39l`: either quickslot modal calls
+`paint_status_bars(graphics, 0)` followed by `paint_quickslot_bar(graphics)`, and an
+active message box paints last. The top-level `paint` method does not compensate
+when `hud_overlay_active` is false, so this was an observable missing UI path.
+
+The complete `c.q` body is now a strict per-node crosswalk and both tails are
+restored. `overworld_no_menu_tail_paints_the_quickslot_overlay` uses the real asset
+pack, paints the same overworld with the modal off/on, and requires a nonzero pixel
+delta through `render_overworld` itself. This is another omission in a formerly
+pending caller, not a failure of the already-matched quickslot leaf painter.
+
+## G-185 — the loading-screen palette fallback caught two reads retail leaves unguarded — RESOLVED (2026-08-31)
+
+While crosswalking top-level `c.f:(Graphics)V` (`render_frame`), the Rust helper
+used its white-fallback palette accessor for all four loading-screen colors.
+Bytecode scopes the `catch (Exception)` only around the conditional `F[27]` /
+`F[8]` background read. The later `F[3]` (splash text) and `F[5]` (plain text) reads
+sit outside the try and therefore retain ordinary array-failure behavior.
+
+Those two reads now index `color_palette` directly; only 27/8 keep the white
+fallback. The recovered `render_frame`, `render_splash`, and `render_overworld`
+bodies are all exhaustive per-node crosswalks, and the stale monitor description
+was corrected from a world lock to the actual `load_task.load_lock`.
+
+## G-186 — an absent tile cache silently skipped the frame instead of preserving retail's null failure — RESOLVED (2026-08-31)
+
+The live `c.p:(Graphics)V` (`blit_tile_buffer`) happy path already produced the
+four toroidal cache placements, but its Rust entry returned immediately when
+`tile_buffer` was absent. Retail calls `getWidth`/`getHeight` on that image before
+the first placement, so violating the boot-time allocation invariant throws
+rather than turning the whole world background into a silent no-op.
+
+The complete body and extracted `blit_cache` helper are now an exhaustive
+per-node crosswalk. Rust resolves the cache with `expect`, preserving retail's
+failure boundary; `blit_tile_buffer_without_its_allocated_cache_reaches_the_retail_null_failure`
+pins the negative path. The normal boot path is unchanged because
+`alloc_camera_tile_buffer` installs the image before state-6 painting.
+
+## G-187 — the combat-target reticle was still an explicit paint no-op — RESOLVED (2026-08-31)
+
+`c.e:(Graphics)V` (`hud_target_reticle`) was live in the world HUD call chain but
+still pending and deliberately reduced to reading `combat_target` without drawing.
+Retail converts the locked target's fixed-point position to world pixels, reads
+its current Mascot frame bounds, and draws sprite 151 at all four corners with
+transforms 0, 2, 3, and 1. A locked target is a normal gameplay state, so the
+former no-op visibly removed its targeting brackets.
+
+The prerequisite `mascot_frame_anchor` and all required transforms were already
+ported. The four draws are now restored and the complete 130-node Java body is a
+strict per-node crosswalk. `combat_target_reticle_paints_all_four_mascot_bounds_corners`
+requires four non-overlapping 16×16 brackets and proves the `combat_target == -1`
+control paints none. The adjacent pending `c.o(Graphics)` interaction marker was
+also exhaustively crosswalked and confirmed faithful, demonstrating that pending
+status itself is not being treated as evidence of a bug.
+
+## G-188 — the reachable interaction-tooltip painter was still a deliberate no-op — RESOLVED (2026-08-31)
+
+`c.j:(Graphics)V` (`hud_interaction_prompt`) read the consolidated probe key and
+tooltip but deliberately emitted no pixels. Retail computes a bottom-clamped panel
+from sprite-meta slots 1518/1386/1387/1607 and the signed font-1 height, fills it
+with palette 8, draws its ten-line palette-5/6/7 bevel, and renders the tooltip in
+scroll region 6/font 1. The probe and prompt-layout writers were already live, so
+this was reachable decoration rather than a dormant boundary.
+
+The full painter is restored and all 276 Java nodes are crosswalked. Rust retains
+the Java `&&` short circuit: an inactive probe never touches the String, while an
+active probe with a missing String now fails like retail's `length()` call rather
+than silently returning. `interaction_prompt_paints_its_bevel_and_load_bearing_tooltip`
+contrasts real text with equal-length spaces and tests empty/dormant controls;
+`interaction_prompt_with_active_probe_preserves_retail_null_failure` pins the
+negative path.
+
+## G-189 — the status-bar caller omitted the equipment icon and changed sprite-load side effects — RESOLVED (2026-08-31)
+
+`c.b:(Graphics,I)V` (`paint_status_bars`) was still pending even though its
+health- and mana-bar callees were matched. The Rust body drew the frame and both
+bars but deliberately skipped retail's right-panel selector: melee classes use
+sprite 140, ranged classes choose sprites 143/142/141 from their remaining ammo,
+the fallback uses 139, and an equipped spell selects 145 or 144 from its
+descriptor. Armed characters therefore lost the portrait-adjacent equipment
+icon even when all required atlas frames were available.
+
+The same collapsed body added `load_sprite_frame_default` guards before four
+frame draws. Retail draws those frames directly and reaches its health/mana leaf
+loaders later, so the guards changed first-frame pixels as well as request and
+failure metadata. The complete selector and original call order are restored and
+all 294 Java nodes are crosswalked. The regression
+`status_bars_paint_the_weapon_icon_without_force_loading_the_frame_cap` pins a
+class-0 icon while proving that the draw did not request unloaded sprite 146.
+
+## G-190 — the reviewed entity renderer collapsed a live overlay and both of its leaves — RESOLVED (2026-08-31)
+
+`render_entity` was already reviewed, but its three trailing overlay calls had
+been grouped into one documented no-op boundary. Exhausting the first leaf,
+`c.c:([I,Graphics)V`, showed that flag `0x800` is a complete visible line-overlay
+path rather than inert decoration. Column 14 selects either a four-colour
+tapered line or a two-colour doubled line; columns 4–8 hold two fixed-point
+endpoints plus their independently packed signed heights.
+
+The dispatcher and both leaf painters (`c.a/b:(IIIII,Graphics)V`) are now live
+and strict per-node crosswalks. Their projection, camera subtraction, palette
+order, Java integer division, weighted 26/6–28/4–30/2 taper, and minor-axis
+one-pixel thickening are all pinned. The caller-level regression
+`render_entity_paints_both_endpoint_line_overlay_styles` requires every style
+colour and proves the pre-existing hidden-entity guard suppresses the overlay.
+The separate `0x4000` and `0x40000` overlay bodies remain pending and are not
+claimed by this promotion.
+
 ## G-120 — the a(109) submenu shortcut tested `current_menu_id == 19` instead of `== 21` — RESOLVED (2026-08-30)
 
 Surfaced while migrating `process_input_actions` (`c.Y`) to a per-node crosswalk:
@@ -1690,3 +1839,379 @@ exactly where a transliteration typo hides: both arms compile, both call a real
 function, and the wrong one is a benign-looking self-navigation. The per-node
 literal-parity tooth catches it the moment the Java `21` is paired against the
 Rust `19`.
+
+## G-191 — a negative packed-atlas buffer size bypassed retail's fallback — RESOLVED (2026-08-31)
+
+The pending `c.S:()V` (`init_sprite_atlas`) audit found that Rust read the `/i`
+header's signed short and allocated `vec![0; buf_len.max(0)]`. Retail executes
+`new byte[readShort()]` inside `catch (Exception)`: a negative short raises
+`NegativeArraySizeException`, and the catch installs a 32,767-byte decode
+buffer. Clamping instead produced an empty buffer, causing every later packed
+sprite load to fail its uninitialized-buffer guard.
+
+Rust now returns the modeled `NegativeArraySizeException` into the existing
+Result catch before allocation, selecting the same 32,767-byte fallback. The
+complete initializer is a strict 262-Java-node/325-Rust-node crosswalk
+(including `SPRITE_SLOTS`), and
+`negative_atlas_buffer_size_uses_the_retail_fallback` pins both the buffer size
+and final closed index handle. The shipped `/i` header is positive, so this was
+a real malformed-resource semantic hole, not the observed portrait failure.
+
+## G-192 — the live player equipment-pose update was omitted — RESOLVED (2026-08-31)
+
+The pending `c.X:()V` (`update_player_pose`) body was still absent, and
+`player_move_tick` retained only a collapse comment where retail calls it every
+tick. Consequently the player's composed model did not follow the equipped
+weapon class and state; active spells also failed to force the casting page.
+This was reachable gameplay state, not a dormant helper.
+
+The full selector now uses retail's fixed slot-0 `F187A` map, including the
+class-1 attachment-state gate, spell override, independent frame/state clamps,
+and conditional setters in their original order. The call is restored before
+the interaction probe, and all 272 Java / 391 Rust nodes are strictly
+crosswalked. `update_player_pose_tracks_weapon_and_spell_pages` pins an equipped
+class-2 weapon, the casting override, and the return to the unarmed page.
+
+## G-193 — armed NPCs skipped their weapon-derived spawn pose — RESOLVED (2026-08-31)
+
+The complete pending `c.e:()V` (`init_entities_after_load`) audit found that its
+Rust model/equipment tail restored the materialized weapon's range but omitted
+the immediately following retail `weapon_anim_select` call. The selector itself
+was already exhaustive and live during attack commits; only this post-load call
+edge was missing. Armed NPCs therefore began on the generic model page/state
+until another combat transition corrected them.
+
+The spawn path now resolves the materialized instance's descriptor and calls the
+selector before choosing the initial walk/idle part. The full 608-node Java body
+is paired with 569 caller nodes, all 260 nodes of the extracted model initializer,
+and the three-node high-mask constant. The strengthened
+`equipment_roll_materializes_the_worn_weapon` regression now requires retail's
+class-2 frame/state as well as the already-tested instance and range restoration.
+
+## G-194 — packed loose-resource reads and malformed record side effects were missing — RESOLVED (2026-08-31)
+
+The pending `c.b:(II)Z` (`read_packed_sprite`) still had an explicit boundary for
+`dest_sprite == -1`, even though retail uses that branch to stage packed PNG and
+`.off` bytes for the model/standalone resource loader. It now allocates the signed
+PNG length, performs the ordinary possibly-short read, discards the off table's
+leading count byte, and stores its remaining `off_len-1` bytes in the two original
+persistent scratch fields. This retires the boundary needed by the next pending
+`load_png_asset` body.
+
+Exhausting all 309 Java nodes exposed three adjacent malformed-input differences.
+An allocated `byte[0]` had been conflated with Java `null`; Rust now uses positive
+capacity as the zero-length allocation tag. A truncated header must retain the
+already-read `image_read_len` even when the third short throws. A truncated embedded
+off table must leave its allocated, partially-filled region row visible after the
+method catches EOF. Focused tests pin all three states, plus negative loose lengths
+and successful PNG/off staging. The body is now a strict crosswalk over 671 Rust
+nodes across the reader and its five extracted helpers.
+
+## G-195 — the packed-first standalone PNG loader was still absent — RESOLVED (2026-08-31)
+
+`c.n:(I)Z` (`load_png_asset`) was a recorded render boundary even though the pending
+model and large-image loaders depend on its scratch-buffer contract. The complete
+body now clears both scratches, prefers `read_packed_sprite(-1,id)`, formats `/NNN`,
+loads all standalone `.png` bytes, discards the optional `.off` count byte, and
+stages the remainder.
+
+The exception result is intentionally unusual and now pinned: if PNG loading has
+succeeded but the `.off` read fails (an empty `.off` is the smallest case), retail
+clears both arrays yet still returns true because its `loaded` local was already set.
+A missing `.off` instead returns true with the PNG intact, while a missing PNG returns
+false. Three focused tests cover packed precedence, path padding/off staging, and the
+failure-after-success behavior. All 212 Java nodes are strictly paired with the
+231-node loader and 33-node path helper.
+
+## G-196 — `.mdl` channel bounds incorrectly tolerated EOF — RESOLVED (2026-08-31)
+
+The exhaustive `c.c:(I)V` (`load_model`) pass found that section 6 has different
+read semantics from the surrounding length-prefixed blobs. Retail allocates its
+channel-bound byte row and fills it with a loop of `DataInputStream.readByte()`;
+every missing byte throws `EOFException` into the method's catch. Rust had routed
+the whole row through `read_bytes_ordinary`, which models `InputStream.read(...)`:
+a short read is deliberately ignored and leaves a zero-filled suffix. A truncated
+bound table could therefore publish a model Java rejects.
+
+Rust now checks the signed allocation length, then performs one strict `read_i8`
+per bound. `truncated_channel_bound_table_preserves_read_byte_failure` reaches this
+exact section with a one-byte declaration and no payload and requires `parse_model`
+to fail. Ordinary short-read behavior remains limited to the Java sites that really
+call `read(byte[],off,len)`.
+
+## G-197 — negative shared `.mdl` payload lengths were rejected before Java's skip — RESOLVED (2026-08-31)
+
+The same node pass exposed an over-eager Rust guard immediately after reading each
+image entry: it rejected any negative `image_length` or `region_length`. Retail does
+not validate either there. In particular, when `share_model_page` succeeds it calls
+`InputStream.skip(image_length)` first; a non-positive count skips zero bytes, then
+the region allocation decides success or failure. The early Rust return changed both
+cursor ordering and the valid shared-page outcome for a negative payload length.
+
+The eager guard is gone. Each actual allocation now owns its Java negative-size
+failure, while `ByteSource.skip` retains the specified non-positive no-op behavior.
+`negative_shared_payload_length_skips_nothing_like_input_stream` constructs a
+one-page `.mdl` entry with length `-1`, supplies a matching resident page, and proves
+that the page is shared with an empty region table. Together with G-196, this closes
+the strict 1,604-Java-node / 1,630-Rust-node `load_model` crosswalk, including all
+helpers and the model-slot constant.
+
+## G-198 — eager dialogue-table decoding was not equivalent to retail's selective raw cache — RESOLVED (2026-08-31)
+
+The exhaustive `c.o:()V` (`prefetch_dialogue_texts`) pass disproved its existing
+D28 adaptation. Retail scans every placement-script opcode, collects only the
+packed text ids used by opcodes 2/49/50/53, stable-sorts them by low-16 string
+index, then copies only those raw `.lng` slices into `text_cache`. Rust instead
+loaded and decoded all three dialogue tables eagerly.
+
+Those paths agree for valid shipped files, but not generally: an unrelated
+malformed string can abort eager table decoding before a later referenced line,
+where retail never decodes the malformed row and successfully caches the line it
+does reference. The shortcut also erased the single `text_encoding_mode` selector,
+ordinary short-read/zero-tail behavior, per-map cache clear, and precise unload
+clear.
+
+Rust now owns the real `HashMap<i32, Vec<i8>>` cache and encoding byte. The full
+opcode-width scan, 24-bit id assembly, insertion ordering, header/offset reads,
+slice guards, skip/read semantics, raw decoder, and `c.aa:()V` clear are live.
+`dialogue_prefetch_caches_only_referenced_raw_strings` places a malformed
+modified-UTF row before a referenced valid row and proves only the valid row is
+cached and decoded. The strict crosswalk accounts for all 969 Java nodes and 626
+Rust nodes across the method plus its two factored helpers.
+
+## G-199 — category-3 pure removal incorrectly ran equip cleanup — RESOLVED (2026-08-31)
+
+The exhaustive `c.a:(IIIZZ)I` (`remove_item_slot`) pass found a switch-scope
+difference hidden by the earlier behavioral port. Retail places category 3's
+`w[43]` low/high and `w[44]` equip cleanup inside the case's `!bl` block. Cases
+0 and 1 deliberately keep their cleanup outside it. Rust had normalized all
+three categories and therefore cleared category-3 equip slots during
+`take_item`'s `bl=true` pure-removal path.
+
+The category-3 cleanup is now nested under `!bl` exactly as in retail.
+`category_three_pure_removal_preserves_retail_equip_slots` proves that the
+inventory row is vacated while both packed `w[43]` and standalone `w[44]`
+remain unchanged.
+
+## G-200 — placed drops did not refresh the interaction target — RESOLVED (2026-08-31)
+
+The same body still carried a historical collapse for its terminal
+`c.c:(II)V` call. That was once documented against an unlanded interaction
+subsystem, but `probe_interaction` subsequently became a complete strict
+crosswalk and the call site was never revisited. Retail re-probes the player's
+tile after every `bl2=true` placed drop, after applying any overlap hide/cull
+flags; Rust stopped immediately before it.
+
+`remove_item_slot` now invokes the live probe with the signed low/high shorts
+of `w[0]`. The real-content `drop_materializes_the_item_into_the_world_at_the_player`
+gate clears the surrounding 3×3 list, drops a real weapon, and requires the
+new master entity to become `interaction_target_id` immediately.
+
+## G-201 — materialization published the master alias too late on stamp failure — RESOLVED (2026-08-31)
+
+Retail performs `System.arraycopy`, assigns `a.d[master] = instance[row]`, and
+only then writes col 2, col 1, and the category flag through that alias. The
+factored Rust helper previously completed every row stamp before publishing its
+`EntityRef` in `World.entities`. Normal shipped rows reach the same final state,
+but a malformed short row failing during a later stamp leaves the master alias
+published in Java and stale in Rust.
+
+The helper now releases the copy borrow, rebinds `World.entities[master]`
+immediately, then performs the remaining stamps through the same typed row.
+Together G-199/G-200/G-201 close the 1,344-Java-node / 1,048-Rust-node strict
+crosswalk for `remove_item_slot` and its two extracted helpers.
+
+## G-202 — model image variants skipped retail's clamp and null-slot channel stamp — RESOLVED (2026-08-31)
+
+The final pending body, `c.d:([I,Graphics)V` / `render_model`, clamps a selected
+image variant back to zero when it exceeds that page's variant count. It then
+tests the slot twice, calling `set_model_channel_a(entity, channel, variant)`
+between the two probes when the first is null. Rust previously indexed the
+unclamped variant through checked `get` and returned on `None`, skipping both
+behaviors. The channel write is observable even though it cannot itself load an
+image, and later attachment layers read the updated packed channel.
+
+Rust now performs the same clamp, first probe, channel write, reload, and second
+probe. `render_model_clamps_an_over_high_image_variant_to_zero` proves fallback
+variant zero paints; `render_model_null_variant_stamps_the_group_a_channel_before_returning`
+proves the intervening write occurs before the terminal null return.
+
+## G-203 — malformed model entity rows escaped the renderer's Java catch — RESOLVED (2026-08-31)
+
+Retail wraps the entire model renderer in `catch (Exception)`. The Rust port
+used safe model-table lookups, but its unconditional entity columns and packed
+channel helpers still indexed the row directly, so a truncated synthetic or
+corrupt row could panic instead of ending the render after any earlier layers.
+
+The renderer now preflights unconditional columns 3 through 8 and checks the
+specific backing word (column 9 or 10) before every live channel read/write.
+Out-of-range channels retain the already-crosswalked read-zero/write-no-op
+behavior. The 25-node `model_channel_word_present` helper is owned by the same
+strict crosswalk, and `render_model_short_entity_row_returns_like_the_java_catch`
+pins the no-panic/no-paint result.
+
+## G-204 — the melee-lock target started at NPC row zero instead of the `-1` sentinel — RESOLVED (2026-08-31)
+
+The final strict `c.<clinit>` crosswalk found that canonical Java and retail
+bytecode explicitly initialize `c.C` (`melee_lock_target`) to `-1`. Rust's
+`Game::default` gives integer fields zero, and `class_init_c` omitted the
+overriding store. A freshly initialized game could therefore present row zero as
+an already-locked swing target to any path that observes the lock before normal
+combat acquisition/resetting writes it.
+
+`class_init_c` now writes the original `-1` sentinel alongside the other player
+simulation sentinels. `b_and_d_start_at_their_sentinels` calls the complete class
+initializer chain and pins the value. The initializer's per-node crosswalk owns
+the exact Java assignment and Rust store.
+
+## G-205 — the world-render guard tested the lockpick modal instead of conversation state — RESOLVED (2026-08-31)
+
+The strict `c.d:(Graphics)V` (`render_world`) pass found a wrong-field
+translation in its extracted `world_render_guard`. Retail's guard requires no
+active conversation (`!in_conversation`) before building and painting the world
+depth lists. Rust instead required `!lockpick_open`. It could suppress the world
+behind the lockpick overlay while continuing to render it behind a conversation,
+reversing the two distinct modal owners.
+
+The guard now tests `in_conversation` exactly. The two-sided
+`world_render_guard_suppresses_conversation_but_not_lockpick` regression proves a
+lockpick-open/conversation-closed state still admits the world and the inverse
+state suppresses it.
+
+## G-206 — LP-training opcodes were still a runtime boundary, and canonical Java invented a second `c.an:I` — RESOLVED (2026-08-31)
+
+The strict body ledger previously classified all 546 Java AST nodes of script
+opcodes 54/55 one-sided against `script_opcode_boundary`. Any shipped route that
+reached a trainer therefore panicked instead of opening the learning menu.
+Retail derives a tier from the selected stat, offers the affordable 1/5/10 LP
+steps, and opcode 55 charges the chosen stat/LP/item-or-gold cost before routing
+back to opcode 54 or to a refusal/done PC.
+
+The field audit exposed a second problem in the readable specification. Both
+training's prompt calls and the conversation painter access bytecode field
+`c.an:I`; `javap -p c` proves the class has exactly one such field. Canonical
+Java nevertheless declared both `conversation_speaker` and
+`training_speaker_an`, making the declaration denominator itself one too large.
+It also omitted retail's explicit class-initializer stores for the training
+state (`v=-1, aq=0, av=-1, at=-1, ah=0, m=0, ac=1, w=false`).
+
+Rust now implements the two arms in `script_training_menu` and
+`script_training_commit`, uses the one `conversation_speaker` owner, and seeds
+all eight fields in `class_init_c`; canonical Java carries the same exact
+initializers and no ghost field. The end-to-end regression executes the real
+script driver through 54 → blocked conversation → 55 → 54 and verifies the
+stat gain, LP debit, shared speaker, and prompt 472. The declarations move from
+355/432 to 362/431 rather than masking the ghost with another Rust field.
+
+## G-207 — interaction-started dialogue panicked before resolving its speaker name — RESOLVED (2026-08-31)
+
+`start_conversation` had exhaustively recorded but not implemented the branch
+used when `interaction_mode_b == 1`, a target is selected, and no speaker name
+was preset. Retail indexes `World.entities[interaction_target_id]`, resolves the
+entity descriptor, and copies descriptor column zero when non-null. Rust called
+a diverging `conversation_interaction_speaker_boundary` instead.
+
+The extracted `resolve_interaction_conversation_speaker` now performs the exact
+lookup over the `EntityRef` alias view. It deliberately retains direct indexing
+so stale target and malformed descriptor failures remain observable, while a
+descriptor-less entity leaves the name unset for the original default-to-zero
+tail. A focused regression opens a real conversation from an NPC descriptor
+and proves both the derived name id and speaker/source owner.
+
+## G-208 — two quickslot-name implementations disagreed on Java's invalid-category failure — RESOLVED (2026-08-31)
+
+The reverse production-Rust inventory found a second, unmapped implementation
+of `c.f:()V` / `build_quickslot_name` in `shell_menu.rs`. Menu action 15 called
+that newer copy, while the quickslot input handlers called the older audited
+copy in `canvas.rs`. Their normal 0..=4 category paths agreed, but the older
+copy returned localized text id zero from its wildcard arm. Retail leaves the
+definition-table alias null for an unmatched category and fails at the
+subsequent dereference; the duplicate therefore created a path-dependent
+leniency outside the common happy path.
+
+The duplicate is removed, every caller uses the one `canvas.rs` owner, and its
+wildcard arm explicitly preserves the retail null-table failure. The strict
+body AST was ratcheted from 314 to 315 Rust nodes, and the caller hash was
+updated without weakening any canonical-node coverage.
+
+## G-209 — canonical Java omitted retail's action-row-count initializer — RESOLVED (2026-08-31)
+
+The final declaration pass refused to classify `action_row_count_al` merely as
+a derived view because the readable Java showed no assignment. Retail bytecode
+does: `c.<clinit>` loads `c.d:[[B`, takes `arraylength`, and executes
+`putstatic c.al:I` immediately before allocating the per-action state array.
+Without that source assignment, the canonical Java specification left the
+field at zero even though several input bodies loop to `al`.
+
+Canonical Java now declares
+`action_row_count_al = action_key_map.length`. The class-initializer crosswalk
+owns those two added javac nodes and maps them to Rust's
+`action_row_count(g)`, which derives the same map length at each read instead of
+storing a second owner. The declaration itself is individually crosswalked and
+the GameCanvas declaration-inventory hash is ratcheted.
+
+## G-210 — the host replaced all three retail-selected fonts with one default — RESOLVED (2026-08-31)
+
+The structural audit had classified `GameShell.load_fonts` as erased platform setup,
+but the method decodes observable game configuration from the bare `f` resource: three
+face/size/style flag words used by layout and paint. The native host instead installed
+the same default font in every slot.
+
+`shell_text::load_fonts` now preserves the three defaults, reads the signed count and
+flags, applies retail's face/size/style precedence, and keeps partial successful writes
+when the caught load fails. The host stages `f` and calls this loader. Two regressions
+pin exact flag decoding and the caught missing/short/overlong behavior.
+
+## G-211 — `frame_counter` advanced before the tick instead of after paint — RESOLVED (2026-08-31)
+
+The loop counter had been treated as host cadence even though marker animation, ring
+transforms, periodic NPC evaluation, and HP regeneration consume it. The Linux host
+incremented it before `main_loop_tick`; retail increments after `serviceRepaints`, making
+the translated game one frame ahead at every consumer.
+
+The increment and 100000-to-zero wrap now live at the end of `main_loop_tick`, after the
+composed paint. The host-side pre-increment is removed, and unit plus live-loop tests pin
+the ordering and wrap.
+
+## G-212 — every gameplay vibration call was classified away despite an existing device model — RESOLVED (2026-08-31)
+
+The Java-ME layer already modeled Nokia `DeviceControl` as state plus typed host
+operations, but none of the eleven game calls reached it. Nine matched cheats, player
+critical hits, and the once-only death branch evaluated their context-3 gate and then
+dropped `startVibra` as a host effect.
+
+`GameShell` now owns one `DeviceControl`; all eleven call sites emit strength 50 with the
+retail 500ms or 1000ms duration. Only Java's caught-exception/printStackTrace scaffolding
+is erased because the typed valid-argument operation is infallible. Focused tests cover
+the enabled/disabled cheat and critical-hit gates and the death latch's exactly-once
+1000ms request.
+
+## Exhaustive declaration and reverse-candidate closure (2026-08-31)
+
+The audit now accounts for every canonical value declaration and every
+production function in the candidate crate. The declaration side is
+**431/431**: direct owner pairs, individually crosswalked constants/structural
+owners, and nine hash-locked canonical-only classification entries covering 40
+intentional erasures. After the post-closure semantic sweep, the reverse side is
+**663/663**: 601 fully semantic functions plus 62 wholly reviewed adapter/helper
+functions in 14 hash-locked entries, with zero partial or unmapped functions. The
+method-body ledger remains **515/515** strict and **240,423/240,423** selected
+semantic nodes decided.
+
+## Strict method-body audit closure (2026-08-31)
+
+All **515/515** baseline bodies, including constructors and class initializers,
+are strict per-node semantic crosswalks with **0 pending** and
+**238,400/238,400** selected Java/Rust AST nodes individually decided. The final
+`run_script_action` pass accounts for all 3,573 Java nodes plus every selected
+Rust interpreter/helper node and found no additional production defect.
+
+Two audit-ledger corrections were required but did not change game behavior.
+`player_move_tick`'s old coarse entry assigned Java nodes 275–296 to Nokia
+vibration even though the bytecode's vibration slice is nodes 73–104; the strict
+map restores ownership of 275–296 to the implemented newer-save selection. The
+coverage denominator also now counts the selected semantic nodes of shared Rust
+targets: `write_node_parent` owns its 40-node slice of `write_node`, while the
+remaining nodes stay with the Java `write_node` body that actually crosswalks
+them. This removes the false 183-node undecided residue without weakening any
+hash lock or per-node tooth.

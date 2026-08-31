@@ -22,7 +22,7 @@
 //!
 //! Numeric shapes (R8): `keyPressed`/`keyReleased` are pure `switch` + constant
 //! array stores (no arithmetic); `process_key_edges` is `[iinc]` loop counters
-//! plus `(e<<4)+i` in the paused cheat arm (a recorded boundary here);
+//! plus `(e<<4)+i` in the paused cheat arm;
 //! `action_row_index` is `[iinc]`; `is_action` is `[]`.
 
 use gothic_jvm::{ishr, Clock};
@@ -220,14 +220,10 @@ pub fn clear_action_state(g: &mut Game) {
 /// runs before the state update: a pause-toggle probe, then a nest of modal locks
 /// selecting exactly one input arm, then `process_key_edges` at the END.
 ///
-/// **Ported arms:** the top-level MENU arm (`hud_overlay_active` true — directional
-/// nav + row activation), the world case-6 movement mapping, the PAUSE toggle
-/// (`a(90)` → [`crate::canvas::enter_pause`] / [`crate::canvas::resume`]), and the
-/// message-box dismiss ([`message_box_input`], `af`). The remaining arms — the
-/// dialogue/conversation/quick-menu/info/map handlers (`U`/`B`/`y()`/`ae`), the
-/// paused cheat-code entry, and the per-screen inventory/settings menu arms
-/// (`current_menu_id` 19/21/23/24/25) — reach the unported `c` simulation and stay
-/// precise boundaries (D26).
+/// The complete modal tree is represented: menu navigation and activation, world
+/// controls and interaction, pause and cheat entry, message boxes, conversation,
+/// lockpicking, both quickslot modes, and the inventory/container/detail/stats/
+/// quest menu-specific controls.
 ///
 /// The nest is reproduced faithfully so the guard order and short-circuits match.
 /// Takes a `&dyn Clock` (D40 pattern): the pause toggle's sound pause/resume
@@ -308,8 +304,8 @@ pub fn process_input_actions(g: &mut Game, clock: &dyn Clock) {
 /// The `hud_overlay_active` arm of `process_input_actions` (`c.Y`, jadx lines
 /// 18638–18795): move the menu selection and activate rows. The top-level nav and
 /// the **inventory arm (menu 19)** are ported; the remaining per-screen arms
-/// (`current_menu_id` ∈ {21,23,24,25} — container/shop + settings pages) reach
-/// unported sims and stay boundaries.
+/// (`current_menu_id` ∈ {21,23,24,25}) handle the container/shop, detail,
+/// stats-page, and quest-tab controls.
 fn menu_input_arm(g: &mut Game, clock: &dyn Clock) {
     // if (f40a >= 0 && f41j >= 0) { directional nav on the current row's kind }
     if g.shell.current_menu_id >= 0 && g.shell.menu_selected_index >= 0 {
@@ -854,11 +850,9 @@ fn move_intent_mapping(g: &mut Game) {
 /// movement-intent mapping** — the `!a(65)` (no-fire) arm that folds the
 /// directional / diagonal / walk action edges into the write-only movement-intent
 /// flags `move_intent_up` … which the player-movement sim `Z`
-/// (`crate::world::player_move_tick`) consumes and clears each tick. The
-/// menu-open (`a(45)`), teleport (`f253Q >= 0`), and use/interact (`a(65)` fire →
-/// the `f148b` interaction switch) arms reach the unported `c` sim / menu action
-/// dispatch and stay precise boundaries (D26); none are on the movement path
-/// (a movement key leaves `a(45)`/`a(65)` inactive).
+/// (`crate::world::player_move_tick`) consumes and clears each tick. It also
+/// handles menu opening, quest-marker teleport, and the complete FIRE interaction
+/// switch selected by `f148b`.
 fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
     if is_action(g, 45) {
         // Menu / map open (soft-menu key), batch 6: the quest-marker teleport
@@ -1122,9 +1116,8 @@ fn world_case6_input(g: &mut Game, clock: &dyn gothic_jvm::Clock) {
 /// `c.H`) once the grace timer (`conversation_advance_after`) has elapsed; UP
 /// (`a(55)`) / DOWN (`a(60)`) scroll the text (`font_offset_table[29]` = `g[29]`, ±
 /// the font-2 line height); LEFT (`a(61)`) / RIGHT (`a(62)`) leave / enter the choice
-/// list when the script offered choices. The choice-list-mode scroll/select arms
-/// (`conversation_choice_mode`, `B`) reach the unported choice subsystem and are
-/// recorded boundaries (a narration line never sets `B`). Ends with
+/// list when the script offered choices. Choice mode scrolls through the list and
+/// FIRE selects the indexed branch. Ends with
 /// `reset_key_release_state` (`c.A`).
 fn conversation_input(g: &mut Game, clock: &dyn Clock) {
     // if (a(80) || a(65)) { if (B || a.isEmpty()) { if (b<0 || now>=b) H(); } else B=true; }
@@ -1374,9 +1367,8 @@ fn message_box_input(g: &mut Game, clock: &dyn Clock) {
 /// ([`crate::npc::apply_hp_damage`] on `combat_target`), and the 1000-gold
 /// grant ([`crate::canvas::add_gold`]). Retail then buzzes the Nokia
 /// `DeviceControl.startVibra(50, 500)` when the vibra setting is on
-/// (`test_context(3)`) — the host has no vibra surface, so the setting gate is
-/// evaluated (it reads the live settings owner) and the buzz itself is dropped
-/// (D35). Every matched code returns `true` so the caller resets the
+/// (`test_context(3)`); the device adapter records the corresponding host op.
+/// Every matched code returns `true` so the caller resets the
 /// accumulator — EXCEPT the `41297607096` (stat-24) code, which returns
 /// `false` in retail (a faithful quirk: that code re-applies on every
 /// following keypress until the accumulator shifts it out).
@@ -1384,43 +1376,57 @@ fn check_cheat_code(g: &mut Game) -> bool {
     let e = g.canvas.cheat_code_accum;
     if e == 2579220938 {
         g.canvas.god_mode = !g.canvas.god_mode; // v = !v
-        let _ = crate::shell_sound::test_context(g, 3); // HG.b(3) gates the dropped vibra (D35)
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e == 2578033336 {
         // w[12] = (w[12] & -65536) | 0 — current HP to zero.
         g.canvas.player_state[12] &= 0xFFFF0000u32 as i32;
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e == 41284439224 {
         let god = g.canvas.god_mode;
         crate::world::apply_stat_delta(4, 5, true, false, &mut g.canvas.player_state, god);
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e == 659427265720 {
         let god = g.canvas.god_mode;
         crate::world::apply_stat_delta(5, 5, true, false, &mut g.canvas.player_state, god);
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e == 10555380766664 {
         let god = g.canvas.god_mode;
         crate::world::apply_stat_delta(2, 10, true, false, &mut g.canvas.player_state, god);
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e == 41297607096 {
         let god = g.canvas.god_mode;
         crate::world::apply_stat_delta(24, 10, true, false, &mut g.canvas.player_state, god);
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return false; // the retail quirk: this code does NOT reset the accumulator.
     }
     if e == 41217071517 {
         let god = g.canvas.god_mode;
         crate::world::apply_stat_delta(3, 10, true, false, &mut g.canvas.player_state, god);
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e == 659437426872 {
@@ -1432,14 +1438,18 @@ fn check_cheat_code(g: &mut Game) -> bool {
             let attacker = g.canvas.player_state.clone();
             let _ = crate::npc::apply_hp_damage(g, 10000, target, &attacker);
         }
-        let _ = crate::shell_sound::test_context(g, 3);
+        if crate::shell_sound::test_context(g, 3) {
+            let _ = g.shell.device_control.start_vibra(50, 500);
+        }
         return true;
     }
     if e != 41230911865 {
         return false;
     }
     let _ = crate::canvas::add_gold(g, 1000); // k(1000)
-    let _ = crate::shell_sound::test_context(g, 3);
+    if crate::shell_sound::test_context(g, 3) {
+        let _ = g.shell.device_control.start_vibra(50, 500);
+    }
     true
 }
 
@@ -1461,6 +1471,26 @@ mod tests {
         g.canvas.game_state = 5;
         reset_key_release_state(&mut g); // up_state = 10 (the run loop's steady state)
         g
+    }
+
+    #[test]
+    fn matched_cheat_emits_vibration_only_when_context_three_is_enabled() {
+        let mut enabled = fresh();
+        enabled.shell.context_register[3] = 1;
+        enabled.canvas.cheat_code_accum = 2579220938;
+        assert!(check_cheat_code(&mut enabled));
+        assert_eq!(
+            enabled.shell.device_control.ops(),
+            &[gothic_me::HostDeviceOp::StartVibra {
+                freq: 50,
+                duration_ms: 500,
+            }]
+        );
+
+        let mut disabled = fresh();
+        disabled.canvas.cheat_code_accum = 2579220938;
+        assert!(check_cheat_code(&mut disabled));
+        assert!(disabled.shell.device_control.ops().is_empty());
     }
 
     #[test]

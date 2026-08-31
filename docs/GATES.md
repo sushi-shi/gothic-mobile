@@ -53,11 +53,12 @@ house rule from commit 1:
 | Sprite `/i` seek oracle | `cargo test -p gothic-game-xlat --test sprite_oracle` | stateful seek vs `gothic-formats::pack::ImagePack`, byte-identical PNGs; perturbation red |
 | First rendered frame (menu) | `just first-frame` | real pixel assertion (distinct colours, fg vs bg); proven red on a blank framebuffer; fails if `_originals` absent |
 | First in-game frame | `just first-ingame-frame` | New Game → world → paint; 23 distinct colours / ~53% painted; proven red on all-white (skipped) and all-black (clear-only) controls; fails if `_originals` absent |
-| Native host headless loop | `just native-smoke` | drives `GameHost` from real `_originals` (no display) → menu 42 colours / preview 29 colours; proven red on a blank frame; `--exit-after-frames` exits 0; fails if `_originals` absent |
+| Native host headless loop | `just native-smoke` | drives `GameHost` from real `_originals` (no display) → menu/live-world frames, movement advances, and the real Quit row raises the native exit request/state 4; proven red on frozen/blank controls; `--exit-after-frames` exits 0; fails if `_originals` absent |
 
 | Sprite `/i` seek oracle | `cargo test -p gothic-game-xlat --test sprite_oracle` | perturb `gothic-formats::pack::ImagePack` → red (independent side) |
 | `.mdl` model oracle | `cargo test -p gothic-game-xlat --test model_oracle` | perturb `gothic-formats::mdl` `part_count` → red (independent side) |
 | Canonical named-Java typecheck | `just java-typecheck` | javac fails on any ill-formed canonical source (compiler as gate) |
+| Named/obfuscated Java AST identity | `just named-java-ast-check` | `just named-java-ast-canfail` injects an operator change and a wrong call target into live AST evidence, then removes one exact-body claim; all three go red. Two-sided set ratchet is 122/515 exact; `just named-java-ast-require-all` remains intentionally red over the 393-body burn-down. |
 | AST-crosswalk method audit | `just port-method-audit-check` | `just port-method-audit-canfail` — five manifest perturbations red on the live validator, plus one-operator Rust and canonical-Java source drifts breaking their locked digests; findings log: `docs/CROSSWALK_FINDINGS.md` |
 | Live gameplay/render gates | `cargo test --workspace` (`game_loop_live`, `camera_follow_live`, `hud_live`, `first_ingame_creatures`/`_player`, `menu_text`, `menu_input`, `message_box`, `conversation`, `level_build`, `sound_ticker`) | each ships its own perturbation/caused-by control; all drive the real `main_loop_tick`/paint path; audited SOLID (see GATE_AUDIT.md) |
 

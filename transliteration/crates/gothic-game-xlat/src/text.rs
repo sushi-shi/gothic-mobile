@@ -3,11 +3,11 @@
 //!
 //! - `draw_text_line` (`c.a:(Ljava/lang/String;IILGraphics;)V`, jadx `a(String,int,
 //!   int,Graphics)`) — the entry the menu label paint calls: given a region index
-//!   and a font index, word-wrap the string (a boundary this increment) or wrap it
+//!   and a font index, word-wrap the string through the ported helper or wrap it
 //!   as a single line, then hand it to `draw_text_lines`.
 //! - `draw_text_lines` (`c.a:([Ljava/lang/String;IILGraphics;)V`) — lay the lines
 //!   out inside the region: alignment (left/right/centre), the marquee-scroll
-//!   setup, and the per-line draw.
+//!   setup (including the vertical direction cursor), and the per-line draw.
 //! - `draw_string_clipped` (`c.a:(Ljava/lang/String;IIIILGraphics;)V`) — clip to the
 //!   region and `drawString` one line (with the optional shadow/outline passes).
 //!
@@ -21,11 +21,9 @@
 //! is what retires the D22/D25 text-metrics boundary for the MAIN-MENU label
 //! rows: they take the single-line, no-shadow path (region flags `284`: word-wrap
 //! bit `32` clear, shadow bits `128`/`512` clear, `z6` vertical-marquee bit `64`
-//! clear). Two arms the menu never reaches are recorded boundaries: the word-wrap
-//! `HG.a(String,Font,int)` (flag `& 32`, the multi-line text regions) and the
-//! `z6` vertical-marquee cursor write (`f109c`, a scrolling-text region). The
-//! horizontal-marquee (`z8`) offset writes into `font_offset_table` are ported
-//! (never reached by a fitting label, faithful when they are).
+//! clear). Word wrapping and both horizontal/vertical marquee paths are ported;
+//! the substitute device-font pixels remain the separate R11 presentation
+//! boundary.
 
 use gothic_jvm::{ishr, java_div};
 
@@ -62,7 +60,7 @@ fn fm(g: &Game, i: i32) -> i32 {
 /// `c.a:(Ljava/lang/String;IILjavax/microedition/lcdui/Graphics;)V` (c.java:1010)
 /// — `draw_text_line`. Draw string `str` in region `i2` with font `i3`, if the region
 /// is active. A region flagged `& 32` (word-wrap) splits the text with
-/// `HG.a(String,Font,int)` (a boundary); otherwise the string is a single line.
+/// `HG.a(String,Font,int)`; otherwise the string is a single line.
 pub fn draw_text_line(g: &mut Game, gfx: &mut Graphics, str: &str, i2: i32, i3: i32) {
     if sr(g, i2, 5) == 1 {
         if (sr(g, i2, 4) & 32) == 32 {
@@ -298,4 +296,65 @@ pub fn draw_string_clipped(
     gfx.draw_string(str, i6, i7.wrapping_sub(1), 20);
     gfx.set_color(color2);
     gfx.draw_string(str, i6.wrapping_add(1), i7, 20);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::class_init::class_init_all;
+    use gothic_me::{Font, Image};
+
+    fn text_game(flags: i16, width: i16, height: i16) -> Game {
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.fonts = vec![Some(Font::get_default_font()); 3];
+        g.canvas.font_metrics = vec![10 << 16; 3];
+        g.canvas.scroll_region_table[0] = 0;
+        g.canvas.scroll_region_table[1] = 0;
+        g.canvas.scroll_region_table[2] = width;
+        g.canvas.scroll_region_table[3] = height;
+        g.canvas.scroll_region_table[4] = flags;
+        g.canvas.scroll_region_table[5] = 1;
+        g
+    }
+
+    #[test]
+    fn vertical_marquee_clamps_both_ends_and_stamps_direction() {
+        let mut g = text_game(1 | 16 | 64, 64, 10);
+        let lines = ["A".to_string(), "B".to_string()];
+        let mut image = Image::create_mutable(64, 32);
+
+        // A non-zero vertical step keeps retail's single-line-width reset from
+        // clearing the shared offset before the vertical extent is evaluated.
+        g.canvas.font_offset_table[1] = -1;
+        g.canvas.font_offset_table[2] = -20;
+        {
+            let mut gfx = Graphics::new(&mut image);
+            draw_text_lines(&mut g, &mut gfx, &lines, 0, 0);
+        }
+        assert_eq!(g.canvas.font_offset_table[2], -10);
+        assert_eq!(g.canvas.marquee_direction[0], 1);
+
+        g.canvas.font_offset_table[2] = 3;
+        {
+            let mut gfx = Graphics::new(&mut image);
+            draw_text_lines(&mut g, &mut gfx, &lines, 0, 0);
+        }
+        assert_eq!(g.canvas.font_offset_table[2], 0);
+        assert_eq!(g.canvas.marquee_direction[0], 2);
+    }
+
+    #[test]
+    fn horizontal_marquee_advances_the_short_offset_after_drawing() {
+        let mut g = text_game(1 | 16, 4, 16);
+        g.canvas.font_offset_table[0] = -1;
+        g.canvas.font_offset_table[2] = 0;
+        let lines = ["LONG".to_string()];
+        let mut image = Image::create_mutable(64, 32);
+        {
+            let mut gfx = Graphics::new(&mut image);
+            draw_text_lines(&mut g, &mut gfx, &lines, 0, 0);
+        }
+        assert_eq!(g.canvas.font_offset_table[2], -1);
+    }
 }

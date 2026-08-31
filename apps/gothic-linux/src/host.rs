@@ -37,7 +37,7 @@ use gothic_jvm::{Clock, WallClock};
 
 use gothic_me::canvas::KEY_FIRE;
 use gothic_me::graphics::Graphics;
-use gothic_me::{Canvas, CanvasEvent, Display, Font, Image};
+use gothic_me::{Canvas, CanvasEvent, Display, Image};
 
 use gothic_game_xlat::campaign_save;
 use gothic_game_xlat::canvas::{load_master_data, main_loop_tick};
@@ -75,11 +75,6 @@ const INGAME_STATE: i32 = 6;
 
 /// Sprite-atlas slot count the loading screen walks (mirrors the crate tests).
 const SPRITE_SLOTS: usize = 273;
-
-/// `c.y` wraps mod 100000 each tick (`frame_counter`, the animation clock). The
-/// original `c.run` advances it once per loop iteration; the transliteration leaves
-/// that loop-wrapper counter to the host (a documented host concern, canvas.rs).
-const FRAME_COUNTER_WRAP: i32 = 100000;
 
 /// Which surface the host constructs and presents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,12 +302,6 @@ impl GameHost {
         // `main_loop_tick`) has already consumed the owe, so this just routes the keys.
         self.pump();
 
-        // The loop-wrapper counter the original `c.run` advances each iteration and the
-        // transliteration leaves to the host: `y = (y + 1) % 100000` (the animation
-        // clock the tile/sprite render and the periodic sim ticks read).
-        self.game.canvas.frame_counter =
-            (self.game.canvas.frame_counter + 1).rem_euclid(FRAME_COUNTER_WRAP);
-
         // One full frame through the single drive entry (input → world step → paint).
         self.drive();
 
@@ -470,6 +459,12 @@ impl GameHost {
         self.game.canvas.paused
     }
 
+    /// Whether the MIDlet requested `destroyApp(false)`. The matched game action sets
+    /// this flag; the native window loop consumes it by exiting its event loop.
+    pub fn exit_requested(&self) -> bool {
+        self.game.canvas.app_destroy_requested
+    }
+
     /// Run the single frame-drive entry against `(game, fb, clock)`.
     fn drive(&mut self) {
         let GameHost {
@@ -561,6 +556,12 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
         let bytes = jar.member_i8(member)?;
         game.shell.resources.insert(format!("/{member}"), bytes);
     }
+    // `HG.load_fonts` opens this resource by the bare name `"f"`. It is
+    // optional in retail: the caught loader keeps three default fonts if the
+    // member is absent or malformed.
+    if let Ok(bytes) = jar.member_i8("f") {
+        game.shell.resources.insert("f".to_string(), bytes);
+    }
     // The `d` map/level pack the load task reads — under the bare key `"d"`
     // (`getResourceAsStream("d")`, no leading slash, unlike the others).
     let d_pack = jar.member_i8("d")?;
@@ -594,12 +595,12 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
 
     game.canvas.screen_width = W;
     game.canvas.screen_height = H;
-    // The device fonts the boot's font init (`HG.m2a`) would supply, then the
+    // The device fonts the boot's font init (`HG.m2a`) supplies from `f`, then the
     // MEASURED per-font metrics from the ported builder `HG.d` (`build_font_metrics`)
     // — it renders "(Fg)" with each font over the loaded palette and scans the glyph
     // box, so text layout uses metrics consistent with the substitute glyph face
     // (DEVICE_RUNTIME.md), not a hand-picked placeholder.
-    game.canvas.fonts = vec![Some(Font::get_default_font()); 3];
+    game.canvas.fonts = gothic_game_xlat::shell_text::load_fonts(&game);
     gothic_game_xlat::shell_text::build_font_metrics(&mut game);
 
     // The MIDlet ctor's settings load (`HG.q()`, batch 6): read the persisted

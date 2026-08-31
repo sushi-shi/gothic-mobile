@@ -30,10 +30,22 @@ Rules of the tree:
 - **Hash-locked where crosswalked.** Bodies reviewed by the AST crosswalk
   (`just port-method-audit-check`) have their javac AST locked in
   `transliteration/audits/method-audit.toml`; editing them re-opens the review.
+- **Relabeling is checked independently.** `just named-java-ast-check`
+  regenerates JADX from the hash-verified baseline, pairs each body by its real
+  `(class, method, descriptor)`, and compares the obfuscated and named javac
+  ASTs under binding-aware alpha-renaming. Its two-sided exact-body set lives in
+  `reconstruction/named-ast.toml`: currently 122/505 audited bodies are pure
+  relabelings and 383 contain structural changes. `just
+  named-java-ast-report` is that explicit burn-down; `just
+  named-java-ast-require-all` is the intentionally-red terminal gate. A
+  bytecode correction is not falsely called a relabeling—it must eventually be
+  represented as one explicit derived correction shared by both views.
 
 ```sh
 just java-typecheck   # compile the whole tree against the API stubs
 just java-build       # package target/java/gothic-java.jar (stub-free)
+just named-java-ast-check   # preserve every currently exact relabeling
+just named-java-ast-report  # list all non-identical bodies
 ```
 
 The stubs declare the MIDP/LCDUI/RMS/MMAPI/Nokia-UI types a phone supplies at

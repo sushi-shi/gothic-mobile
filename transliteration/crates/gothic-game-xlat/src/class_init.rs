@@ -194,11 +194,12 @@ pub fn class_init_c(g: &mut Game) {
     // getWidth()/getHeight(), not <clinit>; they default 0 (a host/test supplies).
 
     // The player-sim -1 sentinels (field initializers / c.<clinit>). The movement
-    // intent flags + sim_frozen + the combat bools default false; melee_lock_target
-    // (C) defaults 0 — all matching Rust's zero default, so only the -1s are set.
+    // intent flags + sim_frozen + the combat bools default false; the combat lock
+    // target (C) starts at its explicit -1 sentinel.
     g.canvas.walk_anim_counter = -1; // private static int aA = -1
     g.canvas.pick_object_kind = -1; // static int b (jadx f148b) = -1 — probe key dormant
     g.canvas.pick_object_style = -1; // static int V = -1
+    g.canvas.melee_lock_target = -1; // static int C = -1 — no swing target locked
     g.canvas.attack_cooldown = -1; // private static int f161d = -1
     g.canvas.hud_action_id = -1; // c.<clinit>: Q = -1 (jadx f253Q — the ONE c.Q:I)
     g.canvas.quest_marker_icon = -1; // c.<clinit>: ax = -1 (no quest-objective marker)
@@ -208,6 +209,18 @@ pub fn class_init_c(g: &mut Game) {
     g.canvas.soft_key_right_action = -1; // c.<clinit>: aB = -1
     g.canvas.spinner_count_line = -1; // c.<clinit>: ay = -1 (no @x quantity line yet)
     g.canvas.spinner_price_line = -1; // c.<clinit>: f218T = -1 (no @1 price line yet)
+
+    // LP-training state, c.<clinit> offsets 2419..2448. The speaker/source is the
+    // ordinary conversation_speaker (`c.an:I`); retail has no second training-only
+    // speaker field.
+    g.canvas.training_cost_item_v = -1; // v = -1
+    g.canvas.training_item_factor_aq = 0; // aq = 0
+    g.canvas.training_stat_av = -1; // av = -1
+    g.canvas.training_outcome_at = -1; // at = -1
+    g.canvas.script_scratch_ah = 0; // ah = 0
+    g.canvas.training_option_count_m = 0; // m = 0
+    g.canvas.training_tier_ac = 1; // ac = 1
+    g.canvas.training_just_paid_w = false; // w = false
 
     // The travel-confirm resume slot (c.g:I / c.z:[I one owner): -1 = no pending
     // confirm (Java `c.z` null / `c.g` cleared). Set to a slot by opcode 41, cleared
@@ -294,6 +307,13 @@ mod tests {
     fn b_and_d_start_at_their_sentinels() {
         let mut g = Game::default();
         class_init_all(&mut g);
+        assert_eq!(g.canvas.melee_lock_target, -1);
+        assert_eq!(g.canvas.training_cost_item_v, -1);
+        assert_eq!(g.canvas.training_stat_av, -1);
+        assert_eq!(g.canvas.training_outcome_at, -1);
+        assert_eq!(g.canvas.training_tier_ac, 1);
+        assert_eq!(g.canvas.script_scratch_ah, 0);
+        assert!(!g.canvas.training_just_paid_w);
         assert_eq!(g.level_load_task.map_id, -1);
         assert_eq!(g.level_load_task.deferred_op, -1);
         assert_eq!(g.level_load_task.progress_percent, 0);
