@@ -70,6 +70,33 @@ not yet captured pixel-exact (they would need whole-route deterministic frame-st
 `fps` with aligned loop counters — a later increment); the static overlays reachable
 in-world (the system menu, and via it save/settings) are the current in-world frontier.
 
+### Coverage denominators (2026-08-31)
+
+"All code paths have screenshot oracles" is not a measurable claim: loops, input
+histories, save contents, and malformed resources make the path set unbounded. The
+repository now reports separate, reproducible axes instead:
+
+| Axis | Current coverage | What it proves |
+| --- | ---: | --- |
+| Original bytecode → Java/Rust semantic AST | **515/515 bodies; 240,425/240,425 selected nodes (100%)** | Every translated production body and selected operation is structurally accounted. |
+| Original field identity → canonical Java/Rust owner | **428/428 mapped + 4/4 reviewed call-local erasures = 432/432 (100%)** | No canonical ghost field can duplicate an original field, and no original owner can disappear silently. |
+| Exact original-vs-port frame checkpoints | **18/24 (75%)** | Pixel behavior for the finite, declared high-risk UI checkpoint set. |
+| Executable regressions for reported high-risk surfaces | **15/15 (100%)** | Every reported quit/boot/quest/save/identity/model/HUD/audio/field-identity failure has a caused-by test today. |
+
+`just oracle-coverage` validates those finite behavioral inventories and checks that
+every route `shot` is represented. `just oracle-coverage-require-all` is the terminal
+exact-frame gate and intentionally remains red for six declared checkpoints:
+quest-journal text, fresh-session Continue, multi-NPC dialogue identity, multi-NPC
+world models, a dynamic world frame, and controlled health/unarmed HUD. Each pending
+pixel checkpoint has an executable semantic/integration substitute, so these are
+specific differential-oracle gaps rather than untested regressions. The manifest is
+[`transliteration/audits/oracle-coverage.toml`](../transliteration/audits/oracle-coverage.toml).
+
+The raw-to-canonical *pure relabeling* check is a fourth, deliberately stricter source
+trust axis: **122/515 (23.7%)** bodies currently satisfy it. This does not reduce the
+100% semantic crosswalk coverage; it says 393 readable Java bodies contain reviewed
+recovery/correction structure beyond a mechanically alpha-renamed JADX tree.
+
 The 2026-08-31 G-37 fix was reviewed across a fresh two-pass capture. Seven
 portrait-bearing labels improved with no regressions: `newgame-opening` and
 `narrative-ghost` 4369→3171, `narrative-buthomar` 5505→4307,

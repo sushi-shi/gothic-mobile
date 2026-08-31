@@ -444,7 +444,7 @@ fn resolve_interaction_conversation_speaker(g: &mut Game) {
 pub fn start_conversation(g: &mut Game, n: i32, n2: i32, slot: Option<usize>, clock: &dyn Clock) {
     set_font_slot(g, 10, -2, 0); // c.f(10, -2, 0)
     if g.canvas.conversation_name_id < 0 {
-        if g.canvas.interaction_mode_b == 1 && g.canvas.interaction_target_id >= 0 {
+        if g.canvas.pick_object_kind == 1 && g.canvas.interaction_target_id >= 0 {
             resolve_interaction_conversation_speaker(g);
         }
         if g.canvas.conversation_name_id < 0 {
@@ -5910,7 +5910,7 @@ mod tests {
             src: EntitySource::Npc,
             row: 0,
         }];
-        g.canvas.interaction_mode_b = 1;
+        g.canvas.pick_object_kind = 1;
         g.canvas.interaction_target_id = 0;
         g.canvas.conversation_name_id = -1;
 

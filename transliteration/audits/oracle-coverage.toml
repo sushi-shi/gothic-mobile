@@ -1,0 +1,235 @@
+schema = 1
+frame_checkpoint_count = 24
+frame_covered_count = 18
+regression_obligation_count = 15
+
+# Exact original-JAR-vs-port pixel checkpoints.  The six pending rows define the
+# denominator that the old free-form "8 routes, 18 labels" statement lacked.
+
+[[frame_checkpoint]]
+id = "boot-main-menu"
+status = "covered"
+route = "00-boot.txt"
+label = "main-menu-start"
+
+[[frame_checkpoint]]
+id = "main-menu-play"
+status = "covered"
+route = "01-main-menu.txt"
+label = "menu-row-0-start"
+
+[[frame_checkpoint]]
+id = "main-menu-settings-row"
+status = "covered"
+route = "01-main-menu.txt"
+label = "menu-row-1-settings"
+
+[[frame_checkpoint]]
+id = "new-game-menu"
+status = "covered"
+route = "02-new-game.txt"
+label = "menu-start"
+
+[[frame_checkpoint]]
+id = "new-game-opening"
+status = "covered"
+route = "02-new-game.txt"
+label = "newgame-opening"
+
+[[frame_checkpoint]]
+id = "narrative-ghost"
+status = "covered"
+route = "03-narrative.txt"
+label = "narrative-ghost"
+
+[[frame_checkpoint]]
+id = "narrative-buthomar"
+status = "covered"
+route = "03-narrative.txt"
+label = "narrative-buthomar"
+
+[[frame_checkpoint]]
+id = "narrative-xardas"
+status = "covered"
+route = "03-narrative.txt"
+label = "narrative-xardas"
+
+[[frame_checkpoint]]
+id = "dialogue-choice-list"
+status = "covered"
+route = "04-dialogue-choice.txt"
+label = "choice-list"
+
+[[frame_checkpoint]]
+id = "dialogue-choice-alt"
+status = "covered"
+route = "04-dialogue-choice.txt"
+label = "choice-alt"
+
+[[frame_checkpoint]]
+id = "dialogue-choice-tutorial"
+status = "covered"
+route = "04-dialogue-choice.txt"
+label = "choice-tutorial"
+
+[[frame_checkpoint]]
+id = "ingame-menu-open"
+status = "covered"
+route = "05-ingame-menu.txt"
+label = "menu-open"
+
+[[frame_checkpoint]]
+id = "ingame-save-row"
+status = "covered"
+route = "05-ingame-menu.txt"
+label = "menu-save-row"
+
+[[frame_checkpoint]]
+id = "ingame-settings-row"
+status = "covered"
+route = "05-ingame-menu.txt"
+label = "menu-settings-row"
+
+[[frame_checkpoint]]
+id = "help-row"
+status = "covered"
+route = "06-help-menu.txt"
+label = "help-row"
+
+[[frame_checkpoint]]
+id = "help-menu"
+status = "covered"
+route = "06-help-menu.txt"
+label = "help-menu"
+
+[[frame_checkpoint]]
+id = "help-topic"
+status = "covered"
+route = "06-help-menu.txt"
+label = "help-topic"
+
+[[frame_checkpoint]]
+id = "settings-open"
+status = "covered"
+route = "07-settings.txt"
+label = "settings-open"
+
+[[frame_checkpoint]]
+id = "quest-journal-text"
+status = "pending"
+reason = "Needs an original/port route that first activates a quest and then opens menu 25."
+substitute_file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+substitute_pattern = "quest_menu_resolves_quest_rows_from_the_quests_language_table"
+
+[[frame_checkpoint]]
+id = "fresh-session-continue"
+status = "pending"
+reason = "The current frame harness starts each route with fresh emulator storage; a two-session RMS route is still needed."
+substitute_file = "apps/gothic-linux/tests/save_persistence.rs"
+substitute_pattern = "a_save_survives_dropping_and_reconstructing_the_host"
+
+[[frame_checkpoint]]
+id = "multi-npc-dialogue-identity"
+status = "pending"
+reason = "The opening route samples scripted speakers, not the six descriptor flag classes used by generic world interactions."
+substitute_file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+substitute_pattern = "generic_talk_keeps_each_npc_name_and_portrait_class_distinct"
+
+[[frame_checkpoint]]
+id = "multi-npc-world-model"
+status = "pending"
+reason = "Free-running world animation is not deterministic enough for the exact-pixel comparator yet."
+substitute_file = "transliteration/crates/gothic-game-xlat/src/model.rs"
+substitute_pattern = "distinct_npc_descriptors_bind_distinct_in_world_model_slots"
+
+[[frame_checkpoint]]
+id = "dynamic-world-frame"
+status = "pending"
+reason = "Requires deterministic whole-route frame stepping and aligned loop counters in FreeJ2ME."
+substitute_file = "apps/gothic-linux/tests/headless_smoke.rs"
+substitute_pattern = "new_game_walks_live_and_the_world_advances"
+
+[[frame_checkpoint]]
+id = "hud-health-and-unarmed-icon"
+status = "pending"
+reason = "The frame routes do not yet reach a deterministic in-world HUD state with controlled HP and no equipped weapon."
+substitute_file = "transliteration/crates/gothic-game-xlat/tests/hud_live.rs"
+substitute_pattern = "the_health_bar_scales_with_player_hp"
+
+# High-risk behavioral obligations behind the reported bugs. These are all
+# executable today even when an exact differential frame is pending.
+
+[[regression]]
+id = "host-full-boot-contract"
+file = "apps/gothic-linux/tests/boot_contract.rs"
+pattern = "native_boot_honors_every_translated_boot_engine_side_effect"
+
+[[regression]]
+id = "quest-real-table-loaded"
+file = "apps/gothic-linux/tests/boot_contract.rs"
+pattern = "QUESTS must contain real journal text"
+
+[[regression]]
+id = "quest-menu-label-path"
+file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
+pattern = "quest_menu_resolves_quest_rows_from_the_quests_language_table"
+
+[[regression]]
+id = "save-across-host-sessions"
+file = "apps/gothic-linux/tests/save_persistence.rs"
+pattern = "a_save_survives_dropping_and_reconstructing_the_host"
+
+[[regression]]
+id = "saved-game-visible-in-ui"
+file = "apps/gothic-linux/tests/save_persistence.rs"
+pattern = "Play did not expose the persisted save through the load/continue menu"
+
+[[regression]]
+id = "native-quit"
+file = "apps/gothic-linux/tests/headless_smoke.rs"
+pattern = "main_menu_quit_raises_the_native_host_exit_request"
+
+[[regression]]
+id = "portrait-sprite-alias"
+file = "transliteration/crates/gothic-game-xlat/src/sprite.rs"
+pattern = "failed_primary_sprite_load_falls_back_to_its_alias"
+
+[[regression]]
+id = "multi-npc-dialogue-name-and-portrait"
+file = "transliteration/crates/gothic-game-xlat/src/input.rs"
+pattern = "generic_talk_keeps_each_npc_name_and_portrait_class_distinct"
+
+[[regression]]
+id = "multi-npc-world-model"
+file = "transliteration/crates/gothic-game-xlat/src/model.rs"
+pattern = "distinct_npc_descriptors_bind_distinct_in_world_model_slots"
+
+[[regression]]
+id = "portrait-adjacent-health"
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+pattern = "character_screen_chrome_paints_the_portrait_adjacent_health_bar"
+
+[[regression]]
+id = "unarmed-fist-icon"
+file = "transliteration/crates/gothic-game-xlat/src/world_paint.rs"
+pattern = "status_bars_use_the_fist_icon_when_no_weapon_or_spell_is_equipped"
+
+[[regression]]
+id = "boot-audible"
+file = "apps/gothic-linux/tests/boot_audio.rs"
+pattern = "the_boot_plays_audible_menu_music_through_the_real_ticker_path"
+
+[[regression]]
+id = "audio-pitch"
+file = "apps/gothic-linux/src/audio.rs"
+pattern = "streaming_resampler_preserves_a4_pitch_at_48khz"
+
+[[regression]]
+id = "audio-callback-continuity"
+file = "apps/gothic-linux/src/audio.rs"
+pattern = "resampling_is_independent_of_device_callback_partitioning"
+
+[[regression]]
+id = "field-identity-bijection"
+file = "tools/java/validate_field_identities.py"
+pattern = "field-identities OK: 428/428 canonical fields"

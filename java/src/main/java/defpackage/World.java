@@ -189,9 +189,6 @@ public final class World {
     /** {@code a.c:I} — {@code tally_c}: a placement tally {@code read_map_section} zeroes. */
     public static int tally_c;
 
-    /** {@code a.b:I} — the animated-tile page column (behavioral name, low). */
-    public static int animated_page_column_b;
-
     /**
      * {@code a.c:(II)V} — {@code build_level}: the level-build driver. Steps the
      * loading-bar percent and runs the {@code c.*}/{@code a.*} builders in the
@@ -912,46 +909,46 @@ public final class World {
     /** {@code a.b:[[[I} — {@code template_exits}: each template's saved exit rows. */
     public static int[][][] template_exits;
 
-    /** {@code a.x/a.o:I} — {@code gen_cross_x/y}: the river/road centre crossing. */
+    /** {@code a.x:I} — {@code gen_cross_x}: the river/road centre crossing X. */
     public static int gen_cross_x;
 
-    /** See {@link #gen_cross_x}. */
+    /** {@code a.o:I} — {@code gen_cross_y}: the river/road centre crossing Y. */
     public static int gen_cross_y;
 
-    /** {@code a.z/a.y:I} — the NORTH edge entry. */
+    /** {@code a.z:I} — the NORTH edge entry X. */
     public static int gen_north_x;
 
-    /** See {@link #gen_north_x}. */
+    /** {@code a.y:I} — the NORTH edge entry Y. */
     public static int gen_north_y;
 
-    /** {@code a.O/a.G:I} — the EAST edge entry. */
+    /** {@code a.O:I} — the EAST edge entry X. */
     public static int gen_east_x;
 
-    /** See {@link #gen_east_x}. */
+    /** {@code a.G:I} — the EAST edge entry Y. */
     public static int gen_east_y;
 
-    /** {@code a.f/a.H:I} — the SOUTH edge entry. */
+    /** {@code a.f:I} — the SOUTH edge entry X. */
     public static int gen_south_x;
 
-    /** See {@link #gen_south_x}. */
+    /** {@code a.H:I} — the SOUTH edge entry Y. */
     public static int gen_south_y;
 
-    /** {@code a.A/a.q:I} — the WEST edge entry. */
+    /** {@code a.A:I} — the WEST edge entry X. */
     public static int gen_west_x;
 
-    /** See {@link #gen_west_x}. */
+    /** {@code a.q:I} — the WEST edge entry Y. */
     public static int gen_west_y;
 
-    /** {@code a.v/a.M:I} — the generated map's player spawn tile. */
+    /** {@code a.v:I} — the generated map's player spawn tile X. */
     public static int gen_spawn_x;
 
-    /** See {@link #gen_spawn_x}. */
+    /** {@code a.M:I} — the generated map's player spawn tile Y. */
     public static int gen_spawn_y;
 
-    /** {@code a.L/a.I:I} — the generated grid dimensions (32×32). */
+    /** {@code a.L:I} — the generated grid width (32). */
     public static int gen_w;
 
-    /** See {@link #gen_w}. */
+    /** {@code a.I:I} — the generated grid height (32). */
     public static int gen_h;
 
     /** {@code a.m:I} — the stitched exit-row count. */
@@ -960,25 +957,25 @@ public final class World {
     /** {@code a.f:[[I} — {@code gen_exit_rows}: the exit build list (nulled after the commit). */
     public static int[][] gen_exit_rows;
 
-    /** {@code a.k/a.g/a.u/a.t:I} — the placement-capacity counters. */
+    /** {@code a.k:I} — placement capacity for category 0. */
     public static int gen_cap_cat0;
 
-    /** See {@link #gen_cap_cat0}. */
+    /** {@code a.g:I} — placement capacity for category 1. */
     public static int gen_cap_cat1;
 
-    /** See {@link #gen_cap_cat0}. */
+    /** {@code a.u:I} — placement capacity for object rows. */
     public static int gen_cap_objects;
 
-    /** See {@link #gen_cap_cat0}. */
+    /** {@code a.t:I} — placement capacity for category 2. */
     public static int gen_cap_cat2;
 
     /** {@code a.C:I} — {@code gen_town_terrain}: the town terrain id (3/9/11 by kind). */
     public static int gen_town_terrain;
 
-    /** {@code a.w/a.h:I} — the chosen 10×10 town corner (-1 none). */
+    /** {@code a.w:I} — the chosen 10×10 town corner X (-1 none). */
     public static int gen_town_x;
 
-    /** See {@link #gen_town_x}. */
+    /** {@code a.h:I} — the chosen 10×10 town corner Y (-1 none). */
     public static int gen_town_y;
 
     /** {@code a.D:I} — the creature-scatter cursor. */

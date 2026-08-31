@@ -17,11 +17,9 @@
 //!   2. `the_health_bar_scales_with_player_hp` — the ported HEALTH bar (`c.m`, a red
 //!      `0xFF0000` `fillRect` whose height is the player's HP fraction of a 32-px
 //!      track) paints, and its red pixel count grows with HP. The bar is gated on the
-//!      HUD frame sprite 139, which the real game's boot renderer build (`engine_build`,
-//!      a recorded boundary) provides but this port's `&4`-gated atlas loader leaves
-//!      unloaded (139 is a flag-2 sprite); the test injects that one frame — standing
-//!      in for the boundary — so the ported bar LOGIC is exercised. R3: the no-HUD
-//!      control has zero red, and a fuller HP paints strictly more red.
+//!      HUD/fist sprite 139, loaded by the real atlas preload (`flags & 2`) with no
+//!      synthetic injection. R3: the no-HUD control has zero red, and a fuller HP
+//!      paints strictly more red.
 //!
 //! Map 8's armed placed creatures are dropped (their AI reaches the weapon boundary);
 //! the real large tile world is kept. Reads `_originals`; FAILS loudly if absent.
@@ -97,9 +95,8 @@ fn en_jar() -> PathBuf {
 }
 
 /// Build the real large map 8 with a movable player (HP `hp_cur`/`hp_max`) and only
-/// the player entity. If `inject_frame_139`, provide the boot-time HUD frame sprite
-/// 139 that `engine_build` (a boundary) would supply, so the ported bar logic runs.
-fn build(jar: &Path, hp_cur: i32, hp_max: i32, inject_frame_139: bool) -> Game {
+/// the player entity. The atlas initializer itself must preload sprite 139.
+fn build(jar: &Path, hp_cur: i32, hp_max: i32) -> Game {
     let mut g = Game::default();
     class_init_all(&mut g);
     for m in ["a", "i", "c"] {
@@ -152,14 +149,14 @@ fn build(jar: &Path, hp_cur: i32, hp_max: i32, inject_frame_139: bool) -> Game {
     g.canvas.combat_target = -1;
     g.canvas.game_state = 6;
 
-    if inject_frame_139 {
-        // The engine_build-provided HUD frame sprite (a boundary): a decoded page + a
-        // frame-0 region. Only its height (region index 4) is read by the bars (never
-        // blitted); a realistic tall frame (40 px) anchors the 32-px bar track on-screen
-        // as the device's bottom HUD does (a tiny stand-in would sit below the viewport).
-        g.canvas.sprite_frames[139] = Some(vec![Some(Image::create_mutable(40, 40))]);
-        g.canvas.sprite_regions[139] = Some(vec![0i16, 0, 0, 40, 40, 0, 0]);
-    }
+    assert!(
+        g.canvas.sprite_frames[139]
+            .as_ref()
+            .and_then(|frames| frames.first())
+            .and_then(Option::as_ref)
+            .is_some(),
+        "the real flags&2 atlas preload did not load HUD/fist sprite 139"
+    );
     g
 }
 
@@ -200,8 +197,8 @@ fn the_hud_frame_sprites_paint_over_the_world() {
     require_unzip();
     let jar = en_jar();
 
-    let fb_hud = frame(&mut build(&jar, 120, 200, false), true);
-    let fb_nohud = frame(&mut build(&jar, 120, 200, false), false);
+    let fb_hud = frame(&mut build(&jar, 120, 200), true);
+    let fb_nohud = frame(&mut build(&jar, 120, 200), false);
 
     let (c_hud, c_nohud) = (distinct(&fb_hud), distinct(&fb_nohud));
     // The world painted the same either way; the HUD adds its own colours over it.
@@ -223,9 +220,9 @@ fn the_health_bar_scales_with_player_hp() {
     require_unzip();
     let jar = en_jar();
 
-    let red_full = count(&frame(&mut build(&jar, 200, 200, true), true), RED);
-    let red_part = count(&frame(&mut build(&jar, 60, 200, true), true), RED);
-    let red_nohud = count(&frame(&mut build(&jar, 200, 200, true), false), RED);
+    let red_full = count(&frame(&mut build(&jar, 200, 200), true), RED);
+    let red_part = count(&frame(&mut build(&jar, 60, 200), true), RED);
+    let red_nohud = count(&frame(&mut build(&jar, 200, 200), false), RED);
 
     assert!(
         red_full > 0,

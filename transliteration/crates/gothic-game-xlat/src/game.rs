@@ -1041,14 +1041,6 @@ pub struct GameCanvas {
     pub key_up_state: Vec<i8>,
     /// `c.e: [B` — per-action input state.
     pub action_state: Vec<i8>,
-    /// `c.f: J` (jadx `f101f`, init 0) — the splash/intro **attract timer** (ms of
-    /// the last slide advance). `update_by_state` cases 1/2 advance the boot slide
-    /// show against it, and `keyPressed` resets it to 0 in the boot/intro states so
-    /// a keypress restarts the dwell. Distinct field from `c.f: [I` (font_metrics)
-    /// and `c.f: [S` (scroll_region_table), same obfuscated letter. Behavioral name
-    /// (low; not in symbols.toml).
-    pub attract_timer_ms: i64,
-
     // --- input dispatch guard flags (process_input_actions / Y) ---
     // The `Y` controller nests these modal locks around the menu/world input arm.
     // All are `false` at `<clinit>`, so the top-level menu (hud_overlay_active) arm
@@ -1149,7 +1141,7 @@ pub struct GameCanvas {
     pub move_intent_right: bool,
     /// `c.f: Z` (jadx `f156f`) — the walk/step activation (action 35). Gates the
     /// entity step commit and the walk animation in `Z`. Distinct from the other
-    /// `c.f` homes (font_metrics, scroll_region_table, attract_timer_ms).
+    /// `c.f` homes (font_metrics, scroll_region_table, slide_timer_ms).
     pub move_intent_walk: bool,
     /// `c.c: Z` (jadx `f157c`) — the action-100 toggle intent, consumed by `Z`'s
     /// `Q()` target-cycle (a boundary). Distinct from the other `c.c` homes.
@@ -1479,11 +1471,6 @@ pub struct GameCanvas {
     /// `c.b: J` — the earliest wall-clock ms at which a fire press may advance
     /// (`now + 500`, or `-1` for no delay). Distinct from the other `c.b` members.
     pub conversation_advance_after: i64,
-    /// `c.b: I` — the interaction mode the conversation setup consults (`== 1` +
-    /// an interaction target derives the speaker name). `0` on the script path.
-    /// Behavioral home (low). Distinct from the other `c.b` members.
-    pub interaction_mode_b: i32,
-
     /// `c.g: I` (init -1) — the TRAVEL-CONFIRM RESUME slot: the active-script slot
     /// that the travel-confirm box (opcode 41) blocked while the player decides. The
     /// OK arm (`menu_action` 100) re-arms this slot (`[0]=1`) and resumes it

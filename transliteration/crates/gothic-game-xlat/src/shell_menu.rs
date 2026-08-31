@@ -2748,6 +2748,11 @@ mod tests {
     /// 1750, and the canvas dimensions).
     fn seed_layout_inputs(g: &mut Game) {
         g.canvas.sprite_meta = vec![0i16; 2000];
+        // Full-screen framed menus divide these sprite-layout scalars.
+        g.canvas.sprite_meta[1622] = 1;
+        g.canvas.sprite_meta[1655] = 1;
+        g.canvas.font_metrics = vec![0i32; 3];
+        g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
         g.canvas.screen_width = 240;
         g.canvas.screen_height = 320;
     }
@@ -2804,6 +2809,43 @@ mod tests {
         // The layout ran (main-menu branch: x = 17) and the scroll baseline == top.
         assert_eq!(g.shell.menu_layout_x, 17);
         assert_eq!(g.shell.menu_scroll_baseline, g.shell.menu_layout_y);
+    }
+
+    #[test]
+    fn quest_menu_resolves_quest_rows_from_the_quests_language_table() {
+        // Regression for the native-host blank journal: menu 25 stores a SHORT
+        // quest index in its row, and localized_text_by_parts must add table 4
+        // before resolving it.  The host boot-contract test independently proves
+        // that the real EN.QUESTS.lng table is resident; this test proves that a
+        // resident table reaches the actual menu-item string rather than merely
+        // existing unused in memory.
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        seed_layout_inputs(&mut g);
+        seed_main_table(&mut g, &[(136, "Back"), (244, "Active quests")]);
+        g.shell.language_strings[4] = Some(vec![
+            Some(String::new()),
+            Some(String::new()),
+            Some(String::new()),
+            Some("Find the missing scout".to_string()),
+        ]);
+        g.shell.menus = vec![Vec::new(); 27];
+        // menu_layout inspects the boot-loaded row-0 template before the menu-25
+        // builder replaces it with the dynamically sized quest list.
+        g.shell.menus[25] = vec![-1, -1, 6, 1];
+        g.canvas.quest_table = vec![vec![(1 << 16) | 1, 3, 0, -1]];
+        g.shell.quest_tab = 1;
+
+        set_menu_state(&mut g, 25);
+
+        assert_eq!(g.shell.current_menu_id, 25);
+        assert_eq!(g.canvas.quest_table[0][3], 1, "quest row was inserted");
+        let rows = g
+            .shell
+            .menu_item_strings
+            .as_ref()
+            .expect("quest menu strings built");
+        assert_eq!(rows[1].as_deref(), Some("Find the missing scout"));
     }
 
     #[test]

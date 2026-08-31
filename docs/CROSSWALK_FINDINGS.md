@@ -2106,7 +2106,7 @@ stat gain, LP debit, shared speaker, and prompt 472. The declarations move from
 ## G-207 — interaction-started dialogue panicked before resolving its speaker name — RESOLVED (2026-08-31)
 
 `start_conversation` had exhaustively recorded but not implemented the branch
-used when `interaction_mode_b == 1`, a target is selected, and no speaker name
+used when `pick_object_kind == 1`, a target is selected, and no speaker name
 was preset. Retail indexes `World.entities[interaction_target_id]`, resolves the
 entity descriptor, and copies descriptor column zero when non-null. Rust called
 a diverging `conversation_interaction_speaker_boundary` instead.
@@ -2215,3 +2215,64 @@ targets: `write_node_parent` owns its 40-node slice of `write_node`, while the
 remaining nodes stay with the Java `write_node` body that actually crosswalks
 them. This removes the false 183-node undecided residue without weakening any
 hash lock or per-node tooth.
+
+## G-213 — native host reconstructed boot from leaves and skipped caller effects — RESOLVED (2026-08-31)
+
+The translated boot leaf methods were individually matched, but the native host did
+not call `boot_engine`. It manually invoked a convenient subset, so effects owned by
+the caller vanished: QUESTS was not marked wanted before language selection, boot
+strings and `/mi` were skipped, and slot-2/3 timestamps were not peeked before menu
+construction. That explains both blank quest rows and saved games that existed on disk
+but were not offered after relaunch.
+
+The host now stages all five language resources and calls `boot_engine(game, 1)` as one
+unit after restoring RMS. Its direct state-5 jump retains one explicit readiness adapter:
+all atlas-present frame-0 images are materialized before menu layout reads their decoded
+dimensions. `BootContractSnapshot` and `tests/boot_contract.rs` assert the complete
+observable boot/adaptation list over the real JAR. A separate menu-25 regression proves
+a resident table-4 quest string reaches the displayed row, while `save_persistence`
+proves a fresh host exposes Continue and restores the complete campaign.
+
+The generalized rule is now executable: class init, engine boot, the level-load task,
+the serial input queue, and `main_loop_tick` remain whole translated entry points. Host
+code owns only device adaptation around them, never an alternate list of game callees.
+
+## G-214 — declaration closure was not an inverse raw-field identity proof — RESOLVED (2026-08-31)
+
+The 431-field Java/Rust declaration gate proved every *canonical Java* declaration had
+one Rust representation. It did not prove that two canonical declarations could not
+name the same original `(owner, obf, descriptor)`. If readable Java invented a second
+field and Rust mirrored it, both sides agreed and the gate stayed green. The named-Java
+alpha-equivalence gate could detect cross-body splits only in its 122 exact bodies, so
+unused or non-exact-body aliases escaped.
+
+That is how `interaction_mode_b` became a second copy of `pick_object_kind` for the one
+retail `c.b:I`. The copies diverged, making generic TALK fall back to the wrong speaker
+name (often “Admiral's lucky charm”) and collapsing portrait selection. The generalized
+audit found two more split owners: `attract_timer_ms` vs `slide_timer_ms` for `c.f:J`,
+and `animated_page_column_b` vs `map_category` for `a.b:I`. All three duplicates are
+removed and every caller now uses the single retail owner.
+
+`validate_field_identities.py` now reads the original classfile field inventory and
+requires exactly one immediate raw identity on every canonical field declaration. The
+mapping must be injective and, together with four reviewed call-local scratch erasures,
+surjective: **428/428 canonical mappings + 4/4 erasures = 432/432 original fields**.
+Negative controls inject a duplicate ghost and omit an original; both fail. No other
+field ghost remains in the current canonical/Rust state. Earlier ghosts
+`training_speaker_an` and `interact_substate` are covered by the same exhaustive rule.
+
+The dialogue regression now drives all six retail NPC flag/name cases through the real
+world TALK arm. A separate model regression follows two NPC descriptors through the
+same `row[11]` chain and proves they bind distinct in-world model slots.
+
+## G-215 — device callbacks discarded resampler tail and raised pitch — RESOLVED (2026-08-31)
+
+The native audio callback generated `ceil(frames * 44100/output_rate) + 2` source
+samples, interpolated only the requested output, then discarded unused source tail.
+Every callback therefore advanced the synthesizer too far. At 48 kHz with 128-frame
+callbacks, A4 measured about 449 Hz and discontinuous boundaries caused crackle.
+
+`OutputResampler` now retains fractional phase and source lookahead across callbacks,
+resetting only when the transport generation changes. Regressions measure A4 at 440 Hz,
+prove one large callback and arbitrarily partitioned callbacks yield the same waveform,
+and recreate the removed algorithm as a caused-by control that remains above 446 Hz.

@@ -159,6 +159,27 @@ fn a_save_survives_dropping_and_reconstructing_the_host() {
         "host B sees the persisted slot 2 restored from disk"
     );
     assert!(
+        b.boot_contract_snapshot().save_time_slot2 >= 0,
+        "boot_engine must peek slot 2 before constructing the fresh menu"
+    );
+
+    // Player-visible reload path: activating Play on the fresh process must open
+    // the load/continue menu (id 1). This is stronger than calling load_slot below:
+    // it proves the boot timestamp/menu side effects expose the save in the UI.
+    b.tick(&[InputEvent::Press(KEY_FIRE)]);
+    for _ in 0..4 {
+        if b.current_menu_id() == 1 {
+            break;
+        }
+        b.tick(&[]);
+    }
+    b.tick(&[InputEvent::Release(KEY_FIRE)]);
+    assert_eq!(
+        b.current_menu_id(),
+        1,
+        "Play did not expose the persisted save through the load/continue menu"
+    );
+    assert!(
         b.load_slot(2),
         "load_slot(2) must restore the persisted campaign"
     );

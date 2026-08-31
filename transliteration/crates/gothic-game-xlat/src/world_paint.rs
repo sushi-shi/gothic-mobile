@@ -66,10 +66,6 @@ fn sm(g: &Game, i: i32, k: i32) -> i32 {
     g.canvas.sprite_meta[(i.wrapping_mul(11).wrapping_add(k)) as usize] as i32
 }
 
-/// `a.f56b` — the animated-tile page-column selector. Retail initializes it to
-/// zero and never writes it again, so the transliteration uses that constant value.
-const A_F56B: i32 = 0;
-
 /// `c.h:(Ljavax/microedition/lcdui/Graphics;)V` — `render_splash` (batch 9): the
 /// per-slide wash color `F[27 + slide_index - 1]` (retail catches a bad index and
 /// falls back to white), the full-screen fill, and the centred splash image when
@@ -1575,8 +1571,13 @@ pub fn render_tile(g: &Game, gfx: &mut Graphics, col: i32, row: i32, layer: i32)
         1 => ((g.world.level_origin & MASK_HI) >> 16) as i16 as i32,
         _ => return, // Java: the switch default returns without drawing.
     };
-    // n4 = a.b (the animated page column, a.f56b) when the page's meta-4 == 5.
-    let n4 = if sm(g, s, 4) == 5 { A_F56B } else { 0 };
+    // n4 = a.b (the shared map-category / animated-page-column field, a.f56b)
+    // when the page's meta-4 == 5.
+    let n4 = if sm(g, s, 4) == 5 {
+        g.world.map_category
+    } else {
+        0
+    };
     // if (a[s][n4] == null) return; — checked HERE, before any coordinate math
     // (crosswalk finding G-13 family: the port resolved the page late through
     // safe gets, so a null page with out-of-range coordinates panicked on the
@@ -2636,7 +2637,11 @@ fn render_tiles_to_buffer(g: &mut Game, i2: i32, i3: i32, i4: i32, i5: i32) {
                             let i12 = java_rem(java_div(b2, s3).unwrap(), s4)
                                 .unwrap()
                                 .wrapping_mul(th); // src y
-                            let i13 = if sm(g, s2, 4) == 5 { A_F56B } else { 0 }; // page column
+                            let i13 = if sm(g, s2, 4) == 5 {
+                                g.world.map_category
+                            } else {
+                                0
+                            }; // page column
                             paint_tile_cell(g, &mut cgfx, s2, i13, i8, i9, i11, i12, b3, tw, th);
                         }
                         // s2 = layer-1 tile sprite base (a.N high word).
@@ -3827,6 +3832,28 @@ mod tests {
             g.canvas.sprite_meta[146 * 11 + 9] & 1,
             0,
             "retail draws the frame-146 cap without force-loading it at this call site"
+        );
+    }
+
+    #[test]
+    fn status_bars_use_the_fist_icon_when_no_weapon_or_spell_is_equipped() {
+        let mut g = world_with_sprite(139, 16, 16);
+        g.canvas.player_state = vec![0i32; 55];
+        g.canvas.player_state[42] = -1; // no equipped weapon
+        g.canvas.player_state[45] = -1; // no equipped spell override
+        g.canvas.inventory = vec![Vec::new(); 6];
+        g.canvas.sprite_meta[1518] = 16;
+        g.canvas.sprite_meta[1607] = 16;
+
+        let mut fb = Image::create_mutable(240, 320);
+        {
+            let mut gfx = Graphics::new(&mut fb);
+            paint_status_bars(&mut g, &mut gfx, 2);
+        }
+        assert_eq!(
+            count(&fb, GREEN),
+            16 * 16,
+            "the unarmed right status panel must draw retail sprite 139 (fist)"
         );
     }
 

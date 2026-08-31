@@ -66,7 +66,7 @@ pub fn key_pressed(g: &mut Game, i2: i32) {
     if b2 >= 0 {
         let i = g.canvas.game_state; // this.I
         if i == 2 || i == 1 {
-            g.canvas.attract_timer_ms = 0; // f101f = 0L
+            g.canvas.slide_timer_ms = 0; // f101f = 0L
         } else if i != 3 {
             g.canvas.key_down_state[b2 as usize] = 20; // f105d[b2] = 20
             g.canvas.key_up_state[b2 as usize] = 0; // f106c[b2] = 0
@@ -1515,9 +1515,9 @@ mod tests {
         for state in [1, 2] {
             let mut g = fresh();
             g.canvas.game_state = state;
-            g.canvas.attract_timer_ms = 12345;
+            g.canvas.slide_timer_ms = 12345;
             key_pressed(&mut g, B_DOWN);
-            assert_eq!(g.canvas.attract_timer_ms, 0, "state {state} resets attract");
+            assert_eq!(g.canvas.slide_timer_ms, 0, "state {state} resets attract");
             assert_eq!(
                 g.canvas.key_down_state[3], 0,
                 "state {state} records nothing"
@@ -1633,6 +1633,74 @@ mod tests {
         g.canvas.player_state = vec![0i32; 55];
         g.canvas.player_state[12] = 1; // (short) w[12] > 0 (a live map)
         g
+    }
+
+    /// Run the real world TALK arm for one synthetic NPC definition and return
+    /// `(portrait sprite, resolved name id, selected stock line)`.
+    fn talk_identity(def_flags: i32, name_id: i32) -> (i32, i32) {
+        use crate::game::{EntityRef, EntitySource};
+
+        let mut g = world_state6();
+        g.canvas.screen_width = 240;
+        g.canvas.screen_height = 320;
+        g.canvas.conversation_region_x = 10;
+        g.canvas.conversation_region_y = 20;
+        g.canvas.conversation_region_w = 200;
+        g.canvas.conversation_region_h = 100;
+        g.canvas.sprite_meta = vec![0i16; 1700];
+        g.canvas.fonts = vec![Some(gothic_me::Font::get_default_font()); 3];
+        g.canvas.font_metrics = vec![0, 0, 8 << 16];
+        g.shell.language_strings[0] = Some(vec![Some(String::new()); 500]);
+
+        let mut def = vec![0i32; 30];
+        def[0] = name_id;
+        def[13] = def_flags;
+        g.canvas.npc_defs = vec![def];
+
+        let mut npc = vec![0i32; 32];
+        npc[2] = 0; // high short is this NPC's index in c.q
+        npc[3] = 0x20; // creature descriptor -> npc_defs[row[11]]
+        npc[11] = 0;
+        g.canvas.npc_entities = vec![npc];
+        g.world.entities = vec![EntityRef {
+            src: EntitySource::Npc,
+            row: 0,
+        }];
+        g.canvas.pick_object_kind = 1;
+        g.canvas.interaction_target_id = 0;
+        g.canvas.combat_target = -1;
+        let fire_row = action_row_index(&g, 65) as usize;
+        g.canvas.action_state[fire_row] = 5;
+
+        world_case6_input(&mut g, &gothic_jvm::VirtualClock::new(0));
+        assert!(
+            g.canvas.in_conversation,
+            "the TALK arm did not open dialogue"
+        );
+        (g.canvas.conversation_speaker, g.canvas.conversation_name_id)
+    }
+
+    #[test]
+    fn generic_talk_keeps_each_npc_name_and_portrait_class_distinct() {
+        // This is the missing multi-NPC behavioral oracle: all five retail flag
+        // classes plus the name-149 portrait override pass through the same
+        // descriptor chain. A constant portrait or a split name field makes at
+        // least two rows collapse and fails this matrix.
+        for (flags, name, portrait) in [
+            (0, 300, 114),
+            (1, 301, 116),
+            (2, 302, 116),
+            (4, 303, 114),
+            (8, 304, 125),
+            (8, 149, 123),
+        ] {
+            let (actual_portrait, actual_name) = talk_identity(flags, name);
+            assert_eq!(
+                actual_portrait, portrait,
+                "wrong portrait for flags {flags:#x}"
+            );
+            assert_eq!(actual_name, name, "NPC descriptor name was not preserved");
+        }
     }
 
     #[test]

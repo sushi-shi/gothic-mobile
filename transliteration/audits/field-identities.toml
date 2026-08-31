@@ -1,0 +1,37 @@
+schema = 1
+baseline = "handygames_en_v10"
+canonical_field_count = 428
+erased_field_count = 4
+original_field_count = 432
+
+# These are the only original fields deliberately not represented by a Java/Rust
+# owner.  Each is scratch whose value has no cross-call lifetime; the translated
+# operation uses a call-local value instead.  Everything else must map bijectively.
+
+[[erased]]
+owner = "c"
+obf = "a"
+descriptor = "[Ljava/lang/String;"
+model = "call-local"
+reason = "The one-element draw_text_line wrapper is created at the call and passed immediately to draw_text_lines."
+
+[[erased]]
+owner = "c"
+obf = "h"
+descriptor = "[I"
+model = "call-local"
+reason = "The seven-entry equipment-effect scratch is cleared, filled, consumed, and discarded inside apply_item_stat_effect (D51)."
+
+[[erased]]
+owner = "c"
+obf = "L"
+descriptor = "[I"
+model = "call-local"
+reason = "The two-entry projectile/model target-point scratch is written and consumed within one render/update operation."
+
+[[erased]]
+owner = "c"
+obf = "m"
+descriptor = "[I"
+model = "call-local"
+reason = "The two-entry camera/tile scratch is temporary within its owning operation and has no cross-call state."

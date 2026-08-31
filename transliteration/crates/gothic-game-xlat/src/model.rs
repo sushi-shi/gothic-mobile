@@ -2032,6 +2032,55 @@ mod tests {
     }
 
     #[test]
+    fn distinct_npc_descriptors_bind_distinct_in_world_model_slots() {
+        use crate::game::{EntitySource, Model};
+
+        let mut g = Game::default();
+        class_init_all(&mut g);
+        g.canvas.models[0] = Some(Model::default());
+        g.canvas.models[1] = Some(Model::default());
+
+        let mut def0 = vec![0i32; 30];
+        def0[0] = 700; // identity marker/name
+        def0[1] = 133; // (1 + 133) - 134 = model slot 0
+        def0[4] = -1;
+        let mut def1 = vec![0i32; 30];
+        def1[0] = 701;
+        def1[1] = 134; // model slot 1
+        def1[4] = -1;
+        g.canvas.npc_defs = vec![def0, def1];
+
+        g.canvas.npc_entities = (0..2)
+            .map(|def_index| {
+                let mut row = vec![0i32; 32];
+                row[3] = 0x20 | 4; // creature + composed-model flags
+                row[11] = def_index;
+                row
+            })
+            .collect();
+
+        for row in 0..2 {
+            let er = EntityRef {
+                src: EntitySource::Npc,
+                row,
+            };
+            let descriptor = crate::world::entity_descriptor(&g, &g.canvas.npc_entities[row])
+                .expect("NPC descriptor")
+                .clone();
+            assert_eq!(descriptor[0], 700 + row as i32);
+            init_model_entity(&mut g, er, &descriptor);
+        }
+
+        assert_eq!((g.canvas.npc_entities[0][7] & MASK_HI) >> 16, 0);
+        assert_eq!((g.canvas.npc_entities[1][7] & MASK_HI) >> 16, 1);
+        assert_ne!(
+            g.canvas.npc_entities[0][7] & MASK_HI,
+            g.canvas.npc_entities[1][7] & MASK_HI,
+            "the descriptor row[11] chain collapsed two NPCs onto one model"
+        );
+    }
+
+    #[test]
     fn advance_model_anim_is_a_noop_off_model() {
         // A model-less row (col3 & 4 clear): the stepper returns true (end reached) and
         // must not touch col6/col7 (the iQ/iP guard fires before any write).

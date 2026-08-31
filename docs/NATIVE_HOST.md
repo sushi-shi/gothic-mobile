@@ -40,20 +40,17 @@ controller (`c.Y` `process_input_actions`), steps the in-world sim (`c.ag` →
 `world_step`: the trigger scripts, the creature AI `c.w`, the player move `c.Z`, and
 the camera/projectile/particle/spell drivers), flushes a deferred sound, and paints
 the composed canvas frame (`c.paint` → `world_paint::paint`, the world under any
-HUD/menu overlay). The host adds only the loop-wrapper concerns the transliteration
-leaves to it (canvas.rs, D40): the per-tick `frame_counter` advance (`c.y`, the
-animation clock — `y = (y + 1) % 100000`) and the R9 serial key delivery, plus an
-injected `Clock` (a `WallClock` for the window, a `VirtualClock` for the smoke) that
-threads `System.currentTimeMillis()` into the sound flush and the load task's music
-tail.
+HUD/menu overlay). The host adds only device-loop concerns: R9 serial key delivery
+and an injected `Clock` (a `WallClock` for the window, a `VirtualClock` for tests).
+The translated `main_loop_tick` itself owns retail's post-paint `frame_counter`
+advance and threads time into the sound flush and level-load music tail.
 
 Two scenes:
 
 - **`menu`** (default) — the real main menu (state 5), booted with the overlay flag
   and driven by the loop: the arrows move the highlight bar and every frame paints
-  through the same `c.paint`. Activating a *non-New-Game* item (settings, a save
-  slot, pause) reaches an unported subsystem and hits a recorded boundary — a limit
-  of the current *port*, not of the host.
+  through the same `c.paint`. Settings, help, save/continue, inventory, quest, pause,
+  dialogue, and exit actions now run through their translated menu/input paths.
 - **`ingame`** — a **live New Game**. The host boots to the menu, then drives the
   real New Game selection through the input controller (FIRE on the default Play row
   → `menu_action` 31 → 1), pumps the level-load over the real `d` map pack, and
@@ -61,21 +58,58 @@ Two scenes:
   `main_loop_tick`, so a **held movement key WALKS the player** and the world
   advances and repaints live.
 
-### Boundaries the host avoids
+### Native boot is one verified contract
 
-The common walk/fight path is fully live. These still reach a deep-`c` increment and
-are **not** on the host's path:
+The blank quest journal and invisible saved games were not defects in the matched
+leaf methods. The first native host expanded boot into a convenient list of leaf
+calls and never invoked translated `boot_engine`. That skipped caller-owned effects:
+marking QUESTS wanted before language selection, decoding boot strings and `/mi`,
+peeking both save timestamps, and the exact atlas/model/audio/loading-frame build
+sequence. Leaf tests could all pass while the host omitted their required caller.
 
-- the **pause** overlay (`c.n`), the **quick-menu** / **inventory** / **container**
-  / **dialogue** screens, and the **save/load** slots — activating them (the pause
-  key, a menu item beyond New Game) hits a recorded `menu_action` / paint boundary;
-- the **trigger-script interpreter** (`c.g`) — reached only once a map trigger fires
-  (an armed active-script slot). The New Game start map arms none on the common path.
+The host now restores device RMS and stages resources, then calls
+`boot_engine(&mut game, 1)` whole. `BootContractSnapshot` plus
+`tests/boot_contract.rs` makes the previously implicit side-effect list executable:
 
-So the host keeps the in-game scene on the walk/fight path. The old caveat — "the
-loop tail is `unimplemented!()`, so the host drives the ported pieces piecemeal and
-activating New Game panics" — is **resolved** for the common path: New Game, walking,
-and the creature sim all run live through `main_loop_tick`.
+| Contract effect | Verified observation |
+| --- | --- |
+| `/ldf` + language selection | language is `EN`; wanted flags are exact |
+| MAIN + QUESTS residency | both tables loaded; real nonempty string counts |
+| boot strings and optional `/mi` | strings built; missing baseline `/mi` follows the caught path |
+| RMS slot peeks | slot-3 and slot-2 timestamps are read before menu construction |
+| engine build | sprite atlas, 8 model slots, sound bank/channels, audio, ticker, and loading sprite ready |
+| direct-to-menu readiness | every atlas-present frame 0 is resident before layout reads decoded dimensions |
+| host tail | menu 0 is constructed only after boot and readiness complete |
+
+Run `cargo test -p gothic-linux --test boot_contract`. This is also the verifiable
+list to update if the recovered boot contract gains another observable effect.
+
+The host still jumps over the device loading screen, so one named native adapter remains:
+`preload_present_sprite_frames` materializes frame 0 for every atlas-present sprite before
+`set_menu_state(0)` reads decoded dimensions. The contract test counts both sets and
+requires equality; the exact frame oracle protects the resulting layout.
+
+The same bypass class was checked at the other host seams. Class initialization runs
+through `class_init_all`; map loading is pumped through the translated level-load task;
+each frame enters only `main_loop_tick`; input enters only the serial device queue; and
+the host restores RMS before boot reads settings/timestamps. The remaining host-owned
+adaptations are resource materialization, the explicit direct-to-menu readiness pass,
+window/audio presentation, clock injection, and atomic disk mirroring—not alternate
+game-flow implementations.
+
+### Saving and reloading between sessions
+
+Manual Save writes retail slot 2; map-transition autosave uses slot 3. The native host
+mirrors the complete MIDP RMS namespace atomically to
+`$XDG_DATA_HOME/gothic-linux/saves/<jar-stem>.<hash>.rms`, or, when
+`XDG_DATA_HOME` is unset, `$HOME/.local/share/gothic-linux/saves/...`. The JAR hash in
+the filename prevents different builds from sharing incompatible saves.
+
+On the next launch, choose Play: when slot 2 exists, the translated boot timestamp
+peek makes the load/continue menu visible, from which the campaign can be continued.
+`cargo test -p gothic-linux --test save_persistence` proves a walked campaign survives
+dropping one host, appears through that fresh-process UI path, and loads byte-for-byte;
+it also proves an empty directory and a corrupt save cannot fake success.
 
 ## Running it
 

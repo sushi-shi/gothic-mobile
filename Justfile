@@ -49,6 +49,15 @@ symbols:
 symbols-canfail:
     python3 tools/java/validate_symbols.py --self-test
 
+# Prove the complete canonical-field set is a bijection with original classfile
+# identities (plus four reviewed call-local scratch erasures). Catches ghost fields.
+field-identities:
+    python3 tools/java/validate_field_identities.py --check
+
+# R3: duplicate one original identity and omit another; both must be rejected.
+field-identities-canfail:
+    python3 tools/java/validate_field_identities.py --self-test
+
 # --- Canonical named Java (java/src/main/java) --------------------------------
 
 # Type-check the canonical named-Java reconstruction against the Java ME stubs.
@@ -61,7 +70,7 @@ java-build:
 
 # Prove that every currently exact named body remains an alpha-renaming of the
 # freshly regenerated obfuscated JADX AST. The two-sided set ratchet is the
-# honest 122/505 burn-down; `named-java-ast-require-all` is the terminal gate.
+# honest 122/515 burn-down; `named-java-ast-require-all` is the terminal gate.
 named-java-ast-check:
     python3 tools/java/validate_named_ast.py
 
@@ -247,6 +256,20 @@ java-me-frames-update:
 java-me-frames-canfail:
     python3 tools/transliteration/compare_java_me_frames.py --self-test
 
+# Finite behavioral-oracle inventory: exact differential-frame checkpoints plus
+# executable substitutes for known high-risk surfaces not yet frame-deterministic.
+oracle-coverage:
+    python3 tools/transliteration/validate_oracle_coverage.py --check
+
+# Terminal frame-oracle gate; intentionally red until all declared checkpoints
+# have original-vs-port frame routes.
+oracle-coverage-require-all:
+    python3 tools/transliteration/validate_oracle_coverage.py --require-all
+
+# R3: missing route shots and missing substitute regressions must be detected.
+oracle-coverage-canfail:
+    python3 tools/transliteration/validate_oracle_coverage.py --self-test
+
 # --- Play (native windowed host) ---------------------------------------------
 
 # Play the game in a window (native host). scale = integer pixel scale.
@@ -276,6 +299,8 @@ check:
     just numeric-shape-canfail
     just symbols
     just symbols-canfail
+    just field-identities
+    just field-identities-canfail
     just java-typecheck
     just named-java-ast-check
     just named-java-ast-canfail
@@ -283,6 +308,8 @@ check:
     just port-method-audit-canfail
     just crosswalk-selftest-check
     just java-me-frames-canfail
+    just oracle-coverage
+    just oracle-coverage-canfail
     python3 -m unittest discover -s tools/tests
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings

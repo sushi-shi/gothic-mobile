@@ -511,7 +511,7 @@ repaints. The main menu is now interactive.
 
 | Source | Semantic | Status | Notes / numeric shape (R8) |
 | --- | --- | --- | --- |
-| `c.keyPressed:(I)V` | `key_pressed` | ported | `A(); P();` then a device-code→logical-button (0..18) switch; outside states 1/2/3 stamps `key_down_state=20`, `key_up_state=0` (a fresh press); states 1/2 reset `attract_timer_ms`, state 3 ignores. shape `[]`. |
+| `c.keyPressed:(I)V` | `key_pressed` | ported | `A(); P();` then a device-code→logical-button (0..18) switch; outside states 1/2/3 stamps `key_down_state=20`, `key_up_state=0` (a fresh press); states 1/2 reset `slide_timer_ms`, state 3 ignores. shape `[]`. |
 | `c.keyReleased:(I)V` | `key_released` | ported | button switch stamping `key_up_state=10`. shape `[]`. |
 | `c.keyRepeated:(I)V` | `key_repeated` | ported | empty (auto-repeat is synthesized by the edge machine, not device events). |
 | `c.P:()V` | `process_key_edges` | ported | reconciles the 20 button edges into `action_state` via `action_key_map` (retire consumed press→release, fold to 5/10/0, promote 20→30); run at the END of `process_input_actions`. The two-tick latency is faithful. shape `[iinc]`. |
@@ -534,7 +534,7 @@ repaints. The main menu is now interactive.
 
 ### New owner fields (R4)
 
-`GameCanvas` gained `attract_timer_ms` (`c.f:J`, `f101f` — the splash slide-show
+`GameCanvas` gained `slide_timer_ms` (`c.f:J`, `f101f` — the splash slide-show
 timer; behavioral, not symbols.toml) and the five `process_input_actions` modal-
 lock booleans `quick_menu_open` (`c.j:Z`), `info_overlay_open` (`c.r:Z`),
 `map_overlay_open` (`c.h:Z`), `pause_key_armed` (`c.A:Z`), `scripted_input_lock`
@@ -2247,7 +2247,7 @@ Script interpreter: `script_global_h/b/n/ak/a` (`c.h/B/N/ak/A:I`, the 5 globals)
 (`c.B:Z`), `conversation_scroll_i` (`c.i:I`), `conversation_content_height` (`c.G:I`),
 `conversation_speaker` (`c.an:I`), `conversation_region_x/y/w/h` (`c.aj/au/r/z:I`),
 `conversation_slot` (`c.c:[I`), `conversation_advance_after` (`c.b:J`),
-`conversation_choice_index` (`c.az:I`), `interaction_mode_b` (`c.b:I`). Their obf letters
+`conversation_choice_index` (`c.az:I`), `pick_object_kind` (`c.b:I`). Their obf letters
 are heavily shared; promote once a broader review pins them. The 10 conversation/interpreter
 METHODS (high confidence) are in `symbols.toml` (**513** members).
 
@@ -3923,7 +3923,7 @@ observable result is unchanged for valid inputs.
   `process_input_actions` (`c.Y`) nests five modal-lock booleans around the input
   arm — `quick_menu_open` (`c.j:Z`, `f242j`), `info_overlay_open` (`c.r:Z`),
   `map_overlay_open` (`c.h:Z`), `pause_key_armed` (`c.A:Z`), and
-  `scripted_input_lock` (`c.p:Z`, the `|| p` override) — plus `attract_timer_ms`
+  `scripted_input_lock` (`c.p:Z`, the `|| p` override) — plus `slide_timer_ms`
   (`c.f:J`, the boot slide-show timer `keyPressed` resets). All are `false`/`0` at
   `<clinit>`, so the top-level menu arm runs by default; their sub-handlers (the
   quick-menu / info / map / conversation / message screens) are unported, so — per
@@ -4455,3 +4455,20 @@ After the post-closure semantic classification sweep, the strict ledger is
 nodes**, and **663/663 reverse production functions accounted** (601 semantic
 targets plus 62 reviewed adapters). The sweep restored retail font selection,
 post-paint frame-counter ordering, and all gameplay vibration call sites.
+
+## 2026-08-31 — runtime-defect deep audit
+
+The native boot shortcut is replaced by one full `boot_engine` call and an executable
+side-effect contract. Quest-table residency, rendered quest-row lookup, fresh-session
+save visibility, and disk round-trip are independently pinned. Dialogue identity now
+has a six-class descriptor matrix, with a sibling descriptor→model-slot test for
+in-world characters. HUD tests cover portrait-adjacent health and the no-weapon fist.
+The native audio sink uses a streaming resampler with pitch and callback-continuity
+controls.
+
+The declaration count is **428/428** after removing three additional split raw owners.
+An inverse classfile-identity gate now proves those 428 mappings are unique and that its
+four explicit call-local erasures account for all **432/432** original fields. Full
+closure remains **515/515** bodies, **240,425/240,425** semantic nodes, and **663/663**
+reverse production functions. The behavioral oracle inventory reports **15/15**
+high-risk regressions and **18/24** exact differential-frame checkpoints.

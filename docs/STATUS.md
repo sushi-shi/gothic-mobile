@@ -2,6 +2,31 @@
 
 Living record of what is recovered and what is verified. Newest first.
 
+## 2026-08-31 — reported runtime defects generalized and audit holes closed
+
+- The native host now calls translated `boot_engine` as one contract. A real-JAR
+  integration gate verifies every caller-owned effect, including QUESTS residency and
+  both save timestamp peeks; the quest-menu test separately resolves a table-4 row
+  through menu 25. Cross-session persistence exposes Continue through the fresh UI.
+- NPC identity is covered at both render layers: six dialogue portrait/name descriptor
+  classes remain distinct, and distinct NPC descriptors bind distinct in-world model
+  slots. Health beside the portrait and the unarmed fist selector have direct tests.
+- Native audio output now uses a stateful streaming resampler. A4 stays at 440 Hz at
+  48 kHz, callback partitioning does not change samples, and a caused-by control
+  reproduces the former ~449 Hz sharp pitch/tail-discard defect.
+- Three newly found duplicate owners were removed: `c.b:I`
+  (`interaction_mode_b`/`pick_object_kind`), `c.f:J`
+  (`attract_timer_ms`/`slide_timer_ms`), and `a.b:I`
+  (`animated_page_column_b`/`map_category`). The new inverse identity gate proves
+  **428/428 canonical fields map uniquely**, with 4 reviewed call-local erasures,
+  accounting for **432/432 original classfile fields**. Its negative controls reject
+  both a ghost duplicate and an omitted original.
+- Current closure: **515/515 bodies**, **240,425/240,425 semantic nodes**, **428/428
+  canonical declarations**, and **663/663 reverse production functions accounted**.
+  Exact raw-JADX alpha-relabeling remains a separate **122/515 (23.7%)** axis.
+  Behavioral inventory: **15/15** high-risk regressions; exact frame oracle
+  **18/24 (75%)**, with six named pending pixel checkpoints and executable substitutes.
+
 ## 2026-08-31 — post-closure semantic classification sweep
 
 - Three classifications that were structurally complete but semantically stale were

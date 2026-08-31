@@ -434,6 +434,10 @@ pub struct AudioEngine {
     pending_loops: i32,
     /// Count of tracks whose samples have actually reached the graph (gate telemetry).
     started_count: u64,
+    /// Changes whenever an external transport operation invalidates already-rendered
+    /// look-ahead. The device resampler uses it to prevent a buffered sample from the
+    /// previous track/position leaking across Start, Stop, or rewind.
+    transport_generation: u64,
 }
 
 impl AudioEngine {
@@ -473,6 +477,7 @@ impl AudioEngine {
             HostAudioOp::Stop { track, .. } => {
                 if matches!(&self.current, Some((t, _)) if t == track) {
                     self.current = None;
+                    self.transport_generation = self.transport_generation.wrapping_add(1);
                 }
             }
             HostAudioOp::SetMediaTime {
@@ -480,6 +485,7 @@ impl AudioEngine {
             } => {
                 if let Some((_, p)) = self.current.as_mut() {
                     p.rewind();
+                    self.transport_generation = self.transport_generation.wrapping_add(1);
                 }
             }
             _ => {}
@@ -489,6 +495,7 @@ impl AudioEngine {
     /// Select and start `track` (replacing any current one — single channel). A track
     /// with no parseable notes plays nothing but still becomes current.
     fn start(&mut self, track: i32) {
+        self.transport_generation = self.transport_generation.wrapping_add(1);
         let loops = self.pending_loops;
         self.pending_loops = 1;
         match self.song_for(track) {
@@ -514,6 +521,11 @@ impl AudioEngine {
         self.started_count
     }
 
+    /// Monotonic transport epoch for a stateful device-rate adapter.
+    pub fn transport_generation(&self) -> u64 {
+        self.transport_generation
+    }
+
     /// Render `out.len()` mono samples of the current track into `out` (OVERWRITING).
     /// Silence when nothing is playing. This is the graph the device pulls from and the
     /// gate inspects.
@@ -528,6 +540,78 @@ impl AudioEngine {
         if done {
             self.current = None;
         }
+    }
+}
+
+/// Streaming linear resampler from the engine's fixed [`SAMPLE_RATE`] to one
+/// device rate. It retains both fractional phase and source look-ahead across
+/// callbacks. That continuity is load-bearing: independently rendering
+/// `ceil(frames * ratio) + 2` source samples per callback discards the unused tail,
+/// advancing the song too far and producing both a sharp pitch and periodic cracks.
+#[derive(Debug)]
+pub struct OutputResampler {
+    ratio: f64,
+    phase: f64,
+    source: Vec<f32>,
+    seen_generation: u64,
+}
+
+impl OutputResampler {
+    /// Construct an adapter for `device_rate` frames per second.
+    pub fn new(device_rate: u32) -> Self {
+        assert!(device_rate > 0, "audio device rate must be positive");
+        OutputResampler {
+            ratio: SAMPLE_RATE as f64 / device_rate as f64,
+            phase: 0.0,
+            source: Vec::new(),
+            seen_generation: u64::MAX,
+        }
+    }
+
+    /// Render device-rate mono frames while advancing the engine by exactly the
+    /// consumed source duration. Callback partitioning does not change the result.
+    pub fn render(&mut self, engine: &mut AudioEngine, out: &mut [f32]) {
+        let generation = engine.transport_generation();
+        if generation != self.seen_generation {
+            self.source.clear();
+            self.phase = 0.0;
+            self.seen_generation = generation;
+        }
+        if out.is_empty() {
+            return;
+        }
+
+        // Generate through the next callback boundary, retaining at least one source
+        // sample after the consumed prefix for the following interpolation.
+        let next_position = self.phase + out.len() as f64 * self.ratio;
+        let last_position = self.phase + (out.len() - 1) as f64 * self.ratio;
+        let required = (next_position.floor() as usize + 1).max(last_position.floor() as usize + 2);
+        if self.source.len() < required {
+            let old_len = self.source.len();
+            self.source.resize(required, 0.0);
+            engine.render(&mut self.source[old_len..]);
+        }
+
+        let mut position = self.phase;
+        for slot in out {
+            let index = position.floor() as usize;
+            let fraction = (position - index as f64) as f32;
+            let a = self.source[index];
+            let b = self.source[index + 1];
+            *slot = a + (b - a) * fraction;
+            position += self.ratio;
+        }
+
+        let consumed = next_position.floor() as usize;
+        self.source.copy_within(consumed.., 0);
+        self.source.truncate(self.source.len() - consumed);
+        self.phase = next_position - consumed as f64;
+    }
+
+    fn clear(&mut self) {
+        self.source.clear();
+        self.phase = 0.0;
+        self.seen_generation = u64::MAX;
     }
 }
 
@@ -567,9 +651,7 @@ impl AudioDevice {
         let supported = device.default_output_config().ok()?;
         let sample_format = supported.sample_format();
         let channels = supported.channels() as usize;
-        // Resample cheaply from our fixed 44.1 kHz to the device rate by nearest-step.
-        let device_rate = supported.sample_rate().0 as f64;
-        let ratio = SAMPLE_RATE as f64 / device_rate;
+        let device_rate = supported.sample_rate().0;
         let config = supported.config();
         let err = |e| eprintln!("gothic-linux: audio stream error: {e}");
 
@@ -581,50 +663,46 @@ impl AudioDevice {
         fn filler<T: cpal::Sample>(
             engine: Arc<Mutex<AudioEngine>>,
             channels: usize,
-            ratio: f64,
+            device_rate: u32,
             write: impl Fn(f32) -> T + Send + 'static,
         ) -> impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static {
             let mut mono: Vec<f32> = Vec::new();
-            let mut frac: f64 = 0.0;
+            let mut resampler = OutputResampler::new(device_rate);
             move |data: &mut [T], _| {
                 let ch = channels.max(1);
                 let frames = data.len() / ch;
-                let need = ((frames as f64) * ratio).ceil() as usize + 2;
-                mono.resize(need, 0.0);
+                mono.resize(frames, 0.0);
                 if let Ok(mut e) = engine.lock() {
-                    e.render(&mut mono);
+                    resampler.render(&mut e, &mut mono);
                 } else {
                     mono.iter_mut().for_each(|s| *s = 0.0);
+                    resampler.clear();
                 }
-                let mut src = frac;
-                for frame in data.chunks_mut(ch) {
-                    let idx = (src as usize).min(mono.len().saturating_sub(1));
-                    let v = write(mono[idx]);
+                for (frame, sample) in data.chunks_mut(ch).zip(&mono) {
+                    let v = write(*sample);
                     for slot in frame.iter_mut() {
                         *slot = v;
                     }
-                    src += ratio;
                 }
-                frac = src - src.floor();
             }
         }
 
         let stream = match sample_format {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 &config,
-                filler(Arc::clone(&engine), channels, ratio, |v| v),
+                filler(Arc::clone(&engine), channels, device_rate, |v| v),
                 err,
                 None,
             ),
             cpal::SampleFormat::I16 => device.build_output_stream(
                 &config,
-                filler(Arc::clone(&engine), channels, ratio, f32_to_i16),
+                filler(Arc::clone(&engine), channels, device_rate, f32_to_i16),
                 err,
                 None,
             ),
             cpal::SampleFormat::U16 => device.build_output_stream(
                 &config,
-                filler(Arc::clone(&engine), channels, ratio, f32_to_u16),
+                filler(Arc::clone(&engine), channels, device_rate, f32_to_u16),
                 err,
                 None,
             ),
@@ -663,6 +741,38 @@ pub(crate) fn f32_to_u16(v: f32) -> u16 {
 mod format_tests {
     use super::*;
 
+    fn a4_track() -> HashMap<i32, Vec<u8>> {
+        // Format-0, 480 ticks/quarter: A4 on at tick 0, off at tick 480.
+        let bytes = vec![
+            b'M', b'T', b'h', b'd', 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0, b'M', b'T', b'r', b'k', 0, 0,
+            0, 13, 0, 0x90, 69, 127, 0x83, 0x60, 0x80, 69, 0, 0, 0xFF, 0x2F, 0,
+        ];
+        HashMap::from([(0, bytes)])
+    }
+
+    fn started_a4() -> AudioEngine {
+        let mut engine = AudioEngine::with_tracks(a4_track());
+        engine.apply_op(&HostAudioOp::Start {
+            player: gothic_me::media::PlayerId(0),
+            track: 0,
+        });
+        engine
+    }
+
+    fn positive_crossing_hz(samples: &[f32], rate: u32) -> f64 {
+        let skip = rate as usize / 20; // skip the attack's first 50 ms
+        let window = &samples[skip..];
+        let crossings: Vec<usize> = window
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| pair[0] <= 0.0 && pair[1] > 0.0)
+            .map(|(index, _)| index)
+            .collect();
+        let periods = crossings.len().saturating_sub(1);
+        periods as f64 * rate as f64
+            / (crossings.last().unwrap() - crossings.first().unwrap()) as f64
+    }
+
     /// The device-format conversions must carry a non-silent f32 signal through to a
     /// non-silent i16/u16 signal. A conversion that flattened the audio (the failure the
     /// f32-only stream produced by simply not opening) would leave the samples at their
@@ -685,5 +795,79 @@ mod format_tests {
         );
         // Clamping keeps out-of-range input from wrapping to a quiet value.
         assert_eq!(f32_to_i16(9.0), i16::MAX, "over-range must clamp, not wrap");
+    }
+
+    #[test]
+    fn streaming_resampler_preserves_a4_pitch_at_48khz() {
+        let mut engine = started_a4();
+        let mut resampler = OutputResampler::new(48_000);
+        let mut out = vec![0.0; 48_000 * 2 / 5];
+        resampler.render(&mut engine, &mut out);
+        let hz = positive_crossing_hz(&out, 48_000);
+        assert!(
+            (hz - 440.0).abs() < 2.0,
+            "A4 changed pitch during 44.1->48 kHz conversion: {hz:.2} Hz"
+        );
+    }
+
+    #[test]
+    fn resampling_is_independent_of_device_callback_partitioning() {
+        let frames = 12_000;
+        let mut whole_engine = started_a4();
+        let mut whole_resampler = OutputResampler::new(48_000);
+        let mut whole = vec![0.0; frames];
+        whole_resampler.render(&mut whole_engine, &mut whole);
+
+        let mut split_engine = started_a4();
+        let mut split_resampler = OutputResampler::new(48_000);
+        let mut split = Vec::with_capacity(frames);
+        let sizes = [1usize, 7, 64, 127, 509, 31];
+        let mut part = 0;
+        while split.len() < frames {
+            let count = sizes[part % sizes.len()].min(frames - split.len());
+            let mut buf = vec![0.0; count];
+            split_resampler.render(&mut split_engine, &mut buf);
+            split.extend(buf);
+            part += 1;
+        }
+
+        let max_error = whole
+            .iter()
+            .zip(&split)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_error < 1.0e-5,
+            "callback boundaries changed the waveform (max error {max_error})"
+        );
+    }
+
+    #[test]
+    fn former_per_callback_tail_discard_is_a_proven_sharp_pitch_control() {
+        // Recreate the removed algorithm as a red-control calculation: it rendered
+        // ceil(frames*ratio)+2 source samples, selected only part of them, then threw
+        // the rest away at every callback boundary.
+        let rate = 48_000u32;
+        let ratio = SAMPLE_RATE as f64 / rate as f64;
+        let mut engine = started_a4();
+        let mut old = Vec::new();
+        let mut frac = 0.0;
+        while old.len() < rate as usize * 2 / 5 {
+            let frames = 128usize.min(rate as usize * 2 / 5 - old.len());
+            let need = (frames as f64 * ratio).ceil() as usize + 2;
+            let mut source = vec![0.0; need];
+            engine.render(&mut source);
+            let mut position = frac;
+            for _ in 0..frames {
+                old.push(source[position as usize]);
+                position += ratio;
+            }
+            frac = position - position.floor();
+        }
+        let hz = positive_crossing_hz(&old, rate);
+        assert!(
+            hz > 446.0,
+            "the removed tail-discard control should expose its pitch defect ({hz:.2} Hz)"
+        );
     }
 }

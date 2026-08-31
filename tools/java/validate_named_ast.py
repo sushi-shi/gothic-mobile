@@ -346,7 +346,13 @@ def identifier_events(ast: Ast) -> tuple[list[tuple[str, str]], set[str]]:
                 continue
             if is_package_part(detail):
                 continue
-            tag = "local" if kind == "IDENTIFIER" and detail in locals_in_body else "name"
+            tag = (
+                "local"
+                if kind == "IDENTIFIER" and detail in locals_in_body
+                else "member"
+                if kind == "MEMBER_SELECT"
+                else "name"
+            )
             events.append((tag, detail))
             continue
         skip_select_root = False
@@ -382,8 +388,9 @@ def identifiers_equivalent(
     named_ast: Ast,
     data: dict,
     raw_owner: str,
-    raw_fields: set[str],
-    named_fields: set[str],
+    raw_fields: dict[str, set[tuple[str, str]]],
+    named_fields: dict[str, set[tuple[str, str]]],
+    field_pairs: list[tuple[tuple[str, str, str], tuple[str, str, str]]],
 ) -> tuple[bool, str | None]:
     raw_events, _raw_locals = identifier_events(raw_ast)
     named_events, _named_locals = identifier_events(named_ast)
@@ -440,22 +447,100 @@ def identifiers_equivalent(
                 return False, f"identifier event {index}: inconsistent local alpha-renaming"
             continue
 
-        normalized_raw = CLASS_NAMES.get(raw_name, raw_name)
-        if normalized_raw == named_name:
-            continue
         if raw_name in raw_fields and named_name in named_fields:
-            raw_key = (raw_owner, raw_name)
-            named_key = (CLASS_NAMES[raw_owner], named_name)
+            raw_field_owner = raw_owner
+            named_field_owner = CLASS_NAMES[raw_owner]
+            # A static access is visited as MEMBER_SELECT(field), then its class
+            # qualifier.  Preserve that declaring owner: using the body owner
+            # here confuses, for example, a.w:[I with a reference to c.w:[I
+            # inside class a -- precisely the cross-class aliasing this gate is
+            # intended to reject.
+            if raw_tag == "member" and index + 1 < len(raw_events):
+                raw_qualifier = raw_events[index + 1][1]
+                if raw_qualifier in RAW_CLASSES:
+                    raw_field_owner = raw_qualifier
+            if named_tag == "member" and index + 1 < len(named_events):
+                named_qualifier = named_events[index + 1][1]
+                if named_qualifier in CLASS_NAMES.values():
+                    named_field_owner = named_qualifier
+            named_identity = resolve_field_identity(
+                named_fields, named_name, named_field_owner
+            )
+            raw_identity = resolve_field_identity(
+                raw_fields,
+                raw_name,
+                raw_field_owner,
+                named_identity[1] if named_identity is not None else None,
+            )
+            if raw_identity is not None and named_identity is not None:
+                field_pairs.append(
+                    (
+                        (raw_identity[0], raw_name, raw_identity[1]),
+                        (named_identity[0], named_name, named_identity[1]),
+                    )
+                )
+            if CLASS_NAMES.get(raw_name, raw_name) == named_name:
+                continue
+            raw_key = (raw_field_owner, raw_name)
+            named_key = (named_field_owner, named_name)
             previous = field_forward.setdefault(raw_key, named_name)
             reverse = field_reverse.setdefault(named_key, raw_name)
             if previous != named_name or reverse != raw_name:
                 return False, f"identifier event {index}: inconsistent field alpha-renaming"
+            continue
+        normalized_raw = CLASS_NAMES.get(raw_name, raw_name)
+        if normalized_raw == named_name:
             continue
         return (
             False,
             f"identifier event {index}: non-game symbol {raw_name!r} != {named_name!r}",
         )
     return True, None
+
+
+def field_declarations(asts: dict[tuple[str, str], Ast]) -> dict[str, set[tuple[str, str]]]:
+    """Field spelling -> declared ``(owner, descriptor)`` identities.
+
+    JADX disambiguates colliding original names (for example ``c.b:I``) with a
+    stable source alias such as ``f148b``.  The declaration type completes that
+    source identity, allowing mappings observed in separate method bodies to be
+    checked globally rather than alpha-renamed afresh in each body.
+    """
+
+    result: dict[str, set[tuple[str, str]]] = {}
+    for (owner, item), ast in asts.items():
+        if not item.startswith("<field:"):
+            continue
+        name = item.removeprefix("<field:").removesuffix(">")
+        declaration = next(
+            (node for node in ast.nodes if node.startswith(f"VARIABLE\t{name}\t")),
+            None,
+        )
+        if declaration is None:
+            raise ValueError(f"field AST has no declaration node: {owner}.{name}")
+        source_type = declaration.split("\t", 2)[2]
+        descriptor = source_type_descriptor(normalize_type(source_type))
+        result.setdefault(name, set()).add((owner, descriptor))
+    return result
+
+
+def resolve_field_identity(
+    fields: dict[str, set[tuple[str, str]]],
+    name: str,
+    preferred_owner: str,
+    descriptor: str | None = None,
+) -> tuple[str, str] | None:
+    """Resolve a field event without guessing across a genuine source collision."""
+
+    candidates = set(fields.get(name, set()))
+    if descriptor is not None:
+        candidates = {item for item in candidates if item[1] == descriptor}
+    preferred = {item for item in candidates if item[0] == preferred_owner}
+    if len(preferred) == 1:
+        return next(iter(preferred))
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    return None
 
 
 def raw_ast_for(
@@ -545,16 +630,10 @@ def compare(
     equal: list[str] = []
     different: list[str] = []
     missing: list[str] = []
-    raw_fields = {
-        item.removeprefix("<field:").removesuffix(">")
-        for (_owner, item) in raw
-        if item.startswith("<field:")
-    }
-    named_fields = {
-        item.removeprefix("<field:").removesuffix(">")
-        for (_owner, item) in named
-        if item.startswith("<field:")
-    }
+    raw_fields = field_declarations(raw)
+    named_fields = field_declarations(named)
+    global_forward: dict[tuple[str, str, str], tuple[str, str, str]] = {}
+    global_reverse: dict[tuple[str, str, str], tuple[str, str, str]] = {}
     seen: set[tuple[str, str, str]] = set()
     for raw_owner, raw_item, named_owner, named_item in paired_bodies(data):
         identity = (raw_owner, raw_item, named_item)
@@ -583,6 +662,9 @@ def compare(
         raw_nodes = structural_nodes(raw_ast)
         named_nodes = structural_nodes(named_ast)
         if raw_nodes == named_nodes:
+            field_pairs: list[
+                tuple[tuple[str, str, str], tuple[str, str, str]]
+            ] = []
             identifiers_match, reason = identifiers_equivalent(
                 raw_ast,
                 named_ast,
@@ -590,9 +672,29 @@ def compare(
                 raw_owner,
                 raw_fields,
                 named_fields,
+                field_pairs,
             )
             if identifiers_match:
-                equal.append(label)
+                conflict = None
+                for raw_field, named_field in field_pairs:
+                    previous = global_forward.setdefault(raw_field, named_field)
+                    reverse = global_reverse.setdefault(named_field, raw_field)
+                    if previous != named_field:
+                        conflict = (
+                            f"global field identity {raw_field} maps to both "
+                            f"{previous} and {named_field}"
+                        )
+                        break
+                    if reverse != raw_field:
+                        conflict = (
+                            f"global semantic field {named_field} maps from both "
+                            f"{reverse} and {raw_field}"
+                        )
+                        break
+                if conflict is None:
+                    equal.append(label)
+                else:
+                    different.append(f"{label}: {conflict}")
             else:
                 different.append(f"{label}: {reason}")
             continue
@@ -733,6 +835,90 @@ def self_test(
         failures.append("an injected operator defect was not caught")
     if not perturb_is_caught("call"):
         failures.append("an injected call-target defect was not caught")
+
+    # R3: reproduce the exact ghost-field failure class.  Find one original field
+    # used by at least two exact bodies, then rename it to a different declared
+    # same-owner/same-descriptor semantic field in only one body.  Per-body
+    # alpha-renaming accepts either spelling; only the global identity bijection
+    # can reject their coexistence.
+    ghost_mutation_caught = False
+    raw_fields = field_declarations(raw)
+    named_fields = field_declarations(named)
+    field_uses: dict[
+        tuple[str, str, str],
+        list[
+            tuple[
+                str,
+                tuple[str, str],
+                tuple[str, str, str],
+            ]
+        ],
+    ] = {}
+    for raw_owner, raw_item, named_owner, named_item in paired_bodies(data):
+        label = f"{raw_owner}.{raw_item} -> {named_owner}.{named_item}"
+        if label not in baseline_equal:
+            continue
+        raw_method = raw_item.split("(", 1)[0]
+        descriptor = next(
+            body["java_descriptor"]
+            for body in data.get("body", [])
+            if body["java_raw_class"] == raw_owner
+            and raw_java_item(body["java_method"], body["java_descriptor"]) == raw_item
+            and body["java_item"] == named_item
+        )
+        raw_ast = raw_ast_for(raw, raw_owner, raw_method, descriptor)
+        named_ast = named.get((named_owner, named_item))
+        if raw_ast is None or named_ast is None:
+            continue
+        pairs: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = []
+        equivalent, _reason = identifiers_equivalent(
+            raw_ast,
+            named_ast,
+            data,
+            raw_owner,
+            raw_fields,
+            named_fields,
+            pairs,
+        )
+        if not equivalent:
+            continue
+        for raw_field, named_field in set(pairs):
+            field_uses.setdefault(raw_field, []).append(
+                (label, (named_owner, named_item), named_field)
+            )
+    for uses in field_uses.values():
+        if len({label for label, _key, _field in uses}) < 2:
+            continue
+        _label, key, original = uses[0]
+        original_owner, original_name, descriptor = original
+        alternate = next(
+            (
+                name
+                for name, identities in named_fields.items()
+                if name != original_name
+                and (original_owner, descriptor) in identities
+            ),
+            None,
+        )
+        if alternate is None:
+            continue
+        named_ast = named[key]
+        nodes = tuple(
+            node.rsplit("\t", 1)[0] + "\t" + alternate
+            if node.endswith("\t" + original_name)
+            else node
+            for node in named_ast.nodes
+        )
+        if nodes == named_ast.nodes:
+            continue
+        mutated = dict(named)
+        mutated[key] = Ast(named_ast.source, nodes)
+        after, _different, _missing = compare(raw, mutated, data)
+        ghost_mutation_caught = len(after) < len(baseline_equal)
+        if ghost_mutation_caught:
+            break
+    if not ghost_mutation_caught:
+        failures.append("an injected cross-body duplicate field identity was not caught")
     if RATCHET.is_file():
         expected = tomllib.loads(RATCHET.read_text()).get("equivalent", [])
         if expected and not ratchet_errors(
@@ -746,8 +932,8 @@ def self_test(
             print(f"  - {failure}", file=sys.stderr)
         return 1
     print(
-        "named-ast self-test OK: injected operator and call-target defects go red; "
-        "the exact-body set ratchet is two-sided"
+        "named-ast self-test OK: injected operator, call-target, and cross-body "
+        "duplicate-field defects go red; the exact-body set ratchet is two-sided"
     )
     return 0
 

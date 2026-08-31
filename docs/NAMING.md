@@ -775,7 +775,7 @@ Port bottom-up so a callee is always already ported; consult
   scroll cursors the nav consumes (`paint_can_scroll_down` `HG.i:Z`,
   `paint_can_scroll_up` `HG.n:Z`, `paint_first_hidden_row` `HG.o:I`,
   `paint_scroll_marker_row` `HG.D:I`) are PROMOTED to the ledger (medium). New
-  behavioral homes (NOT the ledger, D26): `attract_timer_ms` (`c.f:J`) and the five
+  behavioral homes (NOT the ledger, D26): `slide_timer_ms` (`c.f:J`) and the five
   `process_input_actions` modal-lock booleans (`c.j/r/h/A/p:Z`).
   `validate_symbols --check` = **366** named members.
 - **`c` composed-character MODEL render named + transliterated** (increment 21): the
@@ -834,9 +834,9 @@ Port bottom-up so a callee is always already ported; consult
 | --- | --- | --- |
 | Numeric-shape authority (R8) | `python3 tools/java/validate_numeric_shape.py --check` | `python3 tools/java/validate_numeric_shape.py --self-test` |
 | Symbols ledger integrity (R10/R14) | `python3 tools/java/validate_symbols.py --check` | `python3 tools/java/validate_symbols.py --self-test` |
+| Exhaustive raw-field identity bijection | `python3 tools/java/validate_field_identities.py --check` | `python3 tools/java/validate_field_identities.py --self-test` |
 
-Both are also covered by `tools/tests/` (each assertion paired with a negative
-control). Recommended `just` recipes to wire (I do not edit the Justfile):
-`numeric-shape` → `validate_numeric_shape.py && validate_numeric_shape.py --check`;
-`numeric-shape-canfail` → `--self-test`; `symbols` → `validate_symbols.py`;
-`symbols-canfail` → `validate_symbols.py --self-test`; add all four to `check`.
+All are wired into `just check` with their negative controls. The field-identity
+gate is the inverse guarantee the original naming phase lacked: 428 canonical
+owners are unique, and four explicit call-local erasures complete the 432-field
+baseline inventory.

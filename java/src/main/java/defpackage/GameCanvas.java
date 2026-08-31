@@ -1680,7 +1680,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     public static void start_conversation(int source, int text_id, int[] slot_regs) {
         set_font_slot(10, -2, 0);
         if (conversation_name_id < 0) {
-            if (interaction_mode_b == 1 && interaction_target_id >= 0) {
+            if (pick_object_kind == 1 && interaction_target_id >= 0) {
                 int[] descriptor = entity_descriptor(World.entities[interaction_target_id]);
                 if (descriptor != null) {
                     conversation_name_id = descriptor[0];
@@ -3083,7 +3083,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
                             int src_y = cell / atlas_cols % atlas_rows * World.tile_cell_height;
                             int page_col = 0;
                             if (sprite_meta[page_sprite * 11 + 4] == 5) {
-                                page_col = World.animated_page_column_b;
+                                page_col = World.map_category;
                             }
                             DirectGraphics direct = tile_buffer_gfx instanceof DirectGraphics
                                     ? (DirectGraphics) tile_buffer_gfx
@@ -4113,9 +4113,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.I:I} — the top-level game state (1 boot / 2 intro / 3 map load / 6 world). */
     public static int game_state;
 
-    /** {@code c.f:J} — the splash/intro attract timer (behavioral name, mirrored from Rust). */
-    public static long attract_timer_ms;
-
     /** {@code c.d:[B} — per-button press state {0,10,20,30}: 20 fresh, 30 held. */
     public static byte[] key_down_state = new byte[20];
 
@@ -4315,11 +4312,6 @@ public final class GameCanvas extends FullCanvas implements Runnable {
     /** {@code c.ai:I} — the entity index under the interaction cursor. */
     public static int interaction_target_id;
 
-    /** {@code c.b:I} — {@code interaction_mode_b}: the interaction mode the
-     * conversation setup consults ({@code == 1} plus an interaction target derives the
-     * speaker name); {@code 0} on the script path. Behavioral home (low). */
-    public static int interaction_mode_b;
-
     /** {@code c.i:Ljava/lang/String;} — {@code tooltip_text}: the interaction-prompt line (reset to "" when the probe re-arms). */
     public static String tooltip_text;
 
@@ -4446,7 +4438,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
         if (button >= 0) {
             if (game_state == 2 || game_state == 1) {
-                attract_timer_ms = 0L;
+                slide_timer_ms = 0L;
                 return;
             }
             if (game_state != 3) {
@@ -7292,7 +7284,7 @@ public final class GameCanvas extends FullCanvas implements Runnable {
         }
         int page_col = 0;
         if (sprite_meta[page_sprite * 11 + 4] == 5) {
-            page_col = World.animated_page_column_b;
+            page_col = World.map_category;
         }
         if (sprite_frames[page_sprite][page_col] == null) {
             return;

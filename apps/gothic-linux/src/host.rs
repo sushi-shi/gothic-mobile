@@ -40,13 +40,13 @@ use gothic_me::graphics::Graphics;
 use gothic_me::{Canvas, CanvasEvent, Display, Image};
 
 use gothic_game_xlat::campaign_save;
-use gothic_game_xlat::canvas::{load_master_data, main_loop_tick};
+use gothic_game_xlat::canvas::{boot_engine, load_master_data, main_loop_tick};
 use gothic_game_xlat::class_init_all;
 use gothic_game_xlat::input::{key_pressed, key_released};
 use gothic_game_xlat::rms::RmsRuntime;
 use gothic_game_xlat::shell_menu::set_menu_state;
 use gothic_game_xlat::shell_paint::load_palette;
-use gothic_game_xlat::sprite::{init_sprite_atlas, load_sprite_frame};
+use gothic_game_xlat::sprite::load_sprite_frame;
 use gothic_game_xlat::world_paint;
 use gothic_game_xlat::Game;
 
@@ -73,9 +73,6 @@ const MENU_STATE: i32 = 5;
 /// The in-world state (`c.f` paints the tile world; `c.ag` steps it).
 const INGAME_STATE: i32 = 6;
 
-/// Sprite-atlas slot count the loading screen walks (mirrors the crate tests).
-const SPRITE_SLOTS: usize = 273;
-
 /// Which surface the host constructs and presents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
@@ -94,6 +91,44 @@ pub enum InputEvent {
     Release(i32),
 }
 
+/// Read-only evidence that the native host honored the translated retail boot
+/// contract.  This intentionally exposes side effects, not host implementation
+/// steps, so an integration test can prove a shortcut did not silently skip a
+/// required caller action while all of the individual callees still pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BootContractSnapshot {
+    /// Resolved `/ldf` language code.
+    pub language_code: String,
+    /// Per-table wanted flags after language selection (QUESTS is index 4).
+    pub language_table_wanted: Vec<bool>,
+    /// Whether each localized table is resident.
+    pub language_table_loaded: Vec<bool>,
+    /// Count of decoded, nonempty strings in each table.
+    pub language_table_nonempty: Vec<usize>,
+    /// The two localized strings assembled by `boot_engine` are present.
+    pub boot_strings_ready: bool,
+    /// `/mi` was read and the promo row patch had an input URL.
+    pub promo_url_ready: bool,
+    /// Save timestamps peeked from RMS slots 3 and 2 before menu construction.
+    pub save_time_slot3: i64,
+    pub save_time_slot2: i64,
+    /// Atlas/model/audio/loading-frame effects of the case-1 engine build.
+    pub sprite_slot_count: usize,
+    pub model_slot_count: usize,
+    pub sound_bank_rows: usize,
+    pub sound_channel_count: i32,
+    pub audio_ready: bool,
+    pub ticker_started: bool,
+    pub loading_sprite_ready: bool,
+    /// Native direct-to-menu adapter: every atlas-present sprite has frame 0
+    /// resident before menu construction reads its decoded dimensions.
+    pub present_sprite_count: usize,
+    pub present_sprite_frame0_ready_count: usize,
+    /// Host-tail evidence: menu 0 has been constructed after the boot contract.
+    pub current_menu_id: i16,
+    pub menu_row_count: i32,
+}
+
 /// Fatal host construction errors (loud; never a panic on missing content, R1/R2).
 #[derive(Debug)]
 pub enum HostError {
@@ -101,8 +136,6 @@ pub enum HostError {
     Jar(JarError),
     /// `load_master_data` (`c.b`) failed over the real `/a` pack.
     MasterData,
-    /// The MAIN localization table failed to load (menu labels).
-    LanguageTable(i32),
     /// The New Game drive did not reach the in-world state through the loop.
     NewGameFailed,
 }
@@ -112,9 +145,6 @@ impl std::fmt::Display for HostError {
         match self {
             HostError::Jar(e) => write!(f, "{e}"),
             HostError::MasterData => write!(f, "load_master_data failed over the real /a pack"),
-            HostError::LanguageTable(rc) => {
-                write!(f, "load_language_table(MAIN) returned {rc} (expected 0)")
-            }
             HostError::NewGameFailed => write!(
                 f,
                 "the New Game drive did not reach the in-world state (game_state 6) through main_loop_tick"
@@ -236,7 +266,7 @@ impl GameHost {
         };
 
         let mut game = boot_shared(&mut jar, restored)?;
-        boot_menu(&mut game, &mut jar)?;
+        boot_menu(&mut game);
 
         // The MENU MUSIC (song 0). The real boot fires `request_sound(0)` from the
         // state-2 dispatch it reaches after sound activation / the first-run language
@@ -407,6 +437,113 @@ impl GameHost {
         &self.game.canvas.player_state
     }
 
+    /// Snapshot every externally relevant side effect in the shared boot contract.
+    /// Kept as one object so additions to `boot_engine` must update one explicit,
+    /// reviewable integration-test surface.
+    pub fn boot_contract_snapshot(&self) -> BootContractSnapshot {
+        let language_table_loaded = self
+            .game
+            .shell
+            .language_strings
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        let language_table_nonempty = self
+            .game
+            .shell
+            .language_strings
+            .iter()
+            .map(|table| {
+                table
+                    .as_ref()
+                    .map(|rows| {
+                        rows.iter()
+                            .filter(|row| row.as_deref().is_some_and(|text| !text.is_empty()))
+                            .count()
+                    })
+                    .unwrap_or(0)
+            })
+            .collect();
+        let loading_sprite_ready = self
+            .game
+            .canvas
+            .sprite_frames
+            .get(159)
+            .and_then(Option::as_ref)
+            .and_then(|frames| frames.first())
+            .and_then(Option::as_ref)
+            .is_some();
+
+        BootContractSnapshot {
+            language_code: self.game.shell.current_language_code.clone(),
+            language_table_wanted: self.game.shell.language_table_wanted.clone(),
+            language_table_loaded,
+            language_table_nonempty,
+            boot_strings_ready: self
+                .game
+                .canvas
+                .boot_version_text
+                .as_deref()
+                .is_some_and(|text| !text.is_empty())
+                && self
+                    .game
+                    .canvas
+                    .boot_about_text
+                    .as_deref()
+                    .is_some_and(|text| !text.is_empty()),
+            promo_url_ready: self.game.shell.promo_url.is_some(),
+            save_time_slot3: self.game.canvas.save_time_slot3,
+            save_time_slot2: self.game.canvas.save_time_slot2,
+            sprite_slot_count: self.game.canvas.sprite_meta.len() / 11,
+            model_slot_count: self.game.canvas.models.len(),
+            sound_bank_rows: self
+                .game
+                .shell
+                .sound_bank
+                .as_ref()
+                .map(Vec::len)
+                .unwrap_or(0),
+            sound_channel_count: self.game.shell.sound_channel_count,
+            audio_ready: self.game.shell.audio_ready,
+            ticker_started: self.game.shell.ticker_thread_started,
+            loading_sprite_ready,
+            present_sprite_count: self
+                .game
+                .canvas
+                .sprite_meta
+                .chunks_exact(11)
+                .filter(|meta| (meta[9] & 4) != 0)
+                .count(),
+            present_sprite_frame0_ready_count: self
+                .game
+                .canvas
+                .sprite_meta
+                .chunks_exact(11)
+                .enumerate()
+                .filter(|(_, meta)| (meta[9] & 4) != 0)
+                .filter(|(slot, _)| {
+                    self.game
+                        .canvas
+                        .sprite_frames
+                        .get(*slot)
+                        .and_then(Option::as_ref)
+                        .and_then(|frames| frames.first())
+                        .and_then(Option::as_ref)
+                        .is_some()
+                })
+                .count(),
+            current_menu_id: self.game.shell.current_menu_id,
+            menu_row_count: self.game.shell.menu_row_count,
+        }
+    }
+
+    /// Current menu screen id (`HG.a:S`). Useful for proving a persisted save is
+    /// visible to the Play action on a fresh process, not merely loadable by a test
+    /// calling the campaign serializer directly.
+    pub fn current_menu_id(&self) -> i16 {
+        self.game.shell.current_menu_id
+    }
+
     /// Force the current RMS to disk if it changed since the last write (a no-op when
     /// persistence is off or nothing changed). A persistence error is reported but
     /// never fatal — the game stays fully playable without a writable data directory.
@@ -556,6 +693,14 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
         let bytes = jar.member_i8(member)?;
         game.shell.resources.insert(format!("/{member}"), bytes);
     }
+    // The exact boot contract opens these two optional resources by absolute name:
+    // `/ldf` selects the language and `/mi` supplies the promo URL. Stage them before
+    // `boot_engine`; a missing member remains the caught/missing retail path.
+    for member in ["ldf", "mi"] {
+        if let Ok(bytes) = jar.member_i8(member) {
+            game.shell.resources.insert(format!("/{member}"), bytes);
+        }
+    }
     // `HG.load_fonts` opens this resource by the bare name `"f"`. It is
     // optional in retail: the caught loader keeps three default fonts if the
     // member is absent or malformed.
@@ -581,16 +726,26 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
         }
     }
 
+    // Register every localized table before `boot_engine` selects the language.
+    // In particular, retail marks table 4 (QUESTS) wanted during that call; merely
+    // registering it later leaves the non-lazy policy-2 table unloaded forever.
+    for table in [
+        "MAIN",
+        "DIALOGUE_INITRIA",
+        "DIALOGUE_KHORINIS",
+        "DIALOGUE_MISC",
+        "QUESTS",
+    ] {
+        let member = format!("EN.{table}.lng");
+        if let Ok(bytes) = jar.member_i8(&member) {
+            game.shell.resources.insert(format!("/{member}"), bytes);
+        }
+    }
+
     // c.b — a `true` return is failure (every exception swallowed, tables partial).
     if load_master_data(&mut game) {
         return Err(HostError::MasterData);
     }
-    init_sprite_atlas(&mut game); // /i sprite atlas
-                                  // `engine_build`'s `c.s()` — allocate the eight composed-character MODEL slots. The
-                                  // host boots past `engine_build`, and `render_model` early-returns on an empty slot
-                                  // table, so without this the interior render draws the tiles but NOT the player (or
-                                  // any composed NPC) — the character was invisible after New Game (human playtest).
-    gothic_game_xlat::model::alloc_model_slots(&mut game); // c.s()
     game.canvas.color_palette = load_palette(&mut game); // /c palette
 
     game.canvas.screen_width = W;
@@ -635,64 +790,40 @@ fn boot_shared(jar: &mut Jar, restored_rms: Option<RmsRuntime>) -> Result<Game, 
                 .insert(format!("/{track:02}.mid"), bytes);
         }
     }
-    // `engine_build`'s `HG.l()` — build the sound bank, allocate the channels, and mark
-    // the background ticker to run (D7). The host boots straight to the menu (state 5)
-    // and so skips `boot_engine`'s `engine_build`; without this call the sound engine is
-    // never initialized and NO sound EVER plays. The frame-only oracle can't see it
-    // (sound isn't captured), so it went unnoticed until a human playtest.
-    gothic_game_xlat::shell_sound::init_audio(&mut game);
+    // Run the translated retail boot tail as one contract. Besides the engine build
+    // (atlas, model slots, audio, loading sprite), it selects EN, marks/loads QUESTS,
+    // builds the boot strings/promo row, and reads the restored slot-2/3 timestamps.
+    // Keeping this call whole prevents host shortcuts from silently dropping a caller
+    // side effect while every callee remains exhaustively matched.
+    boot_engine(&mut game, 1);
+
+    // The native host enters state 5 directly, bypassing the device loading loop
+    // that makes atlas pages resident before their decoded dimensions are used by
+    // menu construction. Preserve that host boundary explicitly: frame 0 of every
+    // atlas-present slot is enough to materialize its frame table and width/height.
+    // This must remain after `boot_engine` (which initializes the atlas) and before
+    // `boot_menu` (which reads those dimensions).
+    preload_present_sprite_frames(&mut game);
 
     Ok(game)
+}
+
+/// Native direct-to-menu readiness boundary omitted by the host's state jump.
+fn preload_present_sprite_frames(game: &mut Game) {
+    let sprite_slots = game.canvas.sprite_meta.len() / 11;
+    for slot in 0..sprite_slots {
+        if (game.canvas.sprite_meta[slot * 11 + 9] & 4) != 0 {
+            load_sprite_frame(game, slot as i32, 0);
+        }
+    }
 }
 
 /// Finish booting the interactive main menu: the MAIN string table, the menu model,
 /// the preloaded sprite frames, the menu game-state, and the overlay flag so the
 /// composed `c.paint` draws the menu on top of the cleared frame.
-fn boot_menu(game: &mut Game, jar: &mut Jar) -> Result<(), HostError> {
-    // Register EVERY string table the jar ships, not just MAIN: the real MIDlet
-    // reaches all of them through getResourceAsStream, and `localized_text` lazily
-    // (re)loads the table an id names on demand. Without the DIALOGUE_* tables the
-    // opening conversation's line resolves empty and paints the "lol :D" missing-slot
-    // sentinel instead of "Xardas!... Help me!!!" (G-36). The table names mirror
-    // `language_table_names` (MAIN / DIALOGUE_INITRIA / DIALOGUE_KHORINIS /
-    // DIALOGUE_MISC / QUESTS); a table absent from a given build is simply skipped.
-    for table in [
-        "MAIN",
-        "DIALOGUE_INITRIA",
-        "DIALOGUE_KHORINIS",
-        "DIALOGUE_MISC",
-        "QUESTS",
-    ] {
-        let member = format!("EN.{table}.lng");
-        if let Ok(bytes) = jar.member_i8(&member) {
-            game.shell.resources.insert(format!("/{member}"), bytes);
-        }
-    }
-
-    game.shell.language_mode = 1;
-    game.shell.current_language_code = "EN".to_string();
-    let rc = gothic_game_xlat::shell_localization::load_language_table(game, 0);
-    if rc != 0 {
-        return Err(HostError::LanguageTable(rc));
-    }
-
-    // Preload the sprite frames the loading screen shows before the menu (a frame
-    // that fails to load is simply not drawn). This MUST precede `set_menu_state(0)`:
-    // the real boot warms these sprites in `engine_build` (`boot_engine`'s case-1
-    // `l(159)` and the atlas init) BEFORE state 5 enters and calls `set_menu_state(0)`,
-    // so `menu_layout` reads the LOADED sprite dimensions (e.g. `sprite_meta[1750]` =
-    // logo-frame height 75, the main-menu Y-origin `20 + sprite_meta[1750] +
-    // sprite_meta[1486]`). Building the menu first left `sprite_meta[1750]` at the raw
-    // `/a` placeholder -1, dropping the list to y=29 over the logo (G-35).
-    for i in 0..SPRITE_SLOTS {
-        if (game.canvas.sprite_meta[i * 11 + 9] & 4) != 0 {
-            load_sprite_frame(game, i as i32, 0);
-        }
-    }
-
+fn boot_menu(game: &mut Game) {
     set_menu_state(game, 0); // HG.m27g(0) — build the main-menu model
 
     game.canvas.game_state = MENU_STATE; // 5: keyPressed records presses; menu arm runs
     game.shell.hud_overlay_active = true; // HG.l — the composed paint draws the menu
-    Ok(())
 }
