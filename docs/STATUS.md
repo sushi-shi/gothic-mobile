@@ -2,6 +2,24 @@
 
 Living record of what is recovered and what is verified. Newest first.
 
+## 2026-09-01 — reference environment pinned; dynamic, quest, restart, and NPC routes added
+
+- The original-JAR oracle now fail-closes on the complete JDK tree, Java executable,
+  platform, emulator revision/patches, and physical DejaVu font hashes. Its self-test
+  proves both pixel-ratchet and environment-drift failures.
+- Deterministic framebuffer-cycle synchronization makes the complete opening-world
+  frame byte-identical, covering the live player model, portrait-adjacent health, and
+  unarmed fist. Further shared routes display the real quest row, reach Buthomar's
+  in-world warning, and save/relaunch through two actual runtime processes over RMS.
+- Exact differential coverage is now **23/24 (95.8%)**, with 11 routes / 22 labels and
+  zero unstable labels over two passes. The sole honest pixel gap is a naturally
+  reached multi-NPC world frame.
+- The corresponding in-world model risk has a corpus oracle: **193/193** model-bearing
+  placements across all 144 retail maps, **48** descriptor identities, and **6** model
+  slots must bind through the real NPC initialization path. All **15/15** reported
+  high-risk behaviors therefore retain executable coverage while the one pixel gap
+  remains explicitly visible.
+
 ## 2026-08-31 — reported runtime defects generalized and audit holes closed
 
 - The native host now calls translated `boot_engine` as one contract. A real-JAR

@@ -17,8 +17,8 @@
 # option 1) keeps the branch outcome a deterministic text page rather than the
 # animated world. Each FIRE advances exactly one line on both runtimes, so the line
 # count to the choice, and the highlighted option, are deterministic; the residual
-# is the substituted LCDUI font (and the G-37 speaker portrait), tracked by the
-# ratchet.
+# independent LCDUI font rendering is tracked by the ratchet. Portrait aliasing is
+# covered here as the resolved G-37 path.
 #
 # Cost: about 45 s of emulator wall clock.
 

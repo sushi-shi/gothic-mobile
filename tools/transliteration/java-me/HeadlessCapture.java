@@ -29,6 +29,8 @@
  *   tap <KEY> [hold] [settle] press, hold ms, release, settle ms
  *   hold <KEY> [ms]           press and leave pressed
  *   release <KEY> [ms]        release
+ *   sync-cycle x y w h max    phase-lock a cyclic framebuffer region
+ *                             (`step_ms=<n>`, default 110)
  *   shot <label> [k=v ...]    write <label>.png
  *   fps <n>                   enter deterministic frame-stepping (game clock is
  *                             substituted; paints are gated one at a time)
@@ -122,6 +124,10 @@ public class HeadlessCapture
 		Mobile.clearOldLog();
 		Mobile.minLogLevel = (byte) logLevel;
 		Mobile.sound = false;                 /* no audio device in this sandbox */
+		/* The capture wrapper stages one hash-pinned physical font. Logical AWT
+		 * fonts otherwise depend on the host JDK/fontconfig and can change every
+		 * text pixel while the game, emulator, routes, and JAR stay identical. */
+		Mobile.useCustomTextFont = true;
 		Mobile.lcdWidth = w;
 		Mobile.lcdHeight = h;
 		Mobile.limitFPS = 0;                  /* run free; the script paces by wall clock */
@@ -281,6 +287,82 @@ public class HeadlessCapture
 		}
 	}
 
+	/** FNV-1a over one ARGB framebuffer rectangle. This observes animation phase
+	 * without reflecting game fields or excluding the region from comparison. */
+	static long regionFingerprint(int x, int y, int width, int height)
+	{
+		BufferedImage image = platform.getLcdFrontbuffer().getCanvas();
+		if (width <= 0 || height <= 0 || x < 0 || y < 0
+			|| x + width > image.getWidth() || y + height > image.getHeight())
+		{
+			throw new IllegalArgumentException("sync-cycle region is outside the framebuffer");
+		}
+		long hash = 0xcbf29ce484222325L;
+		for (int row = y; row < y + height; row++)
+		{
+			for (int column = x; column < x + width; column++)
+			{
+				int pixel = image.getRGB(column, row);
+				for (int shift = 24; shift >= 0; shift -= 8)
+				{
+					hash ^= (pixel >>> shift) & 0xFF;
+					hash *= 0x100000001b3L;
+				}
+			}
+		}
+		return hash;
+	}
+
+	static void syncCycle(Command command) throws Exception
+	{
+		if (!frameStepping) { throw new IllegalStateException("sync-cycle requires fps first"); }
+		if (command.positional.size() < 5)
+		{
+			throw new IllegalArgumentException("sync-cycle needs x y width height max_frames");
+		}
+		int x = Integer.parseInt(command.positional.get(0));
+		int y = Integer.parseInt(command.positional.get(1));
+		int width = Integer.parseInt(command.positional.get(2));
+		int height = Integer.parseInt(command.positional.get(3));
+		int maxFrames = Integer.parseInt(command.positional.get(4));
+		long stepMillis = command.named.containsKey("step_ms")
+			? Long.parseLong(command.named.get("step_ms")) : 110L;
+		Map<Long, Integer> seen = new HashMap<Long, Integer>();
+		List<Long> sequence = new ArrayList<Long>();
+		for (int frame = 0; frame <= maxFrames; frame++)
+		{
+			long fingerprint = regionFingerprint(x, y, width, height);
+			/* An animation cel is normally held across several loop frames. Adjacent
+			 * duplicates are a hold, not a completed cycle. */
+			if (!sequence.isEmpty() && sequence.get(sequence.size() - 1).longValue() == fingerprint)
+			{
+				stepFrames(1, stepMillis);
+				continue;
+			}
+			Integer cycleStart = seen.get(fingerprint);
+			if (cycleStart != null)
+			{
+				long target = sequence.get(cycleStart.intValue());
+				for (int index = cycleStart.intValue() + 1; index < sequence.size(); index++)
+				{
+					long candidate = sequence.get(index);
+					if (Long.compareUnsigned(candidate, target) < 0) { target = candidate; }
+				}
+				if (fingerprint == target) { return; }
+				for (int index = 0; index < maxFrames; index++)
+				{
+					stepFrames(1, stepMillis);
+					if (regionFingerprint(x, y, width, height) == target) { return; }
+				}
+				throw new IllegalStateException("sync-cycle could not return to its selected phase");
+			}
+			seen.put(fingerprint, Integer.valueOf(sequence.size()));
+			sequence.add(Long.valueOf(fingerprint));
+			stepFrames(1, stepMillis);
+		}
+		throw new IllegalStateException("sync-cycle region did not repeat within " + maxFrames + " frames");
+	}
+
 	/** Wait by gated reference paints when requested, otherwise by wall-clock time. */
 	static void waitFor(Command command, String frameKey, String millisKey,
 		int millisIndex, long fallbackMillis) throws Exception
@@ -357,6 +439,10 @@ public class HeadlessCapture
 			else if (verb.equals("shot"))
 			{
 				shot(command.positional.get(0));
+			}
+			else if (verb.equals("sync-cycle"))
+			{
+				syncCycle(command);
 			}
 			else if (verb.equals("tap"))
 			{

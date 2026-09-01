@@ -1,0 +1,45 @@
+# Route: a generic in-world Buthomar interaction after the scripted opening.
+#
+# Route 03 already checks the Ghost/Buthomar/Xardas scripted-speaker pages.  This
+# route continues into the walkable map and reaches Buthomar's proximity warning,
+# adding an in-world speaker presentation to those three scripted identities. The
+# six-class generic TALK descriptor matrix remains a separate caused-by test because
+# this warning is trigger-scripted. The page is static, so its complete framebuffer
+# remains an exact differential checkpoint (with font residuals held by the normal
+# pixel ratchet).
+
+fps 10
+
+# Deterministic boot and complete opening narrative.
+wait 8000 frames=3 java_frames=20
+tap SOFT1 60 1000 frames=1 settle_frames=3 java_frames=1 java_settle_frames=8 port=skip
+wait 6000 frames=3 java_frames=20
+
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+
+# Skip the tutorial and enter map 13.
+tap DOWN 60 800 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap FIRE 60 1200 frames=2 settle_frames=10 java_frames=2 java_settle_frames=10
+wait 2000 frames=10 java_frames=10
+
+# Walk to the lower doorway, open it, then cross Buthomar's proximity trigger.
+hold DOWN 20 110 frames=20 settle_frames=2 java_frames=20 java_settle_frames=2
+hold LEFT 10 110 frames=10 settle_frames=2 java_frames=10 java_settle_frames=2
+tap FIRE 60 600 frames=2 settle_frames=4 java_frames=2 java_settle_frames=4
+hold DOWN 20 110 frames=20 settle_frames=2 java_frames=20 java_settle_frames=2
+shot buthomar-warning layer=2d

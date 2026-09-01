@@ -37,9 +37,13 @@
 #     --build-only     build the emulator and stop
 #
 # Environment:
-#   JAVA_HOME  a *non-headless* JDK. The nix devshell's openjdk-headless-17 has no
-#              libfontmanager and FreeJ2ME's PlatformFont needs AWT font metrics.
-#              A nixpkgs openjdk-21 in the store works. Autodetected if unset.
+#   GOTHIC_JAVAME_JAVA_HOME optional first candidate for the exact Java executable
+#                           and complete JDK-tree hashes pinned in
+#                           java-me/reference-environment.tsv.
+#   JAVA_HOME          secondary candidate. Other Nix store candidates are searched
+#                      by content if neither candidate matches.
+#   GOTHIC_JAVAME_FONT optional path to the exact physical font hash pinned in the
+#                      same file. fontconfig is queried if this is unset.
 #
 set -euo pipefail
 
@@ -51,12 +55,23 @@ JAR="$REPO_ROOT/_originals/Gothic-3-The-Beginning_J2ME_EN_v10.jar"
 ROUTE_FILTER=""
 PASSES=2
 BUILD_ONLY=0
+ENV_SPEC="$REPO_ROOT/tools/transliteration/java-me/reference-environment.tsv"
 
-# Pinned so a rerun reproduces these captures. This is the SAME revision
-# stalker-mobile pins, which is what the two determinism patches were written
-# against. Bump deliberately, never silently.
-EMU_REPO="https://github.com/TASEmulators/freej2me-plus.git"
-EMU_COMMIT="373c3636042a5ae80c745647e08d3633d08a95eb"
+env_value() {
+  awk -F '\t' -v key="$1" '$1 == key { sub(/^[^\t]*\t/, ""); print; found=1 } END { if (!found) exit 1 }' "$ENV_SPEC"
+}
+
+# Pinned so a rerun reproduces reference pixels, including the AWT inputs that
+# FreeJ2ME uses for LCDUI Font. Resolve the Java executable and physical font by
+# content below; a same-version but different build is not accepted silently.
+REFERENCE_PLATFORM_WANT="$(env_value platform)"
+EMU_REPO="$(env_value emulator_repo)"
+EMU_COMMIT="$(env_value emulator_commit)"
+JVM_VERSION_WANT="$(env_value jvm)"
+JAVA_SHA256_WANT="$(env_value java_sha256)"
+JAVA_HOME_NAR_SHA256_WANT="$(env_value java_home_nar_sha256)"
+REFERENCE_FONT_FAMILY="$(env_value reference_font_family)"
+REFERENCE_FONT_SHA256="$(env_value reference_font_sha256)"
 
 # The port's canvas (gothic-linux host.rs: W=240 H=320). The game reads
 # getWidth()/getHeight() in c's constructor and lays out to them, so the emulator
@@ -79,6 +94,12 @@ done
 
 log() { printf '[capture] %s\n' "$*" >&2; }
 
+REFERENCE_PLATFORM="$(uname -m)-linux"
+if [ "$REFERENCE_PLATFORM" != "$REFERENCE_PLATFORM_WANT" ]; then
+  log "FATAL: reference environment is pinned for $REFERENCE_PLATFORM_WANT, not $REFERENCE_PLATFORM"
+  exit 1
+fi
+
 find_java() {
   # Probe every candidate JDK for headless AWT font metrics, which FreeJ2ME needs
   # before it can even construct MobilePlatform. JAVA_HOME is *probed like any
@@ -94,22 +115,60 @@ public class FontProbe { public static void main(String[] a) throws Exception {
   System.out.println(i.createGraphics().getFontMetrics(new java.awt.Font("Monospace",0,12)).getHeight());
 }}
 EOF
-  local candidate
-  for candidate in ${JAVA_HOME:+"$JAVA_HOME/bin"} \
+  local candidate digest version
+  for candidate in ${GOTHIC_JAVAME_JAVA_HOME:+"$GOTHIC_JAVAME_JAVA_HOME/bin"} \
+      ${JAVA_HOME:+"$JAVA_HOME/bin"} \
       $(ls -d /nix/store/*openjdk-2[0-9].*/bin /nix/store/*openjdk-1[7-9]*/bin 2>/dev/null | grep -v headless) ; do
     [ -x "$candidate/javac" ] || continue
+    digest="$(sha256sum "$candidate/java" | cut -d' ' -f1)"
+    [ "$digest" = "$JAVA_SHA256_WANT" ] || continue
+    version="$("$candidate/java" -version 2>&1 | head -1)"
+    [ "$version" = "$JVM_VERSION_WANT" ] || continue
     "$candidate/javac" -d "$probe_dir" "$probe_dir/FontProbe.java" >/dev/null 2>&1 || continue
     if "$candidate/java" -Djava.awt.headless=true -cp "$probe_dir" FontProbe >/dev/null 2>&1; then
       echo "$candidate"; return
     fi
   done
-  log "FATAL: no JDK with working headless AWT font metrics found. Set JAVA_HOME."
+  log "FATAL: no hash-pinned JDK with working headless AWT font metrics found."
+  log "       expected java sha256 $JAVA_SHA256_WANT ($JVM_VERSION_WANT)"
   exit 1
+}
+
+find_reference_font() {
+  local candidate digest
+  if [ -n "${GOTHIC_JAVAME_FONT:-}" ]; then
+    candidate="$GOTHIC_JAVAME_FONT"
+  elif command -v fc-match >/dev/null 2>&1; then
+    candidate="$(fc-match -f '%{file}\n' "$REFERENCE_FONT_FAMILY:style=Book" | head -1)"
+  else
+    log "FATAL: fc-match is unavailable and GOTHIC_JAVAME_FONT is unset"
+    exit 1
+  fi
+  [ -f "$candidate" ] || { log "FATAL: reference font is not a file: $candidate"; exit 1; }
+  digest="$(sha256sum "$candidate" | cut -d' ' -f1)"
+  if [ "$digest" != "$REFERENCE_FONT_SHA256" ]; then
+    log "FATAL: $candidate hashes to $digest"
+    log "       expected $REFERENCE_FONT_SHA256 ($REFERENCE_FONT_FAMILY)"
+    exit 1
+  fi
+  echo "$candidate"
 }
 
 JAVA_BIN="$(find_java)"
 JAVA_VERSION="$("$JAVA_BIN/java" -version 2>&1 | head -1)"
-log "using JDK at $JAVA_BIN ($JAVA_VERSION)"
+JAVA_SHA256="$(sha256sum "$JAVA_BIN/java" | cut -d' ' -f1)"
+command -v nix >/dev/null 2>&1 || {
+  log "FATAL: nix is required to verify the complete pinned JDK tree"; exit 1;
+}
+JAVA_HOME_NAR_SHA256="$(nix hash path --type sha256 "$(dirname "$JAVA_BIN")")"
+if [ "$JAVA_HOME_NAR_SHA256" != "$JAVA_HOME_NAR_SHA256_WANT" ]; then
+  log "FATAL: selected JDK tree hashes to $JAVA_HOME_NAR_SHA256"
+  log "       expected $JAVA_HOME_NAR_SHA256_WANT"
+  exit 1
+fi
+REFERENCE_FONT="$(find_reference_font)"
+log "using pinned JDK at $JAVA_BIN ($JAVA_VERSION)"
+log "using pinned font $REFERENCE_FONT ($REFERENCE_FONT_FAMILY)"
 
 [ -f "$JAR" ] || { log "FATAL: missing $JAR"; exit 1; }
 
@@ -195,23 +254,45 @@ done
 
 run_route() { # run_route <out-dir> <route-stem>
   local dir="$1" stem="$2"; shift 2
+  local route="$ROUTE_DIR/$stem.txt"
   rm -rf "$dir"; mkdir -p "$dir"
   # A per-run working directory: FreeJ2ME writes its RMS record store beside the
   # process, so a fresh directory is what makes every route a fresh install.
   local work="$SCRATCH/work/$$-$RANDOM"
   rm -rf "$work"; mkdir -p "$work"
-  if ! ( cd "$work" && "$JAVA_BIN/java" \
-      --add-opens=java.base/java.lang=ALL-UNNAMED \
-      --add-opens=java.base/java.util=ALL-UNNAMED \
-      -Djava.awt.headless=true -Dfile.encoding=ISO_8859_1 \
-      -cp "$CLASSES:$DRIVER" HeadlessCapture \
-      --jar "$JAR" --width "$CANVAS_W" --height "$CANVAS_H" \
-      --out "$dir" --script "$ROUTE_DIR/$stem.txt" --log 1 --backlight 0 \
-      > "$dir/run.log" 2>&1 ); then
-    log "FATAL: $stem failed; see $dir/run.log"
-    rm -rf "$work"
-    return 1
+  mkdir -p "$work/freej2me_system/customFont"
+  cp "$REFERENCE_FONT" "$work/freej2me_system/customFont/reference.ttf"
+  local scripts=("$route")
+  if grep -Eq '^[[:space:]]*restart([[:space:]]|$)' "$route"; then
+    local phases="$work/route-phases"
+    mkdir -p "$phases"
+    awk -v out="$phases" '
+      BEGIN { phase=0; file=sprintf("%s/phase-%02d.txt", out, phase) }
+      /^[[:space:]]*restart([[:space:]]|$)/ {
+        close(file); phase++; file=sprintf("%s/phase-%02d.txt", out, phase); next
+      }
+      { print > file }
+    ' "$route"
+    scripts=("$phases"/phase-*.txt)
   fi
+  local phase=0 script log_file
+  for script in "${scripts[@]}"; do
+    log_file="$dir/run.log"
+    [ "${#scripts[@]}" -eq 1 ] || log_file="$dir/run-phase-$phase.log"
+    if ! ( cd "$work" && "$JAVA_BIN/java" \
+        --add-opens=java.base/java.lang=ALL-UNNAMED \
+        --add-opens=java.base/java.util=ALL-UNNAMED \
+        -Djava.awt.headless=true -Dfile.encoding=ISO_8859_1 \
+        -cp "$CLASSES:$DRIVER" HeadlessCapture \
+        --jar "$JAR" --width "$CANVAS_W" --height "$CANVAS_H" \
+        --out "$dir" --script "$script" --log 1 --backlight 0 \
+        > "$log_file" 2>&1 ); then
+      log "FATAL: $stem phase $phase failed; see $log_file"
+      rm -rf "$work"
+      return 1
+    fi
+    phase=$((phase + 1))
+  done
   rm -rf "$work"
   local shots
   shots="$(find "$dir" -name '*.png' | wc -l)"
@@ -219,7 +300,7 @@ run_route() { # run_route <out-dir> <route-stem>
     log "FATAL: $stem exited cleanly but wrote no frames; see $dir/run.log"
     return 1
   fi
-  sha256sum "$ROUTE_DIR/$stem.txt" | cut -d' ' -f1 > "$dir/route.sha256"
+  sha256sum "$route" | cut -d' ' -f1 > "$dir/route.sha256"
   log "  $stem: $shots frames"
 }
 
@@ -241,6 +322,7 @@ row() { printf '%s\t%s\n' "$1" "$2"; }
   row jar "$(basename "$JAR")"
   row jar_sha256 "$(sha256sum "$JAR" | cut -d' ' -f1)"
   row canvas "${CANVAS_W}x${CANVAS_H}"
+  row platform "$REFERENCE_PLATFORM"
   row emulator_repo "$EMU_REPO"
   row emulator_commit "$EMU_COMMIT"
   for patch in "${PATCHES[@]}"; do
@@ -248,6 +330,10 @@ row() { printf '%s\t%s\n' "$1" "$2"; }
       "$(sha256sum "$patch" | cut -d' ' -f1)"
   done
   row jvm "$JAVA_VERSION"
+  row java_sha256 "$JAVA_SHA256"
+  row java_home_nar_sha256 "$JAVA_HOME_NAR_SHA256"
+  row reference_font_family "$REFERENCE_FONT_FAMILY"
+  row reference_font_sha256 "$REFERENCE_FONT_SHA256"
   row passes "$PASSES"
   row routes_captured "${routes[*]}"
   for stamp in "$OUT_DIR"/pass-1/*/route.sha256; do

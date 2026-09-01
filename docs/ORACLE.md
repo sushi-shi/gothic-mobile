@@ -19,8 +19,14 @@ stronger second opinion than one we wrote.
    pinned revision into git-ignored `_temp/`, applies the two determinism patches
    (`tools/transliteration/java-me/*.patch` — deterministic clock + input; the
    3D/M3G patches stalker needs do NOT apply to this pure-2D game), builds it with
-   a non-headless JDK (probed for AWT font metrics), and drives the shared routes
-   through a trimmed `HeadlessCapture` at the port's 240×320.
+   the exact JDK tree, Java executable, and physical font pinned by content in
+   `tools/transliteration/java-me/reference-environment.tsv`, and drives the shared
+   routes through a trimmed `HeadlessCapture` at the port's 240×320. The comparator
+   verifies those values in the capture manifest before reading a pixel. `flake.nix`
+   keeps those exact package inputs in the dev-shell closure and exports their paths;
+   the script still resolves and checks the file contents rather than trusting a path.
+   The current reference environment is explicitly `x86_64-linux`; another platform
+   needs a deliberate, separately reviewed pin rather than silently reusing its hashes.
 2. `tools/transliteration/capture_port_frames.sh` drives the SAME routes through
    `gothic-linux --script`/`--capture-dir` (a new mode over the existing headless
    `GameHost`), writing one RGB PNG per `shot`.
@@ -30,8 +36,8 @@ stronger second opinion than one we wrote.
    checks per-side stability across 2 passes, writes diff-image panels, and
    ratchets `differing_pixels` per label in `java-me-frames/agreement.toml`. A run
    fails on any regression or unrecorded improvement. `--self-test` is the R3
-   can-fail (green baseline, red on a perturbed frame); it is wired into
-   `just check` as `java-me-frames-canfail`.
+   can-fail (green baseline, red on a perturbed frame, and red on reference-
+   environment drift); it is wired into `just check` as `java-me-frames-canfail`.
 
 Nothing third-party or copied is committed (R1): the emulator source/jar and the
 game jar live only in git-ignored paths, materialized by the capture script.
@@ -43,10 +49,10 @@ emulator-only boot preamble is marked `port=skip` — the single declared boot-p
 deviation. Every keystroke after the first shared `shot` drives both runtimes.
 
 **Text is not byte-exact, by construction.** The game uses the LCDUI *system*
-font, substituted differently by FreeJ2ME and the port, so any text-bearing frame
-carries a stable nonzero pixel difference that is not itself a bug. The ratchet
-records it; `differing_pixels = 0` (image/tile-only frames) is the clean state and
-the goal.
+font. FreeJ2ME is forced to one hash-pinned DejaVu Sans file while the port uses
+its independent bitmap substitute, so text-bearing frames carry a stable nonzero
+pixel difference that is not itself a bug. The ratchet records it;
+`differing_pixels = 0` (image/tile-only frames) is the clean state and the goal.
 
 **Divergences surfaced by the oracle** (see `docs/CROSSWALK_FINDINGS.md`, frame-oracle
 section): **G-35** the main-menu list drawn over the logo (RESOLVED); **G-36** New
@@ -56,21 +62,17 @@ portraits because `load_sprite_frame` omitted retail's metadata-alias fallback
 the two save-slot timestamp `<clinit>` sentinels were omitted (RESOLVED —
 `class_init_c`).
 
-**Current suite:** 8 routes, 18 labels, all compared (ratcheted); both sides stable
-across 2 passes. The routes drive the game from boot through the main menu, New Game,
-the multi-line opening cut-scene (`03-narrative`), a dialogue BRANCH (`04-dialogue-choice`,
-the tutorial choice), into the WALKABLE world + the in-game system menu
-(`05-ingame-menu`), the main-menu Help submenu (`06-help-menu`), and Settings
-(`07-settings`). Conversation and full-screen-menu frames are static, so they
-compare under wall-clock pacing; the port crosses time gates (the 500 ms conversation
-grace) via a VirtualClock advanced by each command's ms budget. The live world's
-per-frame animation (torch/idle) and the boot-divergent loop counter make in-world
-frames with visible world content unstable on the free-running emulator, so those are
-not yet captured pixel-exact (they would need whole-route deterministic frame-stepping
-`fps` with aligned loop counters — a later increment); the static overlays reachable
-in-world (the system menu, and via it save/settings) are the current in-world frontier.
+**Current suite:** 11 routes, 22 labels, all compared (ratcheted); both sides are
+stable across 2 passes. Besides boot/menu/narrative/help/settings, the suite now drives
+the walkable opening map, phase-locks its combined player/torch animation from observed
+framebuffer pixels (`sync-cycle`), and compares the whole live frame byte-for-byte. It
+also opens the real quest journal, reaches Buthomar's in-world warning through movement,
+and saves in one process before the `restart` command launches a genuinely fresh
+FreeJ2ME JVM/native host over the same private RMS. The fresh Play menu must expose the
+persisted manual-save row. The route harness does not reflect or seed game state; after
+the one declared sound-prompt alignment, both sides receive the same ordinary inputs.
 
-### Coverage denominators (2026-08-31)
+### Coverage denominators (2026-09-01)
 
 "All code paths have screenshot oracles" is not a measurable claim: loops, input
 histories, save contents, and malformed resources make the path set unbounded. The
@@ -80,16 +82,17 @@ repository now reports separate, reproducible axes instead:
 | --- | ---: | --- |
 | Original bytecode → Java/Rust semantic AST | **515/515 bodies; 240,425/240,425 selected nodes (100%)** | Every translated production body and selected operation is structurally accounted. |
 | Original field identity → canonical Java/Rust owner | **428/428 mapped + 4/4 reviewed call-local erasures = 432/432 (100%)** | No canonical ghost field can duplicate an original field, and no original owner can disappear silently. |
-| Exact original-vs-port frame checkpoints | **18/24 (75%)** | Pixel behavior for the finite, declared high-risk UI checkpoint set. |
+| Exact original-vs-port frame checkpoints | **23/24 (95.8%)** | Pixel behavior for the finite, declared high-risk UI checkpoint set. |
 | Executable regressions for reported high-risk surfaces | **15/15 (100%)** | Every reported quit/boot/quest/save/identity/model/HUD/audio/field-identity failure has a caused-by test today. |
+| Retail in-world NPC model binding corpus | **193/193 placements; 48 identities; 6 slots (100%)** | Every model-bearing NPC placement in all 144 retail maps resolves its descriptor and binds the bytecode-selected model slot. |
 
 `just oracle-coverage` validates those finite behavioral inventories and checks that
 every route `shot` is represented. `just oracle-coverage-require-all` is the terminal
-exact-frame gate and intentionally remains red for six declared checkpoints:
-quest-journal text, fresh-session Continue, multi-NPC dialogue identity, multi-NPC
-world models, a dynamic world frame, and controlled health/unarmed HUD. Each pending
-pixel checkpoint has an executable semantic/integration substitute, so these are
-specific differential-oracle gaps rather than untested regressions. The manifest is
+exact-frame gate and intentionally remains red for one declared checkpoint: a naturally
+reached multi-NPC world frame. The opening map contains no creatures, while later maps
+need substantially more campaign input. The corpus-wide 193-placement model gate is its
+executable substitute, but remains labeled separately because it is not a screenshot of
+the original JVM. The manifest is
 [`transliteration/audits/oracle-coverage.toml`](../transliteration/audits/oracle-coverage.toml).
 
 The raw-to-canonical *pure relabeling* check is a fourth, deliberately stricter source
@@ -101,7 +104,10 @@ The 2026-08-31 G-37 fix was reviewed across a fresh two-pass capture. Seven
 portrait-bearing labels improved with no regressions: `newgame-opening` and
 `narrative-ghost` 4369→3171, `narrative-buthomar` 5505→4307,
 `narrative-xardas` 3417→3257, and all three dialogue-choice labels by 160 pixels.
-The remaining nonzero agreement is the recorded system-font/layout difference.
+Those numbers record the then-current logical-AWT-font review. The reference
+environment is now content-pinned; its ratchet was migrated only after a fresh
+two-pass 18-frame capture and visual review of every diff. The current remaining
+nonzero agreement is the recorded physical-DejaVu-vs-port-font/layout difference.
 
 ## Finding (2026-08-27)
 

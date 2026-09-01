@@ -57,6 +57,8 @@ house rule from commit 1:
 
 | Sprite `/i` seek oracle | `cargo test -p gothic-game-xlat --test sprite_oracle` | perturb `gothic-formats::pack::ImagePack` → red (independent side) |
 | `.mdl` model oracle | `cargo test -p gothic-game-xlat --test model_oracle` | perturb `gothic-formats::mdl` `part_count` → red (independent side) |
+| Retail NPC model-binding corpus | `cargo test -p gothic-game-xlat --test level_build every_retail_npc_descriptor_binds_its_own_in_world_model_slot` | each of 193 placement outputs must equal its independently derived descriptor slot; fixed 193-placement / 48-identity / 6-slot denominators reject a missing or collapse-to-one corpus |
+| Finite reported-behavior inventory | `just oracle-coverage` | `just oracle-coverage-canfail` removes a route shot and a substitute regression; both must go red |
 | Canonical named-Java typecheck | `just java-typecheck` | javac fails on any ill-formed canonical source (compiler as gate) |
 | Named/obfuscated Java AST identity | `just named-java-ast-check` | `just named-java-ast-canfail` injects an operator change and a wrong call target into live AST evidence, then removes one exact-body claim; all three go red. Two-sided set ratchet is 122/515 exact; `just named-java-ast-require-all` remains intentionally red over the 393-body burn-down. |
 | AST-crosswalk method audit | `just port-method-audit-check` | `just port-method-audit-canfail` — five manifest perturbations red on the live validator, plus one-operator Rust and canonical-Java source drifts breaking their locked digests; findings log: `docs/CROSSWALK_FINDINGS.md` |

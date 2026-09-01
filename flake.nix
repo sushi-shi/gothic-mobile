@@ -105,6 +105,12 @@
               cfr
               jadx
               jdk17_headless
+              # Exact external rendering inputs for the FreeJ2ME frame oracle.
+              # Keep these in the shell closure; the capture still verifies their
+              # file hashes before it accepts a reference frame.
+              jdk21
+              dejavu_fonts
+              fontconfig
 
               # In-process audio output (cpal -> libasound via pkg-config).
               alsa-lib
@@ -149,6 +155,8 @@
 
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath libraries;
             JAVA_HOME = "${pkgs.jdk17_headless}";
+            GOTHIC_JAVAME_JAVA_HOME = "${pkgs.jdk21}";
+            GOTHIC_JAVAME_FONT = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans.ttf";
             PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
             FIREFOX_EXECUTABLE_PATH = "${pkgs.firefox}/bin/firefox";
             GECKODRIVER_EXECUTABLE_PATH = "${pkgs.geckodriver}/bin/geckodriver";

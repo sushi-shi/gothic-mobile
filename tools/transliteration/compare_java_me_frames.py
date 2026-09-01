@@ -51,6 +51,7 @@ DEFAULT_JAR = REPO_ROOT / "_originals" / "Gothic-3-The-Beginning_J2ME_EN_v10.jar
 ROUTE_DIR = REPO_ROOT / "tools/transliteration/java-me/routes"
 PATCH_DIR = REPO_ROOT / "tools/transliteration/java-me"
 RATCHET = REPO_ROOT / "tools/transliteration/java-me/agreement.toml"
+REFERENCE_ENV = REPO_ROOT / "tools/transliteration/java-me/reference-environment.tsv"
 
 
 # ---------------------------------------------------------------------------
@@ -340,8 +341,31 @@ def check_capture_provenance(roots: dict, jar: pathlib.Path, routes: set, expect
                 )
 
     emulator = manifests.get("emulator", {})
-    if single(emulator, "emulator_commit") is None:
-        failures.append("emulator: manifest records no emulator_commit")
+    if not REFERENCE_ENV.is_file():
+        failures.append(f"emulator: pinned reference environment is missing: {REFERENCE_ENV}")
+        expected_environment = {}
+    else:
+        expected_environment = read_manifest(REFERENCE_ENV)
+    for key in (
+        "platform",
+        "emulator_repo",
+        "emulator_commit",
+        "jvm",
+        "java_sha256",
+        "java_home_nar_sha256",
+        "reference_font_family",
+        "reference_font_sha256",
+    ):
+        expected = single(expected_environment, key)
+        recorded = single(emulator, key)
+        if expected is None:
+            failures.append(f"emulator: reference environment records no {key}")
+        elif recorded is None:
+            failures.append(f"emulator: capture manifest records no {key}")
+        elif recorded != expected:
+            failures.append(
+                f"emulator: capture {key} is {recorded!r}, pinned value is {expected!r}"
+            )
     recorded_patches = {
         pathlib.PurePosixPath(name).name: digest
         for name, digest in emulator.get("emulator_patch", [])
@@ -585,21 +609,26 @@ def self_test() -> int:
     end_to_end = _self_test_end_to_end()
     check("end-to-end-green-baseline", end_to_end[0] == 0)
     check("end-to-end-red-on-perturbation", end_to_end[1] != 0)
+    check("end-to-end-red-on-reference-environment-drift", end_to_end[2] != 0)
 
     if failures:
         print("SELF-TEST FAILED -- the gate does not have the teeth it claims:")
         for name in failures:
             print(f"  vacuous: {name}")
         return 1
-    print("self-test OK: the comparison and ratchet fail on a divergence and pass on a match")
+    print(
+        "self-test OK: comparison, ratchet, and environment provenance "
+        "fail for their intended divergences and pass on a match"
+    )
     return 0
 
 
-def _self_test_end_to_end() -> tuple[int, int]:
+def _self_test_end_to_end() -> tuple[int, int, int]:
     """Build a synthetic two-pass capture pair with matching manifests and a
     ratchet, run the real comparator once unperturbed (expect green) and once with
-    one port frame perturbed beyond its recorded count (expect red). Returns the
-    two exit codes."""
+    one port frame perturbed beyond its recorded count (expect red), and once
+    with capture-environment provenance drift (expect red). Returns all three
+    exit codes."""
     import subprocess
     import tempfile
 
@@ -613,6 +642,20 @@ def _self_test_end_to_end() -> tuple[int, int]:
         jar = base / "fake.jar"
         jar.write_bytes(b"synthetic")
         jar_sha = sha256_of(jar)
+        environment = base / "reference-environment.tsv"
+        environment_rows = {
+            "platform": "synthetic-platform",
+            "emulator_repo": "synthetic-repo",
+            "emulator_commit": "synthetic",
+            "jvm": "synthetic-jvm",
+            "java_sha256": "synthetic-java",
+            "java_home_nar_sha256": "synthetic-java-home",
+            "reference_font_family": "synthetic-font",
+            "reference_font_sha256": "synthetic-font-sha",
+        }
+        environment.write_text(
+            "".join(f"{key}\t{value}\n" for key, value in environment_rows.items())
+        )
         # The real patch set on disk, so the emulator-patch provenance check agrees.
         patch_rows = "".join(
             f"emulator_patch\ttools/transliteration/java-me/{p.name}\t{sha256_of(p)}\n"
@@ -636,15 +679,15 @@ def _self_test_end_to_end() -> tuple[int, int]:
                 f"route_sha256\tz\t{route_sha}",
             ]
             if tag == "emulator":
-                manifest.append("emulator_commit\tsynthetic")
+                manifest.extend(f"{key}\t{value}" for key, value in environment_rows.items())
                 manifest.append(patch_rows.rstrip("\n"))
             (root / "manifest.tsv").write_text("\n".join(m for m in manifest if m) + "\n")
 
         ratchet = base / "agreement.toml"
         ratchet.write_text('[shots."z/only"]\nlayer = "2d"\nverdict = "compared"\ndiffering_pixels = 0\n')
 
-        def run() -> int:
-            return subprocess.run(
+        def run() -> tuple[int, str]:
+            completed = subprocess.run(
                 [
                     sys.executable, str(tool),
                     "--emulator", str(emu), "--port", str(port),
@@ -652,19 +695,41 @@ def _self_test_end_to_end() -> tuple[int, int]:
                     "--routes", "z",
                 ],
                 env={**_env(), "GOTHIC_JAVAME_ROUTE_DIR": str(route_dir),
-                     "GOTHIC_JAVAME_RATCHET": str(ratchet)},
+                     "GOTHIC_JAVAME_RATCHET": str(ratchet),
+                     "GOTHIC_JAVAME_ENV_SPEC": str(environment)},
                 capture_output=True,
-            ).returncode
+                text=True,
+            )
+            return completed.returncode, completed.stdout + completed.stderr
 
-        green = run()
+        green, _ = run()
         # Perturb the port frame in BOTH passes (so it stays stable, not "unstable")
         # beyond its recorded 0 -- a real regression the gate must catch.
         for p in (1, 2):
             noisy = clean.copy()
             noisy[0] = 0xFFFFFF
             write_png(port / f"pass-{p}" / "z" / "only.png", 4, 4, noisy)
-        red = run()
-        return green, red
+        red_code, red_output = run()
+        # A crash is not proof that the ratchet rejected the changed pixel. Only
+        # return red when the real assembled gate names its intended diagnosis.
+        red = red_code if "a regression" in red_output else 0
+        for p in (1, 2):
+            write_png(port / f"pass-{p}" / "z" / "only.png", 4, 4, clean)
+        emulator_manifest = emu / "manifest.tsv"
+        emulator_manifest.write_text(
+            emulator_manifest.read_text().replace(
+                "reference_font_sha256\tsynthetic-font-sha",
+                "reference_font_sha256\tinjected-drift",
+            )
+        )
+        provenance_code, provenance_output = run()
+        provenance_red = (
+            provenance_code
+            if "capture reference_font_sha256" in provenance_output
+            and "pinned value" in provenance_output
+            else 0
+        )
+        return green, red, provenance_red
 
 
 def _env() -> dict:
@@ -683,11 +748,13 @@ def main() -> int:
     # the repository's real ones.
     import os
 
-    global ROUTE_DIR, RATCHET
+    global ROUTE_DIR, RATCHET, REFERENCE_ENV
     if os.environ.get("GOTHIC_JAVAME_ROUTE_DIR"):
         ROUTE_DIR = pathlib.Path(os.environ["GOTHIC_JAVAME_ROUTE_DIR"])
     if os.environ.get("GOTHIC_JAVAME_RATCHET"):
         RATCHET = pathlib.Path(os.environ["GOTHIC_JAVAME_RATCHET"])
+    if os.environ.get("GOTHIC_JAVAME_ENV_SPEC"):
+        REFERENCE_ENV = pathlib.Path(os.environ["GOTHIC_JAVAME_ENV_SPEC"])
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--self-test", action="store_true", help="R3 can-fail: prove the gate has teeth")
@@ -845,7 +912,10 @@ def main() -> int:
         if metrics["differing_pixels"]:
             path = out_root / shot.route / f"{shot.label}.diff.png"
             write_diff(path, emulator_image, port_image)
-            result.diff_image = str(path.relative_to(REPO_ROOT))
+            try:
+                result.diff_image = str(path.relative_to(REPO_ROOT))
+            except ValueError:
+                result.diff_image = str(path.resolve())
         results.append(result)
 
     # ------------------------------------------------------------ ratchet

@@ -39,7 +39,9 @@ use gothic_game_xlat::game::{EntityRef, EntitySource};
 use gothic_game_xlat::input::{key_pressed, process_input_actions, process_key_edges};
 use gothic_game_xlat::jio::ByteSource;
 use gothic_game_xlat::level_load_task::{configure_map_load, run};
-use gothic_game_xlat::model::{advance_model_anim, render_model, set_anim_entity};
+use gothic_game_xlat::model::{
+    advance_model_anim, init_model_entity, render_model, set_anim_entity,
+};
 use gothic_game_xlat::npc::{init_entities_after_load, update_npcs};
 use gothic_game_xlat::shell_paint::load_palette;
 use gothic_game_xlat::shell_sound::init_audio;
@@ -1590,6 +1592,103 @@ fn build_real_world_with_models(jar: &Path, k: u16) -> Game {
         "the world must build + the load complete"
     );
     g
+}
+
+/// Corpus-wide NPC identity/model oracle. Every placed creature in all 144 retail
+/// maps is resolved through the same entity-row -> descriptor-row chain used by
+/// world rendering, then passed through the real `init_model_entity` binder.  The
+/// independently computed bytecode formula `(1 + (short)def[1]) - 134` must equal
+/// the slot written to that creature, and the corpus must exercise more than one
+/// identity and model slot. A regression that reuses one descriptor (the model-side
+/// analogue of the repeated dialogue avatar/name bug) therefore fails even before
+/// a late-game map becomes reachable by the screenshot routes.
+#[test]
+fn every_retail_npc_descriptor_binds_its_own_in_world_model_slot() {
+    require_unzip();
+    let jar = en_jar();
+    let d_i8 = to_i8(&read_member(&jar, "d"));
+
+    let mut g = Game::default();
+    class_init_all(&mut g);
+    g.canvas.player_state = vec![0i32; 55];
+    g.shell
+        .resources
+        .insert("/a".into(), to_i8(&read_member(&jar, "a")));
+    for file_id in 100..=107 {
+        g.shell.resources.insert(
+            format!("/{file_id}.mdl"),
+            to_i8(&read_member(&jar, &format!("{file_id}.mdl"))),
+        );
+    }
+    assert!(!load_master_data(&mut g), "load retail /a master data");
+
+    let mut identities = std::collections::BTreeSet::new();
+    let mut slots = std::collections::BTreeSet::new();
+    let mut bound = 0usize;
+
+    for map in 0..144i32 {
+        g.canvas.player_state[11] = map;
+        let mut input = ByteSource::new(d_i8.clone());
+        read_pack_header(&mut g, &mut input).expect("read retail d header");
+        let Some(grid) = read_map_section(&mut g, map, &mut input)
+            .unwrap_or_else(|error| panic!("map {map}: decode placement body: {error}"))
+        else {
+            panic!("retail map directory lost map {map}");
+        };
+        g.world.tile_map = grid;
+        alloc_entity_spatial_grid(&mut g);
+        build_entity_table(&mut g);
+
+        for row in 0..g.canvas.npc_entities.len() {
+            if g.canvas.npc_entities[row][3] & 4 == 0 {
+                continue;
+            }
+            // `entity_descriptor` resolves an NPC row through col 11. Keep that
+            // owner/index operation explicit here so the corpus oracle remains an
+            // external integration test rather than widening the crate-private API.
+            let descriptor_index = g.canvas.npc_entities[row][11];
+            assert!(
+                descriptor_index >= 0 && (descriptor_index as usize) < g.canvas.npc_defs.len(),
+                "map {map} creature {row}: invalid descriptor index {descriptor_index}"
+            );
+            let descriptor = g.canvas.npc_defs[descriptor_index as usize].clone();
+            let descriptor_model = (descriptor[1] & 0xFFFF) as i16 as i32;
+            let expected_slot = (1 + descriptor_model) - 134;
+            assert!(
+                (0..8).contains(&expected_slot),
+                "map {map} creature {row}: descriptor {} selects invalid model slot {expected_slot}",
+                descriptor[0]
+            );
+
+            let entity = EntityRef {
+                src: EntitySource::Npc,
+                row,
+            };
+            init_model_entity(&mut g, entity, &descriptor);
+            let actual_slot =
+                ((g.canvas.npc_entities[row][7] & (0xFFFF_0000u32 as i32)) >> 16) as i16 as i32;
+            assert_eq!(
+                actual_slot, expected_slot,
+                "map {map} creature {row}: descriptor {} was rebound to another NPC model",
+                descriptor[0]
+            );
+            identities.insert(descriptor[0]);
+            slots.insert(actual_slot);
+            bound += 1;
+        }
+    }
+
+    assert_eq!(bound, 193, "retail model-NPC placement denominator changed");
+    assert_eq!(
+        identities.len(),
+        48,
+        "retail descriptor-identity denominator changed or collapsed"
+    );
+    assert_eq!(
+        slots.len(),
+        6,
+        "retail model-slot denominator changed or collapsed; a shared-avatar regression may be invisible"
+    );
 }
 
 /// THE INCREMENT-22 HEADLINE — a composed character animates its WALK CYCLE straight off

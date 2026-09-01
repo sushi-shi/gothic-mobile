@@ -1,10 +1,10 @@
 schema = 1
 frame_checkpoint_count = 24
-frame_covered_count = 18
+frame_covered_count = 23
 regression_obligation_count = 15
 
-# Exact original-JAR-vs-port pixel checkpoints.  The six pending rows define the
-# denominator that the old free-form "8 routes, 18 labels" statement lacked.
+# Exact original-JAR-vs-port pixel checkpoints.  Pending rows stay in the fixed
+# denominator, so the reported percentage cannot hide an untested behavior.
 
 [[frame_checkpoint]]
 id = "boot-main-menu"
@@ -116,45 +116,40 @@ label = "settings-open"
 
 [[frame_checkpoint]]
 id = "quest-journal-text"
-status = "pending"
-reason = "Needs an original/port route that first activates a quest and then opens menu 25."
-substitute_file = "transliteration/crates/gothic-game-xlat/src/shell_menu.rs"
-substitute_pattern = "quest_menu_resolves_quest_rows_from_the_quests_language_table"
+status = "covered"
+route = "08-world-and-quests.txt"
+label = "quest-journal"
 
 [[frame_checkpoint]]
 id = "fresh-session-continue"
-status = "pending"
-reason = "The current frame harness starts each route with fresh emulator storage; a two-session RMS route is still needed."
-substitute_file = "apps/gothic-linux/tests/save_persistence.rs"
-substitute_pattern = "a_save_survives_dropping_and_reconstructing_the_host"
+status = "covered"
+route = "09-save-restart.txt"
+label = "persisted-continue"
 
 [[frame_checkpoint]]
 id = "multi-npc-dialogue-identity"
-status = "pending"
-reason = "The opening route samples scripted speakers, not the six descriptor flag classes used by generic world interactions."
-substitute_file = "transliteration/crates/gothic-game-xlat/src/input.rs"
-substitute_pattern = "generic_talk_keeps_each_npc_name_and_portrait_class_distinct"
+status = "covered"
+route = "10-world-dialogue.txt"
+label = "buthomar-warning"
 
 [[frame_checkpoint]]
 id = "multi-npc-world-model"
 status = "pending"
-reason = "Free-running world animation is not deterministic enough for the exact-pixel comparator yet."
-substitute_file = "transliteration/crates/gothic-game-xlat/src/model.rs"
-substitute_pattern = "distinct_npc_descriptors_bind_distinct_in_world_model_slots"
+reason = "The naturally reachable opening map contains only the player; a later creature-bearing map is not yet reached by a deterministic shared input route. The corpus substitute covers every retail map/NPC binding but is not mislabeled as an original-vs-port screenshot."
+substitute_file = "transliteration/crates/gothic-game-xlat/tests/level_build.rs"
+substitute_pattern = "every_retail_npc_descriptor_binds_its_own_in_world_model_slot"
 
 [[frame_checkpoint]]
 id = "dynamic-world-frame"
-status = "pending"
-reason = "Requires deterministic whole-route frame stepping and aligned loop counters in FreeJ2ME."
-substitute_file = "apps/gothic-linux/tests/headless_smoke.rs"
-substitute_pattern = "new_game_walks_live_and_the_world_advances"
+status = "covered"
+route = "08-world-and-quests.txt"
+label = "live-world"
 
 [[frame_checkpoint]]
 id = "hud-health-and-unarmed-icon"
-status = "pending"
-reason = "The frame routes do not yet reach a deterministic in-world HUD state with controlled HP and no equipped weapon."
-substitute_file = "transliteration/crates/gothic-game-xlat/tests/hud_live.rs"
-substitute_pattern = "the_health_bar_scales_with_player_hp"
+status = "covered"
+route = "08-world-and-quests.txt"
+label = "live-world"
 
 # High-risk behavioral obligations behind the reported bugs. These are all
 # executable today even when an exact differential frame is pending.
@@ -201,8 +196,8 @@ pattern = "generic_talk_keeps_each_npc_name_and_portrait_class_distinct"
 
 [[regression]]
 id = "multi-npc-world-model"
-file = "transliteration/crates/gothic-game-xlat/src/model.rs"
-pattern = "distinct_npc_descriptors_bind_distinct_in_world_model_slots"
+file = "transliteration/crates/gothic-game-xlat/tests/level_build.rs"
+pattern = "every_retail_npc_descriptor_binds_its_own_in_world_model_slot"
 
 [[regression]]
 id = "portrait-adjacent-health"

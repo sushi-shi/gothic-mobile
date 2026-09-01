@@ -10,13 +10,14 @@
 # capture drives a VirtualClock advanced by each command's millisecond budget, and
 # the emulator crosses it on wall time (each `tap FIRE` settles 3 s of real clock).
 # So each FIRE advances exactly one line on both -- the line SELECTION is
-# deterministic; only the substituted LCDUI font (and the G-37 speaker portrait)
-# differ, tracked by the ratchet.
+# deterministic; the residual independent LCDUI font rendering is tracked by the
+# ratchet.
 #
 # These are static text pages (no per-frame animation), so -- like stalker's
 # narrative route -- they compare pixel-for-pixel under wall-clock pacing without
-# frame-stepping. The Xardas lines carry the small speaker PORTRAIT bottom-left,
-# so `narrative-xardas` is where the open G-37 (portrait-sprite divergence) shows.
+# frame-stepping. The Xardas lines carry the small speaker PORTRAIT bottom-left;
+# this is where the route caught and now guards resolved G-37, the missing
+# metadata-alias fallback in the portrait sprite loader.
 #
 # Cost: about 40 s of emulator wall clock.
 
@@ -38,7 +39,7 @@ tap FIRE 60 3000 frames=2 settle_frames=16
 shot narrative-buthomar layer=2d
 
 # Four more lines reach a Xardas reply, which paints with the speaker PORTRAIT
-# bottom-left (the open G-37 divergence surfaces here).
+# bottom-left (the resolved G-37 path).
 tap FIRE 60 3000 frames=2 settle_frames=16
 tap FIRE 60 3000 frames=2 settle_frames=16
 tap FIRE 60 3000 frames=2 settle_frames=16

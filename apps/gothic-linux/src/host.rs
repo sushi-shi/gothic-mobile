@@ -14,24 +14,23 @@
 //! scripts, the creature AI, the player move, and the camera/projectile/particle/
 //! spell drivers), flushes a deferred sound, and paints the composed canvas frame
 //! (`c.paint` → [`world_paint::paint`], the world under any HUD/menu overlay). The
-//! host adds only the loop-wrapper concerns the transliteration leaves to it: the
-//! per-tick `frame_counter` advance (`c.y`, the animation clock) and the R9 serial
-//! key delivery.
+//! host adds only the loop-wrapper concerns the transliteration leaves to it: R9
+//! serial key delivery and native wall-clock pacing. The translated loop owns
+//! retail's post-paint `frame_counter` advance (`c.y`) itself.
 //!
 //! - [`Scene::Menu`] boots to the real main menu (state 5) and lets the loop drive
 //!   it: the arrows move the highlight bar, and every frame paints through the same
-//!   `c.paint`. Activating a *non-New-Game* item (settings, a save slot, pause)
-//!   still reaches an unported subsystem and will hit a recorded boundary — a limit
-//!   of the current port, not of the host.
+//!   `c.paint`. Settings, help, saved-game selection, and quit all remain on that
+//!   same translated input/menu path.
 //! - [`Scene::Ingame`] boots to the menu and then drives the **real New Game** path
 //!   through the input controller (FIRE on the default Play row → `menu_action`
 //!   31 → 1), pumps the level-load over the real `d` pack, and enters the playable
 //!   start map (13). From there every [`GameHost::tick`] runs `main_loop_tick`, so a
 //!   held movement key WALKS the player and the world advances and repaints live.
 //!
-//! Boundaries the common path avoids (documented in `docs/NATIVE_HOST.md`): the
-//! pause / inventory / dialogue / save screens, and the trigger-script interpreter —
-//! each reaches a deep-`c` increment. The host keeps to the walk/fight path.
+//! The headless smoke keeps to a small walk/fight path, but the common host no
+//! longer has separate pause, inventory, dialogue, save, or trigger-script
+//! boundaries; those are translated engine paths exercised by their focused tests.
 
 use gothic_jvm::{Clock, WallClock};
 

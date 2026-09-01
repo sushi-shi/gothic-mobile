@@ -1,0 +1,59 @@
+# Route: deterministic live world + quest journal.
+#
+# This route enables frame stepping BEFORE the real MIDlet's first paint, so the
+# original executes a fixed number of boot, narrative, and world updates on every
+# pass. After entering map 13 it phase-locks the combined torch/player-idle cycle
+# over the visible framebuffer through the game-agnostic `sync-cycle` command.
+# The subsequent `shot` is still a whole-frame exact comparison: no pixels are
+# masked, cropped, or substituted.
+#
+# The live-world checkpoint exercises the composed player model plus the actual
+# bottom HUD. A fresh New Game is unarmed and at full HP, so the left portrait's
+# full red health bar and the right fist quickslot icon are controlled outcomes.
+# With the combined cycle aligned, this complete live-world frame is byte-identical.
+#
+# The opening map-entry script activates quest 0. SOFT1 opens the four-tab character
+# overlay; RIGHT twice selects Quests and FIRE opens menu 25, whose first row must
+# resolve through the real QUESTS language table as "Buthomar's Spirit".
+
+fps 10
+
+# Deterministic original boot: reach the sound prompt, answer Yes, reach the menu.
+# The native host already starts at that menu and skips only the prompt dismissal.
+wait 8000 frames=3 java_frames=20
+tap SOFT1 60 1000 frames=1 settle_frames=3 java_frames=1 java_settle_frames=8 port=skip
+wait 6000 frames=3 java_frames=20
+
+# Start New Game; advance the 15 opening lines and enter the tutorial choice list.
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+
+# Select option 1 (skip the tutorial) and enter the walkable world.
+tap DOWN 60 800 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap FIRE 60 1200 frames=2 settle_frames=10 java_frames=2 java_settle_frames=10
+wait 2000 frames=10 java_frames=10
+
+# Normalize the combined torch + player-idle cycle, then compare the complete frame.
+sync-cycle 0 0 240 320 128 step_ms=110
+shot live-world layer=2d
+
+# Open the character tabs, move Inventory -> Stats -> Quests, and open menu 25.
+tap SOFT1 60 800 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap RIGHT 60 600 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap RIGHT 60 600 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap FIRE 60 800 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+shot quest-journal layer=2d

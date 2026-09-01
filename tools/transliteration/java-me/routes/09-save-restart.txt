@@ -1,0 +1,55 @@
+# Route: save in one process, relaunch, and expose the persisted slot through Play.
+#
+# `restart` is a shared harness boundary, not a game shortcut. The reference wrapper
+# destroys the first FreeJ2ME JVM and launches a second in the same per-pass RMS work
+# directory. The port drops its first GameHost (flushing its generated private RMS)
+# and constructs a new persistent GameHost from that directory. Every pass starts
+# from a clean directory, so the two passes remain independent.
+
+# ---------------- session 1: create manual save slot 2 through the real UI
+fps 10
+wait 8000 frames=3 java_frames=20
+tap SOFT1 60 1000 frames=1 settle_frames=3 java_frames=1 java_settle_frames=8 port=skip
+wait 6000 frames=3 java_frames=20
+
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap FIRE 60 1200 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap DOWN 60 800 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap FIRE 60 1200 frames=2 settle_frames=10 java_frames=2 java_settle_frames=10
+wait 2000 frames=10 java_frames=10
+
+# SOFT2 -> in-game system menu; DOWN twice -> Save game; FIRE opens the
+# confirmation page; SOFT1 commits retail slot 2.
+tap SOFT2 60 800 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap DOWN 60 800 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap DOWN 60 800 frames=2 settle_frames=6 java_frames=2 java_settle_frames=6
+tap FIRE 60 1000 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+tap SOFT1 60 1000 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+
+restart
+
+# ---------------- session 2: boot a fresh runtime over the persisted RMS
+fps 10
+wait 8000 frames=3 java_frames=20
+tap SOFT1 60 1000 frames=1 settle_frames=3 java_frames=1 java_settle_frames=8 port=skip
+wait 6000 frames=3 java_frames=20
+
+# Play now sees slot 2 and opens the Continue/New Game selection instead of
+# starting a fresh campaign. The timestamp text itself may differ by clock/font;
+# it is stable within each pinned side and held by the pixel ratchet.
+tap FIRE 60 1000 frames=2 settle_frames=8 java_frames=2 java_settle_frames=8
+shot persisted-continue layer=2d

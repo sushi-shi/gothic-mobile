@@ -2262,8 +2262,9 @@ field ghost remains in the current canonical/Rust state. Earlier ghosts
 `training_speaker_an` and `interact_substate` are covered by the same exhaustive rule.
 
 The dialogue regression now drives all six retail NPC flag/name cases through the real
-world TALK arm. A separate model regression follows two NPC descriptors through the
-same `row[11]` chain and proves they bind distinct in-world model slots.
+world TALK arm. The model regression additionally walks all 144 retail maps: all 193
+model-bearing placements, 48 descriptor identities, and 6 model slots must pass through
+the `row[11]` owner chain and bind the bytecode-selected in-world slot without collapse.
 
 ## G-215 — device callbacks discarded resampler tail and raised pitch — RESOLVED (2026-08-31)
 

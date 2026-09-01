@@ -1,0 +1,11 @@
+# Exact external runtime inputs for reproducible FreeJ2ME reference pixels.
+# The capture script resolves these by content, not by mutable PATH/store name.
+# flake.nix retains and exports the matching JDK/font in the default dev shell.
+platform	x86_64-linux
+emulator_repo	https://github.com/TASEmulators/freej2me-plus.git
+emulator_commit	373c3636042a5ae80c745647e08d3633d08a95eb
+jvm	openjdk version "21.0.12" 2026-07-21
+java_sha256	4f095d25fac2c8c56a6482b43799f9b2ad62ebe627bfbaf28c4d04aefdac6a79
+java_home_nar_sha256	sha256-UJ2vF4YDkgaKt737NnN9nDhjbl4OtBcW6PSPeKgsgHI=
+reference_font_family	DejaVu Sans
+reference_font_sha256	58568c88a01b80dfc056daca3eeafd434a0380df1a48dda53f0de0d716109bbd

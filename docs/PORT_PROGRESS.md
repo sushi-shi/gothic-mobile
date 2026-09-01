@@ -4471,4 +4471,7 @@ An inverse classfile-identity gate now proves those 428 mappings are unique and 
 four explicit call-local erasures account for all **432/432** original fields. Full
 closure remains **515/515** bodies, **240,425/240,425** semantic nodes, and **663/663**
 reverse production functions. The behavioral oracle inventory reports **15/15**
-high-risk regressions and **18/24** exact differential-frame checkpoints.
+high-risk regressions and **23/24** exact differential-frame checkpoints. Its one
+remaining pixel checkpoint is a naturally reached multi-NPC world frame; the executable
+corpus substitute verifies all 193 model-bearing placements across all 144 retail maps
+(48 identities, 6 model slots).

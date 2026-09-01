@@ -89,13 +89,23 @@ The host still jumps over the device loading screen, so one named native adapter
 `set_menu_state(0)` reads decoded dimensions. The contract test counts both sets and
 requires equality; the exact frame oracle protects the resulting layout.
 
-The same bypass class was checked at the other host seams. Class initialization runs
-through `class_init_all`; map loading is pumped through the translated level-load task;
-each frame enters only `main_loop_tick`; input enters only the serial device queue; and
-the host restores RMS before boot reads settings/timestamps. The remaining host-owned
-adaptations are resource materialization, the explicit direct-to-menu readiness pass,
-window/audio presentation, clock injection, and atomic disk mirroring—not alternate
-game-flow implementations.
+The same bypass class is tracked at every native/game seam rather than treated as a
+one-off quest fix:
+
+| Seam | Required translated entry/order | Executable evidence |
+| --- | --- | --- |
+| static initialization | `class_init_all` before game construction | field-identity + method-audit gates; boot integration |
+| persisted state | restore the whole RMS namespace before boot peeks settings/slots | `tests/save_persistence.rs` fresh-host UI/load controls |
+| engine boot | one `boot_engine(game, 1)` call | `tests/boot_contract.rs` observation matrix above |
+| map transition | menu/script arms configure and the loop pumps the translated level-load task | `headless_smoke`, `game_loop_live`, and `level_build` |
+| device input | Nokia events enter only the serial queue | headless menu/world tests and every shared frame route |
+| frame lifecycle | one `main_loop_tick` entry owns sim, sound flush, paint, and counter order | native smoke plus live gameplay/render gates |
+| direct state-5 jump | only `preload_present_sprite_frames`, before menu construction | present/resident count equality in `boot_contract` |
+
+The remaining host-owned adaptations are resource materialization, that explicit
+direct-to-menu readiness pass, window/audio presentation, clock injection, and atomic
+disk mirroring—not alternate game-flow implementations. This table is the verifiable
+inventory to extend whenever another host seam is added.
 
 ### Saving and reloading between sessions
 

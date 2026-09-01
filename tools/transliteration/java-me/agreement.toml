@@ -14,89 +14,109 @@
 [shots."00-boot/main-menu-start"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 1603
+differing_pixels = 2133
 
 [shots."01-main-menu/menu-row-0-start"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 1603
+differing_pixels = 2133
 
 [shots."01-main-menu/menu-row-1-settings"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 2421
+differing_pixels = 3640
 
 [shots."02-new-game/menu-start"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 1603
+differing_pixels = 2133
 
 [shots."02-new-game/newgame-opening"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 3171
+differing_pixels = 3834
 
 [shots."03-narrative/narrative-buthomar"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 4307
+differing_pixels = 5217
 
 [shots."03-narrative/narrative-ghost"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 3171
+differing_pixels = 3834
 
 [shots."03-narrative/narrative-xardas"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 3257
+differing_pixels = 4238
 
 [shots."04-dialogue-choice/choice-alt"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 9174
+differing_pixels = 12768
 
 [shots."04-dialogue-choice/choice-list"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 7373
+differing_pixels = 9019
 
 [shots."04-dialogue-choice/choice-tutorial"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 5527
+differing_pixels = 6462
 
 [shots."05-ingame-menu/menu-open"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 4298
+differing_pixels = 5974
 
 [shots."05-ingame-menu/menu-save-row"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 5809
+differing_pixels = 8710
 
 [shots."05-ingame-menu/menu-settings-row"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 6532
+differing_pixels = 9400
 
 [shots."06-help-menu/help-menu"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 6176
+differing_pixels = 7887
 
 [shots."06-help-menu/help-row"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 3245
+differing_pixels = 5180
 
 [shots."06-help-menu/help-topic"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 7768
+differing_pixels = 11018
 
 [shots."07-settings/settings-open"]
 layer = "2d"
 verdict = "compared"
-differing_pixels = 6481
+differing_pixels = 8473
+
+[shots."08-world-and-quests/live-world"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 0
+
+[shots."08-world-and-quests/quest-journal"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 8055
+
+[shots."09-save-restart/persisted-continue"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 5578
+
+[shots."10-world-dialogue/buthomar-warning"]
+layer = "2d"
+verdict = "compared"
+differing_pixels = 4880

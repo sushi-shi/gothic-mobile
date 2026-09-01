@@ -24,6 +24,9 @@
 //!                                        press KEY, hold F frames, release, settle S
 //!   hold <KEY> <ms> frames=<F>           press and hold across F frames
 //!   release <KEY> <ms> frames=<F>        release and advance F frames
+//!   sync-cycle <x> <y> <w> <h> <max> step_ms=<N>
+//!                                        phase-lock a cyclic framebuffer region
+//!   restart                              drop/rebuild the host with this route's RMS
 //!   shot <label> [layer=..] [same-as=..] [port=unreachable reason=..]
 //!                                        write <route>/<label>.png
 //!   fps <n> / seed <n> / expect ... / echo ...   emulator-only; no-ops here
@@ -140,6 +143,100 @@ fn tick_with(host: &mut GameHost, event: Option<InputEvent>) {
     }
 }
 
+/// FNV-1a over one ARGB framebuffer rectangle. `sync-cycle` uses the pixels as
+/// an observable animation clock: once a region repeats, both capture passes can
+/// stop on the same lexicographically chosen phase without reaching into game
+/// internals or masking that region from the later whole-frame comparison.
+fn region_fingerprint(
+    pixels: &[u32],
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+) -> Result<u64, String> {
+    let canvas_w = W as usize;
+    let canvas_h = H as usize;
+    if width == 0
+        || height == 0
+        || x.checked_add(width).is_none_or(|right| right > canvas_w)
+        || y.checked_add(height).is_none_or(|bottom| bottom > canvas_h)
+    {
+        return Err(format!(
+            "sync-cycle region {x},{y} {width}x{height} is outside {canvas_w}x{canvas_h}"
+        ));
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for row in y..y + height {
+        for &pixel in &pixels[row * canvas_w + x..row * canvas_w + x + width] {
+            for shift in [24, 16, 8, 0] {
+                hash ^= ((pixel >> shift) & 0xFF) as u64;
+                hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+            }
+        }
+    }
+    Ok(hash)
+}
+
+fn sync_cycle(host: &mut GameHost, command: &Command) -> Result<(), String> {
+    if command.positional.len() < 5 {
+        return Err("sync-cycle needs x y width height max_frames".into());
+    }
+    let parse = |index: usize, name: &str| -> Result<usize, String> {
+        command.positional[index].parse().map_err(|_| {
+            format!(
+                "sync-cycle has invalid {name}: {}",
+                command.positional[index]
+            )
+        })
+    };
+    let (x, y, width, height) = (
+        parse(0, "x")?,
+        parse(1, "y")?,
+        parse(2, "width")?,
+        parse(3, "height")?,
+    );
+    let max_frames = parse(4, "max_frames")?;
+    let step_ms = command
+        .named
+        .get("step_ms")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(110);
+    let mut seen = HashMap::<u64, usize>::new();
+    let mut sequence = Vec::<u64>::new();
+    for _ in 0..=max_frames {
+        let fingerprint = region_fingerprint(host.frame().pixels(), x, y, width, height)?;
+        // Sprite animation commonly holds one cel for several game frames. A
+        // consecutive duplicate is a hold, not evidence that the cycle closed.
+        if sequence.last() == Some(&fingerprint) {
+            step(host, 1, step_ms, None);
+            continue;
+        }
+        if let Some(&cycle_start) = seen.get(&fingerprint) {
+            let cycle = &sequence[cycle_start..];
+            let target = *cycle
+                .iter()
+                .min()
+                .ok_or("sync-cycle found an empty cycle")?;
+            if fingerprint == target {
+                return Ok(());
+            }
+            for _ in 0..max_frames {
+                step(host, 1, step_ms, None);
+                if region_fingerprint(host.frame().pixels(), x, y, width, height)? == target {
+                    return Ok(());
+                }
+            }
+            return Err("sync-cycle could not return to its selected phase".into());
+        }
+        seen.insert(fingerprint, sequence.len());
+        sequence.push(fingerprint);
+        step(host, 1, step_ms, None);
+    }
+    Err(format!(
+        "sync-cycle region did not repeat within {max_frames} frames"
+    ))
+}
+
 /// Map a route key name to the raw Nokia code the game's `keyPressed(int)` sees.
 /// These are the exact codes `gothic-me::canvas` and the emulator driver use.
 fn key_code(name: &str) -> Result<i32, String> {
@@ -187,14 +284,43 @@ pub fn run_route(
     let text = fs::read_to_string(route_file)
         .map_err(|e| format!("read {}: {e}", route_file.display()))?;
 
+    // A restart route gets a private, generated RMS directory inside its capture
+    // output. The capture shell deletes the whole selected-route output before each
+    // pass, so passes remain independent while sessions within one pass share data.
+    let has_restart = text.lines().any(|raw| {
+        let line = raw.trim();
+        !line.is_empty() && !line.starts_with('#') && Command::parse(line).verb == "restart"
+    });
+    let persist_dir = route_out.join(".rms");
+    if has_restart {
+        if persist_dir.exists() {
+            fs::remove_dir_all(&persist_dir)
+                .map_err(|e| format!("clear {}: {e}", persist_dir.display()))?;
+        }
+        fs::create_dir_all(&persist_dir)
+            .map_err(|e| format!("mkdir {}: {e}", persist_dir.display()))?;
+    }
+
     // Drive under a deterministic VirtualClock (not the window's WallClock): a
     // headless capture loop runs far faster than real time, so wall-clock game-time
     // would barely advance and every time-gated behaviour (the conversation grace,
     // cooldowns) would misfire. Each command advances this clock by its declared
     // millisecond budget, matching the emulator's deterministic clock under
     // frame-stepping — the same lockstep the stalker port's capture uses.
-    let mut host = GameHost::with_clock(jar, scene, Box::new(VirtualClock::new(CLOCK_START_MS)))
-        .map_err(|e| format!("construct game: {e}"))?;
+    let build_host = || {
+        if has_restart {
+            GameHost::with_clock_persistent(
+                jar,
+                scene,
+                Box::new(VirtualClock::new(CLOCK_START_MS)),
+                &persist_dir,
+            )
+        } else {
+            GameHost::with_clock(jar, scene, Box::new(VirtualClock::new(CLOCK_START_MS)))
+        }
+        .map_err(|e| format!("construct game: {e}"))
+    };
+    let mut host = build_host()?;
     let mut shots = 0usize;
 
     for raw in text.lines() {
@@ -266,6 +392,16 @@ pub fn run_route(
                     cmd.millis("ms", 1, 0),
                     Some(InputEvent::Release(code)),
                 );
+            }
+
+            "sync-cycle" => sync_cycle(&mut host, &cmd)?,
+
+            "restart" => {
+                if !has_restart {
+                    return Err("restart was not included in the route pre-scan".into());
+                }
+                drop(host);
+                host = build_host()?;
             }
 
             "shot" => {
